@@ -24,6 +24,7 @@ from typing import Protocol, Self, TypeVar
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
     CONST_ROADMAP_CONSOLIDATE_MARGIN_SECONDS,
@@ -38,7 +39,7 @@ from devops_cli.roadmap.intake.intake_model import Embedder, gateway_address
 _PROPOSE_PROMPT = "roadmap_consolidate_propose.md"
 _REFUTE_PROMPT = "roadmap_consolidate_refute.md"
 _NOTHING_WRITTEN = "consolidate wrote no plan"
-_T = TypeVar("_T", bound=BaseModel)
+_T = TypeVar("_T", bound=StructuredReply)
 # A model call that fails: the clients raise a `DevOpsCLIError`, and a connection that they do not
 # wrap is an `OSError`.
 _FAILED_CALL = (DevOpsCLIError, OSError)
@@ -84,7 +85,7 @@ class Refutation(StrEnum):
     DROPPED = "dropped"
 
 
-class Citation(BaseModel):
+class Citation(StructuredReply):
     """What a verdict cites: an issue, or a line of a file. Code checks that it exists."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -144,7 +145,7 @@ class ShortlistCase(BaseModel):
         return hash_text(self.model_dump_json() + prompts)
 
 
-class MemberVerdict(BaseModel):
+class MemberVerdict(StructuredReply):
     """The verdict for one member: the action, the reason and what the verdict cites."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -155,7 +156,7 @@ class MemberVerdict(BaseModel):
     citations: tuple[Citation, ...] = ()
 
 
-class Judgement(BaseModel):
+class Judgement(StructuredReply):
     """What a judge says of a shortlist: the group and the verdict for each member. `verdict` is
     that of the refutation; a judge with no refutation says `kept`."""
 
@@ -189,7 +190,7 @@ class ShortlistJudge(Protocol):
 # ── The replies ──
 
 
-class ProposedMember(BaseModel):
+class ProposedMember(StructuredReply):
     """A member of the proposal, as the model wrote it."""
 
     model_config = ConfigDict(extra="forbid")
@@ -200,7 +201,7 @@ class ProposedMember(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
 
 
-class Proposal(BaseModel):
+class Proposal(StructuredReply):
     """The reply of the proposal call. A shape or an action outside the lists fails the schema."""
 
     model_config = ConfigDict(extra="forbid")
@@ -215,7 +216,7 @@ class Proposal(BaseModel):
     members: list[ProposedMember] = Field(default_factory=list)
 
 
-class Rebuttal(BaseModel):
+class Rebuttal(StructuredReply):
     """The reply of the refutation call."""
 
     model_config = ConfigDict(extra="forbid")
@@ -227,7 +228,7 @@ class Rebuttal(BaseModel):
 class JudgeClient(Protocol):
     """What the judge needs of `LLMClient`."""
 
-    def chat_structured[T: BaseModel](
+    def chat_structured[T: StructuredReply](
         self, system: str, prompt: str, schema: type[T], *, timeout: float | None = None
     ) -> T: ...
 
@@ -361,7 +362,7 @@ class GatewayShortlistJudge:
             return None
         return min(CONST_ROADMAP_CONSOLIDATE_REQUEST_TIMEOUT_SECONDS, remaining - margin)
 
-    def _call_structured[T: BaseModel](
+    def _call_structured[T: StructuredReply](
         self,
         client: JudgeClient,
         system: str,

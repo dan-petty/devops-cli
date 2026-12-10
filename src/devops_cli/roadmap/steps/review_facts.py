@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.config.constants import (
     CONST_OPENSPEC_ARCHIVED_FOLDER_RE,
     CONST_OPENSPEC_CHANGE_FOLDER_RE,
@@ -148,7 +149,7 @@ class ReplyVerdict(StrEnum):
     ISSUE_CHANGED = "issue_changed"
 
 
-class ReplyEvidence(BaseModel):
+class ReplyEvidence(StructuredReply):
     """One place of the diff that the verdict of the model rests on."""
 
     model_config = ConfigDict(extra="forbid")
@@ -158,7 +159,7 @@ class ReplyEvidence(BaseModel):
     note: str = Field(max_length=300, description="What this place shows, in one sentence")
 
 
-class ReviewReply(BaseModel):
+class ReviewReply(StructuredReply):
     """The structured reply of the model of the task `review`."""
 
     model_config = ConfigDict(extra="forbid")

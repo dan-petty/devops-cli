@@ -269,12 +269,10 @@ def _subprocess_span_attributes(
     `process.command_args` and `process.command_line` Opt-In: a command such as `devops uv run`
     or `devops gh api` passes the arguments of a person on, and an argument can be a credential
     that the mask does not find (#2025). No attribute holds `process.command_line`, which the
-    conventions say not to assemble from the arguments.
+    conventions say not to assemble from the arguments. Each value has one name, the `process.*`
+    name of the semantic conventions (#9266).
     """
     attrs: dict[str, Any] = {
-        "subprocess.bin": bin_name,
-        "subprocess.args_count": len(cmd),
-        "subprocess.cwd": str(cwd or ""),
         "subprocess.timeout_seconds": timeout,
         "process.executable.name": bin_name,
         "process.args_count": len(cmd),
@@ -1027,9 +1025,14 @@ def _record_outcome(
     check: bool,
     error: BaseException | None = None,
 ) -> None:
-    """Record how a child ended: its span attributes, the masked error sample of a failed checked
-    call and its `SUBPROCESS_DURATION`. `proc` is None when the run raised `error`, such as a
-    timeout or a Ctrl+C."""
+    """Record how a child ended: its span attributes, the masked error sample of a non-zero exit
+    and its `SUBPROCESS_DURATION`. `proc` is None when the run raised `error`, such as a timeout
+    or a Ctrl+C.
+
+    A checked call that fails is an error of the span, and its sample comes from stderr, else
+    stdout. An unchecked call can expect a non-zero exit, so its span keeps its status, and its
+    sample comes from stderr only: `kubectl diff` and `tofu plan -detailed-exitcode` exit
+    non-zero with their full output on stdout (#9281)."""
     span_h.set_attribute("subprocess.duration_seconds", duration)
     if proc is None:
         status = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "error"
@@ -1039,7 +1042,6 @@ def _record_outcome(
         return
 
     ret_code = proc.returncode
-    span_h.set_attribute("subprocess.exit_code", ret_code)
     span_h.set_attribute("process.exit.code", ret_code)
     span_h.set_attribute("subprocess.status", "ok" if ret_code == 0 else "non_zero")
     for stream, value in (("stdout", proc.stdout), ("stderr", proc.stderr)):
@@ -1047,16 +1049,19 @@ def _record_outcome(
             size = len(value.encode("utf-8")) if isinstance(value, str) else len(value)
             span_h.set_attribute(f"subprocess.{stream}_bytes", size)
 
-    if ret_code != 0 and check:
-        span_h.set_attribute("error", True)
-        output = proc.stderr or proc.stdout
+    if ret_code != 0:
+        if check:
+            span_h.set_attribute("error", True)
+        output = (proc.stderr or proc.stdout) if check else proc.stderr
         raw_sample = output[:400] if isinstance(output, str) else ""
         from devops_cli.security.sanitizer import mask_secrets
 
         err_sample = mask_secrets(raw_sample) if raw_sample else ""
         if err_sample:
             span_h.set_attribute("subprocess.error_sample", err_sample)
-        span_h.add_event("subprocess_failed", {"exit_code": ret_code, "error_sample": err_sample})
+        # The sample is in the span attribute only: a copy in the event doubles the bytes of each
+        # failed child (#9266).
+        span_h.add_event("subprocess_failed", {"exit_code": ret_code})
     else:
         span_h.add_event(
             "subprocess_completed", {"exit_code": ret_code, "duration_seconds": duration}
@@ -1384,7 +1389,6 @@ class DefaultProcessRunner:
             except FileNotFoundError:
                 dur = time.perf_counter() - start_time
                 span_h.set_attribute("subprocess.executable_found", False)
-                span_h.set_attribute("subprocess.exit_code", CONST_EXIT_COMMAND_NOT_FOUND)
                 span_h.set_attribute("process.exit.code", CONST_EXIT_COMMAND_NOT_FOUND)
                 span_h.set_attribute("subprocess.duration_seconds", dur)
                 span_h.set_attribute("subprocess.status", "not_found")

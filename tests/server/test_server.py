@@ -23,6 +23,7 @@ from devops_cli.github.app_installation import required_installation_permissions
 from devops_cli.server.app import create_app
 from devops_cli.server.json_logs import service_log_config
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -61,6 +62,20 @@ def test_health_endpoints(client: TestClient) -> None:
         assert data["version"] == __version__
         assert "uptime_seconds" in data
         assert isinstance(data["uptime_seconds"], int | float)
+
+
+def test_a_request_span_holds_its_status_code_under_one_name(
+    client: TestClient, otlp: FakeCollector
+) -> None:
+    """The span of a request holds the status code in `http.response.status_code` only: the
+    tracer cannot remove a legacy name from a span that started (#9266)."""
+    client.get("/health")
+
+    (span,) = [span for span in otlp.spans if span.name == "HTTP GET /health"]
+    assert (
+        span.attributes.get("http.response.status_code"),
+        "http.status_code" in span.attributes,
+    ) == ("200", False)
 
 
 def test_status_endpoint(client: TestClient) -> None:

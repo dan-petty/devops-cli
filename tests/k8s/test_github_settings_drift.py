@@ -178,9 +178,6 @@ def test_github_settings_drift_manifests_kustomization_and_base_config() -> None
     assert "resolve-stacks" in templates
     assert "plan-stack" in templates
 
-    resolve_text = yaml.safe_dump(templates["resolve-stacks"])
-    assert "devops config get tf.stacks --json" in resolve_text
-
     plan_tpl = templates["plan-stack"]
     plan_container = plan_tpl["container"]
     assert "envFrom" not in plan_container

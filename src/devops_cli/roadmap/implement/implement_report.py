@@ -20,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS,
     CONST_ROADMAP_IMPLEMENT_REASON_CHARS,
+    CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
 )
 from devops_cli.exceptions import (
     GitHubOperationError,
@@ -60,6 +61,7 @@ from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     ImplementRecordKey,
     ImplementResult,
+    ImplementStep,
     Item,
     RoadmapStore,
 )
@@ -75,10 +77,10 @@ _MANUAL_RUN = "manual"
 class StopFacts:
     """The facts of a stop, as the agent phase gives them and `RunReport.stop` writes them: the
     step, the reason, the last message of the agent, the failed check with the end of its output,
-    the repair rounds of the run, and the class and the action left where the site of the stop
-    knows them."""
+    the repair rounds of the run, the class and the action left where the site of the stop knows
+    them, and the class name of the error that stopped the run (#9275)."""
 
-    step: str
+    step: ImplementStep
     reason: str
     last_message: str = ""
     check: str = ""
@@ -86,6 +88,7 @@ class StopFacts:
     repair_rounds: int = 0
     failure_class: FailureClass | None = None
     action_left: FailureAction | None = None
+    error: str = ""
 
 
 def _check_log_end(log: str) -> str:
@@ -97,6 +100,14 @@ def _check_log_end(log: str) -> str:
     lines = mask_secrets(window).strip().splitlines()
     text = "\n".join(shown(line, CONST_ROADMAP_IMPLEMENT_REASON_CHARS) for line in lines)
     return text[-CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS:]
+
+
+def _trace_text(text: str) -> str:
+    """`text` for the stop line of the Job log: escaped by `shown`, and with its `...` at most
+    `CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS` characters (#9275)."""
+    cap = CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS
+    whole = shown(text, cap)
+    return whole if len(whole) <= cap else shown(text, cap - len("..."))
 
 
 def _check_section(check: str, log: str) -> str:
@@ -279,26 +290,36 @@ class RunReport:
         )
 
     def stop(self, stop: StopFacts) -> None:
-        """Tell the item why the run stopped, set it Blocked, and record the step."""
+        """Tell the item why the run stopped, set it Blocked, and record the step. The Job log gets
+        one line with the cause, the reason masked and cut to its first line (#9275)."""
         texts = MESSAGES.roadmap
+        step = texts.implement_step_names[stop.step]
         last = safe_text(mask_secrets(stop.last_message))[
             :CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS
         ]
-        reason = textwrap.indent(
-            mask_secrets(stop.reason).strip()[:CONST_ROADMAP_IMPLEMENT_REASON_CHARS], "    "
-        )
+        masked = mask_secrets(stop.reason).strip()
+        reason = textwrap.indent(masked[:CONST_ROADMAP_IMPLEMENT_REASON_CHARS], "    ")
         klass = stop.failure_class or classify_failure(
             FailureEvidence(text=stop.reason, check=stop.check, log=stop.check_log)
         )
         check = shown(mask_secrets(stop.check), CONST_ROADMAP_IMPLEMENT_REASON_CHARS)
         taken = FailureAction.REPAIR if stop.repair_rounds else None
         left = stop.action_left if stop.action_left is not None else left_action(klass, taken)
+        none = texts.implement_failure_trace_none
         print_muted(
-            texts.implement_failure_trace.format(failure_class=klass.value, left=left.value)
+            texts.implement_failure_trace.format(
+                failure_class=klass.value,
+                left=left.value,
+                step=stop.step.value,
+                check=_trace_text(mask_secrets(stop.check)) or none,
+                error=_trace_text(stop.error) or none,
+                reason=_trace_text(next(iter(masked.splitlines()), "")) or none,
+            ),
+            safe=True,
         )
         stopped = texts.implement_comment_stopped.format(
             marker=CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
-            step=stop.step,
+            step=step,
             check=_check_section(check, _check_log_end(stop.check_log)),
             failure=failure_lines(klass, repair_rounds=stop.repair_rounds, taken=taken, left=left),
             reason=reason,
@@ -314,7 +335,7 @@ class RunReport:
                 body=stopped,
                 facts={
                     "kind": "stopped",
-                    "step": stop.step,
+                    "step": step,
                     "class": klass.value,
                     "check": check,
                 },
@@ -324,13 +345,15 @@ class RunReport:
             self.write_pull_comment(
                 self.pull,
                 stopped=texts.implement_pull_comment_stopped.format(
-                    step=stop.step, issue=self.number, url=posted.url or self.target.item.url
+                    step=step, issue=self.number, url=posted.url or self.target.item.url
                 ),
             )
         fresh = self.fresh()
         marks: dict[Any, str | int | None] = {
             **self._run_marks(),
-            ImplementRecordKey.STOPPED: stop.step,
+            ImplementRecordKey.STOPPED: step,
+            ImplementRecordKey.STOP_STEP: stop.step.value,
+            ImplementRecordKey.STOP_ERROR: stop.error or None,
             ImplementRecordKey.FAILURE: klass.value,
             ImplementRecordKey.LEFT_ACTION: left.value,
             ImplementRecordKey.CHECK: check or None,

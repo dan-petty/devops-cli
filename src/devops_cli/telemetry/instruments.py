@@ -181,6 +181,20 @@ AI_OLLAMA_SLOT_WAIT = Instrument(
     "Time a call to Ollama waited in this process for a slot on one of its nodes, by priority "
     "(high, normal or as_available) and outcome: ok once it held one, or timeout",
 )
+AI_MODEL_CALL_SLOT_WAIT = Instrument(
+    "devops_cli_ai_model_call_slot_wait_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Time a model call of the roadmap Service waited in its process for a model call slot of its "
+    "tier, by tier (local or hosted) and outcome: ok once it held one, or timeout",
+)
+AI_MODEL_CALL_SLOT_WAITING = Instrument(
+    "devops_cli_ai_model_call_slot_waiting",
+    InstrumentKind.GAUGE,
+    "1",
+    "Model calls of the roadmap Service that wait in its process for a model call slot, by tier "
+    "(local or hosted)",
+)
 AI_CHAT_DURATION = Instrument(
     "devops_cli_ai_chat_duration_seconds",
     InstrumentKind.HISTOGRAM,
@@ -420,10 +434,12 @@ ROADMAP_PAGE_FETCHES_TOTAL = Instrument(
     "1",
     "Calls of the tool fetch_page in refine's investigation, in the alternatives check, and in stage research, by "
     "toolset (refine, alternatives or stage) and result: ok for a page whose text the tool returned, "
-    "refused for a URL that the tool refused before any request (not https, not named by a search "
-    "result or by the item text, or not on a public host), limit for a call over the limit of "
-    "fetches for one item, and error for a fetch that failed. The fetches that reach the browser "
-    "server also count in devops_cli_page_text_fetches_total",
+    "refused for a URL that the tool refused before any request (not https, not returned by a "
+    "search or a trusted tool, not named by the item text, or not on a public host), limit for a "
+    "call over the limit of fetches for one item, and error for a fetch that failed. A refused "
+    "call also has the label source: comment for a URL that a trusted comment of the item names, "
+    "else other. The fetches that reach the browser server also count in "
+    "devops_cli_page_text_fetches_total",
 )
 PROJECT_REVIEW_NARRATIVE_TOTAL = Instrument(
     "devops_cli_project_review_narrative_total",
@@ -1067,6 +1083,8 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_JSON_REPAIRS_TOTAL,
     AI_GATEWAY_SLOT_WAIT,
     AI_OLLAMA_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAITING,
     AI_CHAT_DURATION,
     AI_STRUCTURED_ATTEMPTS_TOTAL,
     AI_PREWARMS_TOTAL,
@@ -1265,6 +1283,8 @@ __all__ = [
     "AI_JSON_REPAIRS_TOTAL",
     "AI_LENS_TOTAL",
     "AI_MODEL_ANSWERS_TOTAL",
+    "AI_MODEL_CALL_SLOT_WAIT",
+    "AI_MODEL_CALL_SLOT_WAITING",
     "AI_OLLAMA_SLOT_WAIT",
     "AI_PREWARMS_TOTAL",
     "AI_REQUESTS_TOTAL",

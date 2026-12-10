@@ -6,6 +6,8 @@ child only what its root needs, and nothing else:
 
 - A root that declares `backend "kubernetes"` gets `KUBE_CONFIG_PATH` and `KUBE_CTX`
   (the backend reads these, not `KUBECONFIG`), `KUBE_CONFIG_PATHS` and `KUBE_IN_CLUSTER_CONFIG`.
+  When `KUBE_IN_CLUSTER_CONFIG` is true, it also gets `KUBERNETES_SERVICE_HOST` and
+  `KUBERNETES_SERVICE_PORT`: the in-cluster configuration of client-go reads them (#9323).
   It gets no `KUBE_TOKEN` and no `KUBE_HOST`: a credential never passes from the environment.
 - A root under `tf/github` gets the `GITHUB_TOKEN` of a person. An agent gets none: its plan
   holds the read-only token of `devops-settings-reader` (`devops_cli.tf.access`).
@@ -25,7 +27,7 @@ from typing import Final
 
 import hcl2
 
-from devops_cli.config.constants import CONST_TF_CONVERGE_KUBECONFIG
+from devops_cli.config.constants import CONST_K8S_SERVICE_HOST_ENV, CONST_TF_CONVERGE_KUBECONFIG
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.core.process import run_subprocess
 from devops_cli.tf.access import drift_github_env, is_github_stack_path
@@ -37,6 +39,15 @@ _PLACEHOLDER: Final = re.compile(r"<|\.\.\.")
 _KUBERNETES_BACKEND: Final[str] = "kubernetes"
 # Settings of the backend that pass as they are. Neither holds a credential.
 _KUBE_PASSED: Final[tuple[str, ...]] = ("KUBE_CONFIG_PATHS", "KUBE_IN_CLUSTER_CONFIG")
+# The address of the API server, which Kubernetes sets in each container of a pod. The in-cluster
+# configuration of the backend (`rest.InClusterConfig` of client-go) reads both. Neither holds a
+# credential: the backend reads the token of the ServiceAccount from its file.
+_IN_CLUSTER_API_SERVER: Final[tuple[str, ...]] = (
+    CONST_K8S_SERVICE_HOST_ENV,
+    "KUBERNETES_SERVICE_PORT",
+)
+# The strings that go-cty converts to true for a bool setting such as `in_cluster_config`.
+_CTY_TRUE: Final[frozenset[str]] = frozenset({"true", "1"})
 
 
 def real_value(value: str | None) -> str | None:
@@ -79,9 +90,15 @@ def kube_backend_env(environ: Mapping[str, str] | None = None) -> dict[str, str]
     """The settings of the Kubernetes backend, found with no edit: each variable that holds a real
     value, else the `KUBECONFIG` of the person, else the default kubeconfig. `KUBE_CTX` is the
     variable, else the current context of the kubeconfig; with none found, the backend picks its
-    own."""
+    own. With the in-cluster setting on, the address of the API server passes too."""
     environ = os.environ if environ is None else environ
     env = {name: value for name in _KUBE_PASSED if (value := real_value(environ.get(name)))}
+    if env.get("KUBE_IN_CLUSTER_CONFIG") in _CTY_TRUE:
+        env.update(
+            (name, value)
+            for name in _IN_CLUSTER_API_SERVER
+            if (value := real_value(environ.get(name)))
+        )
     config = real_value(environ.get("KUBE_CONFIG_PATH"))
     kubeconfig = real_value(environ.get("KUBECONFIG"))
     if config is None and kubeconfig and os.pathsep in kubeconfig:

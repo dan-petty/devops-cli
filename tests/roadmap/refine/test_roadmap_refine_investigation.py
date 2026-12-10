@@ -64,6 +64,7 @@ from devops_cli.roadmap.agent_run import (
     empty_answer,
     error_answer,
     ok_answer,
+    refused_answer,
 )
 from devops_cli.roadmap.page_fetch import PageFetch
 from devops_cli.roadmap.refine import refine
@@ -790,10 +791,10 @@ def test_a_page_that_a_search_returned_can_be_fetched_and_one_that_it_did_not_ca
         browser.visits,
         tools.searched,
     ) == (
-        ToolOutcome.ERROR,
+        refused_answer("").metadata,
         ToolOutcome.OK,
         True,
-        ToolOutcome.ERROR,
+        refused_answer("").metadata,
         {"https://example.com/gitleaks"},
         ["https://example.com/gitleaks"],
         [

@@ -18,8 +18,7 @@ import json
 from dataclasses import asdict
 from typing import Final, Protocol
 
-from pydantic import BaseModel
-
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens, truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.defaults import DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES
@@ -39,7 +38,9 @@ _ISSUE_SHARE: Final[int] = 16
 class StructuredClient(Protocol):
     """The call that the judge makes: one structured reply."""
 
-    def chat_structured[T: BaseModel](self, system: str, prompt: str, schema: type[T]) -> T: ...
+    def chat_structured[T: StructuredReply](
+        self, system: str, prompt: str, schema: type[T]
+    ) -> T: ...
 
 
 def _cut(text: str, window: int, share: int) -> str:

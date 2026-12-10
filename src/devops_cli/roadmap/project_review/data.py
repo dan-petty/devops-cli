@@ -16,6 +16,7 @@ from typing import Final, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.lang import MESSAGES
 
 SCHEMA_VERSION: Final = 2
@@ -241,7 +242,7 @@ class SreReview(BaseModel):
     )
 
 
-class Statement(BaseModel):
+class Statement(StructuredReply):
     """One structured statement emitted by the project review narrative model (#4726)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)

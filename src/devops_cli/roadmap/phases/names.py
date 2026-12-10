@@ -16,7 +16,9 @@ class RunPhase(StrEnum):
 
 
 class StagePhase(StrEnum):
-    """The phase that `devops roadmap stage --phase` runs: the stage Job has no one-process run."""
+    """The phase that `--phase` of `devops roadmap stage` and of `devops roadmap step docs-audit`
+    runs, with no `all` (#8540). The stage Job has no one-process run, and docs-audit runs in one
+    process only with no `--phase` (#9270)."""
 
     PREPARE = "prepare"
     AGENT = "agent"

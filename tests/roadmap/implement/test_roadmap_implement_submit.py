@@ -61,7 +61,11 @@ from tests.support.fakes.kubernetes import (
     waiting,
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.job_templates import cronjob_template
+from tests.support.job_templates import (
+    cronjob_template,
+    parsed_phases,
+    phase_cronjob_template,
+)
 from tests.support.roadmap_implement import (
     BRANCH,
     OPEN_DRAFT,
@@ -235,6 +239,20 @@ def test_a_round_creates_one_job_for_a_staged_item_with_its_args_and_a_token_for
         True,
         False,
     )
+
+
+def test_each_container_of_the_job_of_a_round_on_the_phases_accepts_its_args(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, cluster: FakeCluster
+) -> None:
+    """The CronJob on the phases gives each container the args of the implement unit with its own
+    `--phase`, and the CLI parses the args of each container (#9270)."""
+    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
+    seed_staged(store)
+
+    _round(store, staged_repo)
+
+    (job,) = _jobs(cluster)
+    assert parsed_phases(job) == {"prepare": "prepare", "agent": "agent", "publish": "publish"}
 
 
 def test_a_round_creates_one_job_for_a_planned_item_whose_branch_is_gone(

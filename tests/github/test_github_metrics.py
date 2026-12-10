@@ -437,10 +437,15 @@ def test_collect_project_metrics_report(
     )
     git_fake.answer(["git", "tag"], ProcessAnswer(stdout=tag_output))
 
+    history = _history(
+        ("tag: v0.2.23", "release v0.2.23\n"),
+        ("tag: v0.2.24", "release v0.2.24\n\nCloses #2\n"),
+        ("HEAD -> main, tag: v0.2.25", "release\n\nNo issue\n"),
+    )
+
     def _handle_log(call: ProcessCall) -> ProcessAnswer:
-        argv = call.argv
-        if "v0.2.23..v0.2.24" in argv:
-            return ProcessAnswer(stdout="release v0.2.24\n\nCloses #2\n")
+        if any(word.startswith("--decorate-refs") for word in call.argv):
+            return ProcessAnswer(stdout=history)
         return ProcessAnswer(stdout="release\n\nNo issue\n")
 
     git_fake.answer(["git", "log"], _handle_log)
@@ -503,28 +508,259 @@ def test_the_items_of_one_milestone_are_counted() -> None:
     ]
 
 
+def _graph(*nodes: tuple[str, str, str, str]) -> str:
+    """The answer of `git log` in the format of `get_item_releases`: for each commit its hash, its
+    parents, its decorations and its message, in the order that git writes them (#9195)."""
+    return "".join(
+        f"{name}\x00{parents}\x00{refs}\x00{body}\x1e\n" for name, parents, refs, body in nodes
+    )
+
+
+def _history(*commits: tuple[str, str]) -> str:
+    """A straight history, the newest commit first as `git log` writes it: each commit has the one
+    before it in the list as its parent."""
+    nodes = [
+        (f"c{index}", f"c{index - 1}" if index else "", refs, body)
+        for index, (refs, body) in enumerate(commits)
+    ]
+    return _graph(*reversed(nodes))
+
+
+def _history_answer(*commits: tuple[str, str]) -> Any:
+    """A `git log` answer that gives `commits` for the one pass over the history and nothing for
+    another range."""
+
+    def _handle(call: ProcessCall) -> ProcessAnswer:
+        if any(word.startswith("--decorate-refs") for word in call.argv):
+            return ProcessAnswer(stdout=_history(*commits))
+        return ProcessAnswer(stdout="")
+
+    return _handle
+
+
+def _history_answer_text(text: str) -> Any:
+    """A `git log` answer that gives `text` for the one pass over the history."""
+
+    def _handle(call: ProcessCall) -> ProcessAnswer:
+        if any(word.startswith("--decorate-refs") for word in call.argv):
+            return ProcessAnswer(stdout=text)
+        return ProcessAnswer(stdout="")
+
+    return _handle
+
+
 def test_each_issue_is_released_by_the_first_tag_whose_commits_close_it(
     tmp_path: Path, git_fake: GitFake
 ) -> None:
     """An issue that a commit closes with a closing keyword belongs to the first `v*` tag that
     holds the commit (#2702). A later commit that closes it again does not move it. A pull
-    request reference and a commit after the last tag release no issue."""
+    request reference and a commit after the last tag release no issue. One `git log` reads the
+    history (#9195)."""
     root = tmp_path / "repo"
     root.mkdir(parents=True, exist_ok=True)
     tag_output = "v0.1.0|2026-10-01T00:00:00+00:00\nv0.2.0|2026-10-02T00:00:00+00:00\n"
     git_fake.answer(["git", "tag"], ProcessAnswer(stdout=tag_output))
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer(
+            ("", "feat: export (#12)\n\nCloses #4\n"),
+            ("tag: v0.1.0", "chore: release 0.1.0\n"),
+            ("", "fix: export again\n\nfixes #4\nResolves: #9\n"),
+            ("HEAD -> main, tag: v0.2.0", "chore: release 0.2.0\n"),
+            ("", "feat: after the last tag\n\nCloses #77\n"),
+        ),
+    )
 
-    def _handle_log(call: ProcessCall) -> ProcessAnswer:
-        argv = call.argv
-        if "v0.1.0..v0.2.0" in argv:
-            return ProcessAnswer(stdout="fix: export again\n\nfixes #4\nResolves: #9\n")
-        if "v0.1.0" in argv:
-            return ProcessAnswer(stdout="feat: export (#12)\n\nCloses #4\n")
-        return ProcessAnswer(stdout="")
+    releases = get_item_releases(root)
 
-    git_fake.answer(["git", "log"], _handle_log)
+    logs = [call for call in git_fake.calls if call.argv[:2] == ("git", "log")]
+    assert (releases, len(logs)) == ({4: "v0.1.0", 9: "v0.2.0"}, 1)
 
-    assert get_item_releases(root) == {4: "v0.1.0", 9: "v0.2.0"}
+
+def test_a_tag_outside_the_history_releases_no_issue(tmp_path: Path, git_fake: GitFake) -> None:
+    """A `v*` tag that no commit of the history carries releases no issue, and raises no error
+    (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(
+            stdout="v0.1.8|2026-09-01T00:00:00+00:00\nv0.2.0|2026-10-02T00:00:00+00:00\n"
+        ),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer(
+            ("", "feat: export\n\nCloses #4\n"),
+            ("tag: v0.2.0", "chore: release 0.2.0\n"),
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {4: "v0.2.0"}
+
+
+def test_two_tags_on_one_commit_give_the_issues_to_the_older_tag(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """When one commit carries two tags, the tag made first gets the issues, as the walk over the
+    ranges between tags gave them (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(
+            stdout="v0.3.1|2026-10-03T00:00:00+00:00\nv0.3.0|2026-10-02T00:00:00+00:00\n"
+        ),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer(("", "feat: x\n\nCloses #5\n"), ("tag: v0.3.1, tag: v0.3.0", "release")),
+    )
+
+    assert get_item_releases(tmp_path) == {5: "v0.3.0"}
+
+
+def test_a_commit_that_a_tag_does_not_reach_is_not_in_its_release(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """A side branch that a merge brings in after a tag belongs to the next tag, as the range
+    between the two tags gave it, even when its commit is older than the first tagged commit
+    (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(stdout="v1|2026-10-03T00:00:00+00:00\nv2|2026-10-05T00:00:00+00:00\n"),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("merge", "main2 side", "tag: v2", "Merge side"),
+                ("main2", "main", "", "main2\n\nCloses #3\n"),
+                ("main", "base", "tag: v1", "main\n\nCloses #2\n"),
+                ("side", "base", "", "side\n\nCloses #1\n"),
+                ("base", "", "", "base"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {2: "v1", 1: "v2", 3: "v2"}
+
+
+def test_a_tag_that_head_does_not_reach_still_releases_its_issues(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """A tag on a hotfix branch that no merge brought back gets the issues of its commits, as the
+    walk over the tags gave them (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(
+            stdout="v1.0.0|2026-10-01T00:00:00+00:00\n"
+            "v1.0.1|2026-10-02T00:00:00+00:00\n"
+            "v1.1.0|2026-10-03T00:00:00+00:00\n"
+        ),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("feature", "first", "tag: v1.1.0", "feat\n\nCloses #5\n"),
+                ("hotfix", "first", "tag: v1.0.1", "fix\n\nCloses #7\n"),
+                ("first", "", "tag: v1.0.0", "first"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {7: "v1.0.1", 5: "v1.1.0"}
+
+
+def test_a_tag_name_with_a_comma_keeps_its_commit(tmp_path: Path, git_fake: GitFake) -> None:
+    """The decorations of a commit split on a comma and a space, as a name of a tag holds no
+    space, so a tag with a comma in its name does not take the commit of another tag (#9290)."""
+    tag_output = (
+        "v1|2026-10-01T00:00:00+00:00\nv2|2026-10-02T00:00:00+00:00\n"
+        "v3,x|2026-10-03T00:00:00+00:00\nv3|2026-10-04T00:00:00+00:00\n"
+    )
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout=tag_output))
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("c", "b", "tag: v3", "c\n\nCloses #3\n"),
+                ("b", "a", "tag: v3,x, tag: v2", "b\n\nCloses #2\n"),
+                ("a", "", "tag: v1", "a\n\nCloses #1\n"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {1: "v1", 2: "v2", 3: "v3"}
+
+
+def test_the_tag_listing_gives_the_name_of_a_tag_that_a_branch_shares(
+    process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """`%(refname:short)` writes `tags/v1` for a tag whose name a branch has too, and the
+    decorations of the history write `v1`. The listing asks for the name with no prefix (#9290)."""
+    process_fake.answer(["git", "tag"], ProcessAnswer(stdout="v1|2026-10-01T00:00:00Z\n"))
+
+    get_git_tag_entries(tmp_path)
+
+    assert "--format=%(refname:lstrip=2)|%(creatordate:iso8601)" in process_fake.calls[0].argv
+
+
+def test_a_failed_history_read_releases_no_issue(tmp_path: Path, git_fake: GitFake) -> None:
+    """A `git log` that fails gives no release, as a failed range read did (#9195)."""
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout="v0.1.0|2026-10-01T00:00:00+00:00\n"))
+    git_fake.answer(["git", "log"], ProcessAnswer(returncode=128, stderr="fatal: bad object"))
+
+    assert get_item_releases(tmp_path) == {}
+
+
+def test_the_release_cadence_reads_only_the_kept_tags(tmp_path: Path, git_fake: GitFake) -> None:
+    """With 30 tags and a limit of 10, the walk makes at most 21 git calls and gives the 10
+    newest releases with the dates, intervals and counts of a walk over every tag (#9195)."""
+    day = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
+    lines = [
+        f"v1.{n}.0|{(day + datetime.timedelta(days=3 * n + n % 3)).isoformat()}\n"
+        for n in range(30)
+    ]
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout="".join(lines)))
+
+    def _count(call: ProcessCall) -> ProcessAnswer:
+        end = call.argv[-1].rpartition("..")[2]
+        return ProcessAnswer(stdout=f"{end.split('.')[1]}\n")
+
+    git_fake.answer(["git", "rev-list"], _count)
+    git_fake.answer(["git", "log"], ProcessAnswer(stdout="fix: a (#1)\nfix: b (#2)\n"))
+
+    metrics = get_release_cadence_metrics(tmp_path, limit=10)
+
+    expected_days = [
+        float((3 * n + n % 3) - (3 * (n - 1) + (n - 1) % 3)) for n in range(29, 19, -1)
+    ]
+    assert (
+        len(git_fake.calls) <= 21,
+        [m.tag for m in metrics],
+        [m.days_since_prev for m in metrics],
+        [m.commit_count for m in metrics],
+        {m.pr_count for m in metrics},
+    ) == (
+        True,
+        [f"v1.{n}.0" for n in range(29, 19, -1)],
+        expected_days,
+        [n for n in range(29, 19, -1)],
+        {2},
+    )
+
+
+def test_a_report_lists_the_tags_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, git_fake: GitFake
+) -> None:
+    """One metrics report gives one tag list to the releases and to the item releases (#9195)."""
+    git_fake.answer(["git", "tag"], ProcessAnswer(stdout="v0.1.0|2026-10-01T00:00:00+00:00\n"))
+    git_fake.answer(["git", "log"], ProcessAnswer(stdout=""))
+    git_fake.answer(["git", "rev-list"], ProcessAnswer(stdout="1\n"))
+    github = GitHubFake(REPO, milestones=[])
+    github.answer_children(monkeypatch)
+
+    collect_project_metrics_report(root=tmp_path, repo=REPO, store=_roadmap_store(github))
+
+    assert [call.argv[:2] for call in git_fake.calls].count(("git", "tag")) == 1
 
 
 def test_issues_that_cannot_be_read_stop_the_collection(

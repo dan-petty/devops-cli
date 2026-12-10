@@ -38,6 +38,7 @@ from pydantic_ai.models.decision import (
     NoulAnswer,
 )
 
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.pydantic_ai_bridge import managed_thread_event_loop
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
@@ -200,7 +201,7 @@ def probabilities_of(response: StepDecision | DecisionResponse) -> dict[str, flo
     }
 
 
-def _output_model_for(request: DecisionRequest) -> type[BaseModel]:
+def _output_model_for(request: DecisionRequest) -> type[StructuredReply]:
     """Build a Pydantic model with one bounded float field (`Field(ge=0, le=1)`) per question."""
     fields: dict[str, Any] = {}
     for name, question in request.questions.items():
@@ -210,14 +211,14 @@ def _output_model_for(request: DecisionRequest) -> type[BaseModel]:
             else str(question.instructions or name)
         )
         fields[name] = (float, Field(ge=0, le=1, description=desc))
-    return create_model("DecisionStepOutput", **fields)
+    return create_model("DecisionStepOutput", __base__=StructuredReply, **fields)
 
 
 def _agent_for(
     request: DecisionRequest,
     decider: DecisionModel[Any],
     settings: Settings | None,
-    output_type: type[BaseModel] | None,
+    output_type: type[StructuredReply] | None,
 ) -> tuple[Any, Any]:
     from devops_cli.ai.client.factory import build_agent
     from devops_cli.ai.jev import prompt_for_state
@@ -225,7 +226,7 @@ def _agent_for(
     resolved_output = output_type or _output_model_for(request)
     agent = build_agent(
         decider,
-        output_type=resolved_output,
+        output_type=structured_output_type(resolved_output),
         settings=settings,
         request_type="decision",
     )
@@ -245,7 +246,7 @@ def decide(
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-    output_type: type[BaseModel] | None = None,
+    output_type: type[StructuredReply] | None = None,
 ) -> StepDecision:
     """Run one decision request via `build_agent(...).run_sync(...)`. It raises `RunTimedOut`, a
     `TimeoutError`, past `timeout`. A caller on a running event loop uses `adecide`."""
@@ -265,7 +266,7 @@ async def adecide(
     model_name: str = CONST_AI_JEV_MODEL,
     settings: Settings | None = None,
     timeout: float = CONST_ROADMAP_JEV_TIMEOUT_SECONDS,
-    output_type: type[BaseModel] | None = None,
+    output_type: type[StructuredReply] | None = None,
 ) -> StepDecision:
     """Await one decision request on the running event loop of the caller via `build_agent`. It
     raises `RunTimedOut`, a `TimeoutError`, past `timeout`."""

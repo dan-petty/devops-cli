@@ -10,8 +10,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import CONST_ROADMAP_SPLIT_COMMENT_MARKER
 from devops_cli.dry_run.requests import PlannedRequest
@@ -79,7 +80,7 @@ _SIZE_STOP_REASONS: Final[frozenset[str]] = frozenset(
 )
 
 
-class SplitPart(BaseModel):
+class SplitPart(StructuredReply):
     """One proposed child issue produced by splitting a stalled roadmap item."""
 
     title: str
@@ -89,7 +90,7 @@ class SplitPart(BaseModel):
     depends_on_parts: tuple[int, ...] = ()
 
 
-class SplitPlan(BaseModel):
+class SplitPlan(StructuredReply):
     """Structured split proposal returned by the split model."""
 
     parts: tuple[SplitPart, ...] = Field(default_factory=tuple)

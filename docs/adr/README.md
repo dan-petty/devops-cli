@@ -240,5 +240,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0061](0061-agent-containers-hold-no-github-credential.md) | Agent containers hold no GitHub credential | accepted | 2026-12-04 | supersedes 0018, 0030, 0036 |
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
 | [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
+| [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 |  |
 
 <!-- ADR_INDEX_END -->

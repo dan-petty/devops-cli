@@ -2,6 +2,111 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.325.1](https://github.com/dan-petty/devops-cli/compare/v0.325.0...v0.325.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **k8s:** fail the GitHub settings drift run with no stacks ([#9341](https://github.com/dan-petty/devops-cli/issues/9341)) ([98d29d1](https://github.com/dan-petty/devops-cli/commit/98d29d130d59d8a7bc988508857a2a28bdb88a95)), closes [#9284](https://github.com/dan-petty/devops-cli/issues/9284)
+* **roadmap:** guard urlsplit in path and claims checks ([#9338](https://github.com/dan-petty/devops-cli/issues/9338)) ([c12e8df](https://github.com/dan-petty/devops-cli/commit/c12e8df9d65233a25101fe533bdc6388145b7fd7)), closes [#9311](https://github.com/dan-petty/devops-cli/issues/9311)
+
+
+### Performance Improvements
+
+* **docs:** load no generator in the ADR path history hook ([#9340](https://github.com/dan-petty/devops-cli/issues/9340)) ([76a4c6b](https://github.com/dan-petty/devops-cli/commit/76a4c6b101d503ec3d6dcece1fcc18ede9ae5c5e))
+
+## [0.325.0](https://github.com/dan-petty/devops-cli/compare/v0.324.4...v0.325.0) (2026-12-10)
+
+
+### Features
+
+* **k8s:** switch roadmap-service webhook ingress to traefik-public ([#9335](https://github.com/dan-petty/devops-cli/issues/9335)) ([25ee044](https://github.com/dan-petty/devops-cli/commit/25ee044b9d9cb4d2e103112bd820b6747b5f2bf4)), closes [#9295](https://github.com/dan-petty/devops-cli/issues/9295)
+
+## [0.324.4](https://github.com/dan-petty/devops-cli/compare/v0.324.3...v0.324.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** require every key of output_type reply models ([#9312](https://github.com/dan-petty/devops-cli/issues/9312)) ([f6c9ed7](https://github.com/dan-petty/devops-cli/commit/f6c9ed70dfd17b64eb68fb71143c24baeb07ca4a))
+* **ai:** take the model call slot per tier before the model run ([#9322](https://github.com/dan-petty/devops-cli/issues/9322)) ([48bfb23](https://github.com/dan-petty/devops-cli/commit/48bfb232687c5785a3c9ed8644f5f30761cb22b0)), closes [#9272](https://github.com/dan-petty/devops-cli/issues/9272)
+* **git:** treat the rumdl cache as a regenerable worktree path ([#9315](https://github.com/dan-petty/devops-cli/issues/9315)) ([9522d1b](https://github.com/dan-petty/devops-cli/commit/9522d1b95381f6d2b07d580aef1fe44ee0924931)), closes [#9301](https://github.com/dan-petty/devops-cli/issues/9301)
+* **repos:** send no Qdrant read in the Service onboard round ([#9320](https://github.com/dan-petty/devops-cli/issues/9320)) ([046061d](https://github.com/dan-petty/devops-cli/commit/046061deacd3f1186f3b5ed9effcfd83ce543b31)), closes [#9277](https://github.com/dan-petty/devops-cli/issues/9277)
+* **roadmap:** hold workflow plans, skip moved plan pulls, log stops ([#9314](https://github.com/dan-petty/devops-cli/issues/9314)) ([5dd0ed1](https://github.com/dan-petty/devops-cli/commit/5dd0ed1838ad8a6459150c8fecc29e49f5d7664c)), closes [#9265](https://github.com/dan-petty/devops-cli/issues/9265) [#9273](https://github.com/dan-petty/devops-cli/issues/9273) [#9275](https://github.com/dan-petty/devops-cli/issues/9275)
+* **roadmap:** run the docs-audit Job in phases ([#9292](https://github.com/dan-petty/devops-cli/issues/9292)) ([3c567d7](https://github.com/dan-petty/devops-cli/commit/3c567d7a3f0c55954e025602caadd770ee88c5d7)), closes [#9270](https://github.com/dan-petty/devops-cli/issues/9270) [#9286](https://github.com/dan-petty/devops-cli/issues/9286) [#8889](https://github.com/dan-petty/devops-cli/issues/8889) [#9311](https://github.com/dan-petty/devops-cli/issues/9311)
+* **roadmap:** send plain-word code searches and log the 422 reason ([#9319](https://github.com/dan-petty/devops-cli/issues/9319)) ([7b176de](https://github.com/dan-petty/devops-cli/commit/7b176de5a4da1010164dd3d958fbdbc2dc251523)), closes [#9274](https://github.com/dan-petty/devops-cli/issues/9274)
+* **telemetry:** one trace for each Service row, and the cause of errors ([#9316](https://github.com/dan-petty/devops-cli/issues/9316)) ([0a7bd3b](https://github.com/dan-petty/devops-cli/commit/0a7bd3bc28f140ddf918eaed6634eb60fdb5883f)), closes [#9266](https://github.com/dan-petty/devops-cli/issues/9266) [#9281](https://github.com/dan-petty/devops-cli/issues/9281) [#9282](https://github.com/dan-petty/devops-cli/issues/9282)
+* **terraform:** pass the API server env to in-cluster tofu ([#9328](https://github.com/dan-petty/devops-cli/issues/9328)) ([2cebed3](https://github.com/dan-petty/devops-cli/commit/2cebed32a1eac557dbcd81bbdc0955675e12881c)), closes [#9323](https://github.com/dan-petty/devops-cli/issues/9323) [#9284](https://github.com/dan-petty/devops-cli/issues/9284)
+
+## [0.324.3](https://github.com/dan-petty/devops-cli/compare/v0.324.2...v0.324.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.12.0 ([#9329](https://github.com/dan-petty/devops-cli/issues/9329)) ([1af274e](https://github.com/dan-petty/devops-cli/commit/1af274e0353cec1912e01a124a716facd427bb5d))
+
+## [0.324.2](https://github.com/dan-petty/devops-cli/compare/v0.324.1...v0.324.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.11.9 ([#9309](https://github.com/dan-petty/devops-cli/issues/9309)) ([afb7baa](https://github.com/dan-petty/devops-cli/commit/afb7baa7a86bd1e3eded24a861a2a4c4fe12e22a))
+
+## [0.324.1](https://github.com/dan-petty/devops-cli/compare/v0.324.0...v0.324.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** one-sided reconcile band for an upper-bound price ([#9279](https://github.com/dan-petty/devops-cli/issues/9279)) ([3795f75](https://github.com/dan-petty/devops-cli/commit/3795f75d9a89745f4abd2d276059383b4c6eb763))
+
+## [0.324.0](https://github.com/dan-petty/devops-cli/compare/v0.323.8...v0.324.0) (2026-12-10)
+
+
+### Features
+
+* **k8s:** add public Cloudflare ingress ADR and webhook middlewares ([#9296](https://github.com/dan-petty/devops-cli/issues/9296)) ([713e4df](https://github.com/dan-petty/devops-cli/commit/713e4df875eba356bc64f812b04a9f5afc56cc67)), closes [#9294](https://github.com/dan-petty/devops-cli/issues/9294)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.11.8 ([#9299](https://github.com/dan-petty/devops-cli/issues/9299)) ([96c0624](https://github.com/dan-petty/devops-cli/commit/96c06248038810011de727756ee53af166f764d6))
+
+## [0.323.8](https://github.com/dan-petty/devops-cli/compare/v0.323.7...v0.323.8) (2026-12-10)
+
+
+### Bug Fixes
+
+* **roadmap:** give item releases the commits each tag reaches ([#9291](https://github.com/dan-petty/devops-cli/issues/9291)) ([59de1b2](https://github.com/dan-petty/devops-cli/commit/59de1b20c992919095926507026fcc3fe33e050f))
+
+## [0.323.7](https://github.com/dan-petty/devops-cli/compare/v0.323.6...v0.323.7) (2026-12-10)
+
+
+### Bug Fixes
+
+* **roadmap:** offer read_comment only when the request names it ([#9280](https://github.com/dan-petty/devops-cli/issues/9280)) ([16362d8](https://github.com/dan-petty/devops-cli/commit/16362d8c5ebb0594835472a3f815d4799f9de486))
+
+## [0.323.6](https://github.com/dan-petty/devops-cli/compare/v0.323.5...v0.323.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** list every field of structured replies as required ([#9262](https://github.com/dan-petty/devops-cli/issues/9262)) ([144b2dd](https://github.com/dan-petty/devops-cli/commit/144b2dd6d6fc56dd9ae6051ed1edf8cab6e0ee0a))
+
+## [0.323.5](https://github.com/dan-petty/devops-cli/compare/v0.323.4...v0.323.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.11.7 ([#9267](https://github.com/dan-petty/devops-cli/issues/9267)) ([0544a19](https://github.com/dan-petty/devops-cli/commit/0544a19e242d48b5178e34111df619cc773d02fc))
+* **deps:** update node to v24.24.0 ([#9268](https://github.com/dan-petty/devops-cli/issues/9268)) ([b3493e5](https://github.com/dan-petty/devops-cli/commit/b3493e579eebc87c28cd19a6c02ade950c786238))
+* **roadmap:** research_grep returns capped match lines ([#9263](https://github.com/dan-petty/devops-cli/issues/9263)) ([aff8985](https://github.com/dan-petty/devops-cli/commit/aff8985726ed1c9af061c872160721330737db61))
+
+## [0.323.4](https://github.com/dan-petty/devops-cli/compare/v0.323.3...v0.323.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **roadmap:** the Coder prompts tell the agent to make folders ([#9259](https://github.com/dan-petty/devops-cli/issues/9259)) ([f7f29dc](https://github.com/dan-petty/devops-cli/commit/f7f29dcaa85e273ab446ba3cea3fc0a564e49091))
+
 ## [0.323.3](https://github.com/dan-petty/devops-cli/compare/v0.323.2...v0.323.3) (2026-12-09)
 
 

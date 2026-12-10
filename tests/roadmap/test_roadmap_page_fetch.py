@@ -15,9 +15,18 @@ from pathlib import Path
 
 import pytest
 import time_machine
+from pydantic_ai.messages import ToolReturnPart
 
 from devops_cli.config.constants import CONST_ROADMAP_PAGE_FETCH_MAX
-from devops_cli.roadmap.agent_run import empty_answer, error_answer, ok_answer
+from devops_cli.roadmap.agent_run import (
+    ToolErrorClass,
+    ToolOutcome,
+    _error_class_of,
+    empty_answer,
+    error_answer,
+    ok_answer,
+    refused_answer,
+)
 from devops_cli.roadmap.page_fetch import PageFetch, named_urls
 from devops_cli.telemetry.instruments import ROADMAP_PAGE_FETCHES_TOTAL
 from tests.support.fakes.browser import BrowserFake
@@ -118,13 +127,14 @@ def test_a_url_that_no_search_or_item_text_named_is_refused_and_no_request_is_se
     answer = pages.fetch(_PAGE)
 
     assert (answer, service.visits, pages.fetches, _points(otlp)) == (
-        error_answer(
+        refused_answer(
             "The page was not fetched: the URL is not in a search result of this run, and "
-            "the item text does not name it."
+            "the item text does not name it. Run search_web for the page first, then fetch "
+            "the URL of a search result."
         ),
         [],
         0,
-        [({"toolset": "refine", "result": "refused"}, 1.0)],
+        [({"toolset": "refine", "result": "refused", "source": "other"}, 1.0)],
     )
 
 
@@ -168,10 +178,10 @@ def test_a_url_that_is_not_https_is_refused_even_when_named(
     answer = pages.fetch(url)
 
     assert (answer, service.visits, pages.fetches, _points(otlp)) == (
-        error_answer("The page was not fetched: only https URLs may be fetched."),
+        refused_answer("The page was not fetched: only https URLs may be fetched."),
         [],
         0,
-        [({"toolset": "refine", "result": "refused"}, 1.0)],
+        [({"toolset": "refine", "result": "refused", "source": "other"}, 1.0)],
     )
 
 
@@ -186,9 +196,9 @@ def test_a_named_url_on_a_private_host_is_refused_and_no_request_is_sent(
     answer = pages.fetch(url)
 
     assert (answer, service.visits, _points(otlp)) == (
-        error_answer("The page was not fetched: the URL is not on a public web host."),
+        refused_answer("The page was not fetched: the URL is not on a public web host."),
         [],
-        [({"toolset": "alternatives", "result": "refused"}, 1.0)],
+        [({"toolset": "alternatives", "result": "refused", "source": "other"}, 1.0)],
     )
 
 
@@ -207,7 +217,7 @@ def test_the_fetch_after_the_last_one_of_a_run_is_refused(
         len(service.visits),
         _points(otlp),
     ) == (
-        error_answer("The page fetch limit for this item is reached."),
+        refused_answer("The page fetch limit for this item is reached."),
         [ok_answer("").metadata] * CONST_ROADMAP_PAGE_FETCH_MAX,
         CONST_ROADMAP_PAGE_FETCH_MAX,
         [
@@ -314,3 +324,73 @@ def test_a_url_that_the_url_parser_refuses_is_no_named_url(refused: str) -> None
     text = f"Probe {refused} and read https://example.com/page."
 
     assert named_urls(text) == frozenset({"https://example.com/page"})
+
+
+def _class_of(answer: object) -> ToolErrorClass:
+    """The error class that the run reads from an answer of `fetch_page` (#9212)."""
+    part = ToolReturnPart(
+        tool_name="fetch_page", content=answer.return_value, metadata=answer.metadata
+    )
+    return _error_class_of(part, ToolOutcome.ERROR)
+
+
+def test_a_refused_url_and_the_limit_answer_give_the_error_class_refused(
+    service: BrowserFake,
+) -> None:
+    """The text of these answers matched no token of `classify_tool_answer_error`, so the tool
+    metrics labeled about half of the refine calls `exit_nonzero` (#9212)."""
+    _serve(service, "text")
+    pages = PageFetch("refine", named=named_urls("http://example.com/plain"))
+    urls = [f"https://example.com/p/{n}" for n in range(CONST_ROADMAP_PAGE_FETCH_MAX + 1)]
+    pages.offer(urls)
+
+    not_https = pages.fetch("http://example.com/plain")
+    not_named = pages.fetch("https://example.com/unnamed")
+    answers = [pages.fetch(url) for url in urls]
+
+    assert [_class_of(answer) for answer in (not_https, not_named, answers[-1])] == [
+        ToolErrorClass.REFUSED
+    ] * 3
+
+
+def test_a_failed_fetch_keeps_the_error_class_that_its_text_gives(service: BrowserFake) -> None:
+    _serve(service, "", 500)
+    pages = _found(_PAGE)
+
+    answer = pages.fetch(_PAGE)
+
+    assert _class_of(answer) is ToolErrorClass.EXIT_NONZERO
+
+
+def test_a_refused_url_of_a_trusted_comment_counts_with_the_source_comment(
+    service: BrowserFake, otlp: FakeCollector
+) -> None:
+    """A URL that only a trusted comment names is refused, and the counter says where it came from,
+    so a later change can decide on those URLs with data (#9212)."""
+    comment_url = "https://example.com/from-a-comment"
+    pages = PageFetch("alternatives", comment_urls=named_urls(f"See {comment_url} ."))
+
+    pages.fetch(comment_url)
+    pages.fetch("https://example.com/from-nowhere")
+
+    assert sorted(_points(otlp), key=lambda point: point[0]["source"]) == [
+        ({"toolset": "alternatives", "result": "refused", "source": "comment"}, 1.0),
+        ({"toolset": "alternatives", "result": "refused", "source": "other"}, 1.0),
+    ]
+    assert service.visits == []
+
+
+def test_a_comment_url_is_refused_but_a_searched_url_is_fetched_even_when_a_comment_names_it(
+    service: BrowserFake,
+) -> None:
+    _serve(service, "text")
+    pages = PageFetch("refine", comment_urls=named_urls(_PAGE))
+
+    refused = pages.fetch(_PAGE)
+    pages.offer([_PAGE])
+    fetched = pages.fetch(_PAGE)
+
+    assert (refused.metadata, fetched.metadata) == (
+        refused_answer("").metadata,
+        ok_answer("").metadata,
+    )

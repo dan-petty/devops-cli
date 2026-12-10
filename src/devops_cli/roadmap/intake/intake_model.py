@@ -21,10 +21,11 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import ConfigDict, create_model
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.retries import is_retryable_status_code
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
@@ -50,7 +51,7 @@ def intake_system_prompt() -> str:
     return load_task_prompt(_SYSTEM_PROMPT)
 
 
-class ModelEvidence(BaseModel):
+class ModelEvidence(StructuredReply):
     """The one piece of evidence the model may point at, as it wrote it."""
 
     model_config = ConfigDict(extra="ignore")
@@ -59,7 +60,7 @@ class ModelEvidence(BaseModel):
     value: str = ""
 
 
-class ModelProposal(BaseModel):
+class ModelProposal(StructuredReply):
     """The model's answer for one candidate, unchecked. Each field has a one-line reason.
 
     `shared_change` comes first: a model that answers in the schema's order names the change

@@ -139,6 +139,29 @@ def test_an_http_failure_is_classified_by_status_and_headers(
     assert (type(raised.value), details["status"], details["path"]) == (error, status, _PATH)
 
 
+def test_a_422_names_each_reason_that_gidgethub_leaves_out(github_api: GitHubApiFake) -> None:
+    """gidgethub names only the fields of a 422 whose errors have the code `invalid`, `missing`,
+    `missing_field` or `already_exists`, and keeps their messages in `errors`. The error names
+    the message of each error after the fields, and the reason is at most 256 characters
+    (#9274)."""
+    errors = [
+        {"resource": "Search", "field": "q", "code": "invalid", "message": "Cannot parse ("},
+        {"resource": "Search", "field": "q", "code": "missing"},
+        {"resource": "Search", "field": "per_page", "code": "invalid", "message": "x" * 300},
+    ]
+    refusal = {"message": "Validation Failed", "errors": errors}
+    github_api.route("GET", _PATH, github_json(refusal, status=422))
+
+    with pytest.raises(GitHubOperationError) as raised:
+        get_github_session().rest("GET", _PATH)
+
+    reason = f"Validation Failed for 'q', 'q', 'per_page': 'Cannot parse (', '{'x' * 300}'"
+    assert (type(raised.value), raised.value.message) == (
+        GitHubOperationError,
+        f"GitHub refused GET {_PATH} (HTTP 422): {reason[:256]}",
+    )
+
+
 @pytest.mark.parametrize(
     "answer",
     [

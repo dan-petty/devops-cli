@@ -22,6 +22,11 @@ class ModelPricing(BaseModel):
     # The price of a prompt token that the provider reads from its cache. None when the price
     # names no such rate: then a cached prompt token costs the prompt price (#4403).
     cache_read_usd_per_million: float | None = None
+    # True when the rates are set as a ceiling for the endpoints that serve the route: a billed cost
+    # below the configured cost is expected, and only a billed cost above it is a defect. False for
+    # a price that records the rates of one source. `reconcile-openrouter` gives such a price a
+    # one-sided band (#9244).
+    upper_bound: bool = False
     source: str = "default"
     updated_at: str | None = None
 

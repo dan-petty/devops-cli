@@ -36,6 +36,7 @@ from pydantic_ai.models.decision import (
 )
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.jev import choice_type, create_jev_model, score_type
 from devops_cli.ai.jev_ask_models import JevAnswer, JevAskKind
 from devops_cli.config.constants import (
@@ -233,7 +234,7 @@ def _build_ask_output_model(
         keys = [f"{_QUESTION_NAME}_{idx}" for idx in range(1, len(questions) + 1)]
         for key, item in zip(keys, questions, strict=True):
             fields[key] = _noul_field_spec(item, yes, no)
-        return create_model("JevAskNoulBatchOutput", **fields), keys
+        return create_model("JevAskNoulBatchOutput", __base__=StructuredReply, **fields), keys
 
     item = questions[0]
     if kind is JevAskKind.CHOICE:
@@ -243,7 +244,7 @@ def _build_ask_output_model(
         fields[_QUESTION_NAME] = (score_type(levels), Field(description=item))
     else:
         fields[_QUESTION_NAME] = _noul_field_spec(item, yes, no)
-    return create_model("JevAskOutput", **fields), [_QUESTION_NAME]
+    return create_model("JevAskOutput", __base__=StructuredReply, **fields), [_QUESTION_NAME]
 
 
 def _recover_noul(value: Any, details: dict[str, Any], key: str) -> float:
@@ -355,7 +356,7 @@ def ask_jev(
     try:
         agent = build_agent(
             model,
-            output_type=output_model,
+            output_type=structured_output_type(output_model),
             settings=active,
             request_type="ask_jev",
         )

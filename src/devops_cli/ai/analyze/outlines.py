@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import Field, StringConstraints
 
 from devops_cli.ai.analyze.scanner import (
     _extract_file_dependencies,
@@ -22,6 +22,7 @@ from devops_cli.ai.analyze.scanner import (
     syntax_from_language,
 )
 from devops_cli.ai.client.models import AIClientError
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.personas import (
     ANALYZE_PSEUDOCODE_SYSTEM_PROMPT,
     ANALYZE_PSEUDOCODE_TASK_PROMPT,
@@ -32,7 +33,7 @@ from devops_cli.models.ai import FileAnalysisMeta
 logger = logging.getLogger(__name__)
 
 
-class EnhancedMetadataOutput(BaseModel):
+class EnhancedMetadataOutput(StructuredReply):
     """Pydantic model for validating AI-generated metadata extraction."""
 
     primary_purpose: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5)]

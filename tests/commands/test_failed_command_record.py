@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.config.constants import CONST_COMMAND_RESULT_LOGGER
+from tests.support.failing_commands import GITHUB_TOKEN
 from tests.support.fakes.otlp import plain_attributes
 from tests.support.fakes.process import ProcessAnswer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from tests.support.fakes.otlp import FakeCollector
+    from tests.support.fakes.otlp import ExportedSpan, FakeCollector
     from tests.support.fakes.process import ProcessFake
 
 _STUB = "tests.support.failing_commands:app"
@@ -158,6 +159,59 @@ def test_a_reported_failure_leaves_one_info_record_with_the_class_of_its_error(
     )
     assert records[0]["traceId"] == _trace_of(otlp, "cli.stub")
     assert _TOKEN not in json.dumps(records)
+
+
+def _command_spans(otlp: FakeCollector, leaf: str) -> tuple[ExportedSpan, ExportedSpan]:
+    """The exported span of the command `leaf` and the span of its group `cli.stub`."""
+    spans = {span.name: span for span in otlp.spans}
+    return spans[f"cli.{leaf}"], spans["cli.stub"]
+
+
+@pytest.mark.usefixtures("stub_commands")
+def test_an_exit_from_an_error_gives_the_command_spans_its_class_and_masked_message(
+    cli: Callable[..., Any], otlp: FakeCollector
+) -> None:
+    """An exit raised from an error gives the span of the command the class of that error and its
+    masked message, in `error.message` and `cli.error`. The span of the group gets the class.
+    No exported span holds the token of the message (#9281)."""
+    result = cli("stub", "leak")
+
+    leaf, group = _command_spans(otlp, "leak")
+    exported = json.dumps(
+        [(span.attributes, span.status_message, span.events) for span in otlp.spans]
+    )
+    masked = "The server refused the token <masked-github-token>."
+    assert (
+        result.exit_code,
+        leaf.attributes.get("error.type"),
+        leaf.attributes.get("error.message"),
+        leaf.attributes.get("cli.error"),
+        leaf.status_message,
+        group.attributes.get("error.type"),
+        GITHUB_TOKEN in exported,
+    ) == (1, "ValueError", masked, masked, masked, "ValueError", False)
+
+
+@pytest.mark.usefixtures("stub_commands")
+def test_an_exit_with_no_error_gives_the_command_spans_no_message(
+    cli: Callable[..., Any], otlp: FakeCollector
+) -> None:
+    """An exit with no error gives the spans of the command and its group the `error.type`
+    `_OTHER`, and no `error.message` or `cli.error` that holds only the exit code (#9281)."""
+    result = cli("stub", "bare")
+
+    leaf, group = _command_spans(otlp, "bare")
+    assert (
+        result.exit_code,
+        [
+            (
+                span.attributes.get("error.type"),
+                span.attributes.get("error.message"),
+                span.attributes.get("cli.error"),
+            )
+            for span in (leaf, group)
+        ],
+    ) == (1, [("_OTHER", None, None), ("_OTHER", None, None)])
 
 
 @pytest.mark.usefixtures("stub_commands")

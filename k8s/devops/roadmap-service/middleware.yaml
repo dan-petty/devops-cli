@@ -25,3 +25,34 @@ spec:
     burst: 60
     sourceCriterion:
       requestHeaderName: Cf-Connecting-Ip
+---
+# Cap concurrent webhook requests per client IP at Traefik before they reach the single uvicorn
+# worker of roadmap-service (#9294).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: roadmap-service-in-flight
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  inFlightReq:
+    amount: 20
+    sourceCriterion:
+      requestHeaderName: Cf-Connecting-Ip
+---
+# Enforce the 25 MiB webhook payload limit (CONST_SERVICE_MAX_BODY_BYTES) at Traefik so oversized
+# bodies are rejected with HTTP 413 before reaching the Service pod (#9294).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: roadmap-service-body-limit
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: roadmap-service
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  buffering:
+    maxRequestBodyBytes: 26214400
+    memRequestBodyBytes: 2097152

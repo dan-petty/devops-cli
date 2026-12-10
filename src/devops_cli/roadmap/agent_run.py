@@ -64,6 +64,8 @@ from devops_cli.ai.schema_reflection import ViolationText
 from devops_cli.ai.spend import model_answer_labels, track_request_spend
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
+    CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
+    CONST_ROADMAP_REFINE_TOOL_MAX_LINES,
     CONST_ROADMAP_RUN_ERROR_CHARS,
     CONST_ROADMAP_RUN_ERROR_READ_CHARS,
     CONST_ROADMAP_RUN_TRACE_ARGUMENT_CHARS,
@@ -234,6 +236,44 @@ def cut_answer(text: str, cap: str | None) -> ToolReturn:
     return ToolReturn(text, metadata={"outcome": ToolOutcome.OK, "cut": cap})
 
 
+CUT_NOTICE = "(more lines are left out)"
+# The names of the caps that cut a tool answer, as the metadata of the answer and
+# `devops_cli_roadmap_tool_cuts_total` label them (#3241).
+CAP_LINES: Final[str] = "lines"
+CAP_CHARS: Final[str] = "chars"
+
+# Each formatted match line in `search_code` and in `research_grep` is cut to at most this many characters (#5462).
+SEARCH_LINE_CHARS: Final[int] = 200
+
+
+def cut_with_cap(
+    lines: list[str],
+    *,
+    max_chars: int = CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
+    char_cap: str = CAP_CHARS,
+) -> tuple[str, str | None]:
+    """At most `CONST_ROADMAP_REFINE_TOOL_MAX_LINES` lines and `max_chars` characters. The answer
+    ends at a whole line, and a line that passes `max_chars` alone is cut. An answer that has lost
+    text to either limit ends with a notice, so the model does not read it as the whole (#4341).
+    The second value names the cap that cut the answer (`CAP_LINES` or `char_cap`), or None when
+    no cap cut it (#3241)."""
+    kept: list[str] = []
+    size = 0
+    lost_lines = len(lines) > CONST_ROADMAP_REFINE_TOOL_MAX_LINES
+    lost_chars = False
+    for line in lines[:CONST_ROADMAP_REFINE_TOOL_MAX_LINES]:
+        size += len(line) + (1 if kept else 0)
+        if size > max_chars:
+            lost_chars = True
+            if not kept:
+                kept.append(line[:max_chars])
+            break
+        kept.append(line)
+    text = "\n".join(kept)
+    cap = char_cap if lost_chars else (CAP_LINES if lost_lines else None)
+    return (f"{text}\n{CUT_NOTICE}" if cap is not None else text), cap
+
+
 def empty_answer(text: str) -> ToolReturn:
     """The answer of a tool call that ran and found nothing, such as a search with no match: `text`
     is what the model reads, and the run reads the outcome `empty` (#3240)."""
@@ -246,6 +286,17 @@ def error_answer(text: str) -> ToolReturn:
     outcome `error`. A tool answers its failure so, and does not raise, so no call of the model
     can stop the run (#3240)."""
     return ToolReturn(text, metadata=ToolOutcome.ERROR)
+
+
+def refused_answer(text: str) -> ToolReturn:
+    """The answer of a tool call that a rule of the tool refused before it did any work, such as a
+    URL that `fetch_page` may not fetch: `text` is what the model reads, and the run reads the
+    outcome `error` with the error class `refused`. The class is in the answer, so no text of a
+    message has to match a token of `classify_tool_answer_error` (#9212)."""
+    return ToolReturn(
+        text,
+        metadata={"outcome": ToolOutcome.ERROR, "error_class": ToolErrorClass.REFUSED},
+    )
 
 
 class RunLimit(StrEnum):
@@ -918,6 +969,10 @@ def tool_counts_by_run(source: RunTrace | Iterable[RunTrace]) -> dict[int, dict[
 
 
 __all__ = [
+    "CAP_CHARS",
+    "CAP_LINES",
+    "CUT_NOTICE",
+    "SEARCH_LINE_CHARS",
     "TOOL_ERROR_CLASSES",
     "CallRecord",
     "RunLimit",
@@ -937,6 +992,8 @@ __all__ = [
     "completed_call_records",
     "completed_messages",
     "current_run_id",
+    "cut_answer",
+    "cut_with_cap",
     "drain_events",
     "empty_answer",
     "ensure_agent_run_context",
@@ -945,6 +1002,7 @@ __all__ = [
     "model_call_error",
     "ok_answer",
     "record_run_spend",
+    "refused_answer",
     "run_error_message",
     "stop_cause",
     "tool_counts_by_run",

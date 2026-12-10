@@ -5,29 +5,42 @@ inference time."""
 from __future__ import annotations
 
 import json
+import threading
+import time
 from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 import httpx2
 import pytest
+from pydantic_ai.models.test import TestModel
 
 from devops_cli.ai import context_budget
-from devops_cli.ai.client import network
+from devops_cli.ai.client import factory, network
 from devops_cli.ai.client import openai as openai_client
 from devops_cli.ai.client import unified as unified_client
 from devops_cli.ai.client.models import (
+    AIClientError,
     CallSampling,
     LLMResponse,
     RequestPriority,
     genai_provider_name,
 )
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.client.unified import LLMClient
+from devops_cli.ai.pydantic_ai_bridge import close_thread_event_loop, resolve_pydantic_ai_model
 from devops_cli.config.settings import AIConfig
 from devops_cli.models.ai import ChatMessage
-from devops_cli.telemetry.instruments import AI_GATEWAY_SLOT_WAIT, Instrument
+from devops_cli.telemetry.exporter import OtlpSignal
+from devops_cli.telemetry.instruments import (
+    AI_GATEWAY_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAITING,
+    Instrument,
+)
 from devops_cli.telemetry.semconv import load_genai_snapshot
 from devops_cli.telemetry.tracer import get_tracer, reset_tracer
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.llm_stream_fakes import (
     NDJSON,
     OPENAI_DONE,
@@ -36,6 +49,7 @@ from tests.support.llm_stream_fakes import (
     reply,
     serve_llm,
 )
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 INFERENCE_REQUIRED = load_genai_snapshot()["spans"]["gen_ai.inference.client"]["required"]
 
@@ -632,3 +646,195 @@ def test_chat_dispatch_span_records_reasoning_tokens_attribute(
     assert attrs.get("gen_ai.usage.input_tokens") == 20
     assert attrs.get("gen_ai.usage.output_tokens") == 50
     assert attrs.get("gen_ai.usage.reasoning.output_tokens") == 35
+
+
+# ── The model call slot of a structured call (#9272) ─────────────────────────────────────────
+
+_LOCAL_MODEL = "local/qwen3.8:27b"
+
+
+class _Verdict(StructuredReply):
+    """A structured reply that the pydantic-ai test model fills in."""
+
+    verdict: str
+
+
+class _Observed:
+    """The metrics that `network` emits, each with the name of the thread that emitted it."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.points: list[tuple[str, str, float, dict[str, Any]]] = []
+
+    def __call__(self, instrument: Instrument, value: float, attributes: Any = None) -> None:
+        with self.lock:
+            self.points.append(
+                (threading.current_thread().name, instrument.name, value, dict(attributes or {}))
+            )
+
+    def of(self, instrument: Instrument, thread: str) -> list[tuple[float, dict[str, Any]]]:
+        with self.lock:
+            return [
+                (value, attrs)
+                for name, metric, value, attrs in self.points
+                if (name, metric) == (thread, instrument.name)
+            ]
+
+    def waiting(self) -> float | None:
+        """The last value of the gauge of waiting calls, whichever thread set it."""
+        with self.lock:
+            values = [v for _, m, v, _ in self.points if m == AI_MODEL_CALL_SLOT_WAITING.name]
+        return values[-1] if values else None
+
+
+def _timed_spans(collector: FakeCollector) -> list[dict[str, Any]]:
+    """Each exported span as its name, ids and start and end time in nanoseconds."""
+    return [
+        {
+            "name": span["name"],
+            "id": span["spanId"],
+            "parent": span.get("parentSpanId"),
+            "start": int(span["startTimeUnixNano"]),
+            "end": int(span["endTimeUnixNano"]),
+        }
+        for payload in collector.payloads(OtlpSignal.TRACES)
+        for resource in payload["resourceSpans"]
+        for scope in resource["scopeSpans"]
+        for span in scope["spans"]
+    ]
+
+
+@pytest.fixture
+def slot_calls(monkeypatch: pytest.MonkeyPatch, web: WebFake) -> _Observed:
+    """A pydantic-ai test model for every structured call and the metrics of the slot, with the
+    gateway host faked. The model is resolved as a configured model is, so its agent makes the
+    `invoke_agent` and `chat` spans."""
+    model = resolve_pydantic_ai_model(TestModel(custom_output_text='{"verdict": "ok"}'))
+    monkeypatch.setattr(factory, "_client_override", model)
+    monkeypatch.setattr("devops_cli.ai.spend.track_request_spend", lambda **kwargs: None)
+    observed = _Observed()
+    monkeypatch.setattr(network, "emit", observed)
+    return observed
+
+
+def _structured_client() -> LLMClient:
+    return LLMClient(
+        AIConfig(
+            provider="gateway",
+            model=_LOCAL_MODEL,
+            gateway_url="http://example.com/v1",
+            allow_private_network=True,
+        ),
+        api_key="sk-test",
+        cache_enabled=False,
+    )
+
+
+def _structured_call_thread(
+    on_error: Callable[[AIClientError], None] | None = None,
+) -> threading.Thread:
+    """A started thread named `caller` that sends one structured call of the local tier. The thread
+    closes the event loop that the synchronous agent run opened on it, so the garbage collector
+    of a later test finds no open loop."""
+
+    def call() -> None:
+        try:
+            _structured_client().chat_structured("sys", "hi", _Verdict, use_cache=False)
+        except AIClientError as exc:
+            if on_error is None:
+                raise
+            on_error(exc)
+        finally:
+            close_thread_event_loop()
+
+    caller = threading.Thread(target=call, name="caller")
+    caller.start()
+    return caller
+
+
+def _held_slot(model: str) -> tuple[threading.Thread, threading.Event]:
+    """A thread that holds the slot of `model`'s tier until the returned event is set."""
+    held, free = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with network.model_call_slot(model):
+            held.set()
+            free.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    holder = threading.Thread(target=hold, name="holder")
+    holder.start()
+    assert held.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    return holder, free
+
+
+def test_a_structured_call_waits_for_its_slot_before_its_chat_span(
+    otlp: FakeCollector, slot_calls: _Observed
+) -> None:
+    """A structured call whose slot another thread holds waits in an `ai.llm.model_call_slot`
+    span under its `ai.client.chat_structured` span, and its `chat` span starts after the slot
+    is free, so the model latency holds no queue time (#9272)."""
+    network.set_model_call_limit(1)
+    holder, free = _held_slot(_LOCAL_MODEL)
+    caller = _structured_call_thread()
+    assert wait_until(lambda: slot_calls.waiting() == 1)
+
+    freed_ns = time.time_ns()
+    free.set()
+    caller.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    holder.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    spans = _timed_spans(otlp)
+    (structured,) = [span for span in spans if span["name"] == "ai.client.chat_structured"]
+    (slot,) = [
+        span
+        for span in spans
+        if span["name"] == "ai.llm.model_call_slot" and span["parent"] == structured["id"]
+    ]
+    (chat,) = [span for span in spans if span["name"].startswith("chat ")]
+    assert (chat["start"] >= freed_ns, slot["end"] <= chat["start"]) == (True, True)
+    assert [
+        (attrs["tier"], attrs["outcome"], value > 0)
+        for value, attrs in slot_calls.of(AI_MODEL_CALL_SLOT_WAIT, "caller")
+    ] == [("local", "ok", True)]
+
+
+def test_a_slot_wait_past_its_timeout_fails_the_structured_call(
+    otlp: FakeCollector, slot_calls: _Observed
+) -> None:
+    """A structured call that cannot take its slot within the slot timeout raises
+    `AIClientError` and records `outcome="timeout"`, and sends no model request (#9272)."""
+    network.set_model_call_limit(1, timeout_seconds=0.01)
+    holder, free = _held_slot(_LOCAL_MODEL)
+    errors: list[AIClientError] = []
+
+    caller = _structured_call_thread(errors.append)
+    caller.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    free.set()
+    holder.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    chats = [span for span in _timed_spans(otlp) if span["name"].startswith("chat ")]
+    assert (len(errors), chats) == (1, [])
+    assert [
+        (attrs["tier"], attrs["outcome"])
+        for _, attrs in slot_calls.of(AI_MODEL_CALL_SLOT_WAIT, "caller")
+    ] == [("local", "timeout")]
+
+
+def test_the_gauge_of_waiting_calls_follows_a_structured_call(slot_calls: _Observed) -> None:
+    """The gauge of waiting calls reads 1 while a structured call waits for its slot and 0 once
+    the call takes it (#9272)."""
+    network.set_model_call_limit(1)
+    holder, free = _held_slot(_LOCAL_MODEL)
+    caller = _structured_call_thread()
+
+    assert wait_until(lambda: slot_calls.waiting() == 1)
+    while_waiting = slot_calls.waiting()
+    free.set()
+    caller.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+    holder.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert (while_waiting, slot_calls.waiting()) == (1, 0)
+    assert slot_calls.of(AI_MODEL_CALL_SLOT_WAITING, "caller") == [
+        (1, {"tier": "local"}),
+        (0, {"tier": "local"}),
+    ]

@@ -19,7 +19,7 @@ import re
 import subprocess
 import threading
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import quote
@@ -278,9 +278,10 @@ def _git_output(root: Path, *args: str, timeout: float) -> str | None:
 
 
 def get_git_tag_entries(root: Path) -> list[tuple[str, datetime.datetime]]:
-    """Return release git tags sorted chronologically by creation date."""
+    """Return release git tags sorted chronologically by creation date. The name has no prefix:
+    `%(refname:short)` writes `tags/<name>` for a tag whose name a branch has too (#9290)."""
     output = _git_output(
-        root, "tag", "-l", "v*", "--format=%(refname:short)|%(creatordate:iso8601)", timeout=15
+        root, "tag", "-l", "v*", "--format=%(refname:lstrip=2)|%(creatordate:iso8601)", timeout=15
     )
     if output is None:
         return []
@@ -325,34 +326,100 @@ def extract_commits_and_prs(root: Path, prev_tag: str | None, tag: str) -> tuple
     return effective_commits, len(prs)
 
 
-def get_item_releases(root: Path) -> dict[int, str]:
+_HISTORY_FORMAT: Final[str] = "--format=%H%x00%P%x00%D%x00%B%x1e"
+"""One record of the history of `get_item_releases`: the hash, the parents, the decorations and the
+message of a commit. The NUL byte and the record separator cannot occur in a commit message."""
+_HISTORY_TIMEOUT_SECONDS: Final[int] = 30
+_TAG_DECORATION_PREFIX: Final[str] = "tag: "
+
+
+def _tag_commits(
+    records: Mapping[str, tuple[list[str], list[int]]], tagged: Mapping[str, list[str]]
+) -> dict[str, str]:
+    """The commit of each `v*` tag, from the decorations of the history."""
+    return {tag: commit for commit, tags in tagged.items() for tag in tags if commit in records}
+
+
+def get_item_releases(
+    root: Path, tag_entries: Sequence[tuple[str, datetime.datetime]] | None = None
+) -> dict[int, str]:
     """The first `v*` tag whose commits close each issue with a closing keyword (#2702).
 
     release-please copies the `Closes #<issue>` footer of each squash commit into the release
-    commit of the tag, so the tag ranges of the git repository at `root` give the release of
-    each closed issue with no GitHub call. A commit after the last tag releases no issue.
+    commit of the tag, so the history of the git repository at `root` gives the release of each
+    closed issue with no GitHub call. One `git log` reads the commits that every `v*` tag reaches,
+    with their parents (#9195). Then the tags, in the order of their creation, each take the
+    commits that they reach and no earlier tag reached, as the range between two tags gave them,
+    and the closing references of those commits belong to the tag. A commit that no tag reaches
+    releases no issue. `tag_entries` is the list of `get_git_tag_entries`, when the caller has it.
     """
+    entries = get_git_tag_entries(root) if tag_entries is None else list(tag_entries)
+    if not entries:
+        return {}
+    made_at = {tag: index for index, (tag, _) in enumerate(entries)}
+    output = _git_output(
+        root,
+        "log",
+        "--decorate-refs=refs/tags/v*",
+        "--tags=v*",
+        _HISTORY_FORMAT,
+        timeout=_HISTORY_TIMEOUT_SECONDS,
+    )
+    records: dict[str, tuple[list[str], list[int]]] = {}
+    tagged: dict[str, list[str]] = {}
+    for record in (output or "").split("\x1e"):
+        parts = record.lstrip("\n").split("\x00", 3)
+        if len(parts) != 4:
+            continue
+        commit, raw_parents, refs, body = parts
+        records[commit] = (
+            raw_parents.split(),
+            [int(number) for number in _CLOSING_REF_RE.findall(body)],
+        )
+        # A name of a ref holds no space, so ", " ends one decoration and a comma may be in a name.
+        tags = [
+            ref.strip().removeprefix(_TAG_DECORATION_PREFIX)
+            for ref in refs.split(", ")
+            if ref.strip().startswith(_TAG_DECORATION_PREFIX)
+        ]
+        tagged[commit] = [tag for tag in tags if tag in made_at]
+
     releases: dict[int, str] = {}
-    prev_tag: str | None = None
-    for tag, _ in get_git_tag_entries(root):
-        rev_range = f"{prev_tag}..{tag}" if prev_tag else tag
-        body = _git_output(root, "log", "--format=%B", rev_range, timeout=15) or ""
-        for number in _CLOSING_REF_RE.findall(body):
-            releases.setdefault(int(number), tag)
-        prev_tag = tag
+    reached: set[str] = set()
+    for tag, commit in sorted(_tag_commits(records, tagged).items(), key=lambda t: made_at[t[0]]):
+        stack = [commit]
+        while stack:
+            current = stack.pop()
+            if current in reached or current not in records:
+                continue
+            reached.add(current)
+            parents, numbers = records[current]
+            for number in numbers:
+                releases.setdefault(number, tag)
+            stack.extend(parents)
     return releases
 
 
-def get_release_cadence_metrics(root: Path, limit: int = 10) -> list[ReleaseCadenceMetric]:
-    """Compute release frequency, interval cadence, and PR counts across releases."""
-    tag_entries = get_git_tag_entries(root)
-    if not tag_entries:
+def get_release_cadence_metrics(
+    root: Path,
+    limit: int = 10,
+    tag_entries: Sequence[tuple[str, datetime.datetime]] | None = None,
+) -> list[ReleaseCadenceMetric]:
+    """Compute release frequency, interval cadence, and PR counts across releases.
+
+    The walk reads git only for the newest `limit` tags: the tag before them gives its name and
+    its date, and nothing else (#9195). `tag_entries` is the list of `get_git_tag_entries`, when
+    the caller has it."""
+    entries = get_git_tag_entries(root) if tag_entries is None else list(tag_entries)
+    if not entries:
         return []
 
+    first_kept = max(0, len(entries) - limit) if limit > 0 else 0
     metrics: list[ReleaseCadenceMetric] = []
-    for idx, (tag, dt) in enumerate(tag_entries):
-        prev_dt = tag_entries[idx - 1][1] if idx > 0 else dt
-        prev_tag = tag_entries[idx - 1][0] if idx > 0 else None
+    for idx in range(first_kept, len(entries)):
+        tag, dt = entries[idx]
+        prev_dt = entries[idx - 1][1] if idx > 0 else dt
+        prev_tag = entries[idx - 1][0] if idx > 0 else None
         interval_days = round((dt - prev_dt).total_seconds() / 86400.0, 1) if idx > 0 else 0.0
         commits, prs = extract_commits_and_prs(root, prev_tag, tag)
         metrics.append(
@@ -366,7 +433,7 @@ def get_release_cadence_metrics(root: Path, limit: int = 10) -> list[ReleaseCade
         )
 
     # Return latest releases first
-    return list(reversed(metrics[-limit:]))
+    return list(reversed(metrics))
 
 
 def calculate_pass_rate(passed: int, failed: int) -> float:
@@ -1073,10 +1140,13 @@ def collect_project_metrics_report(
         if session is not None
         else (getattr(roadmap, "_session", None) or get_github_session())
     )
+    tag_entries = get_git_tag_entries(project_root)
     items = get_item_metrics(
-        roadmap, get_item_releases(project_root), milestone_filter=milestone_filter
+        roadmap, get_item_releases(project_root, tag_entries), milestone_filter=milestone_filter
     )
-    releases = get_release_cadence_metrics(project_root, limit=release_limit)
+    releases = get_release_cadence_metrics(
+        project_root, limit=release_limit, tag_entries=tag_entries
+    )
     workflow_run_metrics = (
         get_ci_workflow_metrics(target_repo, limit=ci_limit, session=active_session)
         if workflow_runs

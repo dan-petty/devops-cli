@@ -15,6 +15,11 @@ from typing import Any
 import pytest
 import yaml
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_REFINE_END_MARKER,
+    CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS,
+)
 from devops_cli.roadmap.job_result import FIRST_PASS, SUCCESS_RESULTS, RoadmapJob
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
@@ -26,6 +31,7 @@ from devops_cli.roadmap.steps.retitle import (
     RULE_MISSING_SECTION_PREFIX,
     RULE_TITLE_LENGTH,
     RULE_UNLISTED_TYPE,
+    reset_forms_reads,
     run_retitle_step,
 )
 from devops_cli.roadmap.stores.store import ItemField, RetitleRecordKey
@@ -33,6 +39,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_RETITLE_ERRORS_TOTAL,
     ROADMAP_RETITLE_FAULTS_TOTAL,
 )
+from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.kubernetes import FakeCluster
 from tests.support.fakes.model import ModelFake
@@ -317,3 +324,124 @@ def test_retitle_step_form_parsing_clear_and_dry_run_edges(tmp_path: Path) -> No
 
     with pytest.raises(GitHubOperationError, match="gh down"):
         run_retitle_step(_FailingStore(repo=REPO), repo=REPO, required_sections_by_form=())
+
+
+FORM = (
+    "name: Bug\nbody:\n"
+    "  - type: textarea\n    id: desc\n"
+    "    attributes:\n      label: Problem Description\n"
+    "    validations:\n      required: true\n"
+)
+PERSON_TEXT = "### Problem Description\n\nSomething broke."
+
+
+def _with_refine_section(person_text: str, sha: str, section: str = "## Proposed design") -> str:
+    """The body of an item after a refine round: the text of a person, then the section of the
+    refine job with its `checked-at` line (#9196)."""
+    return (
+        f"{person_text}\n\n{CONST_ROADMAP_REFINE_START_MARKER}\n"
+        f"<!-- checked-at: sha={sha} -->\n{section}\n{CONST_ROADMAP_REFINE_END_MARKER}\n"
+    )
+
+
+def _store_with_form() -> InMemoryRoadmapStore:
+    store = InMemoryRoadmapStore(repo=REPO)
+    store.seed_file(".github/ISSUE_TEMPLATE/bug.yml", FORM)
+    return store
+
+
+def test_retitle_step_checked_at_change_sends_no_second_write() -> None:
+    """A refine round that changes only the `checked-at` line leaves the digest as it was, so the
+    next sweep checks the item no more (#9196)."""
+    store = _store_with_form()
+    num = store.seed_issue(
+        "fix(roadmap): short ok",
+        body=_with_refine_section("No template headings here.", "a" * 40),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+    first = run_retitle_step(store, repo=REPO)
+    checked = store.item(num).job_record.get(RetitleRecordKey.CHECKED)  # type: ignore[union-attr]
+
+    store.write_issue_body(num, _with_refine_section("No template headings here.", "b" * 40))
+    second = run_retitle_step(store, repo=REPO)
+
+    assert (len(first.lines), second.lines) == (1, ())
+    assert store.item(num).job_record.get(RetitleRecordKey.CHECKED) == checked  # type: ignore[union-attr]
+
+
+def test_retitle_step_section_heading_only_in_refine_section_is_missing() -> None:
+    """The check reads the text that the digest covers, so a heading that only the refine
+    section holds does not count (#9196)."""
+    store = _store_with_form()
+    num = store.seed_issue(
+        "fix(roadmap): short ok",
+        body=_with_refine_section("No template headings here.", "a" * 40, PERSON_TEXT),
+        fields={ItemField.PRIORITY: "P2-Medium"},
+    )
+
+    report = run_retitle_step(store, repo=REPO)
+
+    assert report.lines[0].fault == f"{RULE_MISSING_SECTION_PREFIX}Problem Description"
+    assert store.item(num).job_record.get(RetitleRecordKey.FAULT) == (  # type: ignore[union-attr]
+        f"{RULE_MISSING_SECTION_PREFIX}Problem Description"
+    )
+
+
+def test_retitle_step_changed_title_or_person_text_checks_again() -> None:
+    """A new title or a new text of a person changes the digest, so the item gets a new check."""
+    store = _store_with_form()
+    num = store.seed_issue(
+        "fix(roadmap): short ok", body=PERSON_TEXT, fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    run_retitle_step(store, repo=REPO)
+    marks = [store.item(num).job_record.get(RetitleRecordKey.CHECKED)]  # type: ignore[union-attr]
+
+    store.rename_by_hand(num, "fix(roadmap): another short title")
+    renamed = run_retitle_step(store, repo=REPO)
+    marks.append(store.item(num).job_record.get(RetitleRecordKey.CHECKED))  # type: ignore[union-attr]
+    store.write_issue_body(num, PERSON_TEXT + "\n\nMore.")
+    edited = run_retitle_step(store, repo=REPO)
+    marks.append(store.item(num).job_record.get(RetitleRecordKey.CHECKED))  # type: ignore[union-attr]
+
+    assert (len(renamed.lines), len(edited.lines), len(set(marks))) == (1, 1, 3)
+
+
+def test_retitle_step_no_item_to_check_reads_no_form() -> None:
+    """A run with no item that needs a check lists no template folder (#9196)."""
+    store = _store_with_form()
+    num = store.seed_issue(
+        "fix(roadmap): short ok", body=PERSON_TEXT, fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    run_retitle_step(store, repo=REPO)
+    reset_forms_reads()
+    store.listed.clear()
+
+    report = run_retitle_step(store, repo=REPO)
+
+    assert (report.lines, store.listed, store.item(num) is not None) == ((), [], True)
+
+
+def test_retitle_step_forms_cache_serves_a_second_run(clock: ClockFake) -> None:
+    """Two runs inside the hour read the template folder once, and a run after the hour reads
+    it again (#9196)."""
+    store = _store_with_form()
+    store.seed_issue(
+        "fix(roadmap): first ok", body=PERSON_TEXT, fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    run_retitle_step(store, repo=REPO)
+    store.seed_issue(
+        "fix(roadmap): second ok", body="No headings.", fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    second = run_retitle_step(store, repo=REPO)
+    inside = list(store.listed)
+    clock.sleep(CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS + 1)
+    store.seed_issue(
+        "fix(roadmap): third ok", body=PERSON_TEXT, fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+    run_retitle_step(store, repo=REPO)
+
+    assert (second.lines[0].result, inside, store.listed) == (
+        "fault",
+        [".github/ISSUE_TEMPLATE"],
+        [".github/ISSUE_TEMPLATE"] * 2,
+    )

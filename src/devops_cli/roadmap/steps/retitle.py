@@ -15,14 +15,21 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
 import yaml
+from cachetools import TTLCache
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS,
+    CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE,
+)
 from devops_cli.config.defaults import DEFAULT_ROADMAP_RETITLE_LIMIT
+from devops_cli.core import clock
 from devops_cli.exceptions.git import (
     GitHubFileNotFoundError,
     GitHubNotAnIssueError,
@@ -30,6 +37,7 @@ from devops_cli.exceptions.git import (
     GitHubOperationError,
     GitHubRateLimitError,
 )
+from devops_cli.roadmap.body_hash import text_of_a_person
 from devops_cli.roadmap.commit_title import commit_summary, commit_type, unlisted_type
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
@@ -155,7 +163,37 @@ def _forms_from_directory(template_dir: Path) -> tuple[tuple[str, ...], ...]:
     return tuple(forms)
 
 
-def _forms_from_store(store: RoadmapStore, _repo: str) -> tuple[tuple[str, ...], ...]:
+_forms_reads: TTLCache[str, tuple[tuple[str, ...], ...]] = TTLCache(
+    maxsize=CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE,
+    ttl=CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS,
+    timer=lambda: clock.monotonic(),
+)
+"""The last complete read of the issue forms, by the name of the repository. A sweep inside the
+hold sends no request for the forms (#9196)."""
+_forms_reads_lock = threading.Lock()
+
+
+def reset_forms_reads() -> None:
+    """Forget the held forms, as a new process holds none (#9196)."""
+    with _forms_reads_lock:
+        _forms_reads.clear()
+
+
+def _forms_from_store(store: RoadmapStore, repo: str) -> tuple[tuple[str, ...], ...]:
+    """The required labels of each issue form of `repo`, read from GitHub at most once an hour. A
+    read that raises leaves nothing held. A folder or a file that GitHub does not have is a result
+    and is held."""
+    with _forms_reads_lock:
+        held = _forms_reads.get(repo)
+    if held is not None:
+        return held
+    forms = _read_forms(store)
+    with _forms_reads_lock:
+        _forms_reads[repo] = forms
+    return forms
+
+
+def _read_forms(store: RoadmapStore) -> tuple[tuple[str, ...], ...]:
     try:
         files = store.repository_files(_TEMPLATE_DIR)
     except GitHubFileNotFoundError, GitHubNotFoundError, AttributeError:
@@ -256,7 +294,7 @@ def _evaluate_item(
                 item=item.number, result=RetitleResult.SKIPPED, reason="person_edit"
             )
 
-    missing = _missing_sections(item.body, forms)
+    missing = _missing_sections(text_of_a_person(item.body), forms)
     faults = [*t_faults, *(f"{RULE_MISSING_SECTION_PREFIX}{label}" for label in missing)]
     if faults:
         fault_str = ",".join(faults)
@@ -277,6 +315,19 @@ def _evaluate_item(
     store.set_marks(item, marks)
     log_job_result(RoadmapJob.RETITLE, repo, item.number, RetitleResult.CLEAR.value)
     return RetitleCheckLine(item=item.number, result=RetitleResult.CLEAR)
+
+
+def _forms_of_run(
+    store: RoadmapStore,
+    repo: str,
+    template_dir: Path | None,
+    required_sections_by_form: Sequence[Sequence[str]] | None,
+) -> tuple[tuple[str, ...], ...]:
+    if required_sections_by_form is not None:
+        return tuple(tuple(s) for s in required_sections_by_form)
+    if template_dir is not None:
+        return _forms_from_directory(template_dir)
+    return _forms_from_store(store, repo)
 
 
 def run_retitle_step(
@@ -314,16 +365,9 @@ def run_retitle_step(
             ),
             key=lambda item: item.number,
         )
-        forms = (
-            tuple(tuple(s) for s in required_sections_by_form)
-            if required_sections_by_form is not None
-            else (
-                _forms_from_directory(template_dir)
-                if template_dir is not None
-                else _forms_from_store(store, repo)
-            )
-        )
-        for item in items[:cap]:
+        due = items[:cap]
+        forms = _forms_of_run(store, repo, template_dir, required_sections_by_form) if due else ()
+        for item in due:
             with attempt_context():
                 try:
                     lines.append(_evaluate_item(store, repo, item, forms))

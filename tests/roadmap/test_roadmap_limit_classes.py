@@ -115,6 +115,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "was 20; the window ends the run first",
     ),
+    "CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS": (
+        "guard",
+        "the requests of one review of a refine proposal; a review reads a few files",
+    ),
+    "CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS": (
+        "guard",
+        "the tool calls of one review of a refine proposal",
+    ),
     "CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS": (
         "kept",
         "the calls one turn can make; sets when the tools go",
@@ -163,6 +171,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_PHASE_JSON_MAX_BYTES": (
         "guard",
         "the most bytes of each JSON output of the agent phase that publish reads as data (#6601)",
+    ),
+    "CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES": (
+        "guard",
+        "the most bytes of the docs-audit groups that publish reads as data (#9270)",
     ),
     "CONST_ROADMAP_REFINE_MAX_BODY_CHARS": (
         "kept",
@@ -432,6 +444,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "the brain digest of one check (ADR 0023); a quarter of the ADR cap",
     ),
     "DEFAULT_ROADMAP_RETITLE_LIMIT": ("setting", "items that one retitle run examines"),
+    "CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE": (
+        "kept",
+        "repositories whose issue forms one process holds",
+    ),
+    "CONST_ROADMAP_RETITLE_FORMS_CACHE_SECONDS": (
+        "other",
+        "the age at which held issue forms are read again",
+    ),
     "DEFAULT_ROADMAP_ALTERNATIVES_LIMIT": ("kept", "items of one round"),
     "DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT": (
         "setting",
@@ -494,6 +514,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "CONST_ROADMAP_IMPLEMENT_REASON_CHARS": (
         "kept",
         "GitHub comment of 65,536 characters, read by a person",
+    ),
+    "CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS": (
+        "kept",
+        "one Job log line that Loki reads; the stop comment keeps the whole reason",
     ),
     "CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS": (
         "kept",

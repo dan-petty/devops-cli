@@ -82,6 +82,34 @@ def test_ready_cmd_head_moved_exits_one(cli: Cli, monkeypatch: pytest.MonkeyPatc
     assert "head moved" in result.output
 
 
+def test_ready_cmd_stops_on_a_moved_head_of_github(
+    cli: Cli, github_api_and_gh: tuple[GitHubApiFake, ProcessFake]
+) -> None:
+    """The command reads the head on GitHub and shows a moved head to the person (#9273)."""
+    api, gh = github_api_and_gh
+    api.route(
+        "GET",
+        "/repos/owner/repo/pulls/42",
+        github_json({"state": "open", "draft": True, "merged": False, "head": {"sha": "f" * 40}}),
+    )
+
+    result = cli(
+        "roadmap",
+        "step",
+        "ready",
+        "--repo",
+        "owner/repo",
+        "--pull",
+        "42",
+        "--head",
+        "1234567890ab",
+        "--force",
+    )
+
+    ready = [call for call in gh.calls if call.argv[1:3] == ("pr", "ready")]
+    assert (result.exit_code, "head moved" in result.output, ready) == (1, True, [])
+
+
 def test_ready_cmd_dry_run_exits_zero(cli: Cli) -> None:
     result = cli(
         "roadmap",

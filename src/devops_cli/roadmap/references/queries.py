@@ -9,8 +9,14 @@ for an item. The merge takes a rule query first and then a query of the model in
 with many code spans leaves a place for a query of the model. A skip-class item has no model reply
 and sends the rule queries only.
 
-A query is plain words. A colon and a quote leave it, so no text of an item names a search
-qualifier such as `repo:` of another repository.
+A query is plain words: each word holds only letters, digits, `_`, `.`, `/` and `-`, and no word
+starts with `-`. Each other character, such as a colon, a quote, a parenthesis or an angle
+bracket, splits words, and the `-` at the start of a word leaves it. The words `AND`, `OR` and
+`NOT`, in each case, leave the query, because GitHub search reads them as operators. Thus no text of an item
+names a search qualifier such as `repo:` of another repository, a group, an operator, or a word
+that the search must exclude. GitHub code search refused such queries with HTTP 422 (#9274). The
+words of a query keep their form when they pass again, so a rule query and a query of the model
+have the same form after the merge.
 
 Each query passes the guard of the web search (`devops_cli.ai.web_search`) before it reaches a
 provider or the decision point: the guard refuses a secret, an e-mail address, a private address
@@ -23,6 +29,7 @@ result `refused`.
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Iterable, Iterator, Sequence
 from itertools import chain, zip_longest
 
@@ -40,11 +47,21 @@ _CODE_SPAN = "code_inline"
 # The two words that start an import statement of Python (the language grammar).
 _IMPORT_STARTS = ("import ", "from ")
 _MIN_QUERY_CHARS = 3
+# A word of a query: letters, digits, `_`, `.`, `/` and `-`. Every other character splits words.
+_WORD = re.compile(r"[\w./-]+")
+# GitHub search excludes the results of a word that starts with this character.
+_EXCLUDE = "-"
+# GitHub search reads these words as operators: `NOT` excludes the next word, and a query with
+# more than five operators gets HTTP 422. The docs of GitHub do not say if the operators are
+# case-sensitive, so a query drops these words in each case.
+_OPERATORS = frozenset({"AND", "OR", "NOT"})
 
 
 def _plain(text: str) -> str:
-    """`text` as the words of one query: one line, with no colon and no quote."""
-    return " ".join(text.replace(":", " ").replace('"', " ").split())
+    """`text` as the words of one query: one line of words, with no word that starts with `-` and
+    no operator of GitHub search."""
+    words = (word.lstrip(_EXCLUDE) for word in _WORD.findall(text))
+    return " ".join(word for word in words if word and word.upper() not in _OPERATORS)
 
 
 def _is_import(line: str) -> bool:

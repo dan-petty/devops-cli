@@ -25,6 +25,7 @@ VERDICT: dict[str, Any] = {"reason": "The premise is false.", "evidence": "READM
 
 def test_schema_lists_both_keys_as_required() -> None:
     assert RefineReply.model_json_schema()["required"] == ["proposal", "cannot_build"]
+    assert "json_schema_extra" not in RefineReply.model_config
 
 
 @pytest.mark.parametrize(

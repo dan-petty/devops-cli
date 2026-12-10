@@ -89,7 +89,7 @@ def _fake_github(
     for module in (fix_conflict, fix_conflict_phases, phases_checkout):
         monkeypatch.setattr(module, "get_github_session", lambda: FakeSession())
     monkeypatch.setattr(fix_conflict_phases, "CONST_GITHUB_CLONE_URL", str(origin))
-    monkeypatch.setattr(fix_conflict_phases, "merged_workflows", lambda *_: ())
+    monkeypatch.setattr(fix_conflict_phases, "plan_workflows", lambda *_: ())
     return statuses
 
 

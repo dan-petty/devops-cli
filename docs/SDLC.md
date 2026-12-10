@@ -343,8 +343,8 @@ gitGraph
   - **No Internal References or Numeric IDs**: Never include internal review session timestamps (e.g. `164259`, `003105`), review IDs, subagent IDs, or arbitrary numbers.
 - **Declarative Code Ownership (`.github/CODEOWNERS`)**: Pull requests automatically assign reviews based on touched file paths (Core CLI, AI/MCP, K8s, Security, CI/CD).
 - **Automated Dependency Updates (`.github/renovate.json`)**:
-  - Service repositories extend `renovate/base.json` from dan-petty/infra (`github>dan-petty/infra//renovate/base`); `.github/renovate.json` extends it with repo-specific rules and enables `pre-commit` with no disabled managers.
-  - Security fixes (`vulnerabilityAlerts`) use GitHub auto-merge and Renovate merges each update after its checks pass, including major updates and pins, except updates that `dependencyDashboardApproval` holds (see [Machine Merges](#machine-merges)).
+  - Service repositories extend `renovate/base.json` from dan-petty/github-workflows (`github>dan-petty/github-workflows//renovate/base`); `.github/renovate.json` extends it with repo-specific rules and enables `pre-commit` with no disabled managers.
+  - Every Renovate update—including major updates, pins, lock file maintenance, and security fixes (`vulnerabilityAlerts`)—enables GitHub native squash auto-merge (`platformAutomerge: true`) with no `dependencyDashboardApproval` holds, and GitHub merges each pull request after the required checks of the `main` ruleset pass (see [Machine Merges](#machine-merges)).
   - Ecosystem groups (`separateMinorPatch: true`), cross-manager tool groups (`uv`, `ruff`, `rumdl`, `actionlint`), and weekly lockfile maintenance (`uv lock --upgrade`, root `package-lock.json`) run in UTC under Renovate defaults; security alerts allow at most 4 open PRs, while `copier` (`* * * * 1` single branch) and noisy images (`renovate`, `searxng`) run on Monday (UTC) alongside `separateMinorPatch: false` on `dan-petty/github-workflows` workflow callers.
   - Base images in `Dockerfile` (including `devtools`, #4361), `openspec`, `uv`, `node`, lockfile maintenance, and updates touching `src/devops_cli/` (#5585, #4363, #6061) use `fix(deps)` so they appear in changelog entries; other updates use `chore(deps)`.
   - Custom regex managers match setup-uv Python minor pins, type checkers, and `^k8s/devops/.+\.ya?ml$`; an OpenSpec bump needs no other edit (#8053), and devcontainer bumps update `devcontainer-lock.json`.
@@ -362,7 +362,7 @@ gitGraph
 
 Only a person merges a pull request outside homelab except for these three machine merges (agents merge homelab pull requests after the vetting):
 
-1. **Renovate**: Renovate merges each update after its checks pass, including major updates and pins, except updates that `dependencyDashboardApproval` holds. Security fixes (`vulnerabilityAlerts`) use GitHub auto-merge after required checks pass.
+1. **Renovate**: Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on every update—including major updates, pins, lock file maintenance, and security fixes (`vulnerabilityAlerts`)—with no `dependencyDashboardApproval` holds; GitHub merges each pull request after the required checks of `main` pass.
 2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token, and the scheduled workflow `release-merge.yml` or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
 3. **Repository onboarding**: `devops repos onboard` row 11 marks a template pull request ready and turns on auto-merge ([ADR 0035](adr/0035-the-onboard-command-owns-the-repository-settings.md)); outside homelab, agents open it as a draft for a person to merge.
 - **Human Review Round (`tuicr`)**: When a person reviews a diff in `tuicr` and leaves `issue`, `question`, or `nit` comments (`.devops/tuicr.config.toml`):
