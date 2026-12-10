@@ -46,6 +46,7 @@ from devops_cli.output import (
     print_success,
     print_table,
     print_warning,
+    write_stderr,
     write_stdout,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
@@ -134,17 +135,22 @@ def _prepare_tf_stack_run(target: Path, *, action: str, dry_run: bool) -> dict[s
 
 
 def _run_tofu(
-    cmd: Sequence[str], target: Path, env: dict[str, str] | None = None
+    cmd: Sequence[str], target: Path, env: dict[str, str] | None = None, *, show: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run one OpenTofu command in `target`. A child that exits non-zero stops the command with
     its error lines and its exit code (#9323). `check=True` keeps the error flag and the masked
-    error sample on the span of the failed child."""
+    error sample on the span of the failed child. A child that exits 0 has its output shown, as
+    `tofu` shows it, unless the caller sets `show=False` to read the output itself (#9327)."""
     from devops_cli.tf.analysis import tofu_failure
 
     try:
-        return run_subprocess(
+        result = run_subprocess(
             list(cmd), cwd=target, env=env, check=True, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
         )
+        if show:
+            write_stdout(result.stdout or "")
+            write_stderr(result.stderr or "")
+        return result
     except subprocess.CalledProcessError as exc:
         failed = subprocess.CompletedProcess(exc.cmd, exc.returncode, exc.stdout, exc.stderr)
         raise tofu_failure(failed, cmd) from exc
@@ -366,7 +372,7 @@ def tf_output(
         render_request_plan(f"Plan for OpenTofu output in {target}", requests)
         return
 
-    result = _run_tofu(cmd, target, tf_child_env(target))
+    result = _run_tofu(cmd, target, tf_child_env(target), show=False)
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         try:
             payload = json.loads(result.stdout)

@@ -158,6 +158,38 @@ def test_a_failed_tofu_child_shows_its_error_lines_and_exit_code(
     assert "UNEXPECTED_ERROR" not in result.output
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["init"],
+        ["plan"],
+        ["validate"],
+        ["fmt"],
+        ["show"],
+        ["state", "list"],
+        ["import", "aws_s3_bucket.logs", "logs"],
+    ],
+    ids=lambda argv: " ".join(argv),
+)
+def test_a_tofu_child_that_succeeds_shows_its_output(
+    argv: list[str], temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+) -> None:
+    """The command shows what `tofu` wrote: a plan, a state list, a warning. Before, it showed
+    its own header and success line only, so the output of a child that exited 0 was lost
+    (#9327)."""
+    process_fake.answer(
+        "tofu", ProcessAnswer(stdout="aws_s3_bucket.logs\n", stderr="Warning: deprecated\n")
+    )
+
+    result = runner.invoke(app, [argv[0], str(temp_tf_dir), *argv[1:]])
+
+    assert result.exit_code == 0, result.output
+    assert ("aws_s3_bucket.logs" in result.output, "Warning: deprecated" in result.output) == (
+        True,
+        True,
+    )
+
+
 def test_a_plan_with_changes_and_a_detailed_exit_code_shows_the_plan_and_exits_two(
     temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
 ) -> None:
