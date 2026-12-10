@@ -43,7 +43,7 @@ Chosen option: "Three phases in their own containers, with the agent outputs rea
 - `publish` reads the agent outputs as data: a size limit, no link, no FIFO, enums and numbers, and masked text. In a new repository, it applies each patch with `git apply --index` as one bot commit. It refuses a new or changed link, a gitlink, a `.gitmodules` change and a workflow file that the merged plan does not name.
 - `publish` takes the push target from GitHub and from the state of `prepare`, checks the claim again before the push, and pushes with `--force-with-lease`. Stage `publish` also runs `openspec validate --strict` on the new tree. The required checks of the pull request are the gate ([ADR 0043](0043-required-checks-and-main-ruleset-gate-merges.md)).
 - The phases use plain git commands, with no `read-tree`, `write-tree` or `commit-tree`.
-- The pod is the sandbox: no ServiceAccount token, UID 1000, a read-only root, no capability, and the egress of the namespace perimeter. The shell of the agent is not a security boundary.
+- The pod is the sandbox: no ServiceAccount token, UID 10001, a read-only root, no capability, and the egress of the namespace perimeter. The shell of the agent is not a security boundary.
 - No code makes a Job from the run Job template of ADR 0018. The template and its controls stay for the review scan Job that the owner chose on 2026-12-04 (#5243). The controls include no credential and a read-only checkout.
 
 ### Consequences
