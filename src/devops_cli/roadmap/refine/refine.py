@@ -136,6 +136,7 @@ acts as (`actor`) answers nothing.
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import itertools
 import json
@@ -150,7 +151,6 @@ from enum import StrEnum
 from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
-from urllib.parse import urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -212,6 +212,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
+    CONST_SERVICE_JOB_RESULT_ERROR,
+    CONST_SERVICE_JOB_RESULT_SUCCESS,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
@@ -221,6 +223,7 @@ from devops_cli.docs.path_collector import (
     missing_paths_in_entries,
     missing_paths_in_text,
     tracked_tree_from_files,
+    url_scheme,
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.base import DevOpsCLIError
@@ -358,12 +361,14 @@ from devops_cli.roadmap.trust import (
     is_trusted,
     trusted_replies,
 )
+from devops_cli.roadmap.work_span import work_span
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.dependencies import BlockerReads
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
+    from devops_cli.telemetry.tracer import SpanHandle
 
 logger = logging.getLogger(__name__)
 
@@ -2011,7 +2016,7 @@ def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
 
 
 def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
-    if _url_allowed(src, allowed_urls) or urlsplit(src).scheme in {"http", "https"}:
+    if _url_allowed(src, allowed_urls) or url_scheme(src) in {"http", "https"}:
         return _url_allowed(src, allowed_urls)
     match = _WHOLE_PATH_RE.match(src.strip())
     if not match:
@@ -6378,11 +6383,16 @@ def plan_refine(
     verifier: Any = None,
     writer: RefineWriter | None = None,
     actor: str | None = None,
+    item_traces: bool = False,
 ) -> RefinePlan:
     """Plans refinement for eligible candidates. It writes nothing to GitHub unless the caller
     gives a `writer`: the writer then gets the count of candidates and the result of each item as
     soon as that item is done, so a stop of the Service loses at most the item in progress
     (#3631).
+
+    With `item_traces`, which the refine row of the Service gives, each item runs in a
+    `service.item refine` span, the root of a trace of its own (#9266). A run of the command line
+    starts no item span, so the trace of the command holds the work of each item.
 
     `model` is the proposal step's client and `investigator` the investigation's pydantic-ai
     model; each defaults to the `refine` task's (#2398, #5903). `intake_model` plans the new issues
@@ -6458,6 +6468,7 @@ def plan_refine(
         all_comments=cached_comments,
         tracked_paths=tracked_paths,
         reads=reads,
+        item_traces=item_traces,
     )
 
     has_writes = (
@@ -6498,16 +6509,18 @@ def _refine_selected_candidates(
     all_comments: dict[int, list[IssueComment]] | None = None,
     tracked_paths: Collection[str] | None = None,
     reads: BlockerReads | None = None,
+    item_traces: bool = False,
 ) -> tuple[list[RefinedItem], list[RefineFailure]]:
     """Run per-candidate refinement, settling writes and skipping items that left (#7363).
     `reads` is the state of each blocker of another `service.repos` repository, which the caller
-    gives so that the round reads each blocker one time (#6519)."""
+    gives so that the round reads each blocker one time (#6519). With `item_traces`, each item
+    runs in a trace of its own (`_item_span`)."""
     refined: list[RefinedItem] = []
     failed: list[RefineFailure] = []
     reads = _blocker_reads() if reads is None else reads
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
-        with attempt_context():
+        with _item_span(repo, cand.number, own_trace=item_traces) as span, attempt_context():
             res, exc = _refine_candidate_safe(
                 store,
                 cand,
@@ -6530,12 +6543,14 @@ def _refine_selected_candidates(
                 reads=reads,
             )
             if exc is not None:
+                _end_item_span(span, type(exc).__name__)
                 failure = _failed_item(cand, repo, exc)
                 failed.append(failure)
                 if writer is not None:
                     writer.settle(failure)
                 continue
             if res is None:
+                _end_item_span(span, None)
                 continue
             refined.append(res)
             if res.skip_reason is None:
@@ -6545,9 +6560,34 @@ def _refine_selected_candidates(
                 )
             if res.owner_question is not None:
                 frames.setdefault(res.owner_question.hash, cand)
-            if writer is not None:
-                writer.settle(res)
+            _end_item_span(span, writer.settle(res) if writer is not None else None)
     return refined, failed
+
+
+def _item_span(
+    repo: str, number: int, *, own_trace: bool
+) -> contextlib.AbstractContextManager[SpanHandle | None]:
+    """The span of one refine item. With `own_trace`, the item runs in a `service.item refine`
+    span, the root of a trace of its own that links to the row span: one trace of a whole round
+    went past the trace size limit of Tempo (#9266). Else the item runs in no span of its own."""
+    if not own_trace:
+        return contextlib.nullcontext()
+    return work_span(
+        "service.item refine",
+        {"service.repo": repo, "service.row": "refine", "service.item": number},
+    )
+
+
+def _end_item_span(span: SpanHandle | None, error: str | None) -> None:
+    """Record the result of a refine item on its span. `error` is the class of the error of the
+    model call or of the write of the item, or None when the item is done (#9266)."""
+    if span is None:
+        return
+    if error is None:
+        span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
+        return
+    span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_ERROR)
+    span.set_status("ERROR", error)
 
 
 def _refine_candidate_safe(
@@ -7327,25 +7367,30 @@ class RefineWriter:
         self._taken = taken
         logger.info(MESSAGES.roadmap.refine_round_started.format(repo=self._repo, taken=taken))
 
-    def settle(self, result: RefinedItem | RefineFailure) -> None:
+    def settle(self, result: RefinedItem | RefineFailure) -> str | None:
         """Write the result of one item as soon as the item is done, and log its result line
-        (#4845)."""
+        (#4845). Return the class of the error of a write that failed, else None (#9266)."""
         number = result.item.number
         if isinstance(result, RefineFailure):
             self._failures.append(result)
         applied = self._apply_or_record(result, number)
+        if isinstance(applied, DevOpsCLIError):
+            return type(applied).__name__
         if applied is None:
-            return
+            return None
         if isinstance(result, RefineFailure):
             _log_attempt(self._repo, result)
         elif not applied.changed_count:
             self._written += 1
             self.readied_count += applied.readied_count
             _log_attempt(self._repo, result)
+        return None
 
     def _apply_or_record(
         self, result: RefinedItem | RefineFailure, number: int
-    ) -> RefineApplied | None:
+    ) -> RefineApplied | DevOpsCLIError | None:
+        """Apply the result of item `number`. A write that fails is logged and counted, and its
+        error is returned. An item that is gone gives None."""
         unit = self._units.pop(number, None)
         try:
             return _apply_result(self._store, result, repo=self._repo, unit=unit)
@@ -7372,7 +7417,7 @@ class RefineWriter:
             if isinstance(result, RefinedItem):
                 self._unwritten.append(number)
             _log_attempt(self._repo, result, failure_class_of(exc))
-            return None
+            return exc
 
     def write_waiting(self, plan: RefinePlan) -> None:
         """Write what the plan owes the items the round left alone."""

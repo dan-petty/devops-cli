@@ -745,3 +745,119 @@ def test_claims_directory_dotted_ident_and_edge_inputs(
     assert any("mod.missing_leaf" in text for text in reported)
     assert not any("mod.worker_fn" in text for text in reported)
     assert not any("a/b:tag" in text for text in reported)
+
+
+def test_claims_skips_span_refused_by_urlsplit(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """A Markdown code span such as `https://[name]:6443/healthz` that `urlsplit` rejects with
+    `ValueError` is treated as no URL and does not crash the claims check (#9311)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\nProbe `https://[name]:6443/healthz` and read `src/missing.py`.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    assert result.groups[0].key == "docs/guide.md"
+    assert any("src/missing.py" in finding.text for finding in result.groups[0].findings)
+
+
+_GROUP: dict[str, Any] = {
+    "repo": REPO,
+    "job": "docs-audit",
+    "check": "links",
+    "key": "README.md",
+    "kind": "docs",
+    "findings": [{"location": "README.md:2", "rule": "MD057", "text": "Broken link"}],
+    "area": "",
+    "category": "links",
+    "title": "fix broken links in README.md",
+}
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"repo": "example/other"}, {"job": "pages-health"}, {"kind": "secret"}, {"extra": 1}],
+    ids=["another-repository", "another-job", "unknown-kind", "unknown-key"],
+)
+def test_publish_refuses_groups_that_are_not_docs_audit_groups_of_the_repository(
+    github_api: GitHubApiFake, tmp_path: Path, changed: dict[str, Any]
+) -> None:
+    """`publish` reads the groups of the agent phase as data: a group of another repository or
+    job, of an unknown kind or with an unknown key stops the step before a GitHub request
+    (#9270)."""
+    from devops_cli.config.constants import CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    from devops_cli.exceptions.roadmap import PhaseOutputError
+    from devops_cli.roadmap.phases.files import RunFolders
+
+    assert docs_audit_module is not None
+    folders = RunFolders(tmp_path / "run").make()
+    groups = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    groups.write_text(json.dumps([{**_GROUP, **changed}]), encoding="utf-8")
+
+    with pytest.raises(PhaseOutputError) as raised:
+        docs_audit_module.publish_docs_audit(REPO, folders, mode="plan")
+
+    assert (
+        raised.value.error_code,
+        CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE in str(raised.value),
+        github_api.requested,
+    ) == ("ROADMAP_IMPLEMENT_REFUSED", True, [])
+
+
+def test_the_phases_in_mode_off_clone_nothing_check_nothing_and_print_the_skip(
+    github_api: GitHubApiFake, process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """In mode `off`, `prepare` clones nothing, the agent phase runs no check, and `publish`
+    gives the skip of one run with no request (#9270)."""
+    from devops_cli.roadmap.phases.files import RunFolders
+
+    assert docs_audit_module is not None
+    folders = RunFolders(tmp_path / "run")
+
+    docs_audit_module.prepare_docs_audit(REPO, folders, mode="off")
+    docs_audit_module.collect_docs_audit(REPO, folders, mode="off")
+    result = docs_audit_module.publish_docs_audit(REPO, folders, mode="off")
+
+    assert (result, process_fake.calls, github_api.requested) == (
+        docs_audit_module.run_docs_audit(REPO, mode="off"),
+        [],
+        [],
+    )
+
+
+def test_publish_reads_the_groups_of_a_large_repository(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The style check of a large repository gives more than 1 MiB of groups: 409062 bytes for
+    123 groups of devops-cli before the claims check. `publish` reads such a file and plans each
+    of its groups, as one run does with no limit on the groups (#9270)."""
+    from devops_cli.config.constants import CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    from devops_cli.roadmap.phases.files import RunFolders
+
+    assert docs_audit_module is not None
+    folders = RunFolders(tmp_path / "run").make()
+    findings = [
+        {"location": f"README.md:{line}", "rule": "Vale.Terms", "text": "Use 'GitHub'." * 20}
+        for line in range(1, 6001)
+    ]
+    groups = [{**_GROUP, "key": f"docs/page-{n}.md", "findings": findings} for n in range(2)]
+    path = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    path.write_text(json.dumps(groups), encoding="utf-8")
+
+    result = docs_audit_module.publish_docs_audit(REPO, folders, mode="plan")
+
+    assert (path.stat().st_size > 2 * 1024 * 1024, [g.key for g in result.groups]) == (
+        True,
+        ["docs/page-0.md", "docs/page-1.md"],
+    )

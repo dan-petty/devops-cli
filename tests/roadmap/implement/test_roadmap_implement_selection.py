@@ -49,6 +49,7 @@ from tests.support.roadmap_implement import (
     OPEN_DRAFT,
     PROPOSAL,
     PULL,
+    TASKS,
     branch_of,
     merge_plan,
     push_staged_branch,
@@ -669,6 +670,48 @@ def test_an_open_plan_pull_request_ready_for_review_names_its_merge_wait(
     assert _reasons(plan) == {
         number: f"Its plan pull request #{PULL} is ready for review and awaiting merge."
     }
+
+
+# A plan whose first task changes a workflow file: `publish` writes it only after the merge (#9265).
+WORKFLOW_TASKS = TASKS.replace(
+    "- [ ] 1.1 Add `src/devops_cli/shout.py`",
+    "- [ ] 1.1 Add `src/devops_cli/shout.py` and run it in `.github/workflows/example.yml`",
+)
+
+
+@pytest.mark.parametrize("staged_tasks", [WORKFLOW_TASKS])
+def test_an_open_plan_that_names_a_workflow_file_waits_for_its_merge(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """The text of the plan branch gives no `workflows` permission, so a run before the merge
+    stops at the push. The item waits for a person to merge the plan (#9265)."""
+    number = seed_staged(store)
+
+    plan = _plan(store, staged_repo)
+
+    assert (plan.selected, _reasons(plan)) == (
+        (),
+        {
+            number: "Its plan names the workflow file `.github/workflows/example.yml`, so the "
+            "plan must merge first."
+        },
+    )
+
+
+def test_a_merged_plan_that_names_a_workflow_file_takes_the_pushed_branch(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """After the merge, `publish` reads the workflow files of the merged plan, so the branch that
+    is still on `origin` is taken (#9265)."""
+    push_staged_branch(stage_repo, tasks=WORKFLOW_TASKS)
+    merge_plan(stage_repo, tasks=WORKFLOW_TASKS)
+    number = seed_staged(store)
+
+    plan = _plan(store, stage_repo)
+
+    held = store.item(number)
+    assert held is not None
+    assert (plan.selected, plan.left_out) == ((ImplementTarget(held, BRANCH, PULL),), ())
 
 
 def test_an_item_that_a_stage_job_checked_out_is_left_out(

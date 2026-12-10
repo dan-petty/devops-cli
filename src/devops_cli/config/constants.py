@@ -826,6 +826,8 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/.pytest_cache/**",
     ":(exclude,glob)**/.ruff_cache/**",
     ":(exclude,glob)**/.mypy_cache/**",
+    # The hook rumdl-check writes this cache with its own `.gitignore` of `*` (#9301).
+    ":(exclude,glob)**/.rumdl_cache/**",
     ":(exclude,glob)**/.hypothesis/**",
     ":(exclude,glob)**/node_modules/**",
 )
@@ -3820,6 +3822,12 @@ CONST_ROADMAP_AGENT_RETENTION_DAYS: Final[int] = 30
 # window of 65,536 tokens before the counts end the run (#3206).
 CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS: Final[int] = 100
 CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS: Final[int] = 150
+# The budget of one run of the review of a refine proposal (#9194): 20 requests and 30 tool calls.
+# The review reads a few files to check the claims of a proposal, and each request sends all earlier
+# tool answers again, so the budget of an investigation (100 requests) made a run cost up to 77
+# model requests. The run stops at these counts, and a stopped review approves no item.
+CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS: Final[int] = 20
+CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS: Final[int] = 30
 CONST_ROADMAP_REFINE_INVESTIGATION_TURN_CALLS: Final[int] = 4
 # The retries the model gets for a tool call or an answer that breaks its schema.
 CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES: Final[int] = 2
@@ -4031,6 +4039,9 @@ CONST_ROADMAP_IMPLEMENT_LAST_MESSAGE_CHARS: Final[int] = 1500
 # comment (#2721). A reason may be as long as the tail of a command or a list of files.
 CONST_ROADMAP_IMPLEMENT_REASON_PATHS: Final[int] = 20
 CONST_ROADMAP_IMPLEMENT_REASON_CHARS: Final[int] = 4000
+# The most characters of the first line of the reason of a stop in the stop line of the Job log,
+# which Loki reads (#9275). The comment keeps the whole reason.
+CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS: Final[int] = 300
 # The most characters of the end of the output of `openspec validate` in the reason that leaves an
 # item out of the implement job (#8040).
 CONST_ROADMAP_IMPLEMENT_PLAN_CHARS: Final[int] = 600
@@ -4104,6 +4115,14 @@ CONST_ROADMAP_PHASE_INPUT_FILE: Final[str] = "input.json"
 CONST_ROADMAP_PHASE_PATCH_FILE: Final[str] = "agent.patch"
 CONST_ROADMAP_PHASE_SUMMARY_FILE: Final[str] = "summary.json"
 CONST_ROADMAP_PHASE_OUTCOME_FILE: Final[str] = "outcome.json"
+# The output of the agent phase of `docs-audit` in `out/`: the finding groups of the checks, which
+# `publish` reads as data and reconciles (#9270).
+CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
+# The most bytes that `publish` of `docs-audit` reads of the groups file. One run has no limit on
+# the groups, so this limit is far above the measured size: on devops-cli, the style check alone
+# gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
+# checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
+CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
 CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The folder of the data folder that holds the run folders of `fix-checks --phase all` only

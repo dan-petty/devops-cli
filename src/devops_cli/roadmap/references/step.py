@@ -263,7 +263,10 @@ class Budget:
 
 
 def _ask(provider: ReferenceProvider, query: str, number: int) -> list[Hit] | None:
-    """The hits of `query` from `provider`, or None when the search fails. Counts the search."""
+    """The hits of `query` from `provider`, or None when the search fails. Counts the search. The
+    warning of a failed search names the class and the text of the error: for a search that
+    GitHub refused, the HTTP status and GitHub's reason (#9274). A project error masks its text
+    when it is made, and the GitHub session bounds it."""
     try:
         hits = provider.search(query)
     except GitHubRateLimitError:
@@ -271,10 +274,11 @@ def _ask(provider: ReferenceProvider, query: str, number: int) -> list[Hit] | No
         raise
     except DevOpsCLIError as exc:
         logger.warning(
-            "A search of the reference step of #%d failed at %s (%s).",
+            "A search of the reference step of #%d failed at %s (%s: %s).",
             number,
             provider.name,
             type(exc).__name__,
+            exc.message,
         )
         count(provider.name, Result.FAILED)
         return None

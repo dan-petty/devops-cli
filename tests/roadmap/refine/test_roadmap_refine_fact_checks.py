@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo
 
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_START_MARKER
 from devops_cli.docs.path_collector import tracked_tree_from_files
@@ -35,6 +36,7 @@ from devops_cli.roadmap.stores.store import ItemField, JudgeVerdict, RefineRecor
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import CRITERION, NO_OPEN_TOOL, REPO, require_item, seed_item
+from tests.support.scripted_model import Script
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -282,6 +284,18 @@ def test_person_item_ready_proposal_and_cannot_build_both_invoke_review(
     assert require_item(store, n_ready).job_record.get(RefineRecordKey.JUDGE) == "approved"
 
 
+class _Responder(Script):
+    """A scripted model that answers each request from a function of the messages and the
+    request information, streamed or not, as the investigation asks for it (#9194)."""
+
+    def __init__(self, answer: Callable[[list[ModelMessage], AgentInfo], ModelResponse]) -> None:
+        super().__init__()
+        self._answer = answer
+
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return self._answer(messages, info)
+
+
 def test_refine_judge_receives_adr_index_and_read_tools_while_stage_verify_keeps_none(
     tmp_path: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
@@ -345,7 +359,7 @@ def test_refine_judge_receives_adr_index_and_read_tools_while_stage_verify_keeps
         return ModelResponse(parts=[TextPart(content=refusal.model_dump_json())])
 
     verdict, findings = judge(
-        lambda: FunctionModel(_responder),
+        lambda: _Responder(_responder).model(),
         item,
         "Body.",
         None,

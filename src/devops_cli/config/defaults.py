@@ -1391,10 +1391,17 @@ DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR: Final[int] = 500
 # so 3 rounds suspended the stage row 25 times in 7 days to 2026-11-11; 6 rounds of the stage row
 # take about 3.7 hours (#4802).
 DEFAULT_SERVICE_MAX_FAILED_ROUNDS: Final[int] = 6
-# The most model calls the Service keeps in flight at once. The Service's model tier serves one
-# call at a time, so one keeps a lane's call from queueing at the gateway, where a stall timer
-# would refuse it, and lets it wait in the Service instead (#2564).
+# The most model calls of the local tier the Service keeps in flight at once. The local model host
+# serves one call at a time, so one keeps a lane's call from queueing at the gateway, where a stall
+# timer would refuse it, and lets it wait in the Service instead (#2564).
 DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY: Final[int] = 1
+# The most model calls of the hosted tier the Service keeps in flight at once, apart from the slots
+# of the local tier (#9272). Five structured calls started within 72 s on 2026-12-09, and one slot
+# made them wait up to 24 minutes. The gateway refusal ratio of 1% or less bounds this value.
+DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED: Final[int] = 4
+# The longest a model call waits in the Service for a slot of its tier before it fails (#9272).
+# The longest wait seen with one slot for all tiers was 1,438 s on 2026-12-09.
+DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS: Final[float] = 1800.0
 # The public URL of the Service webhook route, which the cluster holds and a workstation often does
 # not. Row 12 of `devops repos onboard` reports this value as a person step and writes no hook, so
 # the setting and that guard read one value (#7308).

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import BaseModel, Field, create_model
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from devops_cli.ai.jev import choice_type, create_jev_model, prompt_for_state
 from devops_cli.config.defaults import DEFAULT_ROADMAP_EVALUATE_SAMPLE, EvaluateMode
 from devops_cli.config.settings import load_settings
@@ -262,10 +263,10 @@ def ask_decision_model(
         question.name: (choice_type(question.options), Field(description=question.prompt))
         for question in questions
     }
-    output_model = create_model("AttemptEvaluationOutput", **fields)
+    output_model = create_model("AttemptEvaluationOutput", __base__=StructuredReply, **fields)
     agent = build_agent(
         decision_model,
-        output_type=output_model,
+        output_type=structured_output_type(output_model),
         settings=settings,
         request_type="decision",
     )

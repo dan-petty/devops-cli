@@ -38,17 +38,30 @@ class CommandRun:
 COMMAND_RUN: ContextVar[CommandRun | None] = ContextVar("devops_command_run", default=None)
 
 
+def wrapped_error(error: BaseException) -> BaseException | None:
+    """The error that describes how a command ended: `error`, or for an exit the error it wraps.
+
+    An exit, `typer.Exit` or `SystemExit`, holds only its exit code. It wraps the error that the
+    command handled: the error that it was raised from or raised while handling. An exit that
+    wraps an exit, such as the exit of a command group, gives the error of the inner exit. An exit
+    that wraps no error gives None.
+    """
+    while isinstance(error, (typer.Exit, SystemExit)):
+        cause = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+        if cause is None:
+            return None
+        error = cause
+    return error
+
+
 def error_type(error: BaseException) -> str:
     """The OpenTelemetry `error.type` of an error that ended a command: the name of its class.
 
-    An exit, `typer.Exit` or `SystemExit`, wraps the error that the command handled: it gives the
-    class of the error that it was raised from or raised while handling, as the semantic
+    An exit gives the class of the error that it wraps (`wrapped_error`), as the semantic
     conventions let an instrumentation unwrap a wrapper type. An exit with no such error gives
     `_OTHER`, the fallback value of `error.type`.
     """
-    if not isinstance(error, (typer.Exit, SystemExit)):
-        return type(error).__name__
-    cause = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    cause = wrapped_error(error)
     return ErrorTypeValues.OTHER.value if cause is None else type(cause).__name__
 
 
@@ -106,10 +119,16 @@ def _record_cli_failure(
             # the tracer does (#2024).
             detail = {"error.type": exc.__class__.__name__}
         else:
+            # An exit holds only its exit code, so the message is the masked message of the
+            # error that the exit wraps. An exit that wraps no error has no message (#9281).
             from devops_cli.security.sanitizer import mask_secrets
 
-            detail = {"error": mask_secrets(str(exc))}
-            span_h.set_attribute("cli.error", detail["error"])
+            cause = wrapped_error(exc)
+            detail = {"error.type": error_type(exc)}
+            message = mask_secrets(str(cause)) if cause is not None else ""
+            if message:
+                detail["error"] = message
+                span_h.set_attribute("cli.error", message)
         span_h.add_event("subcommand_failed", {"command": cmd_name, **detail})
         emit(SUBCOMMAND_DURATION, dur, {**labels, "status": "error"})
 

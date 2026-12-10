@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import CONST_GITHUB_KNOWN_HOSTS_LINES
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_PRIVATE_KEY_ENV,
+    CONST_GITHUB_KNOWN_HOSTS_LINES,
+)
 from devops_cli.exceptions import (
     BranchAlreadyExistsError,
     GitOperationError,
@@ -32,8 +39,10 @@ from devops_cli.git.operations import (
 )
 from devops_cli.models.git import ChangedFile
 from tests.support.fakes.git import GitFake
+from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.git_recording import load_transcript
+from tests.support.github_identity import faked_children
 
 
 def test_normalize_clone_url() -> None:
@@ -537,3 +546,56 @@ def test_parse_clone_destination_extracts_org_and_repo() -> None:
         "repo",
     )
     assert parse_clone_destination("just-a-repo") == ("_standalone", "just-a-repo")
+
+
+def test_clone_repo_gives_git_the_app_installation_token_only_in_its_environment(
+    tmp_path: Path,
+    config: Any,
+    github_api: GitHubApiFake,
+    onboard_app_key: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The clone of `plan-stack` of the GitHub settings drift run gets the minted Service App
+    token only as `GH_TOKEN`, for the `gh auth git-credential` helper of the runner image, and
+    never in another variable, the URL, argv or log (#9284)."""
+    token = "ghs_" + "stackclone" * 3 + "abcdef"
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, onboard_app_key)
+    config(
+        service={
+            "github_app": {
+                "app_id": 1001,
+                "installation_ids": {"dan-petty": 42},
+                "slug": "devops-cli-service",
+                "drift_check": True,
+            }
+        },
+    )
+    github_api.route(
+        "POST",
+        "/app/installations/42/access_tokens",
+        github_json(
+            {
+                "token": token,
+                "expires_at": "2099-01-01T00:00:00Z",
+                "permissions": CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+            }
+        ),
+    )
+    url = "https://github.com/dan-petty/homelab.git"
+    caplog.set_level("DEBUG")
+
+    with faked_children(
+        return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    ) as child:
+        clone_repo(url, tmp_path / "repo", depth=1)
+
+    (argv,), kwargs = child.call_args
+    mints = [req for req in github_api.sent if req.url.path.endswith("/access_tokens")]
+    holders = {name: value for name, value in kwargs["env"].items() if value == token}
+    assert (argv[:2], url in argv, holders) == (["git", "clone"], True, {"GH_TOKEN": token})
+    assert [json.loads(req.content)["permissions"] for req in mints] == [
+        CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS
+    ]
+    assert token not in " ".join(argv) + url + caplog.text

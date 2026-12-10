@@ -36,6 +36,9 @@ spec:
         # The egress policies of namespace devops select a pod with this label to reach the browser
         # server (#8050; docs/CLUSTER.md, Browser server).
         browser-client: "true"
+        # traefik-public-egress in namespace ingress-public only reaches pods with this label
+        # (ADR 0064, #9295; docs/CLUSTER.md, Webhook route).
+        public-ingress-target: "true"
       annotations:
         prometheus.io/scrape: "true"
         # CONST_SERVICE_METRICS_PORT: the metrics server of the Service, which serves the counters

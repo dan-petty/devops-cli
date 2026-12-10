@@ -3,11 +3,13 @@
 The tests of the Jobs of the roadmap Service build their CronJob here, not from a committed
 manifest under `k8s/`, so a change of a value of the manifest needs no test change. The template
 holds what the code reads: the name of the CronJob, the Job spec with its deadline, and the pod
-template with the container that `JobTemplate.container` names.
+template with the container that `JobTemplate.container` names. `parsed_phases` parses the args
+of each container of a Job as the CLI does, so a test sees an option that a command does not take.
 """
 
 from __future__ import annotations
 
+from itertools import takewhile
 from typing import Any
 
 from devops_cli.k8s.cluster_job import JOB_NAMESPACE, JobTemplate
@@ -86,3 +88,21 @@ def phase_cronjob_template(template: JobTemplate, *, image: str = TEMPLATE_IMAGE
     ]
     pod_spec["containers"] = [phase("publish", PHASE_RESOURCES)]
     return cronjob
+
+
+def parsed_phases(job: dict[str, Any]) -> dict[str, str]:
+    """The `--phase` that the CLI parses from the args of each container of `job`, by container
+    name. The leading words of the args name the command (`resolve_click_command`), and click
+    parses the rest with no `resilient_parsing`, so an option that the command does not take
+    raises `NoSuchOption`."""
+    from devops_cli.ai.mcp.generator import resolve_click_command
+
+    pod_spec = job["spec"]["template"]["spec"]
+    parsed: dict[str, str] = {}
+    for container in [*pod_spec.get("initContainers", []), *pod_spec["containers"]]:
+        args = [str(arg) for arg in container["args"]]
+        path = tuple(takewhile(lambda arg: not arg.startswith("-"), args))
+        command = resolve_click_command(path)
+        with command.make_context(path[-1], args[len(path) :]) as context:
+            parsed[container["name"]] = str(context.params["phase"])
+    return parsed

@@ -65,6 +65,7 @@ from pydantic_ai.usage import UsageLimits
 from typer._click.exceptions import UsageError
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.web_search import web_search
 from devops_cli.config.commands import BIN_GIT
@@ -811,7 +812,7 @@ def _tool_error_hooks(trace: RunTrace | None) -> Hooks[None]:
     return Hooks(tool_validate_error=on_validate_error, tool_execute=on_execute)
 
 
-def investigate[T: BaseModel](
+def investigate[T: StructuredReply](
     model: Any,
     instructions: str,
     request: str | Sequence[UserContent],
@@ -830,6 +831,8 @@ def investigate[T: BaseModel](
     include_call_index: bool = False,
     record_metrics: bool | None = None,
     capabilities: Sequence[Any] = (),
+    request_type: str = "agent_run",
+    stage: str = "analysis",
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -847,7 +850,8 @@ def investigate[T: BaseModel](
     When `row` is provided and `trace` is omitted, `investigate` emits
     `devops_cli_roadmap_tool_calls_total` via `start_run` and `end_run` for `(row, toolset)`
     (#5179). `capabilities` adds pydantic-ai capabilities to the run, such as the hook of a
-    spend cap that stops the run before a model request (#4808).
+    spend cap that stops the run before a model request (#4808). `request_type` and `stage` are
+    the labels of the spend records of the run (#9194).
 
     Raises `AICredentialsError` when the model refuses the key, and `AIClientError` for any
     other failed model call.
@@ -874,8 +878,8 @@ def investigate[T: BaseModel](
             _tool_error_hooks(active_trace),
             *capabilities,
         ],
-        request_type="agent_run",
-        stage="analysis",
+        request_type=request_type,
+        stage=stage,
     )
     if output_check is not None:
         _retry_once(agent, output_check)

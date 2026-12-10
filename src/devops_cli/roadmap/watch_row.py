@@ -35,7 +35,7 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -65,6 +65,7 @@ from devops_cli.exceptions import (
     RoadmapRunError,
 )
 from devops_cli.exceptions.k8s import KubernetesError
+from devops_cli.exceptions.roadmap import HeadMovedError
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import (
     CheckBucket,
@@ -99,7 +100,14 @@ from devops_cli.roadmap.fix_checks_row import (
 )
 from devops_cli.roadmap.grounding import ChangedFilesRead
 from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
-from devops_cli.roadmap.job_result import WATCH_STOP, RoadmapJob, item_effort, log_job_result
+from devops_cli.roadmap.job_result import (
+    WATCH_STOP,
+    RoadmapJob,
+    item_effort,
+    log_job_result,
+    stop_names,
+)
+from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
@@ -151,6 +159,7 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     ImplementRecordKey,
     ImplementResult,
+    ImplementStep,
     Item,
     ReviewRecordKey,
     RoadmapStore,
@@ -704,7 +713,7 @@ def _stop_unowned_draft(
     if draft_cap_stop:
         klass = FailureClass.NO_CHANGE_IN_FIX
     left = left_action(klass, None)
-    step = texts.implement_step_names["pull_request"]
+    step = texts.implement_step_names[ImplementStep.PULL_REQUEST]
     job_key = item.job_record.get(ImplementRecordKey.JOB) or str(item.number)
     ctx.store.job_comment(
         CommentTarget.issue(item.number),
@@ -748,7 +757,7 @@ def _stop_unowned_draft(
         ImplementResult.STOPPED.value,
         failure=klass,
         counts={"pull": state.pull},
-        names=WATCH_STOP,
+        names={**WATCH_STOP, **stop_names(ImplementStep.PULL_REQUEST, None)},
         effort=item_effort(held),
     )
 
@@ -803,7 +812,8 @@ def _ready_plan(
     row judges that head once. A plan draft
     that is also the delivery of its item (`implement.pr`) takes the guards of the delivery ready
     path (`_delivery_held`): no stop, mode `on`, and no owner label on the pull request (`labels`)
-    or the item (#6559)."""
+    or the item (#6559). A pull request that merged, closed or got a new head after the read of the
+    round is skipped: the next round judges it again (#9273)."""
     if item.job_record.get(StageRecordKey.NEEDS_FIX) == str(pull):
         return False
     if item.job_record.get(ImplementRecordKey.PR) == str(pull) and _delivery_held(item, labels):
@@ -811,7 +821,20 @@ def _ready_plan(
     entry = ctx.recorded_pulls.get(pull)
     if entry is not None and entry.ready_head == head:
         return False
-    draft = read_ready_draft(ctx.repo, pull, store=ctx.store, checks=checks)
+    fresh = get_github_session().client.get_pull_status(ctx.repo, pull)
+    if not fresh.is_open_draft or fresh.head_sha != head:
+        logger.info(
+            "The watch row skips %s#%d: the round read head %s, and now the state is %s, the "
+            "draft flag %s and the head %s.",
+            ctx.repo,
+            pull,
+            head[:12],
+            fresh.state,
+            fresh.draft,
+            fresh.head_sha[:12],
+        )
+        return False
+    draft = read_ready_draft(ctx.repo, pull, store=ctx.store, status=fresh, checks=checks)
     readiness = draft_readiness(draft)
     if readiness.answer is not Answer.READY:
         _post_draft_readiness_comment(ctx, pull, readiness)
@@ -829,7 +852,11 @@ def _ready_plan(
     if held is None or _has_live_unit(held):
         # A row of another lane created a Job for the item after this row read it (#8001).
         return False
-    mark_ready(ctx.repo, pull, expected_head=head, draft=draft)
+    try:
+        mark_ready(ctx.repo, pull, expected_head=head, draft=draft)
+    except HeadMovedError as moved:
+        logger.info("The watch row skips %s#%d: %s", ctx.repo, pull, moved)
+        return False
     ctx.store.set_marks(item, {StageRecordKey.READY: str(pull)})
     return True
 
@@ -883,8 +910,12 @@ def _item_effort_passes(item: Item) -> bool:
     )
 
 
-def _plan_owned_by_implement(item: Item, state: WatchState) -> bool:
-    """Whether `due_jobs` routes the Staged `item` head to `implement`, not `ready` (#5505)."""
+def _plan_owned_by_implement(repo: str, item: Item, state: WatchState) -> bool:
+    """Whether `due_jobs` routes the Staged `item` head to `implement`, not `ready` (#5505). Only
+    for such a head, the row reads the `tasks.md` of the plan at the head: a plan that names a
+    workflow file goes to G1, because implement writes the file only after the merge (#9265). A
+    read that fails leaves the plan to implement for this round, and the round goes on: implement
+    reads the plan again and holds an item whose unmerged plan names a workflow file (#9273)."""
     pull_status = PullStatus(
         state=state.state,
         draft=state.draft,
@@ -896,20 +927,36 @@ def _plan_owned_by_implement(item: Item, state: WatchState) -> bool:
         author=state.author,
         labels=state.labels,
     )
-    jobs = due_jobs(
-        DueSubject(
-            item=item,
-            pulls={state.pull: pull_status},
-            watch_states=(state,),
-            effort_passes=_item_effort_passes(item),
-        )
+    subject = DueSubject(
+        item=item,
+        pulls={state.pull: pull_status},
+        watch_states=(state,),
+        effort_passes=_item_effort_passes(item),
     )
-    return Job.IMPLEMENT in jobs
+    if Job.IMPLEMENT not in due_jobs(subject):
+        return False
+    try:
+        names_workflow = bool(plan_workflows(repo, state.head_sha, item.number))
+    except (GitHubOperationError, GitHubRateLimitError, OSError) as exc:
+        logger.warning(
+            "The watch row cannot read the plan of %s#%d at %s: %s",
+            repo,
+            state.pull,
+            state.head_sha[:12],
+            exc,
+        )
+        return True
+    return Job.IMPLEMENT in due_jobs(replace(subject, plan_names_workflow=names_workflow))
 
 
 def _draft_bot_pull(ctx: _WatchContext, item: Item, pull: int, head: str) -> bool:
-    """Convert a ready bot PR to draft and increment `watch.cycles` (#5505)."""
-    mark_draft(ctx.repo, pull, expected_head=head)
+    """Convert a ready bot PR to draft and increment `watch.cycles` (#5505). A head that moved after
+    the read of the round skips the pull request: the next round judges the new head (#9273)."""
+    try:
+        mark_draft(ctx.repo, pull, expected_head=head)
+    except HeadMovedError as moved:
+        logger.info("The watch row skips %s#%d: %s", ctx.repo, pull, moved)
+        return False
     next_cycles = increment_watch_cycles(item.job_record, pull)
     ctx.store.set_marks(item, {WatchRecordKey.CYCLES: next_cycles})
     ctx.marked_draft.append(pull)
@@ -959,7 +1006,8 @@ def _apply_ready_step(
 ) -> None:
     """Apply `DueStep.READY` respecting `due_jobs` ownership for Staged plan items (#5505)."""
     if is_plan:
-        if state is not None and _plan_owned_by_implement(item, state):
+        # Only a draft needs the mark: a plan that is already ready waits for a person (#9273).
+        if not is_draft or (state is not None and _plan_owned_by_implement(ctx.repo, item, state)):
             return
         if _ready_plan(ctx, item, pr_number, head_sha, base_ref, checks, labels):
             ctx.marked_ready.append(pr_number)

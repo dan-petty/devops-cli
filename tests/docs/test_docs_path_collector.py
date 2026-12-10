@@ -10,6 +10,9 @@ from devops_cli.docs.path_collector import (
     check_documented_flags,
     check_documented_paths,
     check_documented_settings,
+    missing_paths_in_entries,
+    missing_paths_in_text,
+    tracked_tree_from_files,
 )
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
@@ -350,3 +353,18 @@ def test_doc_generator_check_docs_passes_with_shared_top_level_github_dir(
     )
 
     assert (ok, errors) == (True, [])
+
+
+def test_missing_paths_skips_bracketed_url_rejected_by_urlsplit() -> None:
+    """`missing_paths_in_text` and `missing_paths_in_entries` skip placeholder URLs like
+    `https://[name]:6443/healthz` that `urllib.parse.urlsplit` rejects with `ValueError` (#9311)."""
+    tree = tracked_tree_from_files(["src/devops_cli/docs/path_collector.py"])
+    text = (
+        "Check `https://[name]:6443/healthz`, plain https://[name]:6443/healthz, "
+        "and `src/devops_cli/docs/missing.py`."
+    )
+
+    assert missing_paths_in_text(tree, text) == ["src/devops_cli/docs/missing.py"]
+    assert missing_paths_in_entries(
+        tree, ["https://[name]:6443/healthz", "src/devops_cli/docs/missing.py"]
+    ) == ["src/devops_cli/docs/missing.py"]

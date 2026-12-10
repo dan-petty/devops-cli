@@ -10,7 +10,7 @@ does, in a new repository of its own, and reads the patch as data:
 2. `git apply --index` applies the patch. git refuses a path in `.git`, a path outside the tree
    and a write through a link. `git diff --cached --raw` lists each change, and `publish` refuses a
    new or changed link (mode 120000) or gitlink (mode 160000), each change of `.gitmodules`, and
-   each workflow file that the merged plan of the item does not name (`merged_workflows`, #2695).
+   each workflow file that the merged plan of the item does not name (`plan_workflows`, #2695).
    `git commit` writes one commit with the bot as author and committer, so a line of the patch
    cannot set the author, and a later take-over accepts the commit.
 3. The step reads the new tree from its objects (`NewTree`) and checks the claim (`before_push`).
@@ -86,12 +86,20 @@ class Published:
     paths: tuple[str, ...]
 
 
-def merged_workflows(repo: str, ref: str, item: int) -> tuple[str, ...]:
-    """The workflow files that the merged plan of `item` names on the branch `ref` of GitHub: each
-    code span of its `tasks.md` that is a path under the workflows folder. `publish` reads them
-    with the App key, where the agent cannot change them (#2695, #6601). A branch with no one
-    active change of the item, or a plan that GitHub cannot give, names none, so the patch writes
-    no workflow file."""
+def workflow_paths(tasks: str) -> tuple[str, ...]:
+    """The workflow files that the text `tasks` of a `tasks.md` names: each code span that is a
+    path under the workflows folder, sorted, each once. A code block names none."""
+    paths = (posixpath.normpath(span) for span in document_code_spans(tasks))
+    return tuple(sorted({path for path in paths if path.startswith(CONST_GITHUB_WORKFLOWS_DIR)}))
+
+
+def plan_workflows(repo: str, ref: str, item: int) -> tuple[str, ...]:
+    """The workflow files that the plan of `item` names at `ref` of GitHub (`workflow_paths` of its
+    `tasks.md`). `publish` reads them on the default branch, the merged plan, with the App key,
+    where the agent cannot change them (#2695, #6601). The watch row reads them at the head of a
+    plan pull request only to send the item to G1 (#9265): that text gives no permission. A ref
+    with no one active change of the item, or a plan that GitHub cannot give, names none, so the
+    patch writes no workflow file."""
     client = get_github_session().client
     names = [
         name
@@ -101,10 +109,7 @@ def merged_workflows(repo: str, ref: str, item: int) -> tuple[str, ...]:
     if len(names) != 1:
         return ()
     text = client.get_file_at(repo, f"{CONST_OPENSPEC_CHANGES_DIR}/{names[0]}/tasks.md", ref)
-    if not text:
-        return ()
-    paths = (posixpath.normpath(span) for span in document_code_spans(text))
-    return tuple(sorted({path for path in paths if path.startswith(CONST_GITHUB_WORKFLOWS_DIR)}))
+    return workflow_paths(text) if text else ()
 
 
 @dataclass(frozen=True)
@@ -297,6 +302,7 @@ __all__ = [
     "Published",
     "delete_branch",
     "git_call",
-    "merged_workflows",
+    "plan_workflows",
     "publish_patch",
+    "workflow_paths",
 ]

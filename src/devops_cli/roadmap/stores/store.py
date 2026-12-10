@@ -433,6 +433,17 @@ class ImplementResult(StrEnum):
     SKIPPED = "skipped"
 
 
+class ImplementStep(StrEnum):
+    """The step of an implement run that stopped it: the key of its name in
+    `implement_step_names`. The result line of a stop holds the key as a name (#9275)."""
+
+    REBASE = "rebase"
+    AGENT = "agent"
+    PUSH = "push"
+    PULL_REQUEST = "pull_request"
+    READY = "ready"
+
+
 class ImplementRecordKey(StrEnum):
     """What the implement job records in an Item's job record (#2665): the commit the job ended on,
     the branch and the pull request it works on (#2714), the step that stopped the item and the
@@ -458,12 +469,16 @@ class ImplementRecordKey(StrEnum):
     the report of a Job with another end (#8001). `implement.left_action` holds the action left
     with the stop (#3648), as a value of `FailureAction`, so a person reads it in
     `devops roadmap explain` and `devops roadmap inbox`; a retry and each clear rule of the
-    Service remove it with the stop."""
+    Service remove it with the stop. `implement.stop_step` holds the key of the step of the stop
+    (`ImplementStep`) and `implement.stop_error` the class name of its error, which the Service
+    writes on the result line of the Job (#9275); they go with the stop."""
 
     SHA = "implement.sha"
     BRANCH = "implement.branch"
     PR = "implement.pr"
     STOPPED = "implement.stopped"
+    STOP_STEP = "implement.stop_step"
+    STOP_ERROR = "implement.stop_error"
     FAILURE = "implement.failure"
     LEFT_ACTION = "implement.left_action"
     CHECK = "implement.check"
@@ -1949,6 +1964,7 @@ __all__ = [
     "GitHubState",
     "ImplementRecordKey",
     "ImplementResult",
+    "ImplementStep",
     "InheritRecordKey",
     "IntakeReads",
     "IntakeRecordKey",
