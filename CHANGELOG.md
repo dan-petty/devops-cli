@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.3](https://github.com/dan-petty/devops-cli/compare/v0.326.2...v0.326.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update uv to v0.13.14 ([#9370](https://github.com/dan-petty/devops-cli/issues/9370)) ([8468020](https://github.com/dan-petty/devops-cli/commit/846802062b0e61c4713361ef969426d3cdc5e68f))
+
 ## [0.326.2](https://github.com/dan-petty/devops-cli/compare/v0.326.1...v0.326.2) (2026-12-10)
 
 
