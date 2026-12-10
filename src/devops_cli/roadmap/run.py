@@ -1456,8 +1456,8 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call the model, which answers one call at a time: refine, alternatives and split
-(#2652). A stage Job plans in a pod of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
+"""The rows that call the model: refine, alternatives and split (#2652). A stage Job plans in a pod
+of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In

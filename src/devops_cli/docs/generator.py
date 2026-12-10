@@ -1636,6 +1636,20 @@ class DocGenerator:
             "and by `outcome`: `ok` once it holds a slot, or `timeout` when its deadline passes "
             "with no slot. A call that finds a free slot observes about 0 s, so the quantiles "
             "cover every call.",
+            "- **Model call slot wait**: In the roadmap Service, a structured call and a "
+            "dispatch call first wait in the process for a model call slot of their tier. "
+            "The tier is `local` for a model of the local tier, such as a `local/` gateway "
+            "group, and `hosted` for every other model. The local tier has the slots of "
+            "`service.model_call_concurrency`, and the hosted tier has the slots of "
+            "`service.model_call_concurrency_hosted`. The wait is an INTERNAL "
+            "`ai.llm.model_call_slot` span with `llm.model_call.tier`, `llm.model_call.slots` "
+            "and `llm.model_call.slot_wait_seconds`. The wait is also an observation of "
+            "`devops_cli_ai_model_call_slot_wait_seconds` by `tier` and `outcome`, and a count "
+            "in the gauge `devops_cli_ai_model_call_slot_waiting` by `tier`. A structured call "
+            "takes its slot before its model run, so the span is a child of "
+            "`ai.client.chat_structured`. The `invoke_agent` and `chat` spans of the call start "
+            "after the wait. A wait longer than `service.model_call_slot_timeout_seconds` fails "
+            "the call with `outcome` `timeout`.",
             "- **Private keys**: Anything the conventions do not define is written under `llm.*`, "
             "such as `llm.request.priority`, `llm.tokens_per_second` and `llm.usage.cost_usd`, "
             "never under `gen_ai.*`.",

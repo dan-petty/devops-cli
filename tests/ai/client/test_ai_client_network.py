@@ -28,10 +28,11 @@ from devops_cli.config.settings import AIConfig
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.models.ai import ChatMessage
+from devops_cli.telemetry.instruments import AI_MODEL_CALL_SLOT_WAIT, Instrument
 from tests.support.fakes.http import WebFake
 from tests.support.llm_stream_fakes import OPENAI_DONE, RecordedBody, openai_chunk, serve_llm
 from tests.support.llm_stream_fakes import reply as stream_reply
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
 _LIMIT = 4096
 _KIB = b"x" * 1024
@@ -354,8 +355,9 @@ def test_another_provider_sends_while_every_gateway_slot_is_held(
 
 def test_dispatch_calls_hold_the_model_call_slot(web: WebFake) -> None:
     """Verify two dispatch calls, each slow on its send, keep only one model call in flight when
-    the Service's limit is one, so a lane that waits holds the process, not the gateway (#2564)."""
-    network.set_model_call_limit(1)
+    the Service's limit of their tier is one, so a lane that waits holds the process, not the
+    gateway (#2564)."""
+    network.set_model_call_limit(1, hosted=1)
     client = LLMClient(_OPENAI, api_key="sk-test", cache_enabled=False)
 
     in_flight = peak = 0
@@ -393,6 +395,9 @@ def test_dispatch_calls_hold_the_model_call_slot(web: WebFake) -> None:
     assert (peak, len(sent)) == (1, 2)
 
 
+_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1017"
+
+
 def test_the_model_call_slot_admits_only_its_limit() -> None:
     """Verify four lanes, held in threads, keep at most the Service's limit in flight, and that
     every lane completes rather than failing when it waits for the slot (#2564)."""
@@ -403,7 +408,7 @@ def test_the_model_call_slot_admits_only_its_limit() -> None:
 
     def hold_the_slot() -> None:
         nonlocal in_flight, peak
-        with network.model_call_slot():
+        with network.model_call_slot(_LOCAL_MODEL):
             with lock:
                 in_flight += 1
                 peak = max(peak, in_flight)
@@ -421,3 +426,65 @@ def test_the_model_call_slot_admits_only_its_limit() -> None:
         thread.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
 
     assert (peak, in_flight) == (2, 0)
+
+
+def _admitted_in_thread(model: str) -> tuple[threading.Thread, threading.Event]:
+    """A thread that takes the slot of `model`'s tier and sets the returned event once it holds it."""
+    admitted = threading.Event()
+
+    def take() -> None:
+        with network.model_call_slot(model):
+            admitted.set()
+
+    thread = threading.Thread(target=take)
+    thread.start()
+    return thread, admitted
+
+
+def test_a_local_call_does_not_wait_behind_a_hosted_call() -> None:
+    """Verify each model tier has its own slots: a local-tier call takes its slot while a
+    hosted-tier call holds the one hosted slot, and a second local-tier call waits until the
+    first ends, as the local tier serves one call at a time (#9272)."""
+    network.set_model_call_limit(1, hosted=1)
+
+    with network.model_call_slot(_HOSTED_MODEL):
+        first, first_admitted = _admitted_in_thread(_LOCAL_MODEL)
+        assert first_admitted.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+        first.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+        with network.model_call_slot(_LOCAL_MODEL):
+            second, second_admitted = _admitted_in_thread(_LOCAL_MODEL)
+            # The local tier's one slot is held, so the second local call waits.
+            assert not wait_until(second_admitted.is_set, 0.2)
+        second.join(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert second_admitted.is_set()
+
+
+def test_a_raise_after_the_slot_is_taken_gives_the_slot_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify a call whose slot telemetry raises after it takes the local tier's one slot gives
+    the slot back, so the next local call takes it and does not time out (#9272)."""
+    network.set_model_call_limit(1, timeout_seconds=0.2)
+    recorded = network.emit
+    raised: list[str] = []
+
+    def emit_that_fails_once(
+        instrument: Instrument, value: float, attrs: dict[str, Any] | None = None
+    ) -> None:
+        if instrument is AI_MODEL_CALL_SLOT_WAIT and not raised:
+            raised.append(instrument.name)
+            raise RuntimeError("telemetry failed")
+        recorded(instrument, value, attrs)
+
+    monkeypatch.setattr(network, "emit", emit_that_fails_once)
+    with (
+        pytest.raises(RuntimeError, match="telemetry failed"),
+        network.model_call_slot(_LOCAL_MODEL),
+    ):
+        pass
+
+    with network.model_call_slot(_LOCAL_MODEL):
+        admitted = True
+    assert (raised, admitted) == ([AI_MODEL_CALL_SLOT_WAIT.name], True)

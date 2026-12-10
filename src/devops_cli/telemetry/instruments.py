@@ -181,6 +181,20 @@ AI_OLLAMA_SLOT_WAIT = Instrument(
     "Time a call to Ollama waited in this process for a slot on one of its nodes, by priority "
     "(high, normal or as_available) and outcome: ok once it held one, or timeout",
 )
+AI_MODEL_CALL_SLOT_WAIT = Instrument(
+    "devops_cli_ai_model_call_slot_wait_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Time a model call of the roadmap Service waited in its process for a model call slot of its "
+    "tier, by tier (local or hosted) and outcome: ok once it held one, or timeout",
+)
+AI_MODEL_CALL_SLOT_WAITING = Instrument(
+    "devops_cli_ai_model_call_slot_waiting",
+    InstrumentKind.GAUGE,
+    "1",
+    "Model calls of the roadmap Service that wait in its process for a model call slot, by tier "
+    "(local or hosted)",
+)
 AI_CHAT_DURATION = Instrument(
     "devops_cli_ai_chat_duration_seconds",
     InstrumentKind.HISTOGRAM,
@@ -1069,6 +1083,8 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_JSON_REPAIRS_TOTAL,
     AI_GATEWAY_SLOT_WAIT,
     AI_OLLAMA_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAITING,
     AI_CHAT_DURATION,
     AI_STRUCTURED_ATTEMPTS_TOTAL,
     AI_PREWARMS_TOTAL,
@@ -1267,6 +1283,8 @@ __all__ = [
     "AI_JSON_REPAIRS_TOTAL",
     "AI_LENS_TOTAL",
     "AI_MODEL_ANSWERS_TOTAL",
+    "AI_MODEL_CALL_SLOT_WAIT",
+    "AI_MODEL_CALL_SLOT_WAITING",
     "AI_OLLAMA_SLOT_WAIT",
     "AI_PREWARMS_TOTAL",
     "AI_REQUESTS_TOTAL",

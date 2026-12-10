@@ -265,7 +265,6 @@ def run_structured_output[T: StructuredReply](
     request_timeout_seconds: float | None = None,
     completion_limit: int | None = None,
     is_reasoning: bool = False,
-    capabilities: Sequence[Any] = (),
 ) -> tuple[T, str, FinishReason | None]:
     """Execute one structured pydantic-ai agent run and map errors, metrics, and raw reply."""
     from devops_cli.ai.client import factory
@@ -293,13 +292,12 @@ def run_structured_output[T: StructuredReply](
         last_retry_count = _count_retry_parts(request_context.messages)
         return request_context
 
-    all_caps = [*capabilities, Hooks(prepare_model_request=_track_retries)]
     agent = factory.build_agent(
         model,
         output_type=output_type,
         instructions=system,
         retries={"output": effective_retries},
-        capabilities=all_caps,
+        capabilities=[Hooks(prepare_model_request=_track_retries)],
         request_type="chat_structured",
         stage=resolve_spend_stage(None, getattr(config, "task_name", None)),
     )
@@ -426,20 +424,20 @@ class StructuredOutputMixin:
                         return parsed_hit
 
             try:
-                parsed, raw_text, finish_reason = run_structured_output(
-                    self._structured_model(),
-                    config=self._config,
-                    system=system,
-                    messages=messages,
-                    schema=schema,
-                    max_retries=max_retries,
-                    enable_thinking=enable_thinking,
-                    timeout=timeout,
-                    request_timeout_seconds=getattr(self, "_request_timeout_seconds", None),
-                    completion_limit=self._completion_limit(),
-                    is_reasoning=self._supports_reasoning(),
-                    capabilities=(network.model_call_slot_capability(),),
-                )
+                with network.model_call_slot(model_name):
+                    parsed, raw_text, finish_reason = run_structured_output(
+                        self._structured_model(),
+                        config=self._config,
+                        system=system,
+                        messages=messages,
+                        schema=schema,
+                        max_retries=max_retries,
+                        enable_thinking=enable_thinking,
+                        timeout=timeout,
+                        request_timeout_seconds=getattr(self, "_request_timeout_seconds", None),
+                        completion_limit=self._completion_limit(),
+                        is_reasoning=self._supports_reasoning(),
+                    )
             except Exception as exc:
                 span_h.record_exception(exc)
                 raise

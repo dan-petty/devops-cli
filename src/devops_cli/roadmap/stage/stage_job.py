@@ -6,7 +6,7 @@ then does not stop the plan. This module holds what the three phases share: the 
 exit codes and the request budget. The pod:
 
 - sends one model request at a time: the agent phase runs one stock coder with no sub-agents, so
-  no slot (`set_model_call_limit`) is needed, as the one-slot model tier of the Service serves;
+  no model call slot of the Service (`set_model_call_limit`) is needed;
 - counts each GitHub request in a budget of its own: `roadmap.stage.github_requests_per_hour` in
   any one hour (`RequestBudget` through `set_request_gate`), until the shared budget (#4563);
 - plans in a time budget: `roadmap.stage.time_budget_seconds`, cut to the deadline of the Job less

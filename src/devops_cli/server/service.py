@@ -948,7 +948,11 @@ class ServiceManager:
         self._cut_seconds = cut_seconds
         self.webhook_secret = webhook_secret or ""
         self.jobs = dict(jobs or {})
-        network.set_model_call_limit(config.model_call_concurrency)
+        network.set_model_call_limit(
+            config.model_call_concurrency,
+            config.model_call_concurrency_hosted,
+            timeout_seconds=config.model_call_slot_timeout_seconds,
+        )
         self.clock = clock or (lambda: datetime.now(UTC))
         self.sleep_func = sleep_func
         from devops_cli.config.settings import load_settings
