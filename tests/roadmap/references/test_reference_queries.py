@@ -34,7 +34,7 @@ def test_the_rule_queries_are_the_imports_then_the_packages_then_the_code_spans(
         "agent-tools",
         "httpx2",
         "pydantic-ai",
-        "--dry-run",
+        "dry-run",
     ]
 
 
@@ -54,6 +54,48 @@ def test_a_query_names_no_search_qualifier_and_repeats_no_other_query() -> None:
     body = 'Read `repo:example/closed "token"`, `Pydantic-AI` and `pydantic-ai`.'
 
     assert rule_queries(body) == ["repo example/closed token", "Pydantic-AI"]
+
+
+# GitHub search gives a meaning to these characters, and to a word that starts with `-` (#9274).
+SEARCH_SYNTAX = frozenset("()<>{}[]=!~|")
+SYNTAX_BODY = (
+    "Run `sum by (status)(increase(devops_cli_github_requests_total"
+    '{row!="refine",type=~"a|b"}[1d]))`, then `git fetch --prune` and '
+    "`devops roadmap pause --until <UTC time>`."
+)
+
+
+def _syntax_of(queries: list[str] | tuple[str, ...]) -> set[str]:
+    """The characters of search syntax in `queries`, and each word that starts with `-`."""
+    words = {word for query in queries for word in query.split() if word.startswith("-")}
+    return words | {char for query in queries for char in query if char in SEARCH_SYNTAX}
+
+
+def test_a_query_holds_no_search_syntax_and_keeps_its_words() -> None:
+    """A PromQL span, a span with flags and a span with an angle-bracket placeholder give words
+    only: no character of search syntax stays, and no word starts with `-`."""
+    queries = rule_queries(SYNTAX_BODY)
+
+    assert (queries, _syntax_of(queries)) == (
+        [
+            "sum by status increase devops_cli_github_requests_total row refine type a b 1d",
+            "git fetch prune",
+            "devops roadmap pause until UTC time",
+        ],
+        set(),
+    )
+
+
+def test_a_query_of_the_model_gets_the_normal_form_of_a_rule_query() -> None:
+    """The merge gives a model query with search syntax the form that a code span with the same
+    text gives, and it keeps a rule query as it is."""
+    spans = ["git fetch --prune", 'rate(x_total{a!="b",c=~"d|e"}[5m]) --until <UTC time>']
+    rules = rule_queries(" ".join(f"`{span}`" for span in spans))
+
+    assert (rules, merged_queries(rules[:1], spans[1:], limit=3)) == (
+        ["git fetch prune", "rate x_total a b c d e 5m until UTC time"],
+        ("git fetch prune", "rate x_total a b c d e 5m until UTC time"),
+    )
 
 
 def test_a_code_span_over_the_length_cap_is_no_query() -> None:
