@@ -1,15 +1,18 @@
 """Roadmap job evaluation, scheduling, checkout management, and execution.
 
 The due table runs the rows that call no model, metrics, implement, watch, stage, open,
-release_comments, onboard, github_status and cloudflare_status, before the rows that call it,
-intake, retitle, refine and alternatives, so a burst of candidates never holds back the
-metrics (#1360), and a slow model never holds back the implement, watch or stage row
-(#2757, #2865, #4559, #5024). The row watch monitors open plan and delivery pull requests,
-batches status queries via GraphQL, and routes lifecycle steps. The row
+release_comments, onboard, incident, incident_cluster, github_status and cloudflare_status,
+before the rows that call it, intake, retitle, refine and alternatives, so a burst of candidates
+never holds back the metrics (#1360), and a slow model never holds back the implement, watch or
+stage row (#2757, #2865, #4559, #5024). The row watch monitors open plan and delivery pull
+requests, batches status queries via GraphQL, and routes lifecycle steps. The row
 stage submits one stage Job for each Ready item (`stage_submit.py`): the Job plans the item. The row
 release_comments comments the version, and the time it runs, on the issues of a release (#2917).
 The row open runs the open step in the mode of `roadmap.open.mode` for each pushed delivery branch
 that has no pull request (`open_row.py`, #5974).
+The row `incident` evaluates the required-check and revert-commit triggers of its repository, and
+the row `incident_cluster` the Alertmanager alerts and the SLO budgets of the cluster, so a failed
+Alertmanager read fails only the cluster row (#9192).
 `devops roadmap run` runs the whole table in one round. The Service runs each row in a lane of its
 own (`service_lanes`, #5553): a lane is one worker with its trigger queue for each repository, its
 own clone `lanes/<lane>` and its own listing snapshot, so a round of one lane never waits for a
@@ -1240,24 +1243,49 @@ def _run_incident_adapter(
     now: datetime | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Run the Service SRE incident detection pass in `roadmap.incident.mode` (`plan` by default, #5477).
-    Cluster-wide triggers (Alertmanager alerts and SLO budgets) evaluate only in the first
-    repository of `service.repos`, matching `_run_redeliver_adapter` (#8897)."""
+    """Run the repository triggers of the Service incident row in `roadmap.incident.mode` (`plan` by
+    default, #5477). The cluster-wide triggers run in the `incident_cluster` row, so a failed
+    Alertmanager read cannot stop the required-check and revert-commit triggers of a repository
+    (#9192)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    settings = load_settings()
+    if not repo:
+        return JobOutcome()
+    run_incident_job(
+        repo,
+        config=settings.roadmap.incident,
+        now=now,
+        include_global_triggers=False,
+    )
+    return JobOutcome()
+
+
+def _run_incident_cluster_adapter(
+    *,
+    repo: str = "",
+    now: datetime | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """Evaluate the cluster-wide incident triggers, the Alertmanager alerts and the SLO budgets, and
+    file or comment on their signals (#9192). The state is the cluster's, so only the first
+    repository of `service.repos` asks and the row of each other repository sends nothing, as
+    `_run_redeliver_adapter` does (#7925). A read that fails raises, so this row fails and no other
+    row does (#4052)."""
     from devops_cli.roadmap.incident import run_incident_job
 
     settings = load_settings()
     if not repo:
         return JobOutcome()
     repos = settings.service.repos
-    if not repos or repo == repos[0]:
-        run_incident_job(repo, config=settings.roadmap.incident, now=now)
-    else:
-        run_incident_job(
-            repo,
-            config=settings.roadmap.incident,
-            now=now,
-            include_global_triggers=False,
-        )
+    if repos and repo != repos[0]:
+        return JobOutcome()
+    run_incident_job(
+        repo,
+        config=settings.roadmap.incident,
+        now=now,
+        include_repo_triggers=False,
+    )
     return JobOutcome()
 
 
@@ -1377,6 +1405,12 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
     JobRow(
+        name="incident_cluster",
+        cadence=attrgetter("incident"),
+        runner=_run_incident_cluster_adapter,
+        first_run_due=True,
+    ),
+    JobRow(
         name="inherit",
         interval=timedelta(minutes=DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES),
         batch_keys=CONST_ROADMAP_INHERIT_BATCH_KEYS,
@@ -1403,6 +1437,9 @@ the one that submits the stage Jobs, which talks to the Kubernetes API and GitHu
 the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
 the one that comments a release on its issues, which talks to GitHub, the registry and the Kubernetes API,
+the one that evaluates the required-check and revert-commit triggers of a repository (#9192),
+the one that evaluates the cluster-wide incident triggers of the Alertmanager alerts and the SLO
+budgets, which fails its own row when the read fails (#9192, #4052),
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
 The model runs in the Job, so a slow model row never delays these rows (#2757, #2865).
 `watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""
@@ -1723,6 +1760,7 @@ def build_stub_table(
         "release_comments": add_release_comments,
         "onboard": "onboard" in r,
         "incident": "incident" in r,
+        "incident_cluster": "incident_cluster" in r,
         "inherit": "inherit" in r,
         "github_status": "github_status" in r,
         "cloudflare_status": "cloudflare_status" in r,
