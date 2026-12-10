@@ -406,6 +406,27 @@ def test_prune_removes_a_merged_worktree_that_holds_only_caches(
     assert (outcomes[str(old)], old.exists()) == (("removed", None), False)
 
 
+def test_prune_removes_a_merged_worktree_that_holds_only_the_rumdl_cache(
+    cli: Cli,
+    repo: Path,
+    git: Git,
+    managed: Path,
+    github_api: GitHubApiFake,
+) -> None:
+    """The hook `rumdl-check` writes `.rumdl_cache/` with its own `.gitignore` of `*`, as rumdl
+    does in a real checkout. The cache is regenerable, so it keeps no merged worktree (#9301)."""
+    old = managed / "w-2100"
+    _merged(github_api, _worktree_with(git, repo, "fix/2100-old", old))
+    cache = old / ".rumdl_cache"
+    _put(cache, "CACHEDIR.TAG", "0.3.11/0011578e_eb896a7d.json")
+    (cache / ".gitignore").write_text("# Automatically created by rumdl.\n*\n", encoding="utf-8")
+
+    result, outcomes = _prune(cli, repo, "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert (outcomes[str(old)], old.exists()) == (("removed", None), False)
+
+
 @pytest.mark.parametrize(
     "names", [(*CACHES, NOTE), (".env.local",)], ids=["scratch-note", "env-file"]
 )
