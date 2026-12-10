@@ -7,10 +7,9 @@ the last failed round plus `RETRY_AFTER` of the failure class (#4060). A row pas
 one probe round. A failed probe round sets a new time, and a success clears the record. A new
 input ends the suspension at once, as before.
 
-Only the triage lane reads changes, so the wait changes the row `intake` only. The status lane and
-the model lane put the hour into the input of a round (#2757), so their rows already run again each
-hour. The rounds below run the row `intake` over `InMemoryRoadmapStore`, with a runner that fails
-as the test says.
+A poll alone brings no new input to any row, so each suspended row runs one probe round at its
+retry time and not each hour (#9203). Most rounds below run the row `intake` over
+`InMemoryRoadmapStore`, with a runner that fails as the test says.
 """
 
 from __future__ import annotations
@@ -33,14 +32,22 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_SERVICE_MAX_FAILED_ROUNDS
 from devops_cli.exceptions import (
     GitHubOperationError,
+    GitOperationError,
     RoadmapItemChangedError,
     RoadmapRunError,
     RoadmapStageError,
 )
 from devops_cli.roadmap.failure import RETRY_AFTER, FailureClass
-from devops_cli.roadmap.run import FailureLedger, JobOutcome, build_stub_table, run_due_jobs
+from devops_cli.roadmap.run import (
+    NO_MODEL_ROWS,
+    FailureLedger,
+    JobOutcome,
+    build_stub_table,
+    run_due_jobs,
+)
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.roadmap_run import lane_table
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -462,3 +469,49 @@ def test_the_suspension_log_line_names_the_class_and_the_retry_time(
         (START + LIMIT * STEP + HOUR).isoformat() in line,
         "until its input changes" in line,
     ) == (True, True, False)
+
+
+# ── A lane with no due rule puts no hour into the input of a round (#9203) ─────────────────────
+
+
+def test_a_row_of_a_lane_with_no_due_rule_runs_one_probe_round_at_its_retry_time_not_each_hour(
+    seeded_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The row `implement` is in a lane with no due rule. It fails its limit of rounds in the hour
+    12, and its class `ci_infra` waits 1 h. A poll round in the hour 13 that comes before that time
+    runs no round of the row, and the first round after the time runs 1 probe round. A failed probe
+    round sets the next time, so the rounds of the hour 14 before that time run none (#9203)."""
+    calls: list[str] = []
+    failures = FailureLedger()
+
+    def failing(**_: Any) -> JobOutcome:
+        calls.append("implement")
+        raise GitOperationError("The Kubernetes API refused the call.")
+
+    def round_of(at: datetime) -> None:
+        try:
+            run_due_jobs(
+                REPO,
+                seeded_store,
+                batch=POLL,
+                table=lane_table(NO_MODEL_ROWS, implement=failing),
+                data_dir=tmp_path,
+                now=at,
+                failures=failures,
+            )
+        except RoadmapRunError:
+            return
+
+    first = datetime(2026, 11, 8, 12, 50, tzinfo=UTC)
+    for minute in range(LIMIT):
+        round_of(first + timedelta(minutes=minute))
+    suspended = len(calls)
+    round_of(datetime(2026, 11, 8, 13, 10, tzinfo=UTC))
+    round_of(datetime(2026, 11, 8, 13, 40, tzinfo=UTC))
+    before_the_time = len(calls)
+    round_of(datetime(2026, 11, 8, 13, 56, tzinfo=UTC))
+    probe = len(calls)
+    round_of(datetime(2026, 11, 8, 14, 10, tzinfo=UTC))
+    round_of(datetime(2026, 11, 8, 14, 40, tzinfo=UTC))
+
+    assert (suspended, before_the_time, probe, len(calls)) == (LIMIT, LIMIT, LIMIT + 1, LIMIT + 1)

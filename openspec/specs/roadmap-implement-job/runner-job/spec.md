@@ -108,7 +108,7 @@ The round SHALL record the name of the Job in `implement.job` and the digest of 
 - **THEN** the round raises `ClusterJobError` and the record of the item holds no Job
 
 ### Requirement: A round of another lane that has not ended does not delay the implement row
-The row `implement` SHALL run in a lane that holds no row that calls a model. A poll SHALL make it due by its interval, whether or not a round of another lane of the same repository is running. A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until the hour ends, and a ledger record that holds an entry of the row SHALL load.
+The row `implement` SHALL run in a lane that holds no row that calls a model. A poll SHALL make it due by its interval, whether or not a round of another lane of the same repository is running. A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until its retry time, and a ledger record that holds an entry of the row SHALL load.
 
 #### Scenario: The refine lane is in a long refine round
 - **WHEN** the lane of `refine`, a row of `MODEL_ROWS`, runs a refine round that has not ended, and a poll reaches each lane of the repository
@@ -123,7 +123,7 @@ The row `implement` SHALL run in a lane that holds no row that calls a model. A 
 - **THEN** the record loads, the row does not run, and the gauge `devops_cli_service_job_suspended` for the row is 1
 
 #### Scenario: A suspended row runs again in a later hour
-- **WHEN** the row `implement` failed its limit of rounds in a row, its fault is fixed, and a poll round of a later hour runs on the lane of the row
+- **WHEN** the row `implement` failed its limit of rounds in a row, its fault is fixed, and a poll round after its retry time runs on the lane of the row
 - **THEN** the row runs, with no webhook
 
 ### Requirement: A workstation starts the runner Job for one Item

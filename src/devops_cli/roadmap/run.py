@@ -2104,19 +2104,17 @@ def _round_input(
     changes: Sequence[Change],
     batch: Mapping[tuple[str, str, str], int],
     at: datetime,
-    reads_changes: bool = True,
     comment_at: datetime | None = None,
 ) -> str:
     """What the round's jobs read, as one digest a ledger record can keep: the changes since the
     oldest last success and, when the batch holds a trigger other than a poll, the time of the
-    round, so such a trigger is new input to every job. A lane that reads no change has no input
-    that a poll can change, so its input holds the hour of the round: a suspended row tries again
-    in a later hour, once its fault is fixed (#2757). A row that failed a round also holds
-    `comment_at`, when the newest comment of a person was made, so that person's answer is new
-    input for it (#2754). A row with no such comment has the digest it had before."""
+    round, so such a trigger is new input to every job. A poll alone brings no new input: a
+    suspended row runs one probe round at its retry time, which `FailureLedger` keeps (#4065), and
+    not each hour (#9203). A row that failed a round also holds `comment_at`, when the newest
+    comment of a person was made, so that person's answer is new input for it (#2754). A row with
+    no such comment has the digest it had before."""
     seen = [(change.kind.value, change.number, change.at.isoformat()) for change in changes]
-    hour = None if reads_changes else at.strftime("%Y-%m-%dT%H")
-    parts: list[Any] = [seen, at.isoformat() if _has_push(batch) else None, hour]
+    parts: list[Any] = [seen, at.isoformat() if _has_push(batch) else None]
     if comment_at is not None:
         parts.append(comment_at.isoformat())
     return hashlib.sha256(json.dumps(parts).encode("utf-8")).hexdigest()
@@ -2131,10 +2129,8 @@ def _row_inputs(
 ) -> dict[str, str]:
     """The input of each row in the round: the input of the round, and for a row in
     `comment_stamps` also the time of that comment of a person (#2754)."""
-    reads_changes = _lane_reads_changes(rows)
     return {
-        row.name: _round_input(changes, batch, at, reads_changes, comment_stamps.get(row.name))
-        for row in rows
+        row.name: _round_input(changes, batch, at, comment_stamps.get(row.name)) for row in rows
     }
 
 
