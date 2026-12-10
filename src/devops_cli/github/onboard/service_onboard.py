@@ -47,9 +47,11 @@ if TYPE_CHECKING:
     from devops_cli.config.settings import Settings
     from devops_cli.github.session import GitHubSession
 
-# Read-only and drift-checked onboarding rows executed by the Service (excludes row 0 OAuth scope
-# check, row 1 repository creation, row 11 merge/ready, and rows 13-14 `--service` deployment).
-ONBOARD_CHECK_ROWS: Final[frozenset[int]] = frozenset({2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 16})
+# Read-only and drift-checked onboarding rows executed by the Service: rows 2 to 10, 12 and 16.
+# It excludes row 0 OAuth scope check, row 1 repository creation, row 11 merge/ready, rows 13-14
+# `--service` deployment, and row 15 RAG, which needs a Qdrant key that the Service does not hold
+# (#6518, #9277).
+ONBOARD_CHECK_ROWS: Final[frozenset[int]] = frozenset({2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16})
 
 # Automated writes permitted for the Service: Labels (row 8) and draft Template PR (row 9).
 ONBOARD_WRITE_ROWS: Final[frozenset[int]] = frozenset({8, 9})

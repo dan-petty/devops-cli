@@ -9,8 +9,10 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai.models.decision import NoulQuestion
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.config.constants import (
     CONST_AI_JEV_MODEL,
     CONST_ROADMAP_DECISION_POINT_MAX_SERIES,
@@ -379,6 +381,27 @@ def test_each_decision_has_its_own_identifier_of_the_point_and_the_subject(
     assert (first.point, first.subject) == ("demo.point", "7")
 
 
+class _PlainReply(BaseModel):
+    verdict: float = 0.0
+
+
+class _StructuredAnswer(StructuredReply):
+    verdict: float = 0.0
+
+
+def test_a_point_takes_a_structured_reply_as_its_output_type(tmp_path: Path) -> None:
+    point = _point(_cuts(tmp_path))
+    typed = DecisionPoint(
+        name="demo.point",
+        questions=point.questions,
+        evidence=dict,
+        bands=BANDS,
+        cuts=tmp_path / "cuts.json",
+        output_type=_StructuredAnswer,
+    )
+    assert typed.output_type is _StructuredAnswer
+
+
 def test_a_chain_with_no_resolver_or_in_mode_off_is_refused(tmp_path: Path, jev: JevFake) -> None:
     with pytest.raises(ValueError, match="no resolver"):
         ResolverChain(_point(_cuts(tmp_path)), Mode.ON, model_name="")
@@ -392,6 +415,7 @@ def test_a_chain_with_no_resolver_or_in_mode_off_is_refused(tmp_path: Path, jev:
         ({"name": "verify_screen"}, "<area>.<what>"),
         ({"bands": {Band.CONTINUE: "skip"}}, "band"),
         ({"asks_model": False}, "no resolver"),
+        ({"output_type": _PlainReply}, "_PlainReply is not a StructuredReply"),
     ],
 )
 def test_a_point_must_have_a_name_three_bands_and_a_resolver(

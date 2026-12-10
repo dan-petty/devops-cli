@@ -16,6 +16,7 @@ import time_machine
 
 from devops_cli.roadmap.body_hash import extract_section_and_outside
 from devops_cli.roadmap.refine.refine import (
+    QuestionAnswer,
     RefinementProposal,
     _block_paths,
     _collect_cited_files,
@@ -23,6 +24,7 @@ from devops_cli.roadmap.refine.refine import (
     cited_paths,
     plan_refine,
 )
+from devops_cli.roadmap.refine.refine_judge import _cited_proposal_names
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.stores.store import (
     RefineRecordKey,
@@ -221,3 +223,24 @@ def test_cited_paths_sources_blocks_and_files_with_no_extension(tmp_path: Path) 
     assert _collect_cited_files(repo, sha, "Check `Makefile` and `src`.") == {
         "Makefile": "test:\n\techo ok\n"
     }
+
+
+def test_is_valid_source_and_cited_proposal_names_handle_bracketed_url(tmp_path: Path) -> None:
+    """Bracketed placeholder URLs rejected by `urlsplit` never raise `ValueError` in refine (#9311)."""
+    repo, sha = _seed_commit_repo(tmp_path / "repo", {"src/app.py": "VALUE = 1\n"})
+    proposal = RefinementProposal(
+        problem_statement="Guard urlsplit against bracketed placeholders.",
+        existing_tool="urllib.parse.urlsplit",
+        block_paths=["src/app.py", "https://[name]:6443/healthz"],
+        key_questions=[
+            QuestionAnswer(
+                question="What probe runs?",
+                answer="Use the health endpoint.",
+                kind="fact",
+                sources=["https://[name]:6443/healthz", "src/app.py:1"],
+            )
+        ],
+    )
+
+    assert _is_valid_source("https://[name]:6443/healthz", set(), repo, sha) is False
+    assert _cited_proposal_names(proposal) == ["src/app.py"]

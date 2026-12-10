@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.front_matter import front_matter_plugin
@@ -18,13 +18,9 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 from devops_cli.config.constants import CONST_GIT_CLI, CONST_ROADMAP_ADR_DIRECTORY
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root
-from devops_cli.docs.path_collector import (
-    TrackedTree,
-    inline_code_spans,
-    missing_path_for_span,
-    tracked_tree_from_files,
-)
-from devops_cli.roadmap.adr import AdrStatus, adr_of, number_of
+
+if TYPE_CHECKING:
+    from devops_cli.docs.path_collector import TrackedTree
 
 _FRONT_MATTER_TYPE: Final = "front_matter"
 _HISTORY_TITLE: Final = "status history"
@@ -130,6 +126,8 @@ def _history_span(tokens: Sequence[object], total_lines: int) -> tuple[int, int]
 
 
 def _broken_paths(body_text: str, base_tree: TrackedTree, after_tree: TrackedTree) -> list[str]:
+    from devops_cli.docs.path_collector import inline_code_spans, missing_path_for_span
+
     broken: set[str] = set()
     for _, span, is_marked in inline_code_spans(body_text):
         after_missing = missing_path_for_span(after_tree, span, is_marked)
@@ -155,6 +153,12 @@ def adr_path_history_problems(
     base_rev = _resolve_base_rev(resolved_root, base, active_env)
     if not _has_deleted_paths(resolved_root, base_rev):
         return []
+
+    # The path collector reads the settings, and the ADR reader the roadmap. A commit that deletes no
+    # path does not reach this point and loads neither, which keeps the hook inside its limit of 10 s
+    # on a busy host (#9305).
+    from devops_cli.docs.path_collector import tracked_tree_from_files
+    from devops_cli.roadmap.adr import AdrStatus, adr_of, number_of
 
     base_ref = base_rev or "HEAD"
     base_tree = tracked_tree_from_files(_files_at(resolved_root, base_ref))

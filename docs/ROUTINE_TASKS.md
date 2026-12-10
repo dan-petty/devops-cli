@@ -293,12 +293,13 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 
 #### 6. Scheduled Docs Audit & Pages Health Workflows
 - **Frequency**: Daily at `05:00 UTC` (`CronWorkflow` `roadmap-pages-health`) and weekly on Sundays at `04:00 UTC` (`CronWorkflow` `roadmap-docs-audit`), plus push-triggered `docs-audit` runs when default-branch commits modify files matching `DOCS_AUDIT_GLOBS`.
-- **Methodology**: WorkflowTemplate `roadmap-docs` reads `service.repos` with `devops config get service.repos --json` and fans out one pod per repository using `devops roadmap step <job> --repo <item>`. The GitHub App webhook router also launches a scoped `devops-cli-runner` Job (`ServiceRow.DOCS_AUDIT`) when a default-branch `push` edits docs globs, and `reconcile_finding_issues` emits `devops_cli_docs_findings_total`.
+- **Methodology**: WorkflowTemplate `roadmap-docs` reads `service.repos` with `devops config get service.repos --json` and fans out one pod per repository using `devops roadmap step <job> --repo <item>`. The GitHub App webhook router also launches a scoped `devops-cli-runner` Job (`ServiceRow.DOCS_AUDIT`) when a default-branch `push` edits docs globs. Each container of the Job runs one phase (#9270): `prepare` clones the repository, `agent` runs the checks with no GitHub credential, and `publish` reconciles the finding issues. `reconcile_finding_issues` emits `devops_cli_docs_findings_total`.
 - **Commands**:
   ```bash
   devops config get service.repos --json
   devops roadmap step pages-health --repo <owner/name> --dry-run
   devops roadmap step docs-audit --repo <owner/name> --dry-run
+  kubectl -n devops logs job/<name> --all-containers --prefix
   ```
 
 #### 7. Renovate Lockfile Conflict Resolution

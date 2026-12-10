@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Final
-from urllib.parse import urlsplit
 
 import yaml
 
@@ -14,7 +13,7 @@ from devops_cli.config.constants import CONST_BINARY_EXTENSIONS
 from devops_cli.core.repo import list_repo_files
 from devops_cli.docs.inventory import explicit_classes
 from devops_cli.docs.markdown_argv_collector import collect_markdown_argv_references
-from devops_cli.docs.path_collector import inline_code_spans
+from devops_cli.docs.path_collector import inline_code_spans, url_scheme
 from devops_cli.docs.source_argv_collector import describe_unresolved_references
 from devops_cli.roadmap.finding_issues import (
     FindingCategory,
@@ -169,7 +168,7 @@ def _looks_like_path(span: str) -> str | None:
         not span
         or any(ch.isspace() for ch in span)
         or span.startswith(("/", "-", "$", "<", "{", "*", "?"))
-        or bool(urlsplit(span).scheme)
+        or bool(url_scheme(span))
         or any(ch in span for ch in "<>*?")
         or "/" not in span
     ):

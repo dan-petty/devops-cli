@@ -1,6 +1,7 @@
 """Unit tests for OpenTelemetry tracer and metrics emitter."""
 
 import os
+import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import pytest
 from devops_cli.ai.client.models import LLMResponse
 from devops_cli.ai.client.unified import _set_response_span_attributes
 from devops_cli.config.settings import TelemetryConfig
+from devops_cli.core.process import run_subprocess
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit
 from devops_cli.telemetry.tracer import (
@@ -23,6 +25,7 @@ from devops_cli.telemetry.tracer import (
 )
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.otlp import FakeCollector, plain_attributes
+from tests.support.github_identity import faked_children
 from tests.support.waits import POLL_INTERVAL_SECONDS
 
 METRIC_RESOURCE_KEYS = frozenset(
@@ -394,11 +397,20 @@ def test_telemetry_span_kinds_links_and_normalization() -> None:
     assert (
         span.kind,
         span.links,
-        {"vcs.branch", "k8s.pod.name", "argo.application.name"} <= span.attributes.keys(),
+        {
+            key: span.attributes.get(key)
+            for key in ("vcs.ref.name", "k8s.pod.name", "argo.application.name")
+        },
+        {"git.branch", "k8s.pod", "argo.app"} & span.attributes.keys(),
     ) == (
         "SPAN_KIND_SERVER",
         (("0123456789abcdef0123456789abcdef", "fedcba9876543210"),),
-        True,
+        {
+            "vcs.ref.name": "feat/observability",
+            "k8s.pod.name": "pod-123",
+            "argo.application.name": "app-prod",
+        },
+        set(),
     )
 
 
@@ -474,37 +486,96 @@ def test_span_caller_location_and_runtime_attributes(
         assert handle._attributes.get("code.filepath", "").endswith("test_telemetry.py")
         assert isinstance(handle._attributes.get("code.lineno"), int)
         assert isinstance(handle._attributes.get("thread.name"), str)
-        assert handle._attributes.get("process.pid") == os.getpid()
 
 
-def test_span_vcs_and_k8s_attributes_detection(
-    monkeypatch: pytest.MonkeyPatch, loopback_client: Callable[[], OTelTelemetryClient]
+def _span_resource(collector: FakeCollector) -> dict[str, Any]:
+    """The Resource of the first span batch that `collector` received, as plain values."""
+    payload = collector.payloads(OtlpSignal.TRACES)[0]
+    return plain_attributes(payload["resourceSpans"][0]["resource"]["attributes"])
+
+
+_LEGACY_NAMES = {
+    "vcs.branch": "vcs.ref.name",
+    "vcs.commit": "vcs.revision_id",
+    "k8s.context": "k8s.cluster.name",
+    "k8s.namespace": "k8s.namespace.name",
+}
+"""Each legacy name that a span held beside its semantic convention name (#9266)."""
+
+
+def test_a_span_holds_no_resource_value_and_one_name_for_each_value(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
 ) -> None:
-    """Verify trace_span populates VCS branch/commit and K8s context/namespace."""
-    reset_tracer()
+    """A span of `trace_span` holds no key that the Resource holds with the same value, such as
+    `process.pid`, `k8s.cluster.name` and the `vcs.*` keys. It holds one name for each value: no
+    legacy name beside its semantic convention name (#9266)."""
     monkeypatch.setattr(
         "devops_cli.telemetry.tracer._read_git_head_ref",
         lambda _: ("feat/telemetry-rich-attributes", "1234567890abcdef"),
     )
-    monkeypatch.setattr(
-        "devops_cli.telemetry.tracer._detect_k8s_context",
-        lambda: ("mock-cluster", "mock-system"),
+    monkeypatch.delenv("K8S_NAMESPACE", raising=False)
+    monkeypatch.setenv("K8S_CONTEXT", "example-cluster")
+    monkeypatch.setenv("POD_NAMESPACE", "example-namespace")
+    reset_tracer()
+
+    with trace_span("test_resource_span"):
+        pass
+
+    (span,) = otlp.spans
+    resource = _span_resource(otlp)
+    assert (
+        {key for key, value in span.attributes.items() if resource.get(key) == str(value)},
+        {key for key in _LEGACY_NAMES if key in span.attributes},
+        {key: resource.get(key) for key in ("process.pid", "k8s.cluster.name", "vcs.ref.name")},
+        span.attributes.get("k8s.namespace.name"),
+    ) == (
+        set(),
+        set(),
+        {
+            "process.pid": str(os.getpid()),
+            "k8s.cluster.name": "example-cluster",
+            "vcs.ref.name": "feat/telemetry-rich-attributes",
+        },
+        "example-namespace",
     )
 
-    client = loopback_client()
-    with client.span("test_vcs_span") as handle:
-        assert (
-            handle._attributes.get("vcs.ref.name"),
-            handle._attributes.get("vcs.revision_id"),
-            handle._attributes.get("k8s.context"),
-            handle._attributes.get("k8s.namespace"),
-        ) == (
-            "feat/telemetry-rich-attributes",
-            "1234567890abcdef",
-            "mock-cluster",
-            "mock-system",
-        )
-    reset_tracer()
+
+def test_a_subprocess_span_holds_each_value_under_its_process_name(otlp: FakeCollector) -> None:
+    """A `subprocess.<bin>` span holds the program, the argument count, the working directory and
+    the exit code under their `process.*` names, and no `subprocess.*` copy of them (#9266)."""
+    with faked_children(return_value=subprocess.CompletedProcess(["git"], 0, "", "")):
+        run_subprocess(["git", "status", "--short"], cwd=Path.cwd())
+
+    (span,) = [span for span in otlp.spans if span.name == "subprocess.git"]
+    assert (
+        {
+            key: span.attributes.get(key)
+            for key in (
+                "process.executable.name",
+                "process.args_count",
+                "process.working_directory",
+                "process.exit.code",
+            )
+        },
+        {
+            key
+            for key in (
+                "subprocess.bin",
+                "subprocess.args_count",
+                "subprocess.cwd",
+                "subprocess.exit_code",
+            )
+            if key in span.attributes
+        },
+    ) == (
+        {
+            "process.executable.name": "git",
+            "process.args_count": "3",
+            "process.working_directory": str(Path.cwd()),
+            "process.exit.code": "0",
+        },
+        set(),
+    )
 
 
 def test_a_pod_names_its_cluster_and_namespace_from_its_environment(
@@ -850,33 +921,40 @@ def test_resource_attributes_standard() -> None:
     assert res_attrs["telemetry.sdk.language"] == "python"
 
 
-def _exported_vcs_attributes(span_name: str) -> dict[str, Any]:
-    """Start a span in a client that exports to a fake collector, and return its exported `vcs.*` attributes."""
+def _exported_vcs_attributes(span_name: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Start a span in a client that exports to a fake collector, and return the `vcs.*`
+    attributes of the exported Resource and of the exported span."""
     otlp = FakeCollector()
     reset_tracer()
     with otlp.client().span(span_name):
         pass
     reset_tracer()
     (span,) = otlp.spans
-    return {key: value for key, value in span.attributes.items() if key.startswith("vcs.")}
+    resource = _span_resource(otlp)
+    return (
+        {key: value for key, value in resource.items() if key.startswith("vcs.")},
+        {key: value for key, value in span.attributes.items() if key.startswith("vcs.")},
+    )
 
 
 def test_span_starts_without_vcs_attributes_when_working_directory_is_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A span starts, and exports no `vcs.*` attribute, when the working directory was removed."""
+    """A span starts, and the export holds no `vcs.*` attribute, when the working directory was
+    removed."""
     gone = tmp_path / "gone"
     gone.mkdir()
     monkeypatch.chdir(gone)
     gone.rmdir()
 
-    assert _exported_vcs_attributes("test_gone_span") == {}
+    assert _exported_vcs_attributes("test_gone_span") == ({}, {})
 
 
 def test_span_holds_vcs_attributes_when_working_directory_is_in_a_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A span exports the branch and the revision of the repository that holds the working directory."""
+    """The Resource of a span holds the branch and the revision of the repository that holds the
+    working directory, and the span holds no copy of them (#9266)."""
     revision = "a1b2c3d4e5f67890123456789012345678901234"
     repo_meta = tmp_path / ".git"
     (repo_meta / "refs" / "heads" / "feat").mkdir(parents=True)
@@ -884,12 +962,10 @@ def test_span_holds_vcs_attributes_when_working_directory_is_in_a_repository(
     (repo_meta / "refs" / "heads" / "feat" / "example").write_text(revision + "\n")
     monkeypatch.chdir(tmp_path)
 
-    assert _exported_vcs_attributes("test_repo_span") == {
-        "vcs.ref.name": "feat/example",
-        "vcs.branch": "feat/example",
-        "vcs.revision_id": revision,
-        "vcs.commit": revision,
-    }
+    assert _exported_vcs_attributes("test_repo_span") == (
+        {"vcs.ref.name": "feat/example", "vcs.revision_id": revision},
+        {},
+    )
 
 
 def test_a_group_body_sends_the_subcommand_histogram_point(otlp: FakeCollector) -> None:

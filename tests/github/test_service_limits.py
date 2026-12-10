@@ -28,7 +28,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from devops_cli import exceptions
-from devops_cli.ai.client import network
+from devops_cli.ai.client import AIClientError, network
 from devops_cli.config.constants import (
     CONST_SERVICE_BUDGET_FILENAME,
     CONST_SERVICE_BUDGET_WINDOW_SECONDS,
@@ -116,6 +116,7 @@ def _manager(
     poll_interval: int = 300,
     volume: Path | None = None,
     model_call_concurrency: int = 1,
+    **service: Any,
 ) -> ServiceManager:
     manager = ServiceManager(
         config=ServiceConfig(
@@ -126,6 +127,7 @@ def _manager(
             poll_interval_seconds=poll_interval,
             github_requests_per_hour=per_hour,
             model_call_concurrency=model_call_concurrency,
+            **service,
         ),
         webhook_secret="",
         jobs=jobs,
@@ -153,20 +155,22 @@ def _refusal_metric() -> float:
 
 # ── The model call slot ──────────────────────────────────────────────────────────────────────
 
+_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1017"
+
 
 def test_the_service_installs_its_model_call_limit() -> None:
-    """Verify the Service admits two model calls at once and holds a third, from its setting,
-    rather than queueing at the gateway's stall timer (#2564)."""
+    """Verify the Service admits two local-tier model calls at once and holds a third, from its
+    setting, rather than queueing at the gateway's stall timer (#2564)."""
     _manager({"lane": lambda batch: None}, clock=_Clock(), model_call_concurrency=2)
 
     admitted = False
 
     def third() -> None:
         nonlocal admitted
-        with network.model_call_slot():
+        with network.model_call_slot(_LOCAL_MODEL):
             admitted = True
 
-    with network.model_call_slot(), network.model_call_slot():
+    with network.model_call_slot(_LOCAL_MODEL), network.model_call_slot(_LOCAL_MODEL):
         thread = threading.Thread(target=third)
         thread.start()
         # Two of the Service's two slots are held, so the third waits and takes no slot.
@@ -175,6 +179,26 @@ def test_the_service_installs_its_model_call_limit() -> None:
     thread.join(timeout=5)
     assert admitted
     assert not thread.is_alive()
+
+
+def test_the_service_installs_its_hosted_limit_and_its_slot_timeout() -> None:
+    """Verify the Service gives the hosted tier slots of its own and bounds the wait for a slot,
+    both from its settings: with the one hosted slot held, a local-tier call takes its slot, and
+    a second hosted-tier call fails once the slot timeout passes (#9272)."""
+    _manager(
+        {"lane": lambda batch: None},
+        clock=_Clock(),
+        model_call_concurrency_hosted=1,
+        model_call_slot_timeout_seconds=0.01,
+    )
+
+    with (
+        network.model_call_slot(_HOSTED_MODEL),
+        network.model_call_slot(_LOCAL_MODEL),
+        pytest.raises(AIClientError, match="1 model call slots of the hosted tier"),
+        network.model_call_slot(_HOSTED_MODEL),
+    ):
+        pass
 
 
 # ── The identity ────────────────────────────────────────────────────────────────────────────

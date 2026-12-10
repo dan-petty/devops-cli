@@ -39,6 +39,7 @@ from devops_cli.roadmap.failure import (
     failure_lines,
     left_action,
 )
+from devops_cli.roadmap.job_result import INFRA_CLASSES
 
 TEXTS = MESSAGES.roadmap
 
@@ -417,6 +418,24 @@ def test_a_write_to_a_read_only_path_is_the_class_read_only_path_and_is_not_retr
 
     assert klass is FailureClass.READ_ONLY_PATH
     assert action_for(klass) is FailureAction.WAIT
+
+
+# The stop of #7654: `publish` refused a workflow file that the plan did not name (#9265).
+STOP_7654 = (
+    "PublishRefusedError: The patch is refused: `.github/workflows/image-scan-pr.yml` is a "
+    "workflow file that the plan does not name"
+)
+
+
+def test_a_refused_workflow_file_is_a_plan_defect_that_is_not_retried() -> None:
+    """A retry meets the same refusal, so the refusal is no cut of the infrastructure (#9265)."""
+    klass = classify_failure(FailureEvidence(text=STOP_7654))
+
+    assert (klass, left_action(klass, None) is FailureAction.RETRY, klass in INFRA_CLASSES) == (
+        FailureClass.PLAN_DEFECT,
+        False,
+        False,
+    )
 
 
 def test_the_classifier_reads_the_log_of_the_check() -> None:

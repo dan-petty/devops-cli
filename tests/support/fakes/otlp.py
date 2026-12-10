@@ -292,6 +292,20 @@ class FakeCollector:
             for span in scope["spans"]
         ]
 
+    def event_attributes(self, name: str) -> list[dict[str, Any]]:
+        """The plain attributes of each exported span event called `name`."""
+        from devops_cli.telemetry.exporter import OtlpSignal
+
+        return [
+            plain_attributes(event.get("attributes", []))
+            for payload in self.payloads(OtlpSignal.TRACES)
+            for resource in payload["resourceSpans"]
+            for scope in resource["scopeSpans"]
+            for span in scope["spans"]
+            for event in span.get("events", [])
+            if event["name"] == name
+        ]
+
     @property
     def metrics(self) -> list[dict[str, Any]]:
         from devops_cli.telemetry.exporter import OtlpSignal

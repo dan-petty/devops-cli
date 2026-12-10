@@ -4,7 +4,8 @@ record of a failed command (#8408).
 A real command can change how it fails, so the tests use these stubs. The app is an `OTelTyper`
 app, as each command app of devops-cli is. `refuse` takes an argument, so a test can show that no
 record holds the value of an argument. `report` sits in the group `nested`, so its command path has
-three words below `devops`.
+three words below `devops`. `leak` and `bare` end as most commands end after `print_error`: with
+an exit from a handled error, and with an exit that has no error (#9281).
 """
 
 from __future__ import annotations
@@ -33,6 +34,25 @@ def report() -> None:
     except TimeoutError as error:
         typer.echo("The server did not answer.", err=True)
         raise typer.Exit(3) from error
+
+
+GITHUB_TOKEN = "ghp_" + "c" * 36
+"""A value in the form of a GitHub token, which the secret mask replaces."""
+
+
+def leak() -> None:
+    """Exit 1 from a handled error whose message holds a token."""
+    try:
+        raise ValueError(f"The server refused the token {GITHUB_TOKEN}.")
+    except ValueError as error:
+        typer.echo("The server refused the token.", err=True)
+        raise typer.Exit(1) from error
+
+
+def bare() -> None:
+    """Print the cause and exit 1 with no error, as a command that calls `print_error` does."""
+    typer.echo("The request failed.", err=True)
+    raise typer.Exit(1)
 
 
 def leave() -> None:
@@ -64,10 +84,12 @@ def succeed() -> None:
 
 
 def _stub_app() -> OTelTyper:
-    """The stub group: `refuse`, `leave`, `interrupt`, `decline`, `crash` and `succeed`, and `report` in the
-    group `nested`."""
+    """The stub group: `refuse`, `leak`, `bare`, `leave`, `interrupt`, `decline`, `crash` and
+    `succeed`, and `report` in the group `nested`."""
     stub = new_typer()
     stub.command("refuse")(refuse)
+    stub.command("leak")(leak)
+    stub.command("bare")(bare)
     stub.command("leave")(leave)
     stub.command("interrupt")(interrupt)
     stub.command("decline")(decline)

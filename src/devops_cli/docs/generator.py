@@ -1466,6 +1466,24 @@ class DocGenerator:
             "## Distributed Tracing & W3C Context Propagation",
             "",
             "- **Root Trace Context**: CLI delegate sets up root spans (`cli.<subcommand>`) with execution metadata.",
+            "- **Resource Values**: A value that is the same for each span of the process is on "
+            "the Resource only: `process.pid`, `vcs.ref.name`, `vcs.revision_id` and "
+            "`k8s.cluster.name`. A span holds each of its values under one name, the "
+            "OpenTelemetry semantic convention name. The tracer moves a legacy name in the "
+            "attributes that a span starts with, such as `git.branch` or `k8s.namespace`, to "
+            "that name. Code that calls `set_attribute` on a span that started must give the "
+            "semantic convention name, because the tracer cannot remove a name from the span. "
+            "The one exception is `cli.error`, which #9324 removes (#9266).",
+            "- **Service Spans**: Each row of a round of the roadmap Service runs in a "
+            "`service.row <name>` span, and each item of the refine row in a "
+            "`service.item refine` span. Each of these spans is the root of a trace of its own. "
+            "It has one span link to the span that started it: the `service.job <repo>` span of "
+            "the round, or the row span. Tempo refuses the spans of a trace past its size limit, "
+            "and a root span ends last. Thus a trace of a whole round lost its root span (#9266). "
+            "Follow the link in Grafana to go from a row to its round. A refine run of the "
+            "command line starts no item span. A row or an item that ends because the Service "
+            "stops has `service.result` `stopped` and no error status, as the round span "
+            "(#9282).",
             "- **No Argument Values**: The command spans describe the command line with the "
             "command (`cli.command`), its command path (`cli.command_path`, such as `devops config "
             "set`), the number of arguments (`cli.args_count`) and the names of the parameters "
@@ -1484,7 +1502,15 @@ class DocGenerator:
             "(`devops config set telemetry.capture_command_args true`). Then the span holds the "
             "arguments in `process.command_args`, each argument through the secret mask. The "
             "mask does not find all credentials, so set the option back to `false` after the "
-            "session. A subprocess span never holds `process.command_line`.",
+            "session. A subprocess span never holds `process.command_line`. The span also holds "
+            "the working directory (`process.working_directory`) and the exit code "
+            "(`process.exit.code`). When the program exits with a code that is not 0, the span "
+            "holds the first 400 characters of its output, through the secret mask, in "
+            "`subprocess.error_sample`. The event `subprocess_failed` holds the exit code. For "
+            "a call that expects success (`check=True`), the sample comes from stderr, else "
+            "stdout, and the span is an error. For a call that can expect a non-zero exit "
+            "(`check=False`), the sample comes from stderr only, and the span keeps its status "
+            "(#9281).",
             "- **Profile Span**: `devops telemetry profile` runs the command line that it gets "
             "under a `telemetry.profile` span. The span holds the command path of the profiled "
             "command (`cli.command_path`, such as `devops config set`) and the number of its "
@@ -1553,7 +1579,12 @@ class DocGenerator:
             "descriptions.",
             "- **Reported Failures**: A command that prints its own error and exits with a "
             "non-zero code is counted one time in `devops_cli_command_total`, with the status "
-            "`error`. Its command span records the exit code in `cli.exit_code`.",
+            "`error`. Its command span records the exit code in `cli.exit_code`. A command can "
+            "exit from an error that it handled (`raise typer.Exit(1) from error`). Then the "
+            "command span records the class of that error in `error.type`, and its masked "
+            "message in `error.message` and `cli.error`. The span of the command group records "
+            "the same `error.type`. An exit with no such error gives the `error.type` `_OTHER` "
+            "and no message (#9281).",
             "- **Failed-Command Record**: devops-cli logs one record for each command that ends "
             "with a non-zero exit code, on the logger `devops_cli.command_result`. The record "
             "holds the command group (`cli.command`), the command path of the last command that "
@@ -1636,6 +1667,20 @@ class DocGenerator:
             "and by `outcome`: `ok` once it holds a slot, or `timeout` when its deadline passes "
             "with no slot. A call that finds a free slot observes about 0 s, so the quantiles "
             "cover every call.",
+            "- **Model call slot wait**: In the roadmap Service, a structured call and a "
+            "dispatch call first wait in the process for a model call slot of their tier. "
+            "The tier is `local` for a model of the local tier, such as a `local/` gateway "
+            "group, and `hosted` for every other model. The local tier has the slots of "
+            "`service.model_call_concurrency`, and the hosted tier has the slots of "
+            "`service.model_call_concurrency_hosted`. The wait is an INTERNAL "
+            "`ai.llm.model_call_slot` span with `llm.model_call.tier`, `llm.model_call.slots` "
+            "and `llm.model_call.slot_wait_seconds`. The wait is also an observation of "
+            "`devops_cli_ai_model_call_slot_wait_seconds` by `tier` and `outcome`, and a count "
+            "in the gauge `devops_cli_ai_model_call_slot_waiting` by `tier`. A structured call "
+            "takes its slot before its model run, so the span is a child of "
+            "`ai.client.chat_structured`. The `invoke_agent` and `chat` spans of the call start "
+            "after the wait. A wait longer than `service.model_call_slot_timeout_seconds` fails "
+            "the call with `outcome` `timeout`.",
             "- **Private keys**: Anything the conventions do not define is written under `llm.*`, "
             "such as `llm.request.priority`, `llm.tokens_per_second` and `llm.usage.cost_usd`, "
             "never under `gen_ai.*`.",

@@ -76,7 +76,7 @@ from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
     PublishTarget,
-    merged_workflows,
+    plan_workflows,
     publish_patch,
 )
 from devops_cli.roadmap.phases.rebase import (
@@ -510,9 +510,7 @@ def publish_round(
             lease=status.head_sha,
             author=session.login,
             email=session.commit_email,
-            workflow_paths=merged_workflows(judged.repo, default, number)
-            if item is not None
-            else (),
+            workflow_paths=plan_workflows(judged.repo, default, number) if item is not None else (),
         )
         try:
             with token_permissions_scope(

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -22,6 +23,8 @@ import pytest
 from devops_cli.config.defaults import DEFAULT_DEPS_DEV_DEPENDENTS_URL, DEFAULT_DEPS_DEV_PROJECT_URL
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
+from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.inventory import Inventory, package_keys
 from devops_cli.roadmap.references.providers import (
     GitHubCodeSearch,
@@ -40,11 +43,13 @@ from devops_cli.roadmap.references.step import (
 )
 from devops_cli.roadmap.stores.store import CodeSearchHit, ReferenceFacts
 from devops_cli.telemetry.instruments import BRAIN_REFERENCES_TOTAL, DECISION_POINT_TOTAL
+from tests.support.fakes.github import github_json, quota_headers
 from tests.support.fakes.reference_provider import FakeReferenceProvider
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 if TYPE_CHECKING:
     from devops_cli.config.defaults import RowMode
+    from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.http import WebFake
     from tests.support.fakes.jev import JevFake
     from tests.support.fakes.otlp import FakeCollector
@@ -736,6 +741,50 @@ def test_a_failed_search_gives_no_link_and_no_error(
     assert (found, _points(otlp)) == (
         References(complete=False),
         {("github-code", "failed"): 1.0},
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        pytest.param({"code": "custom"}, "Validation Failed: 'Cannot parse ('", id="custom"),
+        pytest.param(
+            {"code": "invalid"}, "Validation Failed for 'q': 'Cannot parse ('", id="invalid"
+        ),
+    ],
+)
+def test_the_warning_of_a_search_that_github_refuses_names_the_status_and_the_reason(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    caplog: pytest.LogCaptureFixture,
+    error: dict[str, str],
+    reason: str,
+) -> None:
+    """GitHub refuses a code search with HTTP 422 and gives its reason in `errors[].message`. The
+    warning of the step names the class of the error, the status and the reason, also when
+    gidgethub names only the field of an error with the code `invalid` (#9274)."""
+    path = f"/search/code?q={QUERY}"
+    errors = [{"resource": "Search", "field": "q", "message": "Cannot parse (", **error}]
+    refusal = {"message": "Validation Failed", "errors": errors}
+    quota = quota_headers(9, resource="code_search", limit=10)
+    get_github_rate_limiter().update_quota(
+        "code_search", remaining=10, limit=10, reset_epoch=time.time() + 60.0
+    )
+    github_api.route("GET", path, github_json(refusal, status=422, headers=quota))
+    with pytest.raises(GitHubOperationError) as refused:
+        get_github_session().rest("GET", path)
+    store.fail_read("search_code", refused.value)
+
+    with caplog.at_level(logging.WARNING, logger=STEP_LOGGER):
+        found = _step(store).run(store, _request())
+
+    warnings = [record.getMessage() for record in caplog.records if "github-code" in record.message]
+    assert (found, warnings) == (
+        References(complete=False),
+        [
+            "A search of the reference step of #7 failed at github-code (GitHubOperationError: "
+            f"GitHub refused GET {path} (HTTP 422): {reason})."
+        ],
     )
 
 

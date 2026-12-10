@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from devops_cli.ai.spend.pricing import _is_local_tier
+from devops_cli.ai.spend.pricing import is_local_tier
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import ServiceRequestError
 from devops_cli.exceptions.git import GitHubUnreadError
@@ -1664,7 +1664,7 @@ def _model_key(labels: Mapping[str, str]) -> _ModelKey:
 
 def _is_hosted_route(route: str | None, model: str) -> bool:
     target = route if route and route not in ("none", "-") else model
-    return bool(target) and not _is_local_tier(target)
+    return bool(target) and not is_local_tier(target)
 
 
 def _is_held_frontier(model: str, route: str | None) -> bool:

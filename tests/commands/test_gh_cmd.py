@@ -1547,6 +1547,39 @@ def test_gh_and_pr_refuse_non_github_host_without_requests(
     assert gh_edge.calls == []
 
 
+@pytest.mark.parametrize(
+    "header_args",
+    [
+        ["-H", "Accept: application/vnd.github.v3.diff"],
+        ["--header", "X-GitHub-Api-Version: 2022-11-28"],
+        ["--header=Accept: application/json"],
+    ],
+)
+def test_gh_api_dry_run_takes_a_header_value(
+    cli: Any, refuse_requests: list[str], gh_edge: ProcessFake, header_args: list[str]
+) -> None:
+    """A header value after `-H` or `--header` passes the host guard and sends no request (#9205)."""
+    res = cli("gh", "api", "repos/example/example/pulls/1", *header_args, "--dry-run")
+    assert (res.exit_code, gh_edge.calls) == (0, [])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "https://evil.example.com/x",
+        "HTTPS://evil.example.com/x",
+        "//evil.example.com/x",
+        " http://api.github.com/user",
+    ],
+)
+def test_gh_api_refuses_a_url_of_another_host_in_an_extra_argument(
+    cli: Any, refuse_requests: list[str], gh_edge: ProcessFake, extra: str
+) -> None:
+    """An extra argument that starts like a URL of another host exits 2 and sends no request (#9205)."""
+    res = cli("gh", "api", "repos/example/example", extra, "--dry-run")
+    assert (res.exit_code, gh_edge.calls) == (2, [])
+
+
 def test_gh_allows_github_com_repo_and_api_url_dry_run(cli: Any, gh_edge: ProcessFake) -> None:
     """`OWNER/REPO` and `https://api.github.com/...` pass host checks under `--dry-run` (#8891)."""
     r1 = cli("gh", "run", "list", "-R", "owner/repo", "--dry-run")

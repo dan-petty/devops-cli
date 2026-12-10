@@ -4,9 +4,10 @@
     "github>dan-petty/github-workflows//renovate/base"
   ],
   "vulnerabilityAlerts": {
-    "description": "Owner, 2026-11-16 (#6031): each security fix merges itself, major versions too, after the required checks of the ruleset main pass. GitHub auto-merge does the merge, so no check is skipped. The shared preset merges each minor, patch and digest update after each of its checks passes (#6547); this object adds the major security fixes.",
+    "description": "Every security fix enables GitHub native squash auto-merge after the required checks of the ruleset main pass (#6031).",
     "automerge": true,
     "automergeType": "pr",
+    "automergeStrategy": "squash",
     "platformAutomerge": true
   },
   "kubernetes": {
@@ -72,7 +73,7 @@
       "allowedVersions": "<25.0.0"
     },
     {
-      "description": "Every Python 3.<minor> place. A new minor gets its own branch, so its Dashboard approval does not stop the digest and patch updates.",
+      "description": "Every Python 3.<minor> place. A new minor gets its own branch so digest and patch updates continue without delay.",
       "matchPackageNames": ["python"],
       "groupName": "python runtime",
       "commitMessagePrefix": "fix(deps):",
@@ -81,12 +82,6 @@
       "prBodyNotes": [
         "A new Python minor is a migration: change the other `python3.<minor>` paths (`git grep -n 'python3\\.'`) in this pull request, then run the full gate."
       ]
-    },
-    {
-      "description": "A Python minor update waits for Dashboard approval so digest and patch updates continue without delay.",
-      "matchPackageNames": ["python"],
-      "matchUpdateTypes": ["minor", "major"],
-      "dependencyDashboardApproval": true
     },
     {
       "description": "The ruff dev dependency and the ruff-pre-commit hook.",
@@ -167,13 +162,6 @@
       "description": "The grafana-foundation-sdk package stays on releases before 1.0.0 to avoid PyPI epoch versions.",
       "matchPackageNames": ["grafana-foundation-sdk"],
       "allowedVersions": "<1.0.0"
-    },
-    {
-      "description": "The browser server refuses a client of another minor release of Playwright (HTTP 428), so a person merges such an update after the server runs it (docs/CLUSTER.md, Browser server).",
-      "matchDatasources": ["pypi"],
-      "matchPackageNames": ["playwright"],
-      "matchUpdateTypes": ["major", "minor"],
-      "automerge": false
     }
   ]
 }

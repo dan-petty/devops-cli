@@ -7,6 +7,7 @@ risks from inline expressions inside run blocks are eliminated.
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from collections.abc import Iterator
@@ -438,3 +439,14 @@ def test_only_a_file_of_an_active_change_folder_counts_as_plan_only(
     folder, `openspec/changes/<issue>-<slug>/<file>`. The archive, the living specs, the OpenSpec
     config, the workflows, `docs/`, the README, source and tests do not match (#2860)."""
     assert (re.fullmatch(CONST_OPENSPEC_CHANGE_FOLDER_RE, path) is not None) == is_plan_file
+
+
+def test_renovate_config_enables_automerge_without_approval_gates() -> None:
+    """`.github/renovate.json` extends the shared `github-workflows` preset and holds no rule that
+    disables automerge or gates updates on Dependency Dashboard approval."""
+    config = json.loads((GITHUB_DIR / "renovate.json").read_text(encoding="utf-8"))
+    assert "github>dan-petty/github-workflows//renovate/base" in config.get("extends", [])
+    rules = config.get("packageRules", [])
+    assert all(rule.get("automerge") is not False for rule in rules)
+    assert all(rule.get("dependencyDashboardApproval") is not True for rule in rules)
+    assert all(rule.get("platformAutomerge") is not False for rule in rules)
