@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.325.0](https://github.com/dan-petty/devops-cli/compare/v0.324.4...v0.325.0) (2026-12-10)
+
+
+### Features
+
+* **k8s:** switch roadmap-service webhook ingress to traefik-public ([#9335](https://github.com/dan-petty/devops-cli/issues/9335)) ([25ee044](https://github.com/dan-petty/devops-cli/commit/25ee044b9d9cb4d2e103112bd820b6747b5f2bf4)), closes [#9295](https://github.com/dan-petty/devops-cli/issues/9295)
+
 ## [0.324.4](https://github.com/dan-petty/devops-cli/compare/v0.324.3...v0.324.4) (2026-12-10)
 
 
