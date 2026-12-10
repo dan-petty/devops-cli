@@ -712,16 +712,19 @@ class TestPrCommands:
         ) == (0, True, ["-F", "draft=true"], True, True)
 
     @pytest.mark.parametrize(
-        "repository",
+        ("repository", "sends"),
         [
-            ProcessAnswer(returncode=1, stderr="gh: Server Error (HTTP 500)"),
-            ProcessAnswer(stdout="not json"),
-            ProcessAnswer(stdout="[]"),
+            pytest.param(
+                ProcessAnswer(returncode=1, stderr="gh: Server Error (HTTP 500)"),
+                5,
+                id="unread",
+            ),
+            pytest.param(ProcessAnswer(stdout="not json"), 3, id="not-json"),
+            pytest.param(ProcessAnswer(stdout="[]"), 3, id="no-object"),
         ],
-        ids=["unread", "not-json", "no-object"],
     )
     def test_the_fallback_creates_nothing_when_the_default_branch_is_unread(
-        self, runner: CliRunner, gh_edge: ProcessFake, repository: ProcessAnswer
+        self, runner: CliRunner, gh_edge: ProcessFake, repository: ProcessAnswer, sends: int
     ) -> None:
         gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
         answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
@@ -731,7 +734,7 @@ class TestPrCommands:
         sent = gh_argv(gh_edge)
         assert (result.exit_code, len(sent), any("title=" in a for argv in sent for a in argv)) == (
             1,
-            3,
+            sends,
             False,
         )
 
