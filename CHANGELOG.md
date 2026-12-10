@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.4](https://github.com/dan-petty/devops-cli/compare/v0.326.3...v0.326.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **mcp:** hydrate domains with FastMCP session visibility ([#9374](https://github.com/dan-petty/devops-cli/issues/9374)) ([86c3c57](https://github.com/dan-petty/devops-cli/commit/86c3c57292b53aa09547e0e4cf59c14cd8e277a9))
+* **terraform:** show the output of a tofu child that succeeds ([#9377](https://github.com/dan-petty/devops-cli/issues/9377)) ([dde4683](https://github.com/dan-petty/devops-cli/commit/dde46837330deb9b6231dd63652e8e0dae4b4dc0))
+
 ## [0.326.3](https://github.com/dan-petty/devops-cli/compare/v0.326.2...v0.326.3) (2026-12-10)
 
 
