@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.324.4](https://github.com/dan-petty/devops-cli/compare/v0.324.3...v0.324.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** require every key of output_type reply models ([#9312](https://github.com/dan-petty/devops-cli/issues/9312)) ([f6c9ed7](https://github.com/dan-petty/devops-cli/commit/f6c9ed70dfd17b64eb68fb71143c24baeb07ca4a))
+* **ai:** take the model call slot per tier before the model run ([#9322](https://github.com/dan-petty/devops-cli/issues/9322)) ([48bfb23](https://github.com/dan-petty/devops-cli/commit/48bfb232687c5785a3c9ed8644f5f30761cb22b0)), closes [#9272](https://github.com/dan-petty/devops-cli/issues/9272)
+* **git:** treat the rumdl cache as a regenerable worktree path ([#9315](https://github.com/dan-petty/devops-cli/issues/9315)) ([9522d1b](https://github.com/dan-petty/devops-cli/commit/9522d1b95381f6d2b07d580aef1fe44ee0924931)), closes [#9301](https://github.com/dan-petty/devops-cli/issues/9301)
+* **repos:** send no Qdrant read in the Service onboard round ([#9320](https://github.com/dan-petty/devops-cli/issues/9320)) ([046061d](https://github.com/dan-petty/devops-cli/commit/046061deacd3f1186f3b5ed9effcfd83ce543b31)), closes [#9277](https://github.com/dan-petty/devops-cli/issues/9277)
+* **roadmap:** hold workflow plans, skip moved plan pulls, log stops ([#9314](https://github.com/dan-petty/devops-cli/issues/9314)) ([5dd0ed1](https://github.com/dan-petty/devops-cli/commit/5dd0ed1838ad8a6459150c8fecc29e49f5d7664c)), closes [#9265](https://github.com/dan-petty/devops-cli/issues/9265) [#9273](https://github.com/dan-petty/devops-cli/issues/9273) [#9275](https://github.com/dan-petty/devops-cli/issues/9275)
+* **roadmap:** run the docs-audit Job in phases ([#9292](https://github.com/dan-petty/devops-cli/issues/9292)) ([3c567d7](https://github.com/dan-petty/devops-cli/commit/3c567d7a3f0c55954e025602caadd770ee88c5d7)), closes [#9270](https://github.com/dan-petty/devops-cli/issues/9270) [#9286](https://github.com/dan-petty/devops-cli/issues/9286) [#8889](https://github.com/dan-petty/devops-cli/issues/8889) [#9311](https://github.com/dan-petty/devops-cli/issues/9311)
+* **roadmap:** send plain-word code searches and log the 422 reason ([#9319](https://github.com/dan-petty/devops-cli/issues/9319)) ([7b176de](https://github.com/dan-petty/devops-cli/commit/7b176de5a4da1010164dd3d958fbdbc2dc251523)), closes [#9274](https://github.com/dan-petty/devops-cli/issues/9274)
+* **telemetry:** one trace for each Service row, and the cause of errors ([#9316](https://github.com/dan-petty/devops-cli/issues/9316)) ([0a7bd3b](https://github.com/dan-petty/devops-cli/commit/0a7bd3bc28f140ddf918eaed6634eb60fdb5883f)), closes [#9266](https://github.com/dan-petty/devops-cli/issues/9266) [#9281](https://github.com/dan-petty/devops-cli/issues/9281) [#9282](https://github.com/dan-petty/devops-cli/issues/9282)
+* **terraform:** pass the API server env to in-cluster tofu ([#9328](https://github.com/dan-petty/devops-cli/issues/9328)) ([2cebed3](https://github.com/dan-petty/devops-cli/commit/2cebed32a1eac557dbcd81bbdc0955675e12881c)), closes [#9323](https://github.com/dan-petty/devops-cli/issues/9323) [#9284](https://github.com/dan-petty/devops-cli/issues/9284)
+
 ## [0.324.3](https://github.com/dan-petty/devops-cli/compare/v0.324.2...v0.324.3) (2026-12-10)
 
 
