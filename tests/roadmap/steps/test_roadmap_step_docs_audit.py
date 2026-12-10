@@ -747,6 +747,31 @@ def test_claims_directory_dotted_ident_and_edge_inputs(
     assert not any("a/b:tag" in text for text in reported)
 
 
+def test_claims_skips_span_refused_by_urlsplit(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """A Markdown code span such as `https://[name]:6443/healthz` that `urlsplit` rejects with
+    `ValueError` is treated as no URL and does not crash the claims check (#9311)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\nProbe `https://[name]:6443/healthz` and read `src/missing.py`.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert len(result.groups) == 1
+    assert result.groups[0].key == "docs/guide.md"
+    assert any("src/missing.py" in finding.text for finding in result.groups[0].findings)
+
+
 _GROUP: dict[str, Any] = {
     "repo": REPO,
     "job": "docs-audit",
