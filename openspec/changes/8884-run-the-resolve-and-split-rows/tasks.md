@@ -30,16 +30,16 @@
 
 ## 3. The settings hold one repository list and name the token file
 
-- [ ] 3.1 Write the failing tests in `tests/config/test_roadmap_resolve_settings.py`: a `Settings(roadmap={"resolve": {"repos": ["acme/one"]}})` loads and `RoadmapResolveConfig` holds no `repos` field, and a config file that sets `roadmap.resolve.github_token_file` loads that path into `roadmap.resolve.github_token_file`.
+- [x] 3.1 Write the failing tests in `tests/config/test_roadmap_resolve_settings.py`: a `Settings(roadmap={"resolve": {"repos": ["acme/one"]}})` loads and `RoadmapResolveConfig` holds no `repos` field, and a config file that sets `roadmap.resolve.github_token_file` loads that path into `roadmap.resolve.github_token_file`.
   Verification: `$ uv run pytest -n 4 tests/config/test_roadmap_resolve_settings.py`
 
-- [ ] 3.2 Remove the `repos` field from `RoadmapResolveConfig`, add the `github_token_file` field after `limit`, and remove the `resolve["repos"]` write from `src/devops_cli/k8s/configmap.py:153-157`, as decisions 7 and 8 of design.md write them.
+- [x] 3.2 Remove the `repos` field from `RoadmapResolveConfig`, add the `github_token_file` field after `limit`, and remove the `resolve["repos"]` write from `src/devops_cli/k8s/configmap.py:153-157`, as decisions 7 and 8 of design.md write them.
   Verification: `$ uv run pytest -n 4 tests/config/test_roadmap_resolve_settings.py tests/k8s/test_k8s_configmap.py`
 
-- [ ] 3.3 Remove `repos: []` under `roadmap.resolve` from `k8s/devops/configmap.yaml:278` and `k8s/devops/configmap-sandbox.yaml:276`, and move the variable entry in `tests/security/test_config_declarations.py:401` from `DEVOPS_CLI_ROADMAP_RESOLVE_REPOS` to `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE`.
+- [x] 3.3 Remove `repos: []` under `roadmap.resolve` from `k8s/devops/configmap.yaml:278` and `k8s/devops/configmap-sandbox.yaml:276`, and move the variable entry in `tests/security/test_config_declarations.py:401` from `DEVOPS_CLI_ROADMAP_RESOLVE_REPOS` to `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE`.
   Verification: `$ uv run python -c "import yaml, sys; paths=('k8s/devops/configmap.yaml','k8s/devops/configmap-sandbox.yaml'); c=[yaml.safe_load(yaml.safe_load(open(p))['data']['devops-cli.yaml'])['roadmap']['resolve'] for p in paths]; print([(x['mode'], x['limit'], 'repos' in x) for x in c]); sys.exit(0 if all(x['mode']=='plan' and x['limit']==5 and 'repos' not in x for x in c) else 1)"`
 
-- [ ] 3.4 Regenerate the generated documentation for the changed settings.
+- [x] 3.4 Regenerate the generated documentation for the changed settings.
   Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 4. The process gives the token file to its children
