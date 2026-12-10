@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.5](https://github.com/dan-petty/devops-cli/compare/v0.323.4...v0.323.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.11.7 ([#9267](https://github.com/dan-petty/devops-cli/issues/9267)) ([0544a19](https://github.com/dan-petty/devops-cli/commit/0544a19e242d48b5178e34111df619cc773d02fc))
+* **deps:** update node to v24.24.0 ([#9268](https://github.com/dan-petty/devops-cli/issues/9268)) ([b3493e5](https://github.com/dan-petty/devops-cli/commit/b3493e579eebc87c28cd19a6c02ade950c786238))
+* **roadmap:** research_grep returns capped match lines ([#9263](https://github.com/dan-petty/devops-cli/issues/9263)) ([aff8985](https://github.com/dan-petty/devops-cli/commit/aff8985726ed1c9af061c872160721330737db61))
+
 ## [0.323.4](https://github.com/dan-petty/devops-cli/compare/v0.323.3...v0.323.4) (2026-12-09)
 
 
