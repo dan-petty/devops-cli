@@ -1059,7 +1059,9 @@ def _record_outcome(
         err_sample = mask_secrets(raw_sample) if raw_sample else ""
         if err_sample:
             span_h.set_attribute("subprocess.error_sample", err_sample)
-        span_h.add_event("subprocess_failed", {"exit_code": ret_code, "error_sample": err_sample})
+        # The sample is in the span attribute only: a copy in the event doubles the bytes of each
+        # failed child (#9266).
+        span_h.add_event("subprocess_failed", {"exit_code": ret_code})
     else:
         span_h.add_event(
             "subprocess_completed", {"exit_code": ret_code, "duration_seconds": duration}

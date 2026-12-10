@@ -691,9 +691,9 @@ def test_an_unchecked_child_that_fails_records_its_masked_stderr_sample(
     otlp: FakeCollector,
 ) -> None:
     """A child that exits non-zero with `check=False` leaves the masked sample of its stderr in
-    `subprocess.error_sample` and the event `subprocess_failed`. Its span keeps the status OK and
-    no `error` attribute, because the caller can expect the exit. The sample holds no stdout
-    (#9281)."""
+    `subprocess.error_sample`, and the event `subprocess_failed` holds only the exit code. Its span
+    keeps the status OK and no `error` attribute, because the caller can expect the exit. The
+    sample holds no stdout (#9281)."""
     token = "ghp_" + "d" * 36
     with faked_children(
         return_value=subprocess.CompletedProcess(
@@ -708,8 +708,14 @@ def test_an_unchecked_child_that_fails_records_its_masked_stderr_sample(
         span.status_code,
         span.attributes.get("error"),
         span.attributes.get("subprocess.error_sample"),
-        "subprocess_failed" in span.events,
-    ) == (1, "STATUS_CODE_OK", None, "error: token <masked-github-token> refused\n", True)
+        otlp.event_attributes("subprocess_failed"),
+    ) == (
+        1,
+        "STATUS_CODE_OK",
+        None,
+        "error: token <masked-github-token> refused\n",
+        [{"exit_code": "1"}],
+    )
 
 
 @pytest.mark.live("sh", "setsid", "sleep")
