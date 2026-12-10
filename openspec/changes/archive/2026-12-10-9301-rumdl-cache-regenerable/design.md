@@ -8,14 +8,15 @@
 
 ## Decisions
 
-- Add `:(exclude,glob)**/.rumdl_cache/**` to `CONST_WORKTREE_REGENERABLE_PATHSPECS`, in the group of the caches of the other tools. The form matches the entries of `.ruff_cache` and `.mypy_cache`, so the cache is regenerable at any depth, and the files of the cache in the 181 kept worktrees stop counting as data without a further step.
-- The test runs `devops repos worktrees prune --confirm` on a merged worktree that holds only the files that rumdl writes: `.rumdl_cache/.gitignore` with `*`, `.rumdl_cache/CACHEDIR.TAG` and one `.rumdl_cache/0.3.11/<hash>.json`. The `.gitignore` of the worktree does not name the folder, so git hides the folder only through the `.gitignore` of rumdl, as in a real checkout.
+- Add `:(exclude,glob)**/.rumdl_cache/**` to `CONST_WORKTREE_REGENERABLE_PATHSPECS`, in the group of the caches of the other tools. The form matches the entries of `.ruff_cache` and `.mypy_cache`. Thus the cache is regenerable at any depth: at the root of a checkout, and in a subfolder. On 2026-12-10 the main checkout also held `docs/adr/.rumdl_cache/` of rumdl 0.3.10.
+- The test runs `devops repos worktrees prune --confirm` on a merged worktree that holds only files that rumdl writes: `.rumdl_cache/.gitignore` with `*`, `CACHEDIR.TAG`, `workspace_index.bin` and one `0.3.11/<hash>.json`. One case puts the cache at the root, and one case puts it in `docs/adr/`. The `.gitignore` of the worktree does not name the folder. Thus git hides the folder only through the `.gitignore` of rumdl, as in a real checkout.
+- One more case of the test of a worktree that holds data puts a file in `.data/agent/notes/rumdl_cache/`. The pathspec does not match that name, so prune refuses the worktree.
 
 ## Rejected alternatives
 
-- Set the cache-directory option of rumdl (`cache-dir` in `.rumdl.toml`, `--cache-dir` or `RUMDL_CACHE_DIR`) to a path under `.data/cache/`, which the tuple already excludes. Rejected: the 181 worktrees that already hold `.rumdl_cache/` would still be refused, and a run of rumdl outside the hook, for example a manual `rumdl check`, would still write the default folder.
-- Treat each folder that holds a `CACHEDIR.TAG` (Cache Directory Tagging Specification) as regenerable. Rejected for this change: one `git ls-files` call cannot express the rule, so the reader would need a second pass over the list of files, and the rule would change the scope for each tool that writes a tag. The explicit list keeps one rule that the spec names path by path.
+- Set the cache-directory option of rumdl (`cache-dir` in `.rumdl.toml`, `--cache-dir` or `RUMDL_CACHE_DIR`) to a path under `.data/cache/`, which the tuple already excludes. Rejected: the option does not remove a `.rumdl_cache/` folder that a checkout already holds. Also, the two hooks read two configuration files (`.rumdl.toml`, and `.rumdl-adr.toml` through `--config`), so both files must hold the option.
+- Treat each folder that holds a `CACHEDIR.TAG` (Cache Directory Tagging Specification) as regenerable. Rejected for this change: one `git ls-files` call cannot express the rule. The reader would need a second pass over the list of files. The rule would also change the scope for each tool that writes a tag. The explicit list keeps one rule that the spec names path by path.
 
 ## Risks / Trade-offs
 
-- A file that a person puts in `.rumdl_cache/` is no longer data, and prune can remove it with the worktree. The folder holds `*` in its own `.gitignore`, and rumdl owns it, so no workflow keeps a file there.
+- A file that a person puts in `.rumdl_cache/` is no longer data. Prune can remove it with the worktree. The folder holds `*` in its own `.gitignore`, and rumdl owns it. Thus no workflow keeps a file there.

@@ -32,5 +32,5 @@ The count of ignored data files SHALL exclude regenerable caches, build outputs,
 - **THEN** the scope rule refuses the worktree with `holds 1 ignored data file: .data/agent/notes/.coverage-notes.md`
 
 #### Scenario: Only the rumdl cache
-- **WHEN** a clean worktree under the managed folder at a merged head holds only `.rumdl_cache/.gitignore` with `*`, `.rumdl_cache/CACHEDIR.TAG` and `.rumdl_cache/0.3.11/<hash>.json`, and the `.gitignore` of the worktree does not name `.rumdl_cache`
+- **WHEN** a clean worktree under the managed folder at a merged head holds only `.rumdl_cache/.gitignore` with `*`, `.rumdl_cache/CACHEDIR.TAG`, `.rumdl_cache/workspace_index.bin` and `.rumdl_cache/0.3.11/<hash>.json`, at the root or in `docs/adr/`, and the `.gitignore` of the worktree does not name `.rumdl_cache`
 - **THEN** `prune --confirm` removes it and reports it as removed
