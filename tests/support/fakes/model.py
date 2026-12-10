@@ -12,7 +12,7 @@ import hashlib
 import math
 import re
 import time
-from collections.abc import AsyncGenerator, Callable, Iterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -531,13 +531,24 @@ class ModelFake(Model):
             usage=usage,
             finish_reason=answer.finish_reason,
         )
-        yield TestStreamedResponse(
+        response = TestStreamedResponse(
             model_request_parameters=params,
             _model_name=self._model_name,
             _structured_response=structured_response,
             _messages=messages,
             _provider_name=self._system,
         )
+        events = response._get_event_iterator
+
+        async def with_answer_usage() -> AsyncIterator[Any]:
+            """The usage of the answer, as a provider reports it at the end of a stream, in place
+            of the estimate of `TestStreamedResponse` (#9194)."""
+            async for event in events():
+                yield event
+            response._usage = usage
+
+        response._get_event_iterator = with_answer_usage
+        yield response
 
     def _dispatch_sync(
         self,

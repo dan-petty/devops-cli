@@ -3,9 +3,12 @@
 The Service App and the workflows of the repository open items that no person wrote, so refine
 sets such an item Ready only when a review approves the issue and the proposal. The review is the
 verification pass of the stage job (`stage_verify`) with the task `ai.tasks.refine_review`:
-it gets the issue and the proposal with no tool, and an open finding, a blocker or a major finding
-(#5411) of one of `JUDGE_OPEN_TYPES` or a placeholder, that quotes a text of its input, refuses the
-item. A minor or a nit finding refuses no item. A refusal keeps the item New and is
+it gets the issue and the proposal, and an agent run with the tools `search_code`, `list_files` and
+`read_file` checks the claims of the proposal in the repository, within a budget of its own
+(`CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS`, `CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS`, #9194). A
+review that spends its budget gives no verdict and approves no item. An open finding, a blocker or
+a major finding (#5411) of one of `JUDGE_OPEN_TYPES` or a placeholder, that quotes a text of its
+input, refuses the item. A minor or a nit finding refuses no item. A refusal keeps the item New and is
 a job failure of refine: the next round refines the item again with the findings, until the limit
 of tries (#4798). An approval is recorded in the
 job record of the item (`RefineRecordKey.JUDGE`), and the stage job, the implement job and the
@@ -18,6 +21,7 @@ the author is (`trust`).
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -26,18 +30,23 @@ from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
 from pydantic_ai import UsageLimits
-from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models import Model
 
-from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.config.constants import (
-    CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
-    CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
-    CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
+    CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
+    CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
 )
+from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.agent_run import RunTrace
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
-from devops_cli.roadmap.refine.refine_investigation import InvestigationTools
+from devops_cli.roadmap.refine.refine_investigation import (
+    InvestigationStopped,
+    InvestigationTools,
+    investigate,
+    task_window,
+)
 from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.stage.stage_pull_files import (
     PullReads,
@@ -60,6 +69,11 @@ if TYPE_CHECKING:
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
 
+logger = logging.getLogger(__name__)
+
+TOOLSET_JUDGE: Final[str] = "judge"
+"""The toolset label of the tool calls of the review in `devops_cli_roadmap_tool_calls_total` (#9194)."""
+
 # The open types of this review (#3039, #8182). A proposal of refine holds no task group and
 # no verify command, so a `missing_path`, `task_order`, `verify_form` or `criterion_dropped`
 # finding on it is advice and refuses no item (#3448).
@@ -73,7 +87,7 @@ JUDGE_OPEN_TYPES: Final[frozenset[DefectType]] = frozenset(
 _LINE_RANGE_RE: Final[re.Pattern[str]] = re.compile(r":\d+(?:-\d+)?$")
 _REFINE_REVIEW_EXTRA_RULES: Final[str] = """
 Refine review additions:
-- You have `search_code` and `read_file` tools to inspect the repository at the round's commit. Use them to verify claims in `plan` (`key_questions`, `block_paths`, acceptance criteria) and `cannot_build` (`reason`, `evidence`) even when `files` shows only the start of a file or leaves a file out.
+- You have `search_code`, `list_files` and `read_file` tools to inspect the repository at the round's commit. Use them to verify claims in `plan` (`key_questions`, `block_paths`, acceptance criteria) and `cannot_build` (`reason`, `evidence`) even when `files` shows only the start of a file or leaves a file out.
 - When `plan` includes a decision in `key_questions` that rejects an option stated in the issue body or required by an ADR in force (listed under `ADRs in force`), and that decision names neither the body line nor the ADR with a reason, report an open `false_premise` finding (`where`: `part="proposal"`, `section="key_questions"`).
 - When `plan` is a `cannot_build` verdict (`cannot_build: true`), check `reason` and `evidence` against the issue and repository with `search_code` and `read_file`; report any claim contradicted by repository contents or existing code as an open `false_premise` or `ignores_existing_code` finding (`where`: `part="proposal"`, `section="reason"` or `"evidence"`).
 """.strip()
@@ -104,32 +118,42 @@ def _run_review_with_tools(
     source: Path,
     *,
     sha: str,
+    repo: str,
 ) -> tuple[list[Finding], tuple[str, ...]]:
-    """Run the refine review as a pydantic-ai Agent with repository read tools (#8934)."""
+    """Run the refine review as an investigation with repository read tools and a budget of its
+    own (#8934, #9194). A review that stops with no reply raises, so it approves no item."""
     tools = InvestigationTools(source=source, sha=sha, web=False)
     instructions = f"{given.system()}\n\n{_REFINE_REVIEW_EXTRA_RULES}"
-    agent = build_agent(
+    trace = RunTrace(row="refine")
+    outcome = investigate(
         model,
-        output_type=Verification,
-        instructions=instructions,
-        tools=[tools.search_code, tools.read_file],
-        retries={"tools": CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES, "output": 1},
+        instructions,
+        given.text(),
+        tools,
+        Verification,
+        limits=UsageLimits(
+            request_limit=CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
+            tool_calls_limit=CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
+        ),
+        output_retries=1,
+        trace=trace,
+        window=task_window("refine_review"),
+        row="refine",
+        toolset=TOOLSET_JUDGE,
+        record_metrics=True,
         request_type="judge",
         stage="refine",
     )
-    result = agent.run_sync(
-        given.text(),
-        usage_limits=UsageLimits(
-            request_limit=CONST_ROADMAP_REFINE_INVESTIGATION_MAX_REQUESTS,
-            tool_calls_limit=CONST_ROADMAP_REFINE_INVESTIGATION_MAX_TOOL_CALLS,
-        ),
-    )
-    reads: list[str] = []
-    for msg in result.new_messages():
-        for part in getattr(msg, "parts", ()):
-            if isinstance(part, ToolReturnPart):
-                reads.append(str(part.content))
-    return list(result.output.findings), tuple(reads)
+    if isinstance(outcome, InvestigationStopped):
+        reason = outcome.stop_reason or MESSAGES.roadmap.run_stop_reason.format(
+            error=outcome.reason, message=outcome.message
+        )
+        message = MESSAGES.roadmap.refine_judge_stopped.format(
+            number=given.number, repo=repo, reason=reason
+        )
+        logger.warning(message)
+        raise AIClientError(message)
+    return list(outcome.findings), tuple(trace.tool_answers)
 
 
 def proposal_body_hash(proposal_body: str) -> str:
@@ -237,7 +261,9 @@ def judge(
     with attempt_context():
         client = client_of()
         if isinstance(client, Model):
-            raw_findings, reads = _run_review_with_tools(client, given, source, sha=sha or "HEAD")
+            raw_findings, reads = _run_review_with_tools(
+                client, given, source, sha=sha or "HEAD", repo=repo
+            )
             if reads:
                 given = given.with_reads((*given.reads, *reads))
         else:
