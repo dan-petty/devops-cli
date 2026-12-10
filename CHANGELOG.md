@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.323.6](https://github.com/dan-petty/devops-cli/compare/v0.323.5...v0.323.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **ai:** list every field of structured replies as required ([#9262](https://github.com/dan-petty/devops-cli/issues/9262)) ([144b2dd](https://github.com/dan-petty/devops-cli/commit/144b2dd6d6fc56dd9ae6051ed1edf8cab6e0ee0a))
+
 ## [0.323.5](https://github.com/dan-petty/devops-cli/compare/v0.323.4...v0.323.5) (2026-12-10)
 
 
