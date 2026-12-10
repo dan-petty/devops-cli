@@ -13,7 +13,7 @@ FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b
 # and the digest of this line, in the devtools group with the devcontainer image (#4361). The runner
 # uses the OpenSpec of this image. The OpenSpec pin of the project reaches a runner Job through the
 # setup commands of the repository, which the agent runs (#8040).
-FROM ghcr.io/dan-petty/devtools:1.11.8@sha256:1eec97d9f3b90a3fa5503313230be0b0b88a131f3aba2ca7e1abe5368d5e2484 AS devtools
+FROM ghcr.io/dan-petty/devtools:1.11.9@sha256:8614e33935860bdfd42db0e8212b42b075279631d4bcec838eb314e52d27b5a4 AS devtools
 
 # The runtime requirements of `uv.lock` with the `review` extra, with their hashes and without the
 # project (#4550). A release changes the project version in `pyproject.toml` and `uv.lock`, but not
