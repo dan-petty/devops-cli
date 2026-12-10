@@ -581,15 +581,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
         ),
         (
             "devops/devops-cli",
-            "DEVOPS_CLI_AI_API_KEY",
-            "devops",
-            True,
-            None,
-            "llm/llm-gateway-secrets master-key",
-            ("deployment/roadmap-service",),
-        ),
-        (
-            "devops/devops-cli",
             "DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET",
             "devops",
             False,
@@ -1279,7 +1270,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [call.argv for call in cluster.calls],
         [f"devops-cli/{key}" for key in stub_keyring.reads],
         [{**i, "data": sorted(i["data"])} for i in applied],
-        ["<>"] * 13,
+        ["<>"] * 12,
     )
 
 
@@ -1303,7 +1294,6 @@ def test_the_dry_run_names_the_conditional_requests_and_holds_no_value() -> None
     ) == (
         [
             "namespace devops exists",
-            "namespace devops exists and keyring llm_gateway_master_key is empty",
         ],
         ["devops-cli/service_github_app_private_key"],
         "<base64 of keyring service_github_app_private_key>",

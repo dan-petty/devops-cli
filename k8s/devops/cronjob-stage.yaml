@@ -180,8 +180,8 @@ spec:
                 - name: DEVOPS_CLI_AI_API_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: devops-cli
-                      key: DEVOPS_CLI_AI_API_KEY
+                      name: devops-jobs-llm-key
+                      key: api-key
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-stage
                 - name: OTEL_RESOURCE_ATTRIBUTES

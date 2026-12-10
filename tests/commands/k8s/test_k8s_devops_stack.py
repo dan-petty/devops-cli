@@ -532,7 +532,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
         "asInt(lastRetry.exitCode) == 75",
         ["roadmap", "split", "--plan", "--limit", "2"],
         {
-            ("devops-cli", "DEVOPS_CLI_AI_API_KEY"),
+            ("devops-jobs-llm-key", "api-key"),
             ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
         },
         {

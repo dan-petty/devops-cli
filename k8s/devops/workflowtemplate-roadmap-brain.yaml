@@ -87,8 +87,8 @@ spec:
           - name: DEVOPS_CLI_AI_API_KEY
             valueFrom:
               secretKeyRef:
-                name: devops-cli
-                key: DEVOPS_CLI_AI_API_KEY
+                name: devops-jobs-llm-key
+                key: api-key
           # The GitHub App key of the Service pod: the step reads the items and the pull requests
           # of the repository as the App devops-cli-service (ADR 0015).
           - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
