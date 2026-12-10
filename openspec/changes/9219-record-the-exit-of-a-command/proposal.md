@@ -63,7 +63,7 @@ The check of the same day re-ran the five searches. It listed the two libraries 
 - A `uvicorn.Server` subclass changes only the two uvicorn paths and no stdio server.
 - The OpenTelemetry SDK has no hook that runs after `SIG_DFL` ends the process, and `atexit` does not run either.
 
-So the change builds the record and reuses the SIGTERM export thread that the tree already has. Written cost to build, keep and fix this code until it matches a tool: about 40,000 tokens and 4 hours. The code is one module-level record, four small functions and one `end()` method. The tests are the three child cases and four in-process cases.
+So the change builds the record and reuses the SIGTERM export thread that the tree already has. Written cost to build, keep and fix this code until it matches a tool: about 40,000 tokens and 4 hours. The code is one module-level record, five small functions, two thread helpers and one `end()` method. The tests are the three child cases and four in-process cases.
 
 Internal code the change deletes or replaces:
 
