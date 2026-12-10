@@ -44,10 +44,10 @@
 
 ## 4. The process gives the token file to its children
 
-- [ ] 4.1 Write the failing test in `tests/core/test_process.py`, beside the `pin_github_session` cases: with `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE` naming a file that holds a token, `github_token()` returns that token, a `gh` child gets it as `GH_TOKEN`, and no `gh auth token` child starts; with the setting unset, the lookup runs `gh auth token` as before.
+- [x] 4.1 Write the failing test in `tests/core/test_process.py`, beside the `pin_github_session` cases: with `DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE` naming a file that holds a token, `github_token()` returns that token, a `gh` child gets it as `GH_TOKEN`, and no `gh auth token` child starts; with the setting unset, the lookup runs `gh auth token` as before.
   Verification: `$ uv run pytest -n 4 tests/core/test_process.py -k "token_file"`
 
-- [ ] 4.2 Read the file first in `_lookup_github_token` through `_token_from_file()`, and update its docstring, as decision 7 of design.md writes it.
+- [x] 4.2 Read the file first in `_lookup_github_token` through `_token_from_file()`, and update its docstring, as decision 7 of design.md writes it.
   Verification: `$ uv run pytest -n 4 tests/core/test_process.py`
 
 ## 5. The Service App choice mints the read-only token
