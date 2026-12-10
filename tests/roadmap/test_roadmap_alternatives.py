@@ -36,6 +36,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_COMMENT_MARKER,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_START_MARKER,
+    CONST_ROADMAP_STAGE_COMMENT_MARKER,
 )
 from devops_cli.config.defaults import (
     DEFAULT_DEPS_DEV_PROJECT_URL,
@@ -580,7 +581,7 @@ def test_the_search_stops_at_its_limit_and_remembers_what_it_ran(
         [(f"query {n}", 1) for n in range(CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES)],
         {SEARCH_URL},
         CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES,
-        ["search_web", "github_repository", "deps_dev_package", "read_comment", "read_adr"],
+        ["search_web", "github_repository", "deps_dev_package", "read_adr"],
     )
 
 
@@ -601,7 +602,6 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
         "search_web",
         "github_repository",
         "deps_dev_package",
-        "read_comment",
         "read_adr",
         "fetch_page",
         "research_lookup",
@@ -611,7 +611,6 @@ def test_a_search_result_can_be_fetched_with_fetch_page_when_the_tool_is_given(
         "search_web",
         "github_repository",
         "deps_dev_package",
-        "read_comment",
         "read_adr",
     ]
 
@@ -641,7 +640,6 @@ def test_a_check_with_a_browser_url_fetches_a_page_that_its_search_returned(
             "search_web",
             "github_repository",
             "deps_dev_package",
-            "read_comment",
             "read_adr",
             "fetch_page",
             "research_lookup",
@@ -4275,3 +4273,45 @@ def test_a_package_read_offers_the_package_page_to_fetch_page(
     tools.deps_dev_package("PYPI", "scanner")
 
     assert pages.found == tools.allowed_urls
+
+
+def _tools_and_note(store: InMemoryRoadmapStore) -> tuple[list[str], bool]:
+    script = _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE))
+    _plan(store, script)
+    return script.tools_offered[0], "note" in _prompt_of(script.seen[0])
+
+
+def test_the_check_offers_read_comment_exactly_when_the_request_names_it(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    """The model reads the note, and the tool, only when the request lists older comments. In the
+    7 days to 2026-12-09 no alternatives run called `read_comment`, and its schema went with each
+    of 3,656 requests (#9225)."""
+    fits = _item(store)
+    store.comment(fits, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nWhy this item.")
+
+    tools, noted = _tools_and_note(store)
+
+    assert ("read_comment" in tools, noted) == (False, False)
+
+
+def test_the_check_offers_read_comment_when_older_job_comments_are_index_lines(
+    store: InMemoryRoadmapStore, web_key: None
+) -> None:
+    number = _item(store)
+    words = " ".join(f"word{n}" for n in range(2500))
+    store.comment(number, f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\nOlder: {words}")
+    store.comment(number, f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\nNewer: {words}")
+
+    tools, noted = _tools_and_note(store)
+
+    assert ("read_comment" in tools, noted) == (True, True)
+
+
+def test_the_tools_of_a_run_hold_read_comment_only_when_the_request_lists_comments(
+    store: InMemoryRoadmapStore,
+) -> None:
+    listed = [tool.name for tool in AlternativesTools(store=store, comments_indexed=True).tools()]
+    unlisted = [tool.name for tool in AlternativesTools(store=store).tools()]
+
+    assert ("read_comment" in listed, "read_comment" in unlisted) == (True, False)

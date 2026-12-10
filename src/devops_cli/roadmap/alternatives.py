@@ -193,6 +193,7 @@ from devops_cli.roadmap.inventory import (
 from devops_cli.roadmap.item_comments import (
     AlternativesJobForm,
     CommentReader,
+    FittedComments,
     HeldComment,
     fit_comments,
     held_comments,
@@ -529,6 +530,8 @@ class AlternativesTools(ResearchToolset):
     )
     adrs: Sequence[Adr] | None = None
     research: ResearchAsk | None = None
+    # Whether the request lists older job comments, so the model needs `read_comment` (#9225).
+    comments_indexed: bool = False
 
     def __post_init__(self) -> None:
         if self.research is None and self.pages is not None:
@@ -718,9 +721,10 @@ class AlternativesTools(ResearchToolset):
             self.search_web,
             self.github_repository,
             self.deps_dev_package,
-            self.read_comment,
             self.read_adr,
         ]
+        if self.comments_indexed:
+            methods.insert(3, self.read_comment)
         if self.pages is not None:
             methods.append(self.fetch_page)
         if self.research is not None:
@@ -984,6 +988,28 @@ _READ_COMMENT_NOTE: Final[str] = (
 )
 
 
+def _held_of(comments: Sequence[IssueComment | HeldComment]) -> Sequence[HeldComment]:
+    if comments and isinstance(comments[0], HeldComment):
+        return cast(Sequence[HeldComment], comments)
+    return held_comments(cast(Sequence[IssueComment], comments))
+
+
+def job_comments_fit(
+    comments: Sequence[IssueComment | HeldComment], max_comment_tokens: int | None = None
+) -> FittedComments:
+    """The job comments of the item as the request holds them: whole, as index lines, or left out
+    (#6203). The request and the choice of the tool `read_comment` read the same fit (#9225)."""
+    job_held = [c for c in _held_of(comments) if c.job is not None and c.job != "alternatives"]
+    budget = max_comment_tokens if max_comment_tokens is not None else 4096
+    return fit_comments(job_held, budget, _JOB_FORM)
+
+
+def comments_indexed(fitted: FittedComments) -> bool:
+    """Whether the request lists older comments by index or leaves some out, so that the model
+    needs `read_comment` to read them whole."""
+    return bool(fitted.index or fitted.unlisted)
+
+
 def alternatives_request(
     item: Item,
     comments: Sequence[IssueComment | HeldComment],
@@ -993,6 +1019,7 @@ def alternatives_request(
     max_comment_tokens: int | None = None,
     max_adr_tokens: int = CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
     digest: BrainDigest | None = None,
+    fitted: FittedComments | None = None,
 ) -> str:
     """The JSON document the model reads: the item without the job's block, the replies since the
     job's last comment (every comment when it left none), the entries of the ADRs in force (#3505),
@@ -1003,11 +1030,7 @@ def alternatives_request(
     outside, _ = extract_section_and_outside(
         item.body, CONST_ROADMAP_ALTERNATIVES_START_MARKER, CONST_ROADMAP_ALTERNATIVES_END_MARKER
     )
-    held: Sequence[HeldComment]
-    if comments and isinstance(comments[0], HeldComment):
-        held = cast(Sequence[HeldComment], comments)
-    else:
-        held = held_comments(cast(Sequence[IssueComment], comments))
+    held = _held_of(comments)
     raw_comments = [c for c in comments if isinstance(c, IssueComment)]
     if raw_comments:
         trusted_raw = trusted_replies([c for c in raw_comments if not c.on_pull_request])
@@ -1030,9 +1053,8 @@ def alternatives_request(
             if c.by_person
         ][-CONST_ROADMAP_REFINE_MAX_REPLIES:]
 
-    job_held = [c for c in held if c.job is not None and c.job != "alternatives"]
-    budget = max_comment_tokens if max_comment_tokens is not None else 4096
-    fitted = fit_comments(job_held, budget, _JOB_FORM)
+    if fitted is None:
+        fitted = job_comments_fit(held, max_comment_tokens)
 
     document: dict[str, Any] = {
         "number": item.number,
@@ -1052,7 +1074,7 @@ def alternatives_request(
     }
     if not fitted.empty:
         document["job_comments"] = _JOB_FORM.value(fitted)
-    if fitted.index or fitted.unlisted:
+    if comments_indexed(fitted):
         document["note"] = _READ_COMMENT_NOTE
 
     return json.dumps(document, ensure_ascii=False, indent=REQUEST_INDENT)
@@ -1835,15 +1857,17 @@ def _verdict_check(
     )
     held = held_comments(comments)
     reader = CommentReader(held, max_chars=CONST_ROADMAP_REFINE_TOOL_MAX_CHARS)
+    fitted = job_comments_fit(held)
     tools = AlternativesTools(
         store=store,
         pages=pages,
         comments=reader,
         adrs=adrs,
         research=research_ask(pages, TOOLSET_ALTERNATIVES),
+        comments_indexed=comments_indexed(fitted),
     )
     digest = read_digest(brain, item.number, adrs)
-    request = alternatives_request(item, comments, adrs, fetch=fetch, digest=digest)
+    request = alternatives_request(item, comments, adrs, fetch=fetch, digest=digest, fitted=fitted)
     texts = MESSAGES.roadmap
     if chain is None:
         chain = chain_of(REPLY_FIXABLE, load_settings())
