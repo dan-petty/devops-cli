@@ -124,6 +124,7 @@ def test_compute_verdict_distributions_citation_rates() -> None:
     }
 
 
+@pytest.mark.usefixtures("person_caller")
 def test_review_verify_cli_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """devops review verify enforces invariants across all 4 target statuses."""
     reviews_dir = tmp_path / "reviews"
