@@ -53,7 +53,7 @@ def _isolate_spend_for_structured_tests(spend_ledger: SpendLedger) -> None:
     """Isolate spend records for structured client tests (#2192)."""
 
 
-class DemoReport(BaseModel):
+class DemoReport(StructuredReply):
     """Test schema for structured generation."""
 
     title: str

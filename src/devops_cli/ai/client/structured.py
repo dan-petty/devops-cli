@@ -66,6 +66,9 @@ class StructuredReply(BaseModel):
     constraint that `chat_structured` sends names every key. Validation still fills a missing key
     with its default. A nested model needs this base too, because Pydantic applies the config only
     to the model that sets it.
+
+    Limit: Pydantic fails to build the schema when one reply refers to the same nested reply model
+    twice, or when a reply model refers to itself. Keep each nested model in one place only.
     """
 
     model_config = ConfigDict(
