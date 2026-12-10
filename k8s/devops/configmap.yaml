@@ -231,6 +231,14 @@ data:
         # The limit that ends a stage attempt (#5440) is twice the code default, by the owner
         # decision of 2026-11-13 for the jobs under 80%, and again on 2026-11-16 (#5583).
         plan_defect_limit: 6
+      # The metrics row reads the metrics of the whole repository for panels of 24 hours and 7
+      # days, so a round every 13 minutes costs more than the panels need (#9195). The interval
+      # counts from the start of one round to the start of the next. Do not set it above 20: the
+      # alert RoadmapServiceItemStuck reads `last_over_time(devops_cli_roadmap_stalled_items[30m])`,
+      # only this row sends that gauge, and a new pod sends it at its first round, which must end
+      # inside the 30 minutes after a restart.
+      metrics:
+        interval_minutes: 20
       # The row open opens the pull request of a pushed delivery branch that the job record of an
       # open item names and that has no pull request (#5974). `off` sends no request, `plan` logs
       # each branch and writes nothing, and `on` runs the open step, which checks the title, the
