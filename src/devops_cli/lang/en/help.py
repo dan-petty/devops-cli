@@ -2025,11 +2025,17 @@ class RoadmapCommandHelp:
         "tools of refine. A run stops before a model call that would take its spend above "
         "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
         "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
-        "absent."
+        "absent. Without --repo, --source and --item, the run covers each repository of "
+        "service.repos, and the limit and the spend cap count all of them."
+    )
+    resolve_repo: str = (
+        "Repository as owner/name (default: each repository of service.repos; with --source, the "
+        "origin of that checkout; with --item, the origin of the working folder)."
     )
     resolve_source: str = (
-        "Checkout of the repository whose HEAD the answer step reads (default: the current "
-        "directory). Its origin must be the target repository."
+        "Checkout of the repository whose HEAD the answer step reads (default: a shallow clone of "
+        "each repository that has an eligible item, in the temporary folder, which the run "
+        "removes)."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
     resolve_limit: str = (
