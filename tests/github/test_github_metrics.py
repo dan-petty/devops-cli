@@ -508,12 +508,22 @@ def test_the_items_of_one_milestone_are_counted() -> None:
     ]
 
 
-def _history(*commits: tuple[str, str]) -> str:
-    """The answer of `git log --reverse` in the format of `get_item_releases`: for each commit its
-    hash, its decorations and its message, in the order that git writes them (#9195)."""
+def _graph(*nodes: tuple[str, str, str, str]) -> str:
+    """The answer of `git log` in the format of `get_item_releases`: for each commit its hash, its
+    parents, its decorations and its message, in the order that git writes them (#9195)."""
     return "".join(
-        f"{index:040x}\x00{refs}\x00{body}\x1e\n" for index, (refs, body) in enumerate(commits)
+        f"{name}\x00{parents}\x00{refs}\x00{body}\x1e\n" for name, parents, refs, body in nodes
     )
+
+
+def _history(*commits: tuple[str, str]) -> str:
+    """A straight history, the newest commit first as `git log` writes it: each commit has the one
+    before it in the list as its parent."""
+    nodes = [
+        (f"c{index}", f"c{index - 1}" if index else "", refs, body)
+        for index, (refs, body) in enumerate(commits)
+    ]
+    return _graph(*reversed(nodes))
 
 
 def _history_answer(*commits: tuple[str, str]) -> Any:
@@ -523,6 +533,17 @@ def _history_answer(*commits: tuple[str, str]) -> Any:
     def _handle(call: ProcessCall) -> ProcessAnswer:
         if any(word.startswith("--decorate-refs") for word in call.argv):
             return ProcessAnswer(stdout=_history(*commits))
+        return ProcessAnswer(stdout="")
+
+    return _handle
+
+
+def _history_answer_text(text: str) -> Any:
+    """A `git log` answer that gives `text` for the one pass over the history."""
+
+    def _handle(call: ProcessCall) -> ProcessAnswer:
+        if any(word.startswith("--decorate-refs") for word in call.argv):
+            return ProcessAnswer(stdout=text)
         return ProcessAnswer(stdout="")
 
     return _handle
@@ -593,6 +614,59 @@ def test_two_tags_on_one_commit_give_the_issues_to_the_older_tag(
     )
 
     assert get_item_releases(tmp_path) == {5: "v0.3.0"}
+
+
+def test_a_commit_that_a_tag_does_not_reach_is_not_in_its_release(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """A side branch that a merge brings in after a tag belongs to the next tag, as the range
+    between the two tags gave it, even when its commit is older than the first tagged commit
+    (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(stdout="v1|2026-10-03T00:00:00+00:00\nv2|2026-10-05T00:00:00+00:00\n"),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("merge", "main2 side", "tag: v2", "Merge side"),
+                ("main2", "main", "", "main2\n\nCloses #3\n"),
+                ("main", "base", "tag: v1", "main\n\nCloses #2\n"),
+                ("side", "base", "", "side\n\nCloses #1\n"),
+                ("base", "", "", "base"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {2: "v1", 1: "v2", 3: "v2"}
+
+
+def test_a_tag_that_head_does_not_reach_still_releases_its_issues(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """A tag on a hotfix branch that no merge brought back gets the issues of its commits, as the
+    walk over the tags gave them (#9195)."""
+    git_fake.answer(
+        ["git", "tag"],
+        ProcessAnswer(
+            stdout="v1.0.0|2026-10-01T00:00:00+00:00\n"
+            "v1.0.1|2026-10-02T00:00:00+00:00\n"
+            "v1.1.0|2026-10-03T00:00:00+00:00\n"
+        ),
+    )
+    git_fake.answer(
+        ["git", "log"],
+        _history_answer_text(
+            _graph(
+                ("feature", "first", "tag: v1.1.0", "feat\n\nCloses #5\n"),
+                ("hotfix", "first", "tag: v1.0.1", "fix\n\nCloses #7\n"),
+                ("first", "", "tag: v1.0.0", "first"),
+            )
+        ),
+    )
+
+    assert get_item_releases(tmp_path) == {7: "v1.0.1", 5: "v1.1.0"}
 
 
 def test_a_failed_history_read_releases_no_issue(tmp_path: Path, git_fake: GitFake) -> None:
