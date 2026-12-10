@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.325.1](https://github.com/dan-petty/devops-cli/compare/v0.325.0...v0.325.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **k8s:** fail the GitHub settings drift run with no stacks ([#9341](https://github.com/dan-petty/devops-cli/issues/9341)) ([98d29d1](https://github.com/dan-petty/devops-cli/commit/98d29d130d59d8a7bc988508857a2a28bdb88a95)), closes [#9284](https://github.com/dan-petty/devops-cli/issues/9284)
+* **roadmap:** guard urlsplit in path and claims checks ([#9338](https://github.com/dan-petty/devops-cli/issues/9338)) ([c12e8df](https://github.com/dan-petty/devops-cli/commit/c12e8df9d65233a25101fe533bdc6388145b7fd7)), closes [#9311](https://github.com/dan-petty/devops-cli/issues/9311)
+
+
+### Performance Improvements
+
+* **docs:** load no generator in the ADR path history hook ([#9340](https://github.com/dan-petty/devops-cli/issues/9340)) ([76a4c6b](https://github.com/dan-petty/devops-cli/commit/76a4c6b101d503ec3d6dcece1fcc18ede9ae5c5e))
+
 ## [0.325.0](https://github.com/dan-petty/devops-cli/compare/v0.324.4...v0.325.0) (2026-12-10)
 
 
