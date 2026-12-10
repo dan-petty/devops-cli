@@ -16,8 +16,9 @@ from pydantic import BaseModel
 from devops_cli.ai.client.structured import StructuredReply, structured_output_type
 from tests.support.paths import REPO_ROOT
 
-# The names whose value is an output type that a typed caller already holds: a parameter of a
-# function that has the bound, or the field of a `DecisionPoint`, which checks it when it is built.
+# The names whose value is an output type that the caller got from a typed place: the parameter of
+# a function bound by `investigate`, or the field of a `DecisionPoint`, which checks it when it is
+# built. The scan does not read the annotation, so mypy and the bound keep that type.
 _PASS_THROUGH = frozenset({"output_type"})
 
 

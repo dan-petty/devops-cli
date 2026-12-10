@@ -20,7 +20,7 @@ The premise check of this change found two faults in the plan of the issue:
 
 ### Modified Capabilities
 
-- `ai-structured-reply-constraint`: each reply model that an agent call sends with `output_type=` derives from the base.
+- `ai-structured-reply-constraint`: each reply model that an agent call sends with `output_type=` derives from the base. The change adds one requirement and extends the list of reply models.
 
 ## Impact
 
