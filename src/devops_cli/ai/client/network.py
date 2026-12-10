@@ -18,6 +18,7 @@ import httpx2
 
 from devops_cli.ai.client.models import AIClientError, RequestPriority
 from devops_cli.ai.client.run_context import current_run_id
+from devops_cli.ai.spend.pricing import is_local_tier
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
     CONST_AI_GATEWAY_SERVED_BY_HEADER,
@@ -35,10 +36,18 @@ from devops_cli.config.defaults import (
     DEFAULT_GATEWAY_SLOT_TIMEOUT_SECONDS,
     DEFAULT_OLLAMA_SLOT_POLL_INTERVAL_SECONDS,
     DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS,
+    DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
+    DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS,
 )
 from devops_cli.http.client import user_agent
 from devops_cli.telemetry import trace_span
-from devops_cli.telemetry.instruments import AI_GATEWAY_SLOT_WAIT, AI_OLLAMA_SLOT_WAIT, emit
+from devops_cli.telemetry.instruments import (
+    AI_GATEWAY_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAIT,
+    AI_MODEL_CALL_SLOT_WAITING,
+    AI_OLLAMA_SLOT_WAIT,
+    emit,
+)
 from devops_cli.telemetry.repo_context import current_repo
 from devops_cli.telemetry.tracer import otel_service_name
 
@@ -257,22 +266,6 @@ def limit_completion_tokens(limit: int) -> Generator[None]:
         yield
     finally:
         completion_cap.reset(token)
-
-
-def model_call_slot_capability() -> Any:
-    """Return a pydantic-ai capability holding `model_call_slot()` around each model request."""
-    from pydantic_ai.capabilities import Hooks
-
-    async def _hold_slot(
-        _ctx: Any,
-        *,
-        request_context: Any,
-        handler: Any,
-    ) -> Any:
-        with model_call_slot():
-            return await handler(request_context)
-
-    return Hooks(model_request=_hold_slot)
 
 
 @contextmanager
@@ -499,51 +492,117 @@ def acquire_gateway_slot() -> Generator[float]:
         gateway_slots.release()
 
 
-# The process's most model calls in flight at once, held by the roadmap Service from its
-# configuration (#2564). None until the Service sets it: a CLI process sends its calls with no
-# such limit. A lane that cannot take a slot waits in the process, where no stall timer runs.
-_model_call_sem: threading.Semaphore | None = None
+@dataclass(frozen=True)
+class _ModelCallSlots:
+    """The roadmap Service's model call slots: one pool for each model tier (#2564, #9272)."""
+
+    limits: Mapping[str, int]
+    pools: Mapping[str, threading.Semaphore]
+    timeout_seconds: float
 
 
-def set_model_call_limit(limit: int) -> threading.Semaphore:
-    """Set the process's most model calls in flight at once and return its shared semaphore.
+# The process's model call slots, set by the roadmap Service from its configuration. None until
+# the Service sets them: a CLI process sends its calls with no such limit. A lane that cannot take
+# a slot waits in the process, where no stall timer runs, until the slot timeout.
+_model_call_slots: _ModelCallSlots | None = None
+# The model calls that wait for a slot now, by tier, for the gauge of waiting calls.
+_model_call_waiting: dict[str, int] = {}
+_model_call_waiting_lock = threading.Lock()
 
-    A limit of one keeps one model call in flight, as the Service's single-slot model tier
-    serves. A higher limit admits more, and a limit of zero or less is read as one.
+
+def set_model_call_limit(
+    local: int,
+    hosted: int = DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED,
+    *,
+    timeout_seconds: float = DEFAULT_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS,
+) -> None:
+    """Set the process's most model calls in flight at once, for each model tier.
+
+    The local tier gets `local` slots and the hosted tier gets `hosted` slots, so a call of one
+    tier never waits behind calls of the other. A limit of zero or less is read as one. A call
+    that waits longer than `timeout_seconds` for its slot fails.
     """
-    global _model_call_sem
-    _model_call_sem = threading.Semaphore(max(1, int(limit)))
-    return _model_call_sem
-
-
-def get_model_call_limit() -> threading.Semaphore | None:
-    """The process's model call limit, or None when the process sets none."""
-    return _model_call_sem
+    global _model_call_slots
+    limits = {"local": max(1, int(local)), "hosted": max(1, int(hosted))}
+    _model_call_slots = _ModelCallSlots(
+        limits=limits,
+        pools={tier: threading.Semaphore(limit) for tier, limit in limits.items()},
+        timeout_seconds=float(timeout_seconds),
+    )
 
 
 def reset_model_call_limit() -> None:
     """Remove the process's model call limit (for tests)."""
-    global _model_call_sem
-    _model_call_sem = None
+    global _model_call_slots
+    _model_call_slots = None
+    with _model_call_waiting_lock:
+        _model_call_waiting.clear()
+
+
+def model_call_tier(model: str | None) -> str:
+    """The tier of a model call: `local` for a model of the local tier, else `hosted`."""
+    name = (model or "").strip()
+    return "local" if name and is_local_tier(name) else "hosted"
+
+
+def _count_waiting(tier: str, step: int) -> None:
+    """Add `step` to the calls that wait for a slot of `tier` and record the new count."""
+    with _model_call_waiting_lock:
+        waiting = max(0, _model_call_waiting.get(tier, 0) + step)
+        _model_call_waiting[tier] = waiting
+        emit(AI_MODEL_CALL_SLOT_WAITING, waiting, {"tier": tier})
+
+
+def _wait_for_model_call_slot(slots: _ModelCallSlots, tier: str) -> None:
+    """Take one model call slot of `tier`, as `_wait_for_gateway_slot` takes a gateway slot.
+
+    The wait is an `ai.llm.model_call_slot` span under the caller's span, an observation of
+    `devops_cli_ai_model_call_slot_wait_seconds` and a count in the gauge of waiting calls. Past
+    the slot timeout, the call fails with an `AIClientError` that names the tier and its slots.
+    """
+    limit = slots.limits[tier]
+    with trace_span(
+        "ai.llm.model_call_slot", {"llm.model_call.tier": tier, "llm.model_call.slots": limit}
+    ) as span_handle:
+        started = time.monotonic()
+        _count_waiting(tier, 1)
+        try:
+            held = slots.pools[tier].acquire(timeout=slots.timeout_seconds)
+        finally:
+            _count_waiting(tier, -1)
+        waited = time.monotonic() - started
+        span_handle.set_attribute("llm.model_call.slot_wait_seconds", waited)
+        emit(
+            AI_MODEL_CALL_SLOT_WAIT,
+            waited,
+            {"tier": tier, "outcome": "ok" if held else "timeout"},
+        )
+        if not held:
+            raise AIClientError(
+                f"Timed out after {slots.timeout_seconds:g}s waiting for one of the {limit} "
+                f"model call slots of the {tier} tier."
+            )
 
 
 @contextmanager
-def model_call_slot() -> Generator[None]:
-    """Hold the process's model call slot for the block; none when the process sets no limit.
+def model_call_slot(model: str | None) -> Generator[None]:
+    """Hold a model call slot of `model`'s tier for the block; none when the process sets no limit.
 
-    The slot is the standard library's `threading.Semaphore`, shared by the Service's worker
+    The slots are the standard library's `threading.Semaphore`, shared by the Service's worker
     threads, so a lane that cannot take one waits in the process instead of queueing at the
-    gateway, where a stall timer would refuse it (#2564).
+    gateway, where a stall timer would refuse it (#2564). A caller takes the slot before its
+    model run starts, so the wait is not in the run's `chat` spans (#9272).
     """
-    sem = _model_call_sem
-    if sem is None:
+    slots = _model_call_slots
+    if slots is None:
         yield
         return
-    sem.acquire()
+    tier = model_call_tier(model)
+    _wait_for_model_call_slot(slots, tier)
     try:
         yield
     finally:
-        sem.release()
+        slots.pools[tier].release()
 
 
 @contextmanager

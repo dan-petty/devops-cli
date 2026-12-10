@@ -46,6 +46,7 @@ from tests.support.llm_stream_fakes import (
     serve_llm,
 )
 from tests.support.paths import REPO_ROOT
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 
 @pytest.fixture(autouse=True)
@@ -628,7 +629,7 @@ def test_chat_structured_releases_model_call_slot_when_request_raises(
     """Verify the Service model-call slot is released even when the HTTP call fails."""
     from devops_cli.ai.client import network
 
-    network.set_model_call_limit(1)
+    network.set_model_call_limit(1, hosted=1, timeout_seconds=THREAD_HANDOFF_BOUND_SECONDS)
     try:
         client = LLMClient(_CONFIGS["gateway"].model_copy(update={"max_retries": 0}), api_key="sk")
         serve_llm(web, lambda _request: httpx2.Response(500, json={"error": "upstream"}))

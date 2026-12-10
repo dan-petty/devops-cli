@@ -10,7 +10,7 @@ Kind: behavior. Changes: `tests/ai/client/test_ai_client_telemetry.py`,
 `src/devops_cli/config/defaults.py`, `src/devops_cli/config/settings.py`,
 `src/devops_cli/server/service.py`, `src/devops_cli/telemetry/instruments.py`.
 
-- [ ] 1.1 Write the failing tests. In `tests/ai/client/test_ai_client_telemetry.py`:
+- [x] 1.1 Write the failing tests. In `tests/ai/client/test_ai_client_telemetry.py`:
   `test_a_structured_call_waits_for_its_slot_before_its_chat_span` sets
   `network.set_model_call_limit(1)`, holds the local slot in one thread, runs `chat_structured`
   with a pydantic-ai `TestModel` and the model `local/qwen3.8:27b` in a second thread, frees the
@@ -26,7 +26,7 @@ Kind: behavior. Changes: `tests/ai/client/test_ai_client_telemetry.py`,
   `tests/github/test_service_limits.py`: `test_the_service_installs_its_hosted_limit_and_its_slot_timeout`.
   Verification: `$ uv run pytest -n 4 tests/ai/client/test_ai_client_telemetry.py tests/ai/client/test_ai_client_network.py tests/github/test_service_limits.py -k "slot"`
 
-- [ ] 1.2 Add the instruments `AI_MODEL_CALL_SLOT_WAIT` (histogram
+- [x] 1.2 Add the instruments `AI_MODEL_CALL_SLOT_WAIT` (histogram
   `devops_cli_ai_model_call_slot_wait_seconds`) and `AI_MODEL_CALL_SLOT_WAITING` (gauge
   `devops_cli_ai_model_call_slot_waiting`) to `telemetry/instruments.py`. Add the defaults
   `DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED = 4` and
@@ -34,7 +34,7 @@ Kind: behavior. Changes: `tests/ai/client/test_ai_client_telemetry.py`,
   `service.model_call_concurrency_hosted` and `service.model_call_slot_timeout_seconds`.
   Verification: `$ uv run pytest -n 4 tests/github/test_service_limits.py`
 
-- [ ] 1.3 In `ai/client/network.py`, replace the single `_model_call_sem` with one
+- [x] 1.3 In `ai/client/network.py`, replace the single `_model_call_sem` with one
   `threading.Semaphore` pool for each tier, `model_call_tier(model)` from the public
   `pricing.is_local_tier` (renamed from `_is_local_tier`), and `_wait_for_model_call_slot` with the
   `ai.llm.model_call_slot` span, the histogram, the gauge and the timeout. `model_call_slot` takes
@@ -42,7 +42,7 @@ Kind: behavior. Changes: `tests/ai/client/test_ai_client_telemetry.py`,
   installs both limits and the timeout from its settings.
   Verification: `$ uv run pytest -n 4 tests/ai/client/test_ai_client_network.py tests/github/test_service_limits.py`
 
-- [ ] 1.4 In `ai/client/structured.py`, take `network.model_call_slot(model_name)` around
+- [x] 1.4 In `ai/client/structured.py`, take `network.model_call_slot(model_name)` around
   `run_structured_output` in `chat_structured`, and delete the `capabilities` argument of
   `run_structured_output`. In `ai/client/unified.py`, give the model name of the dispatch to
   `model_call_slot`.
@@ -54,7 +54,7 @@ Kind: documents. Changes: `src/devops_cli/docs/generator.py`, `docs/TELEMETRY.md
 `docs/CONFIGURATION.md`, `docs/ENV_VARS.md`, `docs/CLUSTER.md`,
 `src/devops_cli/roadmap/stage/stage_job.py`.
 
-- [ ] 2.1 Add the item "Model call slot wait" to the telemetry text of `docs/generator.py`, and
+- [x] 2.1 Add the item "Model call slot wait" to the telemetry text of `docs/generator.py`, and
   regenerate `docs/TELEMETRY.md`, `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`. Name the slots of
   each tier in item 17 of `docs/CLUSTER.md` and in the docstring of `roadmap/stage/stage_job.py`.
   Verification: `$ uv run devops docs check`
