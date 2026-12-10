@@ -4,7 +4,7 @@
 
 - `devops openspec archive` wraps upstream `openspec archive`. `archive_commands` already builds `["archive", change, "--yes"]` (`src/devops_cli/openspec/archive.py:42`), and `plan_archive` prints that argv on a dry run, so the wrapper holds no prompt of its own.
 - ADR 0037 (`docs/adr/0037-tool-commands-mirror-and-pass-through-options.md:30`) asks a command that runs a tool to take the command names and the options of the tool and pass its arguments through.
-- `HELP.openspec.archive` (`src/devops_cli/lang/en/help.py:2711-2718`) is the text of the command. `devops docs generate` copies it into `docs/commands/openspec.md:169` and the command matrix of `docs/CLI_REFERENCE.md:97`.
+- `HELP.openspec.archive` (`src/devops_cli/lang/en/help.py:2723-2730`) is the text of the command. `devops docs generate` copies it into `docs/commands/openspec.md:169` and the command matrix of `docs/CLI_REFERENCE.md:97`.
 - The hint resolver looks a usage error up as `(command_path, typed)` for an unknown command and as `(command_path, option_name)` for an unknown option, and falls back to the cross-group lookup of an existing command path (`src/devops_cli/core/usage_hints.py:173-189`). A hint may cite a `devops` command, and `test_hint_table_commands_resolve_with_command_resolver` resolves every backticked one against the live tree (`tests/core/test_usage_hints.py:216-223`).
 - The implement prompt is project-neutral by #8040: the instructions of the run name no `devops` command, and they archive with `openspec archive <change> --yes` (`openspec/specs/roadmap-implement-job/agent/spec.md:20-25`).
 
@@ -25,7 +25,7 @@
 
 ## Decisions
 
-- **`-y/--yes` is a declared no-op.** The option mirrors upstream `openspec archive` as ADR 0037 asks, and `archive_change` keeps passing `--yes` itself, so no code path reads the parameter. Its help line says so, and a `# NOTE (Design Justification - ADR 0037)` comment above the declaration says why an option that changes nothing is there.
+- **`-y/--yes` is a declared no-op.** The option mirrors upstream `openspec archive` as ADR 0037 asks, and `archive_commands` keeps passing `--yes` itself, so no code path reads the parameter. Its help line says so, and a `# NOTE (Design Justification - ADR 0037)` comment above the declaration says why an option that changes nothing is there.
 - **The help names the upstream call as "archive with upstream `openspec archive`, with no prompt".** The help describes the call that the command makes. It no longer prints `openspec archive <change> --yes`, because an agent copies that text onto the wrapper, which is the 19 `unknown_option` errors of the item.
 - **The roadmap and Prometheus forms become table rows, not code.** The resolver already covers a deleted command (`by_design`, `ci`, #8578) and a renamed option (`other_name`, `--format` on `pr list`). Six rows carry the whole change.
 - **The hint text names no deleted command as a backticked `devops` command.** The resolver test resolves every backticked `devops` command of a hint, so `devops roadmap plan-check` in a hint would fail the test. The rows write the removed names as plain text and cite only `devops openspec validate <change> --strict`.
