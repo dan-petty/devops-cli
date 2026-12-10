@@ -5,7 +5,7 @@
 See `proposal.md` - Why for the measurement and the gap. The parts of the current tree that shape the approach:
 
 - `resolve_pydantic_ai_model` reaches `_resolve_remote_inferred_model`, which builds one model per request of a name and, under `to_gateway`, wraps a chat model in `GatewayCallModel` (`src/devops_cli/ai/pydantic_ai_bridge.py:181-265`).
-- `config_model` and `get_task_model` resolve a task with `AIConfig.for_task`, which copies the field of the task over the field of `ai` (`src/devops_cli/config/settings.py:1255-1284`). The bridge therefore already reads the task `reasoning_effort` as `settings.ai.reasoning_effort`.
+- `config_model` and `get_task_model` resolve a task with `AIConfig.for_task`, which copies the field of the task over the field of `ai` (`src/devops_cli/config/settings.py:1257-1286`). The bridge therefore already reads the task `reasoning_effort` as `settings.ai.reasoning_effort`.
 - `GatewayCallModel.settings` is a read-only property that merges its own defaults (`request_timeout`, `max_retries`, `max_tokens`) with `wrapped.settings` (`src/devops_cli/ai/models/gateway.py:118-121`). A write to the settings of the wrapper is lost.
 - `_claude_group_model` is the one site that sets `openai_reasoning_effort` today, from an `effort` argument that only its own branch passes (`src/devops_cli/ai/pydantic_ai_bridge.py:129-160`).
 
@@ -31,7 +31,7 @@ See `proposal.md` - Why for the measurement and the gap. The parts of the curren
 
 ### 2. The effort is a merged setting, not a new argument or a run setting
 
-The setting goes through `pydantic_ai.settings.merge_model_settings`, which the gateway wrapper already uses. A structured call passes its own `model_settings` per run (`src/devops_cli/ai/client/structured.py:279-312`) and an agent run passes none, so a per-run setting would need a branch at each of the two callers. A model setting is read by both.
+The setting goes through `pydantic_ai.settings.merge_model_settings`, which the gateway wrapper already uses. A structured call passes its own `model_settings` per run (`src/devops_cli/ai/client/structured.py:304-312`) and an agent run passes none, so a per-run setting would need a branch at each of the two callers. A model setting is read by both.
 
 ### 3. Nothing is sent when no effort is set
 
@@ -47,7 +47,7 @@ The change ships the mechanism only. The value is set in `k8s/devops/configmap.y
 
 ## Rejected alternatives
 
-- **Set the effort in each caller.** `chat_structured` and `build_agent` would each need a branch: `run_structured_output` builds `model_settings` per run (`src/devops_cli/ai/client/structured.py:279-312`), and `build_agent` sets none (`src/devops_cli/ai/client/factory.py:321-375`). Two implementations of one rule, and a third caller that forgets it sends nothing. Evidence: the two call sites and their different shapes.
+- **Set the effort in each caller.** `chat_structured` and `build_agent` would each need a branch: `run_structured_output` builds `model_settings` per run (`src/devops_cli/ai/client/structured.py:304-312`), and `build_agent` sets none (`src/devops_cli/ai/client/factory.py:321-375`). Two implementations of one rule, and a third caller that forgets it sends nothing. Evidence: the two call sites and their different shapes.
 - **Send the unified `thinking` value.** pydantic-ai drops it for the target profile. Probe output of one gateway request on `deepseek-v4.1-flash-1017`: `{'thinking': 'low'} -> body reasoning_effort = None` and `{'thinking': True} -> body reasoning_effort = None`, while the same model's profile prints `supports_thinking: False`; `Model._thinking_applies` (`pydantic_ai/models/__init__.py:1940-1947`) is the check that drops it.
 - **Write the setting on the wrapper of a gateway call.** Probe output: the same merged `openai_reasoning_effort: low` written to `GatewayCallModel._settings` leaves the body with `reasoning_effort = None`, and written to `model_obj.wrapped._settings` it sends `"reasoning_effort": "low"`. `GatewayCallModel.settings` (`src/devops_cli/ai/models/gateway.py:118-121`) is a property with no setter.
 - **Set a global low effort as the default.** `DEFAULT_AI_REASONING_EFFORT` is `None` (`src/devops_cli/config/defaults.py:120`). A low default would change the quality of every structured call of every job at once, with no grade to compare, and the issue asks for the opposite: send nothing when no effort is set.
