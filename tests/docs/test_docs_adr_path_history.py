@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from devops_cli.docs.adr_path_history import main as adr_path_history_main
+from tests.support.paths import REPO_ROOT
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -176,3 +181,73 @@ def test_base_option_and_github_base_ref_read_commit_range(
     assert code == 1
     assert "0099-sample-record.md" in output
     assert "tests/old.py" in output
+
+
+# ── The hook imports only what it needs (#9305, #9306) ─────────────────────────────────────────
+
+_CHILD_TIMEOUT_SECONDS = 120
+_HEAVY_MODULES = (
+    "devops_cli.docs.generator",
+    "devops_cli.main",
+    "devops_cli.docs.path_collector",
+    "devops_cli.config.settings",
+    "devops_cli.roadmap.adr",
+)
+
+
+def _loaded_after(code: str, watched: tuple[str, ...] = _HEAVY_MODULES) -> list[str]:
+    """The `watched` modules that a fresh interpreter has loaded after it ran `code`."""
+    script = (
+        f"import sys\n{code}\nprint(sorted(name for name in {watched!r} if name in sys.modules))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-P", "-c", script],
+        cwd=REPO_ROOT,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_CHILD_TIMEOUT_SECONDS,
+    )
+    loaded: list[str] = ast.literal_eval(proc.stdout.strip().splitlines()[-1])
+    return loaded
+
+
+@pytest.mark.live("python")
+def test_importing_the_hook_module_loads_no_generator_or_cli() -> None:
+    """Verify the import of the hook module loads neither the doc generator nor the CLI, nor the
+    modules that the check reads only when a path is deleted."""
+    assert _loaded_after("import devops_cli.docs.adr_path_history") == []
+
+
+@pytest.mark.live("python")
+def test_a_commit_that_deletes_no_path_loads_no_heavy_module(tmp_path: Path) -> None:
+    """Verify the hook ends before it loads the path collector or the ADR reader when the staged
+    change deletes no path."""
+    repo, adr_path = _init_repo(tmp_path, _adr_text(), {"tests/old.py": "x = 1\n"})
+    adr_path.write_text(adr_path.read_text(encoding="utf-8") + "A note.\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    code = (
+        "from pathlib import Path\n"
+        "from devops_cli.docs.adr_path_history import adr_path_history_problems\n"
+        f"assert adr_path_history_problems(Path({str(repo)!r})) == []\n"
+    )
+    # The first `run_subprocess` call loads the settings, so the early exit does not watch them.
+    watched = tuple(name for name in _HEAVY_MODULES if name != "devops_cli.config.settings")
+    assert _loaded_after(code, watched) == []
+
+
+def test_the_docs_package_still_gives_its_generator_names() -> None:
+    """Verify `devops_cli.docs` resolves each name of its `__all__` from the generator on first use."""
+    docs = importlib.import_module("devops_cli.docs")
+    generator = importlib.import_module("devops_cli.docs.generator")
+    assert [getattr(docs, name) for name in docs.__all__] == [
+        getattr(generator, name) for name in docs.__all__
+    ]
+
+
+def test_the_docs_package_refuses_an_unknown_name() -> None:
+    """Verify an unknown attribute of `devops_cli.docs` raises `AttributeError`."""
+    docs = importlib.import_module("devops_cli.docs")
+    with pytest.raises(AttributeError, match="no_such_name"):
+        _ = docs.no_such_name
