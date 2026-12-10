@@ -1324,6 +1324,8 @@ class DocGenerator:
             f"{DEFAULT_OTEL_METRIC_EXPORT_INTERVAL_MS / 1000:.0f} s from its first metric on "
             f"(`{ENV_OTEL_METRIC_EXPORT_INTERVAL}` sets the interval in milliseconds).",
             "SIGTERM flushes once more before the process stops as it did with no handler (#5916).",
+            "A command that SIGTERM ends with the default action counts once with the status",
+            "`terminated`, and its command span ends with `cli.status` set to `terminated` (#9219).",
             "A CLI usage error also flushes active tracer metrics before exiting with code 2 (#5220).",
             "`devops serve --service` is one long process, so it also flushes when each lane batch",
             "ends. One flush runs at a time, so the deltas reach the collector in the order they",

@@ -345,6 +345,7 @@ class SpanHandle(str):
     _links: list[dict[str, Any]]
     _sdk_span: Any
     _status_set: bool
+    _ended: bool
 
     def __new__(
         cls,
@@ -360,7 +361,16 @@ class SpanHandle(str):
         obj._links = links if links is not None else []
         obj._sdk_span = sdk_span
         obj._status_set = False
+        obj._ended = False
         return obj
+
+    def end(self) -> None:
+        """End the wrapped span once, so a second caller adds nothing (#9219)."""
+        if self._ended:
+            return
+        self._ended = True
+        if self._sdk_span is not None and self._sdk_span.is_recording():
+            self._sdk_span.end()
 
     def set_status(self, code: str, message: str = "") -> None:
         """Set span status code and description."""
@@ -1458,7 +1468,7 @@ class OTelTelemetryClient:
                     sdk_span.set_attributes(_sdk_attributes(attrs))
                     if not handle._status_set:
                         sdk_span.set_status(Status(StatusCode.OK))
-                sdk_span.end()
+                handle.end()
 
     def test_connection(
         self, timeout: float = DEFAULT_OTEL_TEST_TIMEOUT

@@ -6,28 +6,41 @@ metrics since the last export were lost then. The child case starts a real inter
 handler before is the default action there, and that action ends the process. `PYTHONPATH` names
 this tree's `src`, so a replay of `devops test fail-to-pass --base origin/main` runs the base source.
 Each case imports the handler module in its body, so a replay on the base collects every case.
+
+The process of a `devops` command is not PID 1 since #8414 put `tini` in front of it, so the second
+SIGTERM ends it before `main.py` counts the command (#9219). `main.py` records the command in
+flight, and this handler counts it with the status `terminated` and ends its span. Three child
+cases run the server paths of that issue and read a loopback OTLP collector.
 """
 
 from __future__ import annotations
 
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import FrameType
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from devops_cli.core.process import run_subprocess
 from devops_cli.entry import main
 from devops_cli.telemetry.exporter import OtlpSignal
-from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL, emit
-from tests.support.fakes.otlp import FakeCollector, metric_points
+from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL, COMMAND_TOTAL, emit
+from tests.support.fakes.otlp import FakeCollector, decode_export, metric_points
 from tests.support.fakes.process import FakeChild, ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
 from tests.support.waits import wait_while_running
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _TOKENS = {"operation": "chat", "type": "prompt"}
 
@@ -263,3 +276,307 @@ def test_an_ignored_or_handled_sigterm_keeps_the_children(
         signal_recorder.calls,
         later.returncode,
     ) == ([], [], [signal.SIGTERM], [], 0)
+
+
+_STUB = "tests.support.sigterm_commands:app"
+
+
+@pytest.fixture
+def stub_commands() -> Iterator[None]:
+    """Register the stub command module (`tests/support/sigterm_commands.py`) on the root app as
+    `stub`."""
+    from devops_cli.main import app
+
+    app.add_typer(_STUB, name="stub")
+    try:
+        yield
+    finally:
+        app.registered_commands = [c for c in app.registered_commands if c.name != "stub"]
+
+
+def test_sigterm_with_no_command_in_flight_records_no_command_total(
+    otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """A SIGTERM that ends the process with no command in flight, such as a version query, counts
+    no command (#9219)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport, clear_command_in_flight
+
+    clear_command_in_flight()
+
+    SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+
+    assert (
+        metric_points(otlp.received(OtlpSignal.METRICS), COMMAND_TOTAL.name),
+        signal_recorder.kinds(),
+    ) == ([], ["signal", "raise"])
+
+
+def test_a_python_handler_or_sig_ign_records_no_terminated_command_total(
+    otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """A handler before the CLI handler that is a callable or `SIG_IGN` leaves the process running,
+    so the command records its own exit and SIGTERM records no terminated count (#9219)."""
+    from devops_cli.telemetry.sigterm_export import (
+        SigtermExport,
+        clear_command_in_flight,
+        record_command_in_flight,
+    )
+
+    handled: list[int] = []
+    for previous in (signal.SIG_IGN, lambda signum, _frame: handled.append(signum)):
+        record_command_in_flight("stub", time.perf_counter(), None)
+
+        SigtermExport(previous=previous)(signal.SIGTERM, None)
+
+    clear_command_in_flight()
+    assert (
+        metric_points(otlp.received(OtlpSignal.METRICS), COMMAND_TOTAL.name),
+        handled,
+        signal_recorder.calls,
+    ) == ([], [signal.SIGTERM], [])
+
+
+def test_sigterm_of_a_command_in_flight_ends_its_span_terminated(
+    otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """The handler sets `cli.status` to `terminated` on the open command span and ends it, so the
+    collector holds that one span (#9219)."""
+    from devops_cli.telemetry import trace_span
+    from devops_cli.telemetry.sigterm_export import (
+        SigtermExport,
+        clear_command_in_flight,
+        record_command_in_flight,
+    )
+
+    with trace_span("cli.stub") as span_h:
+        record_command_in_flight("stub", time.perf_counter(), span_h)
+        SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+    clear_command_in_flight()
+
+    assert [
+        (span.name, span.attributes.get("cli.status"))
+        for span in otlp.spans
+        if span.name == "cli.stub"
+    ] == [("cli.stub", "terminated")]
+
+
+@pytest.mark.usefixtures("stub_commands")
+def test_the_handler_takes_the_command_in_flight_once_so_the_exit_counts_one_terminated_command_total(
+    cli: Callable[..., Any], otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """A command whose exit the SIGTERM handler recorded adds no second count, so the collector
+    holds exactly one point, with the status `terminated` (#9219)."""
+    from devops_cli.telemetry.sigterm_export import command_exit_recorded
+    from tests.support.sigterm_commands import RECORDED
+
+    RECORDED.clear()
+
+    result = cli("stub", "terminate")
+
+    assert (
+        result.exit_code,
+        list(RECORDED),
+        command_exit_recorded(),
+        metric_points(otlp.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name),
+    ) == (0, [False, True], False, [({"command": "stub", "status": "terminated"}, 1.0)])
+
+
+class _Collector(BaseHTTPRequestHandler):
+    """Records each OTLP/HTTP POST as its decoded payload, and answers 200."""
+
+    server: _CollectorServer
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
+        content_type = self.headers.get("Content-Type", "")
+        signal_kind = OtlpSignal(self.path)
+        with self.server.lock:
+            self.server.received.append(
+                (signal_kind, decode_export(signal_kind, body, content_type))
+            )
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: Any) -> None:
+        """Keep the collector quiet."""
+
+
+class _CollectorServer(ThreadingHTTPServer):
+    """A loopback OTLP/HTTP collector that holds what each child process exported to it."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _Collector)
+        self.lock = threading.Lock()
+        self.received: list[tuple[OtlpSignal, dict[str, Any]]] = []
+
+    @property
+    def endpoint(self) -> str:
+        """The endpoint that a child process exports to."""
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+    def payloads(self, signal_kind: OtlpSignal) -> list[dict[str, Any]]:
+        """Each decoded payload of one signal that came in so far."""
+        with self.lock:
+            return [payload for kind, payload in self.received if kind is signal_kind]
+
+    def command_total_points(self) -> list[tuple[dict[str, Any], float]]:
+        """Each `devops_cli_command_total` point that the collector received."""
+        return metric_points(self.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name)
+
+
+@pytest.fixture
+def otlp_collector() -> Iterator[_CollectorServer]:
+    """A loopback OTLP/HTTP collector that the child process of a case exports to."""
+    server = _CollectorServer()
+    # A short poll, so `shutdown` returns at once at teardown.
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+_MCP_TOKEN = "0123456789abcdef" * 4
+"""A bearer token of the length that the streamable-http transport requires."""
+
+
+@pytest.fixture
+def served_port() -> Iterator[int]:
+    """A loopback port that this process holds, so the floor lets the test reach the server that
+    the child binds on it. A socket that is bound and not listening gives the port to the child."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind(("127.0.0.1", 0))
+        yield int(held.getsockname()[1])
+
+
+_HEALTHZ_REQUEST = b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+
+
+def _healthz_answers(port: int) -> bool:
+    """Whether the server on `port` answers `/healthz` with 200."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1.0) as connection:
+            connection.sendall(_HEALTHZ_REQUEST)
+            answer = connection.recv(1024)
+    except OSError:
+        return False
+    return answer.startswith(b"HTTP/1.1 200")
+
+
+def _read(path: Path) -> str:
+    """The text of `path`, or "" while it holds none."""
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def _start_devops(
+    args: list[str], collector: _CollectorServer, cwd: Path, **options: Any
+) -> subprocess.Popen[Any]:
+    """Start `devops <args>` in a child interpreter of this tree, with export on to `collector`."""
+    return subprocess.Popen(
+        [sys.executable, "-c", f"from devops_cli.entry import main; main({args!r})"],
+        cwd=cwd,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(REPO_ROOT / "src"),
+            "DEVOPS_CLI_TELEMETRY_ENABLED": "true",
+            "DEVOPS_CLI_TELEMETRY_ENDPOINT": collector.endpoint,
+            "DEVOPS_CLI_MCP_TOKEN": _MCP_TOKEN,
+        },
+        **options,
+    )
+
+
+def _sigterm_child(child: subprocess.Popen[Any]) -> int:
+    """Send SIGTERM to `child`, wait for it, and answer its return code."""
+    try:
+        child.send_signal(signal.SIGTERM)
+        return child.wait()
+    finally:
+        # Each path kills and reaps the child; after its exit both calls return at once.
+        if child.stdin is not None:
+            child.stdin.close()
+        child.kill()
+        child.wait()
+
+
+@pytest.mark.live("python")
+@pytest.mark.real_sleep
+def test_sigterm_of_the_streamable_http_mcp_server_records_a_terminated_command_total(
+    otlp_collector: _CollectorServer, served_port: int, tmp_path: Path
+) -> None:
+    """A `devops mcp serve --transport streamable-http` process that is not PID 1 and answered
+    `/healthz` exports a terminated count for `mcp` when SIGTERM ends it (#9219)."""
+    child = _start_devops(
+        ["mcp", "serve", "--transport", "streamable-http", "--port", str(served_port)],
+        otlp_collector,
+        tmp_path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert wait_while_running(lambda: _healthz_answers(served_port), child)
+
+    returncode = _sigterm_child(child)
+
+    assert (returncode, otlp_collector.command_total_points()) == (
+        -signal.SIGTERM,
+        [({"command": "mcp", "status": "terminated"}, 1.0)],
+    )
+
+
+@pytest.mark.live("python")
+@pytest.mark.real_sleep
+def test_sigterm_of_the_service_serve_path_records_a_terminated_command_total(
+    otlp_collector: _CollectorServer, served_port: int, tmp_path: Path
+) -> None:
+    """The `UvicornStarter` path of `devops serve` in a process that is not PID 1 and answered
+    `/healthz` exports a terminated count for `serve` when SIGTERM ends it (#9219)."""
+    child = _start_devops(
+        ["serve", "--port", str(served_port)],
+        otlp_collector,
+        tmp_path,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert wait_while_running(lambda: _healthz_answers(served_port), child)
+
+    returncode = _sigterm_child(child)
+
+    assert (returncode, otlp_collector.command_total_points()) == (
+        -signal.SIGTERM,
+        [({"command": "serve", "status": "terminated"}, 1.0)],
+    )
+
+
+@pytest.mark.live("python")
+@pytest.mark.real_sleep
+def test_sigterm_of_the_stdio_mcp_server_records_one_terminated_command_total(
+    otlp_collector: _CollectorServer, tmp_path: Path
+) -> None:
+    """A `devops mcp serve --transport stdio` process, which uvicorn does not run, exports exactly
+    one terminated count for `mcp` when SIGTERM ends it (#9219)."""
+    started = tmp_path / "stdio-stderr.txt"
+    with started.open("w", encoding="utf-8") as stderr:
+        child = _start_devops(
+            ["mcp", "serve", "--transport", "stdio"],
+            otlp_collector,
+            tmp_path,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=stderr,
+        )
+    assert wait_while_running(lambda: _read(started) != "", child)
+
+    returncode = _sigterm_child(child)
+
+    assert (returncode, otlp_collector.command_total_points()) == (
+        -signal.SIGTERM,
+        [({"command": "mcp", "status": "terminated"}, 1.0)],
+    )

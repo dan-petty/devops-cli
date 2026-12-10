@@ -75,7 +75,11 @@ class Instrument:
 
 
 COMMAND_TOTAL = Instrument(
-    "devops_cli_command_total", InstrumentKind.COUNTER, "1", "Commands run, by command and status"
+    "devops_cli_command_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Commands run, by command and status: ok, error or terminated. A command that SIGTERM ends "
+    "with the default action counts as terminated (#9219)",
 )
 COMMAND_DURATION = Instrument(
     "devops_cli_command_duration_seconds",
