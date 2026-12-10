@@ -152,6 +152,10 @@ def _run_tofu(
             write_stderr(result.stderr or "")
         return result
     except subprocess.CalledProcessError as exc:
+        # The error holds stderr, else stdout. With both, the stdout is shown here, so a warning
+        # on stderr does not hide the plan of a child that exits 2 (#9378).
+        if show and exc.stderr and exc.stdout:
+            write_stdout(exc.stdout)
         failed = subprocess.CompletedProcess(exc.cmd, exc.returncode, exc.stdout, exc.stderr)
         raise tofu_failure(failed, cmd) from exc
     except FileNotFoundError as exc:
