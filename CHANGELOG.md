@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.2](https://github.com/dan-petty/devops-cli/compare/v0.326.1...v0.326.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **tests:** run the verify test as a person ([#9364](https://github.com/dan-petty/devops-cli/issues/9364)) ([8dee4d8](https://github.com/dan-petty/devops-cli/commit/8dee4d84961fe021ea9a8f567dc95f8906daad6f))
+
 ## [0.326.1](https://github.com/dan-petty/devops-cli/compare/v0.326.0...v0.326.1) (2026-12-10)
 
 
