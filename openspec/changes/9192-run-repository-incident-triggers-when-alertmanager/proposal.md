@@ -50,8 +50,8 @@ None.
 ## Acceptance Criteria
 
 - `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py` passes, including the test matching `test_*repo_triggers*alertmanager*` and the test matching `test_*incident_cluster*first_repo*`.
-- `uv run pytest -n 4 tests/roadmap/` passes, including the row lists of `test_roadmap_run_lanes.py`, `test_roadmap_run_due_table.py`, `test_roadmap_run_status_rows.py`, `test_roadmap_run_job_rows.py`, `test_roadmap_run_service.py`, `test_roadmap_run_failure_ledger.py`, `test_roadmap_run_row_cadence.py`, `tests/roadmap/implement/test_roadmap_implement_submit.py` and `tests/roadmap/stage/test_roadmap_stage_submit.py`.
-- After the release reaches the cluster, `sum(increase(devops_cli_service_jobs_total{lane="incident",repo="dan-petty/devops-cli",result="success"}[1h]))` is above 0, also while Alertmanager refuses the connection, and `sum(increase(devops_cli_service_jobs_total{lane="incident",result="error"}[1d]))` is 0 when GitHub has no fault.
+- `uv run pytest -n 4 tests/roadmap/` passes, including the row lists of `test_roadmap_run_lanes.py`, `test_roadmap_run_due_table.py`, `test_roadmap_status_rows.py`, `test_roadmap_run_job_rows.py`, `test_roadmap_run_service.py`, `test_roadmap_run_failure_ledger.py`, `test_roadmap_run_row_cadence.py`, `tests/roadmap/implement/test_roadmap_implement_submit.py` and `tests/roadmap/stage/test_roadmap_stage_submit.py`.
+- `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py -k repo_triggers_survive_alertmanager_connect_error` passes. The test makes `fetch_alertmanager_state` raise `httpx2.ConnectError`. The `incident` row then calls both repository trigger functions and returns success, and the `incident_cluster` row raises. The test proves the fix when Alertmanager answers and when it refuses, so it does not depend on the live fault.
 
 ## Feasibility
 
@@ -59,7 +59,7 @@ Each premise of the issue holds in the tree of this plan (OpenSpec 2.3.0, probes
 
 - `incident.py:588-590` holds the `include_global_triggers` branch around the Alertmanager read, and `incident.py:598-603` holds the two repository trigger calls outside it, so a raised read skips them.
 - `run.py:1263-1265` holds the first-repository branch of `_run_incident_adapter`, and `run.py:1267-1272` the `include_global_triggers=False` call of the other repositories.
-- `k8s/devops/configmap.yaml:289-292` sets `roadmap.incident.mode: "on"` and `roadmap.incident.alertmanager_url`, and `k8s/devops/roadmap-service/networkpolicy-egress.yaml:45-53` admits TCP 9093 egress to the pods of namespace `monitoring`. No file of this repository holds the ingress rule of that namespace.
+- `k8s/devops/configmap.yaml:298-300` sets `roadmap.incident.mode: "on"` and `roadmap.incident.alertmanager_url`, and `k8s/devops/roadmap-service/networkpolicy-egress.yaml:45-53` admits TCP 9093 egress to the pods of namespace `monitoring`. No file of this repository holds the ingress rule of that namespace.
 - `uv run python -c "from devops_cli.roadmap.run import NO_MODEL_ROWS, DEFAULT_DUE_TABLE, service_lanes; print(len(NO_MODEL_ROWS), len(DEFAULT_DUE_TABLE), len(service_lanes()))"` prints `15 19 19`, so the new row makes them 16, 20 and 20.
 - `uv run python -c "from devops_cli.roadmap.run import build_stub_table; print([r.name for r in build_stub_table()])"` prints `['intake']`: a row with no entry in the map is always in a stub table, so the map needs the entry.
 - `uv run pytest -n 4 tests/roadmap/test_roadmap_incident.py` passes today: `23 passed in 75.84s`.

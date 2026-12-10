@@ -11,7 +11,7 @@ The incident triggers of the Service live in one function, `run_incident_job` (`
 
 The pieces that the change builds on:
 
-- `DEFAULT_DUE_TABLE` (`run.py:1462`) holds 19 rows. Each row has its own entry in `schedule.json`, its own series in `devops_cli_service_jobs_total` and its own entry in the FailureLedger, which suspends and probes each row by itself (`_execute_due_rows`, `run.py:2303-2383`).
+- `DEFAULT_DUE_TABLE` (`run.py:1462`) holds 19 rows. Each row has its own entry in `schedule.json`, its own series in `devops_cli_service_jobs_total` and its own entry in the FailureLedger, which suspends and probes each row by itself (`_execute_due_rows`, `run.py:2294-2394`).
 - `service_lanes` (`run.py:1467`) gives each row a lane of its own by default, and `prime_service_counters` (`src/devops_cli/server/counter_series.py:73-159`) primes the counters of each lane, so a new row needs no counter code.
 - `_run_redeliver_adapter` (`run.py:1196-1221`) is the pattern of a row that one repository runs: `repos = load_settings().service.repos`, then `if repos and repo != repos[0]: return JobOutcome()`.
 - `build_stub_table` (`run.py:1703-1761`) keeps a row only when its map entry is true, so a row with no entry is in every stub table and every test that builds one would run it.
@@ -180,8 +180,8 @@ The other test files hold a copy of the row list, and each copy gains `incident_
 - `tests/support/roadmap_run.py:516-533` (`DEFAULT_JOB_NAMES`, so a poll runs no row that a test did not ask for).
 - `tests/roadmap/test_roadmap_run_lanes.py:386-388,408-411,471-474,492-495`.
 - `tests/roadmap/test_roadmap_run_due_table.py:467`.
-- `tests/roadmap/test_roadmap_run_status_rows.py:56-72` (`STATUS_ROW_NAMES`).
-- `tests/roadmap/test_roadmap_run_job_rows.py:107-110` (the dry-run line).
+- `tests/roadmap/test_roadmap_status_rows.py:56-72` (`STATUS_ROW_NAMES`) and the expected-count dict at lines 170-182, which gains `"incident_cluster": (1, 0)`. The loops at lines 255 and 266 follow `STATUS_ROW_NAMES` and need no edit.
+- `tests/roadmap/test_roadmap_run_job_rows.py:110-112` (the dry-run line).
 - `tests/roadmap/test_roadmap_run_service.py:84-104` (the jobs and lanes of the Service).
 - `tests/roadmap/test_roadmap_run_failure_ledger.py:152-167`.
 - `tests/roadmap/implement/test_roadmap_implement_submit.py:185-201`.
@@ -198,6 +198,7 @@ The other test files hold a copy of the row list, and each copy gains `incident_
 - **One setting for two rows.** `roadmap.incident.interval_minutes` sets the interval of both. A person who needs another cadence for the cluster read gets it from a later item; this change keeps the one setting that the issue names.
 - **The ledger suspends the cluster row.** After its limit of failed rounds the cluster row stops for its probe interval, as any row does, so the fault signal pauses too. The row alerts fire before that, and the repository triggers keep their cadence throughout.
 - **The cluster row files in the first repository.** The signal of a cluster-wide trigger lands in `service.repos[0]`, as it does today. #8872 moves the reading of the cluster state to the run of `roadmap.incident.env_tree_repo`; the two changes touch different lines of `run.py`, so they have no merge order.
+- **The incident timeline loses the Alertmanager alerts of a repository-trigger issue.** `build_incident_timeline` (`incident.py:607`) takes the alerts that `run_incident_job` read. The `incident` row reads none, so the timeline of an issue that a required-check or revert-commit trigger files holds no alert event. Before this change, the `incident` row of the first repository held them. The `incident_cluster` row files its own cluster signals with their alerts. This change accepts the loss, because the alerts come from the read that must not stop the repository triggers.
 - **A second repository of `service.repos` costs one short round each interval.** The row reads `load_settings()` and returns.
 
 ## Rejected alternatives
