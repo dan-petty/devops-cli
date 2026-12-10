@@ -66,12 +66,11 @@ from typing import TYPE_CHECKING, Final, NamedTuple, Protocol
 if TYPE_CHECKING:
     from devops_cli.roadmap.attempt_evaluation import RunFacts
 
-from pydantic import BaseModel
-
 from devops_cli.ai.client.models import (
     AIClientError,
     StructuredOutputValidationError,
 )
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.config.commands import BIN_OPENSPEC
 from devops_cli.config.constants import (
     CONST_CI_WORKFLOW_FILE,
@@ -954,7 +953,7 @@ def _stage_error(message: str, target: StageTarget) -> RoadmapStageError:
 class StageClient(Protocol):
     """What the stage job needs of `LLMClient`: one structured call."""
 
-    def chat_structured[M: BaseModel](
+    def chat_structured[M: StructuredReply](
         self, system: str, prompt: str, schema: type[M], *, max_retries: int
     ) -> M: ...
 

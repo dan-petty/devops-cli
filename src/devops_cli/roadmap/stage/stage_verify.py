@@ -31,8 +31,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import truncate_to_token_limit
 from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.config.constants import (
@@ -122,7 +123,7 @@ class PlanPart(StrEnum):
     ISSUE = "issue"
 
 
-class Locator(BaseModel):
+class Locator(StructuredReply):
     """The place of a finding (#5410). `section` is a key of the plan for the proposal or the
     design (such as `feasibility` or `decisions`) or a text of that part, the number of a task
     group, the name of a requirement of the spec delta, or a text of the issue such as an
@@ -153,7 +154,7 @@ class Locator(BaseModel):
         return texts.stage_finding_where.format(part=self.part.value, section=self.section)
 
 
-class Finding(BaseModel):
+class Finding(StructuredReply):
     """One defect that the model found in a plan. `severity` is how much the defect costs, as the
     golden set grades a defect (#5411). `where` is the part of the plan or of the issue that holds
     the defect. `quote` is a text of the issue, the plan or a cited file that shows the defect, or
@@ -175,7 +176,7 @@ class Finding(BaseModel):
         return value
 
 
-class Verification(BaseModel):
+class Verification(StructuredReply):
     """The reply of the pass: the findings, none for a plan with no defect."""
 
     model_config = ConfigDict(extra="forbid")

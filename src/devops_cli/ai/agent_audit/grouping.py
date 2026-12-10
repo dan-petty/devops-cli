@@ -27,10 +27,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 
 from devops_cli.ai.agent_audit.finding import Finding
 from devops_cli.ai.agent_audit.transcript import sanitize_text
+from devops_cli.ai.client.structured import StructuredReply
 
 # The instruction to the model. It names the one job of the stage, the shape of its reply, and the
 # rule that a signature comes back exactly as the request writes it, so a group attaches to a
@@ -51,7 +52,7 @@ _DRAFT_EXPECTED = "### Expected vs Actual Behavior"
 _DRAFT_LOGS = "### Logs, Traces, or Terminal Output"
 
 
-class GroupedSignatures(BaseModel):
+class GroupedSignatures(StructuredReply):
     """One group of the reply: the name of a problem and the signatures that it holds."""
 
     model_config = ConfigDict(extra="forbid")
@@ -60,7 +61,7 @@ class GroupedSignatures(BaseModel):
     signatures: list[str]
 
 
-class GroupingReply(BaseModel):
+class GroupingReply(StructuredReply):
     """The model's reply to one request: the groups of the signatures that it was shown."""
 
     model_config = ConfigDict(extra="forbid")

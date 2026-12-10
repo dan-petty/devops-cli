@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic_ai import ModelRetry, NativeOutput, PromptedOutput
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, ToolRetryError, UnexpectedModelBehavior
@@ -49,13 +49,32 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-T = TypeVar("T", bound=BaseModel)
-
 __all__ = [
     "StructuredOutputMixin",
+    "StructuredReply",
     "_prepare_structured_messages",
     "run_structured_output",
 ]
+
+
+class StructuredReply(BaseModel):
+    """The base of each structured reply and of each model nested in one (#9198).
+
+    Pydantic keeps a field that has a default out of the `required` list of the JSON schema, so a
+    model can answer `{}` or a null object and validation fills the defaults. The two options
+    below generate the schema in serialization mode and list each such field as required, so the
+    constraint that `chat_structured` sends names every key. Validation still fills a missing key
+    with its default. A nested model needs this base too, because Pydantic applies the config only
+    to the model that sets it.
+
+    Limit: Pydantic fails to build the schema when one reply refers to the same nested reply model
+    twice, or when a reply model refers to itself. Keep each nested model in one place only.
+    """
+
+    model_config = ConfigDict(
+        json_schema_mode_override="serialization",
+        json_schema_serialization_defaults_required=True,
+    )
 
 
 def _guard_sync_event_loop() -> None:
@@ -103,7 +122,7 @@ def _to_pydantic_history(
     return user_prompt, (history or None)
 
 
-def _structured_output_type[T: BaseModel](
+def _structured_output_type[T: StructuredReply](
     model: Any,
     schema: type[T],
 ) -> NativeOutput[T] | PromptedOutput[T]:
@@ -233,7 +252,7 @@ def _emit_invalid_attempts(model_name: str, count: int) -> None:
         emit(AI_STRUCTURED_ATTEMPTS_TOTAL, 1.0, {"model": model_name, "outcome": "invalid"})
 
 
-def run_structured_output[T: BaseModel](
+def run_structured_output[T: StructuredReply](
     model: Any,
     *,
     config: AIConfig,
@@ -346,7 +365,7 @@ class StructuredOutputMixin:
     def _supports_reasoning(self) -> bool:
         return bool(getattr(self._config, "supports_reasoning", False))
 
-    def chat_structured[T: BaseModel](
+    def chat_structured[T: StructuredReply](
         self,
         system: str,
         prompt: str | list[ChatMessage] | None = None,
