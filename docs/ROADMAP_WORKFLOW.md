@@ -63,7 +63,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `fix-checks` | `watch` returns `DueStep.FIX_CHECKS` on a bot PR (`due_jobs`) | `fix_checks` | `repaired` | `fix_checks` | `roadmap.fix_checks.mode` | #5024 |
 | `fix-conflict` | `watch` returns `DueStep.FIX_CONFLICT` on a bot PR (`due_jobs`) | `fix_conflict` | `rebased` | `fix_conflict` | `roadmap.fix_conflict.mode` | #5028 |
 | `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `draft`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
-| `metrics` and status pages | Schedule every 15 minutes | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
+| `metrics` and status pages | Schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
 | `brain-daily` | Schedule at 02:30 UTC daily | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
 | `brain-weekly` | Schedule at 01:00 UTC Monday | `brain` | `ok` | `brain` | `roadmap.brain.digest` | Built |
 | `resolve` | Schedule `15 */4 * * *` (UTC) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |

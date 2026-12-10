@@ -278,9 +278,10 @@ def _git_output(root: Path, *args: str, timeout: float) -> str | None:
 
 
 def get_git_tag_entries(root: Path) -> list[tuple[str, datetime.datetime]]:
-    """Return release git tags sorted chronologically by creation date."""
+    """Return release git tags sorted chronologically by creation date. The name has no prefix:
+    `%(refname:short)` writes `tags/<name>` for a tag whose name a branch has too (#9290)."""
     output = _git_output(
-        root, "tag", "-l", "v*", "--format=%(refname:short)|%(creatordate:iso8601)", timeout=15
+        root, "tag", "-l", "v*", "--format=%(refname:lstrip=2)|%(creatordate:iso8601)", timeout=15
     )
     if output is None:
         return []
@@ -325,11 +326,18 @@ def extract_commits_and_prs(root: Path, prev_tag: str | None, tag: str) -> tuple
     return effective_commits, len(prs)
 
 
-_HISTORY_FORMAT: Final[str] = "--format=%H%x00%D%x00%B%x1e"
-"""One record of the history of `get_item_releases`: the hash, the decorations and the message of a
-commit. The NUL byte and the record separator cannot occur in a commit message."""
+_HISTORY_FORMAT: Final[str] = "--format=%H%x00%P%x00%D%x00%B%x1e"
+"""One record of the history of `get_item_releases`: the hash, the parents, the decorations and the
+message of a commit. The NUL byte and the record separator cannot occur in a commit message."""
 _HISTORY_TIMEOUT_SECONDS: Final[int] = 30
 _TAG_DECORATION_PREFIX: Final[str] = "tag: "
+
+
+def _tag_commits(
+    records: Mapping[str, tuple[list[str], list[int]]], tagged: Mapping[str, list[str]]
+) -> dict[str, str]:
+    """The commit of each `v*` tag, from the decorations of the history."""
+    return {tag: commit for commit, tags in tagged.items() for tag in tags if commit in records}
 
 
 def get_item_releases(
@@ -339,11 +347,11 @@ def get_item_releases(
 
     release-please copies the `Closes #<issue>` footer of each squash commit into the release
     commit of the tag, so the history of the git repository at `root` gives the release of each
-    closed issue with no GitHub call. One `git log` reads the history, oldest commit first: the
-    closing references of the commits collect until a commit that carries a `v*` tag, and the tag
-    gets them (#9195). A commit that carries two tags gives them to the tag made first. A commit
-    after the last tag releases no issue, and a tag that the history does not carry releases none.
-    `tag_entries` is the list of `get_git_tag_entries`, when the caller has it.
+    closed issue with no GitHub call. One `git log` reads the commits that every `v*` tag reaches,
+    with their parents (#9195). Then the tags, in the order of their creation, each take the
+    commits that they reach and no earlier tag reached, as the range between two tags gave them,
+    and the closing references of those commits belong to the tag. A commit that no tag reaches
+    releases no issue. `tag_entries` is the list of `get_git_tag_entries`, when the caller has it.
     """
     entries = get_git_tag_entries(root) if tag_entries is None else list(tag_entries)
     if not entries:
@@ -352,31 +360,43 @@ def get_item_releases(
     output = _git_output(
         root,
         "log",
-        "--reverse",
         "--decorate-refs=refs/tags/v*",
+        "--tags=v*",
         _HISTORY_FORMAT,
-        "HEAD",
         timeout=_HISTORY_TIMEOUT_SECONDS,
     )
-    releases: dict[int, str] = {}
-    pending: list[int] = []
+    records: dict[str, tuple[list[str], list[int]]] = {}
+    tagged: dict[str, list[str]] = {}
     for record in (output or "").split("\x1e"):
-        parts = record.lstrip("\n").split("\x00", 2)
-        if len(parts) != 3:
+        parts = record.lstrip("\n").split("\x00", 3)
+        if len(parts) != 4:
             continue
-        _, refs, body = parts
-        pending.extend(int(number) for number in _CLOSING_REF_RE.findall(body))
+        commit, raw_parents, refs, body = parts
+        records[commit] = (
+            raw_parents.split(),
+            [int(number) for number in _CLOSING_REF_RE.findall(body)],
+        )
+        # A name of a ref holds no space, so ", " ends one decoration and a comma may be in a name.
         tags = [
             ref.strip().removeprefix(_TAG_DECORATION_PREFIX)
-            for ref in refs.split(",")
+            for ref in refs.split(", ")
             if ref.strip().startswith(_TAG_DECORATION_PREFIX)
         ]
-        known = [tag for tag in tags if tag in made_at]
-        if known:
-            first = min(known, key=made_at.__getitem__)
-            for number in pending:
-                releases.setdefault(number, first)
-            pending.clear()
+        tagged[commit] = [tag for tag in tags if tag in made_at]
+
+    releases: dict[int, str] = {}
+    reached: set[str] = set()
+    for tag, commit in sorted(_tag_commits(records, tagged).items(), key=lambda t: made_at[t[0]]):
+        stack = [commit]
+        while stack:
+            current = stack.pop()
+            if current in reached or current not in records:
+                continue
+            reached.add(current)
+            parents, numbers = records[current]
+            for number in numbers:
+                releases.setdefault(number, tag)
+            stack.extend(parents)
     return releases
 
 

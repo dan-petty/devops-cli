@@ -338,6 +338,10 @@ The docs consistency test SHALL fail when a panel title or concrete query in `op
 - **WHEN** a `v*` tag is in the tag list and no commit of the history carries it
 - **THEN** the tag releases no issue and no error is raised
 
+#### Scenario: A branch that a merge brings in after a tag
+- **WHEN** a commit of a side branch closes an issue, and the merge of the branch comes after the tag `v1` and before the tag `v2`
+- **THEN** the issue belongs to `v2`, and a tag on a branch that `HEAD` does not reach still gets its own issues
+
 #### Scenario: One report
 - **WHEN** `collect_project_metrics_report` runs on a repository with tags
 - **THEN** the report lists the tags once
