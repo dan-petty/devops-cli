@@ -202,7 +202,9 @@ def test_a_round_with_the_write_pass_sends_no_qdrant_request(
         workdir=onboard_github.workdir,
     )
 
-    assert len(_post_json(onboard_github, "/pulls")) == 1
+    pulls = _post_json(onboard_github, "/pulls")
+    assert len(pulls) == 1
+    assert pulls[0]["draft"] is True
     assert onboard_github.qdrant.calls == []
 
 

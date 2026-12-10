@@ -49,6 +49,6 @@ The new test of group 1 failed on that commit. The fake Qdrant client of the har
 
 ## Existing Tool Considered
 
-The alternatives check of the issue ran 4 searches and found no tool that replaces the row. The need, a report of a repository whose RAG index stops, is already covered by the alert `RagIngestBehind` of the kube-prometheus rules of this repository, which reads `devops_cli_rag_ingest_last_success_timestamp_seconds` by `repo`. The change builds no code and adds no dependency: it removes one entry of a set.
+The alternatives check of the issue ran 4 searches and found no tool that replaces the row. The need is a report of a repository whose RAG index stops. The alert `RagIngestBehind` of the kube-prometheus rules of this repository already covers it. The alert reads `devops_cli_rag_ingest_last_success_timestamp_seconds` by `repo`. The change builds no code and adds no dependency: it removes one entry of a set.
 
 The change deletes no internal code. `rag_row` stays for the interactive command.
