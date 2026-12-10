@@ -63,13 +63,13 @@
 
 ## 6. The split row leaves the Service lanes
 
-- [ ] 6.1 Write the failing test in `tests/roadmap/test_roadmap_run_lanes.py`: `service_lanes()` returns no lane that holds a row named `split`, and `MODEL_ROWS` holds no row named `split`.
+- [x] 6.1 Write the failing test in `tests/roadmap/test_roadmap_run_lanes.py`: `service_lanes()` returns no lane that holds a row named `split`, and `MODEL_ROWS` holds no row named `split`.
   Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_run_lanes.py -k split`
 
-- [ ] 6.2 Remove `_run_split_adapter` and its `run_split` import from `src/devops_cli/roadmap/run.py`, and remove the `split` row from `MODEL_ROWS`, as decision 10 of design.md writes them.
+- [x] 6.2 Remove `_run_split_adapter` and its `run_split` import from `src/devops_cli/roadmap/run.py`, and remove the `split` row from `MODEL_ROWS`, as decision 10 of design.md writes them.
   Verification: `$ ! git grep -n _run_split_adapter src/`
 
-- [ ] 6.3 Delete the tests that named the row or the adapter, as decision 10 of design.md names them: `tests/roadmap/test_roadmap_run_checkout.py:29,346`, `tests/roadmap/test_roadmap_run_lanes.py:446,480`, `tests/roadmap/test_roadmap_run_due_table.py:474` and `tests/roadmap/split/test_roadmap_split.py:348,423`.
+- [x] 6.3 Delete the tests that named the row or the adapter, as decision 10 of design.md names them: `tests/roadmap/test_roadmap_run_checkout.py:29,346`, `tests/roadmap/test_roadmap_run_lanes.py:446,480`, `tests/roadmap/test_roadmap_run_due_table.py:474` and `tests/roadmap/split/test_roadmap_split.py:348,423`.
   Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_run_lanes.py tests/roadmap/test_roadmap_run_checkout.py tests/roadmap/test_roadmap_run_due_table.py tests/roadmap/split/test_roadmap_split.py`
 
 ## 7. The resolve template writes and reads the token

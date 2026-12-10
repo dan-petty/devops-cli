@@ -166,7 +166,6 @@ from devops_cli.roadmap.release_comments import comment_one_release, comment_rel
 from devops_cli.roadmap.release_feed import GitHubReleaseFeed, ReleaseInfo
 from devops_cli.roadmap.release_roll import cluster_digests, publishes_release_images
 from devops_cli.roadmap.service_stop import service_stopping, stop_before
-from devops_cli.roadmap.split.split import run_split
 
 # `stage` imports the model client, which imports pydantic_ai too: import it here for the same
 # reason (#2659).
@@ -913,17 +912,6 @@ def _run_retitle_adapter(store: RoadmapStore, repo: str = "", **_: Any) -> JobOu
     return JobOutcome()
 
 
-def _run_split_adapter(
-    store: RoadmapStore,
-    repo: str = "",
-    clone_path: Path | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
-    run_split(store, repo=repo, source=_job_clone("split", clone_path))
-    return JobOutcome()
-
-
 def _run_recover_adapter(
     store: RoadmapStore,
     repo: str = "",
@@ -1448,16 +1436,10 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         needs_clone=True,
         first_run_due=True,
     ),
-    JobRow(
-        name="split",
-        interval=timedelta(hours=6),
-        runner=_run_split_adapter,
-        needs_clone=True,
-        first_run_due=True,
-    ),
 )
-"""The rows that call the model: refine, alternatives and split (#2652). A stage Job plans in a pod
-of its own, so stage holds no place in `MODEL_ROWS` (#4559)."""
+"""The rows that call the model: refine and alternatives (#2652). A stage Job plans in a pod of its
+own, so stage holds no place in `MODEL_ROWS` (#4559). The split row runs only as CronWorkflow
+`roadmap-split`, which starts in `plan` mode, so it holds no place either (#8884)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In
@@ -1748,7 +1730,6 @@ def build_stub_table(
         "cleanup": "cleanup" in r,
         "redeliver": "redeliver" in r,
         "alternatives": add_alternatives,
-        "split": "split" in r,
     }
     return tuple(
         replace(

@@ -465,25 +465,18 @@ def test_dry_run_and_two_item_bound(
     assert "bound" in res.stopped_reason
 
 
-def test_the_split_row_declares_the_clone_it_reads() -> None:
-    """The runner of the `split` row reads the job clone, so the row sets `needs_clone` and the
-    round makes the clone of its lane before the run (#8676)."""
-    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
-
-    row = next(row for row in DEFAULT_DUE_TABLE if row.name == ServiceRow.SPLIT.value)
-    assert row.needs_clone is True
-
-
 # Reads checkout git tracking (not available in mutmut mutants/).
 @pytest.mark.mutation_skip
-def test_split_row_due_predicate_in_due_table_and_docs(
+def test_split_row_due_predicate_cronworkflow_only_and_docs(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:
-    """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE` and `docs/roadmap/jobs.md` match #4819."""
+    """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE`
+    holds no split row, because CronWorkflow `roadmap-split` is its only schedule (#8884), and
+    `docs/roadmap/jobs.md` matches #4819."""
     from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
 
     num = _seed_stalled(store, "feat(cli): due split")
-    assert any(row.name == ServiceRow.SPLIT.value for row in DEFAULT_DUE_TABLE)
+    assert not any(row.name == ServiceRow.SPLIT.value for row in DEFAULT_DUE_TABLE)
     assert split_is_due(store.open_items(), running_split_items=frozenset()) is True
     assert split_is_due(store.open_items(), running_split_items=frozenset({num})) is False
 
@@ -503,8 +496,7 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
     monkeypatch: pytest.MonkeyPatch,
     cli: Any,
 ) -> None:
-    """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan, CLI --plan, and adapter."""
-    from devops_cli.roadmap.run import _run_split_adapter
+    """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan and CLI --plan."""
     from devops_cli.roadmap.split.split import SplitEntry, SplitResult, render_split_plan
 
     cyclic = SplitPlan(
@@ -579,4 +571,3 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
         lambda *_a, **_k: SplitResult(repo=REPO),
     )
     assert cli(["roadmap", "split", "--plan", "-R", REPO]).exit_code == 0
-    _run_split_adapter(store, repo=REPO, clone_path=git_repo)
