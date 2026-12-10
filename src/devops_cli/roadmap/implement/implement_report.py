@@ -102,6 +102,14 @@ def _check_log_end(log: str) -> str:
     return text[-CONST_ROADMAP_IMPLEMENT_CHECK_LOG_CHARS:]
 
 
+def _trace_text(text: str) -> str:
+    """`text` for the stop line of the Job log: escaped by `shown`, and with its `...` at most
+    `CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS` characters (#9275)."""
+    cap = CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS
+    whole = shown(text, cap)
+    return whole if len(whole) <= cap else shown(text, cap - len("..."))
+
+
 def _check_section(check: str, log: str) -> str:
     """The first part of the stop comment: the failed check, and the end of its output when the
     stop has one. Empty when no check is known (#3476)."""
@@ -297,16 +305,15 @@ class RunReport:
         check = shown(mask_secrets(stop.check), CONST_ROADMAP_IMPLEMENT_REASON_CHARS)
         taken = FailureAction.REPAIR if stop.repair_rounds else None
         left = stop.action_left if stop.action_left is not None else left_action(klass, taken)
-        cap = CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS
         none = texts.implement_failure_trace_none
         print_muted(
             texts.implement_failure_trace.format(
                 failure_class=klass.value,
                 left=left.value,
                 step=stop.step.value,
-                check=shown(mask_secrets(stop.check), cap) or none,
-                error=shown(stop.error, cap) or none,
-                reason=shown(next(iter(masked.splitlines()), ""), cap) or none,
+                check=_trace_text(mask_secrets(stop.check)) or none,
+                error=_trace_text(stop.error) or none,
+                reason=_trace_text(next(iter(masked.splitlines()), "")) or none,
             ),
             safe=True,
         )

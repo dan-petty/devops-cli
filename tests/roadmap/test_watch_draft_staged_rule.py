@@ -286,6 +286,68 @@ def test_watch_marks_an_effort_plan_that_names_a_workflow_file_ready(
     )
 
 
+def test_a_failed_read_of_an_effort_plan_leaves_it_to_implement_and_the_round_going(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """GitHub gives no answer to the read of the plan of a green effort plan draft. The row
+    leaves that draft to implement for this round, and the round goes on with the next pull
+    request and the fix rounds (#9273)."""
+    api, process = github_api_and_gh
+    process.answer("gh pr ready", ProcessAnswer(stdout="", returncode=0))
+    store = InMemoryRoadmapStore(repo=REPO)
+    pulls = []
+    for title, effort in (("Unread plan", "Low"), ("High effort plan", "High")):
+        issue = store.seed_issue(
+            title, fields={ItemField.PRIORITY: "P2-Medium", ItemField.EFFORT: effort}
+        )
+        branch = f"feat/{issue}-plan"
+        pull = store.seed_pull(f"plan: {title}", head_ref=branch, draft=True)
+        item = store.item(issue)
+        assert item is not None
+        store.set_marks(item, {StageRecordKey.PR: str(pull), StageRecordKey.BRANCH: branch})
+        _route_ready_plan(api, pull, branch)
+        pulls.append((issue, pull, branch))
+    _route_graphql(
+        api,
+        [
+            _graphql_pr_node(
+                number=pull,
+                head=HEAD_PASS,
+                head_ref=branch,
+                is_draft=True,
+                check_state="SUCCESS",
+                check_conclusion="SUCCESS",
+            )
+            for _, pull, branch in pulls
+        ],
+    )
+    api.route(
+        "GET",
+        f"/repos/{REPO}/contents/openspec/changes?ref={HEAD_PASS}",
+        github_json({"message": "Bad Gateway"}, status=502),
+    )
+    fix_rounds = _counted_fix_rounds(monkeypatch)
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.watch_row"):
+        res = watch_round(
+            store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+        )
+
+    (unread, _, _), (_, marked, _) = pulls
+    held = store.item(unread)
+    assert held is not None
+    warned = [record.getMessage() for record in caplog.records]
+    assert (res.marked_ready, held.job_record.get(StageRecordKey.READY), fix_rounds) == (
+        (marked,),
+        None,
+        [REPO],
+    )
+    assert any("cannot read the plan" in message for message in warned)
+
+
 def test_watch_marks_plan_ready_outside_effort_pass(
     github_api_and_gh: tuple[GitHubApiFake, ProcessFake], tmp_path: Path
 ) -> None:
@@ -375,6 +437,80 @@ def test_watch_drafts_ready_bot_pr_on_failed_required_check_and_increments_cycle
     updated = store.item(issue_num)
     assert updated is not None
     assert watch_cycles(updated.job_record, pr_num) == 1
+
+
+def _ready_bot_pull_with_failed_check(store: InMemoryRoadmapStore, title: str) -> tuple[int, int]:
+    """An item and its ready bot delivery pull request: the item and the pull request."""
+    issue = store.seed_issue(title, fields={ItemField.PRIORITY: "P1-High"})
+    return issue, store.seed_pull(f"feat: {title}", head_ref=f"feat/{issue}-broken", draft=False)
+
+
+def _failed_check_node(issue: int, pull: int) -> dict[str, Any]:
+    return _graphql_pr_node(
+        number=pull,
+        head=HEAD_FAIL,
+        head_ref=f"feat/{issue}-broken",
+        is_draft=False,
+        body=f"Closes #{issue}",
+    )
+
+
+def _counted_fix_rounds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The repository of each fix round of the row, which still runs the real round."""
+    from devops_cli.roadmap import watch_row
+
+    rounds: list[str] = []
+    fix_round = watch_row.run_fix_checks_round
+
+    def counted(repo: str, *args: Any, **kwargs: Any) -> Any:
+        rounds.append(repo)
+        return fix_round(repo, *args, **kwargs)
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", counted)
+    return rounds
+
+
+def test_a_ready_bot_pull_whose_head_moved_before_the_draft_mark_leaves_the_round_going(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A push after the read of the round moves the head of a ready bot pull request. The row
+    sends no draft mark and adds no cycle for it, and the round goes on with the next pull
+    request and the fix rounds (#9273)."""
+    api, process = github_api_and_gh
+    process.answer("gh pr ready", ProcessAnswer(stdout="", returncode=0))
+    store = InMemoryRoadmapStore(repo=REPO)
+    moved_issue, moved = _ready_bot_pull_with_failed_check(store, "Moved")
+    next_issue, following = _ready_bot_pull_with_failed_check(store, "Next")
+    _route_graphql(
+        api,
+        [_failed_check_node(moved_issue, moved), _failed_check_node(next_issue, following)],
+    )
+    _route_open_ready_pr(api, moved, f"feat/{moved_issue}-broken", head=HEAD_PASS)
+    _route_open_ready_pr(api, following, f"feat/{next_issue}-broken")
+    fix_rounds = _counted_fix_rounds(monkeypatch)
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    undone = [
+        cmd.argv[3]
+        for cmd in process.calls
+        if cmd.argv[:3] == ("gh", "pr", "ready") and "--undo" in cmd.argv
+    ]
+    cycles = []
+    for issue, pull in ((moved_issue, moved), (next_issue, following)):
+        updated = store.item(issue)
+        assert updated is not None
+        cycles.append(watch_cycles(updated.job_record, pull))
+    assert (res.marked_draft, undone, cycles, fix_rounds) == (
+        (following,),
+        [str(following)],
+        [0, 1],
+        [REPO],
+    )
 
 
 def test_watch_drafts_ready_bot_pr_on_conflict_and_increments_cycles(

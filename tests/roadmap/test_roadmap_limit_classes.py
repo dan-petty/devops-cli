@@ -511,6 +511,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "GitHub comment of 65,536 characters, read by a person",
     ),
+    "CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS": (
+        "kept",
+        "one Job log line that Loki reads; the stop comment keeps the whole reason",
+    ),
     "CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS": (
         "kept",
         "fits the reason above with the line that names the stage",

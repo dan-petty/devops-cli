@@ -24,6 +24,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
 )
+from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.lang import MESSAGES
@@ -1172,6 +1173,21 @@ def _ready_calls(gh: ProcessFake) -> list[str]:
     return [call.argv[3] for call in gh.calls if call.argv[1:3] == ("pr", "ready")]
 
 
+def _counted_fix_rounds(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The repository of each fix round of the row, which still runs the real round."""
+    from devops_cli.roadmap import watch_row
+
+    rounds: list[str] = []
+    fix_round = watch_row.run_fix_checks_round
+
+    def counted(repo: str, *args: Any, **kwargs: Any) -> Any:
+        rounds.append(repo)
+        return fix_round(repo, *args, **kwargs)
+
+    monkeypatch.setattr(watch_row, "run_fix_checks_round", counted)
+    return rounds
+
+
 @pytest.mark.parametrize(
     ("state", "draft", "merged", "fresh_head"),
     [("open", True, False, HEAD_NEW), ("closed", False, True, HEAD_PASS)],
@@ -1191,8 +1207,6 @@ def test_a_plan_draft_that_moved_or_merged_before_the_mark_leaves_the_round_goin
     """A person can merge a plan, or push to it, after the read at the start of the round. The
     row skips that pull request, and the round goes on with the next one and the fix rounds
     (#9273)."""
-    from devops_cli.roadmap import watch_row
-
     _, gh = github_api_and_gh
     first, first_branch = _plan_draft(store, "First plan")
     second, second_branch = _plan_draft(store, "Second plan")
@@ -1232,14 +1246,7 @@ def test_a_plan_draft_that_moved_or_merged_before_the_mark_leaves_the_round_goin
             returncode=1,
         ),
     )
-    fix_rounds: list[str] = []
-    fix_round = watch_row.run_fix_checks_round
-
-    def counted(repo: str, *args: Any, **kwargs: Any) -> Any:
-        fix_rounds.append(repo)
-        return fix_round(repo, *args, **kwargs)
-
-    monkeypatch.setattr(watch_row, "run_fix_checks_round", counted)
+    fix_rounds = _counted_fix_rounds(monkeypatch)
 
     result = watch_round(
         store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
@@ -1250,6 +1257,59 @@ def test_a_plan_draft_that_moved_or_merged_before_the_mark_leaves_the_round_goin
         [str(second)],
         [REPO],
     )
+
+
+def test_a_plan_draft_whose_head_moves_at_the_ready_mark_leaves_the_round_going(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A push can come after the fresh read of the plan draft and before `mark_ready` reads the
+    head again. The row sends no `gh pr ready` and records no mark for that pull request, and the
+    round goes on with the next one and the fix rounds (#9273)."""
+    _, gh = github_api_and_gh
+    first, first_branch = _plan_draft(store, "First plan")
+    second, second_branch = _plan_draft(store, "Second plan")
+    _route_graphql(
+        github_api,
+        [_green_plan_node(first, first_branch), _green_plan_node(second, second_branch)],
+    )
+    _route_draft(github_api, first, first_branch)
+    _route_draft(github_api, second, second_branch)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{first}",
+        *(
+            github_json(
+                {
+                    "state": "open",
+                    "draft": True,
+                    "merged": False,
+                    "title": "feat(roadmap): Add the sample",
+                    "body": PLAN_BODY,
+                    "head": {"sha": head, "ref": first_branch},
+                    "base": {"ref": "main", "repo": {"default_branch": "main"}},
+                }
+            )
+            for head in (HEAD_PASS, HEAD_NEW)
+        ),
+    )
+    fix_rounds = _counted_fix_rounds(monkeypatch)
+
+    result = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    held = store.item(issue_of_branch(first_branch) or 0)
+    assert held is not None
+    assert (
+        result.marked_ready,
+        _ready_calls(gh),
+        held.job_record.get(StageRecordKey.READY),
+        fix_rounds,
+    ) == ((second,), [str(second)], None, [REPO])
 
 
 def test_a_plan_pull_that_is_not_a_draft_gets_no_ready_path(

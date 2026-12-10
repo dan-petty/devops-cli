@@ -913,7 +913,9 @@ def _item_effort_passes(item: Item) -> bool:
 def _plan_owned_by_implement(repo: str, item: Item, state: WatchState) -> bool:
     """Whether `due_jobs` routes the Staged `item` head to `implement`, not `ready` (#5505). Only
     for such a head, the row reads the `tasks.md` of the plan at the head: a plan that names a
-    workflow file goes to G1, because implement writes the file only after the merge (#9265)."""
+    workflow file goes to G1, because implement writes the file only after the merge (#9265). A
+    read that fails leaves the plan to implement for this round, and the round goes on: implement
+    reads the plan again and holds an item whose unmerged plan names a workflow file (#9273)."""
     pull_status = PullStatus(
         state=state.state,
         draft=state.draft,
@@ -933,7 +935,17 @@ def _plan_owned_by_implement(repo: str, item: Item, state: WatchState) -> bool:
     )
     if Job.IMPLEMENT not in due_jobs(subject):
         return False
-    names_workflow = bool(plan_workflows(repo, state.head_sha, item.number))
+    try:
+        names_workflow = bool(plan_workflows(repo, state.head_sha, item.number))
+    except (GitHubOperationError, GitHubRateLimitError, OSError) as exc:
+        logger.warning(
+            "The watch row cannot read the plan of %s#%d at %s: %s",
+            repo,
+            state.pull,
+            state.head_sha[:12],
+            exc,
+        )
+        return True
     return Job.IMPLEMENT in due_jobs(replace(subject, plan_names_workflow=names_workflow))
 
 

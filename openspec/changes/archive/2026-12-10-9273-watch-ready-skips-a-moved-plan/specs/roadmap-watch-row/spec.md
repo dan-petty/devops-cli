@@ -21,6 +21,14 @@ The watch row SHALL send a plan pull request to its ready path only when the rou
 ### Requirement: A moved head stops only the mark of its pull request
 `_check_head` SHALL raise `HeadMovedError` on a moved head. The ready path and the draft path of the watch row SHALL catch `HeadMovedError`, log the skip at INFO, and go on with the next pull request. `mark_ready`, `mark_draft` and `devops roadmap step ready` SHALL still raise on a moved head.
 
+#### Scenario: A ready bot pull request whose head moved before the draft mark
+- **WHEN** the round read gives a ready bot pull request with a failed required check at head A, the head check gives head B, and a second such pull request follows
+- **THEN** `watch_round` raises no error, runs no `gh pr ready --undo` for the first pull request and adds no cycle, makes the second pull request a draft and runs `run_fix_checks_round`
+
+#### Scenario: A plan draft whose head moved at the ready mark
+- **WHEN** the fresh status of a green plan draft gives the head of the round read, and the head check of `mark_ready` gives a new head
+- **THEN** `watch_round` runs no `gh pr ready` for that plan draft, records no `stage.ready`, and goes on with the next pull request and `run_fix_checks_round`
+
 #### Scenario: A moved head in another caller
 - **WHEN** `mark_draft` or `devops roadmap step ready` runs with an expected head that is not the remote head
 - **THEN** it raises `HeadMovedError`, which is a `RoadmapImplementError`

@@ -601,7 +601,7 @@ def test_the_stop_line_names_the_step_the_check_and_the_cut_masked_reason(
     assert (reason.startswith("The hook read <masked-"), reason.endswith("E..."), len(reason)) == (
         True,
         True,
-        CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS + len("..."),
+        CONST_ROADMAP_IMPLEMENT_TRACE_REASON_CHARS,
     )
     assert (SECRET in out, "second line" in out) == (False, False)
 
