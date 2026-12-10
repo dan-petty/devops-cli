@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.326.0](https://github.com/dan-petty/devops-cli/compare/v0.325.4...v0.326.0) (2026-12-10)
+
+
+### Features
+
+* **k8s:** wire devops jobs to ESO-minted virtual gateway key ([#9356](https://github.com/dan-petty/devops-cli/issues/9356)) ([1b5543f](https://github.com/dan-petty/devops-cli/commit/1b5543f5c375df0cab5fc75bf124aa4a533ce300)), closes [#7075](https://github.com/dan-petty/devops-cli/issues/7075)
+
 ## [0.325.4](https://github.com/dan-petty/devops-cli/compare/v0.325.3...v0.325.4) (2026-12-10)
 
 
