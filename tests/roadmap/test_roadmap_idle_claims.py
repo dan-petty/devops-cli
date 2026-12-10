@@ -266,3 +266,29 @@ def test_step_recover_dry_run_sends_zero_http_requests_and_lists_claim_reads(
     assert "branches" in output
     assert "events" in output
     assert "commits" in output
+
+
+def test_recover_checkouts_skips_non_roadmap_onboard_issue_with_aged_agent_claim(
+    cluster: FakeCluster,
+) -> None:
+    """`recover_checkouts` passes `select_items(issues)` to `recover_idle_claims` so a
+    `<!-- devops roadmap onboard -->` issue with an aged `owner/agent` label does not raise
+    `RoadmapClaimError` (#9344)."""
+    assert cluster is not None
+    old = _age(CONST_ROADMAP_INBOX_CLAIM_DAYS + 2)
+    github = GitHubFake(REPO)
+    store: RoadmapStore = GitHubRoadmapStore(
+        REPO, runner=github, session=RunnerSession(github), clock=lambda: NOW
+    )
+    github.seed_issue(
+        674,
+        "chore(repo): onboard repository dependencies",
+        body=(
+            "<!-- devops roadmap onboard -->\n\nPending dependencies.\n\n"
+            f'<!-- devops-roadmap-record {{"claim.at": "{old.isoformat()}"}} -->'
+        ),
+        labels=["priority/p2-medium", "status/new", "owner/agent"],
+        updated_at=old,
+    )
+
+    assert recover_checkouts(store, repo=REPO, jobs=ClusterJobs(), now=NOW) == ()

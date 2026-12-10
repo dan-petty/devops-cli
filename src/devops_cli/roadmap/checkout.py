@@ -49,6 +49,7 @@ from devops_cli.roadmap.stores.store import (
     as_utc,
     field_label,
     item_of,
+    select_items,
 )
 
 if TYPE_CHECKING:
@@ -469,7 +470,7 @@ def recover_checkouts(
             for cand in candidates
             if (entry := _free_stale_unit(store, api, repo, cand, held_jobs, at)) is not None
         ]
-    recover_idle_claims(store, repo=repo, items=[item_of(issue) for issue in issues], now=at)
+    recover_idle_claims(store, repo=repo, items=select_items(issues), now=at)
     return tuple(recovered)
 
 
