@@ -28,7 +28,7 @@ from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.refine.refine import apply_refine, plan_refine
-from devops_cli.roadmap.run import _run_refine_adapter
+from devops_cli.roadmap.run import _row_span, _run_refine_adapter
 from devops_cli.roadmap.service_stop import begin_service_stop, reset_service_stop
 from devops_cli.roadmap.stores.store import ItemField, RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -39,6 +39,7 @@ from tests.support.service_stop import stop_error
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import IssueComment
     from tests.support.fakes.model import ModelFake
+    from tests.support.fakes.otlp import FakeCollector
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -156,6 +157,35 @@ def test_a_round_that_stops_in_item_three_keeps_items_one_and_two_and_the_next_r
             f"Refine round for {REPO} ended: taken=3, written=2, failed=0.",
         ],
     )
+
+
+def test_each_refine_item_runs_as_the_root_of_its_own_trace_linked_to_the_row(
+    git_repo: Path, model_fake: ModelFake, otlp: FakeCollector
+) -> None:
+    """The refine row starts one trace for each item. The root span of each item holds one link
+    to the `service.row refine` span, and the trace of the row holds no item span (#9266)."""
+    store = InMemoryRoadmapStore(repo=REPO)
+    numbers = _seed_three(store)
+    model_fake.answer(_READY)
+
+    with _row_span(REPO, "refine"):
+        _run_refine_adapter(store, repo=REPO, clone_path=git_repo)
+
+    (row,) = [span for span in otlp.spans if span.name == "service.row refine"]
+    items = [span for span in otlp.spans if span.name == "service.item refine"]
+    assert [
+        (
+            span.attributes.get("service.item"),
+            span.parent_span_id,
+            span.trace_id == row.trace_id,
+            span.links,
+            span.attributes.get("service.result"),
+        )
+        for span in items
+    ] == [
+        (str(number), None, False, ((row.trace_id, row.span_id),), "success") for number in numbers
+    ]
+    assert len({span.trace_id for span in items}) == len(numbers)
 
 
 def test_a_stop_during_item_one_writes_item_one_and_the_next_round_takes_the_others(

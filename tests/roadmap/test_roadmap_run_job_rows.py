@@ -279,13 +279,15 @@ def test_an_unrelated_repository_posts_released_comments_without_checking_images
     ] == {"released": True, "live": False}
 
 
-def test_each_row_runs_in_a_child_span_of_the_round(
+def test_each_row_runs_as_the_root_of_its_own_trace_linked_to_the_round(
     seeded_store: InMemoryRoadmapStore,
     tmp_path: Path,
     otlp: FakeCollector,
 ) -> None:
-    """Each due row runs in a `service.row <name>` child span of the round with `service.repo`,
-    `service.row` and `service.result` (#5415)."""
+    """Each due row runs in a `service.row <name>` span with `service.repo`, `service.row` and
+    `service.result` (#5415). The span is the root of a trace of its own, with one link to the
+    `service.job` span of the round, so the trace of a round holds no row and no child process
+    (#9266)."""
     from devops_cli.telemetry import trace_span
 
     retitle_row = next(row for row in NO_MODEL_ROWS if row.name == "retitle")
@@ -299,19 +301,36 @@ def test_each_row_runs_in_a_child_span_of_the_round(
     assert ran == ("intake", "retitle")
     (round_span,) = [span for span in otlp.spans if span.name == f"service.job {REPO}"]
     rows = [span for span in otlp.spans if span.name.startswith("service.row ")]
+    round_trace = [span.name for span in otlp.spans if span.trace_id == round_span.trace_id]
     assert [
         (
             span.name,
             span.parent_span_id,
+            span.trace_id == round_span.trace_id,
+            span.links,
             span.attributes.get("service.repo"),
             span.attributes.get("service.row"),
             span.attributes.get("service.result"),
         )
         for span in rows
     ] == [
-        ("service.row intake", round_span.span_id, REPO, "intake", "success"),
-        ("service.row retitle", round_span.span_id, REPO, "retitle", "success"),
+        (
+            f"service.row {name}",
+            None,
+            False,
+            ((round_span.trace_id, round_span.span_id),),
+            REPO,
+            name,
+            "success",
+        )
+        for name in ("intake", "retitle")
     ]
+    assert len({span.trace_id for span in rows}) == len(rows)
+    assert [
+        name
+        for name in round_trace
+        if name.startswith("service.row ") or name.startswith("subprocess.")
+    ] == []
 
 
 def test_a_failed_row_span_has_status_error(
@@ -341,6 +360,41 @@ def test_a_failed_row_span_has_status_error(
         "STATUS_CODE_ERROR",
         "error",
     )
+
+
+def test_a_stopped_row_span_has_no_error_status(
+    seeded_store: InMemoryRoadmapStore,
+    tmp_path: Path,
+    otlp: FakeCollector,
+) -> None:
+    """A due row that ends because the Service stops ends its `service.row <name>` span with
+    `service.result="stopped"` and no error status, as the `service.job` span does. The caller
+    still gets the stop (#9282)."""
+    from devops_cli.exceptions.roadmap import ended_by_stop
+    from devops_cli.roadmap.service_stop import stop_before
+    from devops_cli.telemetry import trace_span
+
+    def _stopped(**_: Any) -> JobOutcome:
+        raise stop_before("the intake")
+
+    table = lane_table(INTAKE_ROWS, intake=_stopped)
+
+    with (
+        trace_span(f"service.job {REPO}", attributes={"service.repo": REPO}),
+        pytest.raises(RoadmapRunError) as raised,
+    ):
+        run_due_jobs(
+            REPO, seeded_store, batch={POLL_KEY: 1}, table=table, data_dir=tmp_path, now=NOW
+        )
+
+    (row_span,) = [span for span in otlp.spans if span.name == "service.row intake"]
+    assert (
+        ended_by_stop(raised.value),
+        row_span.status_code == "STATUS_CODE_ERROR",
+        row_span.attributes.get("service.result"),
+        row_span.attributes.get("error"),
+        row_span.attributes.get("otel.status_code"),
+    ) == (True, False, "stopped", None, None)
 
 
 def test_a_row_span_is_the_parent_of_its_model_requests(

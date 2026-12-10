@@ -1,0 +1,18 @@
+# Design
+
+## Decisions
+
+- **A new trace for each row and each refine item.** `OTelTelemetryClient.span(..., new_trace=True)` passes an empty `Context` as the parent, so the SDK starts a new trace id. It adds one link to the span that is active (`_active_span_ids`). The span handle stack of the context starts again with the new span, so `set_root_span_attribute` in that block names the new root. Each trace ends when its row or item ends, so its root span arrives before the trace is full.
+- **One helper for the Service work spans.** `work_span` in `src/devops_cli/roadmap/work_span.py` holds the new trace, the link and the stop path of #9282. `_row_span` and the refine item loop use it. The refine module cannot import `run.py`, because `run.py` imports refine.
+- **The refine item span.** The span `service.item refine` wraps `_refine_candidate_safe` and the settle of the writer. It holds `service.repo`, `service.row` and `service.item` (the issue number), and `service.result`. An item that `_refine_candidate_safe` returns as failed gets `service.result="error"` and an error status with the class of the error only. The message of a model error can hold model text.
+- **Static values on the Resource only.** `_enrich_span_attributes` adds the caller location and the thread. It adds no `process.pid`, `vcs.*` or `k8s.cluster.name`, because the Resource holds them. `_detect_vcs_metadata` gives only `vcs.ref.name` and `vcs.revision_id`.
+- **The namespace stays a span attribute.** The Resource does not hold `k8s.namespace.name`. The log records share the Resource, and a new Resource key can change the labels of their log streams. The requirement "A devops-cli pod names its cluster and its namespace" already gives the namespace to the span.
+- **One name for each value.** `_ATTRIBUTE_NORMALIZATION` maps each legacy name to its semantic convention name, now also `vcs.branch`, `vcs.commit`, `k8s.context` and `subprocess.args_count`. `git.branch` and `git.commit` map to `vcs.ref.name` and `vcs.revision_id`. The function pops the legacy name. The tracer normalizes the attributes of the caller first and then adds its own with `setdefault`, so a value of the caller, such as the namespace of `devops k8s security-stream`, stays.
+
+## Rejected alternatives
+
+- **Keep one trace for each round and only make the spans fewer and smaller (option 2 of #9266).** Refine round `1ef55e30d0afa5122ddb6fc81487fdab` sent 7.3 MB. With about 1.9 KB for each `subprocess.git` span, a smaller attribute set does not bring it below 1,000,000 bytes, and the root span still arrives last.
+- **Raise `max_bytes_per_trace` (option 3 of #9266).** The comment at dan-petty/homelab `k8s/otel/tempo-values.yaml:25-28` links the value to #6616: a search of a large trace took Tempo past its 3Gi memory limit. The size of a round trace also grows with the time of the round.
+- **A Collector filter that keeps a `subprocess.*` span only when the call fails or is slow.** The issue makes this a later step: the plan adds it only if a row or item trace is still larger than 1 MB after this change and #9195. `devops_cli_subprocess_duration_seconds` already counts each call.
+- **Put `k8s.namespace.name` on the Resource.** See the decision above: the log records of `src/devops_cli/telemetry/tracer.py` `_ensure_logger_provider` use the same Resource (`_build_span_resource`).
+- **Start the new trace with `parent_trace_id` and `parent_span_id` of a random id.** `_resolve_parent_context` would make the span a child of a span that does not exist. Tempo then shows `<root span not yet received>`, the symptom of #9266.

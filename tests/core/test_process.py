@@ -687,6 +687,31 @@ def test_a_timed_out_and_a_failed_checked_child_record_their_outcome(
     )
 
 
+def test_an_unchecked_child_that_fails_records_its_masked_stderr_sample(
+    otlp: FakeCollector,
+) -> None:
+    """A child that exits non-zero with `check=False` leaves the masked sample of its stderr in
+    `subprocess.error_sample` and the event `subprocess_failed`. Its span keeps the status OK and
+    no `error` attribute, because the caller can expect the exit. The sample holds no stdout
+    (#9281)."""
+    token = "ghp_" + "d" * 36
+    with faked_children(
+        return_value=subprocess.CompletedProcess(
+            ["gh"], 1, "a full plan on stdout\n", f"error: token {token} refused\n"
+        )
+    ):
+        result = run_subprocess(["gh", "api", "repos/example/example"])
+
+    (span,) = [span for span in otlp.spans if span.name == "subprocess.gh"]
+    assert (
+        result.returncode,
+        span.status_code,
+        span.attributes.get("error"),
+        span.attributes.get("subprocess.error_sample"),
+        "subprocess_failed" in span.events,
+    ) == (1, "STATUS_CODE_OK", None, "error: token <masked-github-token> refused\n", True)
+
+
 @pytest.mark.live("sh", "setsid", "sleep")
 def test_a_child_that_exits_before_its_timeout_leaves_its_daemon_running(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path

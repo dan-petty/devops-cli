@@ -212,6 +212,8 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
+    CONST_SERVICE_JOB_RESULT_ERROR,
+    CONST_SERVICE_JOB_RESULT_SUCCESS,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
@@ -358,6 +360,7 @@ from devops_cli.roadmap.trust import (
     is_trusted,
     trusted_replies,
 )
+from devops_cli.roadmap.work_span import work_span
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
@@ -6507,7 +6510,15 @@ def _refine_selected_candidates(
     reads = _blocker_reads() if reads is None else reads
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
-        with attempt_context():
+        # Each item is the root of a trace of its own, linked to the row span: one trace of a
+        # whole round went past the trace size limit of Tempo (#9266).
+        with (
+            work_span(
+                "service.item refine",
+                {"service.repo": repo, "service.row": "refine", "service.item": cand.number},
+            ) as span,
+            attempt_context(),
+        ):
             res, exc = _refine_candidate_safe(
                 store,
                 cand,
@@ -6530,11 +6541,14 @@ def _refine_selected_candidates(
                 reads=reads,
             )
             if exc is not None:
+                span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_ERROR)
+                span.set_status("ERROR", type(exc).__name__)
                 failure = _failed_item(cand, repo, exc)
                 failed.append(failure)
                 if writer is not None:
                     writer.settle(failure)
                 continue
+            span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
             if res is None:
                 continue
             refined.append(res)
