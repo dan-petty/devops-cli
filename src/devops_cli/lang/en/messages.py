@@ -5941,6 +5941,8 @@ class ResearchMessages:
     ingest_summary: str = (
         "{total_points} points upserted across {sources} sources ({failures} failures)."
     )
+    measure_plan: str = "Plan for research measure"
+    measure_no_questions: str = "No recorded questions found in the last 30 days on {repo}#{issue}."
 
 
 @dataclass(frozen=True)

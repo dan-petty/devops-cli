@@ -103,3 +103,24 @@ devops research ingest [OPTIONS]
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
+
+## `devops research measure`
+
+**Measure the Qdrant research index hit rate and cost per question against the web-search baseline on up to 10 recorded questions.**
+
+```bash
+devops research measure [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--issue` | `integer` | `3877` | Issue number whose comments hold the recorded research questions. |
+| `--repo`, `-R` | `string` | - | Repository that holds the issues, as owner/name. Default: the origin. |
+| `--root` | `path` | - | Root of the repository to read. Default: the repository of the current directory. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
+| `--json`, `-j` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---

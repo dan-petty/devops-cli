@@ -371,6 +371,8 @@ class QdrantProtocol(Protocol):
         name: str,
         points: list[dict[str, Any]],
         batch_size: int = ...,
+        *,
+        ensure: bool = True,
     ) -> int: ...
 
     def search_points(
@@ -385,6 +387,8 @@ class QdrantProtocol(Protocol):
         prefetch_limit: int = 100,
         rrf_k: int = 61,
     ) -> list[dict[str, Any]]: ...
+
+    def get_collection_info(self, name: str) -> dict[str, Any]: ...
 
     def update_alias(self, alias_name: str, collection_name: str) -> bool: ...
 
@@ -839,19 +843,21 @@ class QdrantClient:
         points: list[dict[str, Any]],
         *,
         batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE,
+        ensure: bool = True,
     ) -> int:
         """Upsert a list of point dictionaries (id, vector, payload) in batches."""
         if not points:
             return 0
 
-        first_vec = points[0].get("vector")
-        vec_dim = 0
-        if isinstance(first_vec, list):
-            vec_dim = len(first_vec)
-        elif isinstance(first_vec, dict) and isinstance(first_vec.get("dense"), list):
-            vec_dim = len(first_vec["dense"])
-        if vec_dim > 0:
-            self.ensure_collection(name, vector_size=vec_dim)
+        if ensure:
+            first_vec = points[0].get("vector")
+            vec_dim = 0
+            if isinstance(first_vec, list):
+                vec_dim = len(first_vec)
+            elif isinstance(first_vec, dict) and isinstance(first_vec.get("dense"), list):
+                vec_dim = len(first_vec["dense"])
+            if vec_dim > 0:
+                self.ensure_collection(name, vector_size=vec_dim)
 
         with trace_span(
             "qdrant.upsert_points",

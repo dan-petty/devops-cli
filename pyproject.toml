@@ -98,6 +98,7 @@ dependencies = [
     "psutil==7.2.2",
     "filelock==4.4.2",
     "feedparser==6.0.14",
+    "pyjwt==2.15.1",
     "durationpy==0.12",
     # The template of the service dashboards (#5184, #9141): `devops grafana dashboards generate`
     # builds classic dashboard JSON (schema 42) and SLO recording/alert rules with zero transitive deps.

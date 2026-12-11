@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from devops_cli.ai.web_search import web_search
 from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
 from devops_cli.config.defaults import DEFAULT_RENOVATE_REPORT_PATH
 from devops_cli.config.settings import load_settings
@@ -14,7 +15,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.core.process import github_token
 from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run.decorator import dry_run_class
-from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.dry_run.state import is_dry_run
 from devops_cli.exceptions.git import (
     GitHubRateLimitError,
@@ -492,3 +493,117 @@ def ingest(
         _print_ingest(report)
     if report.failures:
         raise typer.Exit(code=1)
+
+
+def _measure_payload(measure: object, questions: list[str]) -> dict[str, object]:
+    from devops_cli.roadmap.research_measure import ResearchMeasure
+
+    typed = measure if isinstance(measure, ResearchMeasure) else None
+    if typed is None:
+        return {"questions": questions, "total_questions": 0}
+    total = typed.total_questions
+    return {
+        "questions": questions,
+        "total_questions": total,
+        "candidate_hits": typed.candidate_hits,
+        "candidate_hit_rate": typed.candidate_hit_rate,
+        "candidate_requests": typed.candidate_requests,
+        "candidate_requests_per_question": (typed.candidate_requests / total if total else 0.0),
+        "candidate_elapsed_seconds": typed.candidate_elapsed_seconds,
+        "baseline_hits": typed.baseline_hits,
+        "baseline_hit_rate": typed.baseline_hit_rate,
+        "baseline_requests": typed.baseline_requests,
+        "baseline_requests_per_question": (typed.baseline_requests / total if total else 0.0),
+        "baseline_elapsed_seconds": typed.baseline_elapsed_seconds,
+    }
+
+
+@app.command("measure", help=HELP.research.measure)
+@dry_run_class("request-plan")
+@trace_span("research.measure")
+def measure(
+    issue: Annotated[
+        int,
+        typer.Option("--issue", help=HELP.research.measure_issue, min=1),
+    ] = 3877,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.research.sweep_repo),
+    ] = None,
+    root: Annotated[
+        Path | None,
+        typer.Option("--root", help=HELP.research.inventory_root),
+    ] = None,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", "-j", help=HELP.options.json_output),
+    ] = False,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Measure the Qdrant research index against web search on up to 10 recorded questions."""
+    from datetime import datetime
+
+    from devops_cli.core.repo import get_repo_origin_name
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.ask_tools import research_ask
+    from devops_cli.roadmap.page_fetch import PageFetch
+    from devops_cli.roadmap.research_measure import measure_research, recorded_questions
+
+    target = repo or get_repo_origin_name(find_repo_root(root))
+    if not target or "/" not in target:
+        print_error(MESSAGES.review.hand_off_no_repo, prefix=False)
+        raise typer.Exit(1)
+
+    resolved = resolve_format(output_format, json_output=json_output)
+    planned = [
+        PlannedRequest(
+            method="GET",
+            target=f"repos/{target}/issues/{issue}/comments",
+            repeat="for each page",
+        ),
+        PlannedRequest(
+            method="POST",
+            target="qdrant/devops_research",
+            repeat="for each recorded question",
+        ),
+        PlannedRequest(
+            method="GET",
+            target="search.providers",
+            repeat="for each recorded question",
+        ),
+    ]
+    if dry_run or is_dry_run():
+        if resolved != CONST_OUTPUT_FORMAT_TABLE:
+            emit_serialized(
+                {"dry_run": True, "requests": [req.__dict__ for req in planned]},
+                resolved,
+            )
+        else:
+            render_request_plan(MESSAGES.research.measure_plan, planned)
+        return
+
+    comments = get_github_session().client.list_issue_comments(target, issue)
+    dated_comments = [
+        (comment.body, datetime.fromisoformat(comment.created_at))
+        for comment in comments
+        if comment.created_at
+    ]
+    questions = recorded_questions(dated_comments)
+    if not questions:
+        print_warning(MESSAGES.research.measure_no_questions.format(repo=target, issue=issue))
+    ask = research_ask(PageFetch("refine"), search_fn=web_search)
+    if ask is None:
+        raise typer.Exit(1)
+    result = measure_research(questions, ask=ask, search_fn=web_search)
+    question_texts = [q.question for q in questions]
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(_measure_payload(result, question_texts), resolved)
+    else:
+        write_stdout("\n".join(result.to_markdown_lines()) + "\n")

@@ -3037,6 +3037,11 @@ class ResearchCommandHelp:
         "Ingest curated security notice feeds and documentation pages from "
         ".devops/research-sources.toml into the Qdrant research store."
     )
+    measure: str = (
+        "Measure the Qdrant research index hit rate and cost per question against the "
+        "web-search baseline on up to 10 recorded questions."
+    )
+    measure_issue: str = "Issue number whose comments hold the recorded research questions."
 
 
 @dataclass(frozen=True)

@@ -452,6 +452,7 @@ and draft readiness. |
 |  | `devops research sweep [OPTIONS]` | Run inventory and advisories, leave out the findings that an issue carries, and hand each actionable finding (severity critical or high) to roadmap intake as one candidate. Without --confirm, intake decides each candidate and writes nothing. It prints a digest and sets the gauge devops_cli_research_open_findings. |
 |  | `devops research releases [OPTIONS]` | Read upstream release rows from a Renovate JSON report and end-of-life cycles from endoflife.date for watch-listed components. |
 |  | `devops research ingest [OPTIONS]` | Ingest curated security notice feeds and documentation pages from .devops/research-sources.toml into the Qdrant research store. |
+|  | `devops research measure [OPTIONS]` | Measure the Qdrant research index hit rate and cost per question against the web-search baseline on up to 10 recorded questions. |
 | [**store**](commands/store.md) | `devops store publish [OPTIONS] <kind> <path>` | Publish a local file to the content store or queue it while unreachable. |
 |  | `devops store sync [OPTIONS]` | Upload queued artifacts from `store/pending.jsonl` to the content store. |
 |  | `devops store ls [OPTIONS] <kind>` | List objects stored under a content kind prefix. |

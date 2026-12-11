@@ -38,10 +38,12 @@ from devops_cli.exceptions.k8s import ClusterSecretPushError, ClusterSecretWrite
 from devops_cli.k8s.cluster_secrets import (
     FIELD_MANAGER,
     ClusterSecret,
+    DerivedLikeSource,
     DerivedSource,
     KeyringSource,
     LiteralSource,
     PlainSource,
+    QdrantJwtSource,
     SecretEntry,
     SecretKeyRef,
     SettingSource,
@@ -412,7 +414,7 @@ def _compare(
 def _plan_derived(
     secret: ClusterSecret,
     entry: SecretEntry,
-    source: DerivedSource,
+    source: DerivedLikeSource,
     live_value: str | None,
     sources: _Sources,
     rotate: bool,
@@ -441,7 +443,7 @@ def _plan_entry(
     A derived key is built from its inputs."""
     source = entry.source
     live_value = live.data.get(entry.key) if live else None
-    if isinstance(source, DerivedSource):
+    if isinstance(source, (DerivedSource, QdrantJwtSource)):
         return _plan_derived(secret, entry, source, live_value, sources, rotate)
     value, reason = sources.read(source)
     if value is not None:
@@ -502,7 +504,7 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
             if not derived:
                 plan.live = lives.get(plan.secret.namespace, plan.secret.name)
             for entry in plan.secret.entries:
-                if isinstance(entry.source, DerivedSource) is derived:
+                if isinstance(entry.source, (DerivedSource, QdrantJwtSource)) is derived:
                     resolved[plan.secret.ref, entry.key] = _plan_entry(
                         plan.secret, entry, plan.live, sources, lives, options.rotate
                     )
@@ -767,7 +769,7 @@ def _plan_reads(requests: _RequestPlan, secret: ClusterSecret, present: tuple[st
                     (*present, f"keyring {key} is empty"),
                     once=True,
                 )
-            case SettingSource() | LiteralSource() | DerivedSource():
+            case SettingSource() | LiteralSource() | DerivedSource() | QdrantJwtSource():
                 pass
             case _:
                 assert_never(entry.source)
@@ -779,7 +781,7 @@ def _plan_derived_reads(
     """The keyring reads of a Secret's derived inputs, which `plan_push` makes after the
     entries of every Secret."""
     for entry in secret.entries:
-        if isinstance(entry.source, DerivedSource):
+        if isinstance(entry.source, (DerivedSource, QdrantJwtSource)):
             for source in keyring_sources(entry):
                 requests.keyring("read", source.key, present)
 

@@ -1,0 +1,55 @@
+# roadmap-ask-tools Delta Specification
+
+## MODIFIED Requirements
+
+### Requirement: A fresh answer makes no web call
+`research_lookup` SHALL read live pages from the Qdrant research collection `devops_research` through `ResearchStore`, answer from a fresh stored page whose expiry is in the future, and MUST make no web request.
+
+#### Scenario: A fresh record answers the lookup
+- **WHEN** `ResearchStore` holds a live page for the question
+- **THEN** `research_lookup` returns the stored text and its source URL and the run makes zero `web_search` calls
+
+### Requirement: An expired answer refreshes once
+`research_lookup` MUST make one `web_search` call and one page fetch, and store the fetched page through `ResearchStore.upsert`, when no live page matches or the stored page is expired.
+
+#### Scenario: An expired record causes one web call
+- **WHEN** `ResearchStore` holds a page for the question with an expiry in the past
+- **THEN** the run makes one `web_search` call and one page fetch, and `ResearchStore` holds one point for the fetched `source_url` with the new `fetch_date` and `expiry`
+
+### Requirement: The index holds pages, not search results
+`ResearchStore` SHALL write the text of the fetched page, the URL of the fetch and the fetch date with the question, the hash and the expiry, and MUST write no field of a search result. `src/` MUST hold no SQLite research index.
+
+#### Scenario: A new answer writes page fields only
+- **WHEN** the run fetches a page and stores it through `ResearchStore`
+- **THEN** the Qdrant point holds `source_url`, `fetch_date`, `content_hash`, `expiry`, `question` and `text`, and holds no title, snippet, rank or age
+
+### Requirement: research_grep matches exact text and a pattern
+`research_grep` SHALL scroll live stored pages from `ResearchStore`, match an exact term and a Python `re` pattern in memory, and return matching lines as `url:line:content` (capped at 200 chars per line, preserving long URLs, stopping at the tool char cap, skipping expired/injected pages, and returning at most 5 matching pages).
+
+#### Scenario: A regular expression over stored text
+- **WHEN** `ResearchStore` holds two live pages and the pattern matches one
+- **THEN** `research_grep` returns the matching lines of the one page, each with its URL, and makes no network call
+
+#### Scenario: A page with many matches
+- **WHEN** one stored page holds 400 lines that match the term
+- **THEN** the answer holds lines of at most 200 characters, ends with the cut notice, stays near 8,000 characters and counts one cut
+
+#### Scenario: A call with no term and no pattern
+- **WHEN** `research_grep` runs with an empty term and an empty pattern
+- **THEN** the answer is an error and the run keeps its count of research calls
+
+### Requirement: The measure reports the hit rate and the cost per question
+`measure_research` and `devops research measure` SHALL run the index-first candidate and the web-search baseline over up to 10 `recorded_questions`, and SHALL report the hit rate and the cost per question of each.
+
+#### Scenario: The measure runs on the recorded questions
+- **WHEN** `devops research measure --issue 3877` runs with a fake GitHub client, a fake ask tool and a fake web search
+- **THEN** the output holds the hit rate and the cost per question of the candidate and of the baseline, and makes no network call
+
+## ADDED Requirements
+
+### Requirement: Graceful degradation when the research index is unavailable
+When no Qdrant key is available, when Qdrant refuses the token (HTTP 401 or 403), or when `devops_research` does not exist, `research_lookup` SHALL still search and fetch, return the fetched page, store nothing and note that the research index is not available, and `research_grep` SHALL report that the research index is not available without failing the roadmap row.
+
+#### Scenario: Missing key or refused token degrades lookup and grep
+- **WHEN** `research_lookup` or `research_grep` runs with no Qdrant key, a refused token, or a missing collection
+- **THEN** `research_lookup` returns the fetched page with an unavailability notice and stores no point, and `research_grep` returns an unavailability answer without raising an error
