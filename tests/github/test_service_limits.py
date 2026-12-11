@@ -25,13 +25,12 @@ from typing import Any
 
 import httpx2
 import pytest
+from fakeredis import FakeServer
 from pydantic import TypeAdapter
 
 from devops_cli import exceptions
 from devops_cli.ai.client import AIClientError, network
 from devops_cli.config.constants import (
-    CONST_SERVICE_BUDGET_FILENAME,
-    CONST_SERVICE_BUDGET_WINDOW_SECONDS,
     CONST_SERVICE_FAILURES_FILENAME,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_BUDGET_LIMIT,
@@ -60,14 +59,16 @@ from devops_cli.roadmap.run import (
     service_jobs,
     service_state_dir,
 )
+from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
-from devops_cli.server.service import RequestBudget, ServiceManager, TriggerBatch
+from devops_cli.server.service import ServiceManager, TriggerBatch
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json, quota_headers
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
@@ -98,10 +99,31 @@ class _Clock:
         return self.now
 
 
-def _send(budget: RequestBudget, count: int) -> None:
-    """Send `count` requests through the budget, as the rate limiter does for each one."""
+def _shared_server() -> FakeServer:
+    server = FakeServer(server_type="valkey")
+    assert SharedState(valkey_client_on(server), "42").write_sentinel()
+    return server
+
+
+def _windows(
+    server: FakeServer,
+    limit: int = 100,
+    *,
+    clock: ClockFake | None = None,
+) -> RequestWindows:
+    sleep = None if clock is None else clock.sleep
+    return RequestWindows(
+        valkey_client_on(server),
+        "42",
+        RequestLimits(per_hour=limit, content_per_minute=60, content_per_hour=400),
+        sleep=sleep,
+    )
+
+
+def _send(windows: RequestWindows, count: int) -> None:
+    """Send `count` requests through the shared windows, as the rate limiter does for each one."""
     for _ in range(count):
-        budget.admit()
+        windows.admit()
 
 
 def _suspended() -> GitHubUnauthenticatedError:
@@ -116,8 +138,19 @@ def _manager(
     poll_interval: int = 300,
     volume: Path | None = None,
     model_call_concurrency: int = 1,
+    server: FakeServer | None = None,
     **service: Any,
 ) -> ServiceManager:
+    shared_state = None
+    windows = None
+    if server is not None:
+        client = valkey_client_on(server)
+        shared_state = SharedState(client, "42", clock=lambda: clock().timestamp())
+        windows = RequestWindows(
+            client,
+            "42",
+            RequestLimits(per_hour=per_hour, content_per_minute=60, content_per_hour=400),
+        )
     manager = ServiceManager(
         config=ServiceConfig(
             repos=[REPO_A, REPO_B],
@@ -135,6 +168,8 @@ def _manager(
         sleep_func=asyncio.sleep,
         identity_refused=identity_refused,
         state_dir=volume,
+        shared_state=shared_state,
+        windows=windows,
     )
     for worker in manager.workers.values():
         worker.start()
@@ -374,123 +409,59 @@ def test_a_rate_limit_that_only_the_message_names_halts_nothing(
     )
 
 
-# ── The budget ──────────────────────────────────────────────────────────────────────────────
+# ── The shared request windows ──────────────────────────────────────────────────────────────
 
 
-def test_the_budget_holds_the_rounds_when_the_last_hour_spent_it_and_frees_them_as_it_slides() -> (
-    None
-):
-    clock = _Clock()
-    budget = RequestBudget(clock, 100)
-    _send(budget, 60)
-    clock.now += timedelta(minutes=10)
-    _send(budget, 30)
-    assert not budget.holds()
+@pytest.mark.usefixtures("clock")
+def test_a_request_the_windows_have_no_room_for_ends_when_closed() -> None:
+    windows = _windows(_shared_server(), 2)
+    _send(windows, 2)
+    windows.close()
 
-    _send(budget, 10)
-    assert budget.spent() == 100
-    assert budget.holds()
+    with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
+        windows.admit()
 
-    clock.now = START + timedelta(seconds=CONST_SERVICE_BUDGET_WINDOW_SECONDS + 5 * 60)
-    assert budget.spent() == 40
-    assert not budget.holds()
+    assert windows.spent() == 2
 
 
-@pytest.mark.real_sleep
-def test_a_round_that_would_pass_the_hourly_budget_waits_for_the_window() -> None:
-    """The budget is checked for each request, where the request goes, so a round that starts
-    under it waits when it would pass it, and goes on when the window has room (#2547)."""
-    clock = _Clock()
-    started: list[str] = []
-    finished: list[str] = []
-
-    def job(batch: TriggerBatch) -> None:
-        started.append(batch.repo)
-        _send(manager.budget, 60)
-        finished.append(batch.repo)
-
-    manager = _manager({"lane": job}, clock=clock, per_hour=100)
-    try:
-        manager.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
-        assert wait_until(lambda: len(finished) == 1)
-        manager.enqueue_trigger(REPO_B, "webhook", "issues", "labeled")
-        assert wait_until(lambda: manager.budget.spent() == 100)
-        # The round of REPO_B sent 40 requests, and its 41st waits.
-        assert not wait_until(lambda: len(finished) == 2, _QUIET_SECONDS)
-        assert (started, manager.budget.spent(), manager.pause.holds()) == (
-            [REPO_A, REPO_B],
-            100,
-            True,
-        )
-
-        clock.now += timedelta(seconds=CONST_SERVICE_BUDGET_WINDOW_SECONDS + 1)
-        assert wait_until(lambda: len(finished) == 2)
-    finally:
-        _stop(manager)
-
-    assert manager.budget.spent() == 20
-
-
-def test_each_request_is_in_the_record_when_it_is_sent(tmp_path: Path) -> None:
-    """A pod that stops in the middle of a round loses none of its requests (#2547)."""
-    record = tmp_path / CONST_SERVICE_BUDGET_FILENAME
-    budget = RequestBudget(_Clock(), 100, record=record)
-    kept: list[int] = []
-
-    for _ in range(3):
-        budget.admit()
-        kept.append(sum(count for _, count in json.loads(record.read_text(encoding="utf-8"))))
-
-    assert kept == [1, 2, 3]
-    assert RequestBudget(_Clock(), 100, record=record).spent() == 3
-
-
-def test_a_request_the_budget_has_no_room_for_ends_when_the_budget_is_closed() -> None:
-    budget = RequestBudget(_Clock(), 2)
-    _send(budget, 2)
-    budget.close()
-
-    with pytest.raises(exceptions.ServiceStoppingError) as raised:
-        budget.admit()
-
-    assert (raised.value.details, budget.spent()) == ({"limit": 2}, 2)
-
-
-def test_a_cut_budget_refuses_a_request_that_the_window_has_room_for() -> None:
-    """At the end of the drain wait the budget refuses every request, so a round still in flight
+@pytest.mark.usefixtures("clock")
+def test_cut_windows_refuse_a_request_that_the_window_has_room_for() -> None:
+    """At the end of the drain wait the windows refuse every request, so a round still in flight
     ends at its next request through the stop path."""
-    budget = RequestBudget(_Clock(), 100)
-    _send(budget, 1)
-    budget.cut()
+    windows = _windows(_shared_server(), 100)
+    _send(windows, 1)
+    windows.cut()
 
     with pytest.raises(exceptions.ServiceStoppingError) as raised:
-        budget.admit()
+        windows.admit()
 
-    assert (exceptions.ended_by_stop(raised.value), budget.spent()) == (True, 1)
+    assert (exceptions.ended_by_stop(raised.value), windows.spent()) == (True, 1)
 
 
-def test_the_requests_of_a_session_are_admitted_by_the_service_budget(
+@pytest.mark.usefixtures("clock")
+def test_the_requests_of_a_session_are_admitted_by_the_shared_windows(
     github_api: GitHubApiFake,
 ) -> None:
-    """The rate limiter asks the budget for each request it lets go, so a request is counted
-    where it is sent, and not at the end of a round (#2547)."""
+    """The rate limiter asks the shared windows for each request it lets go, so a request is
+    counted where it is sent, and not at the end of a round (#2547, #4563)."""
     from devops_cli.github.rate_limiter import set_request_gate
 
     github_api.route("GET", f"/repos/{REPO_A}/issues", github_json([]))
-    budget = RequestBudget(_Clock(), 100)
-    set_request_gate(budget.admit)
+    windows = _windows(_shared_server(), 100)
+    set_request_gate(windows.admit)
     try:
         get_github_session().rest("GET", f"/repos/{REPO_A}/issues")
     finally:
         set_request_gate(None)
 
-    assert budget.spent() == 1
+    assert windows.spent() == 1
 
 
-def test_a_request_that_gets_a_304_answer_leaves_the_budget(github_api: GitHubApiFake) -> None:
-    """GitHub does not count a conditional request that it answers 304 against the primary rate
-    limit, so the budget, which protects that limit, does not count it either. The 200 answer
-    stays in the budget (#3939)."""
+@pytest.mark.usefixtures("clock")
+def test_a_request_that_gets_a_304_answer_keeps_its_place_in_the_shared_windows(
+    github_api: GitHubApiFake,
+) -> None:
+    """`limits` has no refund: a 304 keeps its place in the shared moving window (#4563)."""
     from devops_cli.github.rate_limiter import set_request_gate
 
     etag = {"etag": '"v1"'}
@@ -500,80 +471,42 @@ def test_a_request_that_gets_a_304_answer_leaves_the_budget(github_api: GitHubAp
         github_json([], headers=etag),
         github_json([], headers=etag),
     )
-    budget = RequestBudget(_Clock(), 100)
-    set_request_gate(budget.admit, budget.refund)
+    windows = _windows(_shared_server(), 100)
+    set_request_gate(windows.admit)
     session = get_github_session()
     try:
         session.rest("GET", f"/repos/{REPO_A}/issues")
-        after_200 = budget.spent()
+        after_200 = windows.spent()
         session.rest("GET", f"/repos/{REPO_A}/issues")
     finally:
         set_request_gate(None)
 
-    assert (after_200, budget.spent()) == (1, 1)
+    assert (after_200, windows.spent()) == (1, 2)
 
 
-def test_a_request_that_gets_no_answer_stays_in_the_budget(github_api: GitHubApiFake) -> None:
-    """GitHub may have counted a request that got no answer, and a gh command has no status to
-    read, so such a request keeps its place in the budget (#3939)."""
+@pytest.mark.usefixtures("clock")
+def test_a_request_that_gets_no_answer_stays_in_the_shared_windows(
+    github_api: GitHubApiFake,
+) -> None:
+    """GitHub may have counted a request that got no answer, so it keeps its place (#3939)."""
     from devops_cli.github.rate_limiter import set_request_gate
 
     github_api.route("GET", "/user", httpx2.ReadTimeout)
-    budget = RequestBudget(_Clock(), 100)
-    set_request_gate(budget.admit, budget.refund)
+    windows = _windows(_shared_server(), 100)
+    set_request_gate(windows.admit)
     try:
         with pytest.raises(exceptions.GitHubUnreadError) as raised:
             get_github_session().rest("GET", "/user")
     finally:
         set_request_gate(None)
 
-    assert (type(raised.value), budget.spent()) == (exceptions.GitHubUnreadError, 1)
+    assert (type(raised.value), windows.spent()) == (exceptions.GitHubUnreadError, 1)
 
 
-def test_a_refund_frees_a_place_in_the_record_and_in_the_cost_of_a_round(tmp_path: Path) -> None:
-    """The refund leaves the window, the record on the volume and the cost that sets the poll
-    cadence, so a restart does not count the request again (#3939)."""
-    record = tmp_path / CONST_SERVICE_BUDGET_FILENAME
-    budget = RequestBudget(_Clock(), 360, record=record)
-    _send(budget, 40)
-    for _ in range(20):
-        budget.refund()
-    budget.count_round()
-
-    kept = sum(count for _, count in json.loads(record.read_text(encoding="utf-8")))
-    assert (budget.spent(), kept, budget.poll_interval(300.0, rounds_per_poll=4)) == (
-        20,
-        20,
-        800.0,
-    )
-
-
-def test_a_refund_with_nothing_in_the_window_is_ignored() -> None:
-    """A 304 can come after the window dropped its request, so the refund finds none to free."""
-    budget = RequestBudget(_Clock(), 100)
-    budget.refund()
-    assert budget.spent() == 0
-
-
-def test_the_poll_cadence_is_the_one_the_budget_pays_for() -> None:
-    clock = _Clock()
-    budget = RequestBudget(clock, 360)
-    assert budget.poll_interval(300.0, rounds_per_poll=4) == 300.0
-
-    _send(budget, 40)
-    budget.count_round()
-    # A round costs 40 requests, a poll runs 4 rounds, and 360 requests an hour pay for 2.25 polls.
-    assert budget.poll_interval(300.0, rounds_per_poll=4) == 1600.0
-    assert budget.poll_interval(3000.0, rounds_per_poll=4) == 3000.0
-
-
-def test_the_manager_polls_at_the_derived_interval() -> None:
+def test_the_manager_polls_at_the_configured_interval() -> None:
     manager = _manager({"lane": lambda batch: None}, clock=_Clock(), per_hour=360, poll_interval=60)
     try:
         assert manager.poll_interval() == 60.0
-        _send(manager.budget, 90)
-        manager.budget.count_round()
-        assert manager.poll_interval() == 3600 * 2 * 90 / 360
     finally:
         _stop(manager)
 
@@ -933,22 +866,23 @@ def test_the_failure_file_of_an_earlier_version_loads_and_the_ledger_writes_caus
 # ── A restart ───────────────────────────────────────────────────────────────────────────────
 
 
-def test_a_restart_keeps_the_halt_the_budget_window_and_the_failure_ledger(
+@pytest.mark.usefixtures("clock")
+def test_a_restart_keeps_the_halt_the_shared_windows_and_the_failure_ledger(
     tmp_path: Path,
 ) -> None:
     """The first Service sends 60 requests in a round that GitHub refuses, and a job fails its
-    limit of rounds. The pod restarts over the same volume: the new process counts its requests
-    from zero, and it still holds the halt, the 60 requests of the window and the suspended job
-    (#2474). It counts the kept refusal once, so the alert on the counter holds through the
-    restart."""
+    limit of rounds. The pod restarts against the same Valkey server and volume: the new process
+    still sees the halt, the 60 requests in the shared window and the suspended job (#2474, #4563)."""
     clock = _Clock()
     volume = service_state_dir(tmp_path)
+    server = _shared_server()
 
     def refused(batch: TriggerBatch) -> None:
-        _send(first.budget, 60)
+        assert first.windows is not None
+        _send(first.windows, 60)
         raise _suspended()
 
-    first = _manager({"lane": refused}, clock=clock, volume=volume)
+    first = _manager({"lane": refused}, clock=clock, volume=volume, server=server)
     try:
         first.enqueue_trigger(REPO_A, "webhook", "issues", "labeled")
         assert first.workers[(REPO_A, "lane")].wait_active(THREAD_HANDOFF_BOUND_SECONDS)
@@ -973,7 +907,7 @@ def test_a_restart_keeps_the_halt_the_budget_window_and_the_failure_ledger(
 
     # The new process's metrics start empty.
     GLOBAL_METRICS.reset()
-    restarted = _manager({"lane": refused}, clock=clock, volume=volume)
+    restarted = _manager({"lane": refused}, clock=clock, volume=volume, server=server)
     _stop(restarted)
     run_due_jobs(
         REPO_A,
@@ -985,24 +919,19 @@ def test_a_restart_keeps_the_halt_the_budget_window_and_the_failure_ledger(
         failures=FailureLedger(record=ledger),
     )
 
+    assert restarted.windows is not None
     assert (
         restarted.pause.halted(),
         _refusal_metric(),
-        restarted.budget.spent(),
+        restarted.windows.spent(),
         len(calls),
-        _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
         _suspended_metric(),
-    ) == (True, 1, 60, DEFAULT_SERVICE_MAX_FAILED_ROUNDS, 60, 1)
+    ) == (True, 1, 60, DEFAULT_SERVICE_MAX_FAILED_ROUNDS, 1)
 
 
 @pytest.mark.parametrize(
     ("name", "start"),
     [
-        pytest.param(
-            CONST_SERVICE_BUDGET_FILENAME,
-            lambda volume: _manager({"lane": lambda batch: None}, clock=_Clock(), volume=volume),
-            id="budget",
-        ),
         pytest.param(CONST_SERVICE_FAILURES_FILENAME, service_jobs, id="ledger"),
     ],
 )
@@ -1034,7 +963,7 @@ def _suspended_metric() -> float:
 
 
 def _budget_report() -> tuple[float, float, float]:
-    """The budget's limit and the requests of the window, as gauges, and the holds counted."""
+    """The window limit and spent requests as gauges, and the holds counted."""
     return (
         _gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT),
         _gauge(CONST_SERVICE_METRIC_BUDGET_SPENT),
@@ -1042,29 +971,14 @@ def _budget_report() -> tuple[float, float, float]:
     )
 
 
-def test_the_budget_reports_its_limit_the_requests_of_the_window_and_each_hold_once() -> None:
-    """The gauges follow the window as it slides, and a hold counts once when it begins, so a
-    held Service shows on /metrics and not only in its log."""
-    clock = _Clock()
-    budget = RequestBudget(clock, 100)
-    reports = [_budget_report()]
-
-    _send(budget, 100)
-    clock.now += timedelta(minutes=10)
-    budget.holds()
-    budget.holds()
-    reports.append(_budget_report())
-
-    clock.now = START + timedelta(seconds=CONST_SERVICE_BUDGET_WINDOW_SECONDS + 15 * 60)
-    budget.holds()
-    reports.append(_budget_report())
-
-    _send(budget, 100)
-    clock.now += timedelta(minutes=1)
-    budget.holds()
-    reports.append(_budget_report())
-
-    assert reports == [(100, 0, 0), (100, 100, 1), (100, 0, 1), (100, 100, 2)]
+def test_the_shared_windows_report_limit_spent_and_holds(clock: ClockFake) -> None:
+    """The gauges follow the shared window and a hold counts once when a wait begins."""
+    windows = _windows(_shared_server(), 2, clock=clock)
+    _send(windows, 2)
+    windows.close()
+    with pytest.raises(exceptions.ServiceStoppingError, match="does not wait"):
+        windows.admit()
+    assert _budget_report() == (2.0, 2.0, 1.0)
 
 
 def test_a_job_reports_its_suspension_until_new_input_or_a_success_ends_it() -> None:

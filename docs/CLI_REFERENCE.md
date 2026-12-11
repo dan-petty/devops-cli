@@ -169,6 +169,8 @@ also tries three connects from two throwaway pods, so the NetworkPolicy applies 
 pod that is not a client of the service to port 8080, and a pod with the label of the service
 to the metadata address and to a private ClusterIP. Run it at each bump of the image digest.
 Exits 1 when a row fails or a pod opens a connection. |
+|  | `devops k8s valkey-roadmap-check [OPTIONS]` | Verify `valkey-roadmap` perimeter, ACL users, `appendonly`, clock skew, shared windows and
+sentinel. Pass `--init-sentinel` to write `roadmap:v1:sentinel` on a new store. |
 |  | `devops k8s probe [OPTIONS]` | Probe one URL from one throwaway pod that carries a label, so the network policy of that
 label applies to it. It starts one pod, sends the request from it with kubectl exec and curl,
 and prints the HTTP status, or the exit code of curl for a path that no response reaches. It

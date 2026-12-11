@@ -104,9 +104,10 @@ spec:
                 name: devops-cli
                 key: VALKEY_SWEEP_PASSWORD
                 optional: true
-          # The password of the ACL user brain of valkey-roadmap, which writes the keys
-          # roadmap:v1:brain-* (src/devops_cli/k8s/cluster_secrets.py). The ConfigMap names the
-          # store and the user (roadmap.state.url and roadmap.state.username).
+          # The ACL user brain of valkey-roadmap, which writes the keys roadmap:v1:brain-*
+          # (src/devops_cli/k8s/cluster_secrets.py, #4563).
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: brain
           - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
             valueFrom:
               secretKeyRef:

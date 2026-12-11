@@ -28,15 +28,18 @@ and the client's own parser turns that text into the mapping the test reads. A t
 
 from __future__ import annotations
 
+import hashlib
 import socket
 import ssl
 import threading
+from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from fakeredis import FakeServer, FakeValkey
+from limits.storage.redis import RedisStorage
 from redis.exceptions import ConnectionError as RedisConnectionError
 from valkey import exceptions as valkey_exceptions
 
@@ -95,6 +98,106 @@ def valkey_client_on(
     return ValkeyClient(valkey_endpoint("valkey://127.0.0.1"), connection_pool=pool)
 
 
+_MOVING_WINDOW_SHA = hashlib.sha1(
+    RedisStorage.SCRIPT_MOVING_WINDOW, usedforsecurity=False
+).hexdigest()
+_ACQUIRE_MOVING_WINDOW_SHA = hashlib.sha1(
+    RedisStorage.SCRIPT_ACQUIRE_MOVING_WINDOW, usedforsecurity=False
+).hexdigest()
+
+
+def _eval_limits_moving_window(server: FakeServer, key: str, expiry: float, length: int) -> Any:
+    """In-memory Python equivalent of `limits` `moving_window.lua` for Python 3.15 without lupa."""
+    conn = FakeValkey(server=server, decode_responses=True)
+    low, high, result = 0, length - 1, None
+    while low <= high:
+        mid = (low + high) // 2
+        raw = conn.lindex(key, mid)
+        if raw is not None and float(raw) >= expiry:
+            result = mid
+            low = mid + 1
+        else:
+            high = mid - 1
+    if result is None:
+        return None
+    oldest = conn.lindex(key, result)
+    return [str(float(oldest)), result + 1] if oldest is not None else None
+
+
+def _eval_limits_acquire_moving_window(
+    server: FakeServer, key: str, timestamp: float, limit: int, expiry: int, amount: int
+) -> Any:
+    """In-memory Python equivalent of `limits` `acquire_moving_window.lua` without lupa."""
+    if amount > limit:
+        return None
+    conn = FakeValkey(server=server, decode_responses=True)
+    entry = conn.lindex(key, limit - amount)
+    if entry is not None and float(entry) >= timestamp - expiry:
+        return None
+    conn.lpush(key, *([str(timestamp)] * amount))
+    conn.ltrim(key, 0, limit - 1)
+    conn.expire(key, expiry)
+    return 1
+
+
+def _try_limits_script(server: FakeServer, args: tuple[Any, ...]) -> tuple[bool, Any]:
+    """Intercept `SCRIPT LOAD` and `EVALSHA` for `limits` moving-window scripts on `FakeServer`."""
+    if not args:
+        return False, None
+    cmd = str(args[0]).upper()
+    if cmd == "SCRIPT" and len(args) >= 3 and str(args[1]).upper() == "LOAD":
+        raw = args[2]
+        data = raw if isinstance(raw, bytes) else str(raw).encode("utf-8")
+        return True, hashlib.sha1(data, usedforsecurity=False).hexdigest()
+    if cmd == "EVALSHA" and len(args) >= 4:
+        sha = str(args[1])
+        numkeys = int(args[2])
+        if numkeys == 1 and sha == _MOVING_WINDOW_SHA and len(args) >= 6:
+            return True, _eval_limits_moving_window(
+                server, str(args[3]), float(args[4]), int(args[5])
+            )
+        if numkeys == 1 and sha == _ACQUIRE_MOVING_WINDOW_SHA and len(args) >= 8:
+            return True, _eval_limits_acquire_moving_window(
+                server,
+                str(args[3]),
+                float(args[4]),
+                int(args[5]),
+                int(args[6]),
+                int(args[7]),
+            )
+    return False, None
+
+
+def _record_transaction(
+    transactions: list[list[list[str]]] | None,
+    command: Any,
+) -> None:
+    if transactions is None:
+        return
+    packed = command if isinstance(command, bytes) else b"".join(command)
+    sent = _commands_in(packed)
+    if sent[:1] == [["MULTI"]]:
+        transactions.append(sent)
+
+
+def _send_with_scripts(
+    conn: Any,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    send_super: Callable[..., None],
+    after_command: AfterCommand | None,
+) -> None:
+    handled, reply = _try_limits_script(conn._server, args)
+    if handled:
+        if not conn._server.connected:
+            raise valkey_exceptions.ConnectionError("FakeServer disconnected")
+        conn._script_replies.append(reply)
+    else:
+        send_super(*args, **kwargs)
+    if after_command is not None:
+        after_command(args)
+
+
 def _fake_connection_class(
     base: type[Any],
     after_command: AfterCommand | None,
@@ -110,17 +213,20 @@ def _fake_connection_class(
     """
 
     class _FakeConnection(base):  # type: ignore[misc, valid-type]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._script_replies: deque[Any] = deque()
+
         def send_command(self, *args: Any, **kwargs: Any) -> None:
-            super().send_command(*args, **kwargs)
-            if after_command is not None:
-                after_command(args)
+            _send_with_scripts(self, args, kwargs, super().send_command, after_command)
+
+        def read_response(self, **kwargs: Any) -> Any:
+            if self._script_replies:
+                return self._script_replies.popleft()
+            return super().read_response(**kwargs)
 
         def send_packed_command(self, command: Any, check_health: bool = True) -> None:
-            if transactions is not None:
-                packed = command if isinstance(command, bytes) else b"".join(command)
-                sent = _commands_in(packed)
-                if sent[:1] == [["MULTI"]]:
-                    transactions.append(sent)
+            _record_transaction(transactions, command)
             try:
                 super().send_packed_command(command, check_health)
             except RedisConnectionError as exc:

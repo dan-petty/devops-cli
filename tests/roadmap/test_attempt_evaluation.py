@@ -66,7 +66,6 @@ from devops_cli.roadmap.stage.stage_job_phases import (
 )
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from devops_cli.server.json_logs import JsonLogFormatter
-from devops_cli.server.service import RequestBudget
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -276,7 +275,6 @@ def _run_stage_with_eval(
         ],
     )
     applied = StageApplied(staged=(num,) if staged else ())
-    budget = RequestBudget(lambda: NOW, 1000)
 
     caplog.clear()
     with caplog.at_level(logging.INFO):
@@ -285,7 +283,7 @@ def _run_stage_with_eval(
             repo=REPO,
             item=num,
             job="stage-job-1",
-            budget=budget,
+            windows=None,
             plan=plan,
             applied=applied,
             now=NOW,
@@ -715,7 +713,7 @@ def test_kilo_outcome_and_stage_error_end_emit_unknown_trace_facts(
             STAGE_REPO,
             number,
             None,
-            RequestBudget(lambda: current, 1000),
+            None,
             known=False,
         )
     err_lines = [

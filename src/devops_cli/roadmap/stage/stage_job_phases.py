@@ -101,6 +101,7 @@ from devops_cli.roadmap.phases.publish import NewTree, git_call, publish_patch
 from devops_cli.roadmap.planned import PlannedChanges, open_plan_creates
 from devops_cli.roadmap.refine.refine import stage_comment_text
 from devops_cli.roadmap.refine.refine_investigation import task_window
+from devops_cli.roadmap.shared_state import RequestWindows, install_shared_windows
 from devops_cli.roadmap.stage.stage import (
     ITEM_ERRORS,
     Blocked,
@@ -134,7 +135,6 @@ from devops_cli.roadmap.stage.stage_job import (
     check_in,
     deadline_end,
     finish_stage_job,
-    install_request_budget,
     job_clone,
     job_time_budget,
     known_job,
@@ -148,7 +148,6 @@ from devops_cli.roadmap.stage.stage_validate import validate_change
 from devops_cli.roadmap.stores.store import PremiseRecordKey, RoadmapStore, StageRecordKey
 from devops_cli.roadmap.time_budget import TimeBudget
 from devops_cli.security.sanitizer import find_secret, mask_secrets
-from devops_cli.server.service import RequestBudget
 
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
 _CODER_PROMPT: Final[str] = "roadmap_stage_coder.md"
@@ -332,7 +331,7 @@ class _Prepare:
         repo: str,
         item: int,
         settings: RoadmapStageConfig,
-        budget: RequestBudget,
+        windows: RequestWindows | None,
         known: bool,
         deadline: datetime,
         now: datetime | None,
@@ -342,7 +341,7 @@ class _Prepare:
         self.repo = repo
         self.item = item
         self.settings = settings
-        self.budget = budget
+        self.windows = windows
         self.known = known
         self.deadline = deadline
         self.now = now
@@ -359,7 +358,7 @@ class _Prepare:
             repo=self.repo,
             item=self.item,
             job=self.settings.job,
-            budget=self.budget,
+            windows=self.windows,
             plan=plan,
             applied=applied,
             now=self.now,
@@ -467,7 +466,7 @@ class _Prepare:
                 identity=identity,
                 rejection=rejection,
                 deadline=self.deadline,
-                requests=self.budget.spent(),
+                requests=self.windows.spent() if self.windows is not None else 0,
                 begun=begun,
                 engine=self.engine,
             ),
@@ -491,8 +490,10 @@ def prepare_stage_job(
     file that says so, or None when the agent phase takes the run. Raises as the other phases do."""
     require_job_token_scope(repo)
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+        from devops_cli.core.process import acts_as_github_app
+
         settings = load_settings().roadmap.stage
-        budget = install_request_budget(settings.github_requests_per_hour)
+        windows = install_shared_windows(repo, optional=not acts_as_github_app())
         known = known_job(store, item, settings.job)
         at = now or datetime.now(UTC)
         seconds = job_time_budget(settings.time_budget_seconds, settings.job_deadline, at)
@@ -508,14 +509,14 @@ def prepare_stage_job(
                     ended=True,
                     end=run.exit_code,
                     result=run.result,
-                    requests=budget.spent(),
+                    requests=windows.spent() if windows is not None else 0,
                 ),
             )
             return run
 
         if seconds <= 0:
             return ended(
-                deadline_end(store, repo, item, settings.job, budget, None, now, known=known)
+                deadline_end(store, repo, item, settings.job, windows, None, now, known=known)
             )
         time_budget = TimeBudget.start(seconds, BUDGET_SETTING)
         prepare = _Prepare(
@@ -524,7 +525,7 @@ def prepare_stage_job(
             repo=repo,
             item=item,
             settings=settings,
-            budget=budget,
+            windows=windows,
             known=known,
             deadline=at + timedelta(seconds=seconds),
             now=now,
@@ -535,18 +536,20 @@ def prepare_stage_job(
         except AttemptKilled as killed:
             kill = kill_of(time_budget, killed)
             if kill is AttemptKill.EVICTED:
-                return ended(StageJobRun(StageJobExit.EVICTED, kill.value, budget, kill=kill))
+                return ended(StageJobRun(StageJobExit.EVICTED, kill.value, windows, kill=kill))
             return ended(
-                deadline_end(store, repo, item, settings.job, budget, kill, now, known=known)
+                deadline_end(store, repo, item, settings.job, windows, kill, now, known=known)
             )
         except RoadmapTimeBudgetError:
             return ended(
-                deadline_end(store, repo, item, settings.job, budget, None, now, known=known)
+                deadline_end(store, repo, item, settings.job, windows, None, now, known=known)
             )
         except AICredentialsError:
             raise
         except DevOpsCLIError as exc:
-            return ended(stage_error_end(exc, store, repo, item, settings.job, budget, known=known))
+            return ended(
+                stage_error_end(exc, store, repo, item, settings.job, windows, known=known)
+            )
         return None if run is None else ended(run)
 
 
@@ -900,7 +903,7 @@ class _Publish:
         target: StageTarget,
         *,
         settings: RoadmapStageConfig,
-        budget: RequestBudget,
+        windows: RequestWindows | None,
         now: datetime | None,
     ) -> None:
         self.store = store
@@ -908,7 +911,7 @@ class _Publish:
         self.state = state
         self.target = target
         self.settings = settings
-        self.budget = budget
+        self.windows = windows
         self.now = now
         self.plan = StagePlan(
             state.repo,
@@ -933,7 +936,7 @@ class _Publish:
             repo=self.state.repo,
             item=self.state.item,
             job=self.state.job,
-            budget=self.budget,
+            windows=self.windows,
             plan=replace(plan, attempts=(self.attempt,)),
             applied=writer.applied(),
             now=self.now,
@@ -1001,7 +1004,7 @@ class _Publish:
                 self.state.repo,
                 self.state.item,
                 self.state.job,
-                self.budget,
+                self.windows,
                 None,
                 self.now,
                 known=self.state.known,
@@ -1037,7 +1040,7 @@ class _Publish:
             engine=self.state.engine.value,
             facts=facts,
         )
-        return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.budget)
+        return StageJobRun(StageJobExit.FAILURE, StageEnd.CI_INFRA.value, self.windows)
 
     def stage(self) -> StageJobRun:
         """Read the plan of the agent in a clone of its own, build the change, and settle it with
@@ -1197,20 +1200,20 @@ def publish_stage_job(
     """
     require_job_token_scope(repo)
     with token_permissions_scope(publish_token_permissions(workflows=False)):
+        from devops_cli.core.process import acts_as_github_app
+
         settings = load_settings().roadmap.stage
-        budget = install_request_budget(settings.github_requests_per_hour)
+        windows = install_shared_windows(repo, optional=not acts_as_github_app())
         try:
             state = read_stage_state(folders, repo=repo, item=item)
         except PhaseOutputError as exc:
-            return _unread(store, folders, repo, item, settings, budget, now, exc)
-        for _ in range(state.requests):
-            budget.admit()
+            return _unread(store, folders, repo, item, settings, windows, now, exc)
         if state.ended or state.target is None:
             end = StageJobExit.FAILURE if state.end is None else state.end
-            return StageJobRun(end, state.result, budget)
+            return StageJobRun(end, state.result, windows)
         held = store.item(item)
         target = state.target if held is None else replace(state.target, item=held)
-        run = _Publish(store, folders, state, target, settings=settings, budget=budget, now=now)
+        run = _Publish(store, folders, state, target, settings=settings, windows=windows, now=now)
         return run.run()
 
 
@@ -1220,7 +1223,7 @@ def _unread(
     repo: str,
     item: int,
     settings: RoadmapStageConfig,
-    budget: RequestBudget,
+    windows: RequestWindows | None,
     now: datetime | None,
     error: PhaseOutputError,
 ) -> StageJobRun:
@@ -1236,7 +1239,7 @@ def _unread(
         state,
         StageTarget(held, "", ""),
         settings=settings,
-        budget=budget,
+        windows=windows,
         now=now,
     )
     reason = MESSAGES.roadmap.stage_publish_unread.format(error=error)

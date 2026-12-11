@@ -350,10 +350,9 @@ def test_the_settings_of_the_stage_job_have_their_defaults() -> None:
 
     assert (
         stage.time_budget_seconds,
-        stage.github_requests_per_hour,
         stage.job,
         stage.job_deadline,
-    ) == (BUDGET, 1000, None, None)
+    ) == (BUDGET, None, None)
 
 
 # ── The command ───────────────────────────────────────────────────────────────

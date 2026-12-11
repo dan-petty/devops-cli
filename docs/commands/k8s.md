@@ -702,6 +702,26 @@ devops k8s searxng-check [OPTIONS]
 
 ---
 
+## `devops k8s valkey-roadmap-check`
+
+**Verify `valkey-roadmap` perimeter, ACL users, `appendonly`, clock skew, shared windows and
+sentinel. Pass `--init-sentinel` to write `roadmap:v1:sentinel` on a new store.**
+
+```bash
+devops k8s valkey-roadmap-check [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--installation` | `string` | `check` | GitHub App installation id used for the shared window and sentinel check. |
+| `--init-sentinel` | `boolean` | - | Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store. |
+| `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops k8s probe`
 
 **Probe one URL from one throwaway pod that carries a label, so the network policy of that

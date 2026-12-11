@@ -453,6 +453,17 @@ def _act_as_the_app(
         },
     )
     monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, pem)
+    from fakeredis import FakeServer
+
+    import devops_cli.roadmap.shared_state as shared_state_mod
+    from devops_cli.roadmap.shared_state import SharedState
+    from devops_cli.valkey.cache import ValkeyCacheTier
+    from tests.support.fakes.valkey import valkey_client_on
+
+    server = FakeServer(server_type="valkey")
+    client = valkey_client_on(server)
+    SharedState(client, "42").write_sentinel()
+    monkeypatch.setattr(shared_state_mod, "roadmap_state_tier", lambda: ValkeyCacheTier(client))
     reset_github_session()
     limiter = identity_rate_limiter(configured_app().ledger_key)
     for resource in ("core", "graphql"):

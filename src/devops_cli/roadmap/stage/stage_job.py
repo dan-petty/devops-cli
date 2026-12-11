@@ -7,8 +7,8 @@ exit codes and the request budget. The pod:
 
 - sends one model request at a time: the agent phase runs one stock coder with no sub-agents, so
   no model call slot of the Service (`set_model_call_limit`) is needed;
-- counts each GitHub request in a budget of its own: `roadmap.stage.github_requests_per_hour` in
-  any one hour (`RequestBudget` through `set_request_gate`), until the shared budget (#4563);
+- counts each GitHub request in the shared moving windows in `valkey-roadmap` (`RequestWindows`
+  through `set_request_gate`, #4563);
 - plans in a time budget: `roadmap.stage.time_budget_seconds`, cut to the deadline of the Job less
   `CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS`, so a tool call ends before the plan and the plan ends
   before the deadline of the Job;
@@ -79,7 +79,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import acts_as_github_app
 from devops_cli.exceptions import DevOpsCLIError, RoadmapStageError
-from devops_cli.github.rate_limiter import set_request_gate
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.attempt_kill import AttemptKill
 from devops_cli.roadmap.claim import service_release
@@ -93,6 +92,7 @@ from devops_cli.roadmap.failure import (
 from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.round_log import log_failed_item
+from devops_cli.roadmap.shared_state import RequestWindows
 from devops_cli.roadmap.stage.stage import (
     StageApplied,
     StagePlan,
@@ -104,7 +104,6 @@ from devops_cli.roadmap.stage.stage import (
 )
 from devops_cli.roadmap.stage.stage_engine import select_stage_engine
 from devops_cli.roadmap.stores.store import Item, RoadmapStore, StageRecordKey
-from devops_cli.server.service import RequestBudget
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.attempt_evaluation import RunFacts
@@ -164,12 +163,12 @@ class CheckedIn:
 
 @dataclass(frozen=True)
 class StageJobRun:
-    """How a stage Job ended: its exit code, its result, the request budget of the pod, the class
-    of a kill, and the plan and the writes when the plan ended."""
+    """How a stage Job ended: its exit code, its result, the shared request windows of the pod,
+    the class of a kill, and the plan and the writes when the plan ended."""
 
     exit_code: StageJobExit
     result: str
-    budget: RequestBudget
+    windows: RequestWindows | None = None
     kill: AttemptKill | None = None
     plan: StagePlan | None = None
     applied: StageApplied | None = None
@@ -200,14 +199,6 @@ def require_job_token_scope(repo: str) -> None:
                 repo=repo, scoped=scoped or "unset"
             )
         )
-
-
-def install_request_budget(limit: int) -> RequestBudget:
-    """Make every GitHub request of the process take a place in a budget of `limit` requests in
-    any one hour, and return the budget. A request that the hour has no room for waits."""
-    budget = RequestBudget(lambda: datetime.now(UTC), limit)
-    set_request_gate(budget.admit, budget.refund)
-    return budget
 
 
 def _retries(failure: FailureClass | None) -> bool:
@@ -350,7 +341,7 @@ def deadline_end(
     repo: str,
     number: int,
     job: str | None,
-    budget: RequestBudget,
+    windows: RequestWindows | None,
     kill: AttemptKill | None,
     now: datetime | None,
     *,
@@ -388,7 +379,7 @@ def deadline_end(
             unit=job,
         )
         _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
-    return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, budget, kill=kill)
+    return StageJobRun(StageJobExit.DEADLINE, DEADLINE_RESULT, windows, kill=kill)
 
 
 def known_job(store: RoadmapStore, number: int, job: str | None) -> bool:
@@ -421,7 +412,7 @@ def stage_error_end(
     repo: str,
     item: int,
     job: str | None,
-    budget: RequestBudget,
+    windows: RequestWindows | None,
     *,
     known: bool,
 ) -> StageJobRun:
@@ -447,7 +438,7 @@ def stage_error_end(
         )
         _maybe_evaluate_stage_failure(repo=repo, item=item)
     if _retries(failure):
-        return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, budget)
+        return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, windows)
     raise
 
 
@@ -478,7 +469,7 @@ def finish_stage_job(
     repo: str,
     item: int,
     job: str | None,
-    budget: RequestBudget,
+    windows: RequestWindows | None,
     plan: StagePlan,
     applied: StageApplied,
     now: datetime | None,
@@ -494,13 +485,13 @@ def finish_stage_job(
     if _retries(failure_class):
         if not known or known_job(store, item, job):
             log_stage_attempts(plan, applied, repo=repo, unit=job)
-        return StageJobRun(StageJobExit.EVICTED, result.value, budget, plan=plan, applied=applied)
+        return StageJobRun(StageJobExit.EVICTED, result.value, windows, plan=plan, applied=applied)
     at = now or datetime.now(UTC)
     written = check_in(store, item, repo=repo, job=job, result=result.value, now=at)
     if written is not None or not known:
         log_stage_attempts(plan, applied, repo=repo, unit=job)
     exit_code = StageJobExit.FAILURE if result in _FAILED else StageJobExit.RESULT
-    return StageJobRun(exit_code, result.value, budget, plan=plan, applied=applied)
+    return StageJobRun(exit_code, result.value, windows, plan=plan, applied=applied)
 
 
 __all__ = [
@@ -515,7 +506,6 @@ __all__ = [
     "check_in",
     "deadline_end",
     "finish_stage_job",
-    "install_request_budget",
     "job_clone",
     "job_time_budget",
     "known_job",

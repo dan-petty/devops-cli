@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import time_machine
+from fakeredis import FakeServer
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
@@ -50,6 +52,7 @@ from devops_cli.github.project_read import GraphQLBudget, require_budget
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, JobOutcome
 from devops_cli.roadmap.service_stop import service_stopping
+from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows, SharedState
 from devops_cli.roadmap.stores.listing_shared import TieredSnapshotStore
 from devops_cli.roadmap.stores.listing_snapshot import (
     FileSnapshotStore,
@@ -59,7 +62,6 @@ from devops_cli.roadmap.stores.listing_snapshot import (
 from devops_cli.roadmap.stores.store import RoadmapStore, install_roadmap_store
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     HmacSha256,
     WebhookConsumer,
     create_webhook_router,
@@ -86,6 +88,7 @@ from devops_cli.telemetry.tracer import (
 )
 from tests.support.fakes.otlp import decode_export, metric_points, plain_attributes
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.service_stop import stop_error
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
 
@@ -337,25 +340,6 @@ def test_app_level_webhook_events_without_repository() -> None:
         install_res.json(),
         received_batches,
     ) == (200, {"status": "pong"}, 200, {"status": "no_subscriber"}, [])
-
-
-def test_the_replay_guard_refuses_a_seen_id_and_drops_the_least_recently_used_at_capacity() -> None:
-    """A seen delivery id is refused and becomes the most recent; the oldest id leaves when full."""
-    guard = DeliveryLRUCache(capacity=2)
-
-    first_sightings = [guard.check_and_add(delivery) for delivery in ("a", "b")]
-    repeat_of_a = guard.check_and_add("a")
-    insert_of_c = guard.check_and_add("c")
-    b_after_eviction = guard.check_and_add("b")
-    c_still_held = guard.check_and_add("c")
-
-    assert (first_sightings, repeat_of_a, insert_of_c, b_after_eviction, c_still_held) == (
-        [False, False],
-        True,
-        False,
-        False,
-        True,
-    )
 
 
 def test_webhook_duplicate_and_ignored_deliveries() -> None:
@@ -1491,13 +1475,24 @@ WAIT_LINE = (
 
 
 class _Clock:
-    """The Service's clock, set by the test."""
+    """The Service's clock, set by the test, advancing time_machine when active."""
 
-    def __init__(self, now: datetime) -> None:
-        self.now = now
+    def __init__(self, now: datetime, traveller: Any = None) -> None:
+        self._now = now
+        self._traveller = traveller
+
+    @property
+    def now(self) -> datetime:
+        return self._now
+
+    @now.setter
+    def now(self, value: datetime) -> None:
+        self._now = value
+        if self._traveller is not None:
+            self._traveller.move_to(value, tick=False)
 
     def __call__(self) -> datetime:
-        return self.now
+        return self._now
 
 
 def _low_budget(reset: datetime = RESET) -> GraphQLBudget:
@@ -1574,6 +1569,11 @@ def _service(
 ) -> ServiceManager:
     """The Service over both repositories, one worker per lane each, the workers started, with no
     poll loop."""
+    server = FakeServer(server_type="valkey")
+    client = valkey_client_on(server)
+    state = SharedState(client, "42", clock=lambda: clock().timestamp())
+    assert state.write_sentinel()
+    windows = RequestWindows(client, "42", RequestLimits(500, 60, 400))
     manager = ServiceManager(
         config=_make_settings(repos=[REPO_A, REPO_B]).service,
         webhook_secret="",
@@ -1583,6 +1583,8 @@ def _service(
         pause_until=reader,
         drain_seconds=drain_seconds,
         cut_seconds=cut_seconds,
+        shared_state=state,
+        windows=windows,
     )
     for worker in manager.workers.values():
         worker.start()
@@ -1609,19 +1611,21 @@ def test_a_budget_refusal_holds_every_repositorys_rounds_until_the_reset(
     starts, B's included, though triggers arrive for both 10 minutes before the reset and 4 s
     after it, past the 0.72-2.07 s GitHub took to report the new window (#1364). Then each runs
     one round holding all of them. The wait is logged once."""
-    rounds, clock = _Rounds(_refuse_read, {REPO_A: 1}), _Clock(RESET - timedelta(minutes=20))
-    with caplog.at_level(logging.INFO, logger="devops_cli.server.service"):
-        manager = _service({LANE: rounds}, clock)
-        _trigger(manager, REPO_A)
-        refused = rounds.wait(1, manager)
-        held: list[bool] = []
-        for now in (RESET - timedelta(minutes=10), RESET + timedelta(seconds=4)):
-            clock.now = now
-            _trigger(manager, REPO_A, REPO_B)
-            held.append(rounds.held(manager))
-        clock.now = RESUME
-        resumed = rounds.wait(2, manager)
-        asyncio.run(manager.drain_and_stop())
+    start = RESET - timedelta(minutes=20)
+    with time_machine.travel(start, tick=False) as traveller:
+        rounds, clock = _Rounds(_refuse_read, {REPO_A: 1}), _Clock(start, traveller)
+        with caplog.at_level(logging.INFO, logger="devops_cli.server.service"):
+            manager = _service({LANE: rounds}, clock)
+            _trigger(manager, REPO_A)
+            refused = rounds.wait(1, manager)
+            held: list[bool] = []
+            for now in (RESET - timedelta(minutes=10), RESET + timedelta(seconds=4)):
+                clock.now = now
+                _trigger(manager, REPO_A, REPO_B)
+                held.append(rounds.held(manager))
+            clock.now = RESUME
+            resumed = rounds.wait(2, manager)
+            asyncio.run(manager.drain_and_stop())
     assert (refused, held, resumed, rounds.triggers(), _wait_lines(caplog)) == (
         [REPO_A],
         [True, True],
@@ -1647,16 +1651,18 @@ def test_every_worker_refused_for_one_reset_logs_one_wait_line(
             both_started.wait()
         _refuse_read(reset)
 
-    rounds = _Rounds(refuse, {REPO_A: 2, REPO_B: 1})
-    clock = _Clock(RESET - timedelta(minutes=20))
-    with caplog.at_level(logging.INFO, logger="devops_cli.server.service"):
-        manager = _service({LANE: rounds}, clock)
-        _trigger(manager, REPO_A, REPO_B)
-        first = rounds.wait(2, manager)
-        clock.now = RESUME
-        _trigger(manager, REPO_A)
-        second = rounds.wait(1, manager)
-        asyncio.run(manager.drain_and_stop())
+    start = RESET - timedelta(minutes=20)
+    with time_machine.travel(start, tick=False) as traveller:
+        rounds = _Rounds(refuse, {REPO_A: 2, REPO_B: 1})
+        clock = _Clock(start, traveller)
+        with caplog.at_level(logging.INFO, logger="devops_cli.server.service"):
+            manager = _service({LANE: rounds}, clock)
+            _trigger(manager, REPO_A, REPO_B)
+            first = rounds.wait(2, manager)
+            clock.now = RESUME
+            _trigger(manager, REPO_A)
+            second = rounds.wait(1, manager)
+            asyncio.run(manager.drain_and_stop())
     assert (
         both_started.broken,
         first,
@@ -1765,12 +1771,14 @@ def test_a_drain_during_a_pause_stops_the_workers_without_running_the_held_round
     """A rollout during a pause doesn't wait out the drain timeout for rounds the pause
     holds: the drain completes cleanly, the workers stop, and the held rounds never run;
     the next pod's start-up poll reads the changes they were for."""
-    rounds, clock = _Rounds(_refuse_read, {REPO_A: 1}), _Clock(RESET - timedelta(minutes=20))
-    manager = _service({LANE: rounds}, clock)
-    _trigger(manager, REPO_A)
-    rounds.wait(1, manager)
-    _trigger(manager, REPO_A, REPO_B)
-    drained = asyncio.run(manager.drain_and_stop())
+    start = RESET - timedelta(minutes=20)
+    with time_machine.travel(start, tick=False) as traveller:
+        rounds, clock = _Rounds(_refuse_read, {REPO_A: 1}), _Clock(start, traveller)
+        manager = _service({LANE: rounds}, clock)
+        _trigger(manager, REPO_A)
+        rounds.wait(1, manager)
+        _trigger(manager, REPO_A, REPO_B)
+        drained = asyncio.run(manager.drain_and_stop())
     assert (
         drained,
         [w.is_alive() for w in manager.workers.values()],
@@ -1838,7 +1846,8 @@ def test_a_round_still_in_flight_after_the_drain_wait_ends_at_its_next_github_re
         started.set()
         while not given_up.is_set():
             try:
-                manager.budget.admit()
+                assert manager.windows is not None
+                manager.windows.admit()
             except ServiceStoppingError as exc:
                 refused.append(exc.message)
                 raise
@@ -2053,17 +2062,19 @@ def test_a_budget_refusal_in_the_model_lane_holds_the_status_lane_too() -> None:
         status_started_first.append(wait_until(lambda: bool(status.batches[REPO_A])))
         _refuse_read()
 
-    model = _Rounds(refuse_once_the_status_lane_started, {REPO_A: 1})
-    clock = _Clock(RESET - timedelta(minutes=20))
-    manager = _service({STATUS_LANE: status, MODEL_LANE: model}, clock)
-    _trigger(manager, REPO_A)
-    first = (status.wait(1, manager), model.wait(1, manager))
-    clock.now = RESET - timedelta(minutes=10)
-    _trigger(manager, REPO_A)
-    held = (status.held(manager), model.held(manager))
-    clock.now = RESUME
-    resumed = (status.wait(1, manager), model.wait(1, manager))
-    asyncio.run(manager.drain_and_stop())
+    start = RESET - timedelta(minutes=20)
+    with time_machine.travel(start, tick=False) as traveller:
+        model = _Rounds(refuse_once_the_status_lane_started, {REPO_A: 1})
+        clock = _Clock(start, traveller)
+        manager = _service({STATUS_LANE: status, MODEL_LANE: model}, clock)
+        _trigger(manager, REPO_A)
+        first = (status.wait(1, manager), model.wait(1, manager))
+        clock.now = RESET - timedelta(minutes=10)
+        _trigger(manager, REPO_A)
+        held = (status.held(manager), model.held(manager))
+        clock.now = RESUME
+        resumed = (status.wait(1, manager), model.wait(1, manager))
+        asyncio.run(manager.drain_and_stop())
     assert (
         status_started_first,
         first,

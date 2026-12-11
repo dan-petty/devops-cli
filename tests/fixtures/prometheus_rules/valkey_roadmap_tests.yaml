@@ -1,0 +1,64 @@
+# promtool rule unit tests of the alert group valkey-roadmap in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4563).
+rule_files:
+  - valkey_roadmap.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: ValkeyRoadmapDown fires after redis_up is 0 for 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'redis_up{namespace="devops", pod="valkey-roadmap-5b4ccf4d98-j5mp9", container="exporter"}'
+        values: '0x10'
+      - series: 'redis_up{namespace="devops", pod="valkey-roadmap-5b4ccf4d98-j5mp9", container="valkey"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ValkeyRoadmapDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ValkeyRoadmapDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: devops
+              pod: valkey-roadmap-5b4ccf4d98-j5mp9
+            exp_annotations:
+              summary: "valkey-roadmap pod valkey-roadmap-5b4ccf4d98-j5mp9 is down"
+              description: "valkey-roadmap reported redis_up == 0 for 5 minutes. Coordination keys fail closed and no roadmap round starts while the store is unreachable (docs/CLUSTER.md, valkey-roadmap)."
+
+  - name: ValkeyRoadmapDown stays quiet when redis_up is 1
+    interval: 1m
+    input_series:
+      - series: 'redis_up{namespace="devops", pod="valkey-roadmap-5b4ccf4d98-j5mp9", container="exporter"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ValkeyRoadmapDown
+        exp_alerts: []
+
+  - name: ValkeyRoadmapSentinelMissing fires when the Service reports sentinel missing
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_shared_state_sentinel_missing{job="roadmap-service", pod="roadmap-service-1"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ValkeyRoadmapSentinelMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "valkey-roadmap lost its sentinel key roadmap:v1:sentinel"
+              description: "The roadmap Service found roadmap:v1:sentinel absent in valkey-roadmap, so every coordination call fails closed with exit 75. Verify store persistence, check for a lost halt, and run devops k8s valkey-roadmap-check --init-sentinel (docs/CLUSTER.md, valkey-roadmap)."
+
+  - name: ValkeyRoadmapSentinelMissing stays quiet when sentinel is present
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_shared_state_sentinel_missing{job="roadmap-service", pod="roadmap-service-1"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ValkeyRoadmapSentinelMissing
+        exp_alerts: []

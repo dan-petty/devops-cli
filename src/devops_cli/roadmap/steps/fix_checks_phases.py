@@ -330,6 +330,10 @@ def prepare_phase(
     run folder. A round that ends here gives its report, which the command prints for the Job,
     and a state that says so."""
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+        from devops_cli.core.process import acts_as_github_app
+        from devops_cli.roadmap.shared_state import install_shared_windows
+
+        install_shared_windows(repo, optional=not acts_as_github_app())
         judged = judge_round(store, client, repo, pull, head=head, check=check, confirm=True)
         if isinstance(judged, FixChecksReport):
             folders.make()
@@ -693,6 +697,10 @@ def publish_phase(
     printed it; a judgment with no write refuses a state that says so while a repair or a ready
     mark is due. A round with an outcome goes to `publish_round`."""
     with token_permissions_scope(publish_token_permissions(workflows=False)):
+        from devops_cli.core.process import acts_as_github_app
+        from devops_cli.roadmap.shared_state import install_shared_windows
+
+        install_shared_windows(repo, optional=not acts_as_github_app())
         state = _read_state(folders)
         if (state.repo, state.pull) != (repo, pull):
             raise PhaseOutputError("The state file of the run names another pull request")

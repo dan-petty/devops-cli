@@ -30,9 +30,8 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from email.parser import HeaderParser
-from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from filelock import FileLock
 from tenacity import RetryCallState, Retrying, stop_after_attempt, wait_random_exponential
@@ -713,24 +712,32 @@ def _calculate_secondary_delay(
     return delay
 
 
-_request_gate: Callable[[], None] | None = None
-"""What every request waits on before it is paced, or None (#2547)."""
+class RequestGate(Protocol):
+    """Gate called before every paced GitHub request; `content` is True for mutations (#4563)."""
 
-_request_refund: Callable[[], None] | None = None
-"""What a request that GitHub does not count calls once it has its answer, or None (#3939)."""
+    def __call__(self, *, content: bool = False) -> None: ...
 
 
-def set_request_gate(
-    gate: Callable[[], None] | None, refund: Callable[[], None] | None = None
-) -> None:
+_request_gate: RequestGate | None = None
+"""What every request waits on before it is paced, or None (#2547, #4563)."""
+
+_quota_ledger_disabled: bool = False
+"""When True, cluster Jobs keep GitHub quota state in memory and write no ledger file (#4563)."""
+
+
+def disable_quota_ledger(*, disabled: bool = True) -> None:
+    """Disable or re-enable disk persistence of the GitHub quota ledger for this process (#4563)."""
+    global _quota_ledger_disabled
+    _quota_ledger_disabled = disabled
+
+
+def set_request_gate(gate: RequestGate | None) -> None:
     """Make every request that `GitHubRateLimiter.acquire` paces, from any thread, call `gate`
     first, or none when `gate` is None. The gate can wait, and it can raise to refuse the
-    request: the Service's hourly request budget is one (#2547). A request that GitHub answers
-    with 304 does not count against its primary rate limit, so `count_request` calls `refund`
-    for it, and the gate's place for that request is free again (#3939)."""
-    global _request_gate, _request_refund
+    request: the shared request windows in `valkey-roadmap` are one (#2547, #4563). A 304 keeps
+    its place in the window."""
+    global _request_gate
     _request_gate = gate
-    _request_refund = refund
 
 
 class GitHubRateLimiter:
@@ -814,6 +821,9 @@ class GitHubRateLimiter:
     @contextmanager
     def _hold_ledger_lock(self, operation: str) -> Generator[None]:
         """Acquire the persisted ledger lock, failing closed with `GitHubOperationError`."""
+        if _quota_ledger_disabled or self._ledger_lock_path is None:
+            yield
+            return
         try:
             self._ledger_lock.__enter__()
         except OSError as err:
@@ -833,7 +843,7 @@ class GitHubRateLimiter:
 
     def _sync_from_disk_locked(self) -> None:
         """Synchronize in-memory quotas and global request counts with disk."""
-        if not self.persist_path:
+        if not self.persist_path or _quota_ledger_disabled:
             return
         disk_quotas = load_disk_quota(self.persist_path)
         disk_reqs, disk_last_req, disk_throttles, disk_wait_sec, disk_held_until = (
@@ -852,7 +862,7 @@ class GitHubRateLimiter:
 
     def _persist_to_disk_locked(self) -> None:
         """Persist state to disk under lock."""
-        if self.persist_path:
+        if self.persist_path and not _quota_ledger_disabled:
             save_disk_quota(
                 self._quotas,
                 self.persist_path,
@@ -1064,7 +1074,7 @@ class GitHubRateLimiter:
         """
         gate = _request_gate
         if gate is not None:
-            gate()
+            gate(content=is_mutation)
         target = resource or subcommand
         with self._lock:
             self._requests_paced[target] = self._requests_paced.get(target, 0) + 1
@@ -1355,27 +1365,57 @@ def _ledger_limiter(persist_path: Path) -> GitHubRateLimiter:
     return GitHubRateLimiter(persist_path=persist_path)
 
 
+def _in_cluster_job() -> bool:
+    """Whether this process is a runner or stage Job that uses shared Valkey windows (#4563)."""
+    return (
+        _quota_ledger_disabled
+        or os.environ.get("DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER", "").strip().lower() == "true"
+        or bool(os.environ.get("DEVOPS_CLI_ROADMAP_STAGE_JOB", "").strip())
+    )
+
+
+@functools.lru_cache(maxsize=CONST_GITHUB_IDENTITY_LIMITERS_KEPT)
+def _memory_limiter(_identity: str) -> GitHubRateLimiter:
+    """An in-memory rate limiter for a cluster Job, writing no disk quota ledger file (#4563)."""
+    return GitHubRateLimiter(persist_path=None)
+
+
+_identity_limiters: dict[str, GitHubRateLimiter] = {}
+
+
 def reset_github_rate_limiter() -> None:
     """Forget every identity's rate limiter, so the next one reads its ledger from disk again,
     and remove the request gate."""
+    global _quota_ledger_disabled
     set_request_gate(None)
+    _quota_ledger_disabled = False
     with _GLOBAL_LOCK:
+        _identity_limiters.clear()
         _ledger_limiter.cache_clear()
+        _memory_limiter.cache_clear()
         _identity_cache_root.cache_clear()
 
 
 def identity_rate_limiter(identity: str) -> GitHubRateLimiter:
     """The rate limiter of the identity that the key `identity` names: its quota ledger and the
-    pacing of its requests, one per identity, which `run_gh` and that identity's session share."""
+    pacing of its requests, one per identity, which `run_gh` and that identity's session share.
+    Cluster Jobs keep quota state in memory and write no ledger file (#4563)."""
     with _GLOBAL_LOCK:
-        ledger = resolve_identity_cache_dir(identity) / CONST_GH_QUOTA_CACHE_FILENAME
-        return _ledger_limiter(ledger)
+        existing = _identity_limiters.get(identity)
+        if existing is not None:
+            return existing
+        if _in_cluster_job():
+            limiter = _memory_limiter(identity)
+        else:
+            ledger = resolve_identity_cache_dir(identity) / CONST_GH_QUOTA_CACHE_FILENAME
+            limiter = _ledger_limiter(ledger)
+        _identity_limiters[identity] = limiter
+        return limiter
 
 
 def get_github_rate_limiter() -> GitHubRateLimiter:
     """The rate limiter of the process's identity, keeping that identity's quota and cache."""
-    with _GLOBAL_LOCK:
-        return _ledger_limiter(resolve_quota_cache_path())
+    return identity_rate_limiter(github_identity().key)
 
 
 def _normalize_gh_args(args: list[str]) -> list[str]:
@@ -1550,13 +1590,9 @@ def gh_request_method(clean_args: Sequence[str], *, is_mutation: bool) -> str:
 def count_request(resource: str, method: str, status: int | None, labels: dict[str, str]) -> None:
     """Count one paced attempt in `devops_cli_github_requests_total` with the HTTP status of its
     answer. An attempt with no answer, and a gh command, count with status `none` (#3497). The
-    metric counts every attempt. The request gate takes back the place of an attempt that GitHub
-    answers 304, because GitHub does not count it against its rate limit (#3939). `labels` hold
-    the repository and job row of the sender's request scope."""
+    metric counts every attempt, and a 304 keeps its place in the shared request windows (#4563).
+    `labels` hold the repository and job row of the sender's request scope."""
     status_label = "none" if status is None else str(status)
-    refund = _request_refund
-    if status == HTTPStatus.NOT_MODIFIED and refund is not None:
-        refund()
     from devops_cli.roadmap.job_result import record_attempt_gh
 
     record_attempt_gh()

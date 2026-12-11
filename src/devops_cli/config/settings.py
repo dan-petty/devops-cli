@@ -217,7 +217,6 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_STAGE_ENGINE,
     DEFAULT_ROADMAP_STAGE_ENGINE_SHARE,
     DEFAULT_ROADMAP_STAGE_FILTER,
-    DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR,
     DEFAULT_ROADMAP_STAGE_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_STAGE_JOBS,
     DEFAULT_ROADMAP_STAGE_LIMIT,
@@ -232,6 +231,8 @@ from devops_cli.config.defaults import (
     DEFAULT_SANDBOX_EXCLUDE_HOME,
     DEFAULT_SEARCH_LANGUAGE,
     DEFAULT_SEARCH_PROVIDERS,
+    DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_HOUR,
+    DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE,
     DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR,
     DEFAULT_SERVICE_MAX_FAILED_ROUNDS,
     DEFAULT_SERVICE_MODEL_CALL_CONCURRENCY,
@@ -1601,11 +1602,6 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
         le=CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS - CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
     )
-    github_requests_per_hour: Annotated[int, Variable()] = Field(
-        description="The most GitHub requests that one stage Job sends in any one hour. A request that the hour has no room for waits. The Job counts its own requests, apart from the budget of the Service (`service.github_requests_per_hour`)",
-        default=DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR,
-        ge=1,
-    )
     job: Annotated[str | None, Variable()] = Field(
         description="The name of the stage Job that this process is the pod of. The Service sets it on each stage Job, and no other process sets it. At its end the Job writes its result to the job record of its item, and clears the check-out of the Service, only when the check-out names this Job. A pod that runs again in the same Job removes the branch that its own intent mark names at once",
         default=None,
@@ -1773,9 +1769,21 @@ class ServiceConfig(BaseModel):
         default=DEFAULT_SERVICE_WEBHOOK_URL,
     )
     github_requests_per_hour: Annotated[int, Variable()] = Field(
-        description="The most GitHub requests the Service sends in one hour, not counting those that GitHub answers with 304, as GitHub does not count them against its rate limit; a request that the last hour has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
+        description="The most GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`; a 304 answer keeps its place, and a request that the window has no room for waits. The alert RoadmapServiceGitHubRequestsHigh follows this limit",
         default=DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR,
         gt=0,
+    )
+    github_content_requests_per_minute: Annotated[int, Variable()] = Field(
+        description="The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one minute in `valkey-roadmap`, under GitHub's secondary limit of 80 a minute",
+        default=DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE,
+        gt=0,
+        le=80,
+    )
+    github_content_requests_per_hour: Annotated[int, Variable()] = Field(
+        description="The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`, under GitHub's secondary limit of 500 an hour",
+        default=DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_HOUR,
+        gt=0,
+        le=500,
     )
 
     @model_validator(mode="after")

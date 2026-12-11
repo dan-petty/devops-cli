@@ -171,3 +171,47 @@ def test_a_delivery_mark_falls_back_to_the_process_when_the_store_does_not_answe
         True,
         False,
     )
+
+
+def test_shared_state_helpers_cover_limit_installation_resolution_and_install_paths(
+    server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
+    from devops_cli.roadmap.shared_state import (
+        install_shared_windows,
+        installation_id_from_settings,
+    )
+
+    windows = _windows(server)
+    assert windows.limit == _LIMITS.per_hour
+    explicit_client = valkey_client_on(server)
+
+    fake_cfg = SimpleNamespace(
+        service=SimpleNamespace(
+            github_app=SimpleNamespace(
+                installation_ids={"dan-petty": 999},
+                installation_id_for=lambda _owner: None,
+            )
+        )
+    )
+    monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: fake_cfg)
+    assert installation_id_from_settings("other/repo") == "999"
+    fake_cfg.service.github_app.installation_ids = {}
+    assert installation_id_from_settings(None) == "default"
+
+    monkeypatch.setattr("devops_cli.roadmap.shared_state.roadmap_state_tier", lambda: None)
+    with pytest.raises(SharedStateUnavailableError) as raised:
+        install_shared_windows(optional=False)
+    assert raised.value.exit_code == 75
+
+    try:
+        installed = install_shared_windows(
+            installation="4563", limits=_LIMITS, client=explicit_client
+        )
+        assert installed is not None
+        assert installed.limit == _LIMITS.per_hour
+    finally:
+        set_request_gate(None)
+        disable_quota_ledger(disabled=False)

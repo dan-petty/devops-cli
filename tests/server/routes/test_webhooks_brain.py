@@ -29,9 +29,9 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.brain_issues import cached_issue
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     create_webhook_router,
     roadmap_consumer,
 )
@@ -63,7 +63,7 @@ class _Service:
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
     jobs: tuple[str, ...] = ("model",)
-    delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
+    delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
     cache_at_wake: dict[int, Any] = field(default_factory=dict)
     reads_at_wake: bool = True

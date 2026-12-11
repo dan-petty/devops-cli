@@ -40,6 +40,8 @@ spec:
           labels:
             app.kubernetes.io/name: devops-cli-runner
             app.kubernetes.io/part-of: devops-cli-stack
+            # Admits the runner Job pod to valkey-roadmap for shared GitHub request windows (#4563).
+            valkey-client: "true"
         spec:
           restartPolicy: Never
           priorityClassName: batch
@@ -107,6 +109,14 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: VALKEY_SWEEP_PASSWORD
+                # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
+                - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                  value: sweep
+                - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: sweep
               volumeMounts:
                 # The run folder: the clone and the inputs of the agent in `work/`.
                 - name: run
@@ -275,6 +285,14 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: VALKEY_SWEEP_PASSWORD
+                # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
+                - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                  value: sweep
+                - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: sweep
               volumeMounts:
                 # `publish` reads the state and the outputs as data, and writes neither.
                 - name: run

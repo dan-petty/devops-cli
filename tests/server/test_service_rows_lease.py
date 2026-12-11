@@ -15,7 +15,6 @@ import json
 import logging
 import signal
 import threading
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +27,12 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_DELIVERY_HEADER,
     CONST_GH_WEBHOOK_EVENT_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
-    CONST_SERVICE_BUDGET_FILENAME,
+    CONST_SERVICE_FAILURES_FILENAME,
     CONST_SERVICE_LANE_DEFAULT,
     CONST_SERVICE_ROWS_LEASE_NAME,
     CONST_SERVICE_SOURCE_WEBHOOK,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
-from devops_cli.exceptions import ServiceStoppingError
 from devops_cli.k8s.lease import LEASE_GROUP, LEASE_PLURAL, LEASE_VERSION, LeaseHolder, LeaseTiming
 from devops_cli.lang import MESSAGES
 from devops_cli.server.service import TriggerBatch, create_service_app
@@ -126,8 +124,6 @@ def test_a_pod_that_waits_for_the_lease_keeps_its_deliveries_and_reads_the_state
     manager = app.state.service_manager
 
     with TestClient(app) as client:
-        window = [[(datetime.now(UTC) - timedelta(minutes=5)).isoformat(), 60]]
-        (tmp_path / CONST_SERVICE_BUDGET_FILENAME).write_text(json.dumps(window), encoding="utf-8")
         waiting = (
             client.get("/readyz").status_code,
             client.get("/healthz").status_code,
@@ -137,17 +133,16 @@ def test_a_pod_that_waits_for_the_lease_keeps_its_deliveries_and_reads_the_state
             manager.workers[(REPO, LANE)].pending_triggers,
             list(batches),
             list(reads),
-            manager.budget.spent(),
             _holder(cluster),
         )
         asyncio.run(old.release())
         ran = wait_until(lambda: any(OPENED in batch.counts for batch in batches))
-        taken = (ran, reads, manager.budget.spent(), _holder(cluster))
+        taken = (ran, reads, _holder(cluster))
 
     assert (waiting, queued, taken) == (
         (200, 200, 202),
-        (1, [], [], 0, "pod-old"),
-        (True, [0], 60, "pod-new"),
+        (1, [], [], "pod-old"),
+        (True, [0], "pod-new"),
     )
 
 
@@ -156,8 +151,8 @@ def test_a_pod_that_cannot_renew_the_lease_stops_its_rows_and_reports_unhealthy(
     cluster: FakeCluster, caplog: pytest.LogCaptureFixture
 ) -> None:
     """When no renewal works for the renew deadline, another pod can soon take the Lease. So the
-    pod stops its workers and its poll at once, the budget refuses each GitHub request, and
-    /healthz and /readyz fail until the container starts again."""
+    pod stops its workers and its poll at once, and /healthz and /readyz fail until the container
+    starts again."""
     app = _app(lambda batch: None, _lease("pod-a"))
     manager = app.state.service_manager
     worker = manager.workers[(REPO, LANE)]
@@ -169,8 +164,6 @@ def test_a_pod_that_cannot_renew_the_lease_stops_its_rows_and_reports_unhealthy(
         )
         assert wait_until(lambda: client.get("/healthz").status_code == 503)
         stopped = (client.get("/readyz").status_code, wait_until(lambda: not worker.is_alive()))
-        with pytest.raises(ServiceStoppingError, match="does not go to GitHub"):
-            manager.budget.admit()
 
     lost = MESSAGES.serve.rows_lease_lost.format(lease=CONST_SERVICE_ROWS_LEASE_NAME, seconds="0.5")
     assert (stopped, lost in caplog.messages) == ((503, True), True)
@@ -182,8 +175,16 @@ def test_a_pod_that_takes_the_lease_and_cannot_read_its_state_reports_unhealthy(
     """A record of the volume that cannot be read stops the start of the rows, as it stops the
     start of a Service with no Lease (#2474): /healthz fails, so the kubelet starts the container
     again, and no worker runs. The stop of the container gives the Lease back."""
-    (tmp_path / CONST_SERVICE_BUDGET_FILENAME).write_text("{not json", encoding="utf-8")
-    app = _app(lambda batch: None, _lease("pod-a"), tmp_path)
+    from devops_cli.roadmap.run import FailureLedger
+
+    ledger_path = tmp_path / CONST_SERVICE_FAILURES_FILENAME
+    ledger_path.write_text("{not json", encoding="utf-8")
+    app = _app(
+        lambda batch: None,
+        _lease("pod-a"),
+        tmp_path,
+        read_row_state=lambda: FailureLedger().keep_in(ledger_path),
+    )
     worker = app.state.service_manager.workers[(REPO, LANE)]
 
     with caplog.at_level(logging.ERROR), TestClient(app) as client:

@@ -73,7 +73,7 @@ from devops_cli.config.constants import (
     publish_token_permissions,
 )
 from devops_cli.config.settings import load_settings
-from devops_cli.core.process import token_permissions_scope
+from devops_cli.core.process import acts_as_github_app, token_permissions_scope
 from devops_cli.core.process_hardening import deny_environment_reads
 from devops_cli.core.repo import ensure_data_gitignore, resolve_data_path
 from devops_cli.exceptions import (
@@ -83,6 +83,7 @@ from devops_cli.exceptions import (
     RoadmapImplementError,
     SecurityError,
     ServiceStoppingError,
+    SharedStateUnavailableError,
 )
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.exceptions.validation import ValidationError as BodyFormError
@@ -131,6 +132,7 @@ from devops_cli.roadmap.phases.publish import (
 )
 from devops_cli.roadmap.phases.rebase import rebase_or_abort
 from devops_cli.roadmap.pull_form import BODY_MAX_CHARS, build_body
+from devops_cli.roadmap.shared_state import install_shared_windows
 from devops_cli.roadmap.stage.stage_change import (
     closing_keyword_in,
     delivery_title,
@@ -374,6 +376,7 @@ def prepare_implement(
     """`prepare` of one item: the state of the run, or how the run ended here. It runs git calls
     and GitHub calls only, and no program of the branch."""
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+        install_shared_windows(repo, optional=not acts_as_github_app())
         number = target.item.number
         report = RunReport(store, repo, target, target.pull)
         folders.make()
@@ -962,6 +965,7 @@ def publish_implement(
     if state.ended:
         return None
     with token_permissions_scope(publish_token_permissions(workflows=False)):
+        install_shared_windows(state.repo, optional=not acts_as_github_app())
         item = _fresh(store, state.item)
         record = item.job_record
         # `prepare` cleared the result: a result here is the end of an earlier `publish` of this run.
@@ -985,7 +989,12 @@ def publish_implement(
         except _PublishStop as exc:
             report.stop(exc.stop)
             return ImplementResult.STOPPED
-        except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
+        except (
+            AICredentialsError,
+            GitHubUnauthenticatedError,
+            ServiceStoppingError,
+            SharedStateUnavailableError,
+        ):
             raise
         except (DevOpsCLIError, GitOperationError, subprocess.TimeoutExpired) as exc:
             report.stop(_error_stop(ImplementStep.PUSH, exc))
@@ -1097,7 +1106,12 @@ def apply_implement(
         try:
             with ensure_agent_run_context(_ROW, item.number, 1):
                 how = implement_round(store, plan.repo, target, tools, rebase=rebase)
-        except AICredentialsError, GitHubUnauthenticatedError, ServiceStoppingError:
+        except (
+            AICredentialsError,
+            GitHubUnauthenticatedError,
+            ServiceStoppingError,
+            SharedStateUnavailableError,
+        ):
             raise
         except (DevOpsCLIError, AIClientError) as exc:
             failed.append(

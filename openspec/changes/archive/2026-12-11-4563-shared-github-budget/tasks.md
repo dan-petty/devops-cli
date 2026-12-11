@@ -91,9 +91,9 @@ Kind: other. Reads: `docs/CLUSTER.md`, `k8s/README.md`, `docs/SERVICE_PATTERNS.m
 Kind: behavior. Reads: `src/devops_cli/roadmap/shared_state.py`, `src/devops_cli/config/settings.py`, `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `tests/server/test_server_service.py`, `tests/server/routes/test_webhooks_brain.py`. Changes: `src/devops_cli/config/settings.py`, `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `tests/server/test_service_shared_state.py` (new).
 New lines: `tests/server/test_service_shared_state.py` 180
 
-- [ ] 10.1 Write the failing tests in `tests/server/test_service_shared_state.py`: the Service admits each request through `RequestWindows`, reads `round_hold` at the start of each round, writes the GraphQL hold and the halt through `SharedState`, and marks deliveries through `DeliveryMarks`; a round with the store down exits 75 after a wait of at most 60 seconds, while the router answers 202 and the implement deadline row runs.
+- [x] 10.1 Write the failing tests in `tests/server/test_service_shared_state.py`: the Service admits each request through `RequestWindows`, reads `round_hold` at the start of each round, writes the GraphQL hold and the halt through `SharedState`, and marks deliveries through `DeliveryMarks`; a round with the store down exits 75 after a wait of at most 60 seconds, while the router answers 202 and the implement deadline row runs.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_shared_state.py` fails on the base
-- [ ] 10.2 Add the settings of the content windows to `src/devops_cli/config/settings.py`, wire `src/devops_cli/server/service.py` and `src/devops_cli/server/routes/webhooks.py` to the shared keys, and add the gauges of the halt and the clock skew.
+- [x] 10.2 Add the settings of the content windows to `src/devops_cli/config/settings.py`, wire `src/devops_cli/server/service.py` and `src/devops_cli/server/routes/webhooks.py` to the shared keys, and add the gauges of the halt and the clock skew.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_shared_state.py tests/server/test_server_service.py` passes
 
 ## 11. Wire the stage Job and runner Job to the shared windows (part 2)
@@ -101,23 +101,23 @@ New lines: `tests/server/test_service_shared_state.py` 180
 Kind: behavior. Reads: `src/devops_cli/roadmap/shared_state.py`, `src/devops_cli/roadmap/stage/stage_job.py`, `tests/roadmap/stage/test_roadmap_stage_github_snapshot.py`. Changes: `src/devops_cli/roadmap/stage/stage_job.py`, `tests/roadmap/stage/test_stage_shared_windows.py` (new).
 New lines: `tests/roadmap/stage/test_stage_shared_windows.py` 100
 
-- [ ] 11.1 Write the failing tests in `tests/roadmap/stage/test_stage_shared_windows.py` asserting that a stage Job and a runner Job admit GitHub requests through `RequestWindows` in `valkey-roadmap`.
+- [x] 11.1 Write the failing tests in `tests/roadmap/stage/test_stage_shared_windows.py` asserting that a stage Job and a runner Job admit GitHub requests through `RequestWindows` in `valkey-roadmap`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_stage_shared_windows.py` fails on the base
-- [ ] 11.2 Wire `src/devops_cli/roadmap/stage/stage_job.py` and the runner Job to admit GitHub requests through `RequestWindows`.
+- [x] 11.2 Wire `src/devops_cli/roadmap/stage/stage_job.py` and the runner Job to admit GitHub requests through `RequestWindows`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/stage/test_stage_shared_windows.py tests/roadmap/stage/test_roadmap_stage_github_snapshot.py` passes
 
 ## 12. Remove file-based budget, halt, pause, and delivery caches (part 2)
 
 Kind: other. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/stage/stage_job.py`, `src/devops_cli/config/constants.py`. Changes: `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/stage/stage_job.py`, `src/devops_cli/config/constants.py`.
 
-- [ ] 12.1 In `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/stage/stage_job.py` and `src/devops_cli/config/constants.py`, remove `RequestBudget`, its refund, `RoundPause._until`, `service-halt.json`, the budget and halt kinds of `StateRecord`, `DeliveryLRUCache`, `install_request_budget` and the ledger file of the runner Job, with their tests.
+- [x] 12.1 In `src/devops_cli/server/service.py`, `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/stage/stage_job.py` and `src/devops_cli/config/constants.py`, remove `RequestBudget`, its refund, `RoundPause._until`, `service-halt.json`, the budget and halt kinds of `StateRecord`, `DeliveryLRUCache`, `install_request_budget` and the ledger file of the runner Job, with their tests.
   - Verification: `$ ! git grep -n -e RequestBudget -e DeliveryLRUCache -e CONST_SERVICE_HALT_FILENAME -e install_request_budget -- src/ tests/`
 
 ## 13. Switch pod manifests to router and sweep (part 2)
 
 Kind: other. Reads: `k8s/devops/roadmap-service/deployment.yaml`, `k8s/devops/cronjob-stage.yaml`, `k8s/devops/cronjob-runner.yaml`, `k8s/devops/configmap.yaml`, `k8s/devops/roadmap-service/networkpolicy-egress.yaml`. Changes: `k8s/devops/roadmap-service/deployment.yaml`, `k8s/devops/cronjob-stage.yaml`, `k8s/devops/cronjob-runner.yaml`, `k8s/devops/configmap.yaml`.
 
-- [ ] 13.1 Update `k8s/devops/roadmap-service/deployment.yaml`, `k8s/devops/cronjob-stage.yaml`, `k8s/devops/cronjob-runner.yaml` and `k8s/devops/configmap.yaml` so the Service pod sends `router` and each Job that sends GitHub requests sends `sweep`, with the label `valkey-client: "true"` and an egress rule to the store.
+- [x] 13.1 Update `k8s/devops/roadmap-service/deployment.yaml`, `k8s/devops/cronjob-stage.yaml`, `k8s/devops/cronjob-runner.yaml` and `k8s/devops/configmap.yaml` so the Service pod sends `router` and each Job that sends GitHub requests sends `sweep`, with the label `valkey-client: "true"` and an egress rule to the store.
   - Verification: `$ uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
 ## 14. Add valkey-roadmap-check and alert rules (part 2)
@@ -126,16 +126,16 @@ Kind: behavior. Reads: `src/devops_cli/commands/k8s/`, `tests/prometheus/test_k8
 Adds: `valkey_roadmap_check_cmd`
 New lines: `src/devops_cli/commands/k8s/valkey_roadmap_check.py` 120, `tests/commands/k8s/test_valkey_roadmap_check.py` 100
 
-- [ ] 14.1 Write the failing tests in `tests/commands/k8s/test_valkey_roadmap_check.py` and the alert rule tests in `tests/prometheus/test_k8s_monitoring_alerting.py` for `redis_up == 0` for 5 minutes and a missing sentinel.
+- [x] 14.1 Write the failing tests in `tests/commands/k8s/test_valkey_roadmap_check.py` and the alert rule tests in `tests/prometheus/test_k8s_monitoring_alerting.py` for `redis_up == 0` for 5 minutes and a missing sentinel.
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_valkey_roadmap_check.py tests/prometheus/test_k8s_monitoring_alerting.py` fails on the base
-- [ ] 14.2 Add the `valkey-roadmap-check` subcommand of `k8s` (perimeter, ACL users, `appendonly`, clock skew, shared window and the write of the sentinel on a new store) and the two alert rules with their `promtool test rules` fixture.
+- [x] 14.2 Add the `valkey-roadmap-check` subcommand of `k8s` (perimeter, ACL users, `appendonly`, clock skew, shared window and the write of the sentinel on a new store) and the two alert rules with their `promtool test rules` fixture.
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_valkey_roadmap_check.py tests/prometheus/test_k8s_monitoring_alerting.py` passes
 
 ## 15. Document part 2 (part 2)
 
 Kind: other. Reads: `docs/CLUSTER.md`, `k8s/README.md`, `README.md`, `docs/SERVICE_PATTERNS.md`. Changes: `docs/CLUSTER.md`, `k8s/README.md`, `README.md`, `docs/SERVICE_PATTERNS.md`.
 
-- [ ] 15.1 Describe the move of the pods, the removed state files, the alerts and the live check in `docs/CLUSTER.md`, `k8s/README.md`, `README.md` and `docs/SERVICE_PATTERNS.md`.
+- [x] 15.1 Describe the move of the pods, the removed state files, the alerts and the live check in `docs/CLUSTER.md`, `k8s/README.md`, `README.md` and `docs/SERVICE_PATTERNS.md`.
   - Verification: `$ uv run devops docs check`
 
 ## Criteria

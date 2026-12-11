@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import jwt as pyjwt
 import pytest
+from fakeredis import FakeServer
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
@@ -31,13 +32,14 @@ from devops_cli.github.rate_limiter import identity_rate_limiter, set_request_ga
 from devops_cli.github.request_scope import request_scope
 from devops_cli.github.session import GitHubSession, reset_github_session
 from devops_cli.roadmap.run import identity_refused
-from devops_cli.server.service import RequestBudget
+from devops_cli.roadmap.shared_state import RequestLimits, RequestWindows
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import API, GitHubApiFake, github_json, next_page
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+from tests.support.fakes.valkey import valkey_client_on
 from tests.support.roadmap_run import NOW, POLL_KEY, REPO
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -277,15 +279,20 @@ def test_request_budget_and_github_metrics_count_three_attempts_under_redeliver_
     from devops_cli.core.process import GitHubIdentity
 
     session = GitHubSession(GitHubIdentity(key=app.ledger_key, login=app.bot_login, renews=False))
-    budget = RequestBudget(clock=lambda: NOW, limit=100)
+    server = FakeServer(server_type="valkey")
+    windows = RequestWindows(
+        valkey_client_on(server),
+        "42",
+        RequestLimits(per_hour=100, content_per_minute=60, content_per_hour=400),
+    )
     admitted = 0
 
-    def counting_admit() -> None:
+    def counting_admit(*, content: bool = False) -> None:
         nonlocal admitted
-        budget.admit()
+        windows.admit(content=content)
         admitted += 1
 
-    set_request_gate(counting_admit, budget.refund)
+    set_request_gate(counting_admit)
     try:
         with request_scope(repo=REPO, row="redeliver"):
             redeliver_failed_deliveries(
@@ -297,7 +304,7 @@ def test_request_budget_and_github_metrics_count_three_attempts_under_redeliver_
         set_request_gate(None)
         session.close()
 
-    assert (admitted, budget.spent(), redeliver_api.attempt_ids) == (3, 3, [301, 302])
+    assert (admitted, windows.spent(), redeliver_api.attempt_ids) == (3, 3, [301, 302])
     points = [
         (labels.get("method"), int(value))
         for labels, value in otlp.points(GITHUB_REQUESTS_TOTAL.name)
