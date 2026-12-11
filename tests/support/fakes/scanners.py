@@ -72,8 +72,10 @@ and puts its title in a shell command; it found five audits. kube-linter 0.8.3 r
 Deployment with a privileged container; it exited 1 with six reports. Ruff 0.17.6 ran over a
 project whose `app.py` has an unused import and a blind `except`. The recorder writes that
 `app.py`, because the Ruff hook of this repository lints each committed Python file. Ruff exited 1,
-and each URI of its SARIF is the `file` URI of `{tree}/app.py`. golangci-lint has no recorded run
-with findings: it needs a Go toolchain to load a package, and the host of the recording had none.
+and each URI of its SARIF is the `file` URI of `{tree}/app.py`. golangci-lint 2.16.0 ran on
+2026-12-11 with the Go toolchain over a Go module whose `main.go` passes an `int` to `%s` in
+`fmt.Printf`; it exited 1 and wrote one SARIF 2.1.0 document on stdout with one `govet` result at
+`main.go:6` (#8532).
 """
 
 from __future__ import annotations
