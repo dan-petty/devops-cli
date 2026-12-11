@@ -1,16 +1,16 @@
-"""Tests for roadmap research measure against web search (#3915)."""
+"""Tests for roadmap research measure against web search (#3915, #4015)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import time_machine
 
 from devops_cli.ai.page_text import PageText
+from devops_cli.ai.research.store import ResearchStore
 from devops_cli.ai.web_search import SearchHit
-from devops_cli.roadmap.ask_index import ResearchIndex
 from devops_cli.roadmap.ask_tools import ResearchAsk
 from devops_cli.roadmap.page_fetch import PageFetch
 from devops_cli.roadmap.research_measure import (
@@ -26,7 +26,6 @@ _NOW = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 @time_machine.travel(_NOW, tick=False)
 def test_recorded_questions_extracts_up_to_10_recent_questions() -> None:
     comments = [(f"How to test feature {i}?", _NOW - timedelta(days=i)) for i in range(15)]
-    # Comments older than 30 days should be excluded
     comments.append(("Too old question?", _NOW - timedelta(days=35)))
 
     questions = recorded_questions(comments, now=_NOW)
@@ -37,22 +36,20 @@ def test_recorded_questions_extracts_up_to_10_recent_questions() -> None:
 
 
 @time_machine.travel(_NOW, tick=False)
-def test_measure_research_evaluates_candidate_and_baseline(tmp_path: Path) -> None:
-    index = ResearchIndex(tmp_path / "index.sqlite3")
+def test_measure_research_evaluates_candidate_and_baseline(qdrant: Any, embedder: Any) -> None:
+    store = ResearchStore(qdrant, embedder)
     pages = PageFetch("stage")
 
-    # Pre-populate index with answer to q1
     page1 = PageText(
         text="Cached answer",
         source_url="https://example.com/cached",
         fetched_at=_NOW,
         truncated=False,
     )
-    index.store("What is Q1?", page1)
+    store.upsert(page1, "What is Q1?")
 
-    ask = ResearchAsk(index=index, pages=pages, max_calls=20)
+    ask = ResearchAsk(store=store, pages=pages, max_calls=20)
 
-    # Fake page_of for live fetch on miss
     fresh_page = PageText(
         text="Fresh fetched page",
         source_url="https://example.com/live",

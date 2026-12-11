@@ -3040,6 +3040,11 @@ class RoadmapMessages:
         "{marker}\nSplit review for #{number}: reason={reason}, parts={parts}, window={days} days."
     )
     split_stopped: str = "The split run stopped before the next item: {reason}."
+    # The rows over `service.repos` (#8884).
+    resolve_no_repos: str = "No repository in service.repos: nothing to resolve."
+    split_no_repos: str = "No repository in service.repos: nothing to split."
+    resolve_repo_heading: str = "Resolve for {repo}:"
+    split_repo_heading: str = "Split for {repo}:"
     # Deferred parts (#2423, #8458): the first line of a new issue, the detail of an item that
     # a part keeps waiting, and the warning of a round that filed only some parts.
     refine_deferred_split_from: str = "Split from #{number}."
@@ -4667,6 +4672,7 @@ class RoadmapMessages:
             "git_folder": "<new git folder>",
             "origin_url": "<URL of origin>",
             "run_clone": "<clone of the run>",
+            "temporary_folder": "<temporary folder>",
             "plan_tar": "<new file>",
             "pushed_tip": "<pushed tip>",
             "base": "<base of the patch>",
@@ -4689,6 +4695,10 @@ class RoadmapMessages:
             ),
             "closures": "the closes and reopens on {subject}'s timeline",
             "issue_events": "the issue events of the repository since the oldest due answer",
+            "resolve_clone": (
+                "a shallow clone of the repository, whose HEAD the answer step reads; the run "
+                "removes it after the repository"
+            ),
             "renames": "the title changes on {subject}'s timeline",
             "pull_title": "the title of the plan pull request of {subject}",
             "set_title": "set the title of {subject}",
@@ -4813,6 +4823,7 @@ class RoadmapMessages:
             "resolve_useful_due": (
                 "an answered item holds no useful mark and its 7 days after the answer ended"
             ),
+            "resolve_eligible": "the repository has an eligible item with open questions",
             "retitle_skipped": (
                 "the run leaves the item: a person changed its title, its plan pull request has "
                 "no usable title, the model gave no summary that passes the title form, or the "
@@ -5941,6 +5952,8 @@ class ResearchMessages:
     ingest_summary: str = (
         "{total_points} points upserted across {sources} sources ({failures} failures)."
     )
+    measure_plan: str = "Plan for research measure"
+    measure_no_questions: str = "No recorded questions found in the last 30 days on {repo}#{issue}."
 
 
 @dataclass(frozen=True)

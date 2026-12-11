@@ -219,13 +219,74 @@ def test_build_research_store_takes_the_seams_and_the_research_collection(
     qdrant: Any, embedder: Any
 ) -> None:
     """The store that the settings build holds the client and the embedder of the seams, and the
-    `devops_research` collection of ADR 0028 (#3906)."""
+    `devops_research` collection of ADR 0066 (#3906, #4015)."""
     from devops_cli.ai.research.store import build_research_store
 
     store = build_research_store()
 
     assert (store.qdrant_client is qdrant, store.embedder is embedder) == (True, True)
     assert store.collection_name == "devops_research"
+
+
+def test_build_research_store_uses_answer_expiry_days_setting(
+    qdrant: Any, embedder: Any, isolate_devops_cli_config: Path
+) -> None:
+    """`build_research_store` takes the expiry window from `roadmap.research.answer_expiry_days`
+    (#4015)."""
+    from devops_cli.ai.research.store import build_research_store
+
+    isolate_devops_cli_config.write_text(
+        isolate_devops_cli_config.read_text(encoding="utf-8")
+        + "\nroadmap:\n  research:\n    answer_expiry_days: 7\n",
+        encoding="utf-8",
+    )
+
+    store = build_research_store()
+    store.upsert(_page(), _QUESTION)
+
+    points = _points(qdrant, store)
+    assert len(points) == 1
+    assert datetime.fromisoformat(points[0]["payload"]["expiry"]) == _FIRST_FETCH + timedelta(
+        days=7
+    )
+
+
+def test_upsert_without_create_collection_does_not_create_missing_collection(
+    qdrant: Any, embedder: Any
+) -> None:
+    """A collection-scoped token cannot create a collection, so `create_collection=False` never
+    calls `ensure_collection` and fails when `devops_research` does not exist (#4015)."""
+    from devops_cli.ai.rag.qdrant import QdrantClientError
+    from devops_cli.ai.research.store import ResearchStore
+
+    store = ResearchStore(qdrant, embedder, create_collection=False)
+
+    with pytest.raises(QdrantClientError, match="does not exist"):
+        store.upsert(_page(), _QUESTION)
+
+    assert _calls(qdrant, "ensure_collection") == []
+    assert _points(qdrant, store) == []
+
+
+def test_live_pages_scrolls_only_clean_non_expired_pages(qdrant: Any, embedder: Any) -> None:
+    """`live_pages` yields non-expired pages and skips pages with an injection pattern (#4015)."""
+    store = _store(qdrant, embedder)
+    store.upsert(_page(url=_EXPIRED_URL), _QUESTION)
+    store.upsert(_page(_SECOND_TEXT, url=_LIVE_URL, fetched_at=_LATER_FETCH), _QUESTION)
+    store.upsert(_page(_INJECTION_TEXT, url=_INJECTION_URL, fetched_at=_LATER_FETCH), _QUESTION)
+
+    pages = list(store.live_pages(now=_LATER_SEARCH_TIME))
+
+    assert [hit.source_url for hit in pages] == [_LIVE_URL]
+
+
+def test_collection_available_reflects_collection_presence(qdrant: Any, embedder: Any) -> None:
+    """`collection_available` reports False until `devops_research` exists (#4015)."""
+    store = _store(qdrant, embedder)
+
+    assert store.collection_available() is False
+    store.upsert(_page(), _QUESTION)
+    assert store.collection_available() is True
 
 
 def test_build_research_store_names_the_unset_qdrant_url(

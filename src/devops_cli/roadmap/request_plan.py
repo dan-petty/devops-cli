@@ -20,9 +20,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from devops_cli.ai.web_search import first_configured_provider
 from devops_cli.config.constants import (
+    CONST_GITHUB_CLONE_URL,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_ADR_DIRECTORY,
@@ -46,6 +48,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest, both, render_request_plan
 from devops_cli.git.branch_authors import LOG_FORMAT
+from devops_cli.git.operations import clone_argv
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores import github_store as gh
 from devops_cli.roadmap.stores.listing_snapshot import CHANGED_LISTING, FULL_LISTING
@@ -829,8 +832,10 @@ def resolve_requests(
     *,
     item: int | None = None,
     limit: int | None = None,
+    source: Path | None = None,
 ) -> tuple[tuple[PlannedRequest, ...], tuple[PlannedRequest, ...]]:
     """What `devops roadmap resolve` reads, in order, and the writes it makes after them (#4805):
+    with no `source`, the shallow clone of a repository that has an eligible item (#8884), and
     with answered items whose 7 days ended, the issue events and one useful mark each (#4808)."""
     del limit
     store = StoreRequests(repo)
@@ -842,6 +847,21 @@ def resolve_requests(
         *store.every_issue(),
         *within(store.comments_on(subject), repeat=each_item),
     ]
+    if source is None:
+        reads.append(
+            PlannedRequest(
+                "git",
+                texts.plan_targets["resolve_clone"],
+                argv=tuple(
+                    clone_argv(
+                        CONST_GITHUB_CLONE_URL.format(repo=repo),
+                        Path(_p("temporary_folder")),
+                        depth=1,
+                    )
+                ),
+                condition=cond["resolve_eligible"],
+            )
+        )
     useful = _p("item")
     reads.extend(within(store.issue_events(), cond["resolve_useful_due"]))
     writes = [

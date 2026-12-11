@@ -194,11 +194,15 @@ class FakeQdrantClient(QdrantProtocol):
         name: str,
         points: list[dict[str, Any]],
         batch_size: int = 64,
+        *,
+        ensure: bool = True,
     ) -> int:
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record("upsert_points", name, points, batch_size=batch_size)
         if name not in self.collections:
+            if not ensure:
+                raise QdrantClientError(f"Collection '{name}' does not exist")
             self.collections[name] = []
         # Update existing point if ID matches, else append
         existing_by_id = {p.get("id"): idx for idx, p in enumerate(self.collections[name])}

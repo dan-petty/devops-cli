@@ -727,7 +727,7 @@ wheels = [
 
 [[package]]
 name = "devops-cli"
-version = "0.326.6"
+version = "0.327.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
@@ -786,6 +786,7 @@ dependencies = [
     { name = "pydantic-ai-harness", extra = ["coder"] },
     { name = "pydantic-core" },
     { name = "pydantic-settings" },
+    { name = "pyjwt" },
     { name = "pynacl" },
     { name = "python-hcl2" },
     { name = "python-ulid" },
@@ -937,6 +938,7 @@ requires-dist = [
     { name = "pydantic-ai-harness", extras = ["coder"], specifier = "==0.80.0" },
     { name = "pydantic-core", specifier = "==2.50.5" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
+    { name = "pyjwt", specifier = "==2.15.1" },
     { name = "pynacl", specifier = "==1.6.2" },
     { name = "python-hcl2", specifier = "==8.2.0" },
     { name = "python-ulid", specifier = "==4.2.0" },

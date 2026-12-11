@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.model import ModelFake
 import pytest
 
@@ -105,6 +107,163 @@ def _three_part_plan() -> SplitPlan:
             ),
         )
     )
+
+
+_ONE = "acme/one"
+_TWO = "acme/two"
+
+
+def _install_repo_stores(stalled: dict[str, int]) -> list[str]:
+    """Install one store for each repository of `stalled`, with that many stalled items, and
+    return the repositories that the command opens a store for, in order."""
+    from devops_cli.roadmap.stores.store import install_roadmap_store
+
+    stores: dict[str, InMemoryRoadmapStore] = {}
+    for repo, count in stalled.items():
+        stores[repo] = InMemoryRoadmapStore(repo=repo)
+        for idx in range(count):
+            _seed_stalled(stores[repo], f"feat(cli): {repo} item {idx}")
+    opened: list[str] = []
+
+    def open_store(repo: str, **_: Any) -> InMemoryRoadmapStore:
+        opened.append(repo)
+        return stores[repo]
+
+    install_roadmap_store(open_store)
+    return opened
+
+
+def _planned_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line.endswith(": planned (needs-split)")]
+
+
+def test_split_without_repo_reads_each_repo_of_service_repos_with_one_limit(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No `--repo` in a folder that is not a checkout: the run reads each repository of
+    `service.repos` and takes at most `--limit` items over both (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores({_ONE: 1, _TWO: 2})
+    model_fake.answer(_three_part_plan(), _three_part_plan(), _three_part_plan())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan", "--limit", "2"])
+
+    assert result.exit_code == 0, result.output
+    assert opened == [_ONE, _TWO]
+    assert len(_planned_lines(result.output)) == 2
+    assert f"Split for {_ONE}:" in result.output
+    assert f"Split for {_TWO}:" in result.output
+
+
+def test_split_without_limit_takes_two_items_over_all_repos(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no `--limit`, the bound of 2 items counts the items of all repositories, not of each
+    repository (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores({_ONE: 2, _TWO: 2})
+    model_fake.answer(*[_three_part_plan()] * 4)
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan"])
+
+    assert result.exit_code == 0, result.output
+    assert len(_planned_lines(result.output)) == 2
+    assert opened == [_ONE]
+
+
+@dataclass(frozen=True)
+class _PricedCall:
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+
+
+class _PricedSplitModel:
+    """A split model whose each call costs `cost_usd`, which it records in `calls` as the client of
+    a priced provider does."""
+
+    def __init__(self, cost_usd: float) -> None:
+        self.cost_usd = cost_usd
+        self.calls: list[_PricedCall] = []
+
+    def chat_structured(self, *, system: str, prompt: str, schema: Any) -> SplitPlan:
+        self.calls.append(_PricedCall(input_tokens=10, output_tokens=20, cost_usd=self.cost_usd))
+        return _three_part_plan()
+
+
+def test_split_cost_bound_counts_the_spend_of_all_repos(
+    cli: Any,
+    config: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bound of 0.05 USD counts the spend of all repositories: when the item of the first
+    repository spends it, the next repository takes no item (#8884)."""
+    from devops_cli.ai.client import factory
+
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores({_ONE: 1, _TWO: 1})
+    monkeypatch.setattr(factory, "_client_override", _PricedSplitModel(cost_usd=0.05))
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan"])
+
+    assert result.exit_code == 0, result.output
+    assert len(_planned_lines(result.output)) == 1
+    assert opened == [_ONE]
+
+
+def test_split_item_reads_the_repo_of_the_working_folder_only(
+    cli: Any,
+    config: Any,
+    git_repo: Path,
+    model_fake: ModelFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An item number names an item of one repository: the origin of the working folder, never
+    each repository of `service.repos` (#8884)."""
+    from tests.support.roadmap_refine import REPO as CHECKOUT_REPO
+
+    config(service={"repos": [CHECKOUT_REPO, _TWO]})
+    opened = _install_repo_stores({CHECKOUT_REPO: 1, _TWO: 1})
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(git_repo)
+
+    result = cli(["roadmap", "split", "--plan", "--item", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert opened == [CHECKOUT_REPO]
+
+
+def test_split_with_empty_service_repos_exits_0_and_sends_nothing(
+    cli: Any,
+    config: Any,
+    roadmap_store_repos: list[str],
+    roadmap_store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty `service.repos` gives a message and exit 0, with no store and no request."""
+    config(service={"repos": []})
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan"])
+
+    assert result.exit_code == 0, result.output
+    assert "No repository in service.repos: nothing to split." in result.output
+    assert roadmap_store_repos == []
+    assert github_api.sent == []
 
 
 def test_split_trigger_removes_ci_infra_and_skips_ineligible(
@@ -306,25 +465,18 @@ def test_dry_run_and_two_item_bound(
     assert "bound" in res.stopped_reason
 
 
-def test_the_split_row_declares_the_clone_it_reads() -> None:
-    """The runner of the `split` row reads the job clone, so the row sets `needs_clone` and the
-    round makes the clone of its lane before the run (#8676)."""
-    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
-
-    row = next(row for row in DEFAULT_DUE_TABLE if row.name == ServiceRow.SPLIT.value)
-    assert row.needs_clone is True
-
-
 # Reads checkout git tracking (not available in mutmut mutants/).
 @pytest.mark.mutation_skip
-def test_split_row_due_predicate_in_due_table_and_docs(
+def test_split_row_due_predicate_cronworkflow_only_and_docs(
     store: InMemoryRoadmapStore, cli: Any
 ) -> None:
-    """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE` and `docs/roadmap/jobs.md` match #4819."""
+    """`split_is_due` returns true for `needs-split` with no running split unit; `DEFAULT_DUE_TABLE`
+    holds no split row, because CronWorkflow `roadmap-split` is its only schedule (#8884), and
+    `docs/roadmap/jobs.md` matches #4819."""
     from devops_cli.roadmap.run import DEFAULT_DUE_TABLE
 
     num = _seed_stalled(store, "feat(cli): due split")
-    assert any(row.name == ServiceRow.SPLIT.value for row in DEFAULT_DUE_TABLE)
+    assert not any(row.name == ServiceRow.SPLIT.value for row in DEFAULT_DUE_TABLE)
     assert split_is_due(store.open_items(), running_split_items=frozenset()) is True
     assert split_is_due(store.open_items(), running_split_items=frozenset({num})) is False
 
@@ -344,8 +496,7 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
     monkeypatch: pytest.MonkeyPatch,
     cli: Any,
 ) -> None:
-    """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan, CLI --plan, and adapter."""
-    from devops_cli.roadmap.run import _run_split_adapter
+    """Covers cycle/bounds/criteria validation, daily 10-part cap, render_split_plan and CLI --plan."""
     from devops_cli.roadmap.split.split import SplitEntry, SplitResult, render_split_plan
 
     cyclic = SplitPlan(
@@ -420,4 +571,3 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
         lambda *_a, **_k: SplitResult(repo=REPO),
     )
     assert cli(["roadmap", "split", "--plan", "-R", REPO]).exit_code == 0
-    _run_split_adapter(store, repo=REPO, clone_path=git_repo)

@@ -337,6 +337,7 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
             ],
             "devops/roadmap-service-llm-key": ["api-key"],
             "devops/qdrant-api-key": ["api-key"],
+            "devops/qdrant-research-token": ["api-key"],
         },
         [],
         {"devops-cli"},
@@ -1072,3 +1073,26 @@ def test_missing_private_key_plan_problem_names_from_file(
         "devops/infra-ssh-key id_ed25519 holds no value; store it with "
         "`devops config set infra.ssh_private_key --from-file <key-file>`"
     )
+
+
+def test_push_secrets_builds_qdrant_research_jwt_without_leaking_key(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """`devops k8s push-secrets` derives a Qdrant HS256 JWT with rw access on `devops_research`
+    only, no `exp` claim, and no key or token value in command output (#4015)."""
+    import warnings
+
+    import jwt
+
+    result = _push("--only", "devops/qdrant-research-token")
+
+    assert result.exit_code == 0, result.output
+    live = cluster.live_data("devops", "qdrant-research-token")
+    token = live["api-key"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", jwt.InsecureKeyLengthWarning)
+        claims = jwt.decode(token, QDRANT_KEY, algorithms=["HS256"])
+    assert claims == {"access": [{"collection": "devops_research", "access": "rw"}]}
+    assert "exp" not in claims
+    assert QDRANT_KEY not in result.output
+    assert token not in result.output

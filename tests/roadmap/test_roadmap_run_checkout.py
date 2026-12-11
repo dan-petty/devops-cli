@@ -26,7 +26,6 @@ from devops_cli.exceptions.git import GitHubUnauthenticatedError
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
     JobOutcome,
-    _run_split_adapter,
     build_stub_table,
     ensure_checkout,
     run_due_jobs,
@@ -343,13 +342,12 @@ def test_ensure_checkout_rejects_path_escape_and_malformed_repo_slugs(tmp_path: 
     [
         ("metrics", run_metrics_adapter),
         ("refine", run_refine_adapter),
-        ("split", _run_split_adapter),
     ],
 )
 def test_a_job_that_reads_the_clone_fails_without_one_rather_than_reading_the_cwd(
     seeded_store: InMemoryRoadmapStore, job: str, runner: Callable[..., JobOutcome]
 ) -> None:
-    """A row that runs metrics, refine or split without `needs_clone` is a table error, not a run
+    """A row that runs metrics or refine without `needs_clone` is a table error, not a run
     over the working directory, which in the Service is no git repository (#1358)."""
     with pytest.raises(GitOperationError) as raised:
         runner(store=seeded_store, repo=REPO, clone_path=None)

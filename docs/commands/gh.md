@@ -74,7 +74,7 @@ devops gh status [OPTIONS]
 
 ## `devops gh app-token`
 
-**Write an installation token of a GitHub App to a file with mode 0600, and print where and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run the command again before each run that uses it. --app renovate reads renovate.github_app_id (the App ID or the Client ID), renovate.github_app_installation_id and renovate.github_app_private_key.**
+**Write an installation token of a GitHub App to a file with mode 0600, and print where and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run the command again before each run that uses it. --app renovate reads renovate.github_app_id (the App ID or the Client ID), renovate.github_app_installation_id and renovate.github_app_private_key. --app service reads service.github_app.app_id, service.github_app.slug, service.github_app.installation_ids (one owner) and service.github_app.private_key, and asks for the read permissions only.**
 
 ```bash
 devops gh app-token [OPTIONS]
@@ -84,7 +84,7 @@ devops gh app-token [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--app` | `choice (renovate)` | - | The GitHub App whose settings give the token. |
+| `--app` | `choice (renovate|service)` | - | The GitHub App whose settings give the token. |
 | `--write` | `path` | - | The file that gets the token. The command replaces it, and the new file has mode 0600. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

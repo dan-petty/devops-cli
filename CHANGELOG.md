@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.327.0](https://github.com/dan-petty/devops-cli/compare/v0.326.6...v0.327.0) (2026-12-11)
+
+
+### Features
+
+* **roadmap:** ask tools read the Qdrant research index ([#9387](https://github.com/dan-petty/devops-cli/issues/9387)) ([e28f33f](https://github.com/dan-petty/devops-cli/commit/e28f33f40c4f392732a8df9402592d15d602b76d))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.12.3 ([#9390](https://github.com/dan-petty/devops-cli/issues/9390)) ([bb9959a](https://github.com/dan-petty/devops-cli/commit/bb9959a12c6dfe3a4b6ed9d83a09b3062536e9f6))
+* **roadmap:** run resolve and split rows only in their scheduled pods ([#9380](https://github.com/dan-petty/devops-cli/issues/9380)) ([c45f953](https://github.com/dan-petty/devops-cli/commit/c45f953b27a92d9ad85c7c42439a3240e7f7bcdf)), closes [#8884](https://github.com/dan-petty/devops-cli/issues/8884)
+* **security:** judge the ended Trivy-config entries ([#9385](https://github.com/dan-petty/devops-cli/issues/9385)) ([e9885e4](https://github.com/dan-petty/devops-cli/commit/e9885e44bc9f1da3c8b44b69c055ed8fa6d5ae8f))
+
 ## [0.326.6](https://github.com/dan-petty/devops-cli/compare/v0.326.5...v0.326.6) (2026-12-10)
 
 

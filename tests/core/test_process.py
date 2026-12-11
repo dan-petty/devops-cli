@@ -353,6 +353,65 @@ def test_a_gh_child_of_the_app_gets_the_installation_token(
     assert _tokens_of(["gh", "api", "rate_limit"]) == (installation, None, None)
 
 
+def _resolve_token_file(monkeypatch: pytest.MonkeyPatch, path: Path | None) -> None:
+    """Set `roadmap.resolve.github_token_file` to `path` (unset it for None), and forget the
+    session's token, so the next lookup reads the setting."""
+    from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
+    from devops_cli.config.settings import reset_settings_cache
+    from devops_cli.core import process
+
+    monkeypatch.delenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, raising=False)
+    if path is None:
+        monkeypatch.delenv("DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE", raising=False)
+    else:
+        monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE", str(path))
+    reset_settings_cache()
+    process.reset_github_token()
+
+
+def _started(run: Any) -> list[list[str]]:
+    return [list(call.args[0]) for call in run.call_args_list]
+
+
+def test_the_token_file_of_the_resolve_pod_is_the_token_of_each_gh_child(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The file that the init container of the resolve pod writes gives the session's token: a gh
+    child gets it as GH_TOKEN, and no `gh auth token` child starts (#8884)."""
+    from devops_cli.core import process
+
+    token = "ghs_" + "r" * 36
+    token_file = tmp_path / "github-token"
+    token_file.write_text(token + "\n", encoding="utf-8")
+    _resolve_token_file(monkeypatch, token_file)
+
+    with faked_children(return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+        found = process.github_token()
+        run_subprocess(["gh", "api", "rate_limit"])
+
+    assert found == token
+    assert _started(run) == [["gh", "api", "rate_limit"]]
+    assert run.call_args.kwargs["env"]["GH_TOKEN"] == token
+
+
+@pytest.mark.parametrize("has_setting", [False, True], ids=["unset", "file-absent"])
+def test_without_the_token_file_the_lookup_runs_gh_auth_token(
+    has_setting: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With the setting unset, or naming no file, the lookup runs `gh auth token` as before."""
+    from devops_cli.core import process
+
+    _resolve_token_file(monkeypatch, tmp_path / "absent" if has_setting else None)
+
+    with faked_children(
+        return_value=subprocess.CompletedProcess([], 0, "ghp_" + "p" * 36 + "\n", "")
+    ) as run:
+        found = process.github_token()
+
+    assert found == "ghp_" + "p" * 36
+    assert _started(run) == [["gh", "auth", "token"]]
+
+
 def _popen_once_started(monkeypatch: pytest.MonkeyPatch, watch: HungChildWatch) -> None:
     """Make each start of a child return only once the hung child has written its pids, so the
     timeout fires after the grandchild exists."""

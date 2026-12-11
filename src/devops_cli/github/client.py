@@ -367,6 +367,7 @@ class IssueComment(BaseModel):
     id: int
     body: str = ""
     author: str = Field(default="", validation_alias=AliasPath("user", "login"))
+    created_at: datetime | None = None
 
 
 class PullReview(BaseModel):
