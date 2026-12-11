@@ -11,7 +11,7 @@ import pytest
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.retriever import SemanticRetriever
-from devops_cli.config.constants import CONST_EXIT_FAILURE
+from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import AIConfig
 
 # A skipped batch waits once through the clock seam before its second attempt.
@@ -176,11 +176,11 @@ def test_indexing_text_the_model_cannot_embed_raises_and_stores_nothing(
 
 
 @pytest.mark.parametrize("status", [504, 429, None], ids=["server-error", "rate-limit", "timeout"])
-def test_a_batch_that_fails_each_try_is_skipped_and_the_run_exits_1_naming_its_file(
+def test_a_batch_that_fails_each_try_is_skipped_and_the_run_exits_75_naming_its_file(
     tmp_path: Path, qdrant: Any, embedder: Any, clock: Any, status: int | None
 ) -> None:
-    """A transient failure gets one more attempt. The other batches are indexed, the run exits 1
-    at the end with the file it did not index, and the next run embeds that file (#6717)."""
+    """A transient failure gets one more attempt. The other batches are indexed, the run exits 75
+    at the end with the file it did not index, and the next run embeds that file (#6717, #9373)."""
     _three_files(tmp_path)
     embedder.batch_size = 1
     tries = _fail_on_batch(embedder, 2, status=status)
@@ -195,7 +195,7 @@ def test_a_batch_that_fails_each_try_is_skipped_and_the_run_exits_1_naming_its_f
     result = resumed.index_workspace(tmp_path, force=False, visibility="public")
 
     error = exc_info.value
-    assert (error.exit_code, len(tries), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 2, 1)
+    assert (error.exit_code, len(tries), len(_retry_waits(clock))) == (CONST_EXIT_TEMPFAIL, 2, 1)
     assert (_reply_error(status, transient=True).message in error.message) is True
     assert error.details["skipped_files"] == ["file_b.py"]
     assert stored_after_failure == {"file_a.py", "file_c.py"}
@@ -303,7 +303,7 @@ def test_a_transient_failure_of_the_first_batch_ends_the_run(
         indexer.index_workspace(tmp_path, visibility="public")
 
     error = exc_info.value
-    assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 2, 1)
+    assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_TEMPFAIL, 2, 1)
     assert (error.details["skipped_files"], _stored(qdrant)) == (["file_a.py"], set())
     assert (_reply_error(status, transient=True).message in error.message) is True
 
@@ -322,7 +322,7 @@ def test_three_batches_in_a_row_that_fail_end_the_run(
         indexer.index_workspace(tmp_path, visibility="public")
 
     error = exc_info.value
-    assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_FAILURE, 6, 3)
+    assert (error.exit_code, len(requests), len(_retry_waits(clock))) == (CONST_EXIT_TEMPFAIL, 6, 3)
     assert error.details["skipped_files"] == ["file_b.py", "file_c.py", "file_d.py"]
     assert (GATEWAY_TIMEOUT in error.message, _code_files(qdrant)) == (True, {"file_a.py"})
 

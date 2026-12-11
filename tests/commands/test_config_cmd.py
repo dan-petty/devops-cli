@@ -79,7 +79,9 @@ def test_github_token_is_not_a_config_option() -> None:
     acts as (`renovate.github_app_private_key`, #4897), the release App whose key
     `devops repos onboard` puts in the `release` environment
     (`github.release_app_private_key`, #6773), and the read-only `devops-settings-reader` App
-    for `tf/github` agent plans (`tf.github_reader.private_key`, #5320)."""
+    for `tf/github` agent plans (`tf.github_reader.private_key`, #5320).
+    `roadmap.resolve.github_token_file` holds only the path of the file that the init container
+    of the resolve pod writes (#8884), so it is not a secret."""
     from devops_cli.config.env import get_all_env_var_specs, secret_keys, setting_variables
 
     def github_section(keys: Iterable[str]) -> list[str]:
@@ -109,6 +111,7 @@ def test_github_token_is_not_a_config_option() -> None:
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_ID", False),
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID", False),
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY", True),
+            ("DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE", False),
             ("DEVOPS_CLI_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR", False),
             ("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", False),
             ("DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK", False),

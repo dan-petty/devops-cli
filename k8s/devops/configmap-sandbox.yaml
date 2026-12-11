@@ -281,7 +281,6 @@ data:
       # Scheduled question resolver settings (#4809): starts in `plan` until the gold-set gate passes.
       resolve:
         mode: plan
-        repos: []
         limit: 5
       # Scheduled docs-audit and pages-health step modes (#5159): start in `plan`.
       docs_audit:

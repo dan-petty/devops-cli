@@ -3963,7 +3963,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 42 ADRs in force keep newest ADR 0065 at 212 tokens of options; the cap keeps at least a 1000-token margin.
+# The 42 ADRs in force keep newest ADR 0066 at 342 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4423,6 +4423,10 @@ CONST_ROADMAP_RESOLVE_COMMENT_MARKER: Final[str] = "<!-- devops roadmap resolve 
 # The marker of the comment of `devops roadmap split` (#4819): one comment recording the stall
 # reason, filed part count, and observation window.
 CONST_ROADMAP_SPLIT_COMMENT_MARKER: Final[str] = "<!-- devops roadmap split -->"
+# The bounds of one `devops roadmap split` run over all the repositories that it covers (#4819,
+# #8884): the items that it takes, and the USD that its model calls spend.
+CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN: Final[int] = 2
+CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD: Final[float] = 0.05
 # The gold-set gate of a live `resolve` run (#4808): at least 52 of the 58 gold answers match in
 # class and source, each of the 19 person steps becomes a criterion, and none of the 10 owner
 # questions gets an answer. The score of the last gold-set run is a file of the data directory.

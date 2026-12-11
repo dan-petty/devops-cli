@@ -679,6 +679,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             (),
         ),
         (
+            "devops/qdrant-research-token",
+            "api-key",
+            "devops",
+            True,
+            None,
+            None,
+            ("deployment/roadmap-service",),
+        ),
+        (
             "devops/openrouter-activity",
             "DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY",
             "devops",
@@ -1524,3 +1533,21 @@ def test_alertmanager_mattermost_secret_plan_and_derived_url() -> None:
     assert isinstance(url_source, DerivedSource)
     assert url_source.template == f"{CONST_K8S_MATTERMOST_URL}/hooks/{{hook}}"
     assert url_source.inputs["hook"].option == "mattermost.alerts_hook"
+
+
+def test_qdrant_research_token_secret_plan_uses_scoped_jwt_source() -> None:
+    """`devops/qdrant-research-token` derives an HS256 JWT scoped to rw on `devops_research` (#4015)."""
+    from devops_cli.k8s.cluster_secrets import OPTIONAL_FEATURE_SECRETS, QdrantJwtSource
+
+    (secret,) = [s for s in load_cluster_secrets_table() if s.ref == "devops/qdrant-research-token"]
+    assert "devops/qdrant-research-token" in OPTIONAL_FEATURE_SECRETS
+    assert (secret.secret_type, secret.stack, tuple(map(str, secret.restarts))) == (
+        "Opaque",
+        "devops",
+        ("deployment/roadmap-service",),
+    )
+    entries = {e.key: e for e in secret.entries}
+    source = entries["api-key"].source
+    assert isinstance(source, QdrantJwtSource)
+    assert (source.collection, source.access) == ("devops_research", "rw")
+    assert source.inputs["signing_key"].key == "qdrant_api_key"

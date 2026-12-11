@@ -6,18 +6,18 @@ The ask-mode tools of the roadmap jobs: the research index of fetched page text 
 ## Requirements
 
 ### Requirement: A fresh answer makes no web call
-`research_lookup` SHALL answer from a stored record whose expiry is in the future and whose hash matches the question and the stored page text, and MUST make no web request.
+`research_lookup` SHALL read live pages from the Qdrant research collection `devops_research` through `ResearchStore`, answer from a fresh stored page whose expiry is in the future, and MUST make no web request.
 
 #### Scenario: A fresh record answers the lookup
-- **WHEN** the store holds a fresh record for the question
-- **THEN** `research_lookup` returns the stored text and the run makes zero `web_search` calls
+- **WHEN** `ResearchStore` holds a live page for the question
+- **THEN** `research_lookup` returns the stored text and its source URL and the run makes zero `web_search` calls
 
 ### Requirement: An expired answer refreshes once
-`research_lookup` MUST make one `web_search` call and one page fetch, and update the stored record, when the record is expired or its hash does not match the question and the stored page text.
+`research_lookup` MUST make one `web_search` call and one page fetch, and store the fetched page through `ResearchStore.upsert`, when no live page matches or the stored page is expired.
 
 #### Scenario: An expired record causes one web call
-- **WHEN** the store holds a record for the question with an expiry in the past
-- **THEN** the run makes one `web_search` call and one page fetch, and the store holds the new text, date, hash and expiry
+- **WHEN** `ResearchStore` holds a page for the question with an expiry in the past
+- **THEN** the run makes one `web_search` call and one page fetch, and `ResearchStore` holds one point for the fetched `source_url` with the new `fetch_date` and `expiry`
 
 ### Requirement: A query is refused before any request
 The ask-mode tools MUST refuse a query that holds a secret pattern, a private address or an e-mail address before any request leaves the process.
@@ -27,18 +27,18 @@ The ask-mode tools MUST refuse a query that holds a secret pattern, a private ad
 - **THEN** `research_lookup` answers with the refusal of the guard of `web_search` and the run sends no HTTP request
 
 ### Requirement: The index holds pages, not search results
-`ResearchIndex` SHALL write the text of the fetched page, the URL of the fetch and the fetch date with the question, the hash and the expiry, and MUST write no field of a search result.
+`ResearchStore` SHALL write the text of the fetched page, the URL of the fetch and the fetch date with the question, the hash and the expiry, and MUST write no field of a search result. `src/` MUST hold no SQLite research index.
 
 #### Scenario: A new answer writes page fields only
-- **WHEN** the run fetches a page and stores the answer
-- **THEN** the row holds the page text, the fetch URL and the fetch date, and holds no title, snippet, rank or age
+- **WHEN** the run fetches a page and stores it through `ResearchStore`
+- **THEN** the Qdrant point holds `source_url`, `fetch_date`, `content_hash`, `expiry`, `question` and `text`, and holds no title, snippet, rank or age
 
 ### Requirement: research_grep matches exact text and a pattern
-`research_grep` SHALL match an exact term and a regular expression over the stored page text, and MUST return each matching line as `url:line:content`. A line matches when it holds the term and the pattern. A line SHALL hold at most 200 characters, cut around the match, and a long URL stays whole. The answer SHALL stop at the cap of the other tools and count the cut. The tool SHALL skip an expired row, give a page once and read at most 5 pages with a matching line.
+`research_grep` SHALL scroll live stored pages from `ResearchStore`, match an exact term and a Python `re` pattern in memory, and return matching lines as `url:line:content` (capped at 200 chars per line, preserving long URLs, stopping at the tool char cap, skipping expired/injected pages, and returning at most 5 matching pages).
 
 #### Scenario: A regular expression over stored text
-- **WHEN** the store holds two pages and the pattern matches one
-- **THEN** `research_grep` returns the matching lines of the one page, each with its URL
+- **WHEN** `ResearchStore` holds two live pages and the pattern matches one
+- **THEN** `research_grep` returns the matching lines of the one page, each with its URL, and makes no network call
 
 #### Scenario: A page with many matches
 - **WHEN** one stored page holds 400 lines that match the term
@@ -63,8 +63,15 @@ The ask-mode tools MUST stop after the number of calls that the setting `roadmap
 - **THEN** the tool answers that the limit is reached and makes no further request
 
 ### Requirement: The measure reports the hit rate and the cost per question
-`measure_research` SHALL run the candidate and the chain's web search with no index over the recorded questions, and SHALL report the hit rate and the cost per question of each.
+`measure_research` and `devops research measure` SHALL run the index-first candidate and the web-search baseline over up to 10 `recorded_questions`, and SHALL report the hit rate and the cost per question of each.
 
 #### Scenario: The measure runs on the recorded questions
-- **WHEN** the measure runs on the 10 questions that `recorded_questions` reads from the alternatives and refine comments of the last 30 days
-- **THEN** `ResearchMeasure` holds the hit rate and the cost per question of the candidate and of the chain's web search, and `recorded_questions` answers at most 10 questions
+- **WHEN** `devops research measure --issue 3877` runs with a fake GitHub client, a fake ask tool and a fake web search
+- **THEN** the output holds the hit rate and the cost per question of the candidate and of the baseline, and makes no network call
+
+### Requirement: Graceful degradation when the research index is unavailable
+When no Qdrant key is available, when Qdrant refuses the token (HTTP 401 or 403), or when `devops_research` does not exist, `research_lookup` SHALL still search and fetch, return the fetched page, store nothing and note that the research index is not available, and `research_grep` SHALL report that the research index is not available without failing the roadmap row.
+
+#### Scenario: Missing key or refused token degrades lookup and grep
+- **WHEN** `research_lookup` or `research_grep` runs with no Qdrant key, a refused token, or a missing collection
+- **THEN** `research_lookup` returns the fetched page with an unavailability notice and stores no point, and `research_grep` returns an unavailability answer without raising an error

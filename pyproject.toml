@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.326.6"
+version = "0.327.1"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -98,6 +98,7 @@ dependencies = [
     "psutil==7.2.2",
     "filelock==4.4.2",
     "feedparser==6.0.14",
+    "pyjwt==2.15.1",
     "durationpy==0.12",
     # The template of the service dashboards (#5184, #9141): `devops grafana dashboards generate`
     # builds classic dashboard JSON (schema 42) and SLO recording/alert rules with zero transitive deps.
@@ -139,7 +140,7 @@ dev = [
     "bandit==1.9.4",
     "zizmor==1.33.1",
     "pre-commit==4.7.0",
-    "hypothesis==6.170.40",
+    "hypothesis==6.170.41",
     "h11==0.16.0",
     "deptry==0.25.1",
     "mutmut==3.10.0",

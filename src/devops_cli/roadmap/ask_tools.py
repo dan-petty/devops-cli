@@ -1,16 +1,21 @@
-"""Ask-mode tools for roadmap jobs (#3915)."""
+"""Ask-mode research tools backed by the Qdrant research index (#3915, #4015, ADR 0066)."""
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Final
 
 from pydantic_ai.messages import ToolReturn
 
 from devops_cli.ai.page_text import PageText
+from devops_cli.ai.rag.embeddings import EmbeddingsError
+from devops_cli.ai.rag.qdrant import QdrantClientError
+from devops_cli.ai.research.store import ResearchHit, ResearchStore, build_research_store
 from devops_cli.ai.web_search import _guard, web_search
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.ai import SearchFailed, SearchQueryRefused
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.agent_run import (
@@ -21,28 +26,63 @@ from devops_cli.roadmap.agent_run import (
     error_answer,
     ok_answer,
 )
-from devops_cli.roadmap.ask_index import ResearchIndex, line_matches
 from devops_cli.roadmap.fence import code_fence
 from devops_cli.roadmap.page_fetch import PageFetch
 
+logger = logging.getLogger(__name__)
+
+# The most pages that one `grep` returns, so a store that grows across items stays one small answer
+# (#9211).
+GREP_PAGE_LIMIT: Final[int] = 5
+_LOOKUP_CANDIDATE_LIMIT: Final[int] = 5
+_DEFAULT_LOOKUP_SCORE_THRESHOLD: Final[float] = 0.85
+_INDEX_UNAVAILABLE_MESSAGE: Final[str] = "The research index is not available."
+_INDEX_UNAVAILABLE_NOTE: Final[str] = (
+    "\n\nNote: The research index is not available; this page was not stored."
+)
+_DEGRADABLE_ERRORS = (QdrantClientError, EmbeddingsError, ConfigurationError)
+
+
+def line_matches(text: str, term: str, compiled: re.Pattern[str] | None) -> bool:
+    """Whether one line of a page holds the term (case-insensitive) and matches the pattern."""
+    if term and term.casefold() not in text.casefold():
+        return False
+    return compiled is None or compiled.search(text) is not None
+
+
+def _frame_page(url: str, fetch_date: str, text: str, *, note: str = "") -> str:
+    """Render one fetched or stored page using the standard untrusted-data page frame."""
+    framed = MESSAGES.roadmap.page_fetch_frame.format(
+        url=url,
+        date=fetch_date,
+        cut="",
+        fence=code_fence(text),
+        text=text,
+    )
+    return f"{framed}{note}"
+
 
 class ResearchAsk:
-    """Ask-mode research coordinator reading the index before web search."""
+    """Ask-mode research coordinator reading the Qdrant index before web search."""
 
     def __init__(
         self,
-        index: ResearchIndex,
+        store: ResearchStore | None,
         pages: PageFetch,
         max_calls: int | None = None,
         search_fn: Callable[..., Any] | None = None,
+        *,
+        score_threshold: float = _DEFAULT_LOOKUP_SCORE_THRESHOLD,
     ) -> None:
-        self.index = index
+        self.store = store
         self.pages = pages
         if max_calls is None:
             max_calls = load_settings().roadmap.research.max_calls_per_run
         self.max_calls = max_calls
         self.calls = 0
         self._search_fn = search_fn
+        self.score_threshold = score_threshold
+        self._warned_unavailable = False
 
     @property
     def search_fn(self) -> Callable[..., Any] | None:
@@ -51,6 +91,42 @@ class ResearchAsk:
     @search_fn.setter
     def search_fn(self, value: Callable[..., Any] | None) -> None:
         self._search_fn = value
+
+    def _warn_unavailable_once(self, reason: str) -> None:
+        if not self._warned_unavailable:
+            self._warned_unavailable = True
+            logger.warning("Research index unavailable, degrading without storage: %s", reason)
+
+    def _lookup_stored(self, question: str) -> tuple[ResearchHit | None, bool]:
+        """Return `(hit, index_unavailable)` from the Qdrant research index."""
+        if self.store is None:
+            return None, True
+        try:
+            if not self.store.collection_available():
+                self._warn_unavailable_once(f"collection {self.store.collection_name} absent")
+                return None, True
+            hits = self.store.search_pages(question, limit=_LOOKUP_CANDIDATE_LIMIT)
+        except _DEGRADABLE_ERRORS as exc:
+            self._warn_unavailable_once(str(exc))
+            return None, True
+
+        for hit in hits:
+            if hit.question == question:
+                return hit, False
+        if hits and hits[0].score >= self.score_threshold:
+            return hits[0], False
+        return None, False
+
+    def _store_fetched(self, page: PageText, question: str) -> bool:
+        """Persist `page` in `ResearchStore`; return True when the index was unavailable."""
+        if self.store is None:
+            return True
+        try:
+            self.store.upsert(page, question)
+        except _DEGRADABLE_ERRORS as exc:
+            self._warn_unavailable_once(str(exc))
+            return True
+        return False
 
     def lookup(self, question: str = "") -> ToolReturn:
         """Answer a question from the research index first, or search and fetch if missing or stale."""
@@ -66,18 +142,16 @@ class ResearchAsk:
 
         self.calls += 1
 
-        record = self.index.lookup(question)
-        if record is not None and record.is_fresh():
-            self.pages.offer([record.source_url])
-            texts = MESSAGES.roadmap
-            framed = texts.page_fetch_frame.format(
-                url=record.source_url,
-                date=record.fetched_at.date().isoformat(),
-                cut="",
-                fence=code_fence(record.text),
-                text=record.text,
+        stored_hit, unavailable = self._lookup_stored(question)
+        if stored_hit is not None:
+            self.pages.offer([stored_hit.source_url])
+            return ok_answer(
+                _frame_page(
+                    stored_hit.source_url,
+                    stored_hit.fetch_date.date().isoformat(),
+                    stored_hit.text,
+                )
             )
-            return ok_answer(framed)
 
         try:
             search_fn = self._search_fn or web_search
@@ -93,16 +167,33 @@ class ResearchAsk:
         if not isinstance(outcome, PageText):
             return outcome
 
-        stored = self.index.store(question, outcome)
-        texts = MESSAGES.roadmap
-        framed = texts.page_fetch_frame.format(
-            url=stored.source_url,
-            date=stored.fetched_at.date().isoformat(),
-            cut="",
-            fence=code_fence(stored.text),
-            text=stored.text,
+        if not unavailable:
+            unavailable = self._store_fetched(outcome, question)
+
+        note = _INDEX_UNAVAILABLE_NOTE if unavailable else ""
+        return ok_answer(
+            _frame_page(
+                outcome.source_url,
+                outcome.fetched_at.date().isoformat(),
+                outcome.text,
+                note=note,
+            )
         )
-        return ok_answer(framed)
+
+    def _collect_grep_lines(
+        self, term: str, compiled: re.Pattern[str] | None
+    ) -> tuple[list[str], list[str]] | None:
+        """Scroll live pages and return `(lines, urls)`, or None when the index is unavailable."""
+        if self.store is None:
+            return None
+        try:
+            if not self.store.collection_available():
+                self._warn_unavailable_once(f"collection {self.store.collection_name} absent")
+                return None
+            return _match_live_pages(self.store.live_pages(), term, compiled)
+        except _DEGRADABLE_ERRORS as exc:
+            self._warn_unavailable_once(str(exc))
+            return None
 
     def grep(self, term: str = "", pattern: str = "") -> ToolReturn:
         """Search stored page text in the research index by exact term or regular expression.
@@ -130,19 +221,43 @@ class ResearchAsk:
 
         self.calls += 1
 
-        matches = self.index.grep(term=term or None, pattern=pattern or None)
-        lines = [
-            _match_line(match.source_url, number, text, term, compiled)
-            for match in matches
-            for number, text in enumerate(match.text.splitlines(), start=1)
-            if line_matches(text, term, compiled)
-        ]
+        collected = self._collect_grep_lines(term, compiled)
+        if collected is None:
+            return error_answer(_INDEX_UNAVAILABLE_MESSAGE)
+        lines, urls = collected
         if not lines:
             return empty_answer("No matching pages found in the research index.")
 
         answer, cap = cut_with_cap(lines)
-        self.pages.offer(match.source_url for match in matches)
+        self.pages.offer(urls)
         return cut_answer(answer, cap)
+
+
+def _match_live_pages(
+    pages: Any,
+    term: str,
+    compiled: re.Pattern[str] | None,
+) -> tuple[list[str], list[str]]:
+    """Collect matching `url:line:content` lines across up to `GREP_PAGE_LIMIT` unique pages."""
+    lines: list[str] = []
+    urls: list[str] = []
+    seen: set[str] = set()
+    for page in pages:
+        if page.source_url in seen:
+            continue
+        page_lines = [
+            _match_line(page.source_url, number, text, term, compiled)
+            for number, text in enumerate(page.text.splitlines(), start=1)
+            if line_matches(text, term, compiled)
+        ]
+        if not page_lines:
+            continue
+        seen.add(page.source_url)
+        urls.append(page.source_url)
+        lines.extend(page_lines)
+        if len(urls) >= GREP_PAGE_LIMIT:
+            break
+    return lines, urls
 
 
 def _match_line(
@@ -191,23 +306,33 @@ class ResearchToolset:
         return self.research.grep(term=term, pattern=pattern)
 
 
+def _try_build_store() -> ResearchStore | None:
+    """Build a non-creating `ResearchStore`, returning None when Qdrant is unconfigured or has no key."""
+    try:
+        return build_research_store(create_collection=False)
+    except _DEGRADABLE_ERRORS as exc:
+        logger.warning("Research index unavailable at startup, degrading: %s", exc)
+        return None
+
+
 def research_ask(
     pages: PageFetch | None,
     toolset: str | None = None,
-    index: ResearchIndex | None = None,
+    store: ResearchStore | None = None,
     max_calls: int | None = None,
     search_fn: Callable[..., Any] | None = None,
 ) -> ResearchAsk | None:
     """Build a ResearchAsk instance if page fetching is active, else None."""
     if pages is None:
         return None
-    if index is None:
-        index = ResearchIndex()
-    return ResearchAsk(index=index, pages=pages, max_calls=max_calls, search_fn=search_fn)
+    resolved_store = store if store is not None else _try_build_store()
+    return ResearchAsk(store=resolved_store, pages=pages, max_calls=max_calls, search_fn=search_fn)
 
 
 __all__ = [
+    "GREP_PAGE_LIMIT",
     "ResearchAsk",
     "ResearchToolset",
+    "line_matches",
     "research_ask",
 ]

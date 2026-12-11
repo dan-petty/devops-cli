@@ -71,8 +71,8 @@ A batch that gets vectors SHALL set the count of failed batches in a row back to
 - **WHEN** the run indexes seven files with one chunk in each batch, the batches of `file_b.py`, `file_c.py`, `file_e.py` and `file_f.py` fail each try, and the embedder embeds or refuses the batch of `file_d.py`
 - **THEN** the run sends the batch of `file_g.py`, and the index holds it
 
-### Requirement: A run with a skipped batch exits 1 at the end
-After it saves the cache and the counts, a run that skipped a batch SHALL raise `EmbeddingsError` with exit status 1, the first error, and each file that it did not index. The next run without `--force` SHALL embed those files again.
+### Requirement: A run with a skipped batch exits at the end
+After it saves the cache and the counts, a run that skipped a batch SHALL raise `EmbeddingsError` with the first error and each file that it did not index. The exit status is 75 when no skipped batch had a refused input, and 1 otherwise. The next run without `--force` SHALL embed those files again.
 
 #### Scenario: The next run embeds the skipped file
 - **WHEN** the embedder fails the batch of `file_b.py` on each try, and answers again after that run

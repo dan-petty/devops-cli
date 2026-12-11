@@ -59,17 +59,6 @@ The settings loader SHALL give a map with exactly the owner that the cluster ove
 - **WHEN** `uv run pre-commit run rumdl-check --files docs/CLUSTER.md` runs
 - **THEN** it exits 0
 
-### Requirement: The base ConfigMaps set both repository lists to an empty list
-`k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` SHALL set `service.repos` and `roadmap.resolve.repos` to an empty list, so the two lists stay equal.
-
-#### Scenario: The repository placeholder leaves the base
-- **WHEN** `git grep -n -F -e 'owner/repo' -- k8s/devops/configmap.yaml k8s/devops/configmap-sandbox.yaml` runs
-- **THEN** it prints no line and exits 1
-
-#### Scenario: Both lists are empty in both files
-- **WHEN** `git grep -n -F 'repos: []' -- k8s/devops/configmap.yaml k8s/devops/configmap-sandbox.yaml` runs
-- **THEN** it prints 4 lines, one under `service` and one under `roadmap.resolve` in each file, and exits 0
-
 ### Requirement: The base ConfigMaps set no App id
 `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` SHALL NOT set `service.github_app.app_id` or `service.github_app.installation_id`, and SHALL keep `service.github_app.installation_ids` as an empty map and `service.github_app.slug`.
 
@@ -91,3 +80,14 @@ The `Cluster overrides` row of `k8s/README.md` SHALL state that the base holds n
 #### Scenario: The changed Markdown passes its lint
 - **WHEN** `uv run pre-commit run rumdl-check --files k8s/README.md` runs
 - **THEN** it exits 0
+
+### Requirement: The base ConfigMaps set the repository list to an empty list
+`k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml` SHALL set `service.repos` to an empty list and SHALL hold no `roadmap.resolve.repos` key, so one repository list serves the Service and the resolve row.
+
+#### Scenario: The repository placeholder leaves the base
+- **WHEN** `git grep -n -F -e 'owner/repo' -- k8s/devops/configmap.yaml k8s/devops/configmap-sandbox.yaml` runs
+- **THEN** it prints no line and exits 1
+
+#### Scenario: One list is empty in both files
+- **WHEN** `git grep -n -F 'repos: []' -- k8s/devops/configmap.yaml k8s/devops/configmap-sandbox.yaml` runs
+- **THEN** it prints 2 lines, one under `service` in each file, and exits 0

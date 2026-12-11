@@ -138,6 +138,14 @@ spec:
                   name: valkey-roadmap-auth
                   key: brain
                   optional: true
+            # Collection-scoped HS256 JWT granting rw access on devops_research only (#4015).
+            # Optional so a missing Secret never stops the Service; the ask tools degrade.
+            - name: DEVOPS_CLI_QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: qdrant-research-token
+                  key: api-key
+                  optional: true
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_CONFIG_OVERRIDE

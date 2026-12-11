@@ -400,8 +400,23 @@ def github_identity() -> GitHubIdentity:
     return GitHubIdentity(key=github_token())
 
 
+def _token_from_file() -> str:
+    """The token in the file that `roadmap.resolve.github_token_file` names, or "" when the
+    setting is unset, the file is absent or the file is empty (#8884)."""
+    from devops_cli.config.settings import load_settings
+
+    path = load_settings().roadmap.resolve.github_token_file
+    if path is None or not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8").strip()
+
+
 def _lookup_github_token() -> str:
     """Run `gh auth token`; it applies GH_TOKEN, then GITHUB_TOKEN, then gh's stored login.
+
+    The file that `roadmap.resolve.github_token_file` names comes first: the init container of
+    the `roadmap-resolve` pod writes it, so the pod's `gh` and `git` children read a read-only
+    token and the main container holds no App key (#8884).
 
     The child is a `gh auth` call, so it gets the ambient tokens and never a pinned one. A timeout
     tries again, because a loaded host can start gh slower than the limit (#4940). Returns the
@@ -409,6 +424,8 @@ def _lookup_github_token() -> str:
     """
     from devops_cli.lang import ERRORS
 
+    if token := _token_from_file():
+        return token
     timeout = DEFAULT_GH_AUTH_TOKEN_TIMEOUT_SECONDS
 
     def _run_once() -> subprocess.CompletedProcess[str]:

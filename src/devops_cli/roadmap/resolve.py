@@ -576,8 +576,9 @@ def _apply_item_resolve(
 
 
 def render_resolve_plan(result: ResolveResult) -> str:
-    """Format a human-readable summary of `result` for CLI output."""
-    if not result.items:
+    """Format a human-readable summary of `result` for CLI output. A run that its spend cap stopped
+    before its first item names the stop, not "no items" (#8884)."""
+    if not result.items and not result.stopped:
         return "No items eligible for resolve."
     lines: list[str] = []
     for entry in result.items:
@@ -606,9 +607,11 @@ def dry_run_resolve(
     *,
     item: int | None = None,
     limit: int | None = None,
+    source: Path | None = None,
 ) -> ResolveResult:
-    """Build the planned GitHub request sequence for `devops roadmap resolve --dry-run`."""
-    reads, writes = resolve_requests(repo, item=item, limit=limit)
+    """Build the planned request sequence for `devops roadmap resolve --dry-run`: with no
+    `source`, it holds the clone that the run makes (#8884)."""
+    reads, writes = resolve_requests(repo, item=item, limit=limit, source=source)
     return ResolveResult(
         processed=0,
         skipped=0,
@@ -621,17 +624,16 @@ def dry_run_resolve(
 def run_resolve(
     store: RoadmapStore,
     *,
-    repo: str,
+    candidates: Sequence[Item],
     answerer: Answerer,
     reader: SourceReader,
-    item_number: int | None = None,
-    limit: int | None = None,
     plan_only: bool = False,
     now: datetime | None = None,
     max_questions: int = DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS,
     question_chain: ResolverChain[QuestionClassCase] | None = None,
 ) -> ResolveResult:
-    """Find, classify and answer open questions on eligible items of `repo`, and record them. Each
+    """Find, classify and answer the open questions of `candidates`, the items that
+    `select_resolve_candidates` returned, and record them. Each
     item gets answers for at most `max_questions` questions. A run
     that reaches its spend cap stops before the next item, with `stopped="spend_cap"`. An item
     whose answer run stopped gets the mark `resolve.failed_reason` and no input hash, so a later
@@ -639,14 +641,7 @@ def run_resolve(
     from devops_cli.roadmap.resolve_answer import SpendCapReachedError, answer_item
     from devops_cli.roadmap.resolve_measure import measure_useful
 
-    del repo
     current_now = now or datetime.now(UTC)
-    candidates = select_resolve_candidates(
-        store,
-        item_number=item_number,
-        limit=limit,
-        now=current_now,
-    )
     planned: list[ResolvedItemPlan] = []
     processed = 0
     skipped = 0

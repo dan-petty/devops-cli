@@ -31,13 +31,27 @@ def _exit_on_failure(action: str) -> Iterator[None]:
         raise typer.Exit(1) from exc
 
 
-def _target(repo: str | None) -> str:
-    """The repository: `--repo`, or the checkout's origin, which reads no network."""
-    target = repo or get_repo_origin_name(find_repo_root(Path.cwd()))
+def _target(repo: str | None, folder: Path | None = None) -> str:
+    """The repository: `--repo`, or the origin of the checkout at `folder` (the working folder
+    when it is absent), which reads no network."""
+    target = repo or get_repo_origin_name(find_repo_root(folder or Path.cwd()))
     if not target or "/" not in target:
         print_error("Cannot resolve the repository; pass --repo owner/name.")
         raise typer.Exit(1)
     return target
+
+
+def _row_targets(
+    repo: str | None, source: Path | None = None, item: int | None = None
+) -> list[str]:
+    """The repositories that a row run covers: the one repository of `--repo`, of the checkout at
+    `source`, or of `--item`, which names an item of one repository (the checkout of the working
+    folder when no other names it), else each repository of `service.repos` (#8884)."""
+    if repo is not None or source is not None or item is not None:
+        return [_target(repo, source)]
+    from devops_cli.config.settings import load_settings
+
+    return list(load_settings().service.repos)
 
 
 def _open_store(repo: str | None) -> tuple[str, RoadmapStore]:

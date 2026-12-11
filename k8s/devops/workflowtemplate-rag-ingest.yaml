@@ -42,10 +42,16 @@ spec:
           app.kubernetes.io/name: rag-ingest
           app.kubernetes.io/part-of: devops-cli-stack
       # Exit 75 means "try again later" in this project, so only that code retries. A defect or
-      # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
+      # a refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md). A retry waits 30 s, 1 min and
+      # 2 min, so that it gets past a fault of the embedding endpoint or of GitHub that lasts
+      # some minutes (#9373).
       retryStrategy:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
+        backoff:
+          duration: "30s"
+          factor: "2"
+          maxDuration: "10m"
       container:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
