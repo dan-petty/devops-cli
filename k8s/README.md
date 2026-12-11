@@ -516,7 +516,7 @@ To change the hourly GitHub request budget of the Service (`service.github_reque
 A change of a live value follows these rules:
 
 - On an Argo CD cluster, change shared defaults by a pull request to `k8s/devops/configmap.yaml` and cluster values by a pull request to the `devops-cli-config-overrides` patch in `dan-petty/homelab`. On a native cluster without Argo CD, change the value with `devops config set` ([AGENTS.md](../AGENTS.md) rule 12) and apply it with `devops k8s deploy-stack --stack devops`; `devops config set` keeps a copy of `config.yaml` and a record of the changed keys, with no value.
-- Do not change ConfigMap `devops-cli-config` with `kubectl edit` or `kubectl apply`. On an Argo CD cluster, the Argo CD self-heal reverts such a change, and on a native cluster the next `deploy-stack` replaces it, with no record left behind.
+- Do not change ConfigMap `devops-cli-config` with `kubectl edit` or `kubectl apply`. On an Argo CD cluster, Argo CD self-heal puts back each field that git holds; on a native cluster, the next `deploy-stack` replaces it. The API audit log records each writer when the API server writes an audit log (on the homelab since 2026-11-27, #6428).
 - deploy-stack also pushes the Secrets of its stack ([Cluster Secrets](#cluster-secrets)). An agent runs it only when `devops k8s push-secrets --stack <stack> --plan` shows no key `differs`, `missing` or `invalid`. Else the agent stops and comments the plan on the issue: it rotates a key whose row has a generator and a setting, and a person stores each other value, because an agent would see it. A person also rotates a credential that was exposed (printed, pasted, committed or leaked) or that needs a login at a provider, and an agent that finds such a credential files the item and stops.
 - Write a comment on the issue of the change. Give the key, the reason and the time in UTC, and no secret value.
 
@@ -529,6 +529,21 @@ When `deploy-stack` changes the `data` of `devops-cli-config`, it records the ch
 
 ```bash
 kubectl -n devops get configmap devops-cli-config-changes -o json | jq -r '.data[] | fromjson | select((.time | fromdateiso8601) >= (now - 604800)) | [.time, (.changed_settings | join(","))] | @tsv'
+```
+
+- **Seven-day API audit writer query (#6428):** run this command to list each non-dry-run write of the settings ConfigMaps (`devops-cli-config`, `devops-cli-config-overrides`, `devops-cli-config-sandbox`) in the last 7 days, with timestamp, user, verb, and field manager. The file name matches the API server `--audit-log-path` flag (`k3s-audit.log` on the homelab), and a cluster with more than one API server requires one read per server. Select the exact settings ConfigMap names with `IN(...)` rather than a `startswith("devops-cli-config")` prefix, because a prefix also matches `devops-cli-config-changes`, which `deploy-stack` patches by design:
+
+```bash
+kubectl get --raw "/api/v1/nodes/$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[0].metadata.name}')/proxy/logs/k3s-audit.log" \
+  | jq -r 'select(.objectRef.namespace == "devops" and (.objectRef.name | IN("devops-cli-config", "devops-cli-config-overrides", "devops-cli-config-sandbox")) and (.verb | IN("create", "update", "patch", "delete")) and (.requestURI | test("dryRun=All") | not) and ((.stageTimestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) >= (now - 604800))) | [.stageTimestamp, .user.username, .verb, ((.requestURI | capture("fieldManager=(?<m>[^&]+)") | .m) // "")] | @tsv'
+```
+
+  Read the field manager column as follows: `kubectl-edit` and `kubectl-patch` are direct edits; `argocd-controller` is an Argo CD sync; `kubectl-client-side-apply` is `deploy-stack` or a manual `kubectl apply` (compare against the `devops-cli-config-changes` query above to tell them apart).
+- **Audit metadata-only check (#6428):** run this command to count audit events carrying a `requestObject` or `responseObject` body. The output must be `0`:
+
+```bash
+kubectl get --raw "/api/v1/nodes/$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[0].metadata.name}')/proxy/logs/k3s-audit.log" \
+  | jq -s 'map(select(has("requestObject") or has("responseObject"))) | length'
 ```
 
 The budget counts what GitHub counts against the rate limit of the installation: a conditional request that GitHub answers with 304 (#3497) leaves the budget when its answer comes. A request with no answer stays in it, because GitHub may have counted it, and a gh command has no status to read. `devops_cli_github_requests_total` still counts every request with its `status`, so `sum(increase(devops_cli_github_requests_total{job="roadmap-service", status!="304"}[1h]))` is the budget's measure (#3939).
