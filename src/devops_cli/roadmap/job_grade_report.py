@@ -2577,6 +2577,7 @@ def _engine_section(report: GradeReport) -> list[str]:
         texts.grades_column_plans_build,
         texts.grades_column_tokens_success,
         texts.grades_column_sec_success,
+        texts.grades_column_infra,
     ]
     table_rows = [
         [
@@ -2596,6 +2597,7 @@ def _engine_section(report: GradeReport) -> list[str]:
             ),
             _number_text(entry.tokens_per_success),
             _number_text(entry.seconds_per_success),
+            _ratio_text(entry.infra_share),
         ]
         for job, repo, entry in engine_rows
     ]
