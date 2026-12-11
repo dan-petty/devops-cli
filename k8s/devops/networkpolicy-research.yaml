@@ -1,8 +1,10 @@
 # The roadmap Service calls SearXNG in namespace research on TCP 8080 (#3924, #5483). The roadmap
-# Service and the pod of the browser check Job call the browser server in namespace research on
-# TCP 3000 (#8050, #8122), and each of those two egress policies selects the label
-# `browser-client: "true"`. These policies add to `devops-default-perimeter-egress`, which gives
-# none of those ports. A stage Job pod and a runner Job pod get neither port.
+# Service, the pod of the browser check Job and the `browser-relay` pod call the browser server in
+# namespace research on TCP 3000 (#8050, #8122, #5348), and each of those two egress policies
+# selects the label `browser-client: "true"`. These policies add to
+# `devops-default-perimeter-egress`, which gives none of those ports (and `browser-relay` leaves
+# `devops-default-perimeter-egress`, getting CoreDNS only from `browser-relay-client`). A stage Job
+# pod and a runner Job pod get neither port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -52,9 +54,10 @@ spec:
 ---
 # The browser check runs in a Job of this namespace and calls the browser server in namespace
 # research on TCP 3000 (#8122). This egress selects the pods with the label
-# `browser-client: "true"` only, which are the pod of the browser check Job and the pods of
-# `roadmap-service`. The label probe pod carries no `browser-client` label, so it gets no egress
-# to the port and must get `ECONNREFUSED` on TCP 3000.
+# `browser-client: "true"` only, which are the pod of the browser check Job, the pods of
+# `roadmap-service` and the `browser-relay` pod (#5348). The label probe pod carries no
+# `browser-client` label, so it gets no egress to the port and must get `ECONNREFUSED` on TCP
+# 3000.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -76,3 +79,29 @@ spec:
       ports:
         - protocol: TCP
           port: 3000
+---
+# The browser relay leaves `devops-default-perimeter-egress` and gets only CoreDNS here (#5348).
+# Its `browser-client: "true"` label gets TCP 3000 to namespace research from `browser-check-client`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: browser-relay-client
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: browser-relay
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53

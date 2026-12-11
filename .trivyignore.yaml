@@ -31,3 +31,8 @@ misconfigurations:
       - k8s/devops/cronjob-research-sweep.yaml
     statement: Project service image from ghcr.io/dan-petty built by CI of this repository; the check trusts only cloud registries by default and no change of the manifest moves the registry (#8859)
     expired_at: 2026-12-13
+  - id: KSV-0125
+    paths:
+      - k8s/devops/browser-relay/deployment.yaml
+    statement: Docker Official Image nginx pinned by tag and digest on docker.io/library; the check trusts only cloud registries by default and no change of the manifest moves the registry (#4409, #5348)
+    expired_at: 2026-12-14
