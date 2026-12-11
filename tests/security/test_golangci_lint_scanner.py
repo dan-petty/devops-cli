@@ -436,3 +436,20 @@ def test_golangci_lint_is_applicable(tmp_path: Path) -> None:
     app2, reason2 = scanner.is_applicable(tmp_path)
     assert app2
     assert reason2 == ""
+
+
+def test_golangci_lint_scanner_reads_recorded_run_with_findings(
+    tmp_path: Path, process_fake: ProcessFake, scanner_fake: ScannerFake
+) -> None:
+    """`ScannerFake.script_run_with_findings` answers golangci-lint with its recorded 2.x SARIF
+    run, and `GolangciLintScanner` parses the recorded `govet` finding at `main.go:6` (#8532)."""
+    module = _go_module(tmp_path / "module")
+    _answer_go_env(process_fake, _toolchain(tmp_path / "go"), tmp_path / "gomodcache")
+    scanner_fake.script_run_with_findings(BIN_GOLANGCI_LINT)
+
+    outcome = GolangciLintScanner(tool_executor=scanner_fake).scan(module)
+
+    assert outcome.status == "ran"
+    assert len(outcome.findings) == 1
+    assert outcome.findings[0].location == "main.go:6"
+    assert "fmt.Printf" in outcome.findings[0].title
