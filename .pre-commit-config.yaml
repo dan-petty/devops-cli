@@ -326,6 +326,14 @@ repos:
         require_serial: true
         stages: [manual]
 
+      - id: pint
+        name: pint (product alert rules)
+        entry: pint --offline lint k8s/devops/monitoring/prometheus-rules-values.yaml
+        language: unsupported
+        files: ^(k8s/devops/monitoring/prometheus-rules-values\.yaml|\.pint\.hcl)$
+        pass_filenames: false
+        stages: [manual]
+
       # kubeconform validates the rendered product base against the OpenAPI schemas and the CRD
       # catalog at a pinned commit (#5084). A kind with no schema fails the hook. `pass_filenames`
       # is off: the check reads the render of `k8s/devops`, not the files of a commit.

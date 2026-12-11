@@ -132,6 +132,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
     _devtools("promtool", "gate:test"),
+    _devtools("pint", "gate:static", "hook:pint", check=("pint", "version")),
     _devtools("actionlint", "gate:static", "hook:actionlint"),
     _devtools("shellcheck", "hook:actionlint"),
     _devtools("trivy", "gate:static"),
