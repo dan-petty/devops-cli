@@ -34,6 +34,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from nacl.public import PrivateKey
 
 from devops_cli.ai.instruction_generator import scaffold_agent_instructions
+from devops_cli.config.constants import CONST_ROADMAP_WEBHOOK_EVENTS
 from devops_cli.config.defaults import DEFAULT_RAG_COLLECTION, DEFAULT_RAG_DOCS_COLLECTION
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.embeddings import FakeEmbedder
@@ -321,6 +322,9 @@ class RepositoryState:
     app_hook_config: dict[str, Any] | None = field(
         default_factory=lambda: {"url": WEBHOOK_URL, "content_type": "json", "secret": "********"}
     )
+    app_events: list[str] | None = field(
+        default_factory=lambda: sorted(CONST_ROADMAP_WEBHOOK_EVENTS)
+    )
     installed: bool = True
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
@@ -523,6 +527,15 @@ class RepositoryState:
             ("GET", rf"{repo}/hooks", lambda *_: github_json(self.hooks)),
             ("POST", rf"{repo}/hooks", self._create_hook),
             ("PATCH", rf"{repo}/hooks/(?P<id>\d+)", self._update_hook),
+            (
+                "GET",
+                r"/app",
+                lambda *_: (
+                    github_json({"id": 12345, "slug": "example-service", "events": self.app_events})
+                    if self.app_events is not None
+                    else github_json({"message": "Not Found"}, status=404)
+                ),
+            ),
             (
                 "GET",
                 r"/app/hook/config",

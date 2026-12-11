@@ -429,6 +429,17 @@ def app_webhook_config(app: GitHubApp) -> dict[str, Any]:
     return dict(data) if isinstance(data, Mapping) else {}
 
 
+def app_webhook_events(app: GitHubApp) -> frozenset[str]:
+    """Read the GitHub App subscribed webhook events via `GET /app` (#7274)."""
+    data, _ = app_get_page(app, "/app")
+    if not isinstance(data, Mapping):
+        return frozenset()
+    raw = data.get("events")
+    if not isinstance(raw, list):
+        return frozenset()
+    return frozenset(event for event in raw if isinstance(event, str))
+
+
 def repository_installed(app: GitHubApp, repo: str) -> bool:
     """Whether `app` is installed on `repo`: one `GET /repos/<repo>/installation` that the JWT of
     the App signs, so a person whose gh token cannot list installations can still read it (#6773).

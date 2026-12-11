@@ -382,6 +382,7 @@ READS: Final[tuple[tuple[int, str], ...]] = (
     (11, "GET /repos/{template}"),
     (11, "GET /repos/{repo}/pulls/{pull}"),
     (12, "GET /app/hook/config (JWT of the Service App)"),
+    (12, "GET /app (JWT of the Service App)"),
     (13, "git fetch origin main; git rev-parse HEAD origin/main; git status --porcelain"),
     (15, "Qdrant count and scroll of the points of the repository"),
     (
