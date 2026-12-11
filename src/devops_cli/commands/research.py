@@ -239,7 +239,9 @@ def sweep(
     ] = False,
 ) -> None:
     """File one intake candidate for each actionable finding that no issue carries."""
+    from devops_cli.ai.client.factory import get_task_model
     from devops_cli.core.repo import get_repo_origin_name
+    from devops_cli.research.judge import judge_limits_from_settings
     from devops_cli.research.sweep import (
         digest_lines,
         record_open_findings,
@@ -269,7 +271,8 @@ def sweep(
     found = find_advisories(
         inventory, watch=watch, github=GitHubAdvisoryClient(token=_optional_github_token())
     )
-    research_settings = load_settings().research
+    settings = load_settings()
+    research_settings = settings.research
     releases = build_release_report(
         inventory,
         watch=watch,
@@ -285,6 +288,9 @@ def sweep(
         confirm=confirm,
         releases=releases,
         max_candidates=research_settings.max_candidates_per_sweep,
+        inventory=inventory,
+        judge_model_factory=lambda: get_task_model("chat"),
+        judge_limits=judge_limits_from_settings(settings),
     )
     # A lookup with no answer makes the count incomplete: a gauge of zero would hide a finding.
     if not found.failures:

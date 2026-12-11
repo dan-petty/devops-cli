@@ -2992,6 +2992,11 @@ CONST_SCANNER_STDOUT_EXCERPT_CHARS: Final[int] = 100
 # Threat intelligence distributed caching
 CONST_THREAT_INTEL_CACHE_PREFIX: Final[str] = "valkey:threat_intel:domain"
 
+# Research sweep judge cache prefix and TTLs (#6569)
+CONST_VALKEY_RESEARCH_PREFIX: Final[str] = "valkey:threat_intel:research:v1"
+CONST_RESEARCH_JUDGED_TTL_SECONDS: Final[int] = 30 * 86400
+CONST_RESEARCH_DAILY_TOKENS_TTL_SECONDS: Final[int] = 2 * 86400
+
 # RAG embedding distributed caching
 CONST_VALKEY_EMBEDDING_PREFIX: Final[str] = "valkey:rag:embedding"
 

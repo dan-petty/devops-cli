@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Sequence
-from typing import Final
+from collections.abc import Callable, Sequence
+from datetime import date
+from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_RESEARCH_FINDING_MARKER,
@@ -29,15 +30,29 @@ from devops_cli.github.client import GitHubClient
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.research.advisories import advisory_requests
+from devops_cli.research.judge import (
+    JudgeLimits,
+    JudgeVerdict,
+    file_judged_findings,
+    judge_limits_from_settings,
+    judge_records,
+)
 from devops_cli.research.models import (
     AdvisoryFinding,
     AdvisoryReport,
     Ecosystem,
     Inventory,
+    JudgedSweepEntry,
     ReleaseReport,
     SweepEntry,
     SweepReport,
     SweepResult,
+)
+from devops_cli.research.sweep_judge import (
+    SweepCorpus,
+    SweepJudgeMemory,
+    SweepJudgeRecord,
+    build_judge_records,
 )
 from devops_cli.research.watch import WatchList
 from devops_cli.roadmap.intake.intake import (
@@ -287,6 +302,196 @@ def _validated_candidates(
     return candidates
 
 
+def _file_judged_finding(
+    finding: Any,
+    rec: SweepJudgeRecord,
+    *,
+    corpus: SweepCorpus,
+    repo: str,
+    store: RoadmapStore,
+    model: IntakeModel,
+    confirm: bool,
+) -> int | None:
+    """File one kept judged `yes` finding via `file_judged_findings` and return its issue number."""
+    filed_number: list[int | None] = []
+
+    def _file_one(candidate: NewCandidate) -> None:
+        res = intake_candidate(store, candidate, repo=repo, model=model, confirm=confirm)
+        filed_number.append(res.number)
+
+    file_judged_findings([(finding, rec)], corpus, _file_one)
+    return filed_number[0] if filed_number else None
+
+
+def _apply_judge_outcomes(
+    outcomes: Sequence[Any],
+    *,
+    record_by_id: dict[str, SweepJudgeRecord],
+    corpus: SweepCorpus,
+    memory: SweepJudgeMemory,
+    repo: str,
+    store: RoadmapStore,
+    model: IntakeModel,
+    confirm: bool,
+    remaining_candidates: int,
+) -> tuple[list[JudgedSweepEntry], int, int]:
+    """Process each judge outcome: drop bad citations, file or defer `yes` verdicts, update cache."""
+    judged_entries: list[JudgedSweepEntry] = []
+    dropped = 0
+    deferred = 0
+    slots_left = remaining_candidates
+
+    for outcome in outcomes:
+        rec = record_by_id.get(outcome.record_id)
+        if rec is None:
+            continue
+        finding = outcome.finding
+        if finding is None:
+            memory.mark_judged(rec.id, rec.text)
+            continue
+        if not outcome.kept:
+            dropped += 1
+            memory.mark_judged(rec.id, rec.text)
+            judged_entries.append(
+                JudgedSweepEntry(
+                    record_id=rec.id,
+                    verdict=finding.affects_us.value,
+                    reason=finding.why,
+                    dropped=True,
+                )
+            )
+            continue
+        if finding.affects_us == JudgeVerdict.yes:
+            if slots_left > 0:
+                issue_num = _file_judged_finding(
+                    finding,
+                    rec,
+                    corpus=corpus,
+                    repo=repo,
+                    store=store,
+                    model=model,
+                    confirm=confirm,
+                )
+                slots_left -= 1
+                memory.mark_judged(rec.id, rec.text)
+                judged_entries.append(
+                    JudgedSweepEntry(
+                        record_id=rec.id,
+                        verdict=finding.affects_us.value,
+                        reason=finding.why,
+                        issue=issue_num,
+                    )
+                )
+            else:
+                deferred += 1
+                # Deferred yes findings stay uncached so the next sweep re-judges and files them.
+                judged_entries.append(
+                    JudgedSweepEntry(
+                        record_id=rec.id,
+                        verdict=finding.affects_us.value,
+                        reason=finding.why,
+                        deferred=True,
+                    )
+                )
+            continue
+
+        memory.mark_judged(rec.id, rec.text)
+        judged_entries.append(
+            JudgedSweepEntry(
+                record_id=rec.id,
+                verdict=finding.affects_us.value,
+                reason=finding.why,
+            )
+        )
+
+    return judged_entries, dropped, deferred
+
+
+def _resolve_effective_limits(
+    judge_limits: JudgeLimits | None,
+    memory: SweepJudgeMemory,
+    today: date | None,
+) -> JudgeLimits:
+    if judge_limits is None:
+        from devops_cli.config.settings import load_settings
+
+        base_limits = judge_limits_from_settings(load_settings())
+    else:
+        base_limits = judge_limits
+    return JudgeLimits(
+        record_limit=base_limits.record_limit,
+        daily_token_limit=base_limits.daily_token_limit,
+        tokens_used_today=base_limits.tokens_used_today + memory.tokens_used(today),
+    )
+
+
+def _run_judge_step(
+    *,
+    unfiled_findings: Sequence[AdvisoryFinding],
+    unique_findings: Sequence[AdvisoryFinding],
+    releases: ReleaseReport | None,
+    inventory: Inventory | None,
+    repo: str,
+    store: RoadmapStore,
+    model: IntakeModel,
+    confirm: bool,
+    remaining_candidates: int,
+    judge_model: Any,
+    judge_model_factory: Callable[[], Any] | None,
+    judge_limits: JudgeLimits | None,
+    judge_memory: SweepJudgeMemory | None,
+    rag_search: Callable[[str, int], list[dict[str, Any]]] | None,
+    today: date | None,
+) -> tuple[list[JudgedSweepEntry], int, int, str, int]:
+    """Evaluate new unfiled findings and release records with the research judge (#6569)."""
+    all_records = build_judge_records(unfiled_findings, releases)
+    if not all_records:
+        return [], 0, 0, "", 0
+
+    memory = judge_memory or SweepJudgeMemory()
+    new_records = [rec for rec in all_records if not memory.is_judged(rec.id, rec.text)]
+    if not new_records:
+        return [], 0, 0, "", 0
+
+    resolved_model = (
+        judge_model
+        if judge_model is not None
+        else (judge_model_factory() if judge_model_factory is not None else None)
+    )
+    if resolved_model is None:
+        return [], 0, 0, "", 0
+
+    corpus = SweepCorpus(
+        records=all_records,
+        inventory=inventory,
+        findings=unique_findings,
+        search_fn=rag_search,
+    )
+    effective_limits = _resolve_effective_limits(judge_limits, memory, today)
+    judge_report = judge_records(new_records, corpus, resolved_model, limits=effective_limits)
+    if judge_report.tokens_used > 0:
+        memory.add_tokens(judge_report.tokens_used, today)
+
+    judged_entries, dropped, deferred = _apply_judge_outcomes(
+        judge_report.outcomes,
+        record_by_id={rec.id: rec for rec in new_records},
+        corpus=corpus,
+        memory=memory,
+        repo=repo,
+        store=store,
+        model=model,
+        confirm=confirm,
+        remaining_candidates=remaining_candidates,
+    )
+    unread = (
+        max(0, len(new_records) - len(judge_report.outcomes) - len(judge_report.withheld))
+        if judge_report.stop is not None
+        else 0
+    )
+    stop_setting = judge_report.stop.setting if judge_report.stop is not None else ""
+    return judged_entries, dropped, unread, stop_setting, deferred
+
+
 def run_sweep(
     report: AdvisoryReport,
     *,
@@ -297,6 +502,13 @@ def run_sweep(
     client: GitHubClient | None = None,
     releases: ReleaseReport | None = None,
     max_candidates: int | None = None,
+    inventory: Inventory | None = None,
+    judge_model: Any = None,
+    judge_model_factory: Callable[[], Any] | None = None,
+    judge_limits: JudgeLimits | None = None,
+    judge_memory: SweepJudgeMemory | None = None,
+    rag_search: Callable[[str, int], list[dict[str, Any]]] | None = None,
+    today: date | None = None,
 ) -> SweepReport:
     """Sweep the findings of `report`: file each actionable finding that no issue carries.
 
@@ -305,7 +517,9 @@ def run_sweep(
     duplicate flag stays on: the entry keeps `possible_duplicate`, and nothing is closed. A write
     that fails stops the sweep, and each issue filed before it carries its marker, so the next
     sweep leaves that finding out. At most `max_candidates` new candidates are filed, ordered by
-    severity then advisory id, leaving the rest for the next run (#3908).
+    severity then advisory id, leaving the rest for the next run (#3908). When `judge_model` or
+    `judge_model_factory` is given, new unfiled findings and release records are judged after the
+    deterministic rule (#6569).
     """
     limit = (
         int(setting_default("research.max_candidates_per_sweep"))
@@ -318,10 +532,12 @@ def run_sweep(
     carriers = _carriers(repo, client) if candidates else {}
     entries: list[SweepEntry] = []
     pending: list[AdvisoryFinding] = []
+    unfiled_findings: list[AdvisoryFinding] = []
     for finding in unique:
         identity = source_id(finding)
         if identity not in candidates:
             entries.append(_entry(finding, SweepResult.NOT_ACTIONABLE))
+            unfiled_findings.append(finding)
         elif identity in carriers:
             entries.append(_entry(finding, SweepResult.FILED_BEFORE, issue=carriers[identity]))
         else:
@@ -334,8 +550,43 @@ def run_sweep(
             store, candidates[source_id(finding)], repo=repo, model=model, confirm=confirm
         )
         entries.append(_outcome_entry(finding, outcome))
+
+    judged_entries: list[JudgedSweepEntry] = []
+    judge_dropped = 0
+    judge_unread = 0
+    judge_stop_setting = ""
+    if judge_model is not None or judge_model_factory is not None:
+        (
+            judged_entries,
+            judge_dropped,
+            judge_unread,
+            judge_stop_setting,
+            judge_deferred,
+        ) = _run_judge_step(
+            unfiled_findings=unfiled_findings,
+            unique_findings=unique,
+            releases=releases,
+            inventory=inventory,
+            repo=repo,
+            store=store,
+            model=model,
+            confirm=confirm,
+            remaining_candidates=max(0, limit - len(selected)),
+            judge_model=judge_model,
+            judge_model_factory=judge_model_factory,
+            judge_limits=judge_limits,
+            judge_memory=judge_memory,
+            rag_search=rag_search,
+            today=today,
+        )
+        deferred += judge_deferred
+
     return SweepReport(
         entries=entries,
+        judged=judged_entries,
+        judge_dropped=judge_dropped,
+        judge_unread=judge_unread,
+        judge_stop_setting=judge_stop_setting,
         open_findings=open_findings(report.findings),
         failed=len(report.failures),
         deferred=deferred,
@@ -348,10 +599,42 @@ def record_open_findings(report: SweepReport) -> None:
         emit(RESEARCH_OPEN_FINDINGS, count, {"severity": bounded_label(severity.lower())})
 
 
+def _judged_digest_lines(report: SweepReport) -> list[str]:
+    texts = MESSAGES.research
+    lines: list[str] = []
+    for judged in report.judged:
+        if judged.dropped:
+            template = texts.sweep_judged_dropped
+        elif judged.deferred:
+            template = texts.sweep_judged_deferred
+        elif judged.issue is not None:
+            template = texts.sweep_judged_filed
+        elif judged.verdict == JudgeVerdict.yes.value:
+            template = texts.sweep_judged_planned
+        else:
+            template = texts.sweep_judged_other
+        lines.append(
+            template.format(
+                record_id=judged.record_id,
+                verdict=judged.verdict,
+                reason=judged.reason,
+                number=judged.issue,
+            )
+        )
+    if report.judge_unread:
+        lines.append(
+            texts.sweep_judge_unread.format(
+                count=report.judge_unread,
+                setting=report.judge_stop_setting or "research.judge.record_limit",
+            )
+        )
+    return lines
+
+
 def digest_lines(report: SweepReport) -> list[str]:
     """The digest of a sweep: one line for each finding with its result, then a summary."""
     texts = MESSAGES.research
-    if not report.entries:
+    if not report.entries and not report.judged and not report.judge_unread:
         return [texts.sweep_none]
     templates = {
         SweepResult.FILED: texts.sweep_filed,
@@ -373,19 +656,21 @@ def digest_lines(report: SweepReport) -> list[str]:
         if entry.possible_duplicate is not None:
             line += " " + texts.sweep_possible_duplicate.format(number=entry.possible_duplicate)
         lines.append(line)
-    counted = Counter(entry.result for entry in report.entries)
-    severities = ", ".join(
-        f"{severity.lower()} {count}" for severity, count in report.open_findings.items()
-    )
-    lines.append(
-        texts.sweep_summary.format(
-            filed=counted[SweepResult.FILED],
-            planned=counted[SweepResult.PLANNED],
-            before=counted[SweepResult.FILED_BEFORE],
-            other=counted[SweepResult.NOT_ACTIONABLE] + counted[SweepResult.SKIPPED],
-            severities=severities,
+    if report.entries:
+        counted = Counter(entry.result for entry in report.entries)
+        severities = ", ".join(
+            f"{severity.lower()} {count}" for severity, count in report.open_findings.items()
         )
-    )
+        lines.append(
+            texts.sweep_summary.format(
+                filed=counted[SweepResult.FILED],
+                planned=counted[SweepResult.PLANNED],
+                before=counted[SweepResult.FILED_BEFORE],
+                other=counted[SweepResult.NOT_ACTIONABLE] + counted[SweepResult.SKIPPED],
+                severities=severities,
+            )
+        )
+    lines.extend(_judged_digest_lines(report))
     if report.deferred:
         lines.append(texts.sweep_deferred.format(count=report.deferred))
     return lines
