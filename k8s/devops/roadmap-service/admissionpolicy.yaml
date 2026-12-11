@@ -30,8 +30,8 @@
 # fixed row.
 # Not pinned: the tag or digest of the image, the args and the plain `env` values of a runner Job
 # but its worker count, the values of the plain `env` of a stage Job but its token repository,
-# `nodeSelector`, `tolerations`, `hostUsers` and the number of Jobs (docs/CLUSTER.md, Runner Jobs
-# and Stage Jobs).
+# its overrides path and its roadmap state user, `nodeSelector`, `tolerations`, `hostUsers` and
+# the number of Jobs (docs/CLUSTER.md, Runner Jobs and Stage Jobs).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -216,7 +216,9 @@ spec:
     # A plain value can change where a key goes, such as a base URL of the gateway, so a stage Job
     # sets only the plain env values of cronjob-stage.yaml and of `stage_job_env` (keep the list
     # equal to both). Its GitHub token names the repository of `--repo` and no other
-    # (#2667), and the Job refuses to run as the App without it.
+    # (#2667), and the Job refuses to run as the App without it. The ACL user of the roadmap state
+    # Valkey is `sweep`, and only on `prepare` and `publish`: the two containers that read the
+    # password of that user (#9486).
     - expression: >-
         !variables.stage || variables.containers.all(c, has(c.env) &&
         c.env.exists(e, e.name == "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" &&
@@ -227,9 +229,12 @@ spec:
         "DO_NOT_TRACK", "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY",
         "OPENSPEC_NO_UPDATE_CHECK", "PYDANTIC_AI_NO_BANNER",
         "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY", "DEVOPS_CLI_ROADMAP_STAGE_JOB",
-        "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE", "DEVOPS_CLI_VALKEY_USER"] &&
-        (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")))))
-      message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
+        "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE", "DEVOPS_CLI_VALKEY_USER",
+        "DEVOPS_CLI_ROADMAP_STATE_USER"] &&
+        (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
+        (e.name != "DEVOPS_CLI_ROADMAP_STATE_USER" || (has(e.value) && e.value == "sweep" &&
+        c.name in ["prepare", "publish"])))))
+      message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, DEVOPS_CLI_ROADMAP_STATE_USER only as sweep on prepare and publish, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
       reason: Forbidden
     # CronJob devops-cli-planner-run sets the 512Mi emptyDir.sizeLimit directly because
     # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
