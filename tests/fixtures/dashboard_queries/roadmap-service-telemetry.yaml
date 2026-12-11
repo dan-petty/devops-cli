@@ -436,3 +436,67 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_tokens_per_success:ratio7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 12000
+
+  - name: kube-state-metrics pod labels and phase gauges count running roadmap row pods (#8374)
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'kube_pod_labels{namespace="devops", pod="impl-1", label_app_kubernetes_io_component="roadmap-implement", label_roadmap_devops_cli_owner="example", label_roadmap_devops_cli_repo="one", label_roadmap_devops_cli_item="42", label_workflows_argoproj_io_workflow="wf-impl-1"}'
+        values: "1 1 1"
+      - series: 'kube_pod_status_phase{namespace="devops", pod="impl-1", phase="Running"}'
+        values: "1 1 1"
+      - series: 'kube_pod_labels{namespace="devops", pod="impl-done", label_app_kubernetes_io_component="roadmap-implement", label_roadmap_devops_cli_owner="example", label_roadmap_devops_cli_repo="two"}'
+        values: "1 1 1"
+      - series: 'kube_pod_status_phase{namespace="devops", pod="impl-done", phase="Running"}'
+        values: "0 0 0"
+      - series: 'kube_pod_labels{namespace="devops", pod="split-1", label_app_kubernetes_io_component="roadmap-split", label_workflows_argoproj_io_workflow="wf-split-1"}'
+        values: "1 1 1"
+      - series: 'kube_pod_status_phase{namespace="devops", pod="split-1", phase="Running"}'
+        values: "1 1 1"
+      - series: 'argo_workflows_gauge{phase="Pending"}'
+        values: "2 2 2"
+      - series: 'argo_workflows_gauge{phase="Running"}'
+        values: "1 1 1"
+    promql_expr_test:
+      - panel: "Runs in flight: running row pods by repository and row"
+        ref_id: A
+        variables: {}
+        expr: 'sum by (label_app_kubernetes_io_component, repo) (label_replace(label_join(kube_pod_labels{namespace="devops",label_app_kubernetes_io_component=~"roadmap-.+"} and on (pod) (kube_pod_status_phase{namespace="devops",phase="Running"} == 1), "repo", "/", "label_roadmap_devops_cli_owner", "label_roadmap_devops_cli_repo"), "repo", "all", "repo", "/"))'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{label_app_kubernetes_io_component="roadmap-implement", repo="example/one"}'
+            value: 1
+          - labels: '{label_app_kubernetes_io_component="roadmap-split", repo="all"}'
+            value: 1
+      - panel: "Queue: pending workflows"
+        ref_id: A
+        variables: {}
+        expr: 'sum(argo_workflows_gauge{phase="Pending"})'
+        eval_time: 30m
+        exp_samples:
+          - labels: '{}'
+            value: 2
+
+  - name: argo workflowtemplate trigger counter tracks failed roadmap workflows by template (#8376)
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Failed"}'
+        values: "0+0.25x8"
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Error"}'
+        values: "0+0.125x8"
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}'
+        values: "0+0.625x8"
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="rag-ingest", phase="Failed"}'
+        values: "0+0.375x8"
+    promql_expr_test:
+      - panel: "Errors: failed roadmap workflows by WorkflowTemplate in the range"
+        ref_id: A
+        variables: { __range: 2h }
+        expr: 'sum by (name) (increase(argo_workflows_workflowtemplate_triggered_total{name=~"roadmap-.+",phase=~"Error|Failed"}[$__range])) > 0'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{name="roadmap-resolve"}'
+            value: 2
+          - labels: '{name="roadmap-split"}'
+            value: 1

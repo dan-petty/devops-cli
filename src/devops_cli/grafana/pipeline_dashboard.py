@@ -8,7 +8,7 @@ from typing import Final
 from devops_cli.config import constants
 from devops_cli.grafana.schema import Dashboard, Panel, Target
 
-_METRIC_NAME_RE: Final = re.compile(r"devops_cli_[a-z0-9_]+")
+_METRIC_NAME_RE: Final = re.compile(r"\bdevops_cli_[a-z0-9_]+")
 _BY_REPO_RE: Final = re.compile(r"\bby\s*\([^)]*\brepo\b")
 _MIN_GAUGE_WINDOW_SECONDS: Final = 3600
 
