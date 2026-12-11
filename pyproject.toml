@@ -93,10 +93,10 @@ dependencies = [
     "botocore==1.44.23",
     "python-ulid==4.2.0",
     "loky==3.7.0",
-    "playwright==1.65.3",
+    "playwright==1.66.0",
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
-    "filelock==4.4.2",
+    "filelock==4.5.0",
     "feedparser==6.0.14",
     "pyjwt==2.15.1",
     "durationpy==0.12",
@@ -158,7 +158,7 @@ dev = [
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
     "types-psutil==7.2.2.20261206",
-    "pytest-env==1.9.1",
+    "pytest-env==1.10.0",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.
