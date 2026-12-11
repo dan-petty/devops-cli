@@ -2273,6 +2273,113 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "description": "Shared Valkey halt state by GitHub App installation and missing sentinel flag (#4563).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 65
+      },
+      "id": 909,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "title": "State: shared state halt and sentinel status",
+      "type": "stat",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (installation) (last_over_time(devops_cli_service_halted{job=~\"$job\"}[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "halted {{installation}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(last_over_time(devops_cli_service_shared_state_sentinel_missing{job=~\"$job\"}[5m])) or vector(0)",
+          "instant": true,
+          "legendFormat": "sentinel missing",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Measured clock skew in seconds between the roadmap Service pod and valkey-roadmap (#4563).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "drawStyle": "line"
+          },
+          "min": 0,
+          "unit": "s"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 65
+      },
+      "id": 910,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "title": "State: shared state clock skew",
+      "type": "timeseries",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(last_over_time(devops_cli_service_clock_skew_seconds{job=~\"$job\"}[5m]))",
+          "legendFormat": "skew",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "description": "Rounds of a lane whose job raised an error before its first row, in the range (#3666). A round that fails before its rows counts no job, so the job panels miss it.",
       "fieldConfig": {
         "defaults": {

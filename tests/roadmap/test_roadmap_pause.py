@@ -59,6 +59,10 @@ def test_service_poll_skips_launch_while_paused_and_logs_end_time(
     """Service `_poll` while paused calls no `job_launcher.launch`, logs pause end time, and never evicts running Jobs (#7454)."""
     now = datetime(2026, 11, 27, 17, 0, 0, tzinfo=UTC)
     clock.move_to(now)
+    from devops_cli.roadmap.shared_state import SharedState
+    from tests.support.fakes.valkey import valkey_client_on
+
+    SharedState(valkey_client_on(valkey_server), "default").write_sentinel()
     assert cli("roadmap", "pause", "--until", "2026-11-27T18:00:00Z").exit_code == 0
 
     launched: list[str] = []
@@ -121,6 +125,10 @@ def test_resume_clears_pause_so_next_poll_launches(
     """`devops roadmap resume` deletes `roadmap:pause` so the next Service poll launches work (#7454)."""
     now = datetime(2026, 11, 27, 17, 0, 0, tzinfo=UTC)
     clock.move_to(now)
+    from devops_cli.roadmap.shared_state import SharedState
+    from tests.support.fakes.valkey import valkey_client_on
+
+    SharedState(valkey_client_on(valkey_server), "default").write_sentinel()
     assert cli("roadmap", "pause", "--until", "2026-11-27T18:00:00Z").exit_code == 0
 
     raw_client = FakeValkey(server=valkey_server, decode_responses=True)

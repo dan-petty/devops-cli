@@ -356,7 +356,8 @@ class RoundPause:
 
     def _read_round_hold_with_wait(self, stop_event: threading.Event | None) -> str | None:
         """Read `round_hold`, retrying up to `self._wait_seconds` when Valkey is unreachable."""
-        assert self._shared_state is not None
+        if self._shared_state is None:
+            return None
         waited = 0.0
         while True:
             try:
