@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.328.0](https://github.com/dan-petty/devops-cli/compare/v0.327.4...v0.328.0) (2026-12-11)
+
+
+### Features
+
+* **pr:** pr close and pr ready pass gh arguments ([#9406](https://github.com/dan-petty/devops-cli/issues/9406)) ([d631504](https://github.com/dan-petty/devops-cli/commit/d631504bc719d5e5ec7727cd1f13bb24b60127f6)), closes [#5908](https://github.com/dan-petty/devops-cli/issues/5908)
+* **service:** share GitHub windows, holds, halt, and marks in Valkey ([#9397](https://github.com/dan-petty/devops-cli/issues/9397)) ([45eb67e](https://github.com/dan-petty/devops-cli/commit/45eb67e2c9b12533bbe8dee9fe92b9796501cc75))
+
+
+### Bug Fixes
+
+* **ci:** align code scanning configs a pull request uploads ([#9403](https://github.com/dan-petty/devops-cli/issues/9403)) ([e7cb48f](https://github.com/dan-petty/devops-cli/commit/e7cb48fcf3516a52fde700a16537937a7acadc55))
+
+
+### Performance Improvements
+
+* **docs:** batch git reads in adr-path-history hook ([#9401](https://github.com/dan-petty/devops-cli/issues/9401)) ([b241892](https://github.com/dan-petty/devops-cli/commit/b241892679ca3578f76b5326f7ec308b36f520fb))
+
 ## [0.327.4](https://github.com/dan-petty/devops-cli/compare/v0.327.3...v0.327.4) (2026-12-11)
 
 
