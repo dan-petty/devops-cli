@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -217,9 +217,21 @@ def _webhook_url_is_default(settings: Settings) -> bool:
     return settings.service.webhook_url == str(setting_default(_WEBHOOK_URL))
 
 
+def webhook_events_step(missing: Sequence[str]) -> PersonStep:
+    """The step for a person that adds missing events on the App settings page. It names no
+    secret (#7274)."""
+    events = ", ".join(sorted(missing))
+    return PersonStep(
+        f"Subscribe the GitHub App to the missing webhook events ({events}) on the "
+        f"Permissions & events page of the App settings.",
+        DOC_WEBHOOKS,
+    )
+
+
 def webhook_row(ctx: RowContext, settings: Settings) -> Row:
-    """Row 12: checks the GitHub App webhook config via `GET /app/hook/config` (#4417)."""
-    from devops_cli.github.app_installation import app_webhook_config
+    """Row 12: checks the GitHub App webhook config via `GET /app/hook/config` (#4417) and its
+    subscribed events via `GET /app` (#7274)."""
+    from devops_cli.github.app_installation import app_webhook_config, app_webhook_events
 
     name = "Webhook"
     if _webhook_url_is_default(settings):
@@ -246,19 +258,34 @@ def webhook_row(ctx: RowContext, settings: Settings) -> Row:
             12, name, RowState.NOT_READABLE, reason=exc.message, steps=(webhook_step(settings),)
         )
     url = settings.service.webhook_url
-    if (
+    if not (
         config.get("url") == url
         and config.get("content_type") == "json"
         and ("secret" not in config or bool(config["secret"]))
     ):
-        return Row(12, name, RowState.PRESENT)
-    return Row(
-        12,
-        name,
-        RowState.PERSON,
-        reason=f"App webhook does not match {url}",
-        steps=(webhook_step(settings),),
-    )
+        return Row(
+            12,
+            name,
+            RowState.PERSON,
+            reason=f"App webhook does not match {url}",
+            steps=(webhook_step(settings),),
+        )
+    try:
+        events = app_webhook_events(app)
+    except DevOpsCLIError as exc:
+        return Row(
+            12, name, RowState.NOT_READABLE, reason=exc.message, steps=(webhook_step(settings),)
+        )
+    missing = sorted(CONST_ROADMAP_WEBHOOK_EVENTS - events)
+    if missing:
+        return Row(
+            12,
+            name,
+            RowState.PERSON,
+            reason=f"App webhook lacks events: {', '.join(missing)}",
+            steps=(webhook_events_step(missing),),
+        )
+    return Row(12, name, RowState.PRESENT)
 
 
 def _git(workdir: Path, *args: str) -> str | None:

@@ -12,7 +12,10 @@ from typing import Any
 import pytest
 import yaml
 
-from devops_cli.config.constants import CONST_OPENSPEC_CONFIG_PATH
+from devops_cli.config.constants import (
+    CONST_OPENSPEC_CONFIG_PATH,
+    CONST_ROADMAP_WEBHOOK_EVENTS,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard import model
@@ -555,6 +558,69 @@ def test_row_12_is_not_readable_when_app_hook_config_fails(
 ) -> None:
     """An unreadable GET /app/hook/config makes row 12 NOT_READABLE with a setup step."""
     onboard_github.state.app_hook_config = None
+
+    report = _run(onboard_github, only=frozenset({12}))
+
+    row = _row(report, 12)
+    assert row.state is RowState.NOT_READABLE
+    assert row.steps
+
+
+def test_row_12_reports_person_when_app_omits_required_webhook_event(
+    onboard_github: OnboardHarness,
+) -> None:
+    """Row 12 reads GET /app and reports PERSON with a secret-free step naming missing events
+    and the Permissions & events settings page, without sending writes (#7274)."""
+    known_secret = "whsec-known-test-secret-7274"
+    onboard_github.state.app_hook_config = {
+        "url": WEBHOOK_URL,
+        "content_type": "json",
+        "secret": known_secret,
+    }
+    onboard_github.state.app_events = sorted(CONST_ROADMAP_WEBHOOK_EVENTS - {"issues"})
+
+    report = _run(onboard_github, confirm=True, only=frozenset({12}))
+
+    row = _row(report, 12)
+    assert row.state is RowState.PERSON
+    assert len(row.steps) == 1
+    assert "issues" in row.steps[0].text
+    assert "Permissions & events" in row.steps[0].text
+    assert known_secret not in row.steps[0].text
+    assert known_secret not in render_report(report)
+    app_gets = [
+        req for req in onboard_github.api.sent if req.method == "GET" and req.url.path == "/app"
+    ]
+    assert len(app_gets) == 1
+    assert onboard_github.writes() == []
+    assert not any(
+        req.method in {"POST", "PATCH", "PUT", "DELETE"} for req in onboard_github.api.sent
+    )
+
+
+def test_row_12_is_present_when_app_subscribes_to_every_required_webhook_event(
+    onboard_github: OnboardHarness,
+) -> None:
+    """An App whose events list holds every required event reports PRESENT with no step (#7274)."""
+    _store_hook_secret(onboard_github)
+    onboard_github.state.app_events = sorted((*CONST_ROADMAP_WEBHOOK_EVENTS, "ping"))
+
+    report = _run(onboard_github, confirm=True, only=frozenset({12}))
+
+    row = _row(report, 12)
+    assert row.state is RowState.PRESENT
+    assert row.steps == ()
+    assert [
+        req for req in onboard_github.api.sent if req.method == "GET" and req.url.path == "/app"
+    ]
+
+
+def test_row_12_is_not_readable_when_app_endpoint_fails(
+    onboard_github: OnboardHarness,
+) -> None:
+    """An unreadable GET /app makes row 12 NOT_READABLE with a setup step (#7274)."""
+    _store_hook_secret(onboard_github)
+    onboard_github.state.app_events = None
 
     report = _run(onboard_github, only=frozenset({12}))
 
