@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.329.0](https://github.com/dan-petty/devops-cli/compare/v0.328.0...v0.329.0) (2026-12-11)
+
+
+### Features
+
+* **k8s:** run the project review for each complete week ([#9412](https://github.com/dan-petty/devops-cli/issues/9412)) ([b429163](https://github.com/dan-petty/devops-cli/commit/b4291631493a8f8f21c4ecef6cf4f093cb90446f)), closes [#4736](https://github.com/dan-petty/devops-cli/issues/4736)
+
 ## [0.328.0](https://github.com/dan-petty/devops-cli/compare/v0.327.4...v0.328.0) (2026-12-11)
 
 
