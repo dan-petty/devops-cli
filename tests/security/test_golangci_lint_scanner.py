@@ -137,6 +137,7 @@ def test_golangci_lint_review_config_is_v2() -> None:
     assert linters["settings"]["govet"] == {"enable": ["lostcancel"]}
 
 
+@pytest.mark.record
 @pytest.mark.live("golangci-lint")
 def test_golangci_lint_config_verify_accepts_review_config(tmp_path: Path) -> None:
     """The devtools golangci-lint v2 binary accepts CONST_REVIEW_SCAN_GOLANGCI_LINT_CONFIG (#5072)."""

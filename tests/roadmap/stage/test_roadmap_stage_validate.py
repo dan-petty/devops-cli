@@ -51,14 +51,14 @@ def _validate(source: Path, files: dict[str, str]) -> str | None:
         return validate_change(tool, source, CHANGE, files)
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_a_change_with_a_delta_and_make_test_verification_passes(tmp_path: Path) -> None:
     files = _plan("The job SHALL keep every comment of a thread.")
 
     assert _validate(tmp_path, files) is None
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_a_change_with_a_long_requirement_gives_the_problem_of_openspec(tmp_path: Path) -> None:
     files = _plan("The job SHALL keep every comment of a thread. " + "It keeps one more. " * 40)
 
@@ -68,7 +68,7 @@ def test_a_change_with_a_long_requirement_gives_the_problem_of_openspec(tmp_path
     assert "Requirement text is very long" in problem
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_a_change_with_a_requirement_with_no_scenario_gives_the_problem_of_openspec(
     tmp_path: Path,
 ) -> None:
@@ -80,7 +80,7 @@ def test_a_change_with_a_requirement_with_no_scenario_gives_the_problem_of_opens
     assert "must include at least one scenario" in problem
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_a_modified_delta_gets_the_base_spec_of_the_checkout(tmp_path: Path) -> None:
     base = tmp_path / "openspec/specs/comment-thread/spec.md"
     base.parent.mkdir(parents=True)

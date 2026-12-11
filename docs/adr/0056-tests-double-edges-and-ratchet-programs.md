@@ -53,3 +53,8 @@ Chosen option: "Enforced edge seams with `LIVE_ALLOWLIST` and `LIVE_EXTERNAL_ALL
 
 - [docs/TESTING.md](../TESTING.md): test vocabulary, seams, fakes, hermetic floor, and clock rules.
 - [ADR 0007](0007-tests-double-only-process-edges.md): superseded edges and process-doubling record.
+
+
+## Status History
+
+2026-12-11: Host skip (`_missing_live_binary`) removed, `LIVE_EXTERNAL_ALLOWLIST` emptied, and opt-in `browser` marker (`make test-browser`) added (#8639).

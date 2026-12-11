@@ -258,7 +258,7 @@ def test_a_second_confirm_adds_no_openspec_file(onboard_github: OnboardHarness) 
     assert [pull["state"] for pull in harness.state.pulls] == ["open"]
 
 
-@pytest.mark.live("openspec")
+@pytest.mark.openspec_contract
 def test_the_merged_tree_passes_openspec_validate_specs(
     onboard_github: OnboardHarness, tmp_path: Path
 ) -> None:

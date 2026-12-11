@@ -1364,18 +1364,6 @@ def _close_thread_event_loop() -> Iterator[None]:
     close_thread_event_loop()
 
 
-def _missing_live_binary(item: pytest.Item) -> str | None:
-    """Return the first `@pytest.mark.live` binary missing from PATH, or None."""
-    import shutil
-
-    for marker in item.iter_markers("live"):
-        for raw_binary in marker.args:
-            binary = str(raw_binary)
-            if shutil.which(binary) is None and not Path(binary).is_file():
-                return binary
-    return None
-
-
 def _deselect_by_marker(config: pytest.Config, items: list[pytest.Item], marker: str) -> None:
     """Drop the tests that carry `marker` from `items`, unless `-m` names it (#4007, #5910).
 
@@ -1388,7 +1376,7 @@ def _deselect_by_marker(config: pytest.Config, items: list[pytest.Item], marker:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Opt-in live bubblewrap tests and skip live tests where the binary is not installed (#832, #1310, #2143, #2149)."""
+    """Opt-in contract suites and enforce the `@pytest.mark.live` allowlist (#832, #1310, #2143, #2149, #8639)."""
     from devops_cli.sandbox.host import HostSandbox
 
     markexpr = config.getoption("-m", "")
@@ -1416,8 +1404,4 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     _deselect_by_marker(config, items, "k8s")
     _deselect_by_marker(config, items, "record")
     _deselect_by_marker(config, items, "openspec_contract")
-
-    for item in items:
-        missing = _missing_live_binary(item)
-        if missing is not None:
-            item.add_marker(pytest.mark.skip(reason=f"{missing} is not installed"))
+    _deselect_by_marker(config, items, "browser")

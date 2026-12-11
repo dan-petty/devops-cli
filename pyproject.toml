@@ -301,10 +301,11 @@ timeout_method = "signal"
 tmp_path_retention_policy = "failed"
 markers = [
     "bwrap: live sandbox tests requiring bubblewrap; a default run deselects them, -m bwrap (`make test-bwrap`) selects them, and they skip where bwrap is not installed",
+    "browser: live browser layout tests requiring Chrome and Node; a default run deselects them, and -m browser (`make test-browser`) selects them",
     "openspec_contract: live OpenSpec contract tests requiring the pinned openspec CLI; a default run deselects them, and -m openspec_contract (`make test-openspec`) selects them",
     "k8s: live cluster tests; a default run deselects them, and -m k8s selects them on a host with a reachable cluster",
     "record: live fixture recording tests; a default run deselects them, and -m record selects them",
-    "live: live tests requiring the named local tool binaries; skipped where a binary is not installed; a live mark outside the allowlist fails collection",
+    "live: live tests requiring the named local tool binaries; a live mark outside LIVE_ALLOWLIST without an opt-in suite marker fails collection",
     "real_sleep: marks tests allowed to perform real time.sleep (refuse-real-sleeps floor)",
     "process_table: process runner tests whose stop walks a real child tree with psutil, which then reads /proc/stat and /proc/<pid>/stat of the host",
     "unreachable: tests that exercise a refused endpoint before its fake lands",

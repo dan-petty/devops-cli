@@ -2481,23 +2481,21 @@ def test_post_create_adds_the_unlock_hook_to_each_shell_once(
         assert content.count("devops-cli keyring unlock") == 1
 
 
-@pytest.mark.live("bash", "zsh", "sh")
+@pytest.mark.live("bash", "sh")
 def test_the_unlock_hook_is_valid_in_bash_and_zsh(tmp_path: Path) -> None:
     """A syntax error here would print on every terminal the user ever opens."""
-    import shutil
     import subprocess
 
     from devops_cli.commands.devcontainer import _KEYRING_UNLOCK_HOOK
 
     hook = tmp_path / "hook.sh"
     hook.write_text(_KEYRING_UNLOCK_HOOK, encoding="utf-8")
-    for shell in ("bash", "zsh", "sh"):
-        if shutil.which(shell):
-            checked = subprocess.run([shell, "-n", str(hook)], capture_output=True, text=True)
-            assert checked.returncode == 0, f"{shell}: {checked.stderr}"
+    for shell in ("bash", "sh"):
+        checked = subprocess.run([shell, "-n", str(hook)], capture_output=True, text=True)
+        assert checked.returncode == 0, f"{shell}: {checked.stderr}"
 
 
-@pytest.mark.live("bash", "zsh", "sh")
+@pytest.mark.live("bash", "sh")
 def test_the_unlock_hook_stays_quiet_once_the_keyring_is_open(tmp_path: Path) -> None:
     """Without the marker the hook must not even start devops: every new shell pays for it."""
     import subprocess

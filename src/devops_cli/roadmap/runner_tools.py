@@ -119,7 +119,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("node", "hook:openspec-validate", "hook:openspec-archived"),
     _devtools("openspec", "hook:openspec-validate", "hook:openspec-archived", "make:test-openspec"),
     _devtools("tofu", "gate:static"),
-    _checkout("pytest", "make:test", "make:test-bwrap", "make:test-openspec"),
+    _checkout("pytest", "make:test", "make:test-bwrap", "make:test-openspec", "make:test-browser"),
     _checkout("ruff", "hook:ruff-check", "hook:ruff-format"),
     _checkout("mypy", "hook:mypy"),
     _checkout("bandit", "hook:bandit-src", "hook:bandit-tests"),
@@ -131,17 +131,22 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("kilo", "job:stage"),
     _devtools("curl", "test:live"),
     _devtools("jq", "test:live"),
-    _devtools("promtool", "gate:test"),
+    _devtools("promtool", "gate:test", "test:live"),
     _devtools("pint", "gate:static", "hook:pint", check=("pint", "version")),
     _devtools("actionlint", "gate:static", "hook:actionlint"),
     _devtools("shellcheck", "hook:actionlint"),
     _devtools("trivy", "gate:static"),
-    _devtools("kubectl", "test:live", "hook:kubeconform", check=("kubectl", "version", "--client")),
+    _devtools(
+        "kubectl",
+        "gate:test",
+        "test:live",
+        "hook:kubeconform",
+        check=("kubectl", "version", "--client"),
+    ),
     _devtools("kube-linter", "gate:static", "hook:kube-linter", check=("kube-linter", "version")),
     _devtools("kubeconform", "gate:static", "hook:kubeconform", check=("kubeconform", "-v")),
     _devtools("osv-scanner", "gate:static", "hook:osv-scanner"),
     _devtools("npm", "job"),
-    _devtools("zsh", "test:live"),
     _devtools("ps", "test:live"),
     # The scanners of the review, which the direct executor runs in the pod of the Job (#3827).
     # Pluto has no `--version` flag: its `version` command prints the version.
@@ -243,8 +248,8 @@ NOT_IN_RUNNER: dict[str, str] = {
         "that cannot make the sandbox."
     ),
     "google-chrome": (
-        "Only the live review page browser check runs it where Chrome exists; the runner Job pod "
-        "has no browser."
+        "Only the opt-in `browser` suite (`make test-browser`) runs it on a stock GitHub-hosted "
+        "runner with Chrome; the devcontainer and runner Job pod have no browser (#8639)."
     ),
 }
 
