@@ -23,6 +23,9 @@ from opentelemetry.trace import TracerProvider
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
+    GCCollector,
+    PlatformCollector,
+    ProcessCollector,
     generate_latest,
     start_http_server,
 )
@@ -1286,7 +1289,13 @@ def rows_lease_of_pod(environ: Mapping[str, str] | None = None) -> LeaseHolder |
 def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> WSGIServer:
     """Serve `registry` on `host` and `port` from a daemon thread of prometheus-client, and give
     back the server. The thread serves until the process exits, also after uvicorn closes its own
-    socket on SIGTERM, so a scrape reads the counts of the drain (#4876)."""
+    socket on SIGTERM, so a scrape reads the counts of the drain (#4876). The process, garbage
+    collector and platform collectors of prometheus-client join `registry` first, because they
+    join only its default registry otherwise (#9227). The Service starts this server one time for
+    each process, so each collector registers one time; a CLI process starts none."""
+    ProcessCollector(registry=registry)
+    GCCollector(registry=registry)
+    PlatformCollector(registry=registry)
     server, _thread = start_http_server(port, addr=host, registry=registry)
     return server
 
