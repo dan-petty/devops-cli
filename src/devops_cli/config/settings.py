@@ -113,8 +113,10 @@ from devops_cli.config.defaults import (
     DEFAULT_OLLAMA_EMBEDDING_CLUSTER_URL,
     DEFAULT_OLLAMA_MAX_PARALLEL,
     DEFAULT_OTEL_ENDPOINT,
+    DEFAULT_PROJECT_REVIEW_DUE_LIMIT,
     DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS,
     DEFAULT_PROJECT_REVIEW_NARRATIVE_MAX_COST_USD,
+    DEFAULT_PROJECT_REVIEW_TIMEOUT_SECONDS,
     DEFAULT_QDRANT_TIMEOUT_SECONDS,
     DEFAULT_RAG_CHUNK_OVERLAP,
     DEFAULT_RAG_CHUNK_SIZE,
@@ -2274,6 +2276,18 @@ class RoadmapProjectReviewConfig(BaseModel):
         description="Run deadline in seconds for the project review job; model timeout stays strictly shorter (#4726)",
         default=DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS,
         gt=0,
+    )
+    due_limit: Annotated[int, Variable()] = Field(
+        description="Maximum number of due weekly project reviews to run in one scheduled execution (ADR 0048; #4736)",
+        default=DEFAULT_PROJECT_REVIEW_DUE_LIMIT,
+        ge=1,
+        le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_PROJECT_REVIEW_DUE_LIMIT,
+    )
+    review_timeout_seconds: Annotated[int, Variable()] = Field(
+        description="Per-review timeout in seconds (clone, review, and publish) for one project review run (ADR 0048; #4736)",
+        default=DEFAULT_PROJECT_REVIEW_TIMEOUT_SECONDS,
+        ge=60,
+        le=int(DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS) - 300,
     )
 
 

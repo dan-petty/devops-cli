@@ -25,6 +25,12 @@ from devops_cli.output import print_warning, write_stdout
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import write_review
 from devops_cli.roadmap.project_review.dispatch import planned_sections
+from devops_cli.roadmap.project_review.due import (
+    collect_due_reviews,
+    execute_due_review,
+    execute_version_review,
+    planned_due_reviews,
+)
 from devops_cli.roadmap.project_review.publish import publish_review
 from devops_cli.roadmap.project_review.readiness import (
     evaluate_repository_readiness,
@@ -157,3 +163,65 @@ def publish_cmd(
         MESSAGES.roadmap.review_published.format(window_id=report.window_id, url=report.report_url)
         + "\n"
     )
+
+
+@review_app.command("due", help=HELP.roadmap.review_due)
+@dry_run_class("request-plan")
+def due_cmd(
+    run: Annotated[bool, typer.Option("--run", help=HELP.roadmap.review_due_run)] = False,
+    window: Annotated[
+        str | None, typer.Option("--window", help=HELP.roadmap.review_due_window)
+    ] = None,
+    repo: Annotated[
+        str | None, typer.Option("--repo", "-R", help=HELP.roadmap.review_due_repo)
+    ] = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.review_dry_run)] = False,
+) -> None:
+    """Select due complete ISO weeks across `service.repos`, or run an on-demand version window."""
+    settings = load_settings()
+    review_cfg = settings.roadmap.project_review
+    repos = [repo] if repo else list(settings.service.repos)
+    if dry_run or is_dry_run():
+        render_request_plan(
+            MESSAGES.roadmap.review_due_plan_heading,
+            planned_due_reviews(repos, window=window, run=run),
+        )
+        return
+    if window:
+        target = repo or (repos[0] if repos else "")
+        if not target or "/" not in target:
+            raise RoadmapReviewError(MESSAGES.roadmap.review_no_repo)
+        if not run:
+            write_stdout(f"{target}\t{window}\n")
+            return
+        execute_version_review(
+            repo=target,
+            window=window,
+            timeout_seconds=review_cfg.review_timeout_seconds,
+            publish=True,
+            replace=True,
+        )
+        return
+
+    now = datetime.now(UTC)
+    due_items = collect_due_reviews(
+        repos=repos,
+        now=now,
+        settings=settings,
+        limit=review_cfg.due_limit,
+    )
+    selected = due_items[: review_cfg.due_limit]
+    if not selected:
+        write_stdout(MESSAGES.roadmap.review_due_none + "\n")
+        return
+    if not run:
+        for item in selected:
+            write_stdout(f"{item.repo}\t{item.week_id}\n")
+        return
+    for item in selected:
+        execute_due_review(
+            item,
+            timeout_seconds=review_cfg.review_timeout_seconds,
+            publish=True,
+            replace=True,
+        )

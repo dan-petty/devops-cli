@@ -2368,6 +2368,18 @@ class RoadmapCommandHelp:
         "Rebuild and publish a saved review folder to the content store and GitHub tracker issue."
     )
     review_publish_dir: str = "Path to the saved review folder containing data.json."
+    review_due: str = (
+        "List or run due complete ISO-week project reviews across service.repos, or run an "
+        "on-demand version window."
+    )
+    review_due_run: str = (
+        "Clone target repositories and run each due review (up to roadmap.project_review.due_limit) "
+        "with --publish --replace."
+    )
+    review_due_window: str = (
+        "On-demand version range A..B to review for --repo instead of selecting due ISO weeks."
+    )
+    review_due_repo: str = "Target repository (owner/name) for --window or to scope due selection."
 
 
 @dataclass(frozen=True)

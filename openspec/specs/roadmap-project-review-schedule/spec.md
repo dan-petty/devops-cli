@@ -1,0 +1,49 @@
+# roadmap-project-review-schedule Specification
+
+## Purpose
+
+Schedule and run weekly project reviews for complete ISO weeks via `devops roadmap review due` and the cluster `project-review` WorkflowTemplate, CronWorkflow, and NetworkPolicy.
+
+## Requirements
+
+### Requirement: Due week selection cap
+The due selector SHALL return the due complete ISO weeks of the repositories of `service.repos`, oldest first, and SHALL return at most `roadmap.project_review.due_limit` (default 3) weeks in one run.
+
+#### Scenario: Seven due weeks
+- **WHEN** a test gives the due selector a fixed `now` and a fake window index with one entry 8 weeks before `now` and no entry for the 7 complete weeks after it
+- **THEN** the selector returns the 3 oldest complete weeks in order and leaves the other 4 weeks due
+
+### Requirement: Deleted week entry
+The due selector SHALL return a complete ISO week again when its window index entry is deleted, and SHALL never return the current week.
+
+#### Scenario: Deleted index entry
+- **WHEN** a test deletes the window index entry of a complete week after the oldest index entry and calls the due selector with a fixed `now`
+- **THEN** the selector returns that week and returns no week that is not complete
+
+### Requirement: Due scan bound
+The due selector SHALL start its scan at the older of 30 days before `now` and the oldest window index entry, and SHALL start at 30 days before `now` when the index has no entry.
+
+#### Scenario: No entry or an entry inside 30 days
+- **WHEN** a test gives the window index no entry, and a second test gives one entry 10 days before `now`, both with a fixed `now`
+- **THEN** both tests return each complete week of the 30 days before `now` that has no entry, oldest first
+
+### Requirement: Due run loop
+`devops roadmap review due --run` SHALL run the review of each selected week with `--publish --replace` and the `roadmap.project_review.review_timeout_seconds` timeout, and SHALL stop after at most `roadmap.project_review.due_limit` (default 3) reviews in one run. When `--window A..B` is given, it SHALL clone `--repo` and run that version window with `--publish --replace`.
+
+#### Scenario: Four selected weeks
+- **WHEN** a test gives `devops roadmap review due --run` a fake selector returning 4 due weeks and a fake review runner
+- **THEN** the command calls the review runner 3 times in order with the timeout and `--publish --replace`, and exits 0
+
+### Requirement: Project review WorkflowTemplate and CronWorkflow
+`k8s/devops/` SHALL declare WorkflowTemplate `project-review` (`activeDeadlineSeconds: 1800`, `podGC`, `ttlStrategy`, mutex `project-review`, Service image, `devops-cli` and `object-store-devops` credentials, `DEVOPS_CLI_STORE_S3_ENDPOINT`, `automountServiceAccountToken: false`, `window` and `repo` parameters) and CronWorkflow `project-review` (`schedules: ["7 * * * *"]`, `timezone: UTC`, `startingDeadlineSeconds: 3600`, `concurrencyPolicy: Forbid`), listed in `k8s/devops/kustomization.yaml`.
+
+#### Scenario: WorkflowTemplate and CronWorkflow validate
+- **WHEN** `argo-lint`, `kube-linter`, and `kubeconform` run on `k8s/devops`
+- **THEN** all checks exit 0
+
+### Requirement: Project review egress policy
+`k8s/devops/networkpolicy-project-review.yaml` SHALL select `app.kubernetes.io/component: project-review`, allow egress only to `monitoring` on TCP 9090 and `logging` on TCP 3100, and be listed in `k8s/devops/kustomization.yaml`.
+
+#### Scenario: NetworkPolicy validates
+- **WHEN** `kubeconform` runs on `k8s/devops`
+- **THEN** the check exits 0 and `project-review` allows only TCP 9090 and TCP 3100 egress

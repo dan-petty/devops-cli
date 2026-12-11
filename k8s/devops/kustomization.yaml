@@ -53,6 +53,7 @@ resources:
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
 - networkpolicy-grade-check.yaml
+- networkpolicy-project-review.yaml
 - networkpolicy-roadmap-usage-errors.yaml
 - networkpolicy-roadmap-brain.yaml
 - workflowtemplate-rag-ingest.yaml
@@ -74,6 +75,8 @@ resources:
 - cronworkflow-brain-daily.yaml
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
+- workflowtemplate-project-review.yaml
+- cronworkflow-project-review.yaml
 - workflowtemplate-devops-cli-noop.yaml
 - artifact-repositories.yaml
 - workflowtemplate-argo-artifacts-test.yaml

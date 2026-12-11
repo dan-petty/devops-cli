@@ -1,0 +1,205 @@
+# Scheduled weekly and on-demand version project review Workflow (#4736, ADR 0048, ADR 0052).
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: project-review
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: project-review
+    app.kubernetes.io/component: project-review
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: project-review
+  arguments:
+    parameters:
+      - name: window
+        value: ""
+      - name: repo
+        value: "dan-petty/devops-cli"
+  synchronization:
+    mutexes:
+      - name: project-review
+  serviceAccountName: devops-cli
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 1800
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: project-review
+      app.kubernetes.io/part-of: devops-cli-stack
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: project-review
+      steps:
+        - - name: run-due
+            template: due-review
+            when: "{{workflow.parameters.window}} == ''"
+          - name: run-version
+            template: version-review
+            when: "{{workflow.parameters.window}} != ''"
+    - name: due-review
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: project-review
+          app.kubernetes.io/part-of: devops-cli-stack
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args: ["roadmap", "review", "due", "--run"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        envFrom:
+          - secretRef:
+              name: devops-cli
+        env:
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: DEVOPS_CLI_STORE_S3_ENDPOINT
+            value: http://seaweedfs-s3.object-store.svc.cluster.local:8333
+          - name: DEVOPS_CLI_STORE_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: object-store-devops
+                key: accessKey
+          - name: DEVOPS_CLI_STORE_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: object-store-devops
+                key: secretKey
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: devops-cli-project-review
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
+    - name: version-review
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: project-review
+          app.kubernetes.io/part-of: devops-cli-stack
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - "roadmap"
+          - "review"
+          - "due"
+          - "--run"
+          - "--window"
+          - "{{workflow.parameters.window}}"
+          - "--repo"
+          - "{{workflow.parameters.repo}}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        envFrom:
+          - secretRef:
+              name: devops-cli
+        env:
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: DEVOPS_CLI_STORE_S3_ENDPOINT
+            value: http://seaweedfs-s3.object-store.svc.cluster.local:8333
+          - name: DEVOPS_CLI_STORE_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: object-store-devops
+                key: accessKey
+          - name: DEVOPS_CLI_STORE_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: object-store-devops
+                key: secretKey
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: devops-cli-project-review
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

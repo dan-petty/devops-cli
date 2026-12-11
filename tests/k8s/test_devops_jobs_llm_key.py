@@ -20,6 +20,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "mcp-server/deployment.yaml",
     "workflowtemplate-grade-check.yaml",
     "workflowtemplate-infra-drift.yaml",
+    "workflowtemplate-project-review.yaml",
     "workflowtemplate-rag-ingest.yaml",
     "workflowtemplate-roadmap-brain.yaml",
     "workflowtemplate-roadmap-docs.yaml",
