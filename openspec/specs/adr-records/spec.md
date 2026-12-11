@@ -6,7 +6,7 @@ The rules of the decision records that the repository checks: a proposed record 
 ## Requirements
 
 ### Requirement: Code, tests and workflows cite the record in force
-A test SHALL read the status from the front matter of each `docs/adr/*.md` and SHALL fail on an `ADR <number>` citation in `src/`, `tests/` or `.github/` whose record is superseded, also when `ADR` ends a line and the number starts the next one. It SHALL name the line where the match starts. Archived change folders, `CHANGELOG.md` and `docs/adr/` SHALL stay out of the scan.
+A test SHALL read each `docs/adr/*.md` front matter and SHALL fail on a superseded `ADR <number>` citation (including line-wrapped citations) across `src/`, `tests/`, `.github/`, `k8s/devops`, `k8s/README.md`, `docs/`, root `*.md`, and `.agents/skills` (`.py`, `.md`, `.yml`, `.yaml`, `.conf`), except per-`(path, record)` history exceptions. Archived changes, `CHANGELOG.md`, and `docs/adr/` stay excluded.
 
 #### Scenario: A citation of a superseded record
 - **WHEN** a source file cites `ADR 0003`, which is superseded
@@ -25,8 +25,12 @@ A test SHALL read the status from the front matter of each `docs/adr/*.md` and S
 - **THEN** the test passes
 
 #### Scenario: A citation of a record in force
-- **WHEN** a file cites `ADR 0021`
+- **WHEN** a file cites `ADR 0047`
 - **THEN** the test passes
+
+#### Scenario: Widened roots and `.conf` files are scanned
+- **WHEN** `tests/invariants/test_adr_superseded_citations.py` collects scanned paths
+- **THEN** it includes `k8s/devops`, `docs` (outside `docs/adr`), `.agents/skills`, `k8s/README.md`, root `*.md`, and `.conf` files, and respects per-`(path, record)` history exceptions
 
 ### Requirement: ADR records the five owner decisions with dates, limits, and stable anchors
 

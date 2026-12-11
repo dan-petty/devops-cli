@@ -37,14 +37,14 @@ data:
       # closed question (yes/no, one option or a rubric) with a calibrated probability and writes
       # no text. TypeSafe Jev (`typesafe/jev-1.14`) is the decision model of this project. A
       # workflow uses the model that `ai.decision_model` names, only at a registered decision
-      # point, and a deterministic rule goes first (ADR 0020). With `ai.decision_model` empty,
+      # point, and a deterministic rule goes first (ADR 0044). With `ai.decision_model` empty,
       # every point does what it does today. `devops ai ask-jev` asks Jev directly. This section
       # refuses a key that it does not know, and the Service, runner and MCP server images all
       # load this ConfigMap. Each image knows the key since #4397: on 2026-11-15 the Service, a
       # runner Job and the MCP server printed an empty value and no error for `devops config get
       # ai.decision_model` (#4446). docs/roadmap/stage.md gives the order.
       # A point in the mode `shadow` records the answer of the model and keeps the rule, and a
-      # point in the mode `on` takes the answer when its fitted cut exists (ADR 0020).
+      # point in the mode `on` takes the answer when its fitted cut exists (ADR 0044).
       decision_model: typesafe/jev-1.14
       # A model call is sent at most two times. The gateway owns the retries: it retries a failed
       # call of the group up to 5 times and then falls back (router_settings in
@@ -173,7 +173,7 @@ data:
       # limits of 80 a minute and 500 an hour (#4563).
       github_content_requests_per_minute: 60
       github_content_requests_per_hour: 400
-      # The GitHub App the Service and the cluster jobs act as (ADR 0015). Its private key
+      # The GitHub App the Service and the cluster jobs act as (ADR 0059). Its private key
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
       github_app:
         installation_ids: {}
