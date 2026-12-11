@@ -74,3 +74,10 @@ The floor SHALL charge nothing for a real sleep that the current thread makes in
 #### Scenario: A poll sleeps past the budget
 - **WHEN** a `pytester` session with the floor runs a test whose `wait_until` polls with `POLL_INTERVAL_SECONDS` at 0.3 and no `@pytest.mark.real_sleep`
 - **THEN** the test passes and the session reports no real-sleep failure
+
+### Requirement: Thread polling under ClockFake does not advance simulated time
+`wait_until` and `wait_while_running` in `tests/support/waits.py` SHALL yield using `threading.Event().wait(POLL_INTERVAL_SECONDS)` inside `poll_sleep()` so polling another thread or process does not advance `ClockFake` / `time-machine` or charge the real-sleep budget.
+
+#### Scenario: wait_until under ClockFake preserves simulated time
+- **WHEN** `tests/server/test_service_shared_state.py::test_wait_until_does_not_shift_fake_clock_while_polling` runs `wait_until` for 5 polls with the `clock` fixture installed
+- **THEN** `datetime.now(UTC).timestamp()` stays unchanged and `clock.waits` stays empty

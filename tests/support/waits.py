@@ -25,11 +25,11 @@ or exits, and one that does neither fails the test at the hang bound of pytest-t
 from __future__ import annotations
 
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from typing import Any, Final
 
-from devops_cli.core import clock
 from tests.support.sleep_budget import poll_sleep
 
 THREAD_HANDOFF_BOUND_SECONDS: Final[float] = 30.0
@@ -61,7 +61,9 @@ def wait_until(condition: Callable[[], bool], bound: float = THREAD_HANDOFF_BOUN
         if condition():
             return True
         with poll_sleep():
-            clock.sleep(POLL_INTERVAL_SECONDS)
+            # Wait on an unset Event instead of `clock.sleep` so polling yields cleanly to
+            # background threads without advancing `ClockFake` / `time-machine` (#9481).
+            threading.Event().wait(POLL_INTERVAL_SECONDS)
         if time.monotonic() >= deadline:
             return False
 
@@ -74,5 +76,6 @@ def wait_while_running(condition: Callable[[], bool], process: subprocess.Popen[
     while process.poll() is None:
         if condition():
             return True
-        clock.sleep(POLL_INTERVAL_SECONDS)
+        with poll_sleep():
+            threading.Event().wait(POLL_INTERVAL_SECONDS)
     return condition()

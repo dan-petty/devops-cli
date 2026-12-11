@@ -147,6 +147,21 @@ def test_service_admits_requests_through_shared_windows_without_304_refund(
         asyncio.run(manager.drain_and_stop())
 
 
+def test_wait_until_does_not_shift_fake_clock_while_polling(clock: ClockFake) -> None:
+    """Polling with `wait_until` under `ClockFake` yields without advancing simulated wall time
+    or racing `SharedState.clock_skew` (#9481)."""
+    before = datetime.now(UTC).timestamp()
+    polls = 0
+
+    def ready() -> bool:
+        nonlocal polls
+        polls += 1
+        return polls >= 5
+
+    assert wait_until(ready)
+    assert (datetime.now(UTC).timestamp(), clock.waits) == (before, [])
+
+
 def test_graphql_hold_and_halt_share_across_services_and_update_gauges(
     server: FakeServer, clock: ClockFake
 ) -> None:
