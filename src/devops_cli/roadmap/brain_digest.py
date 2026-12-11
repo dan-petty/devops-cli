@@ -43,6 +43,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS,
     CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR,
     CONST_ROADMAP_BRAIN_ITEM_MAX_USES,
+    BrainFirstRead,
 )
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.adr import Adr, rejects
@@ -99,11 +100,13 @@ class DigestEntry:
 
 @dataclass(frozen=True)
 class BrainDigest:
-    """The digest of one item: its entries, and the ids of the brain entries that they used. It
-    is empty when the brain gives nothing."""
+    """The digest of one item: its entries, the ids of the brain entries that they used, and the
+    result of the first brain read (`answered`, `partial` or `none`). It is empty with result
+    `none` when the brain gives nothing."""
 
     entries: tuple[DigestEntry, ...] = ()
     used: tuple[str, ...] = ()
+    first_read: BrainFirstRead = BrainFirstRead.NONE
 
     def value(self) -> list[dict[str, Any]]:
         """The entries as the request of the model holds them, under the key `brain`."""
@@ -139,10 +142,10 @@ def _entry(item: HeldItem, tool: HeldTool | None, adrs: Sequence[Adr]) -> Digest
     return DigestEntry(item, tool, rejected_by, used)
 
 
-def _near_items(index: BrainIndex, number: int) -> list[HeldItem] | None:
+def _near_items(index: BrainIndex, number: int) -> tuple[list[HeldItem], bool] | None:
     """The entry of each near item of the entry of item `number`, in the order of the entry, with
-    no repeated item and not the item itself; none when the index holds no entry of the item. None
-    when the store does not answer."""
+    no repeated item and not the item itself, and whether a named near item had no entry; empty
+    when the index holds no entry of the item. None when the store does not answer."""
     own = index.items([number])
     if own is None:
         return None
@@ -150,10 +153,13 @@ def _near_items(index: BrainIndex, number: int) -> list[HeldItem] | None:
     near = tuple(dict.fromkeys(other for other in named if other != number))[
         :CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR
     ]
+    if not near:
+        return [], False
     held = index.items(near)
     if held is None:
         return None
-    return [held[near_number] for near_number in near if near_number in held]
+    items = [held[near_number] for near_number in near if near_number in held]
+    return items, len(items) < len(near)
 
 
 def read_digest(index: BrainIndex | None, number: int, adrs: Sequence[Adr]) -> BrainDigest:
@@ -162,18 +168,29 @@ def read_digest(index: BrainIndex | None, number: int, adrs: Sequence[Adr]) -> B
     when the index holds no entry or no near item of the item."""
     if index is None:
         return BrainDigest()
-    items = _near_items(index, number)
-    tools = None if items is None else index.tools({item.tool_id for item in items} - {""})
-    if items is None or tools is None:
+    found = _near_items(index, number)
+    if found is None:
         logger.info("The brain digest of #%d is empty: the brain index did not answer.", number)
         return BrainDigest()
-    entries = _fitted([_entry(item, tools.get(item.tool_id), adrs) for item in items])
+    items, missing_near = found
+    tool_ids = {item.tool_id for item in items} - {""}
+    tools = index.tools(tool_ids)
+    if tools is None:
+        logger.info("The brain digest of #%d is empty: the brain index did not answer.", number)
+        return BrainDigest()
+    built = [_entry(item, tools.get(item.tool_id), adrs) for item in items]
+    entries = _fitted(built)
     if not entries:
         return BrainDigest()
+    missing_tool = any(tool_id not in tools for tool_id in tool_ids)
+    cut = len(entries) < len(built)
+    first_read = (
+        BrainFirstRead.PARTIAL if (missing_near or missing_tool or cut) else BrainFirstRead.ANSWERED
+    )
     used = dict.fromkeys(
         [item_entry_id(number), *(entry_id for entry in entries for entry_id in entry.used)]
     )
-    return BrainDigest(entries, tuple(used)[:CONST_ROADMAP_BRAIN_ITEM_MAX_USES])
+    return BrainDigest(entries, tuple(used)[:CONST_ROADMAP_BRAIN_ITEM_MAX_USES], first_read)
 
 
 def digest_index(repo: str, settings: Settings) -> BrainIndex | None:

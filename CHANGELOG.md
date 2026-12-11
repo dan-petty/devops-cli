@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.335.0](https://github.com/dan-petty/devops-cli/compare/v0.334.0...v0.335.0) (2026-12-11)
+
+
+### Features
+
+* **devcontainer:** connect agent sessions to the cluster browser ([#9475](https://github.com/dan-petty/devops-cli/issues/9475)) ([6da99fd](https://github.com/dan-petty/devops-cli/commit/6da99fd21a30d6b66d7a1187039e24e182bcdb1e))
+* **roadmap:** add per-engine infra column and 50% stage engine share ([#9480](https://github.com/dan-petty/devops-cli/issues/9480)) ([3702ca3](https://github.com/dan-petty/devops-cli/commit/3702ca35c973ac61ccdabe211ce0cc89def3a493))
+
+
+### Bug Fixes
+
+* **k8s:** quote window parameter in project-review when ([#9482](https://github.com/dan-petty/devops-cli/issues/9482)) ([b3b39c8](https://github.com/dan-petty/devops-cli/commit/b3b39c804b6e655d27d92856990b33ccef267b9c))
+* **tests:** keep wait_until from shifting ClockFake while polling ([#9484](https://github.com/dan-petty/devops-cli/issues/9484)) ([158687f](https://github.com/dan-petty/devops-cli/commit/158687f1798e863f84e5e80d1263cd9521ccbefd))
+
+## [0.334.0](https://github.com/dan-petty/devops-cli/compare/v0.333.1...v0.334.0) (2026-12-11)
+
+
+### Features
+
+* **roadmap:** hold items on a spent error budget ([#9461](https://github.com/dan-petty/devops-cli/issues/9461)) ([397c147](https://github.com/dan-petty/devops-cli/commit/397c1478f8a65f0e148e6dd7fca70fe39a04a253))
+* **telemetry:** name the API route field in an unknown-option proposal ([#9462](https://github.com/dan-petty/devops-cli/issues/9462)) ([e5b0986](https://github.com/dan-petty/devops-cli/commit/e5b09861a532fa0beed2051f966c7b086d452579))
+* **telemetry:** record answered, partial and none brain first reads ([#9472](https://github.com/dan-petty/devops-cli/issues/9472)) ([caa7328](https://github.com/dan-petty/devops-cli/commit/caa732889282577269f7f45cf106aaa8dd4f6c18))
+
+
+### Code Refactoring
+
+* **tests:** remove the host skip and move the external live marks ([#9467](https://github.com/dan-petty/devops-cli/issues/9467)) ([d088b31](https://github.com/dan-petty/devops-cli/commit/d088b313b26f97369a2df8bc0f832ee530c63b53))
+
 ## [0.333.1](https://github.com/dan-petty/devops-cli/compare/v0.333.0...v0.333.1) (2026-12-11)
 
 

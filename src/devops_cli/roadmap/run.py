@@ -1240,23 +1240,41 @@ def _run_cloudflare_status_adapter(**_: Any) -> JobOutcome:
 def _run_incident_adapter(
     *,
     repo: str = "",
+    clone_path: Path | None = None,
     now: datetime | None = None,
     **_: Any,
 ) -> JobOutcome:
     """Run the repository triggers of the Service incident row in `roadmap.incident.mode` (`plan` by
-    default, #5477). The cluster-wide triggers run in the `incident_cluster` row, so a failed
-    Alertmanager read cannot stop the required-check and revert-commit triggers of a repository
-    (#9192)."""
+    default, #5477) and feed 28-day SLO budget states read from `clone_path` (#7805). Alertmanager
+    triggers stay in `incident_cluster`, so a failed Alertmanager read cannot stop repository
+    triggers (#9192)."""
+    from devops_cli.roadmap.error_budget import ERROR_BUDGET_READ_ERRORS, read_slo_budgets
     from devops_cli.roadmap.incident import run_incident_job
 
     settings = load_settings()
     if not repo:
         return JobOutcome()
+    budget_states: list[dict[str, Any]] = []
+    if clone_path is not None:
+        try:
+            budget_states = [
+                state.to_incident_dict()
+                for state in read_slo_budgets(
+                    clone_path,
+                    repo=repo,
+                    prometheus_url=settings.prometheus.url,
+                    now=now,
+                )
+            ]
+        except ERROR_BUDGET_READ_ERRORS as exc:
+            logger.warning("Skipping SLO budget read for %s incident row: %s", repo, exc)
     run_incident_job(
         repo,
         config=settings.roadmap.incident,
         now=now,
+        slo_budget_states=budget_states,
         include_global_triggers=False,
+        include_slo_triggers=True,
     )
     return JobOutcome()
 
@@ -1402,6 +1420,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
         name="incident",
         cadence=attrgetter("incident"),
         runner=_run_incident_adapter,
+        needs_clone=True,
         first_run_due=True,
     ),
     JobRow(

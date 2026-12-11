@@ -203,6 +203,11 @@ def test_project_review_manifests_match_contract() -> None:
     assert wt["spec"]["automountServiceAccountToken"] is False
     assert wt["spec"]["podMetadata"]["labels"]["app.kubernetes.io/component"] == "project-review"
     assert wt["spec"]["podMetadata"]["labels"]["app.kubernetes.io/name"] == "devops-cli-job"
+    entry_steps = {step["name"]: step["when"] for step in wt["spec"]["templates"][0]["steps"][0]}
+    assert entry_steps == {
+        "run-due": "'{{workflow.parameters.window}}' == ''",
+        "run-version": "'{{workflow.parameters.window}}' != ''",
+    }
 
     assert cw["kind"] == "CronWorkflow"
     assert cw["spec"]["schedules"] == ["7 * * * *"]

@@ -673,11 +673,11 @@ k8s/
 │   ├── artifact-repositories.yaml # Default Argo Workflows S3 artifact repository (bucket argo-artifacts on object-store:8333)
 │   ├── workflowtemplate-argo-artifacts-test.yaml # WorkflowTemplate argo-artifacts-test: file and directory artifact handoff check
 │   ├── service-probe.yaml    # Suspended CronJob, the template of the service probe pods
-│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run and valkey-roadmap pods. Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
+│   ├── networkpolicy.yaml    # Default-deny perimeter: DNS, the gateway and public HTTPS out; skips the renovate, planner run, valkey-roadmap and browser-relay pods on egress (keeps browser-relay on ingress). Lets each Argo Workflow pod reach the API server on TCP 6443 and object-store on TCP 8333
 │   ├── networkpolicy-infra.yaml # Lets the infra pods reach the cluster nodes on TCP 22
 │   ├── networkpolicy-rag-ingest.yaml # Lets the rag-ingest pods reach Qdrant on TCP 6333
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
-│   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, and the browser-check Jobs reach the browser server in namespace research
+│   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, lets browser-check Jobs and browser-relay reach the browser server in namespace research, and gives browser-relay CoreDNS egress
 │   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
@@ -690,6 +690,7 @@ k8s/
 │   │   ├── loki-rules-values.yaml # The 1-minute Loki recording rules of the job result lines, a Helm values file of grafana-community/loki
 │   │   ├── prometheus-rules-values.yaml # The product alert and recording rules, a Helm values file of prometheus-community/prometheus
 │   │   └── slos/             # One Sloth spec for each SLO of the product
+│   ├── browser-relay/        # TCP stream relay (nginx) from workstation `kubectl port-forward` to the gVisor browser server in namespace research (#5348)
 │   ├── mcp-server/           # Role-scoped MCP server: Deployment, Service and NetworkPolicies for the roadmap Service and the Job pods
 │   ├── valkey-roadmap/       # valkey-roadmap, the store of the shared state of the roadmap jobs: the Valkey base of dan-petty/infra at a release tag
 │   │   ├── kustomization.yaml # The base, its three components, the name suffix and the patches of this store
