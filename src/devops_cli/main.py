@@ -205,9 +205,10 @@ def _record_command_exit(command_name: str, status: str, duration: float) -> Non
     from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
     from devops_cli.telemetry.sigterm_export import claim_command_exit, command_labels
 
+    labels = command_labels(command_name, status)
     if not claim_command_exit():
         return
-    emit(COMMAND_TOTAL, 1.0, command_labels(command_name, status))
+    emit(COMMAND_TOTAL, 1.0, labels)
     emit(COMMAND_DURATION, duration, {"command": command_name})
 
 

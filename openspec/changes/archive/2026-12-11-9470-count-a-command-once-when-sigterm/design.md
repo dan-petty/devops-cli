@@ -34,11 +34,14 @@ def _record_command_exit(command_name: str, status: str, duration: float) -> Non
     from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
     from devops_cli.telemetry.sigterm_export import claim_command_exit, command_labels
 
+    labels = command_labels(command_name, status)
     if not claim_command_exit():
         return
-    emit(COMMAND_TOTAL, 1.0, command_labels(command_name, status))
+    emit(COMMAND_TOTAL, 1.0, labels)
     emit(COMMAND_DURATION, duration, {"command": command_name})
 ```
+
+The labels come before the claim, so the window after the claim starts at the first `emit` (see Risks).
 
 ### 2. The handler ends the span and then counts only an unclaimed exit
 
@@ -68,3 +71,4 @@ So a SIGTERM after the count of `main.py` and before the `finally` gives one cou
 ## Risks
 
 - The claim depends on when CPython runs a Python signal handler: at a check of the evaluation loop, such as a call or a backward jump, and not between two simple bytecodes. A change of that rule can open the window again. `test_a_sigterm_after_the_command_counted_its_exit_adds_no_second_count` sends the signal in the window, and fails if the claim does not stop the second count.
+- A SIGTERM after `claim_command_exit()` returns and before the two `emit` calls of `_record_command_exit` end gives no `devops_cli_command_total` point, or no duration point, for the command. The handler sees the claim and counts nothing, and the process stops in the handler before `main.py` emits. The span still ends with `cli.status` set to `terminated`. This window is two `emit` calls long, and it is shorter than the window of the double count that it replaces. No order of the claim and the two `emit` calls closes both windows, because the handler can stop the process in an `emit`. This change adds no second fix for the window (AGENTS.md rule 2). #9487 holds the gap and the deferral that the review proposed.

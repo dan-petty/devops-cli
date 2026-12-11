@@ -6,6 +6,8 @@ When SIGTERM ends the process with the default action and a command is in flight
 
 A command whose exit that handler recorded, or that counted its own exit before that handler ran, SHALL add no second count.
 
+A SIGTERM while `main.py` counts the exit can drop that count (#9487).
+
 #### Scenario: The streamable HTTP MCP server
 
 - **WHEN** a `devops mcp serve --transport streamable-http` process that is not PID 1 answers `/healthz` and then receives SIGTERM

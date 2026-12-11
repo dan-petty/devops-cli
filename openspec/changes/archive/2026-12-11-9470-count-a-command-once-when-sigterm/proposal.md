@@ -24,12 +24,13 @@ None.
 
 ### Modified Capabilities
 
-- `command-telemetry`: the requirement "A SIGTERM that ends the process counts the command in flight once" says that a command that counted its own exit adds no second count, and gets the scenario "The command counted its exit before the handler runs".
+- `command-telemetry`: the requirement "A SIGTERM that ends the process counts the command in flight once" says that a command that counted its own exit adds no second count, gets the scenario "The command counted its exit before the handler runs", and names the window between the claim and the end of the two `emit` calls of `main.py` (#9487).
 
 ## Impact
 
 - `src/devops_cli/telemetry/sigterm_export.py`, `src/devops_cli/main.py`, `src/devops_cli/docs/generator.py`, `docs/TELEMETRY.md` (generated), `tests/telemetry/test_sigterm_export.py`, `openspec/specs/command-telemetry/spec.md`.
 - A command that SIGTERM ends after its own count now gives one `devops_cli_command_total` point with the status of its exit, and one duration observation. Its span still ends with `cli.status` set to `terminated`.
+- A SIGTERM after the claim and before the end of the two `emit` calls of `main.py` gives no count for the command (#9487). Before this change, the handler counted the command once in that window.
 - No dependency, no configuration key, no metric name and no command line changes.
 
 This change fits one pull request.

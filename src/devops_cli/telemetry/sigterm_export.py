@@ -22,8 +22,10 @@ Service, which sends SIGTERM again when it ends.
 The process then stops inside the handler, and `main.py` never counts the command (#9219). So
 `main.py` records the command in flight here, and this handler takes that record when the handler
 before it is the default action. The export thread counts the command with the status
-`terminated`, ends its open span, and then exports. When `main.py` counted the exit of the command
-before the signal, the export thread only ends the span, so the command counts once.
+`terminated`, ends its open span, and then exports. When `main.py` claimed the count of its exit
+before the signal, the export thread only ends the span, so the command counts once. A signal
+between the claim and the end of the two `emit` calls of `main.py` leaves the command with no count
+(#9470, #9487).
 
 A signal handler runs in the main thread between two bytecodes, and that thread can hold a lock
 that the export needs. So the export runs in a thread of its own, and the handler waits for it for
