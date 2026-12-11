@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.331.1](https://github.com/dan-petty/devops-cli/compare/v0.331.0...v0.331.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **k8s:** query Loki through the Grafana datasource proxy ([#9429](https://github.com/dan-petty/devops-cli/issues/9429)) ([f6221cf](https://github.com/dan-petty/devops-cli/commit/f6221cfb5af60d0f4b86b5488dac510de3dff3cc))
+
 ## [0.331.0](https://github.com/dan-petty/devops-cli/compare/v0.330.0...v0.331.0) (2026-12-11)
 
 
