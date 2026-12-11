@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.332.2](https://github.com/dan-petty/devops-cli/compare/v0.332.1...v0.332.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update python to b70a7fb ([#9444](https://github.com/dan-petty/devops-cli/issues/9444)) ([ece3f91](https://github.com/dan-petty/devops-cli/commit/ece3f9154d44ebecb900ff6aa293eec9d1cfcf10))
+
 ## [0.332.1](https://github.com/dan-petty/devops-cli/compare/v0.332.0...v0.332.1) (2026-12-11)
 
 
