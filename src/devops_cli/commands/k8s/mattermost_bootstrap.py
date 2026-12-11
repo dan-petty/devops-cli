@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any
 
 import typer
 
@@ -14,55 +14,39 @@ from devops_cli.lang import HELP
 from devops_cli.output.console import print_error, print_info, print_success
 
 
-def _extract_json_payload(output: str) -> dict[str, Any] | list[Any] | None:
-    """Extract JSON payload from mmctl output which may include non-JSON logs."""
-    output = output.strip()
-    if not output:
-        return None
-    idx_brace = output.find("{")
-    idx_bracket = output.find("[")
-    start_idx = -1
-    if idx_brace != -1 and idx_bracket != -1:
-        start_idx = min(idx_brace, idx_bracket)
-    elif idx_brace != -1:
-        start_idx = idx_brace
-    elif idx_bracket != -1:
-        start_idx = idx_bracket
-
-    if start_idx != -1:
-        output = output[start_idx:]
-    try:
-        return cast(dict[str, Any] | list[Any], json.loads(output))
-    except json.JSONDecodeError:
-        return None
+def _expect_json_list(payload: Any, label: str) -> list[Any]:
+    if not isinstance(payload, list):
+        print_error(f"Unexpected {label} JSON payload: expected a list.", prefix=False)
+        raise typer.Exit(1)
+    return payload
 
 
-def _find_admin_user_id(user_list_output: str, preferred_user: str | None = None) -> str:
-    """Find the user ID from mmctl user list output."""
-    lines = user_list_output.strip().splitlines()
-    candidates: list[tuple[str, str]] = []
-    for line in lines:
-        line = line.strip()
-        if ":" not in line:
-            continue
-        parts = line.split(":", 1)
-        uid = parts[0].strip()
-        rest = parts[1].strip()
-        uname = rest.split()[0] if rest else ""
-        candidates.append((uid, uname))
+def _expect_id_field(payload: Any, label: str) -> str:
+    if not isinstance(payload, dict) or not payload.get("id"):
+        print_error(f"{label} returned no id.", prefix=False)
+        raise typer.Exit(1)
+    return str(payload["id"])
+
+
+def _find_admin_user_id(users: Any, preferred_user: str | None = None) -> str:
+    """Select an admin user ID from `mmctl user list --json` output."""
+    items = _expect_json_list(users, "mmctl user list")
+
+    non_bots: list[tuple[str, str]] = [
+        (str(user["id"]), str(user.get("username") or ""))
+        for user in items
+        if isinstance(user, dict) and user.get("id") and user.get("is_bot") is not True
+    ]
+    if not non_bots:
+        print_error("No non-bot Mattermost user found in mmctl user list.", prefix=False)
+        raise typer.Exit(1)
 
     if preferred_user:
-        for uid, uname in candidates:
+        for uid, uname in non_bots:
             if preferred_user in (uid, uname):
                 return uid
 
-    # Default to first non-bot user
-    bot_names = {"calls", "github", "system-bot"}
-    for uid, uname in candidates:
-        if uname not in bot_names:
-            return uid
-
-    return candidates[0][0] if candidates else "admin"
+    return non_bots[0][0]
 
 
 def _first_running_pod(items: list[Any]) -> str:
@@ -99,7 +83,13 @@ def _resolve_mattermost_pod(effective_context: str | None) -> str:
         if effective_context:
             pod_cmd.extend(["--context", effective_context])
         res_pod = runtime._run_cmd(pod_cmd, check=False, capture=True)
-        payload = _extract_json_payload(res_pod.stdout or "")
+        raw_pod = (res_pod.stdout or "").strip()
+        if res_pod.returncode != 0 or not raw_pod:
+            continue
+        try:
+            payload = json.loads(raw_pod)
+        except json.JSONDecodeError:
+            continue
         items = payload.get("items") if isinstance(payload, dict) else None
         pod_name = _first_running_pod(items) if isinstance(items, list) else ""
         if pod_name:
@@ -118,16 +108,34 @@ def _exec_mmctl(pod_name: str, effective_context: str | None, args: list[str]) -
     return res.returncode, res.stdout or ""
 
 
+def _run_mmctl_json(pod_name: str, effective_context: str | None, args: list[str]) -> Any:
+    returncode, stdout = _exec_mmctl(pod_name, effective_context, args)
+    label = " ".join(args)
+    if returncode != 0:
+        print_error(f"mmctl {label} failed with exit status {returncode}.", prefix=False)
+        raise typer.Exit(1)
+    raw = stdout.strip()
+    if not raw:
+        print_error(f"mmctl {label} returned an empty response.", prefix=False)
+        raise typer.Exit(1)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        print_error(f"mmctl {label} returned invalid JSON: {exc.msg}.", prefix=False)
+        raise typer.Exit(1) from exc
+
+
 def _ensure_team(pod_name: str, effective_context: str | None, team: str) -> str:
-    _, team_list_out = _exec_mmctl(pod_name, effective_context, ["team", "list", "--json"])
-    teams = _extract_json_payload(team_list_out) or []
-    if isinstance(teams, list):
-        for t in teams:
-            if isinstance(t, dict) and t.get("name") == team:
-                return str(t.get("id") or team)
+    teams = _expect_json_list(
+        _run_mmctl_json(pod_name, effective_context, ["team", "list", "--json"]),
+        "mmctl team list",
+    )
+    for t in teams:
+        if isinstance(t, dict) and t.get("name") == team:
+            return str(t.get("id") or team)
 
     print_info(f"Creating Mattermost team '{team}'...")
-    _, team_create_out = _exec_mmctl(
+    t_data = _run_mmctl_json(
         pod_name,
         effective_context,
         [
@@ -140,8 +148,7 @@ def _ensure_team(pod_name: str, effective_context: str | None, team: str) -> str
             "--json",
         ],
     )
-    t_data = _extract_json_payload(team_create_out)
-    return str(t_data.get("id")) if isinstance(t_data, dict) and t_data.get("id") else team
+    return _expect_id_field(t_data, f"mmctl team create for '{team}'")
 
 
 def _ensure_channel(
@@ -152,11 +159,11 @@ def _ensure_channel(
     display_name: str,
     header: str,
     existing_id: str | None,
-) -> str | None:
+) -> str:
     if existing_id:
         return existing_id
     print_info(f"Creating channel '{name}'...")
-    _, ch_out = _exec_mmctl(
+    c_data = _run_mmctl_json(
         pod_name,
         effective_context,
         [
@@ -173,26 +180,24 @@ def _ensure_channel(
             "--json",
         ],
     )
-    c_data = _extract_json_payload(ch_out)
-    return str(c_data.get("id")) if isinstance(c_data, dict) and c_data.get("id") else None
+    return _expect_id_field(c_data, f"mmctl channel create for '{name}'")
 
 
-def _ensure_channels(
-    pod_name: str, effective_context: str | None, team: str
-) -> tuple[str | None, str | None]:
-    _, chan_list_out = _exec_mmctl(pod_name, effective_context, ["channel", "list", team, "--json"])
-    channels = _extract_json_payload(chan_list_out) or []
+def _ensure_channels(pod_name: str, effective_context: str | None, team: str) -> tuple[str, str]:
+    channels = _expect_json_list(
+        _run_mmctl_json(pod_name, effective_context, ["channel", "list", team, "--json"]),
+        "mmctl channel list",
+    )
     alerts_id: str | None = None
     deploys_id: str | None = None
-    if isinstance(channels, list):
-        for ch in channels:
-            if isinstance(ch, dict):
-                if ch.get("name") == "alerts":
-                    alerts_id = ch.get("id")
-                elif ch.get("name") == "deploys":
-                    deploys_id = ch.get("id")
+    for ch in channels:
+        if isinstance(ch, dict):
+            if ch.get("name") == "alerts":
+                alerts_id = ch.get("id")
+            elif ch.get("name") == "deploys":
+                deploys_id = ch.get("id")
 
-    alerts_id = _ensure_channel(
+    resolved_alerts = _ensure_channel(
         pod_name,
         effective_context,
         team,
@@ -201,7 +206,7 @@ def _ensure_channels(
         "Cluster alerts from Alertmanager",
         alerts_id,
     )
-    deploys_id = _ensure_channel(
+    resolved_deploys = _ensure_channel(
         pod_name,
         effective_context,
         team,
@@ -210,7 +215,7 @@ def _ensure_channels(
         "Deployment notifications from Argo CD",
         deploys_id,
     )
-    return alerts_id, deploys_id
+    return resolved_alerts, resolved_deploys
 
 
 def _ensure_incoming_webhook(
@@ -221,11 +226,11 @@ def _ensure_incoming_webhook(
     display_name: str,
     description: str,
     existing_token: str | None,
-) -> str | None:
+) -> str:
     if existing_token:
         return existing_token
     print_info(f"Creating incoming webhook for {display_name}...")
-    _, hook_res = _exec_mmctl(
+    h_data = _run_mmctl_json(
         pod_name,
         effective_context,
         [
@@ -243,8 +248,7 @@ def _ensure_incoming_webhook(
             "--json",
         ],
     )
-    h_data = _extract_json_payload(hook_res)
-    return str(h_data.get("id")) if isinstance(h_data, dict) and h_data.get("id") else None
+    return _expect_id_field(h_data, f"mmctl webhook create-incoming for '{display_name}'")
 
 
 def _ensure_webhooks(
@@ -255,19 +259,20 @@ def _ensure_webhooks(
     alerts_id: str | None,
     deploys_id: str | None,
 ) -> tuple[str | None, str | None]:
-    _, hooks_out = _exec_mmctl(pod_name, effective_context, ["webhook", "list", team, "--json"])
-    webhooks = _extract_json_payload(hooks_out) or []
+    webhooks = _expect_json_list(
+        _run_mmctl_json(pod_name, effective_context, ["webhook", "list", team, "--json"]),
+        "mmctl webhook list",
+    )
     alerts_token: str | None = None
     deploys_token: str | None = None
 
-    if isinstance(webhooks, list):
-        for hook in webhooks:
-            if isinstance(hook, dict):
-                cid = hook.get("channel_id")
-                if cid == alerts_id and hook.get("channel_locked", True):
-                    alerts_token = hook.get("id")
-                elif cid == deploys_id and hook.get("channel_locked", True):
-                    deploys_token = hook.get("id")
+    for hook in webhooks:
+        if isinstance(hook, dict):
+            cid = hook.get("channel_id")
+            if cid == alerts_id and hook.get("channel_locked", True):
+                alerts_token = hook.get("id")
+            elif cid == deploys_id and hook.get("channel_locked", True):
+                deploys_token = hook.get("id")
 
     if alerts_id:
         alerts_token = _ensure_incoming_webhook(
@@ -388,8 +393,8 @@ def bootstrap_mattermost(
     pod_name = _resolve_mattermost_pod(effective_context)
 
     # 1. Resolve administrator user
-    _, user_list_out = _exec_mmctl(pod_name, effective_context, ["user", "list"])
-    creator_id = _find_admin_user_id(user_list_out, admin_user)
+    users = _run_mmctl_json(pod_name, effective_context, ["user", "list", "--json"])
+    creator_id = _find_admin_user_id(users, admin_user)
 
     # 2. Ensure team exists
     _ensure_team(pod_name, effective_context, team)

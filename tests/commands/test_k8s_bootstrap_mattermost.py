@@ -72,11 +72,24 @@ def test_bootstrap_mattermost_no_pod(process_fake: ProcessFake, environment_repo
 _POD_LIST_JSON = json.dumps(
     {"items": [{"metadata": {"name": "mattermost-pod-123"}, "status": {"phase": "Running"}}]}
 )
+# Recorded shape of `mmctl --local user list --json`: bot users set `is_bot: true`,
+# while human accounts omit `is_bot` (treated as false).
+_USER_LIST_JSON = json.dumps(
+    [
+        {"id": "bot_calls_id", "username": "calls", "is_bot": True, "roles": "system_user"},
+        {
+            "id": "admin_user_id",
+            "username": "admin",
+            "email": "admin@example.com",
+            "roles": "system_admin system_user",
+        },
+    ]
+)
 
 _FULL_FLOW_TABLE = [
     ("get pods", _POD_LIST_JSON),
-    ("user list", "admin_user_id: admin (admin@example.com)\n"),
-    ("team list", json.dumps([{"id": "team123", "name": "homelab"}])),
+    ("user list --json", _USER_LIST_JSON),
+    ("team list --json", json.dumps([{"id": "team123", "name": "homelab"}])),
     (
         "channel list",
         json.dumps(
@@ -133,30 +146,137 @@ def test_bootstrap_mattermost_full_flow(
     assert any(c.argv[:2] == ("kubectl", "apply") for c in process_fake.calls)
 
 
-def test_extract_json_payload_edges() -> None:
-    """Verify JSON extraction handles empty string, decode errors, and lists."""
-    from devops_cli.commands.k8s.mattermost_bootstrap import _extract_json_payload
+def test_uses_stdlib_json_and_has_no_extract_json_payload() -> None:
+    """`mattermost_bootstrap.py` parses with `json.loads` and removes `_extract_json_payload` (#8731)."""
+    from devops_cli.commands.k8s import mattermost_bootstrap
+    from tests.support.paths import REPO_ROOT
 
-    assert _extract_json_payload("") is None
-    assert _extract_json_payload("not json {invalid") is None
-    assert _extract_json_payload("[1, 2, 3]") == [1, 2, 3]
+    assert not hasattr(mattermost_bootstrap, "_extract_json_payload")
+    source = (
+        REPO_ROOT / "src" / "devops_cli" / "commands" / "k8s" / "mattermost_bootstrap.py"
+    ).read_text(encoding="utf-8")
+    assert "json.loads" in source
+    assert "_extract_json_payload" not in source
 
 
-def test_find_admin_user_id_branches() -> None:
-    """Verify user selection handles preferred user, bot filtering, and malformed lines."""
+def test_find_admin_user_id_selects_from_is_bot_and_preferred_user() -> None:
+    """User selection reads `is_bot`, treats missing as false, and has no fixed bot-name list (#8731)."""
+    import typer
+
     from devops_cli.commands.k8s.mattermost_bootstrap import _find_admin_user_id
 
-    out = "invalid line\nuser_id_1: specific_user (user@example.com)\nbot_id: calls (calls@example.com)\n"
-    assert _find_admin_user_id(out, preferred_user="specific_user") == "user_id_1"
-    assert _find_admin_user_id("bot_id: calls (calls@example.com)\n") == "bot_id"
-    assert _find_admin_user_id("invalid line") == "admin"
+    # Admin user match after an earlier non-bot user.
+    users = [
+        {"id": "u_first", "username": "alice", "is_bot": False},
+        {"id": "u_second", "username": "bob", "is_bot": False},
+    ]
+    assert _find_admin_user_id(users, preferred_user="bob") == "u_second"
+
+    # Bot before non-bot with no --admin-user match picks first non-bot.
+    with_leading_bot = [
+        {"id": "b1", "username": "notifier", "is_bot": True},
+        {"id": "u1", "username": "alice", "is_bot": False},
+    ]
+    assert _find_admin_user_id(with_leading_bot, preferred_user="missing") == "u1"
+
+    # Missing is_bot reads as false.
+    assert _find_admin_user_id([{"id": "u_no_flag", "username": "alice"}]) == "u_no_flag"
+
+    # Fixed bot-name list is gone: a user named `calls` with is_bot=False is selected.
+    assert (
+        _find_admin_user_id([{"id": "u_calls", "username": "calls", "is_bot": False}]) == "u_calls"
+    )
+
+    # All users are bots -> exit 1.
+    with pytest.raises(typer.Exit) as exc_bots:
+        _find_admin_user_id([{"id": "b1", "username": "bot", "is_bot": True}])
+    assert exc_bots.value.exit_code == 1
+
+    # Non-list payload and missing id on create fail fast.
+    from devops_cli.commands.k8s.mattermost_bootstrap import _expect_id_field, _expect_json_list
+
+    with pytest.raises(typer.Exit) as exc_list:
+        _expect_json_list({"not": "a list"}, "mmctl user list")
+    assert exc_list.value.exit_code == 1
+    with pytest.raises(typer.Exit) as exc_id:
+        _expect_id_field({"name": "missing-id"}, "mmctl team create")
+    assert exc_id.value.exit_code == 1
+
+
+def test_resolve_mattermost_pod_falls_back_on_empty_or_non_json_answer(
+    process_fake: ProcessFake,
+) -> None:
+    """Empty or invalid JSON on the first selector moves to the second selector (#8731)."""
+    from devops_cli.commands.k8s import mattermost_bootstrap
+
+    for bad_stdout in ("", "not json"):
+        seen: list[tuple[str, ...]] = []
+
+        def _handler(
+            call: ProcessCall, *, _bad: str = bad_stdout, _seen: list[tuple[str, ...]] = seen
+        ) -> ProcessAnswer:
+            _seen.append(call.argv)
+            if len(_seen) == 1:
+                return ProcessAnswer(returncode=0, stdout=_bad)
+            return ProcessAnswer(returncode=0, stdout=_POD_LIST_JSON)
+
+        process_fake.answer("kubectl", _handler)
+        assert mattermost_bootstrap._resolve_mattermost_pod(None) == "mattermost-pod-123"
+        assert len(seen) == 2
+
+
+def test_mmctl_failures_empty_invalid_json_and_nonzero_exit_fail_fast(
+    process_fake: ProcessFake,
+    keyring_store: FakeKeyring,
+) -> None:
+    """Empty output, non-JSON output, or nonzero exit from mmctl prints error and exits 1 (#8731)."""
+
+    # Empty user list -> exit 1.
+    def _empty_users(call: ProcessCall) -> ProcessAnswer:
+        if "get" in call.argv and "pods" in call.argv:
+            return ProcessAnswer(returncode=0, stdout=_POD_LIST_JSON)
+        return ProcessAnswer(returncode=0, stdout="")
+
+    process_fake.answer("kubectl", _empty_users)
+    res_empty = runner.invoke(app, ["k8s", "bootstrap-mattermost", "--no-push-secrets"])
+    assert res_empty.exit_code == 1
+    assert "empty" in res_empty.output.lower()
+
+    # Nonzero exit status with valid JSON -> exit 1.
+    def _nonzero_users(call: ProcessCall) -> ProcessAnswer:
+        if "get" in call.argv and "pods" in call.argv:
+            return ProcessAnswer(returncode=0, stdout=_POD_LIST_JSON)
+        return ProcessAnswer(returncode=1, stdout=_USER_LIST_JSON)
+
+    process_fake.answer("kubectl", _nonzero_users)
+    res_nonzero = runner.invoke(app, ["k8s", "bootstrap-mattermost", "--no-push-secrets"])
+    assert res_nonzero.exit_code == 1
+    assert "exit status 1" in res_nonzero.output.lower()
+
+    # Non-JSON team create -> exit 1.
+    def _bad_team_create(call: ProcessCall) -> ProcessAnswer:
+        cmd_str = " ".join(call.argv)
+        if "get pods" in cmd_str:
+            return ProcessAnswer(returncode=0, stdout=_POD_LIST_JSON)
+        if "user list --json" in cmd_str:
+            return ProcessAnswer(returncode=0, stdout=_USER_LIST_JSON)
+        if "team list --json" in cmd_str:
+            return ProcessAnswer(returncode=0, stdout="[]")
+        if "team create" in cmd_str:
+            return ProcessAnswer(returncode=0, stdout="not json")
+        return ProcessAnswer(returncode=0, stdout="[]")
+
+    process_fake.answer("kubectl", _bad_team_create)
+    res_bad_team = runner.invoke(app, ["k8s", "bootstrap-mattermost", "--no-push-secrets"])
+    assert res_bad_team.exit_code == 1
+    assert "invalid json" in res_bad_team.output.lower()
 
 
 def _handle_missing_resources_cmd(cmd: list[str]) -> str:
     cmd_str = " ".join(cmd)
     table = [
         ("get pods", _POD_LIST_JSON),
-        ("user list", "admin_user_id: admin (admin@example.com)\n"),
+        ("user list --json", _USER_LIST_JSON),
         ("team create", json.dumps({"id": "team_created_123", "name": "homelab"})),
         ("channel create", json.dumps({"id": "channel_created_456"})),
         ("webhook create-incoming", json.dumps({"id": "hook_token_abc"})),
@@ -174,7 +294,7 @@ def _handle_existing_resources_cmd(cmd: list[str]) -> str:
     cmd_str = " ".join(cmd)
     table = [
         ("get pods", _POD_LIST_JSON),
-        ("user list", "admin_user_id: admin (admin@example.com)\n"),
+        ("user list --json", _USER_LIST_JSON),
         ("team list", json.dumps([{"id": "team123", "name": "homelab"}])),
         (
             "channel list",
