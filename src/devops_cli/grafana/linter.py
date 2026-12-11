@@ -63,6 +63,61 @@ _QUERY_MATCHERS: Final = frozenset({"byFrameRefID", "byName"})
 ALLOWED_COLOR_MODES: Final[frozenset[str]] = frozenset(
     {"fixed", "thresholds", "shades", "continuous-cividis"}
 )
+_ALL_CAPS_TOKEN_RE: Final = re.compile(r"^[A-Z0-9]{2,}s?$")
+_TITLE_EDGE_PUNCT: Final = "()[]{}:,;\"'"
+# Proper names and mixed-case unit symbols permitted after the first word of a panel title
+# (docs/DESIGN.md sentence-case rule, #7358).
+_ALLOWED_TITLE_CAPITALS: Final[frozenset[str]] = frozenset(
+    {
+        "App",
+        "Argo",
+        "B",
+        "Cloudflare",
+        "CodeQL",
+        "ConfigMap",
+        "CronJob",
+        "CronWorkflow",
+        "Docker",
+        "G",
+        "GiB",
+        "Git",
+        "GitHub",
+        "Grafana",
+        "GraphQL",
+        "Hz",
+        "Job",
+        "Jobs",
+        "K",
+        "KiB",
+        "Kubernetes",
+        "LiteLLM",
+        "Loki",
+        "M",
+        "Mattermost",
+        "MiB",
+        "NetworkPolicy",
+        "Ollama",
+        "OpenRouter",
+        "OpenSpec",
+        "Pod",
+        "Pods",
+        "Prometheus",
+        "Qdrant",
+        "Renovate",
+        "SearXNG",
+        "Service",
+        "ServiceAccount",
+        "Steward",
+        "T",
+        "TiB",
+        "Traefik",
+        "Trivy",
+        "Valkey",
+        "Vault",
+        "WorkflowTemplate",
+        "dB",
+    }
+)
 
 
 def _issue(severity: str, message: str, panel: str = "") -> DashboardLintIssue:
@@ -562,11 +617,64 @@ def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
     return issues
 
 
-def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
-    """Check unit, color mode, color value, thresholds, mappings, and fillOpacity rules on one panel (#4762)."""
-    if panel.is_row:
+def _unexpected_title_capitals(title: str) -> list[str]:
+    """Return non-initial words in `title` that start with an uppercase letter outside the
+    acronym, unit-symbol, and proper-name allowlist (#7358)."""
+    bad: list[str] = []
+    for word_index, raw_word in enumerate(title.split()):
+        cleaned = raw_word.strip(_TITLE_EDGE_PUNCT)
+        if not cleaned:
+            continue
+        parts = re.split(r"[-/]", cleaned)
+        for part_index, part in enumerate(parts):
+            token = part.strip(_TITLE_EDGE_PUNCT)
+            if not token or not token[0].isupper():
+                continue
+            if word_index == 0 and part_index == 0:
+                continue
+            if _ALL_CAPS_TOKEN_RE.match(token) or token in _ALLOWED_TITLE_CAPITALS:
+                continue
+            bad.append(token)
+    return bad
+
+
+def _check_panel_title(panel: Panel) -> list[DashboardLintIssue]:
+    """Warn when a panel (visualisation or row) uses Title Case instead of sentence case (#7358)."""
+    title = panel.title.strip()
+    if not title:
         return []
-    issues: list[DashboardLintIssue] = []
+    bad = _unexpected_title_capitals(title)
+    if not bad:
+        return []
+    words = ", ".join(bad)
+    return [
+        _issue(
+            "warning",
+            f"Panel title {panel.title!r} uses Title Case ({words}); use sentence case (docs/DESIGN.md)",
+            panel.title,
+        )
+    ]
+
+
+def _check_panel_description(panel: Panel) -> list[DashboardLintIssue]:
+    """Warn when a visualisation panel has no description (#7358)."""
+    if panel.is_row or (panel.description or "").strip():
+        return []
+    return [
+        _issue(
+            "warning",
+            f"Panel {panel.title!r} has no description (docs/DESIGN.md)",
+            panel.title,
+        )
+    ]
+
+
+def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
+    """Check title, description, unit, color, thresholds, mappings, and fillOpacity rules (#4762, #7358)."""
+    issues: list[DashboardLintIssue] = _check_panel_title(panel)
+    if panel.is_row:
+        return issues
+    issues.extend(_check_panel_description(panel))
     if panel.type in _UNIT_REQUIRED_PANEL_TYPES:
         unit = panel.field_config.defaults.unit if panel.field_config else None
         if not (unit or "").strip():

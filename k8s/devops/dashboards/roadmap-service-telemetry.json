@@ -2432,7 +2432,7 @@
         "y": 81
       },
       "id": 49,
-      "title": "Alternatives Check",
+      "title": "Alternatives check",
       "type": "row"
     },
     {
@@ -2636,7 +2636,7 @@
         "y": 90
       },
       "id": 55,
-      "title": "Roadmap Job Success",
+      "title": "Roadmap job success",
       "type": "row"
     },
     {
@@ -2689,7 +2689,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Success Ratio (7 d)",
+      "title": "Job success ratio (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -2766,7 +2766,7 @@
         },
         "textMode": "value_and_name"
       },
-      "title": "Job Attempts (7 d)",
+      "title": "Job attempts (7 d)",
       "type": "stat",
       "targets": [
         {
@@ -2831,7 +2831,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Infrastructure Cut Share (7 d)",
+      "title": "Infrastructure cut share (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -2896,7 +2896,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Job Success Ratio by Day (7 d)",
+      "title": "Job success ratio by day (7 d)",
       "type": "timeseries",
       "targets": [
         {
@@ -3763,7 +3763,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Grade: point grade (7 d)",
+      "title": "Job grade: point grade (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -3828,7 +3828,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Grade: success ratio (7 d)",
+      "title": "Job grade: success ratio (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -3892,7 +3892,7 @@
         },
         "textMode": "value_and_name"
       },
-      "title": "Job Grade: attempts (7 d)",
+      "title": "Job grade: attempts (7 d)",
       "type": "stat",
       "targets": [
         {
@@ -3957,7 +3957,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Grade: first-pass ratio (7 d)",
+      "title": "Job grade: first-pass ratio (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -4022,7 +4022,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Grade: infrastructure share (7 d)",
+      "title": "Job grade: infrastructure share (7 d)",
       "type": "bargauge",
       "targets": [
         {
@@ -4081,7 +4081,7 @@
         "showUnfilled": true,
         "valueMode": "color"
       },
-      "title": "Job Grade: tokens per success (7 d)",
+      "title": "Job grade: tokens per success (7 d)",
       "type": "bargauge",
       "targets": [
         {

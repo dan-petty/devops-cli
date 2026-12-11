@@ -9,7 +9,7 @@ tests:
       - series: 'devops_cli_roadmap_item_age_seconds{job="roadmap-service", repo="dan-petty/devops-cli", phase="refine"}'
         values: "3600x49"
     promql_expr_test:
-      - panel: "Plans per Day"
+      - panel: "Plans per day"
         ref_id: A
         variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
         expr: '(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
@@ -17,7 +17,7 @@ tests:
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
             value: 3
-      - panel: "Time in a Phase"
+      - panel: "Time in a phase"
         ref_id: A
         variables: { job: roadmap-service, repo: dan-petty/devops-cli }
         expr: 'max by (repo, phase) (last_over_time(devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"}[1h]))'
@@ -39,7 +39,7 @@ tests:
       - series: 'devops_cli_service_implement_tokens_total{job="roadmap-service", repo="dan-petty/devops-cli", item_class="feat"}'
         values: "0+0x7 50000"
     promql_expr_test:
-      - panel: "Implement Success by Class"
+      - panel: "Implement success by class"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
         expr: '(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])), 1)'
@@ -49,7 +49,7 @@ tests:
             value: 1
           - labels: '{item_class="fix"}'
             value: 0
-      - panel: "Repair Rounds by Class"
+      - panel: "Repair rounds by class"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
         expr: 'sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))'
@@ -57,7 +57,7 @@ tests:
         exp_samples:
           - labels: '{item_class="feat"}'
             value: 2
-      - panel: "Tokens per Delivered Item"
+      - panel: "Tokens per delivered item"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service, repo: dan-petty/devops-cli }
         expr: 'sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))'
@@ -75,7 +75,7 @@ tests:
       - series: 'litellm_spend_metric_total{job="llm-gateway", repo="None"}'
         values: "0+0x7 0.40"
     promql_expr_test:
-      - panel: "Gateway Spend by Repository"
+      - panel: "Gateway spend by repository"
         ref_id: A
         variables: { __range: 2h, repo: ".*" }
         expr: 'label_replace(sum by (repo) (increase(litellm_spend_metric_total{repo=~"$repo"}[$__range])), "repo", "no repository", "repo", "None")'
@@ -101,7 +101,7 @@ tests:
       - series: 'devops_cli_roadmap_resolve_useful_total{job="roadmap-resolve", useful="false"}'
         values: "0+0x7 1"
     promql_expr_test:
-      - panel: "Steward Inbox by Kind"
+      - panel: "Steward inbox by kind"
         ref_id: A
         variables: { job: roadmap-service, repo: dan-petty/devops-cli }
         expr: 'sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job=~"$job",repo=~"$repo"}[1h]))'
@@ -109,7 +109,7 @@ tests:
         exp_samples:
           - labels: '{kind="refine"}'
             value: 3
-      - panel: "Steward Row Runs by Result"
+      - panel: "Steward row runs by result"
         ref_id: A
         variables: { __interval: 2h, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
         expr: '(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval]))) and on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",row=~"resolve|split"}[$__interval])))[$__range:$__interval] @ end()))'
@@ -117,7 +117,7 @@ tests:
         exp_samples:
           - labels: '{row="resolve", result="success"}'
             value: 2
-      - panel: "Steward Row Spend"
+      - panel: "Steward row spend"
         ref_id: A
         variables: { __range: 2h, job: roadmap-service }
         expr: 'sum by (row) (increase(devops_cli_ai_spend_usd_total{job=~"$job",row=~"resolve|split"}[$__range]))'
@@ -125,7 +125,7 @@ tests:
         exp_samples:
           - labels: '{row="resolve"}'
             value: 0.08
-      - panel: "Steward Useful Share"
+      - panel: "Steward useful share"
         ref_id: A
         variables: { __range: 2h, job: roadmap-resolve }
         expr: '(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job",useful="true"}[$__range])) or sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])) * 0) / clamp_min(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])), 1)'

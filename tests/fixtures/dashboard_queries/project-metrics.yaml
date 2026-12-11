@@ -21,7 +21,7 @@ tests:
         values: '_x8 2x40 1x48'
     promql_expr_test:
       # The last value of the last hour, not the worst value of an older series.
-      - panel: GitHub Published Service Status
+      - panel: GitHub published service status
         ref_id: A
         variables:
           job: roadmap-service
@@ -31,7 +31,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="github"}'
             value: 0
-      - panel: Cloudflare Published Service Status
+      - panel: Cloudflare published service status
         ref_id: A
         variables:
           job: roadmap-service
@@ -42,7 +42,7 @@ tests:
           - labels: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="cloudflare"}'
             value: 1
       # A status sent more than 1 h before is not shown as the current status.
-      - panel: GitHub Published Service Status
+      - panel: GitHub published service status
         ref_id: A
         variables:
           job: roadmap-service
@@ -154,7 +154,7 @@ tests:
         values: '150x96'
     promql_expr_test:
       # At most 10 releases: the lowest release v0.1.0 is cut.
-      - panel: Commits & Pull Requests per Release
+      - panel: Commits & pull requests per release
         ref_id: A
         variables:
           job: roadmap-service
@@ -184,7 +184,7 @@ tests:
           - labels: '{release="v0.2.0"}'
             value: 20
 
-      - panel: Commits & Pull Requests per Release
+      - panel: Commits & pull requests per release
         ref_id: B
         variables:
           job: roadmap-service
@@ -215,7 +215,7 @@ tests:
             value: 2
 
       # Panel 13 matches only the releases that the commits gauge holds (v9.9.9 is cut).
-      - panel: Items by Release
+      - panel: Items by release
         ref_id: A
         variables:
           job: roadmap-service
@@ -255,7 +255,7 @@ tests:
             value: 5
 
       # The longest wait for a state and plan is reported.
-      - panel: Oldest Item Age by Phase
+      - panel: Oldest item age by phase
         ref_id: A
         variables:
           job: roadmap-service
@@ -268,7 +268,7 @@ tests:
           - labels: '{state="blocked", plan="owner-alice"}'
             value: 864000
 
-      - panel: Inbox Items by Kind
+      - panel: Inbox items by kind
         ref_id: A
         variables:
           job: roadmap-service
@@ -279,7 +279,7 @@ tests:
           - labels: '{kind="blocked"}'
             value: 3
 
-      - panel: GitHub Stars & Forks
+      - panel: GitHub stars & forks
         ref_id: A
         variables:
           job: roadmap-service
@@ -290,7 +290,7 @@ tests:
           - labels: '{}'
             value: 1234
 
-      - panel: Views (14d Total & Uniques)
+      - panel: Views (14d total & uniques)
         ref_id: A
         variables:
           job: roadmap-service
@@ -301,7 +301,7 @@ tests:
           - labels: '{}'
             value: 500
 
-      - panel: Views (14d Total & Uniques)
+      - panel: Views (14d total & uniques)
         ref_id: B
         variables:
           job: roadmap-service
@@ -312,7 +312,7 @@ tests:
           - labels: '{}'
             value: 250
 
-      - panel: Git Clones & Uniques (14d)
+      - panel: Git clones & uniques (14d)
         ref_id: A
         variables:
           job: roadmap-service
@@ -323,7 +323,7 @@ tests:
           - labels: '{}'
             value: 120
 
-      - panel: Git Clones & Uniques (14d)
+      - panel: Git clones & uniques (14d)
         ref_id: B
         variables:
           job: roadmap-service
@@ -334,7 +334,7 @@ tests:
           - labels: '{}'
             value: 45
 
-      - panel: Top Referral Sources (14 Days)
+      - panel: Top referral sources (14 days)
         ref_id: A
         variables:
           job: roadmap-service
@@ -345,7 +345,7 @@ tests:
           - labels: '{referrer="google"}'
             value: 80
 
-      - panel: Popular Content Paths (14 Days)
+      - panel: Popular content paths (14 days)
         ref_id: A
         variables:
           job: roadmap-service
@@ -386,7 +386,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Views (14d Total & Uniques)
+      - panel: Views (14d total & uniques)
         ref_id: A
         variables:
           job: roadmap-service
@@ -395,7 +395,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Views (14d Total & Uniques)
+      - panel: Views (14d total & uniques)
         ref_id: B
         variables:
           job: roadmap-service
@@ -404,7 +404,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Git Clones & Uniques (14d)
+      - panel: Git clones & uniques (14d)
         ref_id: A
         variables:
           job: roadmap-service
@@ -413,7 +413,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Git Clones & Uniques (14d)
+      - panel: Git clones & uniques (14d)
         ref_id: B
         variables:
           job: roadmap-service
@@ -422,7 +422,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Top Referral Sources (14 Days)
+      - panel: Top referral sources (14 days)
         ref_id: A
         variables:
           job: roadmap-service
@@ -431,7 +431,7 @@ tests:
         eval_time: 24h
         exp_samples: []
 
-      - panel: Popular Content Paths (14 Days)
+      - panel: Popular content paths (14 days)
         ref_id: A
         variables:
           job: roadmap-service

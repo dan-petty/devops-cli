@@ -388,7 +388,7 @@ tests:
       - series: 'devops_cli:job_tokens_per_success:ratio7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
         values: "12000 12000 12000"
     promql_expr_test:
-      - panel: "Job Grade: point grade (7 d)"
+      - panel: "Job grade: point grade (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_point_grade:grade7d{repo=~"$repo"}'
@@ -396,7 +396,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_point_grade:grade7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 90
-      - panel: "Job Grade: success ratio (7 d)"
+      - panel: "Job grade: success ratio (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_success_ratio:ratio7d{repo=~"$repo"}'
@@ -404,7 +404,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_success_ratio:ratio7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 0.92
-      - panel: "Job Grade: attempts (7 d)"
+      - panel: "Job grade: attempts (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_attempts:sum7d{repo=~"$repo"}'
@@ -412,7 +412,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_attempts:sum7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 45
-      - panel: "Job Grade: first-pass ratio (7 d)"
+      - panel: "Job grade: first-pass ratio (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_first_pass_ratio:ratio7d{repo=~"$repo"}'
@@ -420,7 +420,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_first_pass_ratio:ratio7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 0.85
-      - panel: "Job Grade: infrastructure share (7 d)"
+      - panel: "Job grade: infrastructure share (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_infra_share:ratio7d{repo=~"$repo"}'
@@ -428,7 +428,7 @@ tests:
         exp_samples:
           - labels: 'devops_cli:job_infra_share:ratio7d{roadmap_job="stage", repo="dan-petty/devops-cli"}'
             value: 0.05
-      - panel: "Job Grade: tokens per success (7 d)"
+      - panel: "Job grade: tokens per success (7 d)"
         ref_id: A
         variables: { repo: "dan-petty/devops-cli" }
         expr: 'devops_cli:job_tokens_per_success:ratio7d{repo=~"$repo"}'
