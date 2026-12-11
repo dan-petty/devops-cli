@@ -684,7 +684,7 @@ def test_k8s_readme_alerting_table_lists_metric_series_over_budget() -> None:
 
 
 def test_adr_0021_status_history_records_series_budget_and_instance_id() -> None:
-    """ADR 0021 Status History records the budget move to `docs/TELEMETRY.md` and per-pod
+    """Record 0021 Status History records the budget move to `docs/TELEMETRY.md` and per-pod
     `service.instance.id` while keeping its body hash unchanged (#8023)."""
     from devops_cli.docs.adr_records import active_change_issues, read_record_texts, record_problems
 
