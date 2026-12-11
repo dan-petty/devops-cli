@@ -45,10 +45,10 @@ spec:
       steps:
         - - name: run-due
             template: due-review
-            when: "{{workflow.parameters.window}} == ''"
+            when: "'{{workflow.parameters.window}}' == ''"
           - name: run-version
             template: version-review
-            when: "{{workflow.parameters.window}} != ''"
+            when: "'{{workflow.parameters.window}}' != ''"
     - name: due-review
       metadata:
         labels:
