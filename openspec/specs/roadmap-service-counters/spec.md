@@ -183,7 +183,7 @@ The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the la
 - **THEN** `RoadmapServiceRoundsFailing` does not fire
 
 ### Requirement: The Service serves its counters on a port of its own
-`devops serve --service` SHALL serve the registry of `GLOBAL_METRICS` from a prometheus-client server on its `--host` and `CONST_SERVICE_METRICS_PORT`, which runs until the process exits. `create_service_app` with no metrics port SHALL start no metrics server.
+`devops serve --service` SHALL serve the registry of `GLOBAL_METRICS` from a prometheus-client server on its `--host` and `CONST_SERVICE_METRICS_PORT`, which runs until the process exits, with the process, garbage collector and platform series of prometheus-client. `create_service_app` with no metrics port SHALL start no metrics server.
 
 #### Scenario: The metrics server starts with the Service
 - **WHEN** a test enters the lifespan of `create_service_app(metrics_host="127.0.0.1", metrics_port=8001)` with an in-memory `start_metrics`
@@ -200,6 +200,10 @@ The Service SHALL add 1 to `devops_cli_service_round_failures_total` with the la
 #### Scenario: The real start serves the registry
 - **WHEN** `start_metrics_server` serves `GLOBAL_METRICS` on a loopback port that the test process binds
 - **THEN** a GET of `/metrics` on that port answers 200 with the counters of the registry
+
+#### Scenario: The real start serves the process, garbage collector and platform series
+- **WHEN** `start_metrics_server` serves a registry on a loopback port that the test process binds
+- **THEN** a GET of `/metrics` on that port holds `process_open_fds`, `python_gc_collections_total` and `python_info`
 
 ### Requirement: The Service waits one scrape interval after the drain
 With a metrics port, the stop of the Service SHALL wait `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain and before the process exits, and SHALL NOT stop the metrics server. With no metrics port, the stop SHALL NOT wait.

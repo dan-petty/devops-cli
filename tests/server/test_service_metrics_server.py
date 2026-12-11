@@ -11,14 +11,16 @@ loopback port that the test process owns.
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from prometheus_client import CollectorRegistry
+from prometheus_client import CollectorRegistry, ProcessCollector
 
 from devops_cli.config.constants import (
     CONST_SERVICE_STOP_CUT_SECONDS,
@@ -27,6 +29,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
+from devops_cli.server import service
 from devops_cli.server.service import create_service_app, start_metrics_server
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 
@@ -110,6 +113,27 @@ def _service_app(metrics: FakeMetricsStart, **options: Any) -> tuple[FastAPI, St
     return app, sleep
 
 
+@pytest.fixture(autouse=True)
+def fake_proc_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the process collector of the real metrics server at a small tree in the run's
+    temporary directory, because the host path guard fails a read of the host `/proc` (#9227).
+    `proc` is the argument of prometheus-client that names the root of that tree."""
+    proc = tmp_path / "proc"
+    (proc / "self" / "fd").mkdir(parents=True)
+    (proc / "self" / "fd" / "0").write_text("", encoding="utf-8")
+    (proc / "stat").write_text("btime 1700000000\n", encoding="utf-8")
+    fields = " ".join(["1"] * 23)
+    (proc / "self" / "stat").write_text(f"1 (python) {fields}\n", encoding="utf-8")
+    (proc / "self" / "limits").write_text(
+        "Max open files            1024                 1024                 files\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        service, "ProcessCollector", functools.partial(ProcessCollector, proc=str(proc))
+    )
+    return proc
+
+
 def test_the_service_serves_its_registry_on_the_metrics_port() -> None:
     """The start of the Service starts the metrics server on the host and the port that it gets,
     with the registry of `GLOBAL_METRICS`, which holds the counters of the Service."""
@@ -178,3 +202,23 @@ def test_the_real_start_serves_the_registry_on_a_loopback_port() -> None:
         response.status_code,
         "devops_cli_service_metrics_server_probe_total 1.0" in response.text,
     ) == (200, True)
+
+
+def test_the_real_start_serves_the_process_gc_and_platform_series() -> None:
+    """The scrape of the real `start_metrics_server` holds the open file descriptors, the garbage
+    collector counts and `python_info`, which the private registry does not get from the default
+    registry of prometheus-client (#9227)."""
+    registry = CollectorRegistry()
+    server = start_metrics_server("127.0.0.1", 0, registry)
+    try:
+        with httpx2.Client(trust_env=False) as client:
+            response = client.get(f"http://127.0.0.1:{server.server_port}/metrics")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    names = ("process_open_fds", "python_gc_collections_total", "python_info")
+    assert (response.status_code, [name in response.text for name in names]) == (
+        200,
+        [True, True, True],
+    )
