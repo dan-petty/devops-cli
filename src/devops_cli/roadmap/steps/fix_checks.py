@@ -545,6 +545,31 @@ def _selected(failed: Sequence[PRCheckItem], check: str | None) -> PRCheckItem |
     return next((item for item in failed if item.name == check), None)
 
 
+def _settle_ended(
+    store: RoadmapStore,
+    item: Item | None,
+    report: FixChecksReport | None,
+    *,
+    confirm: bool,
+    merged: bool = False,
+) -> None:
+    """Write the outcome lines of the extensions that a round ends (#9116). A round with no report
+    ends in a green check. A report that stops the step, or that skips a closed pull request,
+    ends the work: a merged pull request is a success, any other stop a failure. A skip for a head
+    that moved, or for a Job that works on the branch, ends nothing."""
+    if not confirm:
+        return
+    if report is None:
+        success = True
+    elif report.result is FixChecksResult.STOPPED or report.reason.startswith("Pull request is"):
+        success = merged
+    else:
+        return
+    close_extensions(
+        store, item, FixChecksRecordKey.DECISION_ID, REPAIR_ROUNDS_POINT, success=success
+    )
+
+
 def judge_round(
     store: RoadmapStore,
     client: Any,
@@ -572,22 +597,21 @@ def judge_round(
         heads.append(status.head_sha)
 
     if stopped := check_preconditions(status, head, item, repo, pull):
+        _settle_ended(store, item, stopped, confirm=confirm, merged=status.merged)
         return stopped
 
     facts = FixRound(repo, pull, status, item_num, item, heads)
     owner, name = repo.split("/", 1)
     checks_summary = read_check_runs(owner, name, status.head_sha)
     failed_checks = [c for c in checks_summary.items if c.bucket == CheckBucket.FAIL]
-    if confirm and checks_summary.is_passing:
-        close_extensions(
-            store, item, FixChecksRecordKey.DECISION_ID, REPAIR_ROUNDS_POINT, success=True
-        )
+    _settle_ended(store, item, None, confirm=confirm and checks_summary.is_passing)
     if checks_summary.is_passing or not failed_checks or ready_only:
         return _ready_path(store, client, facts, checks_summary, confirm=confirm)
     failed_check = _selected(failed_checks, check)
     if failed_check is None:
         return facts.report(FixChecksResult.SKIPPED, f"Check `{check}` does not fail on this head")
     if ended := _check_failed_head(facts, failed_check.name):
+        _settle_ended(store, item, ended, confirm=confirm)
         return ended
     log = failed_log(repo, failed_check)
     errors = count_errors(log)

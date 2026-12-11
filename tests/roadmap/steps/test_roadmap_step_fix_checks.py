@@ -1311,3 +1311,36 @@ def test_a_stop_after_an_extension_writes_a_failure_outcome(
     ]
     assert [r.band.value for r in records if not isinstance(r, OutcomeRecord)] == ["flag"]
     assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None
+
+
+@pytest.mark.parametrize(
+    ("record", "pull_state"),
+    [
+        ({FixChecksRecordKey.ROUNDS: "5"}, "open"),
+        ({FixChecksRecordKey.HEADS: "h1,h2,h3"}, "open"),
+        ({}, "closed"),
+    ],
+    ids=["hard-cap", "head-cap", "closed-pull-request"],
+)
+def test_the_end_of_an_extended_run_writes_a_failure_outcome(
+    world: PullWorld,
+    caplog: pytest.LogCaptureFixture,
+    record: dict[Any, str | None],
+    pull_state: str,
+) -> None:
+    """A stop at the hard cap, a stop at the head cap and a closed pull request each end the work
+    of an earlier extension: one failure outcome line, and the id leaves the record (#9116)."""
+    from devops_cli.roadmap.decision_point import OutcomeRecord
+    from devops_cli.roadmap.steps.fix_checks import judge_round
+
+    pull = world.item(record={**record, FixChecksRecordKey.DECISION_ID: "earlier-id"})
+    world.pull(pull, state=pull_state, log="4 failed")
+
+    with caplog.at_level("INFO"):
+        judge_round(world.store, get_github_session().client, REPO, pull, confirm=True)
+        records = _decision_lines(caplog)
+
+    assert [(r.id, r.result) for r in records if isinstance(r, OutcomeRecord)] == [
+        ("earlier-id", "failure")
+    ]
+    assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None

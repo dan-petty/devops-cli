@@ -1605,3 +1605,49 @@ def test_a_cleared_conflict_settles_the_extension_as_a_success(
         ("extension-id", "success", True)
     ]
     assert store.item(item.number).job_record.get(FixConflictRecordKey.DECISION_ID) is None
+
+
+def test_a_confirmed_stop_at_the_hard_cap_settles_the_ids_as_a_failure(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The admission that stops a round at the hard cap writes the failure outcome of an earlier
+    extension, and clears the id (#9116)."""
+    from devops_cli.roadmap.decision_point import OutcomeRecord
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    item = _cap_item(
+        store,
+        **{
+            FixConflictRecordKey.ROUNDS.value: "4",
+            FixConflictRecordKey.DECISION_ID.value: "extension-id",
+        },
+    )
+    status = PullStatus.model_validate(
+        {
+            "state": "open",
+            "draft": False,
+            "head": {"ref": f"feat/{item.number}-fix-conflict", "sha": "111111"},
+            "base": {"ref": CONST_GIT_MAIN_BRANCH},
+            "user": {"login": BOT_USER},
+            "labels": [],
+        }
+    )
+
+    class FakeClient:
+        def get_pull_status(self, repo: str, pull: int) -> PullStatus:
+            return status
+
+    class FakeSession:
+        client = FakeClient()
+
+    monkeypatch.setattr(fix_conflict, "get_github_session", lambda: FakeSession())
+
+    with caplog.at_level("INFO"):
+        report = run_fix_conflict(store, REPO, item.number, confirm=True)
+        records = _decision_records(caplog)
+
+    assert report.result == FixConflictResult.STOPPED
+    assert [(r.id, r.result) for r in records if isinstance(r, OutcomeRecord)] == [
+        ("extension-id", "failure")
+    ]
+    assert store.item(item.number).job_record.get(FixConflictRecordKey.DECISION_ID) is None

@@ -108,8 +108,16 @@ def test_a_file_value_above_the_hard_cap_of_the_code_gives_the_hard_cap(tmp_path
 
 
 def test_a_signal_that_no_setting_pins_is_refused(tmp_path: Path) -> None:
+    """The signal is in the file, so only the missing setting refuses it."""
+    path = tmp_path / "soft_cap_defaults.json"
+    entry = {"signal": "stage.ask_seconds", "job": "stage", "value": 9.0, "default": 9.0}
+    path.write_text(
+        json.dumps({"signals": {"stage.ask_seconds": {**entry, "ceiling": 20.0}}}),
+        encoding="utf-8",
+    )
+
     with pytest.raises(ValueError, match=r"stage\.ask_seconds"):
-        soft_cap_value("stage.ask_seconds", 5, settings=_settings())
+        soft_cap_value("stage.ask_seconds", 5, settings=_settings(), path=path)
 
 
 def test_the_registry_holds_the_3_points_within_the_series_bound() -> None:
