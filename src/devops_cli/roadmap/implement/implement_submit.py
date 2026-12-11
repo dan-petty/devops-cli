@@ -635,8 +635,6 @@ def _emit_implement_metrics(
             labels={
                 "class": failure.value,
                 "repo": repo,
-                "size_bucket": size_bucket,
-                "item_class": item_class,
             },
         )
         tracker.failed(repo, failure.value)

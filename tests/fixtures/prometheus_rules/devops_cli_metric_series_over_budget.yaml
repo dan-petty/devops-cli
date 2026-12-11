@@ -1,0 +1,39 @@
+# promtool rule unit tests of DevopsCliMetricSeriesOverBudget in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#8023). The alert fires when one
+# roadmap-service pod exports more than 8,000 series on /metrics for 30 minutes, and stays quiet
+# at or below 8,000 series or on other jobs.
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: A roadmap-service pod above 8,000 exported series fires after 30 minutes
+    interval: 1m
+    input_series:
+      - series: 'scrape_samples_scraped{job="roadmap-service", pod="roadmap-service-1"}'
+        values: '8001x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DevopsCliMetricSeriesOverBudget
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: DevopsCliMetricSeriesOverBudget
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "A roadmap Service pod exports 8001 metric series, above the 8,000 series budget"
+              description: 'One roadmap-service pod exported more than 8,000 series on /metrics for 30 minutes (docs/TELEMETRY.md, Metric Series Budget). Inspect cardinality with topk(10, count by (__name__) ({job="roadmap-service"})) and reduce unused or unbounded counter label sets.'
+
+  - name: A roadmap-service pod at 7,000 series stays quiet while another job exceeds 8,000
+    interval: 1m
+    input_series:
+      - series: 'scrape_samples_scraped{job="roadmap-service", pod="roadmap-service-1"}'
+        values: '7000x40'
+      - series: 'scrape_samples_scraped{job="other-service", pod="other-1"}'
+        values: '9500x40'
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: DevopsCliMetricSeriesOverBudget
+        exp_alerts: []

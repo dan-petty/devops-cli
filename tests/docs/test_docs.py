@@ -649,6 +649,63 @@ def test_telemetry_docs_keep_instance_id_rule_without_stale_job_list(
     ) == (True, True, True, False, False, False)
 
 
+def test_telemetry_docs_state_metric_series_budget_and_failures_labels(
+    generator: DocGenerator,
+) -> None:
+    """TELEMETRY.md states the five measured series budget values, 2026-12-06 source date, and
+    `class`/`repo` labels on `devops_cli_service_implement_failures_total` (#8023)."""
+    content = generator.generate_telemetry_docs()
+    assert "### Metric Series Budget" in content
+    for token in (
+        "2026-12-06",
+        "100",
+        "150",
+        "300,000",
+        "10",
+        "8,000",
+        "2,000",
+        "The labels of\n`devops_cli_service_implement_failures_total` are `class` and `repo`.",
+    ):
+        assert token in content, f"Missing expected telemetry token: {token!r}"
+
+
+def test_k8s_readme_alerting_table_lists_metric_series_over_budget() -> None:
+    """The Alerting table of `k8s/README.md` holds one row for `DevopsCliMetricSeriesOverBudget`
+    (#8023)."""
+    readme = (Path(__file__).resolve().parents[2] / "k8s" / "README.md").read_text(encoding="utf-8")
+    _, _, tail = readme.partition("## Alerting\n")
+    alerting_section, _, _ = tail.partition("\n## ")
+    matching_rows = [
+        line
+        for line in alerting_section.splitlines()
+        if line.startswith("|") and "`DevopsCliMetricSeriesOverBudget`" in line
+    ]
+    assert len(matching_rows) == 1
+
+
+def test_adr_0021_status_history_records_series_budget_and_instance_id() -> None:
+    """ADR 0021 Status History records the budget move to `docs/TELEMETRY.md` and per-pod
+    `service.instance.id` while keeping its body hash unchanged (#8023)."""
+    from devops_cli.docs.adr_records import active_change_issues, read_record_texts, record_problems
+
+    repo_root = Path(__file__).resolve().parents[2]
+    adr_dir = repo_root / "docs" / "adr"
+    adr_0021 = (
+        adr_dir
+        / "0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md"
+    ).read_text(encoding="utf-8")
+    _, _, history = adr_0021.partition("## Status History")
+    assert "Living detail moved to docs/TELEMETRY.md (#8023)." in history
+    assert (
+        "Fact out of date: OTLP series keep the service.instance.id of each pod; "
+        "no pod label is dropped (#8023)."
+    ) in history
+    assert (
+        record_problems(read_record_texts(adr_dir), active_issues=active_change_issues(repo_root))
+        == []
+    )
+
+
 def test_doc_generator_knowledge_base_index(generator: DocGenerator) -> None:
     """Verify programmatic generation of KNOWLEDGE_BASE.md and KB article index."""
     import devops_cli
