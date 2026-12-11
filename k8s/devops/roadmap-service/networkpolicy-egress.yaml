@@ -11,7 +11,7 @@
 # rule of the store: valkey-ingress-roadmap admits the pod by its label valkey-client: "true"
 # (docs/CLUSTER.md, valkey-roadmap).
 # The pod also reaches prometheus-alertmanager in namespace monitoring on TCP 9093 for the
-# incident row (#8897). The ingress policy in dan-petty/homelab admits that peer separately.
+# incident_cluster row (#8897). The ingress policy in dan-petty/homelab admits that peer separately.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

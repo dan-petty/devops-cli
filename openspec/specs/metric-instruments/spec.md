@@ -93,7 +93,7 @@ The devops-cli dashboard SHALL have the row "Alternatives Check" with the panels
 - **THEN** the queries are `sum by (repo) (last_over_time(devops_cli_roadmap_alternatives_unchecked_items{job=~"$job"}[1d]))`, `max by (repo) (last_over_time(devops_cli_roadmap_alternatives_oldest_check_age_seconds{job=~"$job"}[1d]))`, and `histogram_avg(sum by (verdict) (increase(devops_cli_roadmap_alternatives_searches{job=~"$job"}[1d])))` with `histogram_count` of the same selector
 
 ### Requirement: The row seconds histogram is declared and documented
-`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`, and `lane` in a round of the Service. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 42 series: 14 rows x 3 results, because each row is in one lane only, and the buckets add no series.
+`INSTRUMENTS` SHALL hold `devops_cli_roadmap_row_seconds` as a histogram with the unit `s` and the attributes `repo`, `row` and `result`, and `lane` in a round of the Service. `docs/TELEMETRY.md` SHALL list it. One repository SHALL add at most 57 series: 19 rows x 3 results, because each row is in one lane only, and the buckets add no series.
 
 #### Scenario: The registry and the document list the histogram
 - **WHEN** a test reads `INSTRUMENTS` and `docs/TELEMETRY.md`

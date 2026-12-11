@@ -465,6 +465,7 @@ def test_idle_records_zero_or_one_store_calls(
         redeliver=recent,
         onboard=recent,
         incident=recent,
+        incident_cluster=recent,
         github_status=recent,
         cloudflare_status=recent,
         metrics=recent,

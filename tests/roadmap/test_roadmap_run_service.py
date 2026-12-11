@@ -90,6 +90,7 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
             "redeliver",
             "onboard",
             "incident",
+            "incident_cluster",
             "inherit",
             "github_status",
             "cloudflare_status",

@@ -292,7 +292,7 @@ data:
       # Scheduled usage-errors finding reconciler (#8887): starts in `plan`.
       usage_errors:
         mode: plan
-      # The incident row polls Alertmanager in namespace monitoring on port 9093 (#5477, #8897).
+      # The incident_cluster row polls Alertmanager in namespace monitoring on port 9093 (#5477, #8897).
       incident:
         alertmanager_url: http://prometheus-alertmanager.monitoring.svc.cluster.local:9093
         mode: "on"

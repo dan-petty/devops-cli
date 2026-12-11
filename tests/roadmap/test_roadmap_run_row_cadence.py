@@ -86,19 +86,32 @@ def _round(
 
 
 def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
-    """The rows metrics, intake, stage, open, refine and alternatives of the lanes have a
-    cadence, and no other row has one. Each row reads the section of `roadmap` that has its name.
-    A change that builds a row again, such as the stage row of #4559, must keep its cadence."""
+    """The rows metrics, incident, incident_cluster, intake, stage, open, refine and alternatives
+    have a cadence, and no other row has one. Each row reads the section of `roadmap` that has its
+    name, and the cluster row reads the section of `incident`. A change that builds a row again,
+    such as the stage row of #4559, must keep its cadence."""
     roadmap = RoadmapConfig()
+    # The cluster row of the incident row reads the same section, because one setting sets both
+    # rows (#9192).
+    section = {"incident_cluster": "incident"}
 
     found = {
-        row.name: row.cadence(roadmap) is getattr(roadmap, row.name)
+        row.name: row.cadence(roadmap) is getattr(roadmap, section.get(row.name, row.name))
         for row in DEFAULT_DUE_TABLE
         if row.cadence is not None
     }
 
     assert found == dict.fromkeys(
-        ("metrics", "incident", "intake", "stage", "open", "refine", "alternatives"),
+        (
+            "metrics",
+            "incident",
+            "incident_cluster",
+            "intake",
+            "stage",
+            "open",
+            "refine",
+            "alternatives",
+        ),
         True,
     )
 

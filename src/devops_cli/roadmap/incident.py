@@ -573,8 +573,11 @@ def run_incident_job(
     slo_budget_states: Sequence[Mapping[str, Any]] = (),
     client: GitHubClient | None = None,
     include_global_triggers: bool = True,
+    include_repo_triggers: bool = True,
 ) -> IncidentRunResult:
-    """Evaluate incident triggers for `repo` and file/comment only in mode `on` (#5477, #8897)."""
+    """Evaluate incident triggers for `repo` and file/comment only in mode `on` (#5477, #8897).
+    `include_global_triggers` evaluates the Alertmanager and SLO-budget triggers of the cluster, and
+    `include_repo_triggers` the required-check and revert-commit triggers of `repo` (#9192)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -595,12 +598,13 @@ def run_incident_job(
             evaluate_slo_budget_triggers(slo_budget_states, config.triggers, now=current_time)
         )
 
-    signals.extend(
-        evaluate_required_check_triggers(session, repo, config.triggers, now=current_time)
-    )
-    signals.extend(
-        evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
-    )
+    if include_repo_triggers:
+        signals.extend(
+            evaluate_required_check_triggers(session, repo, config.triggers, now=current_time)
+        )
+        signals.extend(
+            evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
+        )
     if config.mode != "on" or not signals:
         return IncidentRunResult(mode=config.mode, planned_signals=tuple(signals))
 

@@ -658,7 +658,9 @@ def test_run_incident_adapter_skips_empty_repo_and_delegates(
 
     called: list[tuple[str, str, datetime | None]] = []
 
-    def _fake_run_incident_job(repo: str, *, config: Any, now: datetime | None = None) -> Any:
+    def _fake_run_incident_job(
+        repo: str, *, config: Any, now: datetime | None = None, **_: Any
+    ) -> Any:
         called.append((repo, config.mode, now))
         return incident_mod.IncidentRunResult(mode=config.mode)
 
@@ -969,17 +971,11 @@ def test_silenced_ci_job_time_alert_opens_no_issue_and_posts_no_comment(
     assert _posted_comments(web) == []
 
 
-def test_incident_row_files_alertmanager_alert_only_in_first_repo(
-    web: WebFake,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With two repos in `service.repos`, the `incident` row files an active `CIJobTimeOverBudget`
-    alert only in the first repo and skips global triggers in the second (#8897)."""
+def _two_repo_settings() -> Any:
+    """The settings of a Service that runs two repositories with the incident row in mode `on`."""
     from devops_cli.config.settings import Settings
-    from devops_cli.roadmap import run as run_mod
-    from devops_cli.roadmap.run import NO_MODEL_ROWS
 
-    settings = Settings.model_validate(
+    return Settings.model_validate(
         {
             "service": {"repos": [_REPO, _SECOND_REPO]},
             "roadmap": {
@@ -991,7 +987,151 @@ def test_incident_row_files_alertmanager_alert_only_in_first_repo(
             },
         }
     )
-    monkeypatch.setattr(run_mod, "load_settings", lambda: settings)
+
+
+def _incident_row(name: str) -> Any:
+    """The row of `NO_MODEL_ROWS` that is named `name`."""
+    from devops_cli.roadmap.run import NO_MODEL_ROWS
+
+    return next(row for row in NO_MODEL_ROWS if row.name == name)
+
+
+def test_incident_cluster_row_follows_incident_in_the_due_table() -> None:
+    """`incident_cluster` is a row of its own beside `incident`, with the cadence of
+    `roadmap.incident`, and a stub table holds it only when a test asks for it (#9192)."""
+    from devops_cli.config.settings import RoadmapConfig
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, JobOutcome, build_stub_table
+
+    names = [row.name for row in DEFAULT_DUE_TABLE]
+    assert names[names.index("incident") + 1] == "incident_cluster"
+
+    roadmap = RoadmapConfig()
+    cluster_row = DEFAULT_DUE_TABLE[names.index("incident_cluster")]
+    assert cluster_row.cadence is not None
+    assert cluster_row.cadence(roadmap) is roadmap.incident
+
+    assert all(row.name != "incident_cluster" for row in build_stub_table())
+    asked = build_stub_table({"incident_cluster": lambda **_: JobOutcome()})
+    assert [row.name for row in asked].count("incident_cluster") == 1
+
+
+def test_incident_repo_triggers_survive_alertmanager_connect_error(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refused Alertmanager read fails only the `incident_cluster` row: the `incident` row still
+    evaluates the required-check and revert triggers of its repository (#9192)."""
+    from devops_cli.roadmap import incident as incident_mod
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import JobOutcome
+
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
+    _setup_github_base(web)
+    _setup_github_repo_base(web, _SECOND_REPO)
+
+    def _refuse(_url: str) -> Any:
+        raise httpx2.ConnectError("Connection refused")
+
+    called: list[str] = []
+    required = incident_mod.evaluate_required_check_triggers
+    revert = incident_mod.evaluate_revert_commit_triggers
+
+    def _required(*args: Any, **kwargs: Any) -> Any:
+        called.append("required")
+        return required(*args, **kwargs)
+
+    def _revert(*args: Any, **kwargs: Any) -> Any:
+        called.append("revert")
+        return revert(*args, **kwargs)
+
+    monkeypatch.setattr(incident_mod, "fetch_alertmanager_state", _refuse)
+    monkeypatch.setattr(incident_mod, "evaluate_required_check_triggers", _required)
+    monkeypatch.setattr(incident_mod, "evaluate_revert_commit_triggers", _revert)
+
+    assert _incident_row("incident").runner(repo=_REPO, now=_now()) == JobOutcome()
+    assert called == ["required", "revert"]
+
+    with pytest.raises(httpx2.ConnectError) as refused:
+        _incident_row("incident_cluster").runner(repo=_REPO, now=_now())
+    assert "Connection refused" in str(refused.value)
+
+
+def test_incident_cluster_row_sends_no_request_outside_first_repo(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cluster state is the cluster's, so the `incident_cluster` row of a repository that is
+    not the first of `service.repos` sends no request (#9192)."""
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import JobOutcome
+
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
+    _setup_alertmanager(web, [_ci_job_time_alert()])
+    _setup_github_base(web)
+    _setup_github_repo_base(web, _SECOND_REPO)
+
+    assert _incident_row("incident_cluster").runner(repo=_SECOND_REPO, now=_now()) == JobOutcome()
+    assert web.recorded == []
+
+
+def test_incident_row_sends_no_alertmanager_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The `incident` row of each repository calls `run_incident_job` with
+    `include_global_triggers=False`, so a failed Alertmanager read stops no repository trigger
+    (#9192)."""
+    from devops_cli.roadmap import incident as incident_mod
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import JobOutcome
+
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
+    calls: list[dict[str, Any]] = []
+
+    def _fake_run_incident_job(repo: str, *, config: Any, **kwargs: Any) -> Any:
+        calls.append({"repo": repo, **kwargs})
+        return incident_mod.IncidentRunResult(mode=config.mode)
+
+    monkeypatch.setattr(incident_mod, "run_incident_job", _fake_run_incident_job)
+
+    incident_row = _incident_row("incident")
+    for repo in (_REPO, _SECOND_REPO):
+        assert incident_row.runner(repo=repo, now=_now()) == JobOutcome()
+
+    assert [call["repo"] for call in calls] == [_REPO, _SECOND_REPO]
+    assert [call["include_global_triggers"] for call in calls] == [False, False]
+
+
+def test_incident_cluster_row_skips_repo_triggers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The `incident_cluster` row calls `run_incident_job` with `include_repo_triggers=False`, so it
+    evaluates no required-check and no revert trigger (#9192)."""
+    from devops_cli.roadmap import incident as incident_mod
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import JobOutcome
+
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
+    calls: list[dict[str, Any]] = []
+
+    def _fake_run_incident_job(repo: str, *, config: Any, **kwargs: Any) -> Any:
+        calls.append({"repo": repo, **kwargs})
+        return incident_mod.IncidentRunResult(mode=config.mode)
+
+    monkeypatch.setattr(incident_mod, "run_incident_job", _fake_run_incident_job)
+
+    assert _incident_row("incident_cluster").runner(repo=_REPO, now=_now()) == JobOutcome()
+
+    assert [call["repo"] for call in calls] == [_REPO]
+    assert calls[0]["include_repo_triggers"] is False
+    assert calls[0].get("include_global_triggers", True) is True
+
+
+def test_incident_cluster_row_files_alertmanager_alert_only_in_first_repo(
+    web: WebFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With two repos in `service.repos`, the `incident_cluster` row files an active
+    `CIJobTimeOverBudget` alert only in the first repo and sends nothing from the second (#9192)."""
+    from devops_cli.roadmap import run as run_mod
+    from devops_cli.roadmap.run import JobOutcome
+
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
 
     _setup_alertmanager(web, [_ci_job_time_alert()])
     _setup_github_base(web)
@@ -999,9 +1139,9 @@ def test_incident_row_files_alertmanager_alert_only_in_first_repo(
     _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 704}, status=201)
     _gh_answer(web, "POST", f"/repos/{_SECOND_REPO}/issues", {"number": 705}, status=201)
 
-    incident_row = next(row for row in NO_MODEL_ROWS if row.name == "incident")
-    incident_row.runner(repo=_REPO, now=_now())
-    incident_row.runner(repo=_SECOND_REPO, now=_now())
+    cluster_row = _incident_row("incident_cluster")
+    assert cluster_row.runner(repo=_SECOND_REPO, now=_now()) == JobOutcome()
+    cluster_row.runner(repo=_REPO, now=_now())
 
     issue_posts = [
         req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
@@ -1013,26 +1153,13 @@ def test_incident_row_keeps_per_repo_triggers_for_second_repo(
     web: WebFake,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Secondary repositories still evaluate per-repo triggers (`revert_on_main`) while ignoring
-    global triggers (`evaluate_alertmanager_triggers`, `evaluate_slo_budget_triggers`) (#8897)."""
-    from devops_cli.config.settings import RoadmapIncidentConfig, Settings
+    """The `incident` row of each repository evaluates its per-repo triggers (`revert_on_main`) and
+    reads no Alertmanager state, so the first repository files no alert issue (#8897, #9192)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap import run as run_mod
     from devops_cli.roadmap.incident import run_incident_job
-    from devops_cli.roadmap.run import NO_MODEL_ROWS
 
-    settings = Settings.model_validate(
-        {
-            "service": {"repos": [_REPO, _SECOND_REPO]},
-            "roadmap": {
-                "incident": {
-                    "mode": "on",
-                    "alertmanager_url": _AM_URL,
-                    "env_tree_repo": _ENV_REPO,
-                }
-            },
-        }
-    )
-    monkeypatch.setattr(run_mod, "load_settings", lambda: settings)
+    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
 
     _setup_alertmanager(web, [_ci_job_time_alert()])
     _setup_github_base(web)
@@ -1052,18 +1179,15 @@ def test_incident_row_keeps_per_repo_triggers_for_second_repo(
     _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 706}, status=201)
     _gh_answer(web, "POST", f"/repos/{_SECOND_REPO}/issues", {"number": 707}, status=201)
 
-    incident_row = next(row for row in NO_MODEL_ROWS if row.name == "incident")
+    incident_row = _incident_row("incident")
     incident_row.runner(repo=_REPO, now=_now())
     incident_row.runner(repo=_SECOND_REPO, now=_now())
 
     issue_posts = [
         req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
     ]
-    assert [req.url for req in issue_posts] == [
-        f"{_GH_API}/repos/{_REPO}/issues",
-        f"{_GH_API}/repos/{_SECOND_REPO}/issues",
-    ]
-    assert issue_posts[1].json["title"].startswith("fix(ci): incident on revert commit")
+    assert [req.url for req in issue_posts] == [f"{_GH_API}/repos/{_SECOND_REPO}/issues"]
+    assert issue_posts[0].json["title"].startswith("fix(ci): incident on revert commit")
 
     # SLO-budget triggers are also suppressed when include_global_triggers=False.
     cfg = RoadmapIncidentConfig.model_validate({"mode": "on"})
