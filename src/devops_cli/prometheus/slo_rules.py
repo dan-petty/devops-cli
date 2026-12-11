@@ -26,7 +26,7 @@ import yaml
 
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.output import write_stdout
-from devops_cli.prometheus.promql import grouping_labels
+from devops_cli.prometheus.promql import outer_grouping_labels
 
 # The window of each SLO: 28 days, the built-in `google-28d` window of Sloth
 # (docs/guidelines/sre.md, "SLOs and error budgets").
@@ -132,7 +132,7 @@ class SloSpec:
     @property
     def grouping(self) -> frozenset[str]:
         """The labels that the total query groups by: the labels that the event guard matches."""
-        return grouping_labels(self.total_query)
+        return outer_grouping_labels(self.total_query)
 
     @property
     def group_name(self) -> str:

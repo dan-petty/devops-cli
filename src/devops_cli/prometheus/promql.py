@@ -378,6 +378,61 @@ def grouping_labels(expression: str) -> frozenset[str]:
     return frozenset(_scan(expression).grouping)
 
 
+def _strip_outer_parens(tokens: list[_Token]) -> list[_Token]:
+    """Remove redundant balanced parentheses enclosing the whole token sequence."""
+    while len(tokens) >= 2 and tokens[0].text == "(" and tokens[-1].text == ")":
+        depth = 0
+        enclosed = True
+        for index, token in enumerate(tokens):
+            if token.text == "(":
+                depth += 1
+            elif token.text == ")":
+                depth -= 1
+                if depth == 0 and index < len(tokens) - 1:
+                    enclosed = False
+                    break
+        if not enclosed:
+            break
+        tokens = tokens[1:-1]
+    return tokens
+
+
+def outer_grouping_labels(expression: str) -> frozenset[str]:
+    """Return the `by (...)` labels of the outermost aggregation in `expression` (#9420).
+
+    Nested `by (...)` clauses inside inner sub-expressions (for example `count(max by (job_name) (...))`)
+    are stripped by an outer ungrouped aggregation and are excluded.
+    """
+    tokens = _strip_outer_parens(_tokens(expression))
+    labels: set[str] = set()
+    depth = 0
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.text == "(":
+            depth += 1
+            index += 1
+        elif token.text == ")":
+            depth = max(0, depth - 1)
+            index += 1
+        elif (
+            depth == 0
+            and token.kind == "name"
+            and token.text.lower() == "by"
+            and _text_at(tokens, index + 1) == "("
+        ):
+            close = _index_after(tokens, index + 1, ")")
+            labels.update(
+                _unquoted(item)
+                for item in tokens[index + 2 : close - 1]
+                if item.kind in {"name", "string"}
+            )
+            index = close
+        else:
+            index += 1
+    return frozenset(labels)
+
+
 def falls_back_to_constant(expression: str) -> bool:
     """Whether an `or` in the expression falls back to a constant.
 
@@ -507,6 +562,7 @@ __all__ = [
     "grouping_labels",
     "has_identifier",
     "has_variable",
+    "outer_grouping_labels",
     "positive_matched_labels",
     "selectors",
     "validate_promql",
