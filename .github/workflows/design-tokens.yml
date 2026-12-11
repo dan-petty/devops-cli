@@ -70,8 +70,8 @@ jobs:
       - name: Check the Committed Token Outputs
         timeout-minutes: 1
         run: |
-          git add --intent-to-add -- docs/assets/css src/devops_cli/design
-          git diff --exit-code -- docs/assets/css src/devops_cli/design
+          git -c safe.directory="$GITHUB_WORKSPACE" add --intent-to-add -- docs/assets/css src/devops_cli/design
+          git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- docs/assets/css src/devops_cli/design
 
       - name: Run the Design Tests
         timeout-minutes: 2
