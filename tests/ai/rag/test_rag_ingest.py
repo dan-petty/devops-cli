@@ -621,6 +621,41 @@ def test_embedding_failure_halfway_records_no_head_and_resumes(tmp_path: Path) -
     assert not (rag_dir / "repos" / "owner" / "repo" / "state.json").exists()
 
 
+@pytest.mark.usefixtures("clock")
+def test_run_ingest_pass_exits_75_when_the_embedding_endpoint_is_down(tmp_path: Path) -> None:
+    """An endpoint that fails each batch reaches the pass as the typed transient error of the
+    indexer, so the pass asks for a later retry with exit 75 (#9373)."""
+
+    class DownEngine(FixedVectorEngine):
+        def _dispatch_embed(self, prefixed_miss: list[str]) -> list[list[float]]:
+            raise EmbeddingsError("Gateway 503 Service Unavailable", status=503, is_transient=True)
+
+    bare = _make_bare_remote(tmp_path / "remote.git", {"f1.py": "def a(): pass\n"})
+    rag_dir = tmp_path / "rag"
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": ["owner/repo"]},
+            "data": {"rag_dir": str(rag_dir)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, FakeQdrantClient()), embedder=DownEngine(), cache_dir=rag_dir
+    )
+
+    with pytest.raises(RagIngestError) as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=rag_dir,
+            remote_urls={"owner/repo": f"file://{bare}"},
+            indexer=indexer,
+            gh_runner=_make_fake_gh_runner({"owner/repo": "public"}),
+        )
+
+    assert raised.value.exit_code == CONST_EXIT_TEMPFAIL
+    assert "owner/repo" in str(raised.value)
+
+
 def test_resolve_repo_paths_invalid(tmp_path: Path) -> None:
     with pytest.raises(GitOperationError, match="Invalid repository format"):
         resolve_repo_paths(tmp_path, "not-a-slug")
