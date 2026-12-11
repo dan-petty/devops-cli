@@ -334,7 +334,7 @@ gitGraph
 - **No Stacked Pull Requests**: Never base a pull request on another pull request that is not merged and that changes the same files. When the owner asks for pull requests, open them at once, with no report before them.
 - **Push When the Work Is Complete**: Keep the implementation, the review fixes, and the OpenSpec archive as local commits, and push and open the pull request only when all of them are done.
 - **After the Merge**: Do not commit to the branch of a merged pull request; start the next task on a new topic branch from `origin/main`. Push fixes to the open branch instead of opening a second pull request for the same issue.
-- **PR Base Branch Targeting**: Topic PRs and Renovate's PRs target `main`. release-please opens the release pull request, and `release-merge.yml` or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
+- **PR Base Branch Targeting**: Topic PRs and Renovate's PRs target `main`. release-please opens the release pull request, and `release.yml` enables auto-merge unless `hold-release` is set, or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
 - **Required Checks Gate the Merge**:
   - The `main` ruleset requires `Static Analysis`, `Tests & Coverage`, and `Semantic PR title`; a pull request merges only when all three pass.
   - Each merge triggers one test run on `main`, and the release pull request inherits the `Tests & Coverage` result from its `main` base ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)); fix any joint defect on `main` first.
@@ -366,7 +366,7 @@ gitGraph
 Only a person merges a pull request outside homelab except for these three machine merges (agents merge homelab pull requests after the vetting):
 
 1. **Renovate**: Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on every update—including major updates, pins, lock file maintenance, and security fixes (`vulnerabilityAlerts`)—with no `dependencyDashboardApproval` holds; GitHub merges each pull request after the required checks of `main` pass.
-2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token, and the scheduled workflow `release-merge.yml` or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
+2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token unless `hold-release` is set, or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).
 3. **Repository onboarding**: `devops repos onboard` row 11 marks a template pull request ready and turns on auto-merge ([ADR 0035](adr/0035-the-onboard-command-owns-the-repository-settings.md)); outside homelab, agents open it as a draft for a person to merge.
 - **Human Review Round (`tuicr`)**: When a person reviews a diff in `tuicr` and leaves `issue`, `question`, or `nit` comments (`.devops/tuicr.config.toml`):
   1. Find the active session with `tuicr review list --repo <worktree>` (`"active": true`; ask the user if zero or multiple are active).
@@ -413,7 +413,7 @@ flowchart TD
 #### DORA Metrics Standards
 | Metric | Definition | DevOps CLI Target | Measurement Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Deployment Frequency (DF)** | Rate of successful releases | `release-merge.yml` merges the release pull request daily, or a person merges it earlier ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`) |
+| **Deployment Frequency (DF)** | Rate of successful releases | `release.yml` enables auto-merge on the release pull request on push to `main`, or a person merges it ([RELEASE_CYCLE.md](../RELEASE_CYCLE.md)) | GitHub Releases tag frequency (`v<version>`) |
 | **Lead Time for Changes (LT)** | Time from commit creation to release tag | $< 48$ hours | Git commit timestamp to GitHub Release event |
 | **Change Failure Rate (CFR)** | Percentage of releases requiring a regression fix | $< 5\%$ | Releases that needed a regression fix, divided by all releases |
 | **Mean Time to Recovery (MTTR)** | Time to resolve pipeline or release defects | $< 2$ hours | GitHub issue and critical-fix pull request duration |
@@ -431,7 +431,7 @@ flowchart TD
 | **4. Pre-Commit**    | Git Hook Interception | `uv run pre-commit run --all-files` | All pre-commit hooks passing |
 | **5. AI Review**     | Automated Code Review | `devops review branch <branch> --dry-run` | Zero high/critical unmitigated findings |
 | **6. PR Lifecycle**  | Branch Governance | `devops pr create` (opens a draft into `main`) | CODEOWNERS notified; remote CI checks green |
-| **6. Release**       | Release | `release-merge.yml` (daily) or a person merges the release-please pull request | Tag, GitHub Release, packages and images published |
+| **6. Release**       | Release | `release.yml` auto-merge or a person merges the release-please pull request | Tag, GitHub Release, packages and images published |
 | **7. Observability** | Telemetry Audit | `devops telemetry status` | Active trace spans and Prometheus counters |
 
 ---

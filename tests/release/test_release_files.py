@@ -1,12 +1,15 @@
-"""Tests for the release pull request file guard command (`devops_cli.release.release_files`, #7220)."""
+"""Tests for the release pull request file guard command (`devops_cli.release.release_files`, #7220, #8548)."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from devops_cli.release.merge_candidate import RELEASE_FILES
+from devops_cli.github.client import PullRequestFile
+from devops_cli.release.release_files import RELEASE_FILES, _file_refusals
 from tests.support.fakes.github import (
     GitHubApiFake,
     github_json,
@@ -17,6 +20,7 @@ from tests.support.fakes.github import (
 REPO = "example/project"
 BASE_REF = "main"
 HEAD_SHA = "a" * 40
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _pull_detail(number: int = 41) -> dict[str, Any]:
@@ -36,6 +40,10 @@ def _pull_detail(number: int = 41) -> dict[str, Any]:
         "mergeable": True,
         "mergeable_state": "clean",
     }
+
+
+def _modified(*paths: str) -> tuple[PullRequestFile, ...]:
+    return tuple(PullRequestFile(filename=path, status="modified") for path in paths)
 
 
 def test_the_check_refuses_a_source_file(
@@ -101,3 +109,39 @@ def test_a_failed_read_exits_1(
     assert exit_code == 1
     captured = capsys.readouterr()
     assert captured.err.strip()
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        _modified("CHANGELOG.md", "src/devops_cli/main.py"),
+        _modified("README.md"),
+        (PullRequestFile(filename="CHANGELOG.md", status="removed"),),
+        (PullRequestFile(filename="uv.lock", status="added"),),
+        (PullRequestFile(filename="uv.lock", status="renamed", previous_filename="old.lock"),),
+        (PullRequestFile(filename="CHANGELOG.md", status="renamed", previous_filename="uv.lock"),),
+    ],
+)
+def test_a_file_that_release_please_does_not_write_is_refused(
+    files: tuple[PullRequestFile, ...],
+) -> None:
+    found = _file_refusals(41, files)
+
+    assert found
+    assert all("which release-please does not write" in reason for reason in found)
+
+
+def test_a_subset_of_the_release_files_is_allowed() -> None:
+    assert _file_refusals(41, _modified("CHANGELOG.md", "pyproject.toml")) == []
+
+
+def test_release_files_match_release_please_config() -> None:
+    """`RELEASE_FILES` equals the manifest, CHANGELOG, pyproject.toml, and configured extra-files."""
+    config = json.loads((REPO_ROOT / "release-please-config.json").read_text(encoding="utf-8"))
+    extra = {
+        entry["path"] if isinstance(entry, dict) else entry
+        for entry in config["packages"]["."].get("extra-files", [])
+    }
+    assert (
+        RELEASE_FILES == {".release-please-manifest.json", "CHANGELOG.md", "pyproject.toml"} | extra
+    )
