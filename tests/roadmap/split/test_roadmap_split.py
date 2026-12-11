@@ -181,6 +181,27 @@ def test_split_without_limit_takes_two_items_over_all_repos(
     assert opened == [_ONE]
 
 
+def test_split_limit_one_stops_after_the_first_item_of_the_first_repo(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each of two repositories holds a due item. `--limit 1` stops after the first item of the
+    first repository and opens no store of the second repository (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores({_ONE: 1, _TWO: 1})
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan", "--limit", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert len(_planned_lines(result.output)) == 1
+    assert opened == [_ONE]
+
+
 @dataclass(frozen=True)
 class _PricedCall:
     input_tokens: int

@@ -22,7 +22,7 @@ Kind: behavior. Changes: `src/devops_cli/commands/roadmap_jobs.py`, `tests/roadm
 
 Kind: other (test-only edit). Changes: `tests/roadmap/split/test_roadmap_split.py`.
 
-- [ ] 3.1 `test_split_limit_one_stops_after_the_first_item_of_the_first_repo` runs `roadmap split --plan --limit 1` with one due item in each of two repositories. It expects one planned item and no store of the second repository. The test passes on the base, because it adds coverage only.
+- [x] 3.1 `test_split_limit_one_stops_after_the_first_item_of_the_first_repo` runs `roadmap split --plan --limit 1` with one due item in each of two repositories. It expects one planned item and no store of the second repository. The test passes on the base, because it adds coverage only.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/split/test_roadmap_split.py`
 
 ## 4. Documents
