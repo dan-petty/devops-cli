@@ -314,3 +314,13 @@ def test_parse_cat_file_batch_handles_missing_and_multibyte_blobs() -> None:
         "HEAD:docs/adr/0001-a.md": "héllo — world\n",
         "HEAD:docs/adr/0099-missing.md": "",
     }
+
+
+def test_parse_cat_file_batch_handles_truncated_malformed_and_empty(tmp_path: Path) -> None:
+    """Verify `_parse_cat_file_batch` and `_read_many_at` handle malformed/empty inputs (#9400)."""
+    from devops_cli.docs.adr_path_history import _parse_cat_file_batch, _read_many_at
+
+    assert _read_many_at(tmp_path, []) == {}
+    assert _parse_cat_file_batch(["a", "b"], b"") == {"a": "", "b": ""}
+    assert _parse_cat_file_batch(["a"], b"no-newline") == {"a": ""}
+    assert _parse_cat_file_batch(["a"], b"bad header\n") == {"a": ""}
