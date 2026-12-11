@@ -29,7 +29,7 @@ Kind: other (test-only edit). Changes: `tests/roadmap/split/test_roadmap_split.p
 
 Kind: other (documents). Changes: `docs/CLUSTER.md`.
 
-- [ ] 4.1 The section "Question resolver" of `docs/CLUSTER.md` has no sentence of more than 25 words that #8884 added, and no paragraph of more than six sentences.
+- [x] 4.1 The section "Question resolver" of `docs/CLUSTER.md` has no sentence of more than 25 words that #8884 added, and no paragraph of more than six sentences.
   - Verification: `$ uv run devops docs check`
 
 ## Criteria
