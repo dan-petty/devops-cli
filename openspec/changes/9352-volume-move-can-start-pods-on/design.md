@@ -4,7 +4,7 @@
 
 See `proposal.md` (Why) for the failure and its evidence. The plan already makes each read that the check needs, and it drops the data that the check compares:
 
-- `plan_volume_move` reads each node object (`src/devops_cli/k8s/volume_move.py:962`), and `_node_of` (`:539-550`) keeps only the name, the hostname, the control-plane flag and whether the node is available. The labels and the taints of the node go away.
+- `plan_volume_move` reads each node object (`src/devops_cli/k8s/volume_move.py:962`), and `_node_of` (`:540-551`) keeps only the name, the hostname, the control-plane flag and whether the node is available. The labels and the taints of the node go away.
 - `_read_workload` (`:643-662`) reads the whole workload object (`:644`) and keeps only the `fsGroup` and the grace period of the pod template.
 - `_target_class` (`:721-747`) reads the StorageClass, the CSIDriver of its provisioner and the CSINodes (`:736`), and returns `_TargetClass.nodes`, the names of the nodes whose CSINode lists the driver, or `None` when the provisioner is not a CSI driver. The plan uses that set only to pick the copy node (`_named_target_problem`, `:785`, and `_target`, `:818`).
 - The run accepts a pod on each node after a class change (`start_workloads`, `:1480-1487`), and the step text says "The scheduler selects their nodes." (`describe_volume_move`, `:1109`, and `src/devops_cli/lang/en/messages.py:1210-1212`).
@@ -15,14 +15,14 @@ The design decision of #7382 (`openspec/changes/archive/2026-11-27-7382-volume-m
 
 **Goals:**
 
-- Refuse, before step 1, each workload whose pod template lets the scheduler use a Ready, schedulable node whose CSINode does not list the driver of the new class.
+- Refuse, before step 1, each workload whose pod template lets the scheduler use a Ready node whose CSINode does not list the driver of the new class.
 - Name the workload, the driver, the nodes that the pod can use, the nodes that list the driver and the fix in git, in one problem for each workload.
 - Accept the templates that only the nodes with the driver match, and the templates whose taints keep the pod off each node without the driver.
-- Make no new request: the request list of the dry run stays the same.
+- Make no new request: the kubectl reads of the plan and the request list of the dry run stay the same.
 
 **Non-Goals:**
 
-- The full matcher of Kubernetes: the operators `Gt` and `Lt`, and `matchFields`. A template that uses one is refused with a problem that names it.
+- The full matcher of Kubernetes: the operators `Gt` and `Lt`, and `matchFields`. A template that uses one is refused with a problem that names it when it has a candidate node (Decision 3).
 - A change of the CSIDriver, a live patch of `preventPodSchedulingIfMissing`, or a read of the scheduler's feature gates.
 - A second check at step 10, a new option, or a read of the CSI plugin DaemonSet.
 - A new requirement for a cluster setting: the issue says a setting of the cluster is not sufficient, because the node affinity of the old `local-path` volume held the pod on its node, and the new Longhorn volume has none.
@@ -44,7 +44,7 @@ The plan is the last step before the first change, and `--plan` prints the same 
 
 ### 2. `_Node` and `_WorkloadState` keep the data of the comparison
 
-- `_Node` gains `labels: tuple[tuple[str, str], ...] = ()` and `taints: tuple[tuple[str, str, str], ...] = ()`, the key, the value and the effect of each taint. `_node_of` fills them from `metadata.labels` and `spec.taints`, and keeps the two fields empty when the node has none.
+- `_Node` gains `ready: bool = False`, `labels: tuple[tuple[str, str], ...] = ()` and `taints: tuple[tuple[str, str, str], ...] = ()`, the key, the value and the effect of each taint. `_node_of` fills `ready` from the `Ready` condition that it reads for `available`, and the other two fields from `metadata.labels` and `spec.taints`, and keeps them empty when the node has none. `available` stays: a node is available when it is Ready and not cordoned.
 - `_WorkloadState` gains `node_selector: tuple[tuple[str, str], ...] = ()`, `required_terms: tuple[dict[str, Any], ...] = ()` and `tolerations: tuple[dict[str, Any], ...] = ()`. `_read_workload` fills them from `spec.template.spec.nodeSelector`, `spec.template.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms` and `spec.template.spec.tolerations`.
 
 Both are frozen dataclasses, and the new fields come after the existing ones with a default, so no other constructor changes.
@@ -65,11 +65,12 @@ The pure helpers, each with one responsibility:
 
 - `_expression_matches(expression: dict[str, Any], labels: dict[str, str]) -> bool`: `In` is true when the key is present and its value is in `values`; `NotIn` when the key is absent or its value is not in `values`; `Exists` when the key is present; `DoesNotExist` when the key is absent. This is the rule of the Kubernetes node affinity helper.
 - `_term_matches(term: dict[str, Any], labels: dict[str, str]) -> bool`: true when each entry of `matchExpressions` matches and the term holds at least one entry. Kubernetes matches no node with a null or empty term, and a term with `matchFields` never reaches this helper because the plan refuses it first.
-- `_template_matches(state: _WorkloadState, node: _Node) -> bool`: true when each key and value of `node_selector` is a label of the node, and the template has no required node affinity or at least 1 of its terms matches the labels of the node. An empty `nodeSelectorTerms` list matches no node, as it does in Kubernetes.
-- `_tolerates(toleration: dict[str, Any], taint: tuple[str, str, str]) -> bool`: true when the key of the toleration is the key of the taint, or the toleration holds the operator `Exists` with no key; and the operator is `Exists`, or the operator is `Equal` (the default) and the value of the toleration is the value of the taint; and the effect of the toleration is empty or the effect of the taint.
+- `_template_matches(state: _WorkloadState, node: _Node) -> bool`: true when each key and value of `node_selector` is a label of the node, and the template has no required node affinity or at least 1 of its terms matches the labels of the node.
+- `_tolerates(toleration: dict[str, Any], taint: tuple[str, str, str]) -> bool`: true when the key of the toleration is the key of the taint, or the toleration holds the operator `Exists` with no key; and the operator is `Exists`, or the operator is `Equal` (the default) and the value of the toleration is the value of the taint; and the effect of the toleration is empty or the effect of the taint. A toleration with another operator tolerates the taint, so the node stays in the check.
 - `_blocks(state: _WorkloadState, node: _Node) -> bool`: true when a taint of the node has an effect of `_BLOCKING_TAINT_EFFECTS` and no toleration of the template tolerates it.
+- `_can_use(state: _WorkloadState, node: _Node) -> bool`: true when `node.available`, or when `node.ready` and a toleration of the template tolerates the taint of a cordon, the key `CONST_K8S_UNSCHEDULABLE_TAINT` (`src/devops_cli/config/constants.py:4930`) with the effect `NoSchedule`. The scheduler lets such a pod start on a cordoned node, so a node counts when it is Ready, and it is schedulable or the template tolerates that taint.
 - `_unsupported_operator(state: _WorkloadState) -> str | None`: the first operator or field that the plan cannot evaluate, `Gt` or `Lt` from a `matchExpressions` entry, or `matchFields` from a term that holds one.
-- `_placement_problems(states, nodes, target_class) -> list[str]`: the operator problem for each state whose template holds an unsupported operator, and no other problem for that state, because the plan cannot evaluate the template. For each other state, one problem when `target_class.nodes` is not empty and a node that the class cannot attach matches the template and the template's taints do not block it. The problems come in the order of `states`.
+- `_placement_problems(states, nodes, target_class) -> list[str]`: The candidates of a state are the nodes that the class cannot attach and that `_can_use` accepts (the nodes with `node.available`, and the Ready, cordoned nodes whose cordon the template tolerates), whose labels hold the `nodeSelector` of the template and whose taints do not block the pod. A state with no candidate gets no problem. Else, a template with an unsupported operator gets the operator problem, and another template gets the no-driver problem when `target_class.nodes` is not empty and the template has no required node affinity or a candidate matches 1 of its terms. The problems come in the order of `states`.
 
 ### 4. Two messages, in the voice of the other refusals
 
@@ -103,7 +104,7 @@ The pure helpers, each with one responsibility:
 
 The fake cluster of `tests/k8s/test_k8s_volume_move.py` gains the data that the check reads:
 
-- `_node` takes `labels` and `taints` and adds them to the node object, and `Cluster` gets `node_labels: dict[str, dict[str, str]]` and `node_taints: dict[str, list[dict[str, Any]]]`, which `_nodes` passes. The default labels only `worker-a` with `node.longhorn.io/create-default-disk=true`, as the homelab labels only its storage nodes, and the default taints are empty.
+- `_node` takes `labels` and `taints` and adds them to the node object, and `Cluster` gets `node_labels: dict[str, dict[str, str]]` and `node_taints: dict[str, list[dict[str, Any]]]`, which `_nodes` passes. `_node` also takes `ready: bool = True` and `unschedulable: bool = False`, and `Cluster` gets `nodes_not_ready: frozenset[str] = frozenset()` and `nodes_cordoned: frozenset[str] = frozenset()`, for the cases of a node that is not Ready or that is cordoned. The default labels only `worker-a` with `node.longhorn.io/create-default-disk=true`, as the homelab labels only its storage nodes, and the default taints are empty.
 - The default pod template of `_workload` gets the required node affinity `node.longhorn.io/create-default-disk In [true]`, so the existing class-change tests keep their results. `Cluster` gets `node_selector: dict[str, str] | None = None`, `node_affinity_terms: list[dict[str, Any]] | None` with that term as its default, and `tolerations: list[dict[str, Any]] = []`, and `_workload` writes each one into the pod spec when it is set. The new tests set the field to `None`, replace the term with another operator, or add a toleration.
 - `Cluster` gets `csi_driver_prevents_scheduling: frozenset[str] = frozenset()`, and `_get_csi_driver` adds `preventPodSchedulingIfMissing: true` to the `spec` of a driver in that set. `csi_drivers` keeps its type, `dict[str, str]` of the driver to its `fsGroupPolicy`, because the other tests set it.
 - The precondition `_no_worker_has_the_driver` removes the label of each worker node, so the refusal holds only the target problem that it asserts today.
@@ -111,7 +112,7 @@ The fake cluster of `tests/k8s/test_k8s_volume_move.py` gains the data that the 
 
 ## Risks / Trade-offs
 
-- **A template that the plan cannot evaluate is refused.** An operator whose template uses `Gt`, `Lt` or `matchFields` cannot run the move until the template changes. → The problem names the operator and the operators that the plan reads.
+- **A template that the plan cannot evaluate is refused when it has a candidate node.** An operator whose template uses `Gt`, `Lt` or `matchFields` cannot run the move until the template changes, unless the `nodeSelector`, the taints and the cordons keep the pod off each node without the driver. → The problem names the operator and the operators that the plan reads.
 - **The plan reads the cluster at one time.** A node that joins the cluster between the plan and the start of the pod, or a CSINode that a driver registers later, is not in the check. → The plan and the run read the cluster in one command, and the issue's failure needs a node without the driver that exists when the plan runs. A later node is a cluster change, not a move.
 - **A missing CSINode counts as a node without the driver.** → Correct: the node lists no driver. The plan refuses a template that can match it, and the operator adds the constraint or the driver.
 - **The message can be long on a cluster with many nodes.** → The nodes are joined in sorted order, and the check names the fix, not the plan's data.
