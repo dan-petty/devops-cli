@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.327.3](https://github.com/dan-petty/devops-cli/compare/v0.327.2...v0.327.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **github:** add the resolve pod read set to the Service grant check ([#9393](https://github.com/dan-petty/devops-cli/issues/9393)) ([d004ff9](https://github.com/dan-petty/devops-cli/commit/d004ff9aab9906021d0631e6c4d38718e9468fb2)), closes [#9392](https://github.com/dan-petty/devops-cli/issues/9392)
+
+
+### Code Refactoring
+
+* **roadmap:** delete unreachable stage override and kind ([#9399](https://github.com/dan-petty/devops-cli/issues/9399)) ([1307298](https://github.com/dan-petty/devops-cli/commit/130729812fd417ec250dc58051152de081abc07e))
+
 ## [0.327.2](https://github.com/dan-petty/devops-cli/compare/v0.327.1...v0.327.2) (2026-12-11)
 
 
