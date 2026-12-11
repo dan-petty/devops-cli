@@ -367,7 +367,9 @@ class StructuredOutputMixin:
     def _structured_model(self) -> Any:
         raise NotImplementedError
 
-    def _chat_cache_options(self, enable_thinking: bool, sampling: CallSampling) -> dict[str, Any]:
+    def _chat_cache_options(
+        self, enable_thinking: bool, sampling: CallSampling, *, bridge: bool = False
+    ) -> dict[str, Any]:
         raise NotImplementedError
 
     def _record_cache_hit(self) -> None:
@@ -415,7 +417,7 @@ class StructuredOutputMixin:
         provider_name = str(getattr(self._config, "provider", "unknown"))
         schema_name = getattr(schema, "__name__", str(schema))
 
-        cache_opts = self._chat_cache_options(enable_thinking, CallSampling())
+        cache_opts = self._chat_cache_options(enable_thinking, CallSampling(), bridge=True)
         cache_obj = getattr(self, "_cache", None)
         cache_key = (
             cache_obj.generate_key(

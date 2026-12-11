@@ -942,14 +942,18 @@ class LLMClient(
                 sampling=sampling,
             )
 
-    def _chat_cache_options(self, enable_thinking: bool, sampling: CallSampling) -> dict[str, Any]:
+    def _chat_cache_options(
+        self, enable_thinking: bool, sampling: CallSampling, *, bridge: bool = False
+    ) -> dict[str, Any]:
         """The request options that the reply cache key hashes.
 
         Under `use_model_sampling` the key holds no sampling. Otherwise a per-call `temperature`
         or `top_p` replaces the configured one, which a reasoning model nulls, and a per-call
         seed joins the options. A driver that drops a per-call value still hashes it: that costs
         one extra miss and never a wrong hit. The key holds the configured reasoning effort for a
-        reasoning model, and the effort that the bridge sends to a gateway chat model (#9214).
+        reasoning model. For a gateway chat model, the key of a `chat_structured` call (`bridge`)
+        holds the effort that the bridge sends (#9214), and the key of a `chat` call holds none,
+        because its driver sends none (#9466).
         """
         from devops_cli.ai.pydantic_ai_bridge import gateway_reasoning_effort
 
@@ -970,7 +974,9 @@ class LLMClient(
             "reasoning_effort": (
                 getattr(self._config, "reasoning_effort", None)
                 if reasoning
-                else gateway_reasoning_effort(self._config.model, self._config)
+                else (
+                    gateway_reasoning_effort(self._config.model, self._config) if bridge else None
+                )
             ),
             "max_tokens": self._completion_limit(),
         }

@@ -892,6 +892,39 @@ def test_a_decision_model_of_the_gateway_gets_no_task_reasoning_effort(
     ) == (pytest.approx(0.96), [("systemone", False), ("completions", False)], True)
 
 
+def test_a_cached_chat_reply_answers_a_call_at_another_task_reasoning_effort(
+    remote_bridge: Any, web: WebFake, spend_ledger: SpendLedger
+) -> None:
+    """Verify the reply cache key of a `chat` call of a gateway chat model holds no task reasoning
+    effort: its driver sends none, so a call at `low` takes the cached reply of the same call with
+    no effort and sends no second request (#9466)."""
+    import json
+
+    from devops_cli.ai.client import LLMClient
+
+    def gateway(request: httpx2.Request) -> httpx2.Response:
+        message = {"role": "assistant", "content": "ok"}
+        return httpx2.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": _TASK_EFFORT_MODEL,
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+            },
+        )
+
+    sent = serve_llm(web, gateway)
+    for effort in (None, "low"):
+        LLMClient(_task_effort_settings(effort).ai.for_task("refine"), api_key="sk").chat(
+            "sys", "go"
+        )
+
+    assert ["reasoning_effort" in json.loads(request.content) for request in sent] == [False]
+
+
 def test_a_direct_provider_model_takes_no_task_reasoning_effort(remote_bridge: Any) -> None:
     """Verify the effort is for a gateway chat model: a model of a direct provider takes no
     `openai_reasoning_effort` setting, which its request would refuse (#9214)."""
