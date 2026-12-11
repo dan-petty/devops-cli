@@ -203,9 +203,9 @@ def _log_failed_command(
 def _record_command_exit(command_name: str, status: str, duration: float) -> None:
     """Count and time one finished command, unless the SIGTERM handler recorded that exit (#9219)."""
     from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
-    from devops_cli.telemetry.sigterm_export import command_exit_recorded, command_labels
+    from devops_cli.telemetry.sigterm_export import claim_command_exit, command_labels
 
-    if command_exit_recorded():
+    if not claim_command_exit():
         return
     emit(COMMAND_TOTAL, 1.0, command_labels(command_name, status))
     emit(COMMAND_DURATION, duration, {"command": command_name})

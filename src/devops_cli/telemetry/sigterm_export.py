@@ -22,7 +22,8 @@ Service, which sends SIGTERM again when it ends.
 The process then stops inside the handler, and `main.py` never counts the command (#9219). So
 `main.py` records the command in flight here, and this handler takes that record when the handler
 before it is the default action. The export thread counts the command with the status
-`terminated`, ends its open span, and then exports.
+`terminated`, ends its open span, and then exports. When `main.py` counted the exit of the command
+before the signal, the export thread only ends the span, so the command counts once.
 
 A signal handler runs in the main thread between two bytecodes, and that thread can hold a lock
 that the export needs. So the export runs in a thread of its own, and the handler waits for it for
@@ -44,7 +45,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.config.defaults import DEFAULT_CHILD_STOP_GRACE_SECONDS
@@ -60,16 +61,20 @@ _INSTRUMENTS_MODULE: Final[str] = "devops_cli.telemetry.instruments"
 
 @dataclass(frozen=True)
 class CommandInFlight:
-    """The command that runs now: its name, the time it started and its open span."""
+    """The command that runs now: its name, the time it started and its open span. `counted` is
+    true when `main.py` already counted its exit, so the handler only ends the span."""
 
     name: str
     start_time: float
     span: Any
+    counted: bool = False
 
 
-# The command of `_delegate` that runs now, and whether this handler already counted its exit.
+# The command of `_delegate` that runs now, whether this handler took it, and whether `main.py`
+# claimed the count of its exit first (#9470).
 _COMMAND_IN_FLIGHT: CommandInFlight | None = None
 _COMMAND_EXIT_RECORDED = False
+_COMMAND_EXIT_COUNTED = False
 
 
 def command_labels(name: str, status: str) -> dict[str, str]:
@@ -79,19 +84,35 @@ def command_labels(name: str, status: str) -> dict[str, str]:
 
 def record_command_in_flight(name: str, start_time: float, span: Any) -> None:
     """Record the command that runs now, so the SIGTERM handler can count its exit (#9219)."""
-    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
+    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED, _COMMAND_EXIT_COUNTED
     _COMMAND_IN_FLIGHT = CommandInFlight(name=name, start_time=start_time, span=span)
     _COMMAND_EXIT_RECORDED = False
+    _COMMAND_EXIT_COUNTED = False
 
 
 def take_command_in_flight() -> CommandInFlight | None:
-    """The command in flight, cleared. `command_exit_recorded` then names that one command."""
+    """The command in flight, cleared. `command_exit_recorded` then names that one command. When
+    `main.py` claimed the count first, the record has `counted` set."""
     global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
     record = _COMMAND_IN_FLIGHT
     if record is not None:
         _COMMAND_IN_FLIGHT = None
         _COMMAND_EXIT_RECORDED = True
+        if _COMMAND_EXIT_COUNTED:
+            record = replace(record, counted=True)
     return record
+
+
+def claim_command_exit() -> bool:
+    """Claim the count of the command in flight for its own exit. False when the SIGTERM handler
+    counted it first. After a claim the handler still ends the open span and counts nothing
+    (#9470)."""
+    global _COMMAND_EXIT_COUNTED
+    # No call and no loop between the read and the write: CPython runs a Python signal handler
+    # only at such a point, so the handler cannot take the record between them.
+    claimed = not _COMMAND_EXIT_RECORDED
+    _COMMAND_EXIT_COUNTED = claimed
+    return claimed
 
 
 def command_exit_recorded() -> bool:
@@ -101,9 +122,10 @@ def command_exit_recorded() -> bool:
 
 def clear_command_in_flight() -> None:
     """Forget the command in flight, so no later exit counts it."""
-    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
+    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED, _COMMAND_EXIT_COUNTED
     _COMMAND_IN_FLIGHT = None
     _COMMAND_EXIT_RECORDED = False
+    _COMMAND_EXIT_COUNTED = False
 
 
 def _export_buffered_telemetry() -> None:
@@ -143,7 +165,7 @@ def _record_terminated_exit(record: CommandInFlight) -> None:
     `emit` can wait on a lock that the stopped main thread holds (#9219)."""
     _end_terminated_span(record.span)
     instruments = sys.modules.get(_INSTRUMENTS_MODULE)
-    if instruments is None:
+    if record.counted or instruments is None:
         return
     instruments.emit(instruments.COMMAND_TOTAL, 1.0, command_labels(record.name, "terminated"))
     instruments.emit(
@@ -154,10 +176,14 @@ def _record_terminated_exit(record: CommandInFlight) -> None:
 
 
 def _export_sigterm_telemetry(record: CommandInFlight | None) -> None:
-    """Count the command that SIGTERM ends, then export what the tracer holds (#9219)."""
-    if record is not None:
-        _record_terminated_exit(record)
-    _export_buffered_telemetry()
+    """Count the command that SIGTERM ends, then export what the tracer holds (#9219). A fault of
+    the count or of the span does not stop the export of #5916. The fault then goes on to the
+    exception hook of the thread."""
+    try:
+        if record is not None:
+            _record_terminated_exit(record)
+    finally:
+        _export_buffered_telemetry()
 
 
 @dataclass(frozen=True)
@@ -227,6 +253,7 @@ def uninstall_sigterm_export() -> None:
 __all__ = [
     "CommandInFlight",
     "SigtermExport",
+    "claim_command_exit",
     "clear_command_in_flight",
     "command_exit_recorded",
     "command_labels",
