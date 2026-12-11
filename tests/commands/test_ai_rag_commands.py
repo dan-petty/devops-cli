@@ -114,10 +114,11 @@ def test_index_stores_the_workspace_and_reports_it(
 
 
 @pytest.mark.usefixtures("clock")
-def test_index_with_a_batch_that_fails_each_try_exits_1_and_names_its_file(
+def test_index_with_a_batch_that_fails_each_try_exits_75_and_names_its_file(
     cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
-    """The run indexes the other files, then exits 1 with the file it did not index (#6717)."""
+    """The run indexes the other files, then exits 75 with the file it did not index, so that a job
+    retries (#6717, #9373)."""
     (tmp_path / "other.py").write_text("def other():\n    return 1\n", encoding="utf-8")
 
     def time_out_other(texts: list[str], is_query: bool) -> None:
@@ -130,7 +131,7 @@ def test_index_with_a_batch_that_fails_each_try_exits_1_and_names_its_file(
     result = cli(*RAG, "index", str(_app(tmp_path)))
 
     assert (result.exit_code, "other.py" in result.output, "Gateway 504" in result.output) == (
-        1,
+        75,
         True,
         True,
     )

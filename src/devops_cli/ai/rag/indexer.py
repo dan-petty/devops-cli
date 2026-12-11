@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 from devops_cli.config.constants import (
     CONST_DOCS_CLASS_GENERATED,
     CONST_EXIT_FAILURE,
+    CONST_EXIT_TEMPFAIL,
     CONST_GIT_CLI,
     CONST_INDEX_CACHE_FILENAME,
     CONST_INDEX_COUNTS_FILENAME,
@@ -304,7 +305,8 @@ def _batch_failed_error(batch: list[CodeChunk], exc: Exception, model: str) -> E
 
 def _skipped_batches_error(run: _BatchRun) -> EmbeddingsError:
     """The error that ends a run that skipped batches: the first error and each file. It is
-    transient when no skipped batch had a refused input, which fails each run again."""
+    transient, and it exits 75 so that a job retries, when no skipped batch had a refused input,
+    which fails each run again."""
     files = sorted({name for batch in run.skipped for name in batch.files})
     first_error = run.skipped[0].error
     return EmbeddingsError(
@@ -315,14 +317,15 @@ def _skipped_batches_error(run: _BatchRun) -> EmbeddingsError:
             files="\n".join(f"  - {name}" for name in files),
         ),
         is_transient=not run.refused,
-        exit_code=CONST_EXIT_FAILURE,
+        exit_code=CONST_EXIT_FAILURE if run.refused else CONST_EXIT_TEMPFAIL,
         details={"skipped_files": files, "first_error": first_error},
     )
 
 
 def _endpoint_down_error(run: _BatchRun, exc: Exception) -> EmbeddingsError:
     """The error that stops a run whose endpoint is down: the last error, and each file of the
-    batches that the run skipped. The files after them get no request."""
+    batches that the run skipped. The files after them get no request. It exits 75, because a
+    job that waits and runs again gets past an endpoint that comes back."""
     files = sorted({name for batch in run.skipped for name in batch.files})
     return EmbeddingsError(
         ERRORS.rag.endpoint_down.format(
@@ -334,7 +337,7 @@ def _endpoint_down_error(run: _BatchRun, exc: Exception) -> EmbeddingsError:
         ),
         is_transient=True,
         status=getattr(exc, "status", None),
-        exit_code=CONST_EXIT_FAILURE,
+        exit_code=CONST_EXIT_TEMPFAIL,
         details={"skipped_files": files, "last_error": str(exc)},
     )
 
