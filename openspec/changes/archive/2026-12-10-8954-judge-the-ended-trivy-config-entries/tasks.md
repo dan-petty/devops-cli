@@ -9,5 +9,5 @@
 
 ## 2. Documents
 
-- [x] 2.1 Correct `SECURITY.md`, `docs/CLUSTER.md` and ADR 0061
+- [x] 2.1 Correct `SECURITY.md`, `docs/CLUSTER.md`
   - Verification: `$ uv run devops docs check`

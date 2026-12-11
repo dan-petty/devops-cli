@@ -7,7 +7,7 @@ Nine entries of `.trivyignore.yaml` ended from 2026-12-01 to 2026-12-03. Trivy s
 - Delete the 3 KSV-0013 entries. Each image has the tag `set-by-environment`, and `trivy config` reports no KSV-0013.
 - Dismiss alerts 1447 (KSV-0036) and 1387, 1435 and 1483 (KSV-01010) as `false positive`, each with the file and the lines as evidence. Delete the ended entries of these two rules.
 - Set `runAsUser`, `runAsGroup` and `fsGroup` to 10001 in `cronjob.yaml`, `cronjob-runner.yaml`, `cronjob-stage.yaml`, `cronjob-repos-drift.yaml`, `cronjob-openrouter-reconcile.yaml` and `mcp-server/deployment.yaml`. Narrow the KSV-0020 and KSV-0021 entries to the two workloads that keep 1000.
-- Correct the sentences of `SECURITY.md`, `docs/CLUSTER.md` and ADR 0061 that name UID 1000 for these pods.
+- Correct the sentences of `SECURITY.md`, `docs/CLUSTER.md` that name UID 1000 for these pods.
 
 ## Capabilities
 - New: `workload-user`.
