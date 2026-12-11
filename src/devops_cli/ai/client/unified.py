@@ -948,8 +948,11 @@ class LLMClient(
         Under `use_model_sampling` the key holds no sampling. Otherwise a per-call `temperature`
         or `top_p` replaces the configured one, which a reasoning model nulls, and a per-call
         seed joins the options. A driver that drops a per-call value still hashes it: that costs
-        one extra miss and never a wrong hit.
+        one extra miss and never a wrong hit. The key holds the configured reasoning effort for a
+        reasoning model, and the effort that the bridge sends to a gateway chat model (#9214).
         """
+        from devops_cli.ai.pydantic_ai_bridge import gateway_reasoning_effort
+
         model_sampling = getattr(self._config, "use_model_sampling", False)
         reasoning = getattr(self._config, "supports_reasoning", False)
 
@@ -965,7 +968,9 @@ class LLMClient(
             "temperature": sampled(sampling.temperature, "temperature"),
             "top_p": sampled(sampling.top_p, "top_p"),
             "reasoning_effort": (
-                getattr(self._config, "reasoning_effort", None) if reasoning else None
+                getattr(self._config, "reasoning_effort", None)
+                if reasoning
+                else gateway_reasoning_effort(self._config.model, self._config)
             ),
             "max_tokens": self._completion_limit(),
         }

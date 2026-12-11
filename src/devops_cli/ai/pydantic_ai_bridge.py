@@ -126,22 +126,34 @@ def request_output_limit(name: str, ai_cfg: AIConfig) -> int | None:
     return ai_cfg.max_tokens
 
 
-def _send_task_reasoning_effort(model_obj: Any, ai_cfg: AIConfig) -> None:
-    """Set the reasoning effort of the task on the settings of a gateway chat model (#9214).
+def gateway_reasoning_effort(model_str: str, ai_cfg: AIConfig) -> str | None:
+    """The reasoning effort that a request of `model_str` under `ai_cfg` sends (#9214).
+
+    It is the effort of the task, or of `ai`, for a chat model of a gateway: provider `gateway`, or
+    a name with a gateway prefix. A decision model, a model of another provider and a config with
+    no effort get None. The bridge sends this value and the reply cache key holds it, so a reply
+    made at one effort never answers a call at another."""
+    name = model_str.strip()
+    to_gateway = ai_cfg.provider == CONST_AI_GATEWAY_PROVIDER or _gateway_prefix(name)
+    if not to_gateway or is_decision_model_name(name):
+        return None
+    return ai_cfg.reasoning_effort or None
+
+
+def _send_task_reasoning_effort(model_obj: Any, effort: str | None) -> None:
+    """Set `effort`, from `gateway_reasoning_effort`, on the settings of a gateway chat model.
 
     The request sends the setting as `reasoning_effort`, and none when the task and `ai` set none,
     so the model then takes its own default (#7974). A structured call and an agent run both read
     the setting of the model, so each caller sends it with no branch of its own."""
-    if not ai_cfg.reasoning_effort:
+    if not effort:
         return
     from pydantic_ai.models.openai import OpenAIChatModelSettings
     from pydantic_ai.settings import merge_model_settings
 
     model_obj._settings = merge_model_settings(
         model_obj.settings,
-        OpenAIChatModelSettings(
-            openai_reasoning_effort=cast("ReasoningEffort", ai_cfg.reasoning_effort)
-        ),
+        OpenAIChatModelSettings(openai_reasoning_effort=cast("ReasoningEffort", effort)),
     )
 
 
@@ -257,7 +269,9 @@ def _resolve_remote_inferred_model(
             model_obj = infer_model(name, provider_factory=_provider_factory)
         if to_gateway:
             if not _is_jev_decision_name(name):
-                _send_task_reasoning_effort(model_obj, active_settings.ai)
+                _send_task_reasoning_effort(
+                    model_obj, gateway_reasoning_effort(model_str, active_settings.ai)
+                )
                 model_obj = _gateway_call_model(model_obj, active_settings.ai)
             setattr(model_obj, "served_by", base_url)
         elif "max_retries" not in getattr(model_obj, "unsupported_settings", ()):
