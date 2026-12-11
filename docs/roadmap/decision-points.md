@@ -74,6 +74,36 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `shadow`.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
 
+### `implement.repair_rounds`
+
+- **Resolver chain.** `rule`, `fallback` (`asks_model: False`).
+- **Questions.** None. The rule is the soft cap of the job, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`).
+- **Evidence.** Counts only: `rounds`, `current` and `previous` (the errors of the failed check).
+- **Cuts file.** `src/devops_cli/roadmap/soft_cap_repair_rounds_cuts.json`. It holds no cut.
+- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.implement.repair_rounds` rounds ran); `flag` stops at the soft cap; `review` is not used by the rule.
+- **Mode now.** `rule`, the default of `roadmap.decisions`.
+- **Bar.** The rule of the job before it became a point (`#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when the check turns green, else `failure`.
+
+### `fix_conflict.soft_cap_rounds`
+
+- **Resolver chain.** `rule`, `fallback` (`asks_model: False`).
+- **Questions.** None. The rule is the soft cap of the job, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`).
+- **Evidence.** Counts only: `rounds`, `current` and `previous` (the conflicted files).
+- **Cuts file.** `src/devops_cli/roadmap/soft_cap_conflict_rounds_cuts.json`. It holds no cut.
+- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.fix_conflict.soft_cap_rounds` rounds ran); `flag` stops at the soft cap; `review` is not used by the rule.
+- **Mode now.** `rule`, the default of `roadmap.decisions`.
+- **Bar.** The rule of the job before it became a point (`#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when the conflict clears, else `failure`.
+
+### `refine.max_tries`
+
+- **Resolver chain.** `rule`, `fallback` (`asks_model: False`).
+- **Questions.** None. The rule is the soft cap of the job, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`).
+- **Evidence.** Counts only: `rounds`, `current` and `previous` (the open findings of the review).
+- **Cuts file.** `src/devops_cli/roadmap/soft_cap_refine_tries_cuts.json`. It holds no cut.
+- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.refine.max_tries` tries ran); `flag` stops at the soft cap; `review` is not used by the rule.
+- **Mode now.** `rule`, the default of `roadmap.decisions`.
+- **Bar.** The rule of the job before it became a point (`#4867`, `#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when refine sets the item Ready, else `failure`.
+
 ## Planned decision points
 
 | Point | Proposed chain | Bar before data / prerequisites |

@@ -73,6 +73,14 @@ from devops_cli.roadmap.item_comments import HeldComment, held_comments
 from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
 from devops_cli.roadmap.phases.publish import NewTree, Published, PublishTarget
 from devops_cli.roadmap.refine.refine import sanitize_text
+from devops_cli.roadmap.soft_cap_defaults import soft_cap_value
+from devops_cli.roadmap.soft_cap_points import (
+    REPAIR_ROUNDS_POINT,
+    SoftCapCase,
+    close_extensions,
+    extension,
+    keep_extension,
+)
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.steps.ready import draft_readiness, mark_ready
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
@@ -350,16 +358,32 @@ def _check_failed_head(facts: FixRound, check: str) -> FixChecksReport | None:
     return None
 
 
+# The hard cap of the repair rounds on a pull request. The soft cap extends up to it (#9116).
+_HARD_CAP_ROUNDS: Final[int] = 5
+
+
 def _check_caps(
+    store: RoadmapStore,
     item: Item | None,
     current_rounds: int,
     errors: int,
     head_sha: str,
     repo: str,
     pull: int,
+    *,
+    confirm: bool = False,
 ) -> FixChecksReport | None:
-    """Check hard and soft caps on repair rounds."""
-    if current_rounds >= 5:
+    """Check hard and soft caps on repair rounds. At the soft cap the decision point
+    `implement.repair_rounds` says whether the round extends: the errors fell. An extension
+    keeps the id of its decision in the job record, and a stop settles the ids as a failure
+    (#9116). A plan (no `confirm`) writes nothing."""
+    close_end = confirm and item is not None
+
+    def stopped(reason: str) -> FixChecksReport:
+        if close_end:
+            close_extensions(
+                store, item, FixChecksRecordKey.DECISION_ID, REPAIR_ROUNDS_POINT, success=False
+            )
         return FixChecksReport(
             repo=repo,
             pull=pull,
@@ -367,22 +391,25 @@ def _check_caps(
             head=head_sha,
             rounds=current_rounds,
             errors=errors,
-            reason="Hard cap reached (5 rounds)",
+            reason=reason,
         )
-    soft_cap = load_settings().roadmap.implement.repair_rounds
-    prev_errors_str = item.job_record.get(FixChecksRecordKey.ERRORS) if item else None
-    if current_rounds >= soft_cap and not (
-        prev_errors_str is not None and errors < int(prev_errors_str)
-    ):
-        return FixChecksReport(
-            repo=repo,
-            pull=pull,
-            result=FixChecksResult.STOPPED,
-            head=head_sha,
-            rounds=current_rounds,
-            errors=errors,
-            reason=f"Soft cap reached ({soft_cap} rounds) without error reduction",
-        )
+
+    if current_rounds >= _HARD_CAP_ROUNDS:
+        return stopped(f"Hard cap reached ({_HARD_CAP_ROUNDS} rounds)")
+    soft_cap = soft_cap_value("implement.repair_rounds", _HARD_CAP_ROUNDS)
+    if current_rounds < soft_cap:
+        return None
+    previous = item.job_record.get(FixChecksRecordKey.ERRORS) if item else None
+    case = SoftCapCase(
+        rounds=current_rounds, current=errors, previous=int(previous) if previous else None
+    )
+    answer = extension(
+        REPAIR_ROUNDS_POINT, case, subject=item.number if item else pull, record=confirm
+    )
+    if not answer.extends:
+        return stopped(f"Soft cap reached ({soft_cap} rounds) without error reduction")
+    if confirm:
+        keep_extension(store, item, FixChecksRecordKey.DECISION_ID, answer.decision_id)
     return None
 
 
@@ -551,6 +578,10 @@ def judge_round(
     owner, name = repo.split("/", 1)
     checks_summary = read_check_runs(owner, name, status.head_sha)
     failed_checks = [c for c in checks_summary.items if c.bucket == CheckBucket.FAIL]
+    if confirm and checks_summary.is_passing:
+        close_extensions(
+            store, item, FixChecksRecordKey.DECISION_ID, REPAIR_ROUNDS_POINT, success=True
+        )
     if checks_summary.is_passing or not failed_checks or ready_only:
         return _ready_path(store, client, facts, checks_summary, confirm=confirm)
     failed_check = _selected(failed_checks, check)
@@ -562,7 +593,9 @@ def judge_round(
     errors = count_errors(log)
     current_rounds = int((item.job_record.get(FixChecksRecordKey.ROUNDS) or 0) if item else 0)
 
-    if cap_stopped := _check_caps(item, current_rounds, errors, status.head_sha, repo, pull):
+    if cap_stopped := _check_caps(
+        store, item, current_rounds, errors, status.head_sha, repo, pull, confirm=confirm
+    ):
         return cap_stopped
 
     facts = FixRound(

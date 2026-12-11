@@ -179,7 +179,9 @@ class RefineRecordKey(StrEnum):
     (`CONST_ROADMAP_REFINE_RULES_SINCE`, #4795), also when its job fails (#8185). A round that
     writes a result records the time at
     which it read the comments (`refine.read_at`, #6371). A round that asks an owner question
-    records the number of the item whose comment holds its frame (#6196)."""
+    records the number of the item whose comment holds its frame (#6196). A try that extends the
+    soft cap records the id of its decision line in `refine.decision_id`, until a round reads the
+    end of the tries (#9116)."""
 
     BODY_HASH = "refine.body_hash"
     SECTION_HASH = "refine.section_hash"
@@ -194,6 +196,7 @@ class RefineRecordKey(StrEnum):
     RETURNED_BODY_HASH = "refine.returned_body_hash"
     JUDGE = "refine.judge"
     TRIES = "refine.tries"
+    DECISION_ID = "refine.decision_id"
     FAILED_CHECK = "refine.failed_check"
     FAILURE = "refine.failure"
     JUDGE_FINDINGS = "refine.judge_findings"
@@ -375,7 +378,9 @@ class FixChecksRecordKey(StrEnum):
     pull request, `fix_checks.errors` counts the errors, `fix_checks.result` holds the result, and
     `fix_checks.heads` records the distinct heads seen. The watch row writes `fix_checks.units` in
     mode `on`: a JSON object of the attempt, the outcome and the next allowed time of each fix
-    unit `<pr>:<head>:<check>`, so the TTL of a Job does not reset them (#6018)."""
+    unit `<pr>:<head>:<check>`, so the TTL of a Job does not reset them (#6018). A round that extends
+    the soft cap writes `fix_checks.decision_id`: the ids of its decision lines, comma separated,
+    which the run that reads the end of the work settles with an outcome line (#9116)."""
 
     KEY = "fix_checks.key"
     ROUNDS = "fix_checks.rounds"
@@ -383,6 +388,7 @@ class FixChecksRecordKey(StrEnum):
     RESULT = "fix_checks.result"
     HEADS = "fix_checks.heads"
     UNITS = "fix_checks.units"
+    DECISION_ID = "fix_checks.decision_id"
 
 
 class ReviewRecordKey(StrEnum):
@@ -555,7 +561,9 @@ class FixConflictRecordKey(StrEnum):
     `fix_conflict.rounds` counts the rounds on that pull request,
     `fix_conflict.files` holds the conflicted files,
     `fix_conflict.result` its result,
-    `fix_conflict.units` its waiting/ended Job unit records.
+    `fix_conflict.units` its waiting/ended Job unit records,
+    `fix_conflict.decision_id` the ids of the decision lines of the rounds that extended the soft
+    cap, comma separated, until a run reads the end of the work (#9116).
     """
 
     KEY = "fix_conflict.key"
@@ -563,6 +571,7 @@ class FixConflictRecordKey(StrEnum):
     FILES = "fix_conflict.files"
     RESULT = "fix_conflict.result"
     UNITS = "fix_conflict.units"
+    DECISION_ID = "fix_conflict.decision_id"
 
 
 class ClaimRecordKey(StrEnum):

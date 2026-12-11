@@ -988,7 +988,7 @@ def test_fix_conflict_phases_scope_token_permissions(
         )
         prepared = fix_conflict_phases.PreparedRound(round_obj, "a" * 40, ("a.py",), "k", 1)
         fix_conflict_phases.publish_round(
-            SimpleNamespace(item=lambda _n: SimpleNamespace(title="T")),
+            SimpleNamespace(item=lambda _n: SimpleNamespace(title="T", job_record={})),
             SimpleNamespace(),
             prepared,
             RunFolders(tmp_path / ("fconf-pub-wf" if workflows else "fconf-pub")),

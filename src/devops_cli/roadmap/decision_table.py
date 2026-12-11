@@ -46,6 +46,9 @@ POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
         "premise.verdict": _ROADMAP_DIR / "steps" / "premise_cuts.json",
         "resolve.question_class": _ROADMAP_DIR / "question_class_cuts.json",
         "intake.proposal": _ROADMAP_DIR / "intake" / "intake_proposal_cuts.json",
+        "implement.repair_rounds": _ROADMAP_DIR / "soft_cap_repair_rounds_cuts.json",
+        "fix_conflict.soft_cap_rounds": _ROADMAP_DIR / "soft_cap_conflict_rounds_cuts.json",
+        "refine.max_tries": _ROADMAP_DIR / "soft_cap_refine_tries_cuts.json",
     }
 )
 

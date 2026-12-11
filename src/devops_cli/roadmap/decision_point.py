@@ -708,15 +708,25 @@ def chain_of[T](
     )
 
 
+def record_outcome_of(
+    decision_id: str, point: str, *, must_run: bool, weight: int, result: str
+) -> OutcomeRecord:
+    """Write the outcome record of the decision `decision_id` of `point` and return it. A run that
+    ends the work reads the identifier from the job record, so it holds no `DecisionRecord`."""
+    outcome = OutcomeRecord(
+        id=decision_id, point=point, must_run=must_run, weight=weight, result=result
+    )
+    logger.info(outcome.line())
+    return outcome
+
+
 def record_outcome(
     decision: DecisionRecord, *, must_run: bool, weight: int, result: str
 ) -> OutcomeRecord:
     """Write the outcome record of `decision` and return it."""
-    outcome = OutcomeRecord(
-        id=decision.id, point=decision.point, must_run=must_run, weight=weight, result=result
+    return record_outcome_of(
+        decision.id, decision.point, must_run=must_run, weight=weight, result=result
     )
-    logger.info(outcome.line())
-    return outcome
 
 
 def parse_record(line: str) -> DecisionRecord | OutcomeRecord | None:
@@ -832,4 +842,5 @@ __all__ = [
     "join",
     "parse_record",
     "record_outcome",
+    "record_outcome_of",
 ]

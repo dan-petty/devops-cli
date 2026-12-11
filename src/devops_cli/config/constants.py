@@ -4564,8 +4564,9 @@ CONST_ROADMAP_JEV_EVAL_MAX_CALLS: Final[int] = 160
 CONST_ROADMAP_JEV_EVAL_SCORES_RELPATH: Final[str] = "roadmap/jev_eval_scores.jsonl"
 # The most label sets of `devops_cli_decision_point_total` that the registry of decision points
 # may write: the bound of ADR 0044 section 7 (60 series for the first catalogue, 24 for the three
-# `brain.*` points, and 8 for `resolve.question_class`).
-CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 92
+# `brain.*` points, 8 for `resolve.question_class`, and 12 for each of the 3 soft-cap points of
+# #9116: 6 label sets of the modes `shadow` and `on`, 4 of the mode `rule`, and 2 fallbacks).
+CONST_ROADMAP_DECISION_POINT_MAX_SERIES: Final[int] = 128
 # At most five items are judged per triage premise pass in the intake row (#5508).
 CONST_ROADMAP_PREMISE_CAP: Final[int] = 5
 # The fit-bar thresholds required before enabling mode `on` with fitted cuts (#4847).

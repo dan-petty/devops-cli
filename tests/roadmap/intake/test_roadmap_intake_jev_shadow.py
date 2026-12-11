@@ -285,9 +285,9 @@ def test_the_setting_builds_the_model_for_each_mode(
 def test_the_legacy_setting_is_ignored_and_off_by_default(config: Callable[..., Any]) -> None:
     config(roadmap={"intake": {"jev": "shadow"}})
 
-    assert Settings().roadmap.decisions == {}
+    assert "intake.proposal" not in Settings().roadmap.decisions
     assert "jev" not in RoadmapIntakeConfig.model_fields
-    assert load_settings().roadmap.decisions == {}
+    assert "intake.proposal" not in load_settings().roadmap.decisions
 
 
 def test_shadow_duplicate_check_calls_best_neighbour_and_holds_no_dead_guard() -> None:

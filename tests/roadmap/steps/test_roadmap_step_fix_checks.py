@@ -1226,3 +1226,88 @@ def test_the_agent_phase_writes_its_outputs_into_a_new_folder(
         agent_phase(folders, built, install_hooks=True)
 
     assert elsewhere.read_text(encoding="utf-8") == "untouched"
+
+
+def _decision_lines(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    from devops_cli.roadmap.decision_point import parse_record
+
+    return [
+        record
+        for line in caplog.messages
+        if (record := parse_record(line)) is not None
+        and getattr(record, "point", "") == "implement.repair_rounds"
+    ]
+
+
+def test_an_extended_round_writes_a_decision_and_a_green_check_writes_its_outcome(
+    world: PullWorld, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The round at the soft cap with fewer errors writes one `decision` line and keeps its id; the
+    run that reads the green check writes one `decision outcome` line with the same id (#9116)."""
+    from devops_cli.roadmap.decision_point import DecisionRecord, OutcomeRecord
+    from devops_cli.roadmap.steps.fix_checks import FixChecksReport, judge_round
+
+    pull = world.item(record={FixChecksRecordKey.ROUNDS: "3", FixChecksRecordKey.ERRORS: "3"})
+    world.pull(pull, log="2 failed")
+    client = get_github_session().client
+
+    with caplog.at_level("INFO"):
+        extended = judge_round(world.store, client, REPO, pull, confirm=True)
+        (decision,) = _decision_lines(caplog)
+        kept = world.record(pull)[FixChecksRecordKey.DECISION_ID]
+
+        world.pull(pull, runs=[_run(STATIC, "success")])
+        judge_round(world.store, client, REPO, pull, confirm=True)
+        records = _decision_lines(caplog)
+
+    assert not isinstance(extended, FixChecksReport)
+    assert isinstance(decision, DecisionRecord)
+    assert (decision.band.value, kept) == ("continue", decision.id)
+    assert [type(r) for r in records] == [DecisionRecord, OutcomeRecord]
+    outcome = records[1]
+    assert (outcome.id, outcome.result, outcome.must_run) == (decision.id, "success", True)
+    assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None
+
+
+def test_a_plan_at_the_soft_cap_writes_no_decision(
+    world: PullWorld, caplog: pytest.LogCaptureFixture
+) -> None:
+    from devops_cli.roadmap.steps.fix_checks import judge_round
+
+    pull = world.item(record={FixChecksRecordKey.ROUNDS: "3", FixChecksRecordKey.ERRORS: "3"})
+    world.pull(pull, log="2 failed")
+
+    with caplog.at_level("INFO"):
+        judge_round(world.store, get_github_session().client, REPO, pull)
+
+    assert _decision_lines(caplog) == []
+    assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None
+
+
+def test_a_stop_after_an_extension_writes_a_failure_outcome(
+    world: PullWorld, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The round that stops at the soft cap settles the ids of the earlier extension as a failure,
+    and flags its own decision (#9116)."""
+    from devops_cli.roadmap.decision_point import OutcomeRecord
+    from devops_cli.roadmap.steps.fix_checks import judge_round
+
+    pull = world.item(
+        record={
+            FixChecksRecordKey.ROUNDS: "3",
+            FixChecksRecordKey.ERRORS: "3",
+            FixChecksRecordKey.DECISION_ID: "earlier-id",
+        }
+    )
+    world.pull(pull, log="4 failed")
+
+    with caplog.at_level("INFO"):
+        report = judge_round(world.store, get_github_session().client, REPO, pull, confirm=True)
+        records = _decision_lines(caplog)
+
+    assert report.result == FixChecksResult.STOPPED
+    assert [(r.id, r.result) for r in records if isinstance(r, OutcomeRecord)] == [
+        ("earlier-id", "failure")
+    ]
+    assert [r.band.value for r in records if not isinstance(r, OutcomeRecord)] == ["flag"]
+    assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None

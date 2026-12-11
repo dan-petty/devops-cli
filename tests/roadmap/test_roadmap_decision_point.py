@@ -521,17 +521,11 @@ def test_the_decision_instruments_add_at_most_three_and_seven_series_to_a_point(
 def test_the_registry_accepts_a_catalogue_at_the_bound_and_refuses_one_above_it(
     tmp_path: Path,
 ) -> None:
-    """The catalogue bound is the 92 series of ADR 0044 section 7."""
-
-    def rule(digest: Mapping[str, Any]) -> Band:
-        return Band.CONTINUE
-
+    """The catalogue bound is the 92 series of ADR 0044 section 7 and the 36 series of the 3
+    soft-cap points (#9116): 16 points of 8 series reach it."""
     cuts = _cuts(tmp_path)
-    at_bound = [
-        *(_point(cuts, name=f"demo.model_{index}") for index in range(8)),
-        *(_point(cuts, name=f"demo.rule_{index}", rule=rule) for index in range(2)),
-    ]
-    above_bound = [*at_bound, _point(cuts, name="demo.model_8")]
+    at_bound = [_point(cuts, name=f"demo.model_{index}") for index in range(16)]
+    above_bound = [*at_bound, _point(cuts, name="demo.model_16")]
 
     count = sum(len(point.series()) for point in at_bound)
     above = sum(len(point.series()) for point in above_bound)
