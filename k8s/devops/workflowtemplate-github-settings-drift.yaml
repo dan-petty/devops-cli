@@ -16,7 +16,9 @@ spec:
     mutexes:
       - name: github-settings-drift
   serviceAccountName: github-settings-drift
-  automountServiceAccountToken: true
+  # Argo copies this field to the pod only when it is false, so the pod sets it and Kubernetes
+  # automounts no token. Container main mounts volume kube-api-access itself (#9343).
+  automountServiceAccountToken: false
   executor:
     serviceAccountName: argo-executor
   activeDeadlineSeconds: 3600
@@ -177,6 +179,9 @@ spec:
           - name: config
             mountPath: /config
             readOnly: true
+          - name: kube-api-access
+            mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            readOnly: true
         resources:
           requests:
             cpu: 250m
@@ -196,3 +201,22 @@ spec:
                   name: devops-cli-config
               - configMap:
                   name: devops-cli-config-overrides
+        # A token for the Kubernetes API, which the kubelet renews, the cluster CA and the
+        # namespace. The client reads the token file again each minute (#9343).
+        - name: kube-api-access
+          projected:
+            defaultMode: 0444
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
