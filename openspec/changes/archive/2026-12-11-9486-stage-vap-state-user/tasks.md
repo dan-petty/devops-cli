@@ -12,5 +12,6 @@
 
 ## Workflow follow-up
 
+- #9493 adds a check that applies the policy to the Jobs of CronJobs `devops-cli-runner` and `roadmap-stage`. This change adds no such check.
 - Pending a person: the owner approves the change of the allow list of `roadmap-service-jobs` before the merge, because it changes a security check.
 - Pending an agent: after the Argo CD sync, `kubectl -n devops get jobs -l app.kubernetes.io/component=roadmap-stage -o name` lists at least 1 stage Job, and `kubectl -n devops logs deploy/roadmap-service --since=1h` has no new line with "A stage Job sets only". The review agent posts both results in one comment on the item.
