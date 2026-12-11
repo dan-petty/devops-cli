@@ -17,6 +17,8 @@ Kind: behavior. Changes: `src/devops_cli/commands/roadmap_jobs.py`, `tests/roadm
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py`
 - [x] 2.2 `resolve_cmd` sets `stopped="spend_cap"` on the result of a repository when the run has more items and another repository, and `cap.allows()` is false.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py tests/roadmap/test_roadmap_resolve_answer.py`
+- [x] 2.3 `test_resolve_spent_cap_with_no_next_work_names_no_stop` covers the condition of the guard. The answer of the last item spends the cap, and the run has no more items or no next repository. The test expects no stop in the plan. A removal of the condition makes the test fail.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py`
 
 ## 3. A test of the split limit over two repositories
 
