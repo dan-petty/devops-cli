@@ -589,6 +589,7 @@ def stage_cmd(
 
 def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
     """Print the plan and the end of the stage Job of item `number`, and exit with its code."""
+    from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.stage.stage import render_stage_plan
 
     if run.plan is not None:
@@ -598,8 +599,12 @@ def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
             number=number,
             result=run.result,
             code=int(run.exit_code),
-            requests=run.budget.spent(),
-            limit=run.budget.limit,
+            requests=run.windows.spent() if run.windows is not None else 0,
+            limit=(
+                run.windows.limit
+                if run.windows is not None
+                else load_settings().service.github_requests_per_hour
+            ),
         )
     )
     raise typer.Exit(int(run.exit_code))

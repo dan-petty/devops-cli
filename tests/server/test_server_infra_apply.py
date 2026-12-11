@@ -19,8 +19,8 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     create_webhook_router,
     roadmap_consumer,
 )
@@ -58,7 +58,7 @@ class _FakeServiceManager:
         self.bot_login = None
         self.managed_repos = {REPO}
         self.webhook_secret = SECRET
-        self.delivery_cache = DeliveryLRUCache()
+        self.delivery_cache = DeliveryMarks(None)
         self.config = _ServiceConfig()
 
     def is_draining(self) -> bool:

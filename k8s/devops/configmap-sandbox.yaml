@@ -167,6 +167,8 @@ data:
       endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318
     service:
       repos: []
+      github_content_requests_per_minute: 60
+      github_content_requests_per_hour: 400
       # The GitHub App the Service and the cluster jobs act as (ADR 0015). Its private key
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
       github_app:
@@ -200,7 +202,7 @@ data:
       # the password of that user (docs/CLUSTER.md, valkey-roadmap).
       state:
         url: valkey://valkey-roadmap.devops.svc.cluster.local:6379/0
-        username: brain
+        username: router
       # The brain digest of the alternatives check (#4682): `on` reads the near items of an item
       # from the brain index of valkey-roadmap before the model call, and `off` makes no read. A
       # store that does not answer gives an empty digest, and the check runs as before.

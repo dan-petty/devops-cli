@@ -15,20 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.config.constants import (
-    CONST_SERVICE_BUDGET_FILENAME,
-    CONST_SERVICE_FAILURES_FILENAME,
-    CONST_SERVICE_HALT_FILENAME,
-)
+from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
 from devops_cli.exceptions import RoadmapRunError
 from devops_cli.roadmap.run import FailureLedger
-from devops_cli.server.service import RequestBudget, RoundPause
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.tracer import reset_tracer
 
 REPO = "example-org/repo1"
 NOW = datetime(2026, 11, 8, 12, tzinfo=UTC)
-RECORDS = ("budget", "halt", "ledger")
+RECORDS = ("ledger",)
 STATE_UNKEPT = "devops_cli_service_state_unkept"
 """The name of the gauge on the Service's /metrics, pinned as the alert and the dashboards read it."""
 
@@ -68,14 +63,6 @@ def _repair(tmp_path: Path) -> None:
     (tmp_path / "volume").mkdir()
 
 
-def _write_budget(record: Path) -> None:
-    RequestBudget(_clock, 100, record=record).admit()
-
-
-def _write_halt(record: Path) -> None:
-    RoundPause(_clock, refusal=_refused, halt_record=record).after(RuntimeError("refused"), REPO)
-
-
 def _write_ledger(record: Path) -> None:
     FailureLedger(record=record).failed(
         REPO, "stage", "input", "provider", datetime(2026, 11, 8, tzinfo=UTC)
@@ -83,38 +70,8 @@ def _write_ledger(record: Path) -> None:
 
 
 WRITERS = {
-    "budget": (CONST_SERVICE_BUDGET_FILENAME, _write_budget),
-    "halt": (CONST_SERVICE_HALT_FILENAME, _write_halt),
     "ledger": (CONST_SERVICE_FAILURES_FILENAME, _write_ledger),
 }
-
-
-def test_a_budget_write_error_logs_sets_the_gauge_and_raises_nothing_in_admit(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The first request cannot be kept: `admit` still gives it its place, and the gauge for the
-    budget is 1 while the other records stay unset. After the volume is repaired, the next request
-    is kept and the gauge is 0."""
-    record = _blocked(tmp_path, CONST_SERVICE_BUDGET_FILENAME)
-    budget = RequestBudget(_clock, 100, record=record)
-
-    with caplog.at_level(logging.ERROR):
-        budget.admit()
-    failed = (budget.spent(), _series(), [r.getMessage() for r in caplog.records])
-    _repair(tmp_path)
-    budget.admit()
-
-    assert (failed[0], failed[1], len(failed[2]), "Could not write" in failed[2][0]) == (
-        1,
-        {"budget": 1.0},
-        1,
-        True,
-    )
-    assert (budget.spent(), record.exists(), _series()) == (
-        2,
-        True,
-        {"budget": 0.0},
-    )
 
 
 @pytest.mark.parametrize("record", RECORDS)
@@ -130,19 +87,6 @@ def test_a_write_error_logs_one_error_record_with_its_traceback(
 
     errors = [r for r in caplog.records if "Could not write" in r.getMessage()]
     assert [e.exc_info is not None and isinstance(e.exc_info[1], OSError) for e in errors] == [True]
-
-
-def test_a_halt_write_error_sets_the_gauge_for_the_halt_record(tmp_path: Path) -> None:
-    """A refused identity halts the rounds in memory when the halt file cannot be written."""
-    pause = RoundPause(
-        _clock,
-        refusal=_refused,
-        halt_record=_blocked(tmp_path, CONST_SERVICE_HALT_FILENAME),
-    )
-
-    pause.after(RuntimeError("refused"), REPO)
-
-    assert (pause.halted(), _series()) == (True, {"halt": 1.0})
 
 
 def test_a_ledger_write_error_sets_the_gauge_for_the_ledger_record(tmp_path: Path) -> None:

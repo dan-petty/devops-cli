@@ -1074,10 +1074,6 @@ DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS: int = 9000
 # series and keeps the default at 1 per the 2026-11-19 owner decision until #6319, #4563 and
 # per-Job instance ids are in place (#6364).
 DEFAULT_ROADMAP_STAGE_JOBS: int = 1
-# The GitHub requests that one stage Job may send in an hour (#5483). The stage row of the Service
-# sent 3,357 requests a day (about 140 an hour) on 2026-11-13; a Job starts with an empty cache.
-# The measure of the first live Job sets the value.
-DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR: int = 1000
 # The `plan_defect` failures of one item on the same body (#4491): the failure that reaches this
 # count returns the item to New with the problems of its refused replies. In 48 hours, 5 of the 6
 # plans that staged came after 2 refused plans, and 27 items failed more than 2 times.
@@ -1383,10 +1379,14 @@ DEFAULT_CHILD_STOP_GRACE_SECONDS: Final[float] = 6.0
 DEFAULT_SERVICE_POLL_INTERVAL_SECONDS: Final[int] = 151
 # A repository with no open work polls this much less often (#3672).
 DEFAULT_SERVICE_POLL_INTERVAL_IDLE_SECONDS: Final[int] = 600
-# The GitHub requests the Service sends in any one hour, all repositories together (#2161). GitHub
-# suspended the roadmap's former machine account at 800 to 1,700 requests an hour, so the default
-# stays under that.
+# The GitHub requests the installation sends in any one hour, all pods and repositories together
+# (#2161, #4563). GitHub suspended the roadmap's former machine account at 800 to 1,700 requests an
+# hour, so the default stays under that.
 DEFAULT_SERVICE_GITHUB_REQUESTS_PER_HOUR: Final[int] = 500
+# The GitHub content-generating requests the installation sends in any one minute and in any one
+# hour, under GitHub's secondary limits of 80 a minute and 500 an hour (#4563).
+DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE: Final[int] = 60
+DEFAULT_SERVICE_GITHUB_CONTENT_REQUESTS_PER_HOUR: Final[int] = 400
 # How many rounds in a row a roadmap job may fail before the Service stops running it until its
 # input changes or its retry time comes (#2161, #4065). One failed item fails a whole stage round,
 # so 3 rounds suspended the stage row 25 times in 7 days to 2026-11-11; 6 rounds of the stage row

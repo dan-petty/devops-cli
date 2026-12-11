@@ -789,10 +789,6 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "new (#5483); the deadline of the stage Job less the margin, above the p99 of a stage round",
     ),
-    "DEFAULT_ROADMAP_STAGE_GITHUB_REQUESTS_PER_HOUR": (
-        "setting",
-        "new (#5483); the request budget of one stage Job, until the measure of the first live Job",
-    ),
     "DEFAULT_ROADMAP_MODEL_JOBS": (
         "setting",
         "new (#5027); the model Jobs of every row together, the semaphore agent of ADR 0049",

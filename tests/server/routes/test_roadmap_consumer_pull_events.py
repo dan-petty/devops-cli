@@ -30,9 +30,9 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_SERVICE_STATUS_OWN_WRITE,
 )
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     create_webhook_router,
     roadmap_consumer,
 )
@@ -79,7 +79,7 @@ class _Lanes:
     managed_repos: tuple[str, ...] = (REPO,)
     jobs: Mapping[str, str] = field(default_factory=lambda: {STATUS_LANE: "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
-    delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
+    delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
     scoped: list[tuple[str, str]] = field(default_factory=list)
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
 

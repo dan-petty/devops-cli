@@ -22,9 +22,9 @@ from devops_cli.config.constants import (
 )
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.steps.infra_plan import infra_plan_unit
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     create_webhook_router,
     launch_infra_plan,
     roadmap_consumer,
@@ -63,7 +63,7 @@ class _FakeServiceManager:
     managed_repos: set[str] = field(default_factory=lambda: {REPO})
     jobs: Mapping[str, str] = field(default_factory=lambda: {"status": "watch"})
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
-    delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
+    delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
 
     def is_draining(self) -> bool:
         return False

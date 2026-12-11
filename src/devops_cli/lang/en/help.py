@@ -513,6 +513,12 @@ class K8sCommandHelp:
     )
     browser_check_in_cluster: str = "Run the checks here, against the browser Service of the cluster, in place of starting the check Job. The command sets this option in the container of the Job that it starts, and a person does not."
     searxng_check_local_port: str = "Local port of the kubectl port-forward to Service searxng. Use a port that no program holds."
+    valkey_roadmap_check_installation: str = (
+        "GitHub App installation id used for the shared window and sentinel check."
+    )
+    valkey_roadmap_check_init_sentinel: str = (
+        "Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store."
+    )
     mcp_server_check_local_port: str = "Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds."
     image_pins_managed: str = (
         "A repository whose tag the deploy sets, as Image Updater does, such as "

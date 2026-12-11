@@ -248,6 +248,10 @@ def prepare_phase(
     """`--phase prepare` of a confirmed round: the admission, then `prepare_round`. A round that
     ends here gives its report, which the command prints for the Job."""
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+        from devops_cli.core.process import acts_as_github_app
+        from devops_cli.roadmap.shared_state import install_shared_windows
+
+        install_shared_windows(repo, optional=not acts_as_github_app())
         judged = fix_conflict.admit_round(store, client, repo, pull, head=head)
         if isinstance(judged, FixConflictReport):
             folders.make()
@@ -578,6 +582,10 @@ def publish_phase(
     bounds right before a push (`before_push`), as `--phase all` does: both modes give one
     result for one round."""
     with token_permissions_scope(publish_token_permissions(workflows=False)):
+        from devops_cli.core.process import acts_as_github_app
+        from devops_cli.roadmap.shared_state import install_shared_windows
+
+        install_shared_windows(repo, optional=not acts_as_github_app())
         state = _read_state(folders)
         if (state.repo, state.pull) != (repo, pull):
             raise PhaseOutputError("The state file of the run names another pull request")

@@ -38,8 +38,8 @@ from devops_cli.config.constants import (
     CONST_SERVICE_STATUS_UNTRUSTED_COMMENT,
 )
 from devops_cli.roadmap.run import WebhookDelivery
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     create_webhook_router,
     roadmap_consumer,
 )
@@ -95,7 +95,7 @@ class _Service:
     webhook_secret: str = SECRET
     managed_repos: tuple[str, ...] = (REPO,)
     config: _ServiceConfig = field(default_factory=_ServiceConfig)
-    delivery_cache: DeliveryLRUCache = field(default_factory=DeliveryLRUCache)
+    delivery_cache: DeliveryMarks = field(default_factory=lambda: DeliveryMarks(None))
     triggers: list[tuple[str, str, str, int | None]] = field(default_factory=list)
     scoped: list[tuple[str, str]] = field(default_factory=list)
     updates: list[Callable[[], None]] = field(default_factory=list)

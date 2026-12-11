@@ -169,7 +169,7 @@ The roadmap lives on GitHub: the issues are its items, their labels hold their S
 
 ## Command Reference
 
-[`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) lists each command group with its summary, and the command matrix gives the usage and the purpose of each command. Each group has a page in `docs/commands/` with the full text of each command. `devops docs generate` writes these pages from the command tree, and `devops <group> --help` shows the same text.
+[`docs/CLI_REFERENCE.md`](docs/CLI_REFERENCE.md) lists each command group with its summary, and the command matrix gives the usage and the purpose of each command. Each group has a page in `docs/commands/` with the full text of each command. `devops docs generate` writes these pages from the command tree, and `devops <group> --help` shows the same text. Shared GitHub request window settings (`service.github_requests_per_hour`, `service.github_content_requests_per_minute` and `service.github_content_requests_per_hour`) and `roadmap.state.*` settings are documented in [`docs/ENV_VARS.md`](docs/ENV_VARS.md) and [`docs/CLUSTER.md`](docs/CLUSTER.md#valkey-roadmap).
 
 ---
 

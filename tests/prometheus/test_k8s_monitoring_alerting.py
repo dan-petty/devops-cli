@@ -40,6 +40,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
+    CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STAGE_JOBS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,
@@ -113,6 +114,7 @@ ROADMAP_PERSON_CAUSE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_perso
 ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_tests.yaml"
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 PROJECT_BRAIN_RULE_TESTS = FIXTURES / "prometheus_rules" / "project_brain_tests.yaml"
+VALKEY_ROADMAP_RULE_TESTS = FIXTURES / "prometheus_rules" / "valkey_roadmap_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -184,6 +186,8 @@ ARGO_WORKFLOWS_GROUP = "argo-workflows"
 DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 # The rules over project brain upkeep, reads, sync lag, and durable storage (#4699).
 PROJECT_BRAIN_GROUP = "project-brain"
+# The rules over valkey-roadmap availability and sentinel presence (#4563).
+VALKEY_ROADMAP_GROUP = "valkey-roadmap"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -206,6 +210,7 @@ RULE_GROUP_TESTS = (
     (ARGO_WORKFLOWS_GROUP, ARGO_WORKFLOWS_RULE_TESTS),
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (PROJECT_BRAIN_GROUP, PROJECT_BRAIN_RULE_TESTS),
+    (VALKEY_ROADMAP_GROUP, VALKEY_ROADMAP_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
@@ -358,6 +363,7 @@ SERVED_SERIES = frozenset(
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
         "devops_cli_service_state_unkept",
+        CONST_SERVICE_METRIC_SENTINEL_MISSING,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
         # GitHub's record of the failed deliveries of the hooks, set by the metrics row (#5017).
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERY_FAILURES,

@@ -142,7 +142,7 @@ spec:
         "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK",
         "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY",
         "DEVOPS_CLI_ROADMAP_STAGE_JOB", "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE",
-        "DEVOPS_CLI_VALKEY_USER"] &&
+        "DEVOPS_CLI_VALKEY_USER", "DEVOPS_CLI_ROADMAP_STATE_USER"] &&
         (e.name != "DEVOPS_CLI_CONFIG" || (has(e.value) && e.value == "/config/devops-cli.yaml")) &&
         (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
         (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")))))
@@ -194,7 +194,10 @@ spec:
         "VALKEY_BRAIN_PASSWORD", "VALKEY_AGENT_PASSWORD"]))) ||
         (e.name == "DEVOPS_CLI_AI_API_KEY" &&
         e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
-        e.valueFrom.secretKeyRef.key == "api-key")) &&
+        e.valueFrom.secretKeyRef.key == "api-key") ||
+        (e.name == "DEVOPS_CLI_ROADMAP_STATE_PASSWORD" &&
+        e.valueFrom.secretKeyRef.name == "valkey-roadmap-auth" &&
+        e.valueFrom.secretKeyRef.key == "sweep")) &&
         (!variables.phases || (c.name == "agent") ==
         (e.name == "DEVOPS_CLI_AI_API_KEY")))))
       message: An env entry must not use valueFrom, except that runner and stage Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and the Valkey password key.

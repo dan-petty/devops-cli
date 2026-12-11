@@ -23,16 +23,16 @@ from pathlib import Path
 import pytest
 
 from devops_cli.config.constants import (
-    CONST_SERVICE_HALT_FILENAME,
+    CONST_SERVICE_FAILURES_FILENAME,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
 )
-from devops_cli.exceptions import GitHubUnauthenticatedError, RoadmapRunError
+from devops_cli.exceptions import RoadmapRunError
 from devops_cli.roadmap.run import (
     FailureLedger,
     build_stub_table,
     read_intake_record,
 )
-from devops_cli.server.service import RoundPause, StateRecord
+from devops_cli.server.service import StateRecord
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.roadmap_run import (
     REPO,
@@ -45,35 +45,26 @@ from tests.support.roadmap_run import (
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
-def test_a_halt_record_that_cannot_be_written_stays_in_memory_and_reports_unkept(
+def test_a_ledger_record_that_cannot_be_written_stays_in_memory_and_reports_unkept(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A halt record that cannot be written raises NotADirectoryError, sets the unkept metric,
-    logs the error, keeps the Service halted in memory, and prevents subsequent rounds."""
+    """A ledger record that cannot be written raises NotADirectoryError, sets the unkept metric,
+    and logs the error while keeping the count in memory."""
     blocker = tmp_path / "blocker"
     blocker.write_text("a regular file blocking the directory\n", encoding="utf-8")
-    record = blocker / CONST_SERVICE_HALT_FILENAME
+    record = blocker / CONST_SERVICE_FAILURES_FILENAME
     assert not record.exists()
 
     GLOBAL_METRICS.reset()
-    pause = RoundPause(
-        clock=lambda: datetime.now(UTC),
-        refusal=lambda _exc: True,
-        halt_record=record,
-        identity="devops-roadmap[bot]",
-    )
-    assert not pause.halted()
-    assert not pause.holds()
-
+    ledger = FailureLedger(record=record)
     with caplog.at_level(logging.ERROR):
-        pause.after(GitHubUnauthenticatedError("bad token"), REPO)
+        rounds = ledger.failed(REPO, "stage", "input", "provider", datetime.now(UTC))
 
-    assert pause.halted()
-    assert pause.holds()
+    assert rounds == 1
     assert not record.exists()
 
     unkept = GLOBAL_METRICS.get_gauge_value(
-        CONST_SERVICE_METRIC_STATE_UNKEPT, labels={"record": StateRecord.HALT}
+        CONST_SERVICE_METRIC_STATE_UNKEPT, labels={"record": StateRecord.LEDGER}
     )
     assert unkept == 1.0
 

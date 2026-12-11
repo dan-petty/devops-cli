@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-import math
 import os
 import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,22 +34,22 @@ from devops_cli.ai.client import network
 from devops_cli.config.constants import (
     CONST_POD_NAME_ENV,
     CONST_POD_NAMESPACE_ENV,
-    CONST_SERVICE_BUDGET_FILENAME,
-    CONST_SERVICE_BUDGET_WINDOW_SECONDS,
-    CONST_SERVICE_HALT_FILENAME,
     CONST_SERVICE_LANE_DEFAULT,
-    CONST_SERVICE_METRIC_BUDGET_HOLDS,
-    CONST_SERVICE_METRIC_BUDGET_LIMIT,
-    CONST_SERVICE_METRIC_BUDGET_SPENT,
+    CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,
+    CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
+    CONST_SERVICE_METRIC_HALTED,
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_JOB_SECONDS,
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_QUEUE_DEPTH,
     CONST_SERVICE_METRIC_ROUND_FAILURES,
+    CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STATE_UNKEPT,
     CONST_SERVICE_METRIC_TRIGGERS,
     CONST_SERVICE_PROBE_PATHS,
     CONST_SERVICE_ROWS_LEASE_NAME,
+    CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
+    CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
     CONST_SERVICE_STOP_CUT_SECONDS,
@@ -63,11 +63,12 @@ from devops_cli.config.settings import (
     get_service_github_app_webhook_secret,
     load_settings,
 )
+from devops_cli.core import clock
 from devops_cli.exceptions import (
     ConfigurationError,
     DevOpsCLIError,
     RoadmapRunError,
-    ServiceStoppingError,
+    SharedStateUnavailableError,
     ended_by_stop,
 )
 from devops_cli.exceptions.validation import ValidationError
@@ -83,9 +84,15 @@ from devops_cli.roadmap.pause import (
     service_poll_context,
 )
 from devops_cli.roadmap.service_stop import begin_service_stop
+from devops_cli.roadmap.shared_state import (
+    SENTINEL_KEY,
+    DeliveryMarks,
+    RequestLimits,
+    RequestWindows,
+    SharedState,
+)
 from devops_cli.server.counter_series import prime_service_counters
 from devops_cli.server.routes.webhooks import (
-    DeliveryLRUCache,
     WebhookConsumer,
     create_webhook_router,
 )
@@ -94,6 +101,7 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.propagation import TraceContext, inject_headers
 from devops_cli.telemetry.repo_context import repo_scope
 from devops_cli.telemetry.tracer import get_tracer
+from devops_cli.valkey.cache import roadmap_state_tier
 
 if TYPE_CHECKING:
     from wsgiref.simple_server import WSGIServer
@@ -184,13 +192,6 @@ def no_identity_refusal(_exc: Exception) -> bool:
     return False
 
 
-_RequestsSent = TypeAdapter(list[tuple[datetime, int]])
-"""A budget record: the time of each request in the window and the requests it counts."""
-
-_BUDGET_WAIT_SLICE_SECONDS = 1.0
-"""The longest a request waits before it reads the window again."""
-
-
 def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
     """What the Service kept in `record` before it last stopped, or `empty` when there is no
     record. A record that cannot be read raises, naming it and the remedy, rather than reading as
@@ -209,10 +210,8 @@ def read_state_record[T](record: Path, adapter: TypeAdapter[T], empty: T) -> T:
 
 class StateRecord(StrEnum):
     """The state records that the Service keeps on its volume: the value is the label `record` of
-    the gauge `devops_cli_service_state_unkept` (#4048)."""
+    the gauge `devops_cli_service_state_unkept` (#4048, #4563)."""
 
-    BUDGET = "budget"
-    HALT = "halt"
     LEDGER = "ledger"
 
 
@@ -236,183 +235,13 @@ def keep_state_record(record: Path, kind: StateRecord, payload: object) -> None:
     GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_STATE_UNKEPT, unkept, labels={"record": kind})
 
 
-def _report_spent(spent: int) -> None:
-    """Show the requests of the budget's window on the Service's /metrics."""
-    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(spent))
-
-
-class RequestBudget:
-    """The GitHub requests the Service may send in any one hour, all repositories and lanes
-    together (#2161, #2547).
-
-    The budget is hard: each request asks `admit` for its place as the GitHub rate limiter lets
-    it go, so no hour holds more than the limit, whatever a round costs. It counts what GitHub
-    counts: a request that GitHub answers 304 gives its place back with `refund` (#3939). A
-    request the window has no room for waits until the oldest request of the window leaves it.
-    `admit` keeps the request in the window at once, and with a `record`, in that file, so a pod
-    that stops in the middle of a round loses none, and a restart reads them back (#2474). Once
-    `close` is called, a request that would wait ends with an error instead, so a stop does not
-    wait for the window. Once `cut` is called, every request ends with that error, also one the
-    window has room for, so a round still in flight at the end of the drain wait ends at its next
-    request (#4485).
-
-    The cost of a round sets the poll cadence: the Service polls no faster than the budget pays
-    for. The Service's /metrics shows the limit, the requests of the window as of the last
-    request or check, and a count of each hold when it begins (#2475).
-    """
-
-    def __init__(
-        self,
-        clock: Callable[[], datetime],
-        limit: int,
-        window_seconds: int = CONST_SERVICE_BUDGET_WINDOW_SECONDS,
-        record: Path | None = None,
-    ) -> None:
-        self._clock = clock
-        self._limit = limit
-        self._window = timedelta(seconds=window_seconds)
-        self._record: Path | None = None
-        self._lock = threading.Lock()
-        self._closed = threading.Event()
-        self._cut = threading.Event()
-        self._admitted = 0
-        self._rounds = 0
-        self._sent: deque[tuple[datetime, int]] = deque()
-        self._holding = False
-        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limit))
-        if record is None:
-            _report_spent(self.spent())
-        else:
-            self.keep_in(record)
-
-    def keep_in(self, record: Path) -> None:
-        """Read the requests of the window that `record` kept, and keep each later request
-        there. A Service pod calls it when it takes the rows (#6058)."""
-        kept = read_state_record(record, _RequestsSent, [])
-        with self._lock:
-            self._record = record
-            self._sent = deque(sorted([*kept, *self._sent]))
-        _report_spent(self.spent())
-
-    @property
-    def limit(self) -> int:
-        """The most requests the Service sends in an hour."""
-        return self._limit
-
-    def admit(self) -> None:
-        """Give one request its place in the window, and keep it in the record. Waits while the
-        window is full; once the budget is closed, raises instead of waiting, and once it is cut,
-        raises at once."""
-        while True:
-            if self._cut.is_set():
-                raise ServiceStoppingError(
-                    MESSAGES.serve.budget_cut, details={"limit": self._limit}
-                )
-            with self._lock:
-                spent = self._spent_locked()
-                if spent < self._limit:
-                    self._sent.append((self._clock(), 1))
-                    self._admitted += 1
-                    spent += 1
-                    if self._record is not None:
-                        kept = _RequestsSent.dump_python(list(self._sent), mode="json")
-                        keep_state_record(self._record, StateRecord.BUDGET, kept)
-                    break
-                wait = (self._sent[0][0] + self._window - self._clock()).total_seconds()
-            _report_spent(spent)
-            if self._closed.is_set():
-                raise ServiceStoppingError(
-                    MESSAGES.serve.budget_closed.format(spent=spent, limit=self._limit),
-                    details={"limit": self._limit},
-                )
-            self._closed.wait(min(max(wait, 0.0), _BUDGET_WAIT_SLICE_SECONDS))
-        _report_spent(spent)
-
-    def refund(self) -> None:
-        """Take one request out of the window and the record, for a request that GitHub answers
-        with 304: GitHub does not count it against the rate limit that the budget protects
-        (#3939). It also leaves the cost of a round. The newest request leaves, because the
-        window keeps requests by their time only. Nothing leaves an empty window, as when the
-        request has left it already."""
-        with self._lock:
-            spent = self._spent_locked()
-            if self._sent:
-                at, count = self._sent.pop()
-                if count > 1:
-                    self._sent.append((at, count - 1))
-                self._admitted = max(self._admitted - 1, 0)
-                spent -= 1
-                if self._record is not None:
-                    kept = _RequestsSent.dump_python(list(self._sent), mode="json")
-                    keep_state_record(self._record, StateRecord.BUDGET, kept)
-        _report_spent(spent)
-
-    def close(self) -> None:
-        """End the waits of the requests that the window has no room for, and refuse the
-        ones that come after."""
-        self._closed.set()
-
-    def cut(self) -> None:
-        """Refuse every request from now on, also one the window has room for (#4485)."""
-        self._cut.set()
-        self._closed.set()
-
-    def count_round(self) -> None:
-        """Count a round that ended, for the cost of a round."""
-        with self._lock:
-            self._rounds += 1
-
-    def _spent_locked(self) -> int:
-        cutoff = self._clock() - self._window
-        while self._sent and self._sent[0][0] <= cutoff:
-            self._sent.popleft()
-        return sum(sent for _, sent in self._sent)
-
-    def spent(self) -> int:
-        """The requests the Service sent in the last hour."""
-        with self._lock:
-            return self._spent_locked()
-
-    def holds(self) -> bool:
-        """Whether the last hour's requests have used the budget, so no round may start. The
-        hold is logged and counted once each time it begins."""
-        with self._lock:
-            spent = self._spent_locked()
-            holding = spent >= self._limit
-            began = holding and not self._holding
-            self._holding = holding
-        _report_spent(spent)
-        if began:
-            GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
-            logger.warning(MESSAGES.serve.budget_spent.format(spent=spent, limit=self._limit))
-        return holding
-
-    def poll_interval(self, configured: float, rounds_per_poll: int) -> float:
-        """Seconds between polls: the configured interval, or longer when the rounds of a poll
-        cost more than the budget pays for at that cadence."""
-        with self._lock:
-            if self._rounds == 0:
-                return configured
-            cost = self._admitted / self._rounds
-        needed = self._window.total_seconds() * rounds_per_poll * cost / self._limit
-        return max(configured, float(math.ceil(needed)))
-
-
 class RoundPause:
-    """The time before which no worker starts a round, shared by every repository's worker in
-    every lane (#1400, #1532).
+    """Round-start gate backed by `SharedState` in `valkey-roadmap` (#1400, #1532, #4563).
 
-    A round that fails with a refusal of the identity (#2161) halts every worker for good, and
-    the halt is one error log line and one count of the refusal metric. With a `halt_record`, the
-    halt is also that file, and a restart that finds the file starts halted, with one error log
-    line and one count of the metric, so the metric's alert holds through the restart (#2474):
-    no round starts again until a person removes the file and restarts the Service. An hourly
-    request budget holds the rounds too.
-
-    A failed round can name a time to wait for, which `reader` reads from its error: the roadmap
-    Service names a GraphQL budget refusal's reset, because the budget is the identity's, the
-    GitHub App's installation, and every repository's rounds spend it. Triggers keep coalescing meanwhile, so each lane of
-    each repository runs one round with all of them once the time passes.
+    Reads `round_hold` and `clock_skew` from `valkey-roadmap` at the start of each round, writes
+    GraphQL holds (`hold_graphql`) and identity halts (`halt`) through `SharedState`, and reports
+    the halt, clock skew and missing-sentinel gauges. Fails closed (`SharedStateUnavailableError`,
+    exit 75) when `valkey-roadmap` does not answer within `wait_seconds` or lacks its sentinel.
     """
 
     def __init__(
@@ -420,56 +249,72 @@ class RoundPause:
         clock: Callable[[], datetime],
         reader: PauseReader = no_round_pause,
         refusal: IdentityReader = no_identity_refusal,
-        budget: RequestBudget | None = None,
         identity: str = "unknown",
-        halt_record: Path | None = None,
+        *,
+        shared_state: SharedState | None = None,
+        wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._clock = clock
         self._reader = reader
         self._refusal = refusal
-        self._budget = budget
         self._identity = identity
-        self._halt_record: Path | None = None
+        self._shared_state = shared_state
+        self._wait_seconds = max(0.0, wait_seconds)
+        self._sleep = sleep
         self._lock = threading.Lock()
-        self._until: datetime | None = None
         self._halted = False
-        if halt_record is not None:
-            self.keep_in(halt_record)
 
-    def keep_in(self, halt_record: Path) -> None:
-        """Start halted when `halt_record` exists, and keep a later halt there. A Service pod calls
-        it when it takes the rows (#6058)."""
+    def round_ended(self) -> None:
+        """Hook kept for worker lifecycle symmetry."""
+
+    def _record_halt_state(self, halted: bool) -> None:
         with self._lock:
-            self._halt_record = halt_record
-            kept = halt_record.exists() and not self._halted
-            self._halted = self._halted or kept
-        if kept:
-            logger.error(
-                MESSAGES.serve.identity_refused_kept.format(
-                    identity=self._identity, record=halt_record
-                ),
-                extra={"identity": self._identity},
+            first = halted and not self._halted
+            self._halted = halted
+        if self._shared_state is not None:
+            GLOBAL_METRICS.set_gauge(
+                CONST_SERVICE_METRIC_HALTED,
+                1.0 if halted else 0.0,
+                labels={"installation": self._shared_state.installation},
             )
+        if first:
             GLOBAL_METRICS.increment_counter(
                 CONST_SERVICE_METRIC_IDENTITY_REFUSED, labels={"identity": self._identity}
             )
 
-    def round_ended(self) -> None:
-        """Count a round that ended, for the cost of a round."""
-        if self._budget is not None:
-            self._budget.count_round()
-
     def halted(self) -> bool:
         """Whether GitHub refused the identity, so no round starts again."""
+        if self._shared_state is not None:
+            try:
+                hold = self._shared_state.round_hold()
+            except SharedStateUnavailableError:
+                with self._lock:
+                    return self._halted
+            is_halted = hold == "halt"
+            self._record_halt_state(is_halted)
+            return is_halted
         with self._lock:
             return self._halted
 
     def _halt(self, exc: Exception, repo: str) -> None:
-        """Stop every round for good, keep the halt in the record, and report the refusal
-        once."""
+        """Stop every round for good, record the halt in `SharedState`, and report once."""
         with self._lock:
             first = not self._halted
             self._halted = True
+        if self._shared_state is not None:
+            halt = {
+                "identity": self._identity,
+                "repo": repo,
+                "kind": type(exc).__name__,
+                "at": self._clock().isoformat(),
+            }
+            self._shared_state.halt(json.dumps(halt))
+            GLOBAL_METRICS.set_gauge(
+                CONST_SERVICE_METRIC_HALTED,
+                1.0,
+                labels={"installation": self._shared_state.installation},
+            )
         if first:
             logger.error(
                 MESSAGES.serve.identity_refused.format(
@@ -480,26 +325,23 @@ class RoundPause:
             GLOBAL_METRICS.increment_counter(
                 CONST_SERVICE_METRIC_IDENTITY_REFUSED, labels={"identity": self._identity}
             )
-            if self._halt_record is not None:
-                halt = {
-                    "identity": self._identity,
-                    "repo": repo,
-                    "kind": type(exc).__name__,
-                    "at": self._clock().isoformat(),
-                }
-                keep_state_record(self._halt_record, StateRecord.HALT, halt)
 
     def after(self, exc: Exception, repo: str) -> None:
-        """Hold every round until the time `exc`, the error of `repo`'s round, names, and log
-        each new time once; a time not after the clock, or not after the time held already,
-        changes nothing. A time that can't be read is a warning naming its class: nothing is
-        held, and the worker carries on."""
+        """Record a halt or a GraphQL hold in `SharedState` from the error of `repo`'s round."""
         try:
             if self._refusal(exc):
                 self._halt(exc, repo)
                 return
             until = self._reader(exc)
-            fresh = until if until is not None and self._hold(until) else None
+            fresh = (
+                until
+                if (
+                    until is not None
+                    and self._shared_state is not None
+                    and self._shared_state.hold_graphql(until)
+                )
+                else None
+            )
         except Exception as failure:  # noqa: BLE001
             unread = MESSAGES.serve.rounds_pause_unread.format(
                 repo=repo, kind=type(failure).__name__, error=failure
@@ -512,21 +354,68 @@ class RoundPause:
                 MESSAGES.serve.rounds_paused.format(until=shown, repo=repo), extra={"repo": repo}
             )
 
-    def _hold(self, until: datetime) -> bool:
-        """Hold rounds until `until` when it is after the clock and after the time held already;
-        whether it is a new time."""
-        with self._lock:
-            if until <= self._clock() or (self._until is not None and until <= self._until):
-                return False
-            self._until = until
-            return True
+    def _read_round_hold_with_wait(self, stop_event: threading.Event | None) -> str | None:
+        """Read `round_hold`, retrying up to `self._wait_seconds` when Valkey is unreachable."""
+        assert self._shared_state is not None
+        waited = 0.0
+        while True:
+            try:
+                hold = self._shared_state.round_hold()
+            except SharedStateUnavailableError as exc:
+                if exc.details.get("key") == SENTINEL_KEY:
+                    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 1.0)
+                    raise
+                if waited >= self._wait_seconds or (stop_event is not None and stop_event.is_set()):
+                    raise
+                step = min(
+                    CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
+                    max(0.0, self._wait_seconds - waited),
+                )
+                if step <= 0.0:
+                    raise
+                if self._sleep is not None:
+                    self._sleep(step)
+                else:
+                    clock.sleep(step)
+                waited += step
+            else:
+                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 0.0)
+                return hold
+
+    def before_round(self, stop_event: threading.Event | None = None) -> str | None:
+        """Verify shared state before a round runs: return `halt`, `graphql`, or None.
+
+        Raises `SharedStateUnavailableError` (exit 75) when `valkey-roadmap` does not answer
+        within `wait_seconds` or holds no sentinel. Measures and logs clock skew on success.
+        """
+        if self._shared_state is None:
+            with self._lock:
+                return "halt" if self._halted else None
+        hold = self._read_round_hold_with_wait(stop_event)
+        self._record_halt_state(hold == "halt")
+        skew = self._shared_state.clock_skew()
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS, abs(skew))
+        logger.info("Shared state clock skew: %.3fs", skew)
+        return hold
 
     def holds(self) -> bool:
-        """Whether no round may start now."""
-        with self._lock:
-            if self._halted or (self._until is not None and self._clock() < self._until):
-                return True
-        return self._budget is not None and self._budget.holds()
+        """Whether a known hold (`halt` or `graphql`) prevents a round from starting.
+
+        Returns False on `SharedStateUnavailableError` so the worker enters `before_round` to
+        perform the bounded wait and fail closed with exit status 75.
+        """
+        if self._shared_state is None:
+            with self._lock:
+                return self._halted
+        try:
+            hold = self._shared_state.round_hold()
+        except SharedStateUnavailableError as exc:
+            if exc.details.get("key") == SENTINEL_KEY:
+                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 1.0)
+            return False
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_SENTINEL_MISSING, 0.0)
+        self._record_halt_state(hold == "halt")
+        return hold is not None
 
 
 def _repo_span_attributes(repo: str) -> dict[str, str]:
@@ -548,6 +437,8 @@ class RepoWorker:
         clock: Callable[[], datetime],
         pause: RoundPause | None = None,
         configured: Collection[RepoRef] | None = None,
+        *,
+        bypass_shared_state: bool = False,
     ) -> None:
         self.repo = repo
         self.lane = lane
@@ -556,6 +447,7 @@ class RepoWorker:
         self.job_func = job_func
         self.clock = clock
         self.pause = pause or RoundPause(clock)
+        self._bypass_shared_state = bypass_shared_state
         self._cond = threading.Condition()
         self._stop_event = threading.Event()
         self._is_active = False
@@ -567,6 +459,7 @@ class RepoWorker:
         self._last_at: datetime | None = None
         self._thread: threading.Thread | None = None
         self._error: Exception | None = None
+        self.last_error: Exception | None = None
         self._last_round: WorkerRound | None = None
 
     @property
@@ -657,7 +550,12 @@ class RepoWorker:
     def _has_runnable_batch(self) -> bool:
         """Whether events or scoped tasks are pending and the pause lets a round start; the caller
         holds the condition."""
-        return (bool(self._pending_scoped) or bool(self._pending_counts)) and not self.pause.holds()
+        has_work = bool(self._pending_scoped) or bool(self._pending_counts)
+        if not has_work:
+            return False
+        if self._bypass_shared_state:
+            return True
+        return not self.pause.holds()
 
     def _wait_for_next_batch(
         self,
@@ -738,10 +636,17 @@ class RepoWorker:
             },
         ) as span:
             try:
-                # A scoped update runs only for a webhook delivery (#6012).
-                with request_scope(repo=self.repo, row=CONST_SERVICE_SOURCE_WEBHOOK):
-                    scoped_func()
+                if not self._bypass_shared_state and (
+                    self.pause.before_round(self._stop_event) is not None
+                ):
+                    result = "held"
+                else:
+                    # A scoped update runs only for a webhook delivery (#6012).
+                    with request_scope(repo=self.repo, row=CONST_SERVICE_SOURCE_WEBHOOK):
+                        scoped_func()
+                    self.last_error = None
             except Exception as exc:
+                self.last_error = exc
                 if ended_by_stop(exc):
                     result = self._end_in_stop()
                 else:
@@ -761,7 +666,8 @@ class RepoWorker:
                         extra={**self._labels, "result": "error"},
                         exc_info=True if not is_config_only else None,
                     )
-                    self.pause.after(exc, self.repo)
+                    if not isinstance(exc, SharedStateUnavailableError):
+                        self.pause.after(exc, self.repo)
             finally:
                 span.set_attribute("service.result", result)
                 duration = time.perf_counter() - start_time
@@ -805,13 +711,20 @@ class RepoWorker:
             },
         ) as span:
             try:
-                is_poll = CONST_SERVICE_SOURCE_POLL in {key[0] for key in batch.counts}
-                with (
-                    request_scope(repo=self.repo, row=round_loop(batch.counts)),
-                    service_poll_context(active=is_poll, now_fn=self.clock),
+                if not self._bypass_shared_state and (
+                    self.pause.before_round(self._stop_event) is not None
                 ):
-                    self.job_func(batch)
+                    result = "held"
+                else:
+                    is_poll = CONST_SERVICE_SOURCE_POLL in {key[0] for key in batch.counts}
+                    with (
+                        request_scope(repo=self.repo, row=round_loop(batch.counts)),
+                        service_poll_context(active=is_poll, now_fn=self.clock),
+                    ):
+                        self.job_func(batch)
+                    self.last_error = None
             except Exception as exc:
+                self.last_error = exc
                 if ended_by_stop(exc):
                     result = self._end_in_stop()
                 else:
@@ -831,7 +744,8 @@ class RepoWorker:
                         extra={**self._labels, "result": "error"},
                         exc_info=True if not is_config_only else None,
                     )
-                    self.pause.after(exc, self.repo)
+                    if not isinstance(exc, SharedStateUnavailableError):
+                        self.pause.after(exc, self.repo)
             finally:
                 span.set_attribute("service.result", result)
                 duration = time.perf_counter() - start_time
@@ -940,6 +854,13 @@ class ServiceManager:
         idle: IdleRepos | None = None,
         rows_lease: LeaseHolder | None = None,
         read_row_state: Callable[[], None] | None = None,
+        *,
+        shared_state: SharedState | None = None,
+        windows: RequestWindows | None = None,
+        delivery_marks: DeliveryMarks | None = None,
+        valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
+        shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
+        shared_state_sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.config = config
         self.idle = idle or IdleRepos()
@@ -967,23 +888,35 @@ class ServiceManager:
         self.configured_installation_ids: frozenset[int] = frozenset(
             self.owner_installation_ids.values()
         )
-        self.delivery_cache = DeliveryLRUCache()
-        self.budget = RequestBudget(self.clock, config.github_requests_per_hour)
+        self.shared_state, self.windows, self.delivery_cache = self._init_shared_state(
+            shared_state=shared_state,
+            windows=windows,
+            delivery_marks=delivery_marks,
+        )
         self.pause = RoundPause(
             self.clock,
             pause_until,
             identity_refused,
-            self.budget,
             identity=config.github_app.bot_login or "unknown",
+            shared_state=self.shared_state,
+            wait_seconds=shared_state_wait_seconds,
+            sleep=shared_state_sleep,
         )
         # The repositories of `service.repos` as `RepoRef` values: each metric label reads its key
         # from this set, and any other repository counts under `other` (#4576).
         self.configured_repos: frozenset[RepoRef] = frozenset(
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
+        free_lanes = frozenset(valkey_free_lanes)
         self.workers: dict[tuple[str, str], RepoWorker] = {
             (repo, lane): RepoWorker(
-                repo, lane, job, self.clock, self.pause, configured=self.configured_repos
+                repo,
+                lane,
+                job,
+                self.clock,
+                self.pause,
+                configured=self.configured_repos,
+                bypass_shared_state=lane in free_lanes,
             )
             for repo in config.repos
             for lane, job in self.jobs.items()
@@ -1000,11 +933,34 @@ class ServiceManager:
         if rows_lease is None:
             self._read_state()
 
+    def _init_shared_state(
+        self,
+        *,
+        shared_state: SharedState | None,
+        windows: RequestWindows | None,
+        delivery_marks: DeliveryMarks | None,
+    ) -> tuple[SharedState | None, RequestWindows | None, DeliveryMarks]:
+        """Resolve `SharedState`, `RequestWindows`, and `DeliveryMarks` from injected objects or
+        `roadmap_state_tier()`."""
+        if shared_state is not None or windows is not None or delivery_marks is not None:
+            return shared_state, windows, delivery_marks or DeliveryMarks(None)
+        tier = roadmap_state_tier()
+        if tier is None:
+            return None, None, DeliveryMarks(None)
+        installation = str(next(iter(self.owner_installation_ids.values()), "default"))
+        limits = RequestLimits(
+            per_hour=self.config.github_requests_per_hour,
+            content_per_minute=self.config.github_content_requests_per_minute,
+            content_per_hour=self.config.github_content_requests_per_hour,
+        )
+        return (
+            SharedState(tier.client, installation, clock=lambda: self.clock().timestamp()),
+            RequestWindows(tier.client, installation, limits),
+            DeliveryMarks(tier),
+        )
+
     def _read_state(self) -> None:
-        """Read the halt and the budget window of `state_dir`, then the state of the jobs."""
-        if self.state_dir is not None:
-            self.budget.keep_in(self.state_dir / CONST_SERVICE_BUDGET_FILENAME)
-            self.pause.keep_in(self.state_dir / CONST_SERVICE_HALT_FILENAME)
+        """Read the state of the jobs (the halt and request windows live in `valkey-roadmap`)."""
         if self._read_row_state is not None:
             self._read_row_state()
 
@@ -1022,7 +978,8 @@ class ServiceManager:
 
     def _start_rows(self) -> None:
         """Start the worker threads and the polling loop."""
-        set_request_gate(self.budget.admit, self.budget.refund)
+        if self.windows is not None:
+            set_request_gate(self.windows.admit)
         for worker in self.workers.values():
             worker.start()
         self._tick_task = asyncio.create_task(self._tick_loop(), name="service-poll-tick")
@@ -1058,7 +1015,8 @@ class ServiceManager:
         """Stop the rows at once, after a loss of the Lease: no round starts, and each round in
         flight ends at its next GitHub request."""
         self._stop_event.set()
-        self.budget.cut()
+        if self.windows is not None:
+            self.windows.cut()
         for worker in self.workers.values():
             worker.stop()
         if self._tick_task is not None:
@@ -1074,11 +1032,8 @@ class ServiceManager:
             self._poll()
 
     def poll_interval(self) -> float:
-        """Seconds to the next poll: the configured interval, or the one the hourly request
-        budget pays for, whichever is longer (#2161)."""
-        return self.budget.poll_interval(
-            float(self.config.poll_interval_seconds), rounds_per_poll=len(self.workers)
-        )
+        """Seconds to the next poll: the configured interval."""
+        return float(self.config.poll_interval_seconds)
 
     def poll_interval_for(self, repo: str) -> float:
         """Seconds between the polls of `repo`: the idle interval when its last round found no
@@ -1209,7 +1164,8 @@ class ServiceManager:
         self._draining = True
         self._stop_event.set()
         begin_service_stop()
-        self.budget.close()
+        if self.windows is not None:
+            self.windows.close()
         if self._tick_task is not None and not self._tick_task.done():
             self._tick_task.cancel()
             try:
@@ -1225,7 +1181,8 @@ class ServiceManager:
             logger.info(
                 MESSAGES.serve.drain_cut.format(seconds=f"{self._drain_seconds:g}", active=active)
             )
-            self.budget.cut()
+            if self.windows is not None:
+                self.windows.cut()
             stopped = await asyncio.to_thread(self._join_workers, self._cut_seconds)
         # A round that still runs keeps the cut gate, so it sends no request until the exit.
         if stopped:
@@ -1364,6 +1321,12 @@ def create_service_app(
     metrics_port: int | None = None,
     start_metrics: Callable[[str, int, CollectorRegistry], object] = start_metrics_server,
     check_grant: Callable[[], object] | None = None,
+    shared_state: SharedState | None = None,
+    windows: RequestWindows | None = None,
+    delivery_marks: DeliveryMarks | None = None,
+    valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
+    shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
+    shared_state_sleep: Callable[[float], None] | None = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1398,6 +1361,12 @@ def create_service_app(
         idle=idle,
         rows_lease=rows_lease,
         read_row_state=read_row_state,
+        shared_state=shared_state,
+        windows=windows,
+        delivery_marks=delivery_marks,
+        valkey_free_lanes=valkey_free_lanes,
+        shared_state_wait_seconds=shared_state_wait_seconds,
+        shared_state_sleep=shared_state_sleep,
     )
 
     @asynccontextmanager

@@ -67,6 +67,8 @@ spec:
             app.kubernetes.io/name: devops-cli-job
             app.kubernetes.io/component: roadmap-stage
             app.kubernetes.io/part-of: devops-cli-stack
+            # Admits the stage Job pod to valkey-roadmap for shared GitHub request windows (#4563).
+            valkey-client: "true"
         spec:
           restartPolicy: Never
           priorityClassName: batch
@@ -118,6 +120,14 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: VALKEY_SWEEP_PASSWORD
+                # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
+                - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                  value: sweep
+                - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: sweep
                 # The telemetry of a stage Job has the `job` roadmap-stage in Prometheus (ADR 0022).
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-stage
@@ -253,6 +263,14 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: VALKEY_SWEEP_PASSWORD
+                # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
+                - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                  value: sweep
+                - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: sweep
                 - name: OTEL_SERVICE_NAME
                   value: roadmap-stage
                 - name: OTEL_RESOURCE_ATTRIBUTES

@@ -1908,11 +1908,25 @@ CONST_SERVICE_METRIC_QUEUE_DEPTH: Final[str] = "devops_cli_service_queue_depth"
 # each start that finds the halt kept from before, so the count stays above 0 while the Service
 # is halted (#2474). The `identity` label names the account, as the refusal does.
 CONST_SERVICE_METRIC_IDENTITY_REFUSED: Final[str] = "devops_cli_service_identity_refused_total"
-# The Service's hourly GitHub request budget (#2475): its limit, the requests of the window as of
-# the last round or check, and a count of each hold when it begins.
+# The Service's shared GitHub request windows (#2475, #4563): its hourly limit, the requests of
+# the window as of the last round or check, a count of each hold when it begins, whether the
+# installation is halted (1 or 0), the clock skew against Valkey TIME in seconds, and whether the
+# sentinel key roadmap:v1:sentinel is missing (1 or 0).
 CONST_SERVICE_METRIC_BUDGET_LIMIT: Final[str] = "devops_cli_service_budget_limit_requests"
 CONST_SERVICE_METRIC_BUDGET_SPENT: Final[str] = "devops_cli_service_budget_spent_requests"
 CONST_SERVICE_METRIC_BUDGET_HOLDS: Final[str] = "devops_cli_service_budget_holds_total"
+CONST_SERVICE_METRIC_HALTED: Final[str] = "devops_cli_service_halted"
+CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS: Final[str] = "devops_cli_service_clock_skew_seconds"
+CONST_SERVICE_METRIC_SENTINEL_MISSING: Final[str] = (
+    "devops_cli_service_shared_state_sentinel_missing"
+)
+# Longest a normal round waits for valkey-roadmap to answer before failing closed with exit 75, and
+# the slice between retries (#4563).
+CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0
+CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS: Final[float] = 1.0
+# The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
+# runs while valkey-roadmap does not answer (#4563).
+CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"
@@ -1922,7 +1936,7 @@ CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS: Final[str] = (
     "devops_cli_service_job_retry_after_seconds"
 )
 # 1 while the last write of a state record that the Service keeps on its volume failed, else 0, by
-# `record`: `budget`, `halt` or `ledger` (#4048). The first write of a record creates its series.
+# `record`: `ledger` (#4048, #4563). The first write of a record creates its series.
 CONST_SERVICE_METRIC_STATE_UNKEPT: Final[str] = "devops_cli_service_state_unkept"
 # The deliveries of the hooks of a repository that got no 2xx answer since the last read of the
 # metrics row, and at least in the last `DEFAULT_SERVICE_HOOK_DELIVERY_WINDOW_MINUTES`, by `repo`
@@ -1993,12 +2007,10 @@ CONST_SERVICE_ROWS_LEASE_RETRY_SECONDS: Final[float] = 2.0
 # The downward API values that name the pod: the holder identity of the Lease and its namespace.
 CONST_POD_NAME_ENV: Final[str] = "POD_NAME"
 CONST_POD_NAMESPACE_ENV: Final[str] = "POD_NAMESPACE"
-# What the Service keeps on its volume so that a restart does not clear it (#2474), each a file in
-# the `roadmap` directory of the data directory, beside each repository's `schedule.json`: the
-# halt after GitHub refused the identity, the requests of the budget window, and the ledger of
-# failed rounds. A GitHub login has no dot, so no file name is a repository owner's directory.
-CONST_SERVICE_HALT_FILENAME: Final[str] = "service-halt.json"
-CONST_SERVICE_BUDGET_FILENAME: Final[str] = "service-budget.json"
+# What the Service keeps on its volume so that a restart does not clear it (#2474, #4563), each a
+# file in the `roadmap` directory of the data directory, beside each repository's `schedule.json`:
+# the ledger of failed rounds and consecutive stops. The halt and request windows live in
+# `valkey-roadmap`. A GitHub login has no dot, so no file name is a repository owner's directory.
 CONST_SERVICE_FAILURES_FILENAME: Final[str] = "service-failures.json"
 CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME: Final[str] = "service-consecutive-failures.json"
 # The cause the log line that suspends a job gives for a failed round that an earlier process

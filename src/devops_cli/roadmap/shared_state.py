@@ -38,6 +38,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from cachetools import TTLCache
 from limits import RateLimitItem, RateLimitItemPerHour, RateLimitItemPerMinute
@@ -49,11 +50,15 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS,
     CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
     CONST_SERVICE_DELIVERY_LRU_CAPACITY,
+    CONST_SERVICE_METRIC_BUDGET_HOLDS,
+    CONST_SERVICE_METRIC_BUDGET_LIMIT,
+    CONST_SERVICE_METRIC_BUDGET_SPENT,
 )
 from devops_cli.exceptions import ServiceStoppingError, SharedStateUnavailableError
 from devops_cli.exceptions.valkey import ValkeyError
 from devops_cli.github.repo_ref import service_key
 from devops_cli.lang import MESSAGES
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.valkey.cache import ValkeyCacheTier, roadmap_state_tier
 from devops_cli.valkey.client import ValkeyClient
 
@@ -194,7 +199,7 @@ class SharedState:
             )
         if int(halted):
             return "halt"
-        return "graphql" if int(hold_end) > 0 else None
+        return "graphql" if int(hold_end) > self._clock() else None
 
     def clock_skew(self) -> float:
         """The seconds by which the clock of the caller is ahead of the clock of the store (`TIME`),
@@ -242,6 +247,13 @@ class RequestWindows:
         self._closed = threading.Event()
         self._cut = threading.Event()
         self._sleep = sleep
+        self._holding = False
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_LIMIT, float(limits.per_hour))
+
+    @property
+    def limit(self) -> int:
+        """The hourly limit of all requests for this installation."""
+        return self._all[0].amount
 
     def _windows(self, content: bool) -> Sequence[tuple[RateLimitItem, str]]:
         windows = [(item, _ALL) for item in self._all]
@@ -261,11 +273,20 @@ class RequestWindows:
                 for item, scope in windows
             ]
             resets = [stat.reset_time for stat in stats if stat.remaining < 1]
+            all_spent = self._all[0].amount - stats[0].remaining
             if resets:
+                GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_BUDGET_SPENT, float(all_spent))
+                if not self._holding:
+                    self._holding = True
+                    GLOBAL_METRICS.increment_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS)
                 return max(max(resets) - time.time(), 0.0)
             for item, scope in windows:
                 if not self._client.call(self._limiter.hit, item, self.installation, scope):
                     return 0.0
+            self._holding = False
+            GLOBAL_METRICS.set_gauge(
+                CONST_SERVICE_METRIC_BUDGET_SPENT, float(min(all_spent + 1, self._all[0].amount))
+            )
         return None
 
     def admit(self, *, content: bool = False) -> None:
@@ -329,7 +350,8 @@ class DeliveryMarks:
     @staticmethod
     def key(delivery_id: str, consumer: str = "") -> str:
         """The key of the mark of `delivery_id` for `consumer`."""
-        return service_key("delivery", f"{delivery_id}:{consumer}" if consumer else delivery_id)
+        safe_id = quote(delivery_id, safe="._-:")
+        return service_key("delivery", f"{safe_id}:{consumer}" if consumer else safe_id)
 
     def is_seen(self, delivery_id: str, consumer: str = "") -> bool:
         """Whether `consumer` accepted `delivery_id` in the TTL, in any router process."""
@@ -348,6 +370,68 @@ class DeliveryMarks:
             self._tier.set(key, "1", ex=CONST_ROADMAP_DELIVERY_MARK_SECONDS)
 
 
+def installation_id_from_settings(repo: str | None = None) -> str:
+    """Resolve the GitHub App installation ID for `repo` (or the configured installation) as a
+    string. Returns `'default'` when no installation ID is configured."""
+    from devops_cli.config.settings import load_settings
+
+    app_cfg = load_settings().service.github_app
+    if repo and "/" in repo:
+        owner = repo.partition("/")[0].strip().casefold()
+        found = app_cfg.installation_id_for(owner)
+        if found is not None:
+            return str(found)
+    if app_cfg.installation_ids:
+        return str(next(iter(app_cfg.installation_ids.values())))
+    return "default"
+
+
+def request_limits_from_settings() -> RequestLimits:
+    """Build `RequestLimits` from `service.github_requests_per_hour` and content window settings."""
+    from devops_cli.config.settings import load_settings
+
+    svc = load_settings().service
+    return RequestLimits(
+        per_hour=svc.github_requests_per_hour,
+        content_per_minute=svc.github_content_requests_per_minute,
+        content_per_hour=svc.github_content_requests_per_hour,
+    )
+
+
+def install_shared_windows(
+    repo: str | None = None,
+    *,
+    installation: str | None = None,
+    limits: RequestLimits | None = None,
+    client: ValkeyClient | None = None,
+    optional: bool = False,
+) -> RequestWindows | None:
+    """Install shared `RequestWindows` as the process GitHub request gate and disable the per-pod
+    quota ledger file (#4563). Fails closed (`SharedStateUnavailableError`, exit 75) when
+    `valkey-roadmap` is unreachable or holds no sentinel. When `optional` is True and
+    `roadmap.state.url` is unset (local workstation run), returns None without installing a gate."""
+    from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
+
+    if client is None:
+        tier = roadmap_state_tier()
+        if tier is None:
+            if optional:
+                return None
+            raise SharedStateUnavailableError(MESSAGES.serve.shared_state_unconfigured)
+        active_client = tier.client
+    else:
+        active_client = client
+    active_installation = (
+        installation if installation is not None else installation_id_from_settings(repo)
+    )
+    active_limits = limits if limits is not None else request_limits_from_settings()
+    SharedState(active_client, active_installation).require_sentinel()
+    windows = RequestWindows(active_client, active_installation, active_limits)
+    disable_quota_ledger(disabled=True)
+    set_request_gate(windows.admit)
+    return windows
+
+
 __all__ = [
     "SENTINEL_KEY",
     "WINDOW_KEY_PREFIX",
@@ -355,5 +439,8 @@ __all__ = [
     "RequestLimits",
     "RequestWindows",
     "SharedState",
+    "install_shared_windows",
+    "installation_id_from_settings",
+    "request_limits_from_settings",
     "shared_state_client",
 ]

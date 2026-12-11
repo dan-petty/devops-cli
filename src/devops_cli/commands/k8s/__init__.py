@@ -58,6 +58,7 @@ from devops_cli.commands.k8s.tls_management import (
     enable_tls_stack,
 )
 from devops_cli.commands.k8s.tunnel import app as tunnel_app
+from devops_cli.commands.k8s.valkey_roadmap_check import valkey_roadmap_check_cmd
 from devops_cli.commands.k8s.volume import app as volume_app
 from devops_cli.core.cli import new_typer
 from devops_cli.lang import HELP
@@ -95,6 +96,7 @@ app.command("check", help=HELP.k8s.check)(k8s_check)
 app.command("browser-check")(k8s_browser_check)
 app.command("mcp-server-check")(k8s_mcp_server_check)
 app.command("searxng-check")(k8s_searxng_check)
+app.command("valkey-roadmap-check")(valkey_roadmap_check_cmd)
 app.command("probe")(k8s_probe)
 app.command("create-tls-secret")(create_tls_secret)
 app.command("enable-tls")(enable_tls_stack)

@@ -169,6 +169,10 @@ data:
       endpoint: http://otel-collector-opentelemetry-collector.otel.svc.cluster.local:4318
     service:
       repos: []
+      # The shared content-generating request windows in valkey-roadmap, under GitHub's secondary
+      # limits of 80 a minute and 500 an hour (#4563).
+      github_content_requests_per_minute: 60
+      github_content_requests_per_hour: 400
       # The GitHub App the Service and the cluster jobs act as (ADR 0015). Its private key
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
       github_app:
@@ -191,19 +195,15 @@ data:
       mcp:
         url: http://mcp-server.devops.svc.cluster.local:8001
       # valkey-roadmap in this namespace (k8s/devops/valkey-roadmap): the store of the shared state
-      # of the roadmap jobs, with the brain index as its first data (ADR 0021 section 3, #7294).
-      # Its user default is off. `username` names the ACL user brain, which writes the brain
-      # index: the alternatives row of the Service pod is the writer (#4676), and the pod of
-      # WorkflowTemplate roadmap-brain writes the judge results of the daily run (#6596). A pod
-      # sends the user only with its password, which the pod reads from Secret
-      # devops/valkey-roadmap-auth as DEVOPS_CLI_ROADMAP_STATE_PASSWORD, never from this
-      # ConfigMap. Those two pods have that variable, the label valkey-client: "true" and an
-      # egress rule to the store, so no other pod reaches it. A pod that only reads the index sets
-      # DEVOPS_CLI_ROADMAP_STATE_USER to agent in its template, which wins over this value, with
-      # the password of that user (docs/CLUSTER.md, valkey-roadmap).
+      # of the roadmap jobs (ADR 0047, #7294, #4563). Its user default is off. `username` names the
+      # ACL user router of the Service pod, which writes the brain index, the coordination keys and
+      # the delivery marks. A Job that sends GitHub requests sets DEVOPS_CLI_ROADMAP_STATE_USER to
+      # sweep in its template, and WorkflowTemplate roadmap-brain sets it to brain, each with the
+      # matching key of Secret devops/valkey-roadmap-auth as DEVOPS_CLI_ROADMAP_STATE_PASSWORD,
+      # never from this ConfigMap. Only pods with label valkey-client: "true" reach the store.
       state:
         url: valkey://valkey-roadmap.devops.svc.cluster.local:6379/0
-        username: brain
+        username: router
       # The brain digest of the alternatives check (#4682): `on` reads the near items of an item
       # from the brain index of valkey-roadmap before the model call, and `off` makes no read. A
       # store that does not answer gives an empty digest, and the check runs as before.

@@ -149,3 +149,27 @@ spec:
       ports:
         - protocol: TCP
           port: 8333
+---
+# Pods carrying label valkey-client: "true" (roadmap-service, stage/runner Jobs and roadmap-brain)
+# reach valkey-roadmap on TCP 6379 in namespace devops for shared state and request windows (#4563).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: valkey-roadmap-client-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      valkey-client: "true"
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - protocol: TCP
+          port: 6379

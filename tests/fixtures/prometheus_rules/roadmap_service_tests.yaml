@@ -555,7 +555,7 @@ tests:
               instance: devops-cli-stage-one
             exp_annotations:
               summary: "The stage Jobs sent 960 GitHub requests in the last hour"
-              description: "The stage Jobs sent more than 90% of the hourly GitHub request budget of a stage Job (roadmap.stage.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
       - eval_time: 90m
         alertname: RoadmapServiceGitHubRequestsHigh
         exp_alerts: []
@@ -585,7 +585,7 @@ tests:
               instance: devops-cli-stage-c
             exp_annotations:
               summary: "The stage Jobs sent 960 GitHub requests in the last hour"
-              description: "The stage Jobs sent more than 90% of the hourly GitHub request budget of a stage Job (roadmap.stage.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
+              description: "The stage Jobs sent more than 90% of the shared hourly GitHub request budget (service.github_requests_per_hour) in one hour (docs/CLUSTER.md, Roadmap service)."
 
   - name: The model requests of the stage Jobs count with the requests of the Service
     interval: 1m

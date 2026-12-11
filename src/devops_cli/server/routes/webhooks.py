@@ -7,12 +7,10 @@ import hashlib
 import hmac
 import inspect
 import logging
-import threading
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from cachetools import LRUCache
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -27,7 +25,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PRIORITY_LABEL_PREFIX,
     CONST_ROADMAP_TRUSTED_AUTHORS,
     CONST_ROADMAP_WEBHOOK_EVENTS,
-    CONST_SERVICE_DELIVERY_LRU_CAPACITY,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_MAX_BODY_BYTES,
     CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED,
@@ -53,6 +50,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.github.repo_ref import RepoRef, metric_repo_value
 from devops_cli.lang import MESSAGES
 from devops_cli.models.webhooks import GitHubWebhookPayload, WebhookComment, issue_left
+from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.repo_context import repo_scope
 
@@ -512,33 +510,6 @@ def service_consumers(service_manager: ServiceManager) -> tuple[WebhookConsumer,
     return (roadmap_consumer(service_manager),)
 
 
-class DeliveryLRUCache:
-    """Thread-safe LRU cache for tracking delivery IDs per consumer."""
-
-    def __init__(self, capacity: int = CONST_SERVICE_DELIVERY_LRU_CAPACITY) -> None:
-        self._seen: LRUCache[tuple[str, str], bool] = LRUCache(maxsize=capacity)
-        self._lock = threading.Lock()
-
-    def is_seen(self, delivery_id: str, consumer: str = "") -> bool:
-        """Return True if delivery_id was already accepted by `consumer`."""
-        with self._lock:
-            return bool(self._seen.get((delivery_id, consumer), False))
-
-    def mark_seen(self, delivery_id: str, consumer: str = "") -> None:
-        """Record that `consumer` accepted `delivery_id`."""
-        with self._lock:
-            self._seen[(delivery_id, consumer)] = True
-
-    def check_and_add(self, delivery_id: str, consumer: str = "") -> bool:
-        """Return True if delivery_id is already seen for `consumer`, False otherwise."""
-        with self._lock:
-            key = (delivery_id, consumer)
-            if self._seen.get(key, False):
-                return True
-            self._seen[key] = True
-            return False
-
-
 @dataclass(frozen=True)
 class _Reply:
     """What a delivery is answered with, and the outcome it counts as."""
@@ -747,7 +718,7 @@ def _hand_to_consumers(
     repo: str,
     payload: GitHubWebhookPayload,
     subscribed: Sequence[WebhookConsumer],
-    delivery_cache: DeliveryLRUCache,
+    delivery_cache: DeliveryMarks,
 ) -> _Reply:
     """Deliver the event to each subscribed consumer that takes this payload, recording its
     delivery id only after its target returns without raising. Runs every target even if one raises

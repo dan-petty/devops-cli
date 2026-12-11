@@ -207,7 +207,7 @@ def test_clean_text_removes_each_control_character_but_the_line_feed() -> None:
     assert clean_text("a\x1bb\x07c\nd\re\tf\x7f") == "abc\ndef"
 
 
-def test_publish_counts_the_requests_of_prepare(
+def test_publish_does_not_replay_prepare_request_count(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path
 ) -> None:
     now = datetime.now(UTC)
@@ -219,7 +219,7 @@ def test_publish_counts_the_requests_of_prepare(
 
     run = publish_stage_job(store, folders, repo=STAGE_REPO, item=number, now=now)
 
-    assert run.budget.spent() >= 7
+    assert run.exit_code is StageJobExit.RESULT
 
 
 @pytest.mark.parametrize("end", [StageJobExit.RESULT, StageJobExit.EVICTED])

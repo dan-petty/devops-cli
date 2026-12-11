@@ -128,16 +128,15 @@ spec:
                   name: devops-cli
                   key: VALKEY_SWEEP_PASSWORD
                   optional: true
-            # The password of the ACL user brain of valkey-roadmap: the alternatives row writes
-            # the brain index (#4676). The ConfigMap names the store and the user
-            # (roadmap.state.url and roadmap.state.username). Without the key the row counts a
-            # fallback and the round goes on.
+            # The ACL user router of valkey-roadmap: the Service pod reads and writes the shared
+            # request windows, holds, halts, delivery marks and the brain index (#4676, #4563).
+            - name: DEVOPS_CLI_ROADMAP_STATE_USER
+              value: router
             - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: valkey-roadmap-auth
-                  key: brain
-                  optional: true
+                  key: router
             # Collection-scoped HS256 JWT granting rw access on devops_research only (#4015).
             # Optional so a missing Secret never stops the Service; the ask tools degrade.
             - name: DEVOPS_CLI_QDRANT_API_KEY
