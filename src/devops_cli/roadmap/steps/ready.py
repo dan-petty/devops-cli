@@ -110,6 +110,7 @@ def mark_ready(
     *,
     draft: Draft | None = None,
     force: bool = False,
+    extra_args: Sequence[str] = (),
 ) -> None:
     """Mark the draft pull request `pull` of `repo` ready for review with `gh pr ready`.
 
@@ -130,20 +131,36 @@ def mark_ready(
                     pull=pull, answer=readiness.answer.value, reason=readiness.reason
                 )
             )
-    _run_ready(repo, pull, expected_head)
+    _run_ready(repo, pull, expected_head, extra_args=extra_args)
 
 
-def mark_draft(repo: str, pull: int, expected_head: str | None = None) -> None:
+def mark_draft(
+    repo: str,
+    pull: int,
+    expected_head: str | None = None,
+    *,
+    extra_args: Sequence[str] = (),
+) -> None:
     """Make the pull request `pull` of `repo` a draft again with `gh pr ready --undo`, so the fix
     rows take it and no person merges it (#5969). The head check and the errors are the ones of
     `mark_ready`."""
-    _run_ready(repo, pull, expected_head, undo=True)
+    _run_ready(repo, pull, expected_head, undo=True, extra_args=extra_args)
 
 
-def _run_ready(repo: str, pull: int, expected_head: str | None, *, undo: bool = False) -> None:
+def _run_ready(
+    repo: str,
+    pull: int,
+    expected_head: str | None,
+    *,
+    undo: bool = False,
+    extra_args: Sequence[str] = (),
+) -> None:
     _check_head(repo, pull, expected_head)
-    flags = ["--undo"] if undo else []
-    done = run_gh([CONST_GH_CLI, "pr", "ready", str(pull), *flags, "--repo", repo], check=False)
+    flags = ["--undo"] if (undo and "--undo" not in extra_args) else []
+    done = run_gh(
+        [CONST_GH_CLI, "pr", "ready", str(pull), *flags, "--repo", repo, *extra_args],
+        check=False,
+    )
     if done.returncode != 0:
         raw_output = (done.stderr or done.stdout or "").strip()
         output = mask_secrets(raw_output)

@@ -32,7 +32,7 @@ How `devops pr ready` and `devops pr monitor` judge a pull request from the one 
 - **THEN** `pr ready` prints the blocker as a warning, marks the pull request ready, and exits 0
 
 ### Requirement: A pull request that cannot be read stops pr ready
-`devops pr ready` SHALL stop with exit 1 and name the error when it cannot read the pull request, unless `--force` is given.
+`devops pr ready` SHALL stop with exit 1 and name the error when it cannot read the pull request.
 
 #### Scenario: The read fails
 - **WHEN** GitHub answers the read of the pull request with an error
@@ -46,7 +46,7 @@ No readiness command SHALL block a pull request because its branch is behind its
 - **THEN** the verdict has no blocker
 
 ### Requirement: pr ready asks the readiness function
-`devops pr ready` SHALL ask `draft_readiness` for the pull request, with the word of the author given. It SHALL exit 1 for a refusal and give the count of the unticked tasks of an implement pull request, and SHALL exit 8 for a wait. `--force` SHALL skip the question. A read of the item that fails SHALL stop the command with exit 1 and the error.
+`devops pr ready` SHALL ask `draft_readiness` for the pull request, with the word of the author given, unless `--undo` is passed. It SHALL exit 1 for a refusal and give the count of the unticked tasks of an implement pull request, and SHALL exit 8 for a wait. A read of the item that fails SHALL stop the command with exit 1 and the error. `devops pr ready` SHALL pass undeclared `gh` arguments through and SHALL exit 2 with no `gh` call when given `-m`, `--monitor`, or `-f`.
 
 #### Scenario: A partial implement pull request
 - **WHEN** a person runs `devops pr ready` for a draft whose item holds `implement.pr` of it and whose `tasks.md` has an unticked task
@@ -62,7 +62,11 @@ No readiness command SHALL block a pull request because its branch is behind its
 
 #### Scenario: The record cannot be read
 - **WHEN** GitHub refuses the read of the item that the head branch names
-- **THEN** the command exits 1 with the error, and `--force` marks the pull request ready
+- **THEN** the command exits 1 with the error and marks nothing
+
+#### Scenario: Undo marks a pull request as draft without checking readiness
+- **WHEN** a person runs `devops pr ready 42 --undo`
+- **THEN** `pr ready` sends `gh pr ready 42 --undo` through `mark_draft` without calling `draft_readiness`
 
 ### Requirement: check-readiness names the unticked group
 `devops pr check-readiness` SHALL add one blocker and exit non-zero when `draft_readiness` refuses an implement pull request, and the blocker SHALL give the reason, which counts the unticked tasks. It SHALL add none for a pull request with no recorded item. A read of the item that fails SHALL be a blocker that names the error.
@@ -441,7 +445,7 @@ The failed-check hint SHALL be defined in `MESSAGES.pr.failed_check_log_hint` an
 
 #### Scenario: pr ready warns of the step and marks ready
 
-- **WHEN** `devops pr ready` runs on a draft whose change holds an unfinished step before the merge, with passing checks and no `--force`
+- **WHEN** `devops pr ready` runs on a draft whose change holds an unfinished step before the merge, with passing checks
 - **THEN** the command prints the step as a warning, marks the pull request ready, and exits 0
 
 #### Scenario: The monitor exits 2

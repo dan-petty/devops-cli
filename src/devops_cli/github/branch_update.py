@@ -71,7 +71,7 @@ def plan_update_single_pr(
     expected_head_sha: str | None = None,
     dispatch_ci: bool = False,
 ) -> list[PlannedRequest]:
-    """The requests of `devops pr update <number>`: the read of the pull request, the reads of
+    """The requests of `devops pr update-branch <number>`: the read of the pull request, the reads of
     the required checks and of the check runs of its head, and the update only when they find a
     failed required check and GitHub reports no conflict."""
     requests: list[PlannedRequest] = [

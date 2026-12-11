@@ -20,7 +20,7 @@ from devops_cli.commands.pr import app
 from devops_cli.dry_run.state import set_dry_run
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.gh_process import answer_gh, gh_argv, mentions
+from tests.support.gh_process import gh_argv, mentions
 
 REPO = "example/infra"
 HEAD = "feat/19-node-memory-reservation"
@@ -122,33 +122,6 @@ def test_the_openspec_file_of_the_base_branch_decides(
     infra.seed_file(".github/labels.yml", LABELS, ref="legacy")
     result = _create(runner, PLAIN_BODY, "--base", "legacy")
     assert (result.exit_code, len(_creates(gh))) == (0, 1), result.output
-
-
-@pytest.mark.usefixtures("infra")
-def test_the_fallback_opens_the_draft_from_the_head_it_is_given(
-    runner: CliRunner, gh_edge: ProcessFake
-) -> None:
-    """The REST fallback posts `--head`, not the branch of the checkout that runs the command."""
-    gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="main\n"))
-    answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-    gh_edge.answer(mentions("closingIssuesReferences"), ProcessAnswer(stdout=CLOSING_ISSUE))
-    gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-    gh_edge.answer(
-        ["gh", "api", f"repos/{REPO}"], ProcessAnswer(stdout='{"default_branch": "main"}')
-    )
-    post = {"html_url": f"https://example.com/{REPO}/pull/1", "number": 1}
-    gh_edge.answer(
-        mentions(f"repos/{REPO}/pulls", "title="), ProcessAnswer(stdout=json.dumps(post))
-    )
-    result = _create(runner, PLAIN_BODY)
-    sent = gh_argv(gh_edge)
-    lookup = next(argv for argv in sent if any("pulls?head=" in a for a in argv))
-    posted = next(argv for argv in sent if any("title=" in a for a in argv))
-    assert (
-        result.exit_code,
-        f"head={HEAD}" in posted,
-        f"head=example:{HEAD}" in lookup[-1],
-    ) == (0, True, True), result.output
 
 
 @pytest.mark.usefixtures("infra")

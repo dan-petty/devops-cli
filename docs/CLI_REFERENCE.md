@@ -338,11 +338,11 @@ and excessive permissions fail it, and every other finding is shown. |
 |  | `devops pr create [OPTIONS]` | Open a draft pull request, into the default branch unless --base names another. |
 |  | `devops pr ready [OPTIONS] <number>` | Mark a draft pull request as ready for review once draft readiness allows it. |
 |  | `devops pr diff [OPTIONS] <number>` | View diff of a pull request. |
-|  | `devops pr close [OPTIONS] <number>` | Close a pull request. |
+|  | `devops pr close [OPTIONS] <number>` | Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`. |
 |  | `devops pr comment [OPTIONS] <number>` | Post a comment on a pull request. |
 |  | `devops pr check-readiness [OPTIONS] <number>` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding
 and draft readiness. |
-|  | `devops pr update [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |
+|  | `devops pr update-branch [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |
 |  | `devops pr hardening-report [OPTIONS]` | Audit merged defect pull requests for guardrail additions to declared hardening surfaces. |
 |  | `devops pr threads COMMAND [ARGS]...` | Manage and programmatically resolve PR review discussion threads. |
 | [**gh**](commands/gh.md) | `devops gh api [OPTIONS] <endpoint>` | Execute a GitHub API request with quota-derived spacing and rate-limit backoff. Agent callers are refused on mutating requests (POST, PATCH, PUT, DELETE) targeting repository settings, rulesets, secrets, organization settings, repository transfer, or deployment review (`pending_deployments`, `deployment_protection_rule`; `--dry-run` still previews the request). Issue, pull request, label, and workflow dispatch routes stay open. |

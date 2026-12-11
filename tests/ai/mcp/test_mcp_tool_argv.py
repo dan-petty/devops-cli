@@ -305,8 +305,6 @@ def test_fastmcp_pr_ready_tool(mcp_dispatcher: DispatcherFake) -> None:
 
     res = pr_ready(
         number=212,
-        monitor=False,
-        force=True,
         repo="owner/repo",
     )
     assert "is ready for review" in res
@@ -320,7 +318,6 @@ def test_fastmcp_pr_ready_tool(mcp_dispatcher: DispatcherFake) -> None:
             "212",
             "--repo",
             "owner/repo",
-            "--force",
         ],
         CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS,
     )
