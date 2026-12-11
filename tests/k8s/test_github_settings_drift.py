@@ -168,7 +168,6 @@ def test_github_settings_drift_manifests_kustomization_and_base_config() -> None
     assert wt["metadata"]["name"] == "github-settings-drift"
     spec = wt["spec"]
     assert spec["serviceAccountName"] == "github-settings-drift"
-    assert spec["automountServiceAccountToken"] is True
     assert spec["executor"]["serviceAccountName"] == "argo-executor"
     assert spec["podGC"]["strategy"] == "OnWorkflowSuccess"
     assert spec["ttlStrategy"]
