@@ -1,0 +1,69 @@
+name: Image Scan (Pull Request)
+
+# Scans the published devcontainer image when a pull request changes an image input, so every
+# pull request that uploads a Trivy SARIF category uploads all four categories of `main` (#7654).
+on:
+  pull_request:
+    branches: [main]
+    # .github/workflows/ci.yml (IMAGE_CONTENT_PATHS) owns this list. The pre-commit hook
+    # `image-scan-paths` checks that both lists match.
+    paths:
+      - Dockerfile
+      - smoke.Dockerfile
+      - .python-version
+      - .dockerignore
+      - .trivyignore.yaml
+      - .github/actions/image-scan/**
+      - .github/actions/image-smoke/**
+      - src/**
+      - pyproject.toml
+      - uv.lock
+      - package.json
+      - package-lock.json
+      - README.md
+      - .github/workflows/ci.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # No tool the job runs reports usage.
+  DO_NOT_TRACK: "1"
+
+jobs:
+  devcontainer-image-scan:
+    name: DevContainer Image Scan
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan the DevContainer Image
+        timeout-minutes: 4
+        uses: ./.github/actions/image-scan
+        with:
+          image-ref: ghcr.io/${{ github.repository }}/devcontainer:latest
+          category: trivy-image-devcontainer
+          exit-code: "0"
