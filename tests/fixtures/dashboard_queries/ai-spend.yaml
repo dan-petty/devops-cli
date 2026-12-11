@@ -27,7 +27,7 @@ tests:
     promql_expr_test:
       # 24 h of the gateway ($24) and of the direct calls ($6). devops-cli's own count of its
       # gateway calls ($18) is not added.
-      - panel: Cloud Spend in Range
+      - panel: Cloud spend in range
         ref_id: A
         variables: {__range: 24h}
         expr: '(sum(increase(litellm_spend_metric_total[$__range])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[$__range])) or vector(0))'
@@ -38,7 +38,7 @@ tests:
       # The last 7 days hold $168 of the gateway and $42 of direct calls: $30 each day, so $900
       # for 30 days. The projection is the same for a range of 6 h and of 7 d. The values are
       # as promtool gives them, with the float error of the rate.
-      - panel: Projected 30-Day Run Rate
+      - panel: Projected 30-day run rate
         ref_id: A
         variables: {__range: 6h}
         expr: '((sum(rate(litellm_spend_metric_total[7d])) or vector(0)) + (sum(rate(devops_cli_ai_spend_usd_total{provider!="gateway"}[7d])) or vector(0))) * 86400 * 30'
@@ -46,7 +46,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 900.0000000000002
-      - panel: Projected 30-Day Run Rate
+      - panel: Projected 30-day run rate
         ref_id: A
         variables: {__range: 7d}
         expr: '((sum(rate(litellm_spend_metric_total[7d])) or vector(0)) + (sum(rate(devops_cli_ai_spend_usd_total{provider!="gateway"}[7d])) or vector(0))) * 86400 * 30'
@@ -54,7 +54,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 900.0000000000002
-      - panel: Projected 90-Day Run Rate
+      - panel: Projected 90-day run rate
         ref_id: A
         variables: {__range: 24h}
         expr: '((sum(rate(litellm_spend_metric_total[7d])) or vector(0)) + (sum(rate(devops_cli_ai_spend_usd_total{provider!="gateway"}[7d])) or vector(0))) * 86400 * 90'
@@ -62,7 +62,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 2700.0000000000005
-      - panel: Projected 1-Year Run Rate
+      - panel: Projected 1-year run rate
         ref_id: A
         variables: {__range: 24h}
         expr: '((sum(rate(litellm_spend_metric_total[7d])) or vector(0)) + (sum(rate(devops_cli_ai_spend_usd_total{provider!="gateway"}[7d])) or vector(0))) * 86400 * 365'
@@ -105,7 +105,7 @@ tests:
           - labels: '{provider="openai", model="gpt-4o"}'
             value: 6
       # devops-cli counted $18 of the $24 that the gateway counted.
-      - panel: devops-cli Coverage of Gateway Spend
+      - panel: devops-cli coverage of gateway spend
         ref_id: A
         variables: {__range: 24h}
         expr: 'sum(increase(devops_cli_ai_spend_usd_total{provider="gateway"}[$__range])) / sum(increase(litellm_spend_metric_total[$__range]))'
@@ -175,7 +175,7 @@ tests:
         values: '0+1000000x768'
     promql_expr_test:
       # 24 h at $2 an hour, across the restart.
-      - panel: 'Local Cloud Savings in Range'
+      - panel: 'Local cloud savings in range'
         ref_id: A
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__range])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__range])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) or vector(0)'
@@ -185,7 +185,7 @@ tests:
             value: 48
       # The last 7 days hold $2 an hour, so 30 days hold $1,440, for a range of 6 h and of
       # 7 d. The values are as promtool gives them, with the float error of the rate.
-      - panel: 'Projected 30-Day Run Rate'
+      - panel: 'Projected 30-day run rate'
         ref_id: B
         variables: {__range: 6h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 30 or vector(0)'
@@ -193,7 +193,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1440.0000000000002
-      - panel: 'Projected 30-Day Run Rate'
+      - panel: 'Projected 30-day run rate'
         ref_id: B
         variables: {__range: 7d}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 30 or vector(0)'
@@ -201,7 +201,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1440.0000000000002
-      - panel: 'Projected 90-Day Run Rate'
+      - panel: 'Projected 90-day run rate'
         ref_id: B
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 90 or vector(0)'
@@ -209,7 +209,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 4320.000000000001
-      - panel: 'Projected 1-Year Run Rate'
+      - panel: 'Projected 1-year run rate'
         ref_id: B
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 365 or vector(0)'
@@ -295,7 +295,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1440
-      - panel: 'Response Cache Hit Share'
+      - panel: 'Response cache hit share'
         ref_id: A
         variables: {__interval: 15m}
         expr: '(sum(increase(devops_cli_ai_requests_total{cached="true"}[$__interval])) or sum(increase(devops_cli_ai_requests_total{operation!="embeddings"}[$__interval])) * 0) / sum(increase(devops_cli_ai_requests_total{operation!="embeddings"}[$__interval]))'
@@ -303,7 +303,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0.2
-      - panel: 'Gateway Attempts by Status'
+      - panel: 'Gateway attempts by status'
         ref_id: A
         variables: {__interval: 15m, __range: 24h}
         expr: '(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))) and on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end()))'
@@ -311,7 +311,7 @@ tests:
         exp_samples:
           - labels: '{status_code="200"}'
             value: 12
-      - panel: 'Gateway Attempts by Status'
+      - panel: 'Gateway attempts by status'
         ref_id: B
         variables: {__interval: 15m, __range: 24h}
         expr: '(sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval]))) and on (status_code) (topk(2, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end())) unless on (status_code) topk(1, sum_over_time((sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"[0-9]+"}[$__interval])))[$__range:$__interval] @ end())))'
@@ -319,7 +319,7 @@ tests:
         exp_samples:
           - labels: '{status_code="500"}'
             value: 3
-      - panel: 'Gateway Requests by Caller'
+      - panel: 'Gateway requests by caller'
         ref_id: A
         variables: {__interval: 15m, __range: 24h}
         expr: '(label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_proxy_total_requests_metric_total{route=~"/v1/(chat/completions|embeddings)", status_code=~"2.."}[$__interval])), "end_user", "unnamed", "end_user", "None"))[$__range:$__interval] @ end()))'
@@ -327,7 +327,7 @@ tests:
         exp_samples:
           - labels: '{end_user="roadmap-service"}'
             value: 12
-      - panel: 'Gateway Tokens by Caller'
+      - panel: 'Gateway tokens by caller'
         ref_id: A
         variables: {__interval: 15m, __range: 24h}
         expr: '(label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None")) and on (end_user) topk(1, sum_over_time((label_replace(sum by (end_user) (increase(litellm_total_tokens_metric_total[$__interval])), "end_user", "unnamed", "end_user", "None"))[$__range:$__interval] @ end()))'
@@ -351,7 +351,7 @@ tests:
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="http://tei-qwen3-embedding-8b.llm.svc.cluster.local:8080/v1", api_provider="hosted_vllm", litellm_model_name="hosted_vllm/Qwen/Qwen3-Embedding-8B", model_id="tei"}'
         values: '0+1x768'
     promql_expr_test:
-      - panel: 'Local Cloud Savings in Range'
+      - panel: 'Local cloud savings in range'
         ref_id: A
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (increase(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__range])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (increase(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[$__range])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) or vector(0)'
@@ -359,7 +359,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 24
-      - panel: 'Projected 30-Day Run Rate'
+      - panel: 'Projected 30-day run rate'
         ref_id: B
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 30 or vector(0)'
@@ -367,7 +367,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 720.0000000000001
-      - panel: 'Projected 90-Day Run Rate'
+      - panel: 'Projected 90-day run rate'
         ref_id: B
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 90 or vector(0)'
@@ -375,7 +375,7 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 2160.0000000000005
-      - panel: 'Projected 1-Year Run Rate'
+      - panel: 'Projected 1-year run rate'
         ref_id: B
         variables: {__range: 24h}
         expr: 'sum(label_replace(label_replace(label_replace(sum by (api_provider) (rate(litellm_input_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "prompt", "", "") or label_replace(sum by (api_provider) (rate(litellm_output_tokens_metric_total{api_provider=~"ollama_chat|ollama|hosted_vllm"}[7d])), "type", "completion", "", ""), "operation", "chat", "api_provider", "ollama_chat"), "operation", "embeddings", "api_provider", "ollama|hosted_vllm") * on (operation, type) group_left () (${reference_price_usd_per_token:raw})) * 86400 * 365 or vector(0)'

@@ -16,7 +16,7 @@ Each query of a devops-cli dashboard SHALL read a counter through `rate(` or `in
 Each gauge panel of the project dashboard, other than the upstream status panels, SHALL read `last_over_time(<metric>[1h])`, grouped by the labels of the panel, and SHALL add no `or vector(0)`, so a panel with no value in the time range shows no data instead of 0.
 
 #### Scenario: The commits of each release
-- **WHEN** the panel "Commits & Pull Requests per Release" reads the project gauges
+- **WHEN** the panel "Commits & pull requests per release" reads the project gauges
 - **THEN** its queries are `topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))` and `topk(10, sum by (release) (last_over_time(devops_cli_project_prs{job="$job",repo="$repo",release=~"$release"}[1h])))`
 
 ### Requirement: Only a counter name ends in `_total`
@@ -49,14 +49,14 @@ Each gauge that devops-cli sends SHALL reach Prometheus through one path: throug
 - **THEN** the telemetry invariant check fails and names the shared gauge names
 
 ### Requirement: The panels that read the items gauge group them by release
-The panels "Items by Release" and "Items by state" SHALL group `devops_cli_project_items` only by labels that the gauge sends, with the `job`, `repo` and (for releases) `release` filters over `[1h]`. The description of each panel and of the instrument SHALL name the labels.
+The panels "Items by release" and "Items by state" SHALL group `devops_cli_project_items` only by labels that the gauge sends, with the `job`, `repo` and (for releases) `release` filters over `[1h]`. The description of each panel and of the instrument SHALL name the labels.
 
 #### Scenario: A panel groups by a label that the gauge does not send
 - **WHEN** a query of the project dashboard groups `devops_cli_project_items` by a label that is not `release`, `state`, `type` or `priority`
 - **THEN** the dashboard invariant of `tests/test_telemetry_instruments.py` fails and names the query and the label
 
 #### Scenario: The items of each release
-- **WHEN** the panel "Items by Release" reads the items gauge
+- **WHEN** the panel "Items by release" reads the items gauge
 - **THEN** its query is `sum by (release, state) (last_over_time(devops_cli_project_items{job="$job",repo="$repo",release=~"$release"}[1h])) and on (release) topk(10, sum by (release) (last_over_time(devops_cli_project_commits{job="$job",repo="$repo",release=~"$release"}[1h])))`
 
 #### Scenario: The items of each state
@@ -183,11 +183,11 @@ When the read of the label changes of an Item fails, `collect_project_metrics_re
 - **THEN** no age point is sent and no request path ends in `/events`
 
 ### Requirement: The dashboard shows the age of the oldest item in each state
-The project dashboard SHALL hold the timeseries panel "Oldest Item Age by Phase" in the row of the items panels, with the unit `s`. Its queries SHALL read `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))`. The panel "Inbox Items by Kind" SHALL fill the right half of the same row.
+The project dashboard SHALL hold the timeseries panel "Oldest item age by phase" in the row of the items panels, with the unit `s`. Its queries SHALL read `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))`. The panel "Inbox items by kind" SHALL fill the right half of the same row.
 
 #### Scenario: The queries of the panel
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
-- **THEN** panel "Oldest Item Age by Phase" uses `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))` with zero overlaps and zero lint errors
+- **THEN** panel "Oldest item age by phase" uses `max by (state, plan) (last_over_time(devops_cli_roadmap_item_age_seconds{job="$job",repo="$repo"}[1h]))` with zero overlaps and zero lint errors
 
 ### Requirement: Each project series carries the repository of its snapshot
 Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, the casefolded `owner/name` of the report that holds the value, so the snapshots of two repositories never share a series. The description of each such instrument SHALL name `repo`.
@@ -212,22 +212,22 @@ Each point of a `devops_cli_project_*` instrument SHALL carry the label `repo`, 
 - **THEN** each run exits 0 and sends the stars point with `repo=example/repo`
 
 ### Requirement: An upstream status panel shows the status of the last hour
-The panels "GitHub Published Service Status" and "Cloudflare Published Service Status" SHALL read `last_over_time(devops_cli_upstream_service_status{service="<service>"}[1h])` as an instant query, with no `max(`, so each shows the last status sent in the last hour, and no data when none was sent in it.
+The panels "GitHub published service status" and "Cloudflare published service status" SHALL read `last_over_time(devops_cli_upstream_service_status{service="<service>"}[1h])` as an instant query, with no `max(`, so each shows the last status sent in the last hour, and no data when none was sent in it.
 
 #### Scenario: An old outage and a new status
 - **WHEN** an old series of `github` with the label `indicator="major"` ends, and the series of `github` holds 0 at the time of the read
-- **THEN** the panel "GitHub Published Service Status" shows 0
+- **THEN** the panel "GitHub published service status" shows 0
 
 #### Scenario: No status in the last hour
 - **WHEN** the last status of `github` was sent more than one hour before the read
-- **THEN** the panel "GitHub Published Service Status" shows no data
+- **THEN** the panel "GitHub published service status" shows no data
 
 ### Requirement: The dashboard shows the count of each inbox kind
-The project dashboard SHALL hold the bar gauge panel "Inbox Items by Kind" in the right half of the row of the panel "Oldest Item Age by Phase", with unit `short` and query `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))`. The panel SHALL pass the dashboard lint of the repository.
+The project dashboard SHALL hold the bar gauge panel "Inbox items by kind" in the right half of the row of the panel "Oldest item age by phase", with unit `short` and query `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))`. The panel SHALL pass the dashboard lint of the repository.
 
 #### Scenario: The panel query
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/project-metrics.json` runs
-- **THEN** panel "Inbox Items by Kind" is a `bargauge` querying `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))` with legend `{{kind}}` and unit `short`, with no overlap and zero lint errors
+- **THEN** panel "Inbox items by kind" is a `bargauge` querying `sum by (kind) (last_over_time(devops_cli_roadmap_inbox_items{job="$job",repo="$repo"}[1h]))` with legend `{{kind}}` and unit `short`, with no overlap and zero lint errors
 
 ### Requirement: Store-derived taxonomy
 The metrics collector SHALL derive taxonomy counts from the open Items that the roadmap store holds.

@@ -18,7 +18,7 @@
         "y": 0
       },
       "id": 1,
-      "title": "AI Spend in Range & Fleet Overview",
+      "title": "AI spend in range & fleet overview",
       "type": "row"
     },
     {
@@ -72,7 +72,7 @@
           "values": false
         }
       },
-      "title": "Cloud Spend in Range",
+      "title": "Cloud spend in range",
       "type": "stat",
       "targets": [
         {
@@ -134,7 +134,7 @@
           "values": false
         }
       },
-      "title": "Local Cloud Savings in Range",
+      "title": "Local cloud savings in range",
       "type": "stat",
       "targets": [
         {
@@ -184,7 +184,7 @@
           "values": false
         }
       },
-      "title": "AI Requests in Range",
+      "title": "AI requests in range",
       "type": "stat",
       "targets": [
         {
@@ -234,7 +234,7 @@
           "values": false
         }
       },
-      "title": "Tokens Processed in Range",
+      "title": "Tokens processed in range",
       "type": "stat",
       "targets": [
         {
@@ -284,7 +284,7 @@
           "values": false
         }
       },
-      "title": "Active AI Backends",
+      "title": "Active AI backends",
       "type": "stat",
       "targets": [
         {
@@ -332,7 +332,7 @@
           "values": false
         }
       },
-      "title": "Projected 30-Day Run Rate",
+      "title": "Projected 30-day run rate",
       "type": "stat",
       "targets": [
         {
@@ -392,7 +392,7 @@
           "values": false
         }
       },
-      "title": "Projected 90-Day Run Rate",
+      "title": "Projected 90-day run rate",
       "type": "stat",
       "targets": [
         {
@@ -452,7 +452,7 @@
           "values": false
         }
       },
-      "title": "Projected 1-Year Run Rate",
+      "title": "Projected 1-year run rate",
       "type": "stat",
       "targets": [
         {
@@ -487,7 +487,7 @@
         "y": 9
       },
       "id": 6,
-      "title": "Spend Velocity & Cost Rates",
+      "title": "Spend velocity & cost rates",
       "type": "row"
     },
     {
@@ -716,7 +716,7 @@
         "y": 18
       },
       "id": 13,
-      "title": "Local Hardware Savings & Amortization Payoff",
+      "title": "Local hardware savings & amortization payoff",
       "type": "row"
     },
     {
@@ -945,7 +945,7 @@
         "y": 27
       },
       "id": 9,
-      "title": "Token Volume & Request Velocity",
+      "title": "Token volume & request velocity",
       "type": "row"
     },
     {
@@ -1091,7 +1091,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Response Cache Hit Share",
+      "title": "Response cache hit share",
       "type": "timeseries",
       "targets": [
         {
@@ -1115,7 +1115,7 @@
       },
       "id": 21,
       "panels": [],
-      "title": "Gateway Traffic from Every Caller",
+      "title": "Gateway traffic from every caller",
       "type": "row"
     },
     {
@@ -1238,7 +1238,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Gateway Attempts by Status",
+      "title": "Gateway attempts by status",
       "type": "timeseries",
       "targets": [
         {
@@ -1391,7 +1391,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Gateway Requests by Caller",
+      "title": "Gateway requests by caller",
       "type": "timeseries",
       "targets": [
         {
@@ -1544,7 +1544,7 @@
           "placement": "bottom"
         }
       },
-      "title": "Gateway Tokens by Caller",
+      "title": "Gateway tokens by caller",
       "type": "timeseries",
       "targets": [
         {
@@ -1629,7 +1629,7 @@
           "values": false
         }
       },
-      "title": "devops-cli Coverage of Gateway Spend",
+      "title": "devops-cli coverage of gateway spend",
       "type": "stat",
       "targets": [
         {

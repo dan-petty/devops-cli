@@ -13,25 +13,25 @@ _BY_REPO_RE: Final = re.compile(r"\bby\s*\([^)]*\brepo\b")
 _MIN_GAUGE_WINDOW_SECONDS: Final = 3600
 
 _REQUIRED_PIPELINE_PANELS: Final[tuple[tuple[str, str, str | None], ...]] = (
-    ("Plans per Day", "devops_cli_roadmap_stage_total", 'result="staged"'),
-    ("Time in a Phase", "devops_cli_roadmap_item_age_seconds", None),
+    ("Plans per day", "devops_cli_roadmap_stage_total", 'result="staged"'),
+    ("Time in a phase", "devops_cli_roadmap_item_age_seconds", None),
     (
-        "Implement Success by Class",
+        "Implement success by class",
         constants.CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
         None,
     ),
     (
-        "Repair Rounds by Class",
+        "Repair rounds by class",
         constants.CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
         None,
     ),
     (
-        "Tokens per Delivered Item",
+        "Tokens per delivered item",
         constants.CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
         None,
     ),
     (
-        "Gateway Spend by Repository",
+        "Gateway spend by repository",
         "litellm_spend_metric_total",
         None,
     ),

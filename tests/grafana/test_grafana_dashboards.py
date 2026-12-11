@@ -295,6 +295,7 @@ def test_panel_without_targets_or_datasource_warns() -> None:
                 Panel(
                     id=1,
                     title="Empty",
+                    description="Empty panel for target and datasource lint checks.",
                     grid_pos=GridPos(h=8, w=12, x=0, y=0),
                     field_config=FieldConfig(defaults=FieldDefaults(unit="short")),
                 )
@@ -532,37 +533,37 @@ def _valid_pipeline_panels() -> list[Panel]:
     """Minimal valid panels satisfying every pipeline dashboard contract."""
     return [
         _panel(
-            "Plans per Day",
+            "Plans per day",
             GridPos(h=8, w=12, x=0, y=0),
             expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))',
             panel_id=1,
         ),
         _panel(
-            "Time in a Phase",
+            "Time in a phase",
             GridPos(h=8, w=12, x=12, y=0),
             expr='max by (repo, phase) (last_over_time(devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"}[1h]))',
             panel_id=2,
         ),
         _panel(
-            "Implement Success by Class",
+            "Implement success by class",
             GridPos(h=8, w=8, x=0, y=8),
             expr='(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range])) or sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])) * 0) / clamp_min(sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo"}[$__range])), 1)',
             panel_id=3,
         ),
         _panel(
-            "Repair Rounds by Class",
+            "Repair rounds by class",
             GridPos(h=8, w=8, x=8, y=8),
             expr='sum by (item_class) (increase(devops_cli_service_implement_repair_rounds_total{job=~"$job",repo=~"$repo"}[$__range]))',
             panel_id=4,
         ),
         _panel(
-            "Tokens per Delivered Item",
+            "Tokens per delivered item",
             GridPos(h=8, w=8, x=16, y=8),
             expr='sum by (item_class) (increase(devops_cli_service_implement_tokens_total{job=~"$job",repo=~"$repo"}[$__range])) / sum by (item_class) (increase(devops_cli_service_implement_jobs_total{job=~"$job",repo=~"$repo",result="succeeded"}[$__range]))',
             panel_id=5,
         ),
         _panel(
-            "Gateway Spend by Repository",
+            "Gateway spend by repository",
             GridPos(h=8, w=12, x=0, y=16),
             expr='label_replace(sum by (repo) (increase(litellm_spend_metric_total{repo=~"$repo"}[$__range])), "repo", "no repository", "repo", "None")',
             panel_id=6,
@@ -590,7 +591,7 @@ def test_pipeline_dashboard_missing_panel_fails_and_names_panel() -> None:
         Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
     )
     assert errors == [
-        "Missing required panel 'Gateway Spend by Repository' reading litellm_spend_metric_total"
+        "Missing required panel 'Gateway spend by repository' reading litellm_spend_metric_total"
     ]
 
 
@@ -598,7 +599,7 @@ def test_pipeline_dashboard_gateway_spend_missing_repo_variable_fails() -> None:
     """A gateway spend panel grouping by repo requires $repo without forcing $job."""
     panels = _valid_pipeline_panels()
     panels[-1] = _panel(
-        "Gateway Spend by Repository",
+        "Gateway spend by repository",
         GridPos(h=8, w=12, x=0, y=16),
         expr="sum by (repo) (increase(litellm_spend_metric_total[$__range]))",
         panel_id=6,
@@ -606,14 +607,14 @@ def test_pipeline_dashboard_gateway_spend_missing_repo_variable_fails() -> None:
     errors = validate_roadmap_pipeline_dashboard(
         Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
     )
-    assert errors == ["Gateway Spend by Repository: missing repo variable filter in query"]
+    assert errors == ["Gateway spend by repository: missing repo variable filter in query"]
 
 
 def test_pipeline_dashboard_missing_job_or_repo_variable_fails() -> None:
     """A panel missing $job, or grouping by repo without $repo, reports the panel and variable."""
     panels = _valid_pipeline_panels()
     panels[0] = _panel(
-        "Plans per Day",
+        "Plans per day",
         GridPos(h=8, w=12, x=0, y=0),
         expr='sum by (repo) (increase(devops_cli_roadmap_stage_total{result="staged"}[$__interval]))',
         panel_id=1,
@@ -622,8 +623,8 @@ def test_pipeline_dashboard_missing_job_or_repo_variable_fails() -> None:
         Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
     )
     assert errors == [
-        "Plans per Day: missing job variable filter in query",
-        "Plans per Day: missing repo variable filter in query",
+        "Plans per day: missing job variable filter in query",
+        "Plans per day: missing repo variable filter in query",
     ]
 
 
@@ -633,12 +634,12 @@ def test_pipeline_dashboard_bare_gauge_selector_fails_and_names_panel_and_query(
     bare_expr = (
         'max by (repo, phase) (devops_cli_roadmap_item_age_seconds{job=~"$job",repo=~"$repo"})'
     )
-    panels[1] = _panel("Time in a Phase", GridPos(h=8, w=12, x=12, y=0), expr=bare_expr, panel_id=2)
+    panels[1] = _panel("Time in a phase", GridPos(h=8, w=12, x=12, y=0), expr=bare_expr, panel_id=2)
     errors = validate_roadmap_pipeline_dashboard(
         Dashboard(uid="devops-roadmap-pipeline", title="Roadmap Pipeline", panels=panels)
     )
     assert errors == [
-        f"Time in a Phase: snapshot gauge must use last_over_time over at least 1h in query {bare_expr!r}"
+        f"Time in a phase: snapshot gauge must use last_over_time over at least 1h in query {bare_expr!r}"
     ]
 
 
@@ -1228,7 +1229,7 @@ def _github_panel(
     *,
     query_type: str | None,
     time_from: str | None = None,
-    title: str = "GitHub Panel",
+    title: str = "GitHub panel",
 ) -> dict[str, Any]:
     """Build a minimal `grafana-github-datasource` panel payload for linter checks."""
     target: dict[str, Any] = {
@@ -1243,6 +1244,7 @@ def _github_panel(
         "id": 1,
         "type": "stat",
         "title": title,
+        "description": "GitHub datasource panel.",
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "datasource": {"type": "grafana-github-datasource", "uid": "grafana-github-datasource"},
         "fieldConfig": {
@@ -1268,14 +1270,14 @@ def test_github_datasource_target_accepts_query_type_and_rejects_missing() -> No
             {
                 "uid": "gh",
                 "title": "GH",
-                "panels": [_github_panel(query_type="", title="Total Releases Tracked")],
+                "panels": [_github_panel(query_type="", title="Total releases tracked")],
             }
         )
     )
 
     assert (ok_report.issues, [issue.panel for issue in missing_report.errors]) == (
         [],
-        ["Total Releases Tracked"],
+        ["Total releases tracked"],
     )
     assert "queryType" in missing_report.errors[0].message
 
@@ -1475,3 +1477,166 @@ def test_linter_accepts_allowed_colors_in_value_mappings() -> None:
         )
     )
     assert report.errors == []
+
+
+def test_linter_warns_on_title_case_visualisation_panel_title() -> None:
+    """A Title Case visualisation panel title produces a warning naming the title (#7358)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "title-case-vis",
+                "title": "Title case check",
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "stat",
+                        "title": "CPU Usage",
+                        "description": "CPU usage percentage.",
+                        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+                        "fieldConfig": {"defaults": {"unit": "percent"}},
+                    }
+                ],
+            }
+        )
+    )
+    assert any(
+        issue.severity == "warning" and "CPU Usage" in issue.message and issue.panel == "CPU Usage"
+        for issue in report.warnings
+    )
+
+
+def test_linter_warns_on_title_case_row_panel_title() -> None:
+    """A Title Case row panel title produces a warning naming the title (#7358)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "title-case-row",
+                "title": "Title case row check",
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "row",
+                        "title": "CPU Usage",
+                        "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+                    }
+                ],
+            }
+        )
+    )
+    assert any(
+        issue.severity == "warning" and "CPU Usage" in issue.message and issue.panel == "CPU Usage"
+        for issue in report.warnings
+    )
+
+
+def test_linter_allows_acronyms_units_and_proper_names_in_panel_title() -> None:
+    """Sentence-case titles with acronyms, unit symbols, and proper names pass (#7358)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "allowed-title-capitals",
+                "title": "Allowed capitals",
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "stat",
+                        "title": "Requests to GitHub API in MB",
+                        "description": "Volume of requests sent to the GitHub API in megabytes.",
+                        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+                        "datasource": {"type": "prometheus", "uid": "prometheus"},
+                        "targets": [{"expr": "up", "refId": "A"}],
+                        "fieldConfig": {"defaults": {"unit": "megabytes"}},
+                    }
+                ],
+            }
+        )
+    )
+    assert not [issue for issue in report.warnings if issue.panel == "Requests to GitHub API in MB"]
+
+
+def test_linter_warns_on_visualisation_panel_without_description() -> None:
+    """A visualisation panel without a description produces a warning naming the title (#7358)."""
+    report = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "missing-desc",
+                "title": "Missing description",
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "stat",
+                        "title": "CPU usage",
+                        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+                        "fieldConfig": {"defaults": {"unit": "percent"}},
+                    }
+                ],
+            }
+        )
+    )
+    assert any(
+        issue.severity == "warning"
+        and "description" in issue.message.lower()
+        and "CPU usage" in issue.message
+        for issue in report.warnings
+    )
+
+
+def test_linter_exempts_row_panels_and_upstream_copies_from_title_and_description_rules() -> None:
+    """Row panels need no description; compliant panels and upstream copies emit no findings (#7358)."""
+    row_and_compliant = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "compliant-and-row",
+                "title": "Compliant dashboard",
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "row",
+                        "title": "CPU",
+                        "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+                    },
+                    {
+                        "id": 2,
+                        "type": "stat",
+                        "title": "CPU usage",
+                        "description": "Current CPU usage.",
+                        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 1},
+                        "datasource": {"type": "prometheus", "uid": "prometheus"},
+                        "targets": [{"expr": "up", "refId": "A"}],
+                        "fieldConfig": {"defaults": {"unit": "percent"}},
+                    },
+                ],
+            }
+        )
+    )
+    assert row_and_compliant.warnings == []
+
+    upstream = lint_dashboard(
+        load_dashboard(
+            {
+                "uid": "upstream-copy",
+                "title": "Upstream Dashboard",
+                "gnetId": 1860,
+                "panels": [
+                    {
+                        "id": 1,
+                        "type": "stat",
+                        "title": "CPU Usage",
+                        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+                        "datasource": {"type": "prometheus", "uid": "prometheus"},
+                        "targets": [{"expr": "up", "refId": "A"}],
+                    }
+                ],
+            }
+        )
+    )
+    assert upstream.warnings == []
+
+
+def test_product_dashboards_have_sentence_case_titles_and_descriptions() -> None:
+    """Every product dashboard under k8s/devops/dashboards passes title and description lint (#7358)."""
+    reports = lint_dashboard_files(_REPO_DASHBOARD_FILES)
+    findings = [
+        f"{report.source_file}: {issue.message}" for report in reports for issue in report.warnings
+    ]
+    assert findings == []

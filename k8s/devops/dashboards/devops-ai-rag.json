@@ -43,7 +43,7 @@
         "y": 0
       },
       "id": 28,
-      "title": "RAG Retrieval",
+      "title": "RAG retrieval",
       "type": "row"
     },
     {
@@ -336,7 +336,7 @@
         "y": 17
       },
       "id": 5,
-      "title": "AI Review Findings Breakdown",
+      "title": "AI review findings breakdown",
       "type": "row"
     },
     {
@@ -704,7 +704,7 @@
         "y": 34
       },
       "id": 8,
-      "title": "AI Spend & Economics",
+      "title": "AI spend & economics",
       "type": "row"
     },
     {
@@ -1003,7 +1003,7 @@
         "y": 41
       },
       "id": 33,
-      "title": "Planner Tools",
+      "title": "Planner tools",
       "type": "row"
     },
     {
