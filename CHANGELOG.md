@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.327.2](https://github.com/dan-petty/devops-cli/compare/v0.327.1...v0.327.2) (2026-12-11)
+
+
+### Code Refactoring
+
+* **config:** rename loop var shadowing dataclass field ([#9398](https://github.com/dan-petty/devops-cli/issues/9398)) ([bf5faac](https://github.com/dan-petty/devops-cli/commit/bf5faac1f23d878563849b5df0a103335a361d98)), closes [#9360](https://github.com/dan-petty/devops-cli/issues/9360) [#9395](https://github.com/dan-petty/devops-cli/issues/9395)
+
 ## [0.327.1](https://github.com/dan-petty/devops-cli/compare/v0.327.0...v0.327.1) (2026-12-11)
 
 
