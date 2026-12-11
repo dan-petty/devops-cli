@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.333.1](https://github.com/dan-petty/devops-cli/compare/v0.333.0...v0.333.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.12.6 ([#9450](https://github.com/dan-petty/devops-cli/issues/9450)) ([c6c1031](https://github.com/dan-petty/devops-cli/commit/c6c10310fe27b457512151215d94dc42b526f062))
+* **telemetry:** record the exit of a command that SIGTERM ends ([#9372](https://github.com/dan-petty/devops-cli/issues/9372)) ([5da8248](https://github.com/dan-petty/devops-cli/commit/5da824875492f384e4fab96c182062c1d996bbcb))
+
 ## [0.333.0](https://github.com/dan-petty/devops-cli/compare/v0.332.3...v0.333.0) (2026-12-11)
 
 
