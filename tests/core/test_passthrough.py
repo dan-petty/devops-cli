@@ -371,3 +371,28 @@ def test_every_repo_option_under_gh_and_pr_has_owner_repo_callback() -> None:
     _walk(resolve_click_command(("gh",)), ("gh",))
     _walk(resolve_click_command(("pr",)), ("pr",))
     assert (missing, unchecked) == ([], [])
+
+
+def test_group_tools_resolves_in_cli_tree_and_names_each_tool() -> None:
+    """Every group in `GROUP_TOOLS` resolves in the CLI tree and maps to a tool name (#7622)."""
+    from devops_cli.core.passthrough import GROUP_TOOLS
+
+    expected_groups = {
+        "k8s",
+        "kustomize",
+        "tf",
+        "uv",
+        "test",
+        "pipeline",
+        "docker sign",
+        "docker verify",
+    }
+    assert set(GROUP_TOOLS) == expected_groups
+
+    for group, tool_name in GROUP_TOOLS.items():
+        assert isinstance(tool_name, str)
+        assert tool_name.strip() == tool_name
+        assert tool_name
+        assert resolve_devops_argv(group.split()) is None, (
+            f"GROUP_TOOLS key {group!r} failed to resolve in the CLI tree"
+        )

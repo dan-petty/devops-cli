@@ -784,3 +784,125 @@ def test_passthrough_candidate_below_threshold_sets_is_proposal_false(
     row = report.rows[0]
     assert row.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
     assert row.is_proposal is False
+
+
+@pytest.mark.parametrize(
+    "group",
+    ["k8s", "kustomize", "tf", "uv", "test", "pipeline", "docker sign", "docker verify"],
+)
+def test_mapped_group_unknown_command_proposes_passthrough_with_tool_name(
+    group: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mapped groups propose passthrough with the registry tool name at 5/3 and stay false at 4/3 (#7622)."""
+    from devops_cli.core.passthrough import GROUP_TOOLS
+
+    expected_tool = GROUP_TOOLS[group]
+
+    lines_five = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", group, "notacmd")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines_five)
+    report_five = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report_five.rows) == 1
+    row_five = report_five.rows[0]
+    assert row_five.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+    assert row_five.is_proposal is True
+    assert row_five.suggestion == expected_tool
+
+    lines_four = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", group, "notacmd")
+        for idx, day in enumerate((1, 1, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines_four)
+    report_four = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report_four.rows) == 1
+    row_four = report_four.rows[0]
+    assert row_four.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+    assert row_four.is_proposal is False
+    assert row_four.suggestion == expected_tool
+
+
+def test_mapped_group_reads_group_tools_at_call_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Changing `GROUP_TOOLS['k8s']` updates the emitted suggestion with no second list (#7622)."""
+    from devops_cli.core import passthrough
+
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "k8s", "notacmd")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+    monkeypatch.setitem(passthrough.GROUP_TOOLS, "k8s", "sentinel-tool")
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report.rows) == 1
+    row = report.rows[0]
+    assert row.proposal_class == ProposalClass.PASSTHROUGH_CANDIDATE
+    assert row.is_proposal is True
+    assert row.suggestion == "sentinel-tool"
+
+
+def test_unmapped_group_emits_no_passthrough_proposal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unmapped group like `tui` receives no pass-through proposal and keeps its class (#7622)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "tui", "notacmd")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report.rows) == 1
+    row = report.rows[0]
+    assert row.proposal_class == ProposalClass.FEATURE_CANDIDATE
+    assert row.suggestion is None
+
+
+def test_unknown_option_under_mapped_group_stays_flag_candidate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unknown_option under a mapped group classifies as flag_candidate, not passthrough (#7622)."""
+    lines = [
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_option", "k8s", "--bogus")
+        for idx, day in enumerate((1, 1, 2, 2, 3))
+    ]
+    _write_ledger(tmp_path, monkeypatch, lines)
+
+    report = build_usage_error_report(
+        since=_WINDOW_SINCE,
+        until=_WINDOW_UNTIL,
+        min_count=5,
+        min_days=3,
+    )
+    assert len(report.rows) == 1
+    row = report.rows[0]
+    assert row.proposal_class == ProposalClass.FLAG_CANDIDATE
+    assert row.suggestion is None

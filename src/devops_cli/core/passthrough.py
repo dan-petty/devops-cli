@@ -525,6 +525,19 @@ _GH_REPO_EDIT_OWNED: Final[dict[str, OwnedOption]] = {
     "--visibility": OwnedOption(flags=("--visibility",), description="Set repository visibility."),
 }
 
+# Command groups without full per-verb REGISTRY entries, mapped to the external
+# executable they mirror so usage-error ranking can propose pass-through entries (#7622).
+GROUP_TOOLS: Final[dict[str, str]] = {
+    "k8s": "kubectl",
+    "kustomize": "kustomize",
+    "tf": "tofu",
+    "uv": "uv",
+    "test": "pytest",
+    "pipeline": "dagger",
+    "docker sign": "cosign",
+    "docker verify": "cosign",
+}
+
 REGISTRY: Final[dict[str, PassthroughEntry]] = {
     "gh status": PassthroughEntry(
         devops_paths=("devops gh status",),
@@ -1487,6 +1500,7 @@ def require_passthrough_write_access(tool_path: str) -> None:
 
 
 __all__ = [
+    "GROUP_TOOLS",
     "NEVER_WRAPPED",
     "REGISTRY",
     "McpOptionRule",

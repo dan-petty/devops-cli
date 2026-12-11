@@ -93,3 +93,10 @@ Tests SHALL verify for every entry in `REGISTRY` that every flag in `owned_optio
 #### Scenario: Missing Click flag fails registry audit
 - **WHEN** a `REGISTRY` entry lists an owned flag missing from its Click command
 - **THEN** `test_every_entry_owned_options_are_declared_by_devops_command` fails naming that entry and flag
+
+### Requirement: Group tool map
+`devops_cli.core.passthrough.GROUP_TOOLS` SHALL map each external-tool command group without per-verb `REGISTRY` entries (`k8s`, `kustomize`, `tf`, `uv`, `test`, `pipeline`, `docker sign`, and `docker verify`) to the non-empty executable name that the group mirrors, and every mapped group SHALL resolve in the CLI tree via `resolve_devops_argv`.
+
+#### Scenario: Every mapped group resolves and names its tool
+- **WHEN** `tests/core/test_passthrough.py` walks each group in `GROUP_TOOLS`
+- **THEN** `resolve_devops_argv(group.split())` returns `None` and the mapped tool name is non-empty
