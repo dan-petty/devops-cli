@@ -215,7 +215,7 @@ writes by name.
 | `devops_cli_brain_github_requests_saved_total` | Counter | `1` | Listing pages of a full read that a process did not send because it took the shared snapshot (#4668), by store. |
 | `devops_cli_brain_entries` | Gauge | `1` | Item entries that the brain index of a repository held when the last brain-sync of the alternatives row ended (#4676), by store (brain_index) and repo. |
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
-| `devops_cli_brain_first_reads_total` | Counter | `1` | Alternatives checks whose item the brain index held no entry for, so the check ran with no entry of its item and wrote the first one (#4676), by row. |
+| `devops_cli_brain_first_reads_total` | Counter | `1` | First brain reads of alternatives checks (#7388) and items whose first entry brain-sync wrote (#4676), by row and result (answered, partial or none for a check read; no result label for a sync count). |
 | `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
 | `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. |
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |

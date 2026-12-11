@@ -26,6 +26,7 @@ from fakeredis import FakeServer, FakeValkey
 from pydantic_ai.messages import ModelMessage, ToolReturnPart
 
 from devops_cli.ai.context_budget import count_tokens
+from devops_cli.config.constants import BrainFirstRead
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.adr import Adr, adr_of
@@ -35,6 +36,7 @@ from devops_cli.roadmap.brain_entries import BrainEntry, tool_key_id
 from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import AlternativesRecordKey, GitHubState, ItemField, Verdict
 from tests.support.fakes.http import WebFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.fakes.valkey import valkey_client_on
 from tests.support.scripted_model import Script, call
@@ -567,3 +569,141 @@ def test_a_check_with_an_empty_digest_clears_the_used_entries_of_an_earlier_chec
         AlternativesRecordKey.BRAIN_USED in item.job_record,
         item.job_record.get(AlternativesRecordKey.BRAIN_USED),
     ) == ("none", True, None)
+
+
+# ── The first-reads counter (#7388) ───────────────────────────────────────────
+
+
+def _first_read_series(otlp: FakeCollector) -> dict[tuple[tuple[str, str], ...], float]:
+    """The summed counts of `devops_cli_brain_first_reads_total`, keyed by sorted label pairs."""
+    counted: dict[tuple[tuple[str, str], ...], float] = {}
+    for attributes, value in otlp.points("devops_cli_brain_first_reads_total"):
+        key = tuple(sorted((label, str(val)) for label, val in attributes.items()))
+        counted[key] = counted.get(key, 0.0) + value
+    return counted
+
+
+def test_read_digest_reports_answered_partial_and_none(
+    index: BrainIndex, valkey_server: FakeServer
+) -> None:
+    """`read_digest` marks a full digest `answered`, a digest with a missing near item, missing
+    tool entry or token cut `partial`, and an empty digest `none`."""
+    # Full digest: both near items and their tool entries exist and fit.
+    _brain(index, 1, [_entry(10), _entry(11, verdict=Verdict.COVERS)])
+    answered = read_digest(index, 1, ())
+
+    # Missing near item: item 20 names 21 and 22, and 22 is missing.
+    _brain(index, 20, [_entry(21), _entry(22)])
+    writer = FakeValkey(server=valkey_server, decode_responses=True)
+    writer.delete("roadmap:v1:brain-item:acme/widgets:22")
+    partial_missing_near = read_digest(index, 20, ())
+
+    # Missing tool entry: item 30 names 31 and 32, and the tool entry of 32 is missing.
+    _brain(index, 30, [_entry(31), _entry(32, tool_id="github.com/acme/missing-kit")])
+    writer.delete(
+        f"roadmap:v1:brain-tool:acme/widgets:{tool_key_id('github.com/acme/missing-kit')}"
+    )
+    partial_missing_tool = read_digest(index, 30, ())
+
+    # Token cut: item 40 names two entries where only the first fits within 2,000 tokens.
+    _brain(
+        index,
+        40,
+        [
+            _entry(41, tool_id="github.com/acme/kit-41", tool_name="kit " * 1200),
+            _entry(42, tool_id="github.com/acme/kit-42", tool_name="kit " * 1200),
+        ],
+    )
+    partial_cut = read_digest(index, 40, ())
+
+    # Empty digests: missing item, no near items, all entries cut, and no index.
+    _brain(index, 50, [])
+    _brain(index, 60, [_entry(61, tool_id="github.com/acme/kit-61", tool_name="kit " * 2000)])
+    none_missing = read_digest(index, 999, ())
+    none_empty_near = read_digest(index, 50, ())
+    none_all_cut = read_digest(index, 60, ())
+    none_no_index = read_digest(None, 1, ())
+
+    assert (
+        answered.first_read,
+        partial_missing_near.first_read,
+        partial_missing_tool.first_read,
+        partial_cut.first_read,
+        none_missing.first_read,
+        none_empty_near.first_read,
+        none_all_cut.first_read,
+        none_no_index.first_read,
+    ) == (
+        BrainFirstRead.ANSWERED,
+        BrainFirstRead.PARTIAL,
+        BrainFirstRead.PARTIAL,
+        BrainFirstRead.PARTIAL,
+        BrainFirstRead.NONE,
+        BrainFirstRead.NONE,
+        BrainFirstRead.NONE,
+        BrainFirstRead.NONE,
+    )
+
+
+@pytest.mark.usefixtures("searches", "roadmap_state_valkey")
+def test_alternatives_check_records_answered_partial_and_none_first_reads(
+    index: BrainIndex, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """Three fixture items produce one `answered`, one `partial` (missing near item) and one
+    `none` (no entry in the brain index) observation of `devops_cli_brain_first_reads_total`, each
+    with `row="alternatives"`."""
+    # Item 1: 2 near items, both present with tool entries -> answered.
+    _brain(index, 1, [_entry(10), _entry(11, verdict=Verdict.COVERS)])
+    # Item 2: 3 near items, 1 missing -> partial.
+    _brain(index, 2, [_entry(20), _entry(21), _entry(22)])
+    FakeValkey(server=valkey_server, decode_responses=True).delete(
+        "roadmap:v1:brain-item:acme/widgets:22"
+    )
+    # Item 3: no entry in brain index -> none.
+    store = _roadmap("Build a widget", "Build a frame", "Build a sensor")
+
+    _check(store)
+
+    assert _first_read_series(otlp) == {
+        (("result", "answered"), ("row", "alternatives")): 1.0,
+        (("result", "partial"), ("row", "alternatives")): 1.0,
+        (("result", "none"), ("row", "alternatives")): 1.0,
+    }
+
+
+@pytest.mark.usefixtures("searches", "roadmap_state_valkey")
+def test_alternatives_check_records_none_when_store_does_not_answer(
+    index: BrainIndex, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """When the brain index is configured and the store does not answer, the check records
+    `result="none"` with `row="alternatives"`."""
+    _brain(index, 1, [_entry(2), _entry(3)])
+    valkey_server.connected = False
+
+    _check(_roadmap("Build a widget"))
+
+    assert _first_read_series(otlp) == {
+        (("result", "none"), ("row", "alternatives")): 1.0,
+    }
+
+
+@pytest.mark.usefixtures("searches")
+def test_alternatives_check_records_no_first_read_when_brain_is_not_read(
+    config: Config, index: BrainIndex, valkey_server: FakeServer, otlp: FakeCollector
+) -> None:
+    """A check that reads no brain (no `roadmap.state.url` or `roadmap.brain.digest` set to
+    `off`) records no `devops_cli_brain_first_reads_total` observation."""
+    from devops_cli.valkey.cache import install_roadmap_state_tier
+
+    _brain(index, 1, [_entry(2), _entry(3)])
+    _check(_roadmap("Build a widget"))
+
+    client = valkey_client_on(valkey_server)
+    install_roadmap_state_tier(_tier(client))
+    try:
+        config(roadmap={"brain": {"digest": "off"}})
+        _check(_roadmap("Build a widget"))
+    finally:
+        client.close()
+
+    assert _first_read_series(otlp) == {}
