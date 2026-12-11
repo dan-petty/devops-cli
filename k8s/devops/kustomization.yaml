@@ -82,6 +82,7 @@ resources:
 - workflowtemplate-devops-cli-noop.yaml
 - artifact-repositories.yaml
 - workflowtemplate-argo-artifacts-test.yaml
+- browser-relay
 - mcp-server
 - valkey-roadmap
 - roadmap-service

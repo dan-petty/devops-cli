@@ -18,6 +18,21 @@
         "PATH": "${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"
       },
       "enabled": true
+    },
+    "browser": {
+      "type": "local",
+      "command": [
+        "uv",
+        "run",
+        "playwright",
+        "mcp",
+        "--config",
+        ".agents/playwright-mcp.json"
+      ],
+      "environment": {
+        "PATH": "${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+      },
+      "enabled": true
     }
   }
 }

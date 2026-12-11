@@ -1,0 +1,27 @@
+{
+  "browser": {
+    "isolated": true,
+    "remoteEndpoint": {
+      "endpoint": "ws://127.0.0.1:13000/?browser=chromium",
+      "exposeNetwork": [
+        "127.0.0.1:8821",
+        "127.0.0.1:8822",
+        "127.0.0.1:8823"
+      ],
+      "timeout": 30000
+    }
+  },
+  "outputDir": ".data/agent/browser",
+  "timeouts": {
+    "idle": 300000
+  },
+  "network": {
+    "allowedOrigins": [
+      "http://127.0.0.1:8821",
+      "http://127.0.0.1:8822",
+      "http://127.0.0.1:8823",
+      "https://fonts.googleapis.com",
+      "https://fonts.gstatic.com"
+    ]
+  }
+}

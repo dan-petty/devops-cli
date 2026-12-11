@@ -13,7 +13,7 @@ spec:
   # so this policy must not select it (#6065). The pod of valkey-roadmap (label `valkey`) only
   # answers its clients, so it gets no egress of a job (#7294). Each has its own policies
   # (renovate/networkpolicy.yaml, roadmap-service/networkpolicy-planner-run.yaml and the Valkey
-  # base of valkey-roadmap/).
+  # base of valkey-roadmap/). `browser-relay` stays selected here so no pod reaches it (#5348).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -33,13 +33,15 @@ metadata:
   labels:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # Every pod of the namespace but the Renovate, planner run and valkey-roadmap pods. Renovate
-  # runs commands that a repository names, so it must reach neither the gateway nor the cache
-  # Valkey. The planner run pod reaches no network (ADR 0061), and NetworkPolicies add their rules,
-  # so this policy must not select it (#6065). The pod of valkey-roadmap (label `valkey`) only
-  # answers its clients, so it gets no egress of a job (#7294). Each has its own policies
-  # (renovate/networkpolicy.yaml, roadmap-service/networkpolicy-planner-run.yaml and the Valkey
-  # base of valkey-roadmap/).
+  # Every pod of the namespace but the Renovate, planner run, valkey-roadmap and browser-relay
+  # pods. Renovate runs commands that a repository names, so it must reach neither the gateway nor
+  # the cache Valkey. The planner run pod reaches no network (ADR 0061), and NetworkPolicies add
+  # their rules, so this policy must not select it (#6065). The pod of valkey-roadmap (label
+  # `valkey`) only answers its clients, so it gets no egress of a job (#7294). The browser-relay
+  # pod reaches only CoreDNS (`browser-relay-client`) and TCP 3000 in namespace research
+  # (`browser-check-client`, #5348). Each has its own policies (renovate/networkpolicy.yaml,
+  # roadmap-service/networkpolicy-planner-run.yaml, the Valkey base of valkey-roadmap/ and
+  # networkpolicy-research.yaml).
   podSelector:
     matchExpressions:
       - key: app.kubernetes.io/name
@@ -48,6 +50,7 @@ spec:
           - renovate
           - devops-cli-planner-run
           - valkey
+          - browser-relay
   policyTypes:
     - Egress
   egress:

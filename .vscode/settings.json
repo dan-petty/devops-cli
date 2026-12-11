@@ -1,6 +1,7 @@
 {
   "antigravity.autoOpenFiles": false,
   "jetski-web.autoOpenFiles": false,
+  "kilo-code.new.browserAutomation.enabled": false,
   "files.watcherExclude": {
     ".data/**": true,
     "repos/**": true,

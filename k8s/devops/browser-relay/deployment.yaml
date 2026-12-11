@@ -1,0 +1,106 @@
+# TCP relay from workstation `kubectl port-forward` to the gVisor Playwright browser server in
+# namespace research (#5348). The pod runs under the default container runtime so port-forward
+# succeeds, receives no pod ingress under `devops-default-perimeter-ingress`, and reaches only
+# CoreDNS (`browser-relay-client`) and TCP 3000 of namespace research (`browser-check-client` via
+# `browser-client: "true"`).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: browser-relay
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: browser-relay
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: browser-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: browser-relay
+        app.kubernetes.io/part-of: devops-cli-stack
+        browser-client: "true"
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: browser-relay
+          image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+          imagePullPolicy: IfNotPresent
+          command:
+            - nginx
+            - -c
+            - /etc/nginx/browser-relay.conf
+            - -e
+            - /dev/stderr
+            - -g
+            - daemon off;
+          ports:
+            - name: tcp-browser
+              containerPort: 3000
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/browser-relay.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /var/cache/nginx
+          livenessProbe:
+            tcpSocket:
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            tcpSocket:
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+              ephemeral-storage: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+      volumes:
+        - name: config
+          configMap:
+            name: browser-relay-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: cache
+          emptyDir:
+            sizeLimit: 16Mi
