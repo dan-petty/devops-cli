@@ -1,0 +1,19 @@
+# Hourly UTC schedule for due weekly project reviews (#4736).
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: project-review
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: project-review
+    app.kubernetes.io/component: project-review
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  schedules:
+    - "7 * * * *"
+  timezone: UTC
+  startingDeadlineSeconds: 3600
+  concurrencyPolicy: Forbid
+  workflowSpec:
+    workflowTemplateRef:
+      name: project-review

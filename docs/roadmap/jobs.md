@@ -21,6 +21,7 @@
 | implement | One item, as the runner Job | The sweep, when `due_jobs` names implement for the item | [Implement](implement.md) |
 | `fix-checks` | One head and one failed check of a bot pull request | `due_steps` of `watch`: the verdict FAILED, with the class test, lint, types or plan defect | `openspec/specs/roadmap-fix-checks/spec.md` |
 | `fix-conflict` | One base and one head of a bot pull request | `due_steps` of `watch`: the verdict CONFLICT | `openspec/specs/roadmap-fix-conflict/spec.md` |
+| `project-review` | Up to 3 due complete ISO weeks across `service.repos`, or one on-demand version range `A..B` | The schedule `7 * * * *` (UTC); manual submit with `-p window=A..B` | `openspec/specs/roadmap-project-review/spec.md` |
 
 Until the sweep step (#4574), the poll of the Service does the work of the sweep, and the watch row of the Service starts the fix Jobs (#5027, #5028). The function `due_jobs` in `src/devops_cli/roadmap/due.py` incorporates `due_steps` in `src/devops_cli/roadmap/steps/watch.py` for a pull request (#5504). A CronWorkflow is not a unit, so only the router and the sweep create units.
 

@@ -725,6 +725,23 @@ devops roadmap review publish [OPTIONS] <directory>
 | `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
+### `devops roadmap review due`
+
+**List or run due complete ISO-week project reviews across service.repos, or run an on-demand version window.**
+
+```bash
+devops roadmap review due [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--run` | `boolean` | - | Clone target repositories and run each due review (up to roadmap.project_review.due_limit) with --publish --replace. |
+| `--window` | `string` | - | On-demand version range A..B to review for --repo instead of selecting due ISO weeks. |
+| `--repo`, `-R` | `string` | - | Target repository (owner/name) for --window or to scope due selection. |
+| `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
+
 ---
 
 ## `devops roadmap step`
