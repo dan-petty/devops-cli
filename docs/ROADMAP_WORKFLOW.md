@@ -47,6 +47,7 @@ Notes on the table:
 - Each Service job logs one result line for each attempt. [The job success page](roadmap/job-success.md) gives the success ratio of each job, the job grades with the action of each grade, and the 80% rule that a job meets before its caps go down for cost. `devops roadmap eval grades` prints the grade of each job.
 - The decision model routes roadmap choices through rules and a resolver chain ([the decision points page](roadmap/decision-points.md), [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md)).
 - Daily gateway tag budgets bound spend by tool and repository ([the model budget page](roadmap/model-budget.md)).
+- [Service mentions and pull request reviews](roadmap/service-mentions-and-reviews.md) records the study of webhook events, trust controls, closed mention commands, and release pull request reviews (#6771).
 
 ## Pipeline table
 
