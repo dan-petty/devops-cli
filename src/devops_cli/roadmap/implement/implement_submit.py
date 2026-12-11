@@ -107,6 +107,7 @@ from devops_cli.exceptions.git import GitHubNotAnIssueError, GitOperationError
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.k8s.catalog import CatalogServiceEntry
 from devops_cli.k8s.cluster_job import (
     BRANCH_ANNOTATION,
     ITEM_LABEL,
@@ -119,6 +120,13 @@ from devops_cli.k8s.cluster_job import (
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.roadmap.claim import claimed_by, service_claim, service_release
+from devops_cli.roadmap.error_budget import (
+    ERROR_BUDGET_READ_ERRORS,
+    SloBudgetState,
+    evaluate_error_budget_hold,
+    load_service_catalog,
+    read_slo_budgets,
+)
 from devops_cli.roadmap.failure import (
     FailureClass,
     FailureEvidence,
@@ -857,9 +865,56 @@ def _submit_selected_targets(
     planned: PlannedChanges,
     left_number: int | None,
 ) -> tuple[list[str], int | None]:
+    settings = load_settings()
+    budget_mode = settings.roadmap.error_budget.mode
+    catalog: tuple[CatalogServiceEntry, ...] = ()
+    budget_states: tuple[SloBudgetState, ...] = ()
+    if budget_mode != "off" and selected_targets:
+        catalog = load_service_catalog(start=Path(source), settings=settings)
+        try:
+            budget_states = read_slo_budgets(
+                Path(source),
+                repo=repo,
+                prometheus_url=settings.prometheus.url,
+            )
+        except ERROR_BUDGET_READ_ERRORS as exc:
+            logger.warning(
+                "Error-budget hold: no budget data for %s (%s); starting items without hold.",
+                repo,
+                exc,
+            )
+            budget_states = ()
+
     created_jobs: list[str] = []
     for target in selected_targets:
         number = target.item.number
+        if budget_mode != "off":
+            c_files = _target_change_files(source, planned, target)
+            decision = evaluate_error_budget_hold(
+                labels=target.item.labels,
+                changed_paths=c_files,
+                budget_states=budget_states,
+                catalog=catalog,
+            )
+            if decision.action == "hold":
+                if budget_mode == "on":
+                    logger.info(
+                        "Error-budget hold [on]: holding #%s in %s (service=%s, slo=%s, reason=%s).",
+                        number,
+                        repo,
+                        decision.service,
+                        decision.slo,
+                        decision.reason,
+                    )
+                    continue
+                logger.info(
+                    "Error-budget hold [plan]: would hold #%s in %s (service=%s, slo=%s, reason=%s); starting item.",
+                    number,
+                    repo,
+                    decision.service,
+                    decision.slo,
+                    decision.reason,
+                )
         try:
             created_name, claimed = _create_if_taken(
                 store, api, repo, number, label, source, planned
