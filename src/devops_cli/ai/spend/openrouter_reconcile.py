@@ -95,12 +95,13 @@ def _gateway_within_band(
     """Whether the gateway spend of a model is within `max(0.01 USD, tolerance of billed usage)`
     of its billed `usage`. For an upper-bound price the check is one-sided: a gateway spend above
     the billed cost is the ceiling at work, and only a gateway that records less fails (#6165,
-    #9405). A model with an exact price fails on both sides."""
+    #9405). A model with an exact price fails on both sides, and so does a model with no billed
+    usage: nothing bills a ceiling for it, so its whole gateway spend is the difference."""
     difference_usd = gateway_usd - usage_usd
     allowed_diff = max(
         DEFAULT_OPENROUTER_MODEL_MIN_DIFF_USD, (tolerance_percent / 100.0) * abs(usage_usd)
     )
-    if upper_bound:
+    if upper_bound and usage_usd > 0.0:
         return difference_usd >= -allowed_diff
     return abs(difference_usd) <= allowed_diff
 

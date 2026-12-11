@@ -1103,7 +1103,9 @@ def cost_reconcile_openrouter(
     tolerance: Annotated[
         float,
         typer.Option(
-            "--tolerance", min=0.0, help="Allowed percentage difference before exiting 1."
+            "--tolerance",
+            min=0.0,
+            help="Allowed percentage difference of the gateway spend of each model before exiting 1.",
         ),
     ] = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
     output_format: Annotated[
@@ -1162,7 +1164,8 @@ def cost_reconcile_openrouter(
         f"OpenRouter spend for {result.day.isoformat()}: "
         f"gateway=${result.gateway_usd:.4f} USD, "
         f"activity=${result.activity_usd:.4f} USD, "
-        f"difference={result.difference_percent:.2f}% (tolerance {result.tolerance_percent:.2f}%)."
+        f"total difference={result.difference_percent:.2f}%, "
+        f"tolerance of each model {result.tolerance_percent:.2f}%."
     )
     passed = result.within_tolerance and result.models_within_band
     if output_format.lower() == "json":

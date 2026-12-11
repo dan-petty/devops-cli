@@ -279,6 +279,24 @@ def test_reconcile_handles_empty_payloads_zero_totals_and_http_errors(
         )
         web.servers.clear()
 
+    web.serve(
+        lambda _req: httpx2.Response(
+            200,
+            json={
+                "data": {
+                    "result": [
+                        {"metric": {}, "value": [1, "1.5"]},
+                        {"metric": {"model": " "}, "value": [1, "0.5"]},
+                    ]
+                }
+            },
+        )
+    )
+    assert gateway_openrouter_spend(
+        date(2026, 11, 17), prometheus_url=PROMETHEUS_URL, level=EgressLevel.PUBLIC
+    ) == {"unknown": 2.0}
+    web.servers.clear()
+
     web.respond("GET", "https://openrouter.ai/api/v1/activity?date=2026-11-17", 200, {"data": "x"})
     assert openrouter_activity_spend(date(2026, 11, 17), api_key=OPENROUTER_TOKEN) == 0.0
 
@@ -786,3 +804,22 @@ def test_the_text_report_names_the_model_whose_gateway_spend_is_out_of_band(
         "[GATEWAY OUT OF BAND]" in lines[FLASH],
         "[GATEWAY OUT OF BAND]" in lines[DATED],
     ) == (1, True, False, True)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_upper_bound_model_that_only_the_gateway_records_fails(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The ceiling of an upper-bound price needs a billed cost under it. A group with gateway spend
+    and no Activity row fails, so a missing row cannot pass as an excess (#9405)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "1.9050", DATED: "4.3628"},
+        rows=[_DATED_ROW_2026_12_10],
+        day="2026-12-10",
+    )
+
+    failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
+    assert (exit_code, failed) == (1, [FLASH])
