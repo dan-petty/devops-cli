@@ -21,12 +21,20 @@ ENV = {
 }
 
 
-def _prometheus_scalar(value: str) -> dict[str, Any]:
+FLASH = "deepseek/deepseek-v4.1-flash"
+DATED = "deepseek/deepseek-v4.1-flash-1017"
+
+
+def _prometheus_by_model(spend: dict[str, str]) -> dict[str, Any]:
+    """The answer of `sum by (model) (increase(...))`: one series for each model."""
     return {
         "status": "success",
         "data": {
             "resultType": "vector",
-            "result": [{"metric": {}, "value": [1763424000, value]}],
+            "result": [
+                {"metric": {"model": model}, "value": [1763424000, value]}
+                for model, value in spend.items()
+            ],
         },
     }
 
@@ -58,14 +66,15 @@ def _activity_payload() -> dict[str, Any]:
 
 
 def test_gateway_spend_reads_prometheus_at_next_utc_midnight(web: WebFake, dns: DnsFake) -> None:
-    """`gateway_openrouter_spend` queries the 1d increase at 00:00:00Z of the next day."""
+    """`gateway_openrouter_spend` queries the 1d increase of each model at 00:00:00Z of the next
+    day (#9405)."""
     from devops_cli.ai.spend.openrouter_reconcile import gateway_openrouter_spend
     from devops_cli.http.egress import EgressLevel
 
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar("5.85"))
+            httpx2.Response(200, json=_prometheus_by_model({FLASH: "3.5", DATED: "2.35"}))
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -83,8 +92,8 @@ def test_gateway_spend_reads_prometheus_at_next_utc_midnight(web: WebFake, dns: 
         sent.url.params["query"],
         sent.url.params["time"],
     ) == (
-        5.85,
-        'sum(increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))',
+        {FLASH: 3.5, DATED: 2.35},
+        'sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))',
         "2026-11-18T00:00:00Z",
     )
 
@@ -106,7 +115,7 @@ def test_gateway_spend_retries_refused_connections_with_bounded_backoff(
         attempts += 1
         if attempts <= 2:
             raise httpx2.ConnectError("Connection refused", request=request)
-        return httpx2.Response(200, json=_prometheus_scalar("5.85"))
+        return httpx2.Response(200, json=_prometheus_by_model({FLASH: "5.85"}))
 
     web.serve(handler)
 
@@ -116,7 +125,7 @@ def test_gateway_spend_retries_refused_connections_with_bounded_backoff(
         level=EgressLevel.PUBLIC,
     )
 
-    assert (spend, len(web.sent), len(clock.waits)) == (5.85, 3, 2)
+    assert (spend, len(web.sent), len(clock.waits)) == ({FLASH: 5.85}, 3, 2)
 
 
 def test_activity_spend_requests_day_with_bearer_key_and_sums_day_rows(
@@ -149,23 +158,26 @@ def test_activity_spend_requests_day_with_bearer_key_and_sums_day_rows(
 
 @pytest.mark.usefixtures("keyring_store")
 @pytest.mark.parametrize(
-    ("gateway_value", "expected_exit"),
-    [("5.85", 1), ("6.60", 0)],
+    ("gateway_spend", "expected_exit"),
+    [
+        ({FLASH: "3.50", DATED: "2.35"}, 1),
+        ({FLASH: "3.90", DATED: "2.70"}, 0),
+    ],
     ids=["over-5-percent", "within-5-percent"],
 )
 def test_cli_reconcile_exits_on_tolerance_and_reports_totals(
     cli: Callable[..., Any],
     web: WebFake,
     dns: DnsFake,
-    gateway_value: str,
+    gateway_spend: dict[str, str],
     expected_exit: int,
 ) -> None:
-    """`ai spend reconcile-openrouter` exits 1 over 5% diff and 0 within 5% (#6165)."""
+    """`ai spend reconcile-openrouter` exits 1 when a model is over 5% off and 0 within 5% (#6165)."""
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     dns.add("openrouter.ai", PUBLIC_ADDRESS)
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar(gateway_value))
+            httpx2.Response(200, json=_prometheus_by_model(gateway_spend))
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -188,7 +200,7 @@ def test_cli_reconcile_exits_on_tolerance_and_reports_totals(
 
     assert (
         result.exit_code,
-        gateway_value in result.output,
+        f"gateway=${sum(float(v) for v in gateway_spend.values()):.4f}" in result.output,
         "6.92" in result.output,
         "%" in result.output,
     ) == (expected_exit, True, True, True)
@@ -249,7 +261,13 @@ def test_reconcile_handles_empty_payloads_zero_totals_and_http_errors(
 
     assert (percentage_difference(0.0, 0.0), percentage_difference(2.0, 0.0)) == (0.0, 100.0)
 
-    for payload in ({}, {"data": {}}, {"data": {"result": ["bad"]}}, {"data": {"result": [{}]}}):
+    for payload in (
+        {},
+        {"data": {}},
+        {"data": {"result": ["bad"]}},
+        {"data": {"result": [{}]}},
+        {"data": {"result": [{"metric": {"model": FLASH}, "value": [1]}]}},
+    ):
         web.serve(lambda _req, body=payload: httpx2.Response(200, json=body))
         assert (
             gateway_openrouter_spend(
@@ -257,7 +275,7 @@ def test_reconcile_handles_empty_payloads_zero_totals_and_http_errors(
                 prometheus_url=PROMETHEUS_URL,
                 level=EgressLevel.PUBLIC,
             )
-            == 0.0
+            == {}
         )
         web.servers.clear()
 
@@ -313,7 +331,7 @@ def test_cli_reconcile_error_and_json_paths(
 
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar("6.60"))
+            httpx2.Response(200, json=_prometheus_by_model({FLASH: "3.90", DATED: "2.70"}))
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -402,7 +420,12 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     }
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar("0.37"))
+            httpx2.Response(
+                200,
+                json=_prometheus_by_model(
+                    {DATED: "0.32", "unknown-vendor/unpriced-model-xyz": "0.05"}
+                ),
+            )
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -456,7 +479,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     }
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar("0.40"))
+            httpx2.Response(200, json=_prometheus_by_model({DATED: "0.40"}))
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -498,26 +521,25 @@ def _reconcile_day(
     web: WebFake,
     dns: DnsFake,
     *,
-    gateway_value: str,
+    gateway: dict[str, str],
     rows: list[dict[str, Any]],
+    day: str = "2026-12-08",
 ) -> tuple[int, dict[str, Any]]:
-    """Run `ai spend reconcile-openrouter` for 2026-12-08 with `rows` and the gateway total
-    `gateway_value`, and return the exit status and the JSON output."""
+    """Run `ai spend reconcile-openrouter` for `day` with `rows` and the gateway spend of each
+    model in `gateway`, and return the exit status and the JSON output."""
     import json
 
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     dns.add("openrouter.ai", PUBLIC_ADDRESS)
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_scalar(gateway_value))
+            httpx2.Response(200, json=_prometheus_by_model(gateway))
             if request.url.path == "/api/v1/query"
             else None
         )
     )
-    web.respond("GET", "https://openrouter.ai/api/v1/activity?date=2026-12-08", 200, {"data": rows})
-    result = cli(
-        "ai", "spend", "reconcile-openrouter", "--day", "2026-12-08", "--format", "json", env=ENV
-    )
+    web.respond("GET", f"https://openrouter.ai/api/v1/activity?date={day}", 200, {"data": rows})
+    result = cli("ai", "spend", "reconcile-openrouter", "--day", day, "--format", "json", env=ENV)
     return result.exit_code, json.loads(result.output)
 
 
@@ -528,7 +550,11 @@ def test_an_upper_bound_price_above_the_billed_cost_keeps_the_model_within_band(
     """The rows of 2026-12-08: the configured cost of the upper-bound group is above its billed
     cost, and the totals are 2.33% apart, so the command exits 0 (#9244)."""
     exit_code, payload = _reconcile_day(
-        cli, web, dns, gateway_value="5.2673", rows=[_FLASH_ROW_2026_12_08, _DATED_ROW_2026_12_08]
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "0.1957", DATED: "5.0716"},
+        rows=[_FLASH_ROW_2026_12_08, _DATED_ROW_2026_12_08],
     )
 
     flash = next(row for row in payload["models"] if row["model"] == "deepseek/deepseek-v4.1-flash")
@@ -567,7 +593,7 @@ def test_an_upper_bound_price_below_the_billed_cost_keeps_the_band(
         "usage": float(billed),
     }
 
-    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value=billed, rows=[row])
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway={FLASH: billed}, rows=[row])
 
     [flash] = payload["models"]
     assert (
@@ -587,7 +613,7 @@ def test_an_exact_price_above_the_billed_cost_fails_the_model(
     cost 0.047308 USD against a billed 0.02 USD, so the two-sided band fails it (#9244)."""
     row = {**_FLASH_ROW_2026_12_08, "model": "deepseek/deepseek-v4.1-flash-1017", "usage": 0.02}
 
-    exit_code, payload = _reconcile_day(cli, web, dns, gateway_value="0.02", rows=[row])
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway={DATED: "0.02"}, rows=[row])
 
     [dated] = payload["models"]
     assert (
@@ -596,3 +622,167 @@ def test_an_exact_price_above_the_billed_cost_fails_the_model(
         payload["models_within_band"],
         dated["configured_usd"],
     ) == (1, True, False, pytest.approx(0.047308))
+
+
+# The two Activity rows of 2026-12-10 that the Job `openrouter-reconcile-29949197` read (#9405).
+_FLASH_ROW_2026_12_10: dict[str, Any] = {
+    "date": "2026-12-10",
+    "model": FLASH,
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 40_343_647,
+    "cached_tokens": 37_169_024,
+    "completion_tokens": 1_007_706,
+    "usage": 0.8174,
+}
+_DATED_ROW_2026_12_10: dict[str, Any] = {
+    "date": "2026-12-10",
+    "model": DATED,
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 401_807_823,
+    "cached_tokens": 382_621_440,
+    "completion_tokens": 9_076_585,
+    "usage": 4.5202,
+}
+_ROWS_2026_12_10 = [_FLASH_ROW_2026_12_10, _DATED_ROW_2026_12_10]
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_upper_bound_excess_of_2026_12_10_does_not_fail_the_total_check(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The gateway spent 6.2678 USD against a billed 5.3376 USD, 17.43% more. The group of the
+    upper-bound price is 1.0876 USD above its billed cost, which is the ceiling at work, and the
+    other group is 3.5% below its billed cost, so the command exits 0 (#9405)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "1.9050", DATED: "4.3628"},
+        rows=_ROWS_2026_12_10,
+        day="2026-12-10",
+    )
+
+    flash, dated = payload["models"]
+    assert (
+        exit_code,
+        payload["gateway_usd"],
+        payload["difference_percent"],
+        payload["within_tolerance"],
+        payload["models_within_band"],
+        flash["gateway_within_band"],
+        dated["gateway_within_band"],
+    ) == (0, pytest.approx(6.2678), pytest.approx(17.43, abs=0.01), True, True, True, True)
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize(
+    ("shortfall_model", "gateway"),
+    [
+        (DATED, {FLASH: "1.9050", DATED: "4.2490"}),
+        (FLASH, {FLASH: "0.7684", DATED: "4.3628"}),
+    ],
+    ids=["exact-price-6-percent-below", "upper-bound-price-6-percent-below"],
+)
+def test_a_gateway_that_records_less_than_the_billed_cost_fails_the_total_check(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    shortfall_model: str,
+    gateway: dict[str, str],
+) -> None:
+    """A model whose gateway spend is 6% below its billed `usage` fails, also when another model
+    of the day is far above its billed cost. This is the guard of #6165 (#9405)."""
+    exit_code, payload = _reconcile_day(
+        cli, web, dns, gateway=gateway, rows=_ROWS_2026_12_10, day="2026-12-10"
+    )
+
+    failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
+    assert (exit_code, payload["within_tolerance"], payload["models_within_band"], failed) == (
+        1,
+        False,
+        True,
+        [shortfall_model],
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_an_exact_price_gateway_spend_above_the_billed_cost_fails_the_total_check(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The group of an exact price has no ceiling, so a gateway spend 6% above its billed `usage`
+    fails the check (#9405)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "1.9050", DATED: "4.7914"},
+        rows=_ROWS_2026_12_10,
+        day="2026-12-10",
+    )
+
+    failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
+    assert (exit_code, payload["within_tolerance"], failed) == (1, False, [DATED])
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize(
+    ("gateway", "failed_model"),
+    [
+        (
+            {FLASH: "1.9050", DATED: "4.3628", "other/gateway-only-model": "0.50"},
+            "other/gateway-only-model",
+        ),
+        ({FLASH: "1.9050"}, DATED),
+    ],
+    ids=["only-the-gateway-records-it", "only-openrouter-bills-it"],
+)
+def test_a_model_that_only_one_side_knows_fails_the_total_check(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    gateway: dict[str, str],
+    failed_model: str,
+) -> None:
+    """A gateway series with no Activity row, and an Activity row with no gateway series, each
+    fail: the per-model check takes the place of the total that hid both (#9405)."""
+    exit_code, payload = _reconcile_day(
+        cli, web, dns, gateway=gateway, rows=_ROWS_2026_12_10, day="2026-12-10"
+    )
+
+    failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
+    assert (exit_code, failed) == (1, [failed_model])
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_text_report_names_the_model_whose_gateway_spend_is_out_of_band(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """The text output shows the gateway spend of each model and marks the failed one, so the
+    failed Job names the cause (#9405)."""
+    dns.add("prometheus.example.com", PUBLIC_ADDRESS)
+    dns.add("openrouter.ai", PUBLIC_ADDRESS)
+    web.serve(
+        lambda request: (
+            httpx2.Response(200, json=_prometheus_by_model({FLASH: "1.9050", DATED: "4.2490"}))
+            if request.url.path == "/api/v1/query"
+            else None
+        )
+    )
+    web.respond(
+        "GET",
+        "https://openrouter.ai/api/v1/activity?date=2026-12-10",
+        200,
+        {"data": _ROWS_2026_12_10},
+    )
+
+    result = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-12-10", env=ENV)
+
+    lines = {
+        line.split(" (")[0].strip(): line for line in result.output.splitlines() if " (" in line
+    }
+    assert (
+        result.exit_code,
+        "gateway=$1.9050 USD" in lines[FLASH],
+        "[GATEWAY OUT OF BAND]" in lines[FLASH],
+        "[GATEWAY OUT OF BAND]" in lines[DATED],
+    ) == (1, True, False, True)

@@ -20,8 +20,9 @@ from devops_cli.prometheus.client import PrometheusClient
 
 OPENROUTER_ACTIVITY_URL: Final[str] = "https://openrouter.ai/api/v1/activity"
 OPENROUTER_PROMQL_QUERY: Final[str] = (
-    'sum(increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))'
+    'sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))'
 )
+UNKNOWN_MODEL_NAME: Final[str] = "unknown"
 DEFAULT_OPENROUTER_TOLERANCE_PERCENT: Final[float] = 5.0
 DEFAULT_OPENROUTER_MODEL_MIN_DIFF_USD: Final[float] = 0.01
 DEFAULT_OPENROUTER_MODEL_BAND_PERCENT: Final[float] = 5.0
@@ -41,6 +42,8 @@ class OpenRouterModelReconcile:
     difference_usd: float | None
     unpriced: bool
     within_band: bool
+    gateway_usd: float = 0.0
+    gateway_within_band: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,20 +89,40 @@ def _within_band(usage_usd: float, configured_usd: float, *, upper_bound: bool) 
     return (difference_usd if upper_bound else abs(difference_usd)) <= allowed_diff
 
 
-def _extract_scalar(payload: dict[str, Any]) -> float:
+def _gateway_within_band(
+    usage_usd: float, gateway_usd: float, *, upper_bound: bool, tolerance_percent: float
+) -> bool:
+    """Whether the gateway spend of a model is within `max(0.01 USD, tolerance of billed usage)`
+    of its billed `usage`. For an upper-bound price the check is one-sided: a gateway spend above
+    the billed cost is the ceiling at work, and only a gateway that records less fails (#6165,
+    #9405). A model with an exact price fails on both sides."""
+    difference_usd = gateway_usd - usage_usd
+    allowed_diff = max(
+        DEFAULT_OPENROUTER_MODEL_MIN_DIFF_USD, (tolerance_percent / 100.0) * abs(usage_usd)
+    )
+    if upper_bound:
+        return difference_usd >= -allowed_diff
+    return abs(difference_usd) <= allowed_diff
+
+
+def _extract_model_spend(payload: dict[str, Any]) -> dict[str, float]:
+    """Read the vector of a `sum by (model)` query into the spend of each model. A series with no
+    `model` label counts under `unknown`, as an Activity row with no model does."""
     data = payload.get("data")
-    if not isinstance(data, dict):
-        return 0.0
-    results = data.get("result")
-    if not isinstance(results, list) or not results:
-        return 0.0
-    first = results[0]
-    if not isinstance(first, dict):
-        return 0.0
-    value = first.get("value")
-    if not isinstance(value, (list, tuple)) or len(value) < 2:
-        return 0.0
-    return float(value[1])
+    results = data.get("result") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        return {}
+    spend: dict[str, float] = defaultdict(float)
+    for series in results:
+        if not isinstance(series, dict):
+            continue
+        value = series.get("value")
+        if not isinstance(value, (list, tuple)) or len(value) < 2:
+            continue
+        metric = series.get("metric")
+        model = str(metric.get("model") or "").strip() if isinstance(metric, dict) else ""
+        spend[model or UNKNOWN_MODEL_NAME] += float(value[1])
+    return dict(spend)
 
 
 def gateway_openrouter_spend(
@@ -108,11 +131,12 @@ def gateway_openrouter_spend(
     prometheus_url: str,
     level: EgressLevel,
     timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
-) -> float:
-    """Query Prometheus at next UTC midnight for the day's OpenRouter gateway spend."""
+) -> dict[str, float]:
+    """Query Prometheus at next UTC midnight for the OpenRouter gateway spend of the day, for each
+    model."""
     with PrometheusClient(prometheus_url, level, timeout=timeout) as client:
         payload = client.query(OPENROUTER_PROMQL_QUERY, at=evaluation_timestamp(day))
-    return _extract_scalar(payload)
+    return _extract_model_spend(payload)
 
 
 def openrouter_activity_rows(
@@ -166,12 +190,19 @@ def summarize_openrouter_models(
     rows: Sequence[Mapping[str, Any]],
     *,
     pricing_registry: PricingRegistry | None = None,
+    gateway_spend: Mapping[str, float] | None = None,
+    tolerance_percent: float = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
 ) -> tuple[OpenRouterModelReconcile, ...]:
-    """Aggregate activity rows by model and check billed vs configured cost within band."""
+    """Aggregate activity rows by model and check billed vs configured cost within band. Check
+    the gateway spend of each model against its billed usage too; a model that only the gateway
+    knows has no row and no billed usage (#9405)."""
+    gateway_by_model = gateway_spend or {}
     grouped: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for row in rows:
-        model_name = str(row.get("model") or "").strip() or "unknown"
+        model_name = str(row.get("model") or "").strip() or UNKNOWN_MODEL_NAME
         grouped[model_name].append(row)
+    for model_name in gateway_by_model:
+        grouped.setdefault(model_name, [])
 
     registry = pricing_registry or PricingRegistry()
     summaries: list[OpenRouterModelReconcile] = []
@@ -192,6 +223,13 @@ def summarize_openrouter_models(
         usage_usd = sum(float(row.get("usage") or 0.0) for row in model_rows)
 
         pricing = registry.get_pricing(model_name)
+        model_gateway_usd = gateway_by_model.get(model_name, 0.0)
+        gateway_within_band = _gateway_within_band(
+            usage_usd,
+            model_gateway_usd,
+            upper_bound=pricing.upper_bound,
+            tolerance_percent=tolerance_percent,
+        )
         if pricing.source == CONST_PRICING_SOURCE_UNKNOWN:
             summaries.append(
                 OpenRouterModelReconcile(
@@ -205,6 +243,8 @@ def summarize_openrouter_models(
                     difference_usd=None,
                     unpriced=True,
                     within_band=True,
+                    gateway_usd=model_gateway_usd,
+                    gateway_within_band=gateway_within_band,
                 )
             )
             continue
@@ -228,6 +268,8 @@ def summarize_openrouter_models(
                 within_band=_within_band(
                     usage_usd, configured_usd, upper_bound=pricing.upper_bound
                 ),
+                gateway_usd=model_gateway_usd,
+                gateway_within_band=gateway_within_band,
             )
         )
     return tuple(summaries)
@@ -244,8 +286,11 @@ def reconcile_openrouter_spend(
     timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
     pricing_registry: PricingRegistry | None = None,
 ) -> OpenRouterReconcileResult:
-    """Compare gateway Prometheus spend against OpenRouter activity spend and model rates."""
-    gateway_usd = gateway_openrouter_spend(
+    """Compare gateway Prometheus spend against OpenRouter activity spend and model rates. The
+    gateway check runs for each model, because the upper-bound price of a model puts the gateway
+    spend above the billed cost on purpose, and that excess must not hide a model that the
+    gateway does not record (#9405)."""
+    gateway_by_model = gateway_openrouter_spend(
         day,
         prometheus_url=prometheus_url,
         level=prometheus_level,
@@ -258,7 +303,13 @@ def reconcile_openrouter_spend(
         timeout=timeout,
     )
     activity_usd = sum(float(row.get("usage") or 0.0) for row in rows)
-    models = summarize_openrouter_models(rows, pricing_registry=pricing_registry)
+    models = summarize_openrouter_models(
+        rows,
+        pricing_registry=pricing_registry,
+        gateway_spend=gateway_by_model,
+        tolerance_percent=tolerance_percent,
+    )
+    gateway_usd = sum(gateway_by_model.values())
     diff = percentage_difference(gateway_usd, activity_usd)
     return OpenRouterReconcileResult(
         day=day,
@@ -266,6 +317,6 @@ def reconcile_openrouter_spend(
         activity_usd=activity_usd,
         difference_percent=diff,
         tolerance_percent=tolerance_percent,
-        within_tolerance=diff <= tolerance_percent,
+        within_tolerance=all(entry.gateway_within_band for entry in models),
         models=models,
     )

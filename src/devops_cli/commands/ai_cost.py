@@ -1188,6 +1188,8 @@ def cost_reconcile_openrouter(
                             "difference_usd": entry.difference_usd,
                             "unpriced": entry.unpriced,
                             "within_band": entry.within_band,
+                            "gateway_usd": entry.gateway_usd,
+                            "gateway_within_band": entry.gateway_within_band,
                         }
                         for entry in result.models
                     ],
@@ -1203,15 +1205,20 @@ def cost_reconcile_openrouter(
                 f"prompt={entry.prompt_tokens}, cached={entry.cached_tokens}, "
                 f"completion={entry.completion_tokens}"
             )
+            gateway_note = "" if entry.gateway_within_band else " [GATEWAY OUT OF BAND]"
+            gateway_part = f"gateway=${entry.gateway_usd:.4f} USD{gateway_note}"
             if entry.unpriced or entry.configured_usd is None or entry.difference_usd is None:
-                line = f"  {entry.model} ({providers}) [{tokens}]: usage=${entry.usage_usd:.4f} USD, unpriced"
+                line = (
+                    f"  {entry.model} ({providers}) [{tokens}]: "
+                    f"usage=${entry.usage_usd:.4f} USD, unpriced, {gateway_part}"
+                )
             else:
                 band_note = "" if entry.within_band else " [OUT OF BAND]"
                 line = (
                     f"  {entry.model} ({providers}) [{tokens}]: "
                     f"usage=${entry.usage_usd:.4f} USD, "
                     f"configured=${entry.configured_usd:.4f} USD, "
-                    f"diff={entry.difference_usd:+.4f} USD{band_note}"
+                    f"diff={entry.difference_usd:+.4f} USD{band_note}, {gateway_part}"
                 )
             write_stdout(line + "\n")
 
