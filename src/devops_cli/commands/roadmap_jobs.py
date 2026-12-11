@@ -370,7 +370,7 @@ def resolve_cmd(
     cap = SpendCap(limit_usd=limits.run_cap_usd)
     with _exit_on_failure("Could not resolve open questions"):
         model = get_task_model("refine")
-        for target in targets:
+        for index, target in enumerate(targets):
             _, store = _open_store(target)
             candidates = job.select_resolve_candidates(
                 store, item_number=item, limit=remaining, now=now
@@ -403,6 +403,12 @@ def resolve_cmd(
                         question_chain=question_class_of(settings),
                     )
                 remaining -= len(candidates)
+            # Stop before the next repository when the cap has no room for the next model call.
+            # The run then lists and clones no later repository. The items of those repositories
+            # wait for a later run, also the items whose questions need no model call.
+            more = remaining > 0 and index < len(targets) - 1
+            if more and result.stopped is None and not cap.allows():
+                result = replace(result, stopped="spend_cap")
             write_stdout(
                 MESSAGES.roadmap.resolve_repo_heading.format(repo=target)
                 + "\n"

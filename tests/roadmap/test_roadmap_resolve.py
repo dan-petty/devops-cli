@@ -277,6 +277,30 @@ def _fake_clones(git_fake: GitFake) -> dict[Path, str]:
     return clones
 
 
+def _install_priced_answerer(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Install an answer run whose one model call costs 0.10 USD of the cap of the run. Returns
+    the titles of the items that it answers, in order."""
+    answered: list[str] = []
+
+    class PricedAnswerer:
+        """An answer run of one model call that costs 0.10 USD of the cap that the run gives."""
+
+        def __init__(self, *, cap: SpendCap, **_: Any) -> None:
+            self.cap = cap
+
+        def answer(self, item: Item, questions: Any) -> AnswerReply | None:
+            self.cap.check()
+            self.cap.observe({"cost_usd": 0.10})
+            answered.append(item.title)
+            return AnswerReply()
+
+        def refutes(self, answer: str, quotes: Any) -> bool:
+            return False
+
+    monkeypatch.setattr(resolve_answer_mod, "AgentAnswerer", PricedAnswerer)
+    return answered
+
+
 def _clone_calls(git_fake: GitFake) -> list[tuple[str, ...]]:
     return [call.argv for call in git_fake.calls if call.argv[:2] == ("git", "clone")]
 
@@ -469,38 +493,59 @@ def test_resolve_spend_cap_counts_the_spend_of_all_repos(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`roadmap.resolve.run_cap_usd` (0.10 USD) bounds the spend of the whole run: when the answer
-    in the first repository spends it, the next repository gets no answer and the run stops there
-    (#8884)."""
+    """`roadmap.resolve.run_cap_usd` (0.10 USD) bounds the spend of the whole run. The answer in
+    the first repository spends it. The run then stops before the next repository and names the
+    stop. It does not list or clone the next repository (#8884)."""
     config(service={"repos": [_ONE, _TWO, _THREE]})
     opened = _install_repo_stores(_repo_stores(1, 1, 1))
-    _fake_clones(git_fake)
-    answered: list[str] = []
-
-    class PricedAnswerer:
-        """An answer run of one model call that costs 0.10 USD of the cap that the run gives."""
-
-        def __init__(self, *, cap: SpendCap, **_: Any) -> None:
-            self.cap = cap
-
-        def answer(self, item: Item, questions: Any) -> AnswerReply | None:
-            self.cap.check()
-            self.cap.observe({"cost_usd": 0.10})
-            answered.append(item.title)
-            return AnswerReply()
-
-        def refutes(self, answer: str, quotes: Any) -> bool:
-            return False
-
-    monkeypatch.setattr(resolve_answer_mod, "AgentAnswerer", PricedAnswerer)
+    clones = _fake_clones(git_fake)
+    answered = _install_priced_answerer(monkeypatch)
     monkeypatch.chdir(tmp_path)
 
     result = cli("roadmap", "resolve", "--plan", "--limit", "3")
 
     assert result.exit_code == 0, result.output
     assert answered == [f"fix(a): {_ONE} item 0"]
-    assert opened == [_ONE, _TWO]
+    assert opened == [_ONE]
+    assert list(clones.values()) == [_ONE]
     assert "The run stopped before its last item: spend_cap." in result.output
+
+
+@pytest.mark.parametrize(
+    ("limit", "eligible", "repos"),
+    [
+        pytest.param("1", (1, 1), [_ONE], id="limit-taken-in-first-repo"),
+        pytest.param("3", (0, 1), [_ONE, _TWO], id="cap-spent-in-last-repo"),
+    ],
+)
+def test_resolve_spent_cap_with_no_next_work_names_no_stop(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limit: str,
+    eligible: tuple[int, ...],
+    repos: list[str],
+) -> None:
+    """The answer of the last item spends the cap, but the run has no more items or no next
+    repository. Thus the cap stops nothing, and the plan names no stop (#9392)."""
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores(_repo_stores(*eligible))
+    clones = _fake_clones(git_fake)
+    answered = _install_priced_answerer(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan", "--limit", limit)
+
+    assert result.exit_code == 0, result.output
+    assert answered == [f"fix(a): {repos[-1]} item 0"]
+    assert opened == repos
+    assert list(clones.values()) == [repos[-1]]
+    assert "The run stopped before its last item" not in result.output
 
 
 def test_resolve_with_empty_service_repos_exits_0_and_sends_nothing(
