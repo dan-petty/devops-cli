@@ -454,9 +454,7 @@ def _rejected_item(
     return number
 
 
-def _selection(
-    store: InMemoryRoadmapStore, repo: StageRepo, *, item: int | None = None
-) -> StageSelection:
+def _selection(store: InMemoryRoadmapStore, repo: StageRepo) -> StageSelection:
     return read_stage_selection(
         store,
         repo=STAGE_REPO,
@@ -464,7 +462,6 @@ def _selection(
         filters=parse_filters(("status=ready",)),
         limit=3,
         planned_limit=20,
-        item_number=item,
     ).selection
 
 

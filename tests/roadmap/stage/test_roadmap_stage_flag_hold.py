@@ -33,13 +33,12 @@ def _flag(store: InMemoryRoadmapStore, number: int, *, ago: timedelta) -> None:
     store.set_marks(item, {IntakeRecordKey.DUPLICATE_OF: flag.encoded()})
 
 
-def _round(store: InMemoryRoadmapStore, *, item: int | None = None) -> tuple[list[int], dict]:
+def _round(store: InMemoryRoadmapStore) -> tuple[list[int], dict]:
     selection = select_stageable(
         store,
         filters=parse_filters(()),
         holder_of=lambda _issue, _branch: None,
         planned=NO_PLANS,
-        item_number=item,
         limit=5,
         planned_limit=20,
         now=NOW,

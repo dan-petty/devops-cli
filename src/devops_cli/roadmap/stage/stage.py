@@ -23,8 +23,8 @@ the wait of its failure class ago (`RETRY_AFTER`; its record holds `stage.failed
 `stage.failed_error`, `stage.failed_step` and `stage.failed_class`, #3493, #4056), and an item whose
 record holds `stage.needs_split` made with the file cap of now (`stage.file_cap`): a stop under
 another measure does not count. A run takes at most `--limit`
-items, highest priority first. `--item` takes the one item it names when that item is open and
-Ready.
+items, highest priority first. A stage Job (`--job-item`) takes the one item it names when that
+item is open and Ready, and keeps every rule of the round.
 
 **Refused plans.** The job counts the `plan_defect` and `plan_unreadable` failures of an item on the same body
 (`stage.plan_defects`, #4491, #5214). The failure that reaches `roadmap.stage.plan_defect_limit` (#5440)
@@ -397,7 +397,7 @@ class StageSelection:
     """The items one run stages, and those it leaves out with their reasons. `beyond` holds the
     numbers of the items that pass every rule but come after the limit (see `walk_named`).
     `queue` counts the open items that the filter names, before the rules of each item and the
-    limit: the queue of the stage row (#5470). The selection of a named item has none."""
+    limit: the queue of the stage row (#5470). The selection of the item of a stage Job has none."""
 
     selected: tuple[StageTarget, ...] = ()
     left_out: tuple[LeftOut, ...] = ()
@@ -480,8 +480,7 @@ class _Judge:
 
     def _no_openspec(self, _item: Item) -> str | None:
         """The default branch holds no `openspec/config.yaml` (#4629): a plan is an OpenSpec change,
-        so the job holds every item until onboarding adds the file. `--item` does not overrule
-        this hold."""
+        so the job holds every item until onboarding adds the file."""
         if CONST_OPENSPEC_CONFIG_PATH not in self._missing:
             return None
         return MESSAGES.roadmap.stage_left_no_openspec.format(
@@ -601,7 +600,7 @@ class _Judge:
     def _stage_job(self, item: Item) -> str | None:
         """A stage Job works on the item (#4559): the list of the Jobs of the Service shows one
         that runs, or the check-out of the item names a Job that is not the Job of this pod. The
-        Job list is the lock, so a person's `--item` keeps the rule too."""
+        Job list is the lock."""
         held = self._busy.get(item.number) or item.job_record.get(StageRecordKey.JOB)
         if held is None or held == self._job:
             return None
@@ -613,7 +612,7 @@ class _Judge:
 
     def _queue_full(self, item: Item) -> str | None:
         """The queue of Planned items is at its limit (#3487): the job plans only a P0 or P1 item
-        (#3692). `--item` overrules it, as it overrules a recorded split."""
+        (#3692)."""
         if not self._queue.full or item.priority in CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES:
             return None
         return MESSAGES.roadmap.stage_left_planned_limit.format(
@@ -1356,7 +1355,6 @@ def read_stage_round(
     inspect_checkout(source, repo)  # refuses a clone whose origin is not `repo`
     heads = read_remote_heads(source)
     planned = read_planned_changes(source, operation=_GIT_OPERATION)
-    only = item_number
     rejections = Rejections()
     removals: tuple[Removal, ...] = ()
     kept: tuple[KeptBranch, ...] = ()
@@ -1365,11 +1363,11 @@ def read_stage_round(
     if cleanup:
         rejections = _rejections(store, repo, source, heads, planned, item_number)
         heads = _heads_after(heads, (found.branch for found in rejections.found))
-        removals, kept = _reconcile(store, source, heads, only)
+        removals, kept = _reconcile(store, source, heads, item_number)
         orphans, orphans_kept = _orphans(
-            store, source, heads, now or datetime.now(UTC), only=only, job=job
+            store, source, heads, now or datetime.now(UTC), only=item_number, job=job
         )
-    resets = tuple(item for item in _items_of(store, only) if item.foreign_record)
+    resets = tuple(item for item in _items_of(store, item_number) if item.foreign_record)
     settings = load_settings().roadmap.stage
     with observe_step(repo, _ROW, StepName.SELECT):
         sha, _, planned, selection, missing = read_stage_selection(
