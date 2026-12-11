@@ -142,6 +142,22 @@ def test_upsert_refuses_a_blank_source_url_and_names_it(qdrant: Any, embedder: A
     assert _calls(qdrant, "upsert_points") == []
 
 
+def test_upsert_refuses_empty_or_whitespace_text_and_writes_no_point(
+    qdrant: Any, embedder: Any
+) -> None:
+    """A fetched page with empty or whitespace-only text is refused before any write (#7058)."""
+    store = _store(qdrant, embedder)
+
+    for text, url in (("", _URL), ("   \n\t  ", _LIVE_URL)):
+        with pytest.raises(ValidationError) as caught:
+            store.upsert(_page(text, url=url), _QUESTION)
+        assert caught.value.details["field"] == "text"
+
+    assert _points(qdrant, store) == []
+    assert _calls(qdrant, "upsert_points") == []
+    assert _calls(qdrant, "set_payload") == []
+
+
 def test_upsert_of_a_changed_text_replaces_the_text(qdrant: Any, embedder: Any) -> None:
     store = _store(qdrant, embedder)
     store.upsert(_page(), _QUESTION)
