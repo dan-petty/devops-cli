@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict
 
+from devops_cli.core.api_fields import api_field_hint
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.telemetry.usage_errors import (
     LOG_BODY,
@@ -428,6 +429,16 @@ def _matched_passthrough_candidate_tool(
     return True, group_tool
 
 
+def _merge_suggestion(best_suggestion: str | None, api_hint: str | None) -> str | None:
+    if not api_hint:
+        return best_suggestion
+    if not best_suggestion:
+        return api_hint
+    if api_hint in best_suggestion:
+        return best_suggestion
+    return f"{best_suggestion}; {api_hint}"
+
+
 def _classify_group(
     kind: UsageErrorKind,
     command_path: str,
@@ -439,10 +450,15 @@ def _classify_group(
     never_wrapped: frozenset[str],
     group_tools: Mapping[str, str],
 ) -> tuple[ProposalClass, str | None]:
+    api_hint = (
+        api_field_hint(command_path, name)
+        if kind == UsageErrorKind.UNKNOWN_OPTION and name
+        else None
+    )
     if _is_resolved_now(kind, command_path, name):
         return ProposalClass.RESOLVED, best_suggestion
     if hinted_any or (name is not None and (command_path, name) in hint_pairs):
-        return ProposalClass.HINTED, best_suggestion
+        return ProposalClass.HINTED, _merge_suggestion(best_suggestion, api_hint)
     is_passthrough, group_tool = _matched_passthrough_candidate_tool(
         kind, command_path, name, passthrough_paths, never_wrapped, group_tools
     )
@@ -451,9 +467,9 @@ def _classify_group(
             group_tool if group_tool is not None else best_suggestion
         )
     if best_suggestion:
-        return ProposalClass.ALIAS_CANDIDATE, best_suggestion
+        return ProposalClass.ALIAS_CANDIDATE, _merge_suggestion(best_suggestion, api_hint)
     if kind == UsageErrorKind.UNKNOWN_OPTION:
-        return ProposalClass.FLAG_CANDIDATE, best_suggestion
+        return ProposalClass.FLAG_CANDIDATE, api_hint
     if kind == UsageErrorKind.UNKNOWN_COMMAND:
         return ProposalClass.FEATURE_CANDIDATE, best_suggestion
     return ProposalClass.HELP_CANDIDATE, best_suggestion
