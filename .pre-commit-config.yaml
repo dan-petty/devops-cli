@@ -370,15 +370,16 @@ repos:
 
       - id: image-scan-paths
         name: image-scan-paths (ci.yml and image-scan-pr.yml)
-        entry: >-
-          timeout 5 bash -euo pipefail -c '
-          pr=$(yq -r ".on.pull_request.paths[]" .github/workflows/image-scan-pr.yml | sed "s|/\*\*$||" | sort);
-          jobs=$(yq -r ".jobs | to_entries[] | select(.value.steps[]?.env.IMAGE_CONTENT_PATHS != null) | .key" .github/workflows/ci.yml);
-          test -n "$jobs";
-          for job in $jobs; do
-            ci=$(yq -r ".jobs[\"$job\"].steps[].env.IMAGE_CONTENT_PATHS | select(. != null)" .github/workflows/ci.yml | sed "/^[[:space:]]*$/d" | sort);
-            diff -u <(printf "%s\n" "$ci") <(printf "%s\n" "$pr") || exit 1;
-          done'
+        entry: timeout 3 bash -euo pipefail -c
+        args:
+          - >-
+            pr=$(yq -r ".on.pull_request.paths[]" .github/workflows/image-scan-pr.yml | sed "s|/\*\*$||" | sort);
+            jobs=$(yq -r ".jobs | to_entries[] | select(.value.steps[]?.env.IMAGE_CONTENT_PATHS != null) | .key" .github/workflows/ci.yml);
+            test -n "$jobs";
+            for job in $jobs; do
+              ci=$(yq -r ".jobs[\"$job\"].steps[].env.IMAGE_CONTENT_PATHS | select(. != null)" .github/workflows/ci.yml | sed "/^[[:space:]]*$/d" | sort);
+              diff -u <(printf "%s\n" "$ci") <(printf "%s\n" "$pr") || exit 1;
+            done
         language: unsupported
         files: ^\.github/workflows/(ci|image-scan-pr)\.yml$
         pass_filenames: false
