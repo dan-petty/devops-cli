@@ -133,3 +133,65 @@ def test_valkey_roadmap_check_cli_exits_0_when_passing(
 
     result = runner.invoke(k8s_app, ["valkey-roadmap-check"])
     assert result.exit_code == 0
+
+
+def test_valkey_roadmap_check_live_helpers_cover_perimeter_acl_appendonly_and_runner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from devops_cli.commands.k8s.valkey_roadmap_check import (
+        _default_perimeter_blocked,
+        _live_acl_check,
+        _live_appendonly,
+        _run_live_checks,
+    )
+    from devops_cli.exceptions import ValkeyError
+
+    monkeypatch.setattr(
+        "devops_cli.commands.k8s.valkey_roadmap_check.probe_from_pod",
+        lambda **_kwargs: [SimpleNamespace(reached=False)],
+    )
+    assert _default_perimeter_blocked(None) is True
+
+    class _FakeClient:
+        def __init__(self, responses: list[object]) -> None:
+            self._responses = list(responses)
+
+        def execute(self, *_args: object) -> object:
+            item = self._responses.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+    ok, msg = _live_acl_check(
+        _FakeClient(["PONG"]),  # type: ignore[arg-type]
+        _FakeClient(["PONG", ValkeyError("NOPERM")]),  # type: ignore[arg-type]
+    )
+    assert (ok, "refused delivery write" in msg) == (True, True)
+
+    bad_auth, auth_msg = _live_acl_check(
+        _FakeClient([ValkeyError("WRONGPASS")]),  # type: ignore[arg-type]
+        _FakeClient([]),  # type: ignore[arg-type]
+    )
+    assert (bad_auth, "ACL auth failed" in auth_msg) == (False, True)
+
+    bad_write, write_msg = _live_acl_check(
+        _FakeClient(["PONG"]),  # type: ignore[arg-type]
+        _FakeClient(["PONG", "OK"]),  # type: ignore[arg-type]
+    )
+    assert (bad_write, "allowed to write" in write_msg) == (False, True)
+
+    assert _live_appendonly(_FakeClient([{"appendonly": "yes"}])) == "yes"  # type: ignore[arg-type]
+    assert _live_appendonly(_FakeClient([["appendonly", "no"]])) == "no"  # type: ignore[arg-type]
+    assert _live_appendonly(_FakeClient(["unexpected"])) == ""  # type: ignore[arg-type]
+    assert _live_appendonly(_FakeClient([ValkeyError("down")])) == "unreadable"  # type: ignore[arg-type]
+
+    server = _server(with_sentinel=True)
+    client = valkey_client_on(server)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.shared_state.shared_state_client",
+        lambda: client,
+    )
+    rows = _run_live_checks(context=None, installation="42", init_sentinel=False)
+    assert len(rows) == 6
