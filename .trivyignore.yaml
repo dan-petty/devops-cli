@@ -1,54 +1,25 @@
 misconfigurations:
-  - id: KSV-0013
-    paths:
-      - k8s/devops/cronjob-openrouter-reconcile.yaml
-    statement: Untagged runner image; Argo CD Image Updater sets digest in Application devops (#7778)
-    expired_at: 2026-12-02
-  - id: KSV-0013
-    paths:
-      - k8s/devops/cronjob-repos-drift.yaml
-    statement: Untagged runner image; Argo CD Image Updater sets digest in Application devops (#7562)
-    expired_at: 2026-12-01
-  - id: KSV-0013
-    paths:
-      - k8s/devops/cronjob-runner.yaml
-      - k8s/devops/cronjob-stage.yaml
-      - k8s/devops/cronjob.yaml
-      - k8s/devops/mcp-server/deployment.yaml
-      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
-      - k8s/devops/roadmap-service/deployment.yaml
-    statement: Untagged project images; Argo CD Image Updater sets the digest in Application devops (#4409)
-    expired_at: 2026-12-03
   - id: KSV-0020
-    paths: &project-workloads
-      - k8s/devops/cronjob-openrouter-reconcile.yaml
-      - k8s/devops/cronjob-repos-drift.yaml
-      - k8s/devops/cronjob-runner.yaml
-      - k8s/devops/cronjob-stage.yaml
-      - k8s/devops/cronjob.yaml
-      - k8s/devops/mcp-server/deployment.yaml
+    paths: &uid-1000-workloads
       - k8s/devops/roadmap-service/cronjob-planner-run.yaml
       - k8s/devops/roadmap-service/deployment.yaml
-    statement: The project images own their files as 1000:1000; each pod runs as 1000 with a read-only root and no capability (#4409)
+    statement: The planner run Job must run as 1000 by the admission policy roadmap-service-jobs, and the Service pod keeps 1000 for its local-path volume, which ignores fsGroup (#8954)
     expired_at: 2026-12-03
   - id: KSV-0021
-    paths: *project-workloads
-    statement: The project images own their files as 1000:1000; each pod runs as group 1000 with a read-only root and no capability (#4409)
+    paths: *uid-1000-workloads
+    statement: Same cause as KSV-0020; the planner run Job and the Service pod run as group 1000 (#8954)
     expired_at: 2026-12-03
   - id: KSV-0125
-    paths: *project-workloads
-    statement: Project images from ghcr.io/dan-petty that CI of this repository builds; the check trusts only cloud registries by default (#4409)
-    expired_at: 2026-12-03
-  - id: KSV-01010
     paths:
-      - k8s/devops/configmap.yaml
-      - k8s/devops/configmap-sandbox.yaml
-    statement: The check matches the key valkey and the Valkey ACL user brain; no password is in the ConfigMap, Secret devops-cli holds them (#4409)
-    expired_at: 2026-12-03
-  - id: KSV-0036
-    paths:
+      - k8s/devops/cronjob-openrouter-reconcile.yaml
+      - k8s/devops/cronjob-repos-drift.yaml
+      - k8s/devops/cronjob-runner.yaml
+      - k8s/devops/cronjob-stage.yaml
+      - k8s/devops/cronjob.yaml
+      - k8s/devops/mcp-server/deployment.yaml
+      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
       - k8s/devops/roadmap-service/deployment.yaml
-    statement: The pod sets automountServiceAccountToken false and mounts a projected token to create Jobs; the check reads the Deployment spec (#4409)
+    statement: Project images from ghcr.io/dan-petty that CI of this repository builds; the check trusts only cloud registries by default (#4409)
     expired_at: 2026-12-03
   - id: KSV-0048
     paths:
