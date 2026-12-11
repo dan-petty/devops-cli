@@ -140,7 +140,7 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _devtools("kube-linter", "gate:static", "hook:kube-linter", check=("kube-linter", "version")),
     _devtools("kubeconform", "gate:static", "hook:kubeconform", check=("kubeconform", "-v")),
     _devtools("osv-scanner", "gate:static", "hook:osv-scanner"),
-    _devtools("npm", "job", "hook:openspec-validate", "hook:openspec-archived"),
+    _devtools("npm", "job"),
     _devtools("zsh", "test:live"),
     _devtools("ps", "test:live"),
     # The scanners of the review, which the direct executor runs in the pod of the Job (#3827).

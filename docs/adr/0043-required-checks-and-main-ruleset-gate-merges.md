@@ -67,3 +67,5 @@ Chosen option: "Aggregate required checks (`Static Analysis`, `Tests & Coverage`
 2026-12-04: Fact out of date: pre-commit hooks, `make lint` and `make test` replace the `devops ci` rows and the pre-push list, and ruleset `quality` holds `code_quality` and `code_coverage` (#8127, #8164).
 
 2026-12-05: Fact out of date: `devops gh branch-protection` is removed; the OpenTofu root `tf/github/dan-petty`, onboard row 10 and the `repos-drift` Job read the ruleset (#5329).
+
+2026-12-11: Fact out of date: `OpenSpec` is a required check on `main` alongside `Static Analysis`, `Tests & Coverage`, and `Semantic PR title` (#8137).

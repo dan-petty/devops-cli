@@ -63,9 +63,9 @@ mutate:
 build:
 	uv build --quiet
 
-# Style Dictionary at the version that package-lock.json pins: `npm ci --ignore-scripts` at the root
-# installs it into node_modules/.bin (#6409). docs/DESIGN.md gives the steps.
-STYLE_DICTIONARY ?= node_modules/.bin/style-dictionary
+# Style Dictionary on PATH (the devtools image installs it in /usr/local/bin, and the devcontainer
+# puts node_modules/.bin first on PATH, #8137). docs/DESIGN.md gives the steps.
+STYLE_DICTIONARY ?= style-dictionary
 
 # The token build: design/tokens/*.tokens.json to docs/assets/css/tokens-*.css,
 # src/devops_cli/design/tokens-*.{css,json}, and src/devops_cli/design/hosted/*.css

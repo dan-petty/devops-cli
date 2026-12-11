@@ -43,7 +43,7 @@ A page selects its theme with the CSS files: `tokens-light.css` on `:root`, `tok
 
 ### Install Style Dictionary
 
-Style Dictionary is a devDependency of `package.json`, and `package-lock.json` pins it with each package that it needs (#6409). The hook `osv-scanner` audits that lockfile. `npm ci --ignore-scripts` at the root of the checkout installs it into `node_modules/.bin`, and `make` calls it from there, so a `style-dictionary` on `PATH`, such as the one of the devtools image, has no effect on the build. The devcontainer runs `npm ci --ignore-scripts` at post-create. In a new worktree or on another host, run:
+Style Dictionary is a devDependency of `package.json`, and `package-lock.json` pins it with each package that it needs (#6409). The hook `osv-scanner` audits that lockfile. `make design-tokens` runs `style-dictionary` from `PATH` (provided by `/usr/local/bin` in the devtools image, or `node_modules/.bin` when installed locally, #8137). The devcontainer runs `npm ci --ignore-scripts` at post-create and puts `node_modules/.bin` first on `PATH`. On another host without the devtools image, run:
 
 ```bash
 npm ci --ignore-scripts
@@ -65,7 +65,7 @@ Renovate's npm manager proposes each new release of Style Dictionary, and the CI
 
 ### Checks
 
-- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It installs the lock, runs `make design-tokens`, fails when an output is not the build, and runs `tests/design`. It takes less than 1 minute.
+- **The CI job "Design Tokens"** in `.github/workflows/design-tokens.yml` starts on a pull request that changes a file of its native `on.pull_request.paths` filter: `design/`, the lock, `src/devops_cli/design/`, `docs/assets/css/`, `.github/labels.yml`, the `Makefile` or `.github/workflows/design-tokens.yml`. It runs in the devtools image (no `npm ci` step), runs `make design-tokens`, fails when an output is not the build, and runs `tests/design`. It takes less than 1 minute.
 - **`tests/design`** checks with coloraide:
   1. The light and the dark theme hold the same names in the sources, in the flat JSON and in each CSS file.
   2. The `hex` of each source color is the color of its `components`.

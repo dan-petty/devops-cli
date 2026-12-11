@@ -32,18 +32,20 @@ env:
   UV_MANAGED_PYTHON: "1"
 
 jobs:
-  # The token build of docs/DESIGN.md: the pinned Style Dictionary builds the token files of
-  # design/tokens/ with the configs of design/sd/, and the job fails when a committed output is not
-  # the build, or when a test of tests/design fails. npm installs the lock outside the checkout, so
-  # no node_modules shows in the diff. The design tests run in one process: they take seconds, and
-  # pytest workers take longer to start. Each step limit is shorter than the job limit, and the
-  # bound of one design test is shorter than its step, so pytest-timeout names a test that hangs.
+  # The token build of docs/DESIGN.md: the devtools image provides `style-dictionary` on PATH
+  # (#8137). `make design-tokens` builds the token files of design/tokens/ with the configs of
+  # design/sd/, and the job fails when a committed output differs from the build or when a test of
+  # tests/design fails. The design tests run in one process: they take seconds, and pytest workers
+  # take longer to start. Each step limit is shorter than the job limit, and the bound of one design
+  # test is shorter than its step, so pytest-timeout names a test that hangs.
   design-tokens:
     name: Design Tokens
     if: >-
       !(startsWith(github.head_ref, 'release-please--')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/dan-petty/devtools:1.12.5@sha256:99c7b61cd662d38f9bc25d12f928278ad946d5941d9e0430595814f1a8494f1f
     timeout-minutes: 5
     permissions:
       contents: read
@@ -59,15 +61,6 @@ jobs:
         with:
           cache-suffix: design-tokens
           save-uv-cache: "false"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
-      - name: Install Style Dictionary
-        timeout-minutes: 2
-        run: npm ci --ignore-scripts
 
       - name: Build the Design Tokens
         timeout-minutes: 1
