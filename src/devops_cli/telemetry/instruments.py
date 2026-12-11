@@ -829,8 +829,9 @@ BRAIN_FIRST_READS_TOTAL = Instrument(
     "devops_cli_brain_first_reads_total",
     InstrumentKind.COUNTER,
     "1",
-    "Alternatives checks whose item the brain index held no entry for, so the check ran with "
-    "no entry of its item and wrote the first one (#4676), by row",
+    "First brain reads of alternatives checks (#7388) and items whose first entry brain-sync "
+    "wrote (#4676), by row and result (answered, partial or none for a check read; no result "
+    "label for a sync count)",
 )
 BRAIN_TASK_RUNS_TOTAL = Instrument(
     "devops_cli_brain_task_runs_total",

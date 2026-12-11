@@ -238,6 +238,7 @@ from devops_cli.roadmap.stores.store import (
 )
 from devops_cli.roadmap.trust import is_trusted, trusted_replies
 from devops_cli.telemetry.instruments import (
+    BRAIN_FIRST_READS_TOTAL,
     ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE,
     ROADMAP_ALTERNATIVES_SEARCHES,
     ROADMAP_ALTERNATIVES_TOTAL,
@@ -1868,6 +1869,12 @@ def _verdict_check(
         comments_indexed=comments_indexed(fitted),
     )
     digest = read_digest(brain, item.number, adrs)
+    if brain is not None:
+        emit(
+            BRAIN_FIRST_READS_TOTAL,
+            1,
+            {"row": RoadmapJob.ALTERNATIVES.value, "result": digest.first_read.value},
+        )
     request = alternatives_request(item, comments, adrs, fetch=fetch, digest=digest, fitted=fitted)
     texts = MESSAGES.roadmap
     if chain is None:

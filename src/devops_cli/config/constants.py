@@ -3084,6 +3084,17 @@ class BrainWrite(StrEnum):
     UNKNOWN = "unknown"
 
 
+class BrainFirstRead(StrEnum):
+    """The `result` label of `devops_cli_brain_first_reads_total` for an alternatives brain read
+    (#7388): `answered` when the digest holds every named near item and tool entry with no cut,
+    `partial` when the digest holds at least one entry and misses a near item, a tool entry or a
+    cut entry, and `none` when the digest holds no entry."""
+
+    ANSWERED = "answered"
+    PARTIAL = "partial"
+    NONE = "none"
+
+
 class ValkeyCacheError(StrEnum):
     """The `error` label of `devops_cli_valkey_cache_errors_total` (#4668): how a command of the
     Valkey cache tier failed, `open` for a command that the open breaker did not send, and

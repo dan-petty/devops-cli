@@ -518,8 +518,19 @@ def test_the_check_of_an_item_with_no_entry_writes_its_verdict_to_the_block_and_
         True,
         ["none", NOW.isoformat(), ""],
         BrainSync(copied=1, first_reads=1, entries=1),
-        {("alternatives",): 1.0},
+        {("alternatives",): 1.0, ("none", "alternatives"): 1.0},
     )
+
+
+def test_a_sync_of_one_new_entry_records_row_only_with_no_result_attribute(
+    tier: Any, otlp: FakeCollector
+) -> None:
+    """A sync that counts one new first read records `devops_cli_brain_first_reads_total` with the
+    `row` attribute and no `result` attribute (#7388)."""
+    result = sync_brain_index(REPO, [_issue(1, updated_at=NOW)], tier=tier, checked={1}, now=NOW)
+
+    points = otlp.points("devops_cli_brain_first_reads_total")
+    assert (result.first_reads, points) == (1, [({"row": "alternatives"}, 1)])
 
 
 @pytest.mark.usefixtures("searches")
