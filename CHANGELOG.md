@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.335.0](https://github.com/dan-petty/devops-cli/compare/v0.334.0...v0.335.0) (2026-12-11)
+
+
+### Features
+
+* **devcontainer:** connect agent sessions to the cluster browser ([#9475](https://github.com/dan-petty/devops-cli/issues/9475)) ([6da99fd](https://github.com/dan-petty/devops-cli/commit/6da99fd21a30d6b66d7a1187039e24e182bcdb1e))
+* **roadmap:** add per-engine infra column and 50% stage engine share ([#9480](https://github.com/dan-petty/devops-cli/issues/9480)) ([3702ca3](https://github.com/dan-petty/devops-cli/commit/3702ca35c973ac61ccdabe211ce0cc89def3a493))
+
+
+### Bug Fixes
+
+* **k8s:** quote window parameter in project-review when ([#9482](https://github.com/dan-petty/devops-cli/issues/9482)) ([b3b39c8](https://github.com/dan-petty/devops-cli/commit/b3b39c804b6e655d27d92856990b33ccef267b9c))
+* **tests:** keep wait_until from shifting ClockFake while polling ([#9484](https://github.com/dan-petty/devops-cli/issues/9484)) ([158687f](https://github.com/dan-petty/devops-cli/commit/158687f1798e863f84e5e80d1263cd9521ccbefd))
+
 ## [0.334.0](https://github.com/dan-petty/devops-cli/compare/v0.333.1...v0.334.0) (2026-12-11)
 
 
