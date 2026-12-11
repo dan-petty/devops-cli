@@ -79,11 +79,47 @@ def _files_at(root: Path, rev: str | None) -> list[str]:
     return [path for path in out.split("\0") if path]
 
 
-def _read_at(root: Path, spec: str) -> str:
-    try:
-        return _run_git(root, "show", spec)
-    except subprocess.CalledProcessError:
-        return ""
+def _parse_cat_file_batch(specs: Sequence[str], raw: bytes) -> dict[str, str]:
+    """Decode `git cat-file --batch` output into `{spec: utf8_text}` (`""` when missing)."""
+    results: dict[str, str] = {}
+    pos = 0
+    total = len(raw)
+    for spec in specs:
+        if pos >= total:
+            results[spec] = ""
+            continue
+        nl = raw.find(b"\n", pos)
+        if nl == -1:
+            results[spec] = ""
+            break
+        header = raw[pos:nl]
+        pos = nl + 1
+        if header.endswith(b" missing"):
+            results[spec] = ""
+            continue
+        parts = header.split()
+        if len(parts) < 3 or not parts[2].isdigit():
+            results[spec] = ""
+            continue
+        size = int(parts[2])
+        results[spec] = raw[pos : pos + size].decode("utf-8", errors="replace")
+        pos += size + 1
+    return results
+
+
+def _read_many_at(root: Path, specs: Sequence[str]) -> dict[str, str]:
+    """Read all git blob `specs` in one `git cat-file --batch` subprocess (#9400)."""
+    if not specs:
+        return {}
+    proc = run_subprocess(
+        [CONST_GIT_CLI, "-C", str(root), "cat-file", "--batch"],
+        input="\n".join(specs) + "\n",
+        check=True,
+        capture_output=True,
+        text=True,
+        quiet=True,
+    )
+    return _parse_cat_file_batch(specs, proc.stdout.encode("utf-8"))
 
 
 def _split_adr_sections(text: str) -> tuple[str, list[str]]:
@@ -174,18 +210,29 @@ def adr_path_history_problems(
     adr_paths = sorted(
         path for path in after_files if path.startswith(adr_prefix) and number_of(path) is not None
     )
-    problems: list[str] = []
-    for rel_path in adr_paths:
-        after_spec = f"HEAD:{rel_path}" if base_rev is not None else f":{rel_path}"
-        after_text = _read_at(resolved_root, after_spec)
+    after_prefix = "HEAD" if base_rev is not None else ""
+    after_specs = [f"{after_prefix}:{rel_path}" for rel_path in adr_paths]
+    after_blobs = _read_many_at(resolved_root, after_specs)
+
+    candidates: list[tuple[str, list[str], list[str]]] = []
+    for rel_path, after_spec in zip(adr_paths, after_specs, strict=True):
+        after_text = after_blobs.get(after_spec, "")
         adr = adr_of(rel_path, after_text)
         if adr is None or adr.front_matter.status is not AdrStatus.ACCEPTED:
             continue
         body_text, after_history = _split_adr_sections(after_text)
         broken = _broken_paths(body_text, base_tree, after_tree)
-        if not broken:
-            continue
-        _, base_history = _split_adr_sections(_read_at(resolved_root, f"{base_ref}:{rel_path}"))
+        if broken:
+            candidates.append((rel_path, broken, after_history))
+
+    if not candidates:
+        return []
+
+    base_specs = [f"{base_ref}:{rel_path}" for rel_path, _, _ in candidates]
+    base_blobs = _read_many_at(resolved_root, base_specs)
+    problems: list[str] = []
+    for (rel_path, broken, after_history), base_spec in zip(candidates, base_specs, strict=True):
+        _, base_history = _split_adr_sections(base_blobs.get(base_spec, ""))
         if Counter(after_history) - Counter(base_history):
             continue
         problems.append(
