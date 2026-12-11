@@ -64,18 +64,22 @@ REPLY_KEYS: Final = (
     "suggestions",
     "unresponsive_engines",
 )
-# The scraping engines that the upstream sites suspended in October 2026 (SearXNG issues 6866 and
-# 6819), the keyed Brave engine, which the owner dropped on 2026-11-07, and the three Stack
-# Exchange engines (`stackoverflow`, `askubuntu`, `superuser`), which the 2026-11-08 pod log records
-# suspended for too many requests and answering HTTP 400 from `api.stackexchange.com` with no key
-# in the request (the cause of the 400 is not proven). A name here is a name of the default
-# settings.yml, and a prefix: `brave` also covers `brave.news`.
+# The engines that must stay off: the scraping engines that the upstream sites suspended in
+# October 2026 (SearXNG issues 6866 and 6819, which name Brave, Google and Qwant, and no
+# Startpage), the keyed Brave engine, which the owner dropped on 2026-11-07, and the three Stack
+# Exchange engines (`stackoverflow`, `askubuntu`, `superuser`), which the 2026-11-08 pod log
+# records suspended for too many requests and answering HTTP 400 from `api.stackexchange.com`
+# with no key in the request (the cause of the 400 is not proven). The sites refuse the cluster
+# egress address at any query rate (#6753: on 2026-11-26 one request from a second pod with a
+# browser User-Agent got a timeout from DuckDuckGo, 429 from Brave and the Wikipedia API, a
+# captcha page from Mojeek, and 200 from startpage.com). A name here is a name of the default
+# settings.yml, and a prefix: `brave` also covers `brave.news`. `startpage` is not here, because
+# the settings keep it for `general`, and `keep_only` keeps each engine that it does not name off.
 OFF_ENGINES: Final = (
     "brave",
     "braveapi",
     "google",
     "bing",
-    "startpage",
     "mojeek",
     "qwant",
     "stackoverflow",

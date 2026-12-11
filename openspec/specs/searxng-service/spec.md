@@ -61,19 +61,19 @@ The Deployment SHALL set `GRANIAN_WORKERS_MAX_RSS` to `512`, and its memory limi
 - **THEN** the query returns no series, because Granian replaces a worker that grows past 512 MiB before the container reaches its limit
 
 ### Requirement: The settings keep only keyless engines
-The settings SHALL keep, with `use_default_settings` and `engines.keep_only`, the engines `duckduckgo`, `wikipedia`, `github`, `arxiv`, `mdn` and `docker hub`, and no other. They SHALL keep none of `brave`, `braveapi`, `google`, `bing`, `startpage`, `mojeek`, `qwant`, `stackoverflow`, `askubuntu` and `superuser`.
+The settings SHALL keep, with `use_default_settings` and `engines.keep_only`, the engines `startpage`, `wikipedia`, `github`, `arxiv`, `mdn` and `docker hub`, and no other. They SHALL keep none of `brave`, `braveapi`, `google`, `bing`, `duckduckgo`, `mojeek`, `qwant`, `stackoverflow`, `askubuntu` and `superuser`. The upstream sites refuse the cluster egress address at any query rate (#6753), so `startpage` answers `general` in place of `duckduckgo`.
 
 #### Scenario: A suspended engine is kept
 - **WHEN** a person runs `uv run devops k8s searxng-check`
 - **THEN** no reply holds a hit of an engine that must stay off, no `unresponsive_engines` list names one, and the command exits 0
 
 #### Scenario: The settings render with the six kept engines
-- **WHEN** a person runs `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` over `k8s/devops/searxng/configmap.yaml`
-- **THEN** the render succeeds
+- **WHEN** a person runs `uv run devops k8s searxng-check` after the rollout of the settings of the service in dan-petty/homelab, which the `searxng-settings` ConfigMap generator merges with `behavior: merge`
+- **THEN** each of the rows `json-general`, `json-it` and `json-science` holds at least one hit, and the command exits 0
 
 #### Scenario: The general category holds a hit
-- **WHEN** a person runs `uv run devops k8s searxng-check` on the cluster after the rollout of `k8s/devops/searxng/configmap.yaml`
-- **THEN** the row of the general category holds at least one hit, and the command exits 0
+- **WHEN** a person runs `uv run devops k8s searxng-check` on the cluster after the rollout of the settings of the service
+- **THEN** the row of the general category holds at least one hit from `startpage`, and the command exits 0
 
 ### Requirement: A SearXNG bump updates like any other image
 No test SHALL compare a file or a constant with the pinned SearXNG image. The Renovate rule of the image SHALL give the pull request a note that names `devops k8s searxng-check` and names no age of the tag.

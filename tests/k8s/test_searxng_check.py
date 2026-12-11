@@ -3,7 +3,7 @@
 The pinned image answers `GET /search?format=json` with a JSON object of seven keys (`answers`,
 `corrections`, `infoboxes`, `query`, `results`, `suggestions` and `unresponsive_engines`). The
 format `json` must be in `search.formats`, or the service answers HTTP 403 (`searx/webapp.py`).
-Six scraping and keyed engines must stay off. `reply_problems` returns one text for each point
+Nine scraping and keyed engines must stay off. `reply_problems` returns one text for each point
 that fails, and an empty list is a pass.
 """
 
@@ -25,7 +25,7 @@ _KEYS = (
     "suggestions",
     "unresponsive_engines",
 )
-_HIT = {"url": "https://example.com/a", "title": "A", "content": "B", "engine": "duckduckgo"}
+_HIT = {"url": "https://example.com/a", "title": "A", "content": "B", "engine": "startpage"}
 
 
 def _reply(**changes: Any) -> dict[str, Any]:
@@ -101,7 +101,6 @@ def test_a_reply_without_a_hit_is_a_problem_unless_the_caller_expects_none() -> 
         "brave",
         "brave.news",
         "braveapi",
-        "startpage",
         "mojeek",
         "qwant",
         "stackoverflow",
@@ -127,7 +126,7 @@ def test_an_engine_that_stays_off_and_is_listed_as_unresponsive_is_a_problem(eng
 
 
 def test_a_kept_engine_that_is_unresponsive_is_no_problem() -> None:
-    body = _body(_reply(unresponsive_engines=[["duckduckgo", "timeout"]]))
+    body = _body(_reply(unresponsive_engines=[["startpage", "timeout"]]))
 
     assert reply_problems(200, body) == []
 
