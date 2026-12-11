@@ -229,7 +229,12 @@ _PYDANTIC_AI_NAMES: frozenset[str] = frozenset(
 
 
 class RagIngestError(DevOpsCLIError, RuntimeError):
-    """Raised when one or more repositories fail during RAG ingestion."""
+    """Raised when one or more repositories fail during RAG ingestion. The pass exits 75
+    (`EX_TEMPFAIL`) when each failed repository has a typed transient error, and 1 otherwise.
+
+    A typed transient error is an embedding fault with `is_transient`, a GitHub answer that could
+    not be read, or an unknown rate limit. A job that retries exit 75 runs the pass again (#9373).
+    """
 
     error_code = "RAG_INGEST_FAILED"
     exit_code = CONST_EXIT_FAILURE

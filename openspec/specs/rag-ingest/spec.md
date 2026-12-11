@@ -191,11 +191,11 @@ The ingest WorkflowTemplate SHALL set `spec.executor.serviceAccountName: argo-ex
 - **THEN** WorkflowTemplate `rag-ingest` holds `executor.serviceAccountName: argo-executor` and `serviceAccountName: devops-cli`
 
 ### Requirement: The ingest step retries exit 75 only
-The template `ingest` of the ingest WorkflowTemplate MUST set a `retryStrategy` with `limit: "3"` and `expression: "asInt(lastRetry.exitCode) == 75"`, so only exit 75 retries, at most three times.
+The template `ingest` of the ingest WorkflowTemplate MUST set a `retryStrategy` with `limit: "3"`, `expression: "asInt(lastRetry.exitCode) == 75"` and a `backoff` of `duration: "30s"`, `factor: "2"` and `maxDuration: "10m"`, so only exit 75 retries, at most three times, after a wait of 30 s, 1 min and 2 min.
 
 #### Scenario: The render holds the retry rule
 - **WHEN** `kubectl kustomize k8s/devops` renders the product base
-- **THEN** the template `ingest` of WorkflowTemplate `rag-ingest` holds `retryStrategy.limit: "3"` and `retryStrategy.expression: asInt(lastRetry.exitCode) == 75`
+- **THEN** the template `ingest` of WorkflowTemplate `rag-ingest` holds `retryStrategy.limit: "3"`, `retryStrategy.expression: asInt(lastRetry.exitCode) == 75` and `retryStrategy.backoff.duration: 30s`
 
 ### Requirement: The lag alert fires on a missing freshness series
 The `RagIngestBehind` alert MUST fire when Prometheus has no series `devops_cli_rag_ingest_last_success_timestamp_seconds`, as before the first ingest run that reports a success. Its annotations MUST name the repository when the alert has a `repo` label, and MUST say that the series is missing when it has none.
@@ -211,3 +211,18 @@ The `RagIngestBehind` alert MUST fire when Prometheus has no series `devops_cli_
 #### Scenario: Recent success
 - **WHEN** `promtool test rules` evaluates the group with a freshness series that each run moves to the time of its evaluation
 - **THEN** `RagIngestBehind` does not fire
+
+### Requirement: A pass exits 75 only when each failed repository failed transiently
+`devops ai rag ingest` SHALL exit 75 (`CONST_EXIT_TEMPFAIL`) when each failed repository of the pass failed with a typed transient error, and SHALL exit 1 when one or more failed repositories failed with another error. A typed transient error is an `EmbeddingsError` with `is_transient` set, a `GitHubUnreadError` or a `GitHubRateLimitError`. `devops ai rag index` SHALL exit 75 when the index stops because the embedding endpoint is down, and when it skipped batches and none had a refused input.
+
+#### Scenario: A repository fails with a GitHub answer that cannot be read
+- **WHEN** the token request of one repository raises `GitHubUnreadError` and a second repository is valid
+- **THEN** the pass indexes the second repository and raises `RagIngestError` with exit code 75, and its message names the first repository
+
+#### Scenario: A transient fault and a configuration fault in one pass
+- **WHEN** one repository fails with a transient `EmbeddingsError` and a second repository fails with `ConfigurationError`
+- **THEN** the pass raises `RagIngestError` with exit code 1
+
+#### Scenario: The embedding endpoint is down
+- **WHEN** the first batch of an index run fails both tries with a transient embedding error
+- **THEN** the run stops with `EmbeddingsError` that has exit code 75

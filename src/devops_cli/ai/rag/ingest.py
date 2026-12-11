@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 from devops_cli.ai.rag.qdrant import QdrantClientError
-from devops_cli.config.constants import CONST_GH_CLI, CONST_GIT_CLI
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI, CONST_GIT_CLI
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.paths import is_forbidden_system_path, safe_resolve_subpath
 from devops_cli.core.repo import resolve_data_path
@@ -22,6 +23,7 @@ from devops_cli.exceptions import (
     GitOperationError,
 )
 from devops_cli.exceptions.ai import RagIngestError
+from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
 from devops_cli.telemetry.instruments import (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RAG_INGEST_RUNS_TOTAL,
@@ -324,6 +326,15 @@ def _build_default_indexer(
     )
 
 
+def _is_transient_failure(exc: Exception) -> bool:
+    """Whether a repository failed with a typed transient error, which a later run gets past: an
+    embedding fault that sets `is_transient`, a GitHub answer that could not be read, or a rate
+    limit. Each other error, such as a configuration fault, fails the next run again (#9373)."""
+    if isinstance(exc, EmbeddingsError):
+        return exc.is_transient
+    return isinstance(exc, GitHubUnreadError | GitHubRateLimitError)
+
+
 def run_ingest_pass(
     repos: list[str] | None = None,
     *,
@@ -348,6 +359,7 @@ def run_ingest_pass(
 
     results: list[IngestResult] = []
     failures: list[str] = []
+    all_transient = True
 
     for repo in targets:
         remote_url = remote_urls.get(repo) if remote_urls else None
@@ -388,9 +400,13 @@ def run_ingest_pass(
                 else:
                     logger.error("Repository '%s' failed: %s", repo, exc, exc_info=True)
                 failures.append(f"{repo}: {exc}")
+                all_transient = all_transient and _is_transient_failure(exc)
 
     if failures:
         # The pod prints only this message: the log records go to the telemetry export.
-        raise RagIngestError(f"RAG ingestion failed for repositories: {'; '.join(failures)}")
+        raise RagIngestError(
+            f"RAG ingestion failed for repositories: {'; '.join(failures)}",
+            exit_code=CONST_EXIT_TEMPFAIL if all_transient else None,
+        )
 
     return results

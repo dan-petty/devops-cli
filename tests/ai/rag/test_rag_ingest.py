@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from devops_cli.ai.rag.embeddings import EmbeddingsEngine
+from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import (
     cleanup_removed_repos,
@@ -21,9 +21,11 @@ from devops_cli.ai.rag.ingest import (
     update_points_visibility,
 )
 from devops_cli.ai.rag.qdrant import QdrantClientError
+from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.ai import RagIngestError
+from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
 from tests.support.fakes.qdrant import FakeQdrantClient
 
 if TYPE_CHECKING:
@@ -801,6 +803,90 @@ def test_run_ingest_pass_names_the_reason_of_each_failed_repo(tmp_path: Path) ->
         )
     assert "owner/bad: network down" in str(raised.value)
     assert "owner/good" not in str(raised.value)
+
+
+def _transient_embeddings() -> Exception:
+    return EmbeddingsError("endpoint down", is_transient=True)
+
+
+def _github_unread() -> Exception:
+    return GitHubUnreadError(
+        "GitHub gave no readable answer to POST /app/installations/1/access_tokens"
+    )
+
+
+def _github_rate_limit() -> Exception:
+    return GitHubRateLimitError("GitHub rate limit is unknown")
+
+
+@pytest.mark.parametrize(
+    ("errors", "exit_code"),
+    [
+        ([_transient_embeddings], CONST_EXIT_TEMPFAIL),
+        ([_github_unread], CONST_EXIT_TEMPFAIL),
+        ([_github_rate_limit], CONST_EXIT_TEMPFAIL),
+        ([_transient_embeddings, _github_unread], CONST_EXIT_TEMPFAIL),
+        ([lambda: EmbeddingsError("model not served")], CONST_EXIT_FAILURE),
+        ([lambda: GitOperationError("network down")], CONST_EXIT_FAILURE),
+        ([lambda: ConfigurationError("no such setting")], CONST_EXIT_FAILURE),
+        (
+            [_transient_embeddings, lambda: ConfigurationError("no such setting")],
+            CONST_EXIT_FAILURE,
+        ),
+        ([_github_unread, lambda: RuntimeError("boom")], CONST_EXIT_FAILURE),
+    ],
+    ids=[
+        "transient-embeddings",
+        "github-unread",
+        "github-rate-limit",
+        "two-transient-kinds",
+        "permanent-embeddings",
+        "git-failure",
+        "configuration",
+        "transient-and-configuration",
+        "transient-and-untyped",
+    ],
+)
+def test_run_ingest_pass_exits_75_only_when_each_failed_repo_failed_transiently(
+    tmp_path: Path, errors: list[Any], exit_code: int
+) -> None:
+    """A pass asks for a later retry (exit 75) when each failed repository has a typed transient
+    error. One repository with another error makes the pass exit 1 (#9373)."""
+    repos = [f"owner/bad{index}" for index in range(len(errors))]
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": [*repos, "owner/good"]},
+            "data": {"rag_dir": str(tmp_path)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+    raising = dict(zip(repos, errors, strict=True))
+
+    def failing_git_runner(cmd: list[str], **kwargs: Any) -> Any:
+        for repo, make_error in raising.items():
+            if any(repo in arg for arg in cmd):
+                raise make_error()
+        return subprocess.CompletedProcess(cmd, 0, stdout="ref: refs/heads/main\tHEAD\n", stderr="")
+
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, FakeQdrantClient()),
+        embedder=FixedVectorEngine(),
+        cache_dir=tmp_path,
+    )
+
+    with pytest.raises(RagIngestError) as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=tmp_path,
+            indexer=indexer,
+            git_runner=failing_git_runner,
+            gh_runner=_make_fake_gh_runner(
+                {**dict.fromkeys(repos, "public"), "owner/good": "public"}
+            ),
+        )
+
+    assert raised.value.exit_code == exit_code
+    assert all(repo in str(raised.value) for repo in repos)
 
 
 def test_run_ingest_pass_scopes_each_repo_for_the_github_app(tmp_path: Path) -> None:
