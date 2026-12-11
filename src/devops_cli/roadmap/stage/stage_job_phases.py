@@ -378,7 +378,6 @@ class _Prepare:
             limit=self.settings.limit,
             item_number=self.item,
             now=self.now,
-            named=False,
             job=self.settings.job,
         )
         plan = read.plan

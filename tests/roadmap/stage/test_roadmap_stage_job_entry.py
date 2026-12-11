@@ -149,14 +149,13 @@ def _pushed(repo: StageRepo) -> list[str]:
 # ── The selection of `--job-item` ─────────────────────────────────────────────
 
 
-def _selected(store: InMemoryRoadmapStore, number: int, *, named: bool) -> tuple[list[int], dict]:
+def _selected(store: InMemoryRoadmapStore, number: int) -> tuple[list[int], dict]:
     selection = select_stageable(
         store,
         filters=parse_filters(()),
         holder_of=lambda _issue, _branch: None,
         planned=NO_PLANS,
         item_number=number,
-        named=named,
         limit=5,
         planned_limit=20,
         now=NOW,
@@ -206,7 +205,7 @@ def _split(_store: InMemoryRoadmapStore, _number: int) -> dict[StageRecordKey, s
         pytest.param(_split, LeftOutKind.RECORDED_SPLIT, id="recorded-split"),
     ],
 )
-def test_the_job_item_keeps_every_rule_of_the_normal_selection_and_a_named_item_overrules_them(
+def test_the_job_item_keeps_every_rule_of_the_normal_selection(
     store: InMemoryRoadmapStore,
     marks: Callable[[InMemoryRoadmapStore, int], dict[StageRecordKey, str]],
     kind: LeftOutKind,
@@ -214,16 +213,13 @@ def test_the_job_item_keeps_every_rule_of_the_normal_selection_and_a_named_item_
     number = seed_stageable(store)
     _mark(store, number, marks(store, number))
 
-    assert (
-        _selected(store, number, named=False),
-        _selected(store, number, named=True),
-    ) == (([], {number: kind}), ([number], {}))
+    assert _selected(store, number) == ([], {number: kind})
 
 
 def test_the_job_item_takes_a_ready_item_with_no_mark(store: InMemoryRoadmapStore) -> None:
     number = seed_stageable(store)
 
-    assert _selected(store, number, named=False) == ([number], {})
+    assert _selected(store, number) == ([number], {})
 
 
 # ── The entry point ───────────────────────────────────────────────────────────

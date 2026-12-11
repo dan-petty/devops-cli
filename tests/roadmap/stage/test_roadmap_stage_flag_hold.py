@@ -62,10 +62,3 @@ def test_an_item_flagged_7_days_ago_is_staged(store: InMemoryRoadmapStore) -> No
     _flag(store, number, ago=timedelta(days=7))
 
     assert _round(store) == ([number], {})
-
-
-def test_a_person_who_names_the_item_overrules_the_hold(store: InMemoryRoadmapStore) -> None:
-    number = seed_stageable(store)
-    _flag(store, number, ago=timedelta(days=1))
-
-    assert _round(store, item=number) == ([number], {})

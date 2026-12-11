@@ -114,17 +114,6 @@ def test_the_job_takes_a_failed_item_again_only_after_the_retry_delay(
     assert "2026-11-04 12:01 UTC" in reasons[failed]
 
 
-def test_a_person_who_names_the_item_overrules_the_retry_delay(
-    store: InMemoryRoadmapStore,
-) -> None:
-    number = seed_stageable(store)
-    _fail(store, number, ago=timedelta(minutes=1))
-
-    taken, _ = _taken(store, item=number)
-
-    assert taken == [number]
-
-
 def test_a_failure_time_that_is_no_time_holds_the_item_for_no_time(
     store: InMemoryRoadmapStore,
 ) -> None:

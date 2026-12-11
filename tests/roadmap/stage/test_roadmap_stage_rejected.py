@@ -560,57 +560,6 @@ def test_a_commit_that_changed_another_file_does_not_end_the_hold(
     assert _selection(store, stage_repo).selected == ()
 
 
-def test_a_person_who_names_the_item_takes_it_though_its_plan_was_rejected(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
-) -> None:
-    number = _rejected_item(store, stage_repo, github_api)
-
-    selection = _selection(store, stage_repo, item=number)
-
-    assert [target.item.number for target in selection.selected] == [number]
-
-
-@pytest.mark.parametrize("pushed", [False, True], ids=["branch gone", "branch pushed"])
-def test_a_run_that_names_the_item_stages_a_new_plan_and_the_item_stays_ready(
-    store: InMemoryRoadmapStore,
-    stage_repo: StageRepo,
-    github_api: GitHubApiFake,
-    model_fake: ModelFake,
-    pushed: bool,
-) -> None:
-    number, pull = _staged(store, github_api)
-    _comment(store, pull, EVIDENCE)
-    if pushed:
-        stage_repo.push_branch(BRANCH, author=STAGE_NAME)
-    github_api.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls",
-        github_json({"number": 9, "html_url": "https://example.com/pull/9"}, status=201),
-    )
-    github_api.route(
-        "POST",
-        f"/repos/{STAGE_REPO}/pulls/9/requested_reviewers",
-        github_json({"requested_reviewers": []}),
-    )
-    no_findings(model_fake)
-    model_fake.answer(make_plan_reply())
-
-    plan = stage_plan(
-        store,
-        repo=STAGE_REPO,
-        source=stage_repo.clone,
-        filters=parse_filters(("status=ready",)),
-        item_number=number,
-    )
-    applied = apply_stage(store, plan, source=stage_repo.clone)
-
-    assert applied.staged == (number,)
-    assert _item(store, number).status == "Ready"
-    assert _record(store, number)[StageRecordKey.PR.value] == "9"
-    # The rejection, then the plan-state comment of the new draft and the comment of the run.
-    assert f"> {EVIDENCE}" in store.comments_on(number)[-3].body
-
-
 def test_the_run_that_finds_a_rejection_leaves_the_item_out_though_its_branch_is_gone(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, github_api: GitHubApiFake
 ) -> None:
