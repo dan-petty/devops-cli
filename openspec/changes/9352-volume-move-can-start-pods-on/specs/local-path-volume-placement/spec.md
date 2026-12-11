@@ -25,7 +25,7 @@ With a class change whose provisioner has a CSIDriver, `plan_volume_move` SHALL 
 - **THEN** the plan raises `VolumeMoveRefusedError` for `deployment/grafana`
 
 #### Scenario: A node without the driver that is not Ready or that is cordoned
-- **WHEN** the only node whose CSINode does not list the driver is not Ready, or has `spec.unschedulable: true` and the pod template does not tolerate the taint `node.kubernetes.io/unschedulable:NoSchedule`
+- **WHEN** the pod template has no `nodeSelector` and no required node affinity, and the only node whose CSINode does not list the driver is not Ready, or has `spec.unschedulable: true` and the pod template does not tolerate the taint `node.kubernetes.io/unschedulable:NoSchedule`
 - **THEN** the plan returns the plan of the move with no problem of the placement check
 
 #### Scenario: A cordoned node without the driver whose cordon the pod tolerates
@@ -55,12 +55,16 @@ The check SHALL match each key and value of the `nodeSelector` of the pod templa
 - **WHEN** the required node affinity has 1 term with the expression `example.com/zone` `NotIn` `[b]`, and a Ready, schedulable node whose CSINode does not list the driver has no `example.com/zone` label
 - **THEN** the plan raises `VolumeMoveRefusedError` for the workload
 
+#### Scenario: A required node affinity that a node without the driver matches, with each supported operator
+- **WHEN** the required node affinity has 1 node selector term with 1 expression: `example.com/zone` `In` `[b]`, `example.com/zone` `NotIn` `[a]`, `example.com/zone` `Exists` or `example.com/longhorn` `DoesNotExist`, and a Ready, schedulable node whose CSINode does not list the driver has the label `example.com/zone=b`, no `example.com/longhorn` label and no taint
+- **THEN** the plan raises `VolumeMoveRefusedError` for the workload for each operator
+
 #### Scenario: A nodeSelector that only the nodes with the driver match
-- **WHEN** the pod template sets the `nodeSelector` `node.longhorn.io/create-default-disk: "true"`, and each node whose CSINode does not list the driver lacks that label
+- **WHEN** the pod template sets the `nodeSelector` `node.longhorn.io/create-default-disk: "true"` and has no required node affinity, and each node whose CSINode does not list the driver lacks that label
 - **THEN** the plan returns the plan of the move with no problem of the placement check
 
 #### Scenario: Each node without the driver has a NoSchedule taint that the pod does not tolerate
-- **WHEN** each Ready, schedulable node whose CSINode does not list the driver has a `NoSchedule` taint that the tolerations of the pod template do not tolerate
+- **WHEN** the pod template has no `nodeSelector` and no required node affinity, and each Ready, schedulable node whose CSINode does not list the driver has a `NoSchedule` taint that the tolerations of the pod template do not tolerate
 - **THEN** the plan returns the plan of the move with no problem of the placement check
 
 ### Requirement: A class change keeps the placement check for each CSI driver
