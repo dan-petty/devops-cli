@@ -2424,12 +2424,170 @@
       ]
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Running roadmap row pods (Service Jobs and Argo Workflows) grouped by component and repository, showing repo='all' when a workflow pod carries no repository labels.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 81
+      },
+      "id": 911,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (label_app_kubernetes_io_component, repo) (label_replace(label_join(kube_pod_labels{namespace=\"devops\",label_app_kubernetes_io_component=~\"roadmap-.+\"} and on (pod) (kube_pod_status_phase{namespace=\"devops\",phase=\"Running\"} == 1), \"repo\", \"/\", \"label_roadmap_devops_cli_owner\", \"label_roadmap_devops_cli_repo\"), \"repo\", \"all\", \"repo\", \"/\"))",
+          "instant": true,
+          "legendFormat": "{{label_app_kubernetes_io_component}} {{repo}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Runs in flight: running row pods by repository and row",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Count of Argo Workflows in phase Pending waiting for a mutex or semaphore. Because argo_workflows_gauge carries only the phase label, this total includes every Pending workflow of the controller, including non-roadmap workflows such as infra-drift and rag-ingest.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "#a463f2",
+            "mode": "fixed"
+          },
+          "custom": {
+            "axisCenteredZero": false,
+            "drawStyle": "line"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 81
+      },
+      "id": 912,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(argo_workflows_gauge{phase=\"Pending\"})",
+          "legendFormat": "Pending",
+          "refId": "A"
+        }
+      ],
+      "title": "Queue: pending workflows",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Count of roadmap-* WorkflowTemplate runs that ended in Error or Failed across the range, including killed pods. Has no repository split and ignores $job and $repo because the controller counter carries no repo label. roadmap-docs holds failures from both roadmap-docs-audit and roadmap-pages-health. The first failure of a template after a controller restart shows no bar because increase() requires two samples.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 33
+      },
+      "id": 913,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (name) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-.+\",phase=~\"Error|Failed\"}[$__range])) > 0",
+          "instant": true,
+          "legendFormat": "{{name}}",
+          "refId": "A"
+        }
+      ],
+      "title": "Errors: failed roadmap workflows by WorkflowTemplate in the range",
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "desc": true,
+                "field": "Value"
+              }
+            ]
+          }
+        }
+      ],
+      "type": "bargauge"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 81
+        "y": 89
       },
       "id": 49,
       "title": "Alternatives check",
@@ -2455,7 +2613,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 82
+        "y": 90
       },
       "id": 50,
       "options": {
@@ -2503,7 +2661,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 82
+        "y": 90
       },
       "id": 51,
       "options": {
@@ -2551,7 +2709,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 82
+        "y": 90
       },
       "id": 52,
       "options": {
@@ -2599,7 +2757,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 82
+        "y": 90
       },
       "id": 62,
       "options": {
@@ -2633,7 +2791,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 90
+        "y": 98
       },
       "id": 55,
       "title": "Roadmap job success",
@@ -2673,7 +2831,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 91
+        "y": 99
       },
       "id": 56,
       "options": {
@@ -2749,7 +2907,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 91
+        "y": 99
       },
       "id": 57,
       "options": {
@@ -2815,7 +2973,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 91
+        "y": 99
       },
       "id": 58,
       "options": {
@@ -2886,7 +3044,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 99
+        "y": 107
       },
       "id": 59,
       "interval": "1d",
@@ -3021,7 +3179,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 107
+        "y": 115
       },
       "id": 73,
       "options": {
@@ -3086,7 +3244,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 107
+        "y": 115
       },
       "id": 74,
       "options": {
@@ -3219,7 +3377,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 107
+        "y": 115
       },
       "id": 75,
       "options": {
@@ -3370,7 +3528,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 115
+        "y": 123
       },
       "id": 76,
       "options": {
@@ -3567,7 +3725,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 115
+        "y": 123
       },
       "id": 77,
       "options": {
@@ -3637,7 +3795,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 123
+        "y": 131
       },
       "id": 80,
       "options": {
@@ -3685,7 +3843,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 131
+        "y": 139
       },
       "id": 81,
       "options": {
@@ -3747,7 +3905,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 139
+        "y": 147
       },
       "id": 903,
       "options": {
@@ -3812,7 +3970,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 139
+        "y": 147
       },
       "id": 904,
       "options": {
@@ -3875,7 +4033,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 139
+        "y": 147
       },
       "id": 905,
       "options": {
@@ -3941,7 +4099,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 147
+        "y": 155
       },
       "id": 906,
       "options": {
@@ -4006,7 +4164,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 147
+        "y": 155
       },
       "id": 907,
       "options": {
@@ -4065,7 +4223,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 147
+        "y": 155
       },
       "id": 908,
       "options": {
