@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.330.0](https://github.com/dan-petty/devops-cli/compare/v0.329.0...v0.330.0) (2026-12-11)
+
+
+### Features
+
+* **ai:** refuse a page with no text at research ingest ([#9418](https://github.com/dan-petty/devops-cli/issues/9418)) ([269424a](https://github.com/dan-petty/devops-cli/commit/269424ab4c7c839a536af22f609fb1b61c6956f5))
+* **k8s:** Record kubectl writers of the ConfigMap ([#9424](https://github.com/dan-petty/devops-cli/issues/9424)) ([1145f73](https://github.com/dan-petty/devops-cli/commit/1145f7340af8a4e37871ae9ec8cda605d54efca5))
+* **monitoring:** lint the product alert rules with pint ([#9419](https://github.com/dan-petty/devops-cli/issues/9419)) ([ccb3255](https://github.com/dan-petty/devops-cli/commit/ccb3255aaa7b7b3545f55075e48ec4f5a7b66a55))
+* **research:** run the judge in the sweep on new records only ([#9417](https://github.com/dan-petty/devops-cli/issues/9417)) ([91b2eaa](https://github.com/dan-petty/devops-cli/commit/91b2eaaf3e0196679882f31b363b64da4505d48a))
+* **roadmap:** report the Phase 0 funnel base from the cluster ([#9423](https://github.com/dan-petty/devops-cli/issues/9423)) ([66ba8dd](https://github.com/dan-petty/devops-cli/commit/66ba8dd3f8eb29fd79612d0cd8aa7fd7ef862d65))
+* **service:** export process and GC metrics of the Service ([#9415](https://github.com/dan-petty/devops-cli/issues/9415)) ([4a46de6](https://github.com/dan-petty/devops-cli/commit/4a46de6f7623593919f08676c29cdaa528f5698f))
+
+
+### Bug Fixes
+
+* **k8s:** Choose the SearXNG engine set by reliability ([#9421](https://github.com/dan-petty/devops-cli/issues/9421)) ([b340c7f](https://github.com/dan-petty/devops-cli/commit/b340c7f669f86dc3ed37e4707bf7f61167499f04))
+
 ## [0.329.0](https://github.com/dan-petty/devops-cli/compare/v0.328.0...v0.329.0) (2026-12-11)
 
 
