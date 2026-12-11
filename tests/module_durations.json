@@ -1086,7 +1086,6 @@
   "tests/roadmap/test_roadmap_alternatives_references.py": 4.5,
   "tests/roadmap/test_roadmap_alternatives_reply_fixable.py": 3.9,
   "tests/roadmap/test_roadmap_alternatives_search.py": 1.4,
-  "tests/roadmap/test_roadmap_ask_index.py": 0.1,
   "tests/roadmap/test_roadmap_ask_tools.py": 0.3,
   "tests/roadmap/test_roadmap_attempt_context.py": 0.2,
   "tests/roadmap/test_roadmap_blocker_listing.py": 0.3,

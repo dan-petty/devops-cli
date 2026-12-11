@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import secrets
 import tomllib
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Self
 from urllib.parse import quote
 
+import jwt
 import yaml
 from pydantic import (
     AliasChoices,
@@ -28,6 +30,7 @@ from pydantic import (
 )
 
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
+from devops_cli.config.defaults import DEFAULT_RAG_RESEARCH_COLLECTION
 from devops_cli.config.env import credential
 from devops_cli.exceptions.validation import ValidationError
 
@@ -195,7 +198,42 @@ class DerivedSource:
         )
 
 
-SecretSource = PlainSource | DerivedSource
+@dataclass(frozen=True)
+class QdrantJwtSource:
+    """A collection-scoped HS256 JWT derived from the Qdrant admin key (#4015).
+
+    Qdrant 1.9.0 and later validate an HS256 token signed with the admin key whose `access` claim
+    grants read or read-write access on one collection. The token carries no `exp` claim so it is
+    deterministic for one signing key and rotates whenever the admin key rotates.
+    """
+
+    signing_key: PlainSource
+    collection: str
+    access: Literal["r", "rw"] = "rw"
+
+    @property
+    def inputs(self) -> Mapping[str, PlainSource]:
+        return {"signing_key": self.signing_key}
+
+    @property
+    def label(self) -> str:
+        """How output names the source: its collection, access and input, never key material."""
+        return f"derived Qdrant JWT ({self.collection} {self.access}) from {self.signing_key.label}"
+
+    def build(self, values: Mapping[str, str]) -> str:
+        """Sign the collection-scoped HS256 JWT with the resolved signing key."""
+        payload: dict[str, Any] = {
+            "access": [{"collection": self.collection, "access": self.access}]
+        }
+        with warnings.catch_warnings():
+            # Adopted cluster admin keys may be shorter than 32 bytes; Qdrant signs with the
+            # exact configured api-key string regardless of length.
+            warnings.simplefilter("ignore", jwt.InsecureKeyLengthWarning)
+            return str(jwt.encode(payload, values["signing_key"], algorithm="HS256"))
+
+
+DerivedLikeSource = DerivedSource | QdrantJwtSource
+SecretSource = PlainSource | DerivedLikeSource
 # The Secret types the table writes. Kubernetes takes any other type as a custom one, so a
 # typo would reach the cluster unseen; a row that needs another built-in type adds it here.
 SecretType = Literal["Opaque", "kubernetes.io/basic-auth"]
@@ -809,6 +847,25 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         ),
         labels={"app.kubernetes.io/name": "rag-ingest"},
     ),
+    # A collection-scoped HS256 JWT signed with the Qdrant admin key giving the roadmap Service
+    # read-write access to `devops_research` only, with no manage permission (#4015, ADR 0066).
+    ClusterSecret(
+        namespace="devops",
+        name="qdrant-research-token",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "api-key",
+                QdrantJwtSource(
+                    signing_key=KeyringSource.for_credential("qdrant.api_key"),
+                    collection=DEFAULT_RAG_RESEARCH_COLLECTION,
+                    access="rw",
+                ),
+            ),
+        ),
+        restarts=(Workload("deployment", "roadmap-service"),),
+        labels={"app.kubernetes.io/name": "roadmap-service"},
+    ),
     ClusterSecret(
         namespace="devops",
         name="openrouter-activity",
@@ -831,6 +888,7 @@ OPTIONAL_FEATURE_SECRETS: Final[tuple[str, ...]] = (
     "monitoring/grafana-image-renderer",
     "devops/renovate",
     "research/searxng-metrics-auth",
+    "devops/qdrant-research-token",
     "devops/openrouter-activity",
 )
 
@@ -876,7 +934,11 @@ def table_stacks(table: Iterable[ClusterSecret] | None = None) -> tuple[str, ...
 def keyring_sources(entry: SecretEntry) -> tuple[KeyringSource, ...]:
     """The keyring entries an entry reads: its own source, or the inputs of a derived one."""
     source = entry.source
-    sources = source.inputs.values() if isinstance(source, DerivedSource) else (source,)
+    sources = (
+        source.inputs.values()
+        if isinstance(source, (DerivedSource, QdrantJwtSource))
+        else (source,)
+    )
     return tuple(s for s in sources if isinstance(s, KeyringSource))
 
 

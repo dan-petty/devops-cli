@@ -1,9 +1,9 @@
-"""The research index: one Qdrant point for each fetched page (#3906, ADR 0028).
+"""The research index: one Qdrant point for each fetched page (#3906, #4015, ADR 0066).
 
-ADR 0028 fixes one collection, `devops_research`, that holds one point for each fetched page with
-the six fields `source_url`, `fetch_date`, `content_hash`, `expiry`, `question` and `text`. The point
-id is a UUID version 5 of the source URL, so a second write of the same URL reaches the same point
-and no lookup by a payload filter is needed to keep one point for one URL.
+ADR 0066 fixes one collection, `devops_research`, that holds one point for each fetched page with
+the six fields `source_url`, `fetch_date`, `content_hash`, `expiry`, `question` and `text`. The
+point id is a UUID version 5 of the source URL, so a second write of the same URL reaches the same
+point and no lookup by a payload filter is needed to keep one point for one URL.
 
 A page whose text is unchanged refreshes the two dates through `set_payload`, so a fetch that reads
 the same page again writes no vector. A page whose text changed replaces the text and its vector.
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -36,6 +37,8 @@ def research_point_id(source_url: str) -> str:
 # How many pages one search reads at most. A page whose text holds an injection pattern is left out
 # after the search, so the reply can hold fewer pages than this.
 _SEARCH_RESULT_LIMIT = 10
+_LIVE_SCROLL_PAGE_SIZE = 64
+_LIVE_SCROLL_KEYS: tuple[str, ...] = ("source_url", "fetch_date", "question", "text")
 
 
 def _isoformat(moment: datetime) -> str:
@@ -57,9 +60,14 @@ def _check_page(page: object) -> None:
         )
 
 
-def _payload(page: PageText, question: str) -> dict[str, Any]:
-    """The six fields of ADR 0028 for one fetched page."""
-    expiry = page.fetched_at + timedelta(days=DEFAULT_RESEARCH_EXPIRY_DAYS)
+def _payload(
+    page: PageText,
+    question: str,
+    *,
+    expiry_days: int = DEFAULT_RESEARCH_EXPIRY_DAYS,
+) -> dict[str, Any]:
+    """The six fields of ADR 0066 for one fetched page."""
+    expiry = page.fetched_at + timedelta(days=expiry_days)
     return {
         "source_url": page.source_url,
         "fetch_date": _isoformat(page.fetched_at),
@@ -104,6 +112,8 @@ class ResearchStore:
 
     The store takes its Qdrant client, its embedder and its collection name, as
     `LibraryVectorStore` does, so a test gives it the in-memory fake and a deterministic embedder.
+    When `create_collection` is False, the store never creates `devops_research`, because a
+    collection-scoped `rw` token lacks manage access (#4015).
     """
 
     def __init__(
@@ -111,10 +121,19 @@ class ResearchStore:
         qdrant_client: QdrantProtocol,
         embedder: Any,
         collection_name: str = DEFAULT_RAG_RESEARCH_COLLECTION,
+        *,
+        expiry_days: int = DEFAULT_RESEARCH_EXPIRY_DAYS,
+        create_collection: bool = True,
     ) -> None:
         self.qdrant_client = qdrant_client
         self.embedder = embedder
         self.collection_name = collection_name
+        self.expiry_days = expiry_days
+        self.create_collection = create_collection
+
+    def collection_available(self) -> bool:
+        """Whether the research collection exists and can be read."""
+        return bool(self.qdrant_client.get_collection_info(self.collection_name))
 
     def upsert(self, page: PageText, question: str) -> str:
         """Store `page` as the point of its source URL, and return the point id.
@@ -127,7 +146,7 @@ class ResearchStore:
         the field `source_url` for a page with a blank source URL, before any write.
         """
         _check_page(page)
-        payload = _payload(page, question)
+        payload = _payload(page, question, expiry_days=self.expiry_days)
         point_id = research_point_id(page.source_url)
         stored = self._stored_payload(page.source_url)
         if stored is not None and stored.get("content_hash") == payload["content_hash"]:
@@ -138,10 +157,12 @@ class ResearchStore:
             )
             return point_id
         vector = self.embedder.embed_texts([page.text], is_query=False)[0]
-        self.qdrant_client.ensure_collection(self.collection_name, len(vector))
+        if self.create_collection:
+            self.qdrant_client.ensure_collection(self.collection_name, len(vector))
         self.qdrant_client.upsert_points(
             self.collection_name,
             [{"id": point_id, "vector": vector, "payload": payload}],
+            ensure=self.create_collection,
         )
         return point_id
 
@@ -158,13 +179,14 @@ class ResearchStore:
         *,
         limit: int = _SEARCH_RESULT_LIMIT,
         now: datetime | None = None,
+        score_threshold: float | None = None,
     ) -> list[ResearchHit]:
         """The stored pages that answer `question`, with no expired page and no injected page.
 
         The search keeps only the points whose `expiry` is later than `now`, which is the current
         UTC time when the caller gives none, so a page that no sweep has removed yet stays out of
         the reply. A page whose text gives a finding to `scan_injection_text` is left out as well,
-        so the agent gets no fetched page with an injection pattern, and the six fields of ADR 0028
+        so the agent gets no fetched page with an injection pattern, and the six fields of ADR 0066
         stay as they are.
         """
         moment = now or datetime.now(UTC)
@@ -172,9 +194,24 @@ class ResearchStore:
             self.collection_name,
             self.embedder.embed_query(question),
             limit=limit,
+            score_threshold=score_threshold,
             filter_payload={"must_range": {"expiry": {"gt": _isoformat(moment)}}},
         )
         return [hit for hit in map(_research_hit, found) if hit is not None]
+
+    def live_pages(self, *, now: datetime | None = None) -> Iterator[ResearchHit]:
+        """Yield each non-expired stored page that holds provenance and no injection pattern."""
+        moment = now or datetime.now(UTC)
+        payloads = self.qdrant_client.scroll_payloads(
+            self.collection_name,
+            {"must_range": {"expiry": {"gt": _isoformat(moment)}}},
+            keys=_LIVE_SCROLL_KEYS,
+            page_size=_LIVE_SCROLL_PAGE_SIZE,
+        )
+        for payload in payloads:
+            hit = _research_hit({"payload": payload, "score": 0.0})
+            if hit is not None:
+                yield hit
 
     def expire(self, *, now: datetime | None = None) -> None:
         """Delete each stored page whose `expiry` is earlier than `now`.
@@ -187,14 +224,22 @@ class ResearchStore:
         )
 
 
-def build_research_store() -> ResearchStore:
+def build_research_store(*, create_collection: bool = True) -> ResearchStore:
     """Build the research store from the settings, with no fallback Qdrant address.
 
     The Qdrant client and the embedder come from `resolve_rag_components`, as the library vector
     store takes its own, so an unset `qdrant.url` raises `ConfigurationError` that names the
-    setting and no default address of `devops_cli.config.defaults` stands in for it.
+    setting and no default address of `devops_cli.config.defaults` stands in for it. Page expiry
+    comes from `roadmap.research.answer_expiry_days` (#4015).
     """
     from devops_cli.ai.rag.indexer import resolve_rag_components
+    from devops_cli.config.settings import load_settings
 
-    components = resolve_rag_components()
-    return ResearchStore(cast("QdrantProtocol", components.qdrant), components.embedder)
+    settings = load_settings()
+    components = resolve_rag_components(settings=settings)
+    return ResearchStore(
+        cast("QdrantProtocol", components.qdrant),
+        components.embedder,
+        expiry_days=settings.roadmap.research.answer_expiry_days,
+        create_collection=create_collection,
+    )

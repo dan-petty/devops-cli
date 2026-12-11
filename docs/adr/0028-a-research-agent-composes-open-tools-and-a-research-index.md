@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-17
 decision-makers: [owner]
 issue: 3877
 amended-by: ["0045"]
+superseded-by: ["0066"]
 body-hash: "7951ba26f96df3bd243ff6a778eb6c031642ea7450f2064f465a245a745dedb3"
 ---
 
@@ -86,3 +87,5 @@ Each item names this record, `docs/adr/0028-a-research-agent-composes-open-tools
 2026-12-04: Fact out of date: the change is `openspec/changes/archive/2026-11-17-3877-investigate-a-web-research-agent-with/` (#6147).
 
 2026-12-05: Fact out of date: #3066 landed and tag budgets are active (#3066).
+
+2026-12-10: Superseded by ADR 0066.
