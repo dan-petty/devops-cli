@@ -20,6 +20,7 @@ import logging
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx2
 from pydantic import BaseModel, Field
@@ -51,10 +52,11 @@ _LIVE = "live"
 
 
 class ReleaseFlags(BaseModel):
-    """The two passes that are done for one release."""
+    """The two passes that are done for one release, with the time written (`at`, #4565)."""
 
     released: bool = False
     live: bool = False
+    at: datetime | None = None
 
 
 class ReleaseLedger(BaseModel):
@@ -82,7 +84,13 @@ class ReleaseLedger(BaseModel):
         """Write the ledger to `path` atomically."""
         from devops_cli.output.file_writer import write_json_file
 
-        write_json_file(path, self.model_dump(mode="json"), indent=2, atomic=True)
+        payload = {
+            "releases": {
+                tag: {"released": flags.released, "live": flags.live}
+                for tag, flags in self.releases.items()
+            }
+        }
+        write_json_file(path, payload, indent=2, atomic=True)
 
 
 def marker(tag: str, kind: str) -> str:
@@ -135,21 +143,38 @@ def comment_one_release(
     release: ReleaseInfo,
     *,
     ledger_path: Path,
+    repo: str | None = None,
+    now: datetime | None = None,
+    valkey_client: Any = None,
 ) -> None:
     """Post `Released in <tag>` once on each closed issue that `release` carries, as the update
     scoped to a published delivery does, and set the flag of the tag in the ledger (#4416). The
     `Live since` pass stays the round's, which waits for the images of the release and reconciles
     a delivery that never came, so this posts no live comment."""
-    ledger = ReleaseLedger.read(ledger_path)
-    flags = ledger.releases.setdefault(release.tag, ReleaseFlags())
+    from datetime import UTC
+
+    from devops_cli.roadmap.state_stores import ReleaseLedgerStore
+
+    ledger_store = ReleaseLedgerStore(client=valkey_client) if repo is not None else None
+    ledger = (
+        ledger_store.read(repo, ledger_path)
+        if ledger_store is not None and repo is not None
+        else ReleaseLedger.read(ledger_path)
+    )
+    stamp = now or datetime.now(UTC)
+    flags = ledger.releases.setdefault(release.tag, ReleaseFlags(at=stamp))
     try:
         if flags.released:
             return
         for number in feed.closed_issues(release):
             _comment_once(store, number, marker(release.tag, _RELEASED), released_body(release))
         flags.released = True
+        flags.at = stamp
     finally:
-        ledger.write(ledger_path)
+        if ledger_store is not None and repo is not None:
+            ledger_store.write(repo, ledger, ledger_path, now=stamp)
+        else:
+            ledger.write(ledger_path)
 
 
 def comment_releases(
@@ -160,15 +185,24 @@ def comment_releases(
     now: datetime,
     roll: Callable[[], RolledDigests] | None = None,
     client: httpx2.Client | None = None,
+    repo: str | None = None,
+    valkey_client: Any = None,
 ) -> None:
     """Run both passes over the releases of the window, as the module says. `roll` reads the
     digests that the cluster runs, and `client` reads the registry; with either missing, the
     `Live since` pass does not run. Raises RoadmapRunError after both passes when the cluster or
     the registry could not be read, naming the releases it could not check."""
-    ledger = ReleaseLedger.read(ledger_path)
+    from devops_cli.roadmap.state_stores import ReleaseLedgerStore
+
+    ledger_store = ReleaseLedgerStore(client=valkey_client) if repo is not None else None
+    ledger = (
+        ledger_store.read(repo, ledger_path)
+        if ledger_store is not None and repo is not None
+        else ReleaseLedger.read(ledger_path)
+    )
     window = _windowed(feed.releases(CONST_ROADMAP_RELEASE_COMMENTS_LIST), now)
     ledger.releases = {
-        release.tag: ledger.releases.get(release.tag, ReleaseFlags()) for release in window
+        release.tag: ledger.releases.get(release.tag, ReleaseFlags(at=now)) for release in window
     }
     issues: dict[str, tuple[int, ...]] = {}
 
@@ -186,10 +220,14 @@ def comment_releases(
             for number in closed(release):
                 _comment_once(store, number, marker(release.tag, _RELEASED), released_body(release))
             flags.released = True
+            flags.at = now
         if roll is not None and client is not None:
             unchecked = _live_pass(store, window, ledger, closed, roll, client, now)
     finally:
-        ledger.write(ledger_path)
+        if ledger_store is not None and repo is not None:
+            ledger_store.write(repo, ledger, ledger_path, now=now)
+        else:
+            ledger.write(ledger_path)
     if unchecked:
         raise RoadmapRunError(
             MESSAGES.roadmap.release_roll_failed.format(

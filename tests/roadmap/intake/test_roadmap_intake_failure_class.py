@@ -24,7 +24,8 @@ from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.intake import intake as intake_module
 from devops_cli.roadmap.intake.intake import IntakeRecord, plan_intake
-from devops_cli.roadmap.run import read_intake_record, run_scoped_update
+from devops_cli.roadmap.run import run_scoped_update
+from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.roadmap.stores.store import CloseReason
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (

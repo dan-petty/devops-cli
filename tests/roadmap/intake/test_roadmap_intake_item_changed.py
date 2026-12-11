@@ -4,7 +4,6 @@ write refuses before it changes anything, and intake decides the candidate again
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -13,14 +12,13 @@ import pytest
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
-    CONST_ROADMAP_REFINE_DUE_STAMP,
 )
 from devops_cli.exceptions import RoadmapIntakeError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap.intake.intake import apply_intake
 from devops_cli.roadmap.intake.intake_model import ModelEvidence, ModelProposal
-from devops_cli.roadmap.run import read_intake_record
+from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.roadmap.stores.store import Evidence, EvidenceKind
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_intake import FakeModel, Roadmap
@@ -120,22 +118,25 @@ def _p0_roadmap(tmp_path: Path) -> tuple[InMemoryRoadmapStore, int, int, IntakeM
     return store, p0, other, model, repo_dir
 
 
-def test_refine_due_is_stamped_for_a_p0_placed_in_a_round_with_a_real_placement_failure(
+def test_p0_placement_writes_no_refine_due_stamp_even_when_another_placement_fails(
     tmp_path: Path,
 ) -> None:
-    """The P0 candidate is placed, and the label write of the other candidate fails for real:
-    the round still stamps `refine_due` before it raises, so refine runs in the next poll."""
+    """The P0 candidate is placed, the label write of the other candidate fails, and no
+    `refine_due` mark is written to `schedule.json` (#4565, ADR 0049)."""
     store, p0, other, model, repo_dir = _p0_roadmap(tmp_path)
     store.fail_write(write="label_issue", item=other, error=GitHubOperationError("HTTP 502"))
 
     with pytest.raises(RoadmapIntakeError) as raised:
         run_intake_adapter(store=store, repo=REPO, repo_dir=repo_dir, now=NOW, model=model)
 
-    stamps = json.loads((repo_dir / "schedule.json").read_text(encoding="utf-8"))
-    assert (raised.value.failed_items, store.item(p0) is not None, stamps) == (
+    assert (
+        raised.value.failed_items,
+        store.item(p0) is not None,
+        (repo_dir / "schedule.json").exists(),
+    ) == (
         (other,),
         True,
-        {CONST_ROADMAP_REFINE_DUE_STAMP: NOW.isoformat()},
+        False,
     )
 
 

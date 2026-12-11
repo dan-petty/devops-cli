@@ -82,7 +82,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_INTAKE_RECORD_FILENAME,
     CONST_ROADMAP_REDELIVER_LEDGER_FILENAME,
     CONST_ROADMAP_REFINE_BATCH_KEYS,
-    CONST_ROADMAP_REFINE_DUE_STAMP,
     CONST_ROADMAP_RETITLE_BATCH_KEYS,
     CONST_ROADMAP_ROW_QUEUES_FILENAME,
     CONST_ROADMAP_RUN_CLONE_DIRNAME,
@@ -91,7 +90,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RUN_RETIRED_CLONE_DIRNAMES,
     CONST_ROADMAP_RUN_STATE_FILENAME,
     CONST_ROADMAP_STAGE_BATCH_KEYS,
-    CONST_ROADMAP_STAGE_DUE_STAMP,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_CAUSE_UNKNOWN,
     CONST_SERVICE_FAILURES_FILENAME,
@@ -155,6 +153,7 @@ from devops_cli.roadmap.intake.intake import (
     IntakePlan,
     IntakeRecord,
     apply_intake,
+    apply_pending_placements,
     plan_intake,
     raise_for_failed_placements,
     start_candidate_counts,
@@ -207,11 +206,12 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 if TYPE_CHECKING:
     from devops_cli.config.settings import RoadmapConfig, RowIntervalConfig
     from devops_cli.roadmap.intake.intake_model import IntakeModel
+    from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
 
-_SCHEDULE_LOCK = threading.Lock()
-"""Held while a job's success is written to `schedule.json`, which the Service's lanes share."""
+_QUEUES_LOCK = threading.Lock()
+"""Held while a row's queue size is written to `queues.json`, which the Service's lanes share."""
 
 _LANES_KEY = "service.lanes"
 """The setting that puts rows into a shared lane of the Service (#5553)."""
@@ -258,6 +258,7 @@ class DueCheck:
     last_success: datetime | None
     repo_dir: Path
     newest_issue: Callable[[], int | None] = lambda: None
+    repo: str = ""
 
 
 @dataclass(frozen=True)
@@ -293,42 +294,19 @@ def _resolve_data_dir(data_dir: Path | str | None = None) -> Path:
     return path
 
 
-_Schedule = TypeAdapter(dict[str, datetime])
+def _record_success(
+    repo: str,
+    schedule_path: Path,
+    job: str,
+    at: datetime,
+    *,
+    valkey_client: ValkeyClient | None = None,
+) -> None:
+    """Record `at` as `job`'s last success in `roadmap:v1:sched:<repo>` (or local `schedule.json`
+    fallback, #4565)."""
+    from devops_cli.roadmap.state_stores import ScheduleStore
 
-
-def _read_schedule(schedule_path: Path) -> dict[str, datetime]:
-    """Read the last successful run time for each job from schedule.json. A missing file is a
-    first run and reads as empty; one that exists and can't be read raises, naming it and the
-    remedy, since an empty read would make every row due at once (#4042)."""
-    if not schedule_path.is_file():
-        return {}
-    try:
-        stamps = _Schedule.validate_json(schedule_path.read_text(encoding="utf-8"), strict=True)
-    except (OSError, MalformedRecordError) as exc:
-        reason = str(exc).splitlines()[0][:200]
-        raise RoadmapRunError(
-            MESSAGES.roadmap.run_schedule_unreadable.format(path=schedule_path, reason=reason),
-            details={"path": str(schedule_path)},
-        ) from exc
-    return {job: at if at.tzinfo else at.replace(tzinfo=UTC) for job, at in stamps.items()}
-
-
-def _write_schedule(schedule_path: Path, schedule: Mapping[str, datetime]) -> None:
-    """Write the last successful run time for each job to schedule.json atomically."""
-    from devops_cli.output.file_writer import write_json_file
-
-    payload = {job: dt.isoformat() for job, dt in schedule.items()}
-    write_json_file(schedule_path, payload, indent=2, atomic=True)
-
-
-def _record_success(schedule_path: Path, job: str, at: datetime) -> None:
-    """Record `at` as `job`'s last success in schedule.json, keeping every other job's as the
-    file holds it now: the Service's lanes write the same file while each other's rounds run
-    (#1532)."""
-    with _SCHEDULE_LOCK:
-        schedule = _read_schedule(schedule_path)
-        schedule[job] = at
-        _write_schedule(schedule_path, schedule)
+    ScheduleStore(client=valkey_client).record_success(repo, job, at, schedule_path)
 
 
 _Queues = TypeAdapter(dict[str, int])
@@ -355,7 +333,7 @@ def _record_queue(record: Path, row: str, queue: int) -> None:
     as the file holds it now: the lanes of the Service write the same file."""
     from devops_cli.output.file_writer import write_json_file
 
-    with _SCHEDULE_LOCK:
+    with _QUEUES_LOCK:
         queues = _read_queues(record)
         queues[row] = queue
         write_json_file(record, queues, indent=2, atomic=True)
@@ -416,28 +394,6 @@ class _Cadences:
         labels = {"repo": repo, "row": row}
         emit(ROADMAP_ROW_QUEUE_ITEMS, queue, labels)
         emit(ROADMAP_ROW_INTERVAL_SECONDS, minutes * 60, labels)
-
-
-def read_intake_record(path: Path) -> IntakeRecord:
-    """The Service's intake record, empty before its first round; one that exists and can't be
-    read raises, naming it and the remedy, rather than reading as empty (#1360)."""
-    if not path.exists():
-        return IntakeRecord()
-    try:
-        return IntakeRecord.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, MalformedRecordError) as exc:
-        reason = str(exc).splitlines()[0][:200]
-        raise RoadmapRunError(
-            MESSAGES.roadmap.run_intake_record_unreadable.format(path=path, reason=reason),
-            details={"path": str(path)},
-        ) from exc
-
-
-def _write_intake_record(path: Path, record: IntakeRecord) -> None:
-    """Write the Service's intake record atomically."""
-    from devops_cli.output.file_writer import write_json_file
-
-    write_json_file(path, record.model_dump(mode="json"), indent=2, atomic=True)
 
 
 def _get_session_login() -> str:
@@ -578,10 +534,17 @@ def _intake_due(check: DueCheck) -> bool:
     events report no opened issue, so the rule reads the newest issue, and only when nothing
     else makes intake due (#4540). A record with no newest issue makes no read. A record that
     can't be read makes intake due, so its run raises, naming the record."""
+    from devops_cli.roadmap.state_stores import IntakeRecordStore, _read_local_intake_record
+
     if any(change.kind is ChangeKind.REOPENED for change in check.changes):
         return True
+    record_path = check.repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
     try:
-        record = read_intake_record(check.repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME)
+        record = (
+            IntakeRecordStore().read(check.repo, record_path)
+            if check.repo
+            else _read_local_intake_record(record_path)
+        )
     except RoadmapRunError:
         return True
     if record.pending:
@@ -615,21 +578,20 @@ def _apply_round(
     repo: str,
     repo_dir: Path,
     now: datetime,
+    valkey_client: ValkeyClient | None = None,
 ) -> JobOutcome:
-    """Apply `plan`, stamp `refine_due` when intake placed a critical fix or a P0 item (#1540),
-    keep the failed placements in the intake record (#4061), and then fail the round if a
-    placement failed: the stamp and the record are written first, so a failure of another
-    candidate does not lose them (#4042)."""
+    """Apply `plan`, keep the failed placements and placed flags in the intake record (#4061,
+    #4565), and then fail the round if a placement failed: the record is written first, so a
+    failure of another candidate does not lose it (#4042)."""
+    from devops_cli.roadmap.state_stores import IntakeRecordStore
+
+    del repo_dir
     start_candidate_counts(repo)
     applied = apply_intake(store, plan, repo=repo) if plan.has_writes else IntakeApplied()
     placed_p0 = applied.placed_critical_or_p0 > 0
-    if placed_p0:
-        _record_success(
-            repo_dir / CONST_ROADMAP_RUN_STATE_FILENAME, CONST_ROADMAP_REFINE_DUE_STAMP, now
-        )
     settled = record.settled(plan, applied, now)
     if settled != record:
-        _write_intake_record(record_path, settled)
+        IntakeRecordStore(client=valkey_client).write(repo, settled, record_path)
     raise_for_failed_placements(applied)
     return JobOutcome(placed_critical_or_p0=placed_p0)
 
@@ -650,23 +612,31 @@ def _run_intake_adapter(
     now: datetime,
     model: IntakeModel | None = None,
     limit: int = DEFAULT_ROADMAP_INTAKE_LIMIT,
+    valkey_client: ValkeyClient | None = None,
     **_: Any,
 ) -> JobOutcome:
     """Decide at most `limit` of `repo`'s candidates, fresh ones first, and place them (#1360).
-    The record keeps the newest issue as the round starts, so an issue that opens later makes
-    intake due at the next poll (#4540).
-    The record of what it decided is written before any placement, so intake keeps the round's
-    skips when a placement raises, and a candidate whose placement raised is
-    decided again after the fresh ones. A candidate whose write fails is skipped, the round's
-    others are placed, and the job then fails naming it (#1443). The outcome holds the candidates
-    of the round as the queue of the row (#5470)."""
+    Any decided entry whose `placed` flag is clear is placed from the record before calling the
+    model (#4565). The record keeps the newest issue as the round starts, so an issue that opens
+    later makes intake due at the next poll (#4540)."""
     from devops_cli.config.constants import CONST_ROADMAP_PREMISE_CAP
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.intake.intake_model import build_intake_model
+    from devops_cli.roadmap.state_stores import IntakeRecordStore
     from devops_cli.roadmap.steps.premise import run_premise
 
+    intake_store = IntakeRecordStore(client=valkey_client)
     record_path = repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
-    record = read_intake_record(record_path)
+    record = intake_store.read(repo, record_path)
+    replayed_numbers = tuple(
+        number
+        for number, entry in record.waiting.items()
+        if not entry.placed and entry.placement is not None
+    )
+    record, replayed = apply_pending_placements(store, record, repo=repo)
+    if replayed.placed > 0 or replayed.failed:
+        intake_store.write(repo, record, record_path)
+        raise_for_failed_placements(replayed)
     newest = store.newest_issue_number()
     plan = plan_intake(
         store,
@@ -677,11 +647,20 @@ def _run_intake_adapter(
         failed=record.failed,
         now=now,
     )
-    after = record.after(plan, now, newest=newest)
-    _write_intake_record(record_path, after)
+    after = record.after(plan, now, newest=newest, kept_placed=replayed_numbers)
+    intake_store.write(repo, after, record_path)
     outcome = _apply_round(
-        store, plan, record=after, record_path=record_path, repo=repo, repo_dir=repo_dir, now=now
+        store,
+        plan,
+        record=after,
+        record_path=record_path,
+        repo=repo,
+        repo_dir=repo_dir,
+        now=now,
+        valkey_client=valkey_client,
     )
+    if replayed.placed_critical_or_p0 > 0 and not outcome.placed_critical_or_p0:
+        outcome = replace(outcome, placed_critical_or_p0=True)
     _restore_reopened_statuses(store, plan.reopened)
     premise_mode = load_settings().roadmap.premise.mode
     if premise_mode != "off":
@@ -715,6 +694,7 @@ def _intake_one(
     repo_dir: Path,
     now: datetime,
     model: IntakeModel | None = None,
+    valkey_client: ValkeyClient | None = None,
     **_: Any,
 ) -> JobOutcome:
     """Decide and place the one issue `delivery` names, when it is a candidate, with intake's
@@ -723,11 +703,17 @@ def _intake_one(
     an Item a person edited, is decided by no one and writes nothing. A delivery that names no
     issue number decides nothing."""
     from devops_cli.roadmap.intake.intake_model import build_intake_model
+    from devops_cli.roadmap.state_stores import IntakeRecordStore
 
     if delivery.number is None:
         return JobOutcome()
+    intake_store = IntakeRecordStore(client=valkey_client)
     record_path = repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
-    record = read_intake_record(record_path)
+    record = intake_store.read(delivery.repo, record_path)
+    record, replayed = apply_pending_placements(store, record, repo=delivery.repo)
+    if replayed.placed > 0 or replayed.failed:
+        intake_store.write(delivery.repo, record, record_path)
+        raise_for_failed_placements(replayed)
     plan = plan_intake(
         store,
         repo=delivery.repo,
@@ -739,7 +725,7 @@ def _intake_one(
     )
     merged = record.merged(plan, now)
     if merged != record:
-        _write_intake_record(record_path, merged)
+        intake_store.write(delivery.repo, merged, record_path)
     outcome = _apply_round(
         store,
         plan,
@@ -748,6 +734,7 @@ def _intake_one(
         repo=delivery.repo,
         repo_dir=repo_dir,
         now=now,
+        valkey_client=valkey_client,
     )
     if delivery.action == "reopened":
         _restore_reopened_statuses(store, plan.reopened)
@@ -810,6 +797,8 @@ def _release_one(
             body=release.body or "",
         ),
         ledger_path=repo_dir / CONST_ROADMAP_RELEASE_LEDGER_FILENAME,
+        repo=delivery.repo,
+        now=now,
     )
     return JobOutcome()
 
@@ -1070,7 +1059,7 @@ def _run_release_comments_adapter(
     ledger_path = repo_dir / CONST_ROADMAP_RELEASE_LEDGER_FILENAME
     feed = GitHubReleaseFeed(repo)
     if not publishes_release_images(repo):
-        comment_releases(store, feed, ledger_path=ledger_path, now=now)
+        comment_releases(store, feed, ledger_path=ledger_path, now=now, repo=repo)
         return JobOutcome()
 
     with http_client(EgressLevel.PUBLIC) as client:
@@ -1081,6 +1070,7 @@ def _run_release_comments_adapter(
             now=now,
             roll=lambda: cluster_digests(ClusterJobs()),
             client=client,
+            repo=repo,
         )
     return JobOutcome()
 
@@ -1846,30 +1836,23 @@ class _Poll:
     repo_dir: Path
     newest_issue: Callable[[], int | None] = lambda: None
     intervals: Mapping[str, timedelta | None] = field(default_factory=dict)
+    repo: str = ""
 
     def is_due(self, row: JobRow) -> bool:
         """Whether `row` is due before any other row runs: by its interval, a hint in the
-        batch, a stamp of another row, or its due rule over the changes since its own last
-        success. Intake runs before refine, so its `refine_due` must be newer than refine's last
-        success. Refine runs after stage, so a `stage_due` of the round in which stage last
-        succeeded still makes stage due (#4796)."""
+        batch, or its due rule over the changes since its own last success. Due marks
+        (`refine_due`, `stage_due`) are gone (#4565, ADR 0049)."""
         last = self.schedule.get(row.name)
         interval = self.intervals.get(row.name, row.interval)
         if _is_interval_due(row, last, self.now, interval) or _batch_matches(self.batch, row):
             return True
-        if row.name == "refine":
-            refine_due = self.schedule.get(CONST_ROADMAP_REFINE_DUE_STAMP)
-            if refine_due is not None and (last is None or refine_due > last):
-                return True
-        if row.name == "stage":
-            stage_due = self.schedule.get(CONST_ROADMAP_STAGE_DUE_STAMP)
-            if stage_due is not None and (last is None or stage_due >= last):
-                return True
         if row.due_rule is None:
             return False
         since = last or self.now
         mine = tuple(change for change in self.changes if change.at >= since)
-        return row.due_rule(DueCheck(mine, self.now, last, self.repo_dir, self.newest_issue))
+        return row.due_rule(
+            DueCheck(mine, self.now, last, self.repo_dir, self.newest_issue, repo=self.repo)
+        )
 
 
 def _lane_reads_changes(rows: Sequence[JobRow]) -> bool:
@@ -1988,11 +1971,18 @@ class FailureLedger:
     entry keeps the rule of the input digest alone.
     """
 
-    def __init__(self, limit: int | None = None, record: Path | None = None) -> None:
+    def __init__(
+        self,
+        limit: int | None = None,
+        record: Path | None = None,
+        *,
+        client: ValkeyClient | None = None,
+    ) -> None:
         if limit is None:
             limit = load_settings().service.max_failed_rounds
         self._limit = limit
         self._record: Path | None = None
+        self._client = client
         self._lock = threading.Lock()
         self._failed: dict[tuple[str, str], tuple[int, str, datetime | None]] = {}
         self._causes: dict[tuple[str, str], deque[str]] = {}
@@ -2000,9 +1990,19 @@ class FailureLedger:
         if record is not None:
             self.keep_in(record)
 
+    def _active_client(self) -> ValkeyClient | None:
+        from devops_cli.roadmap.state_stores import active_state_client
+
+        return active_state_client(self._client)
+
     def keep_in(self, record: Path) -> None:
-        """Read the failed rounds that `record` kept, and keep each later change there. A Service
-        pod calls it when it takes the rows (#6058)."""
+        """Read the failed rounds that `record` kept, and keep each later change there when
+        `valkey-roadmap` is not configured. A Service pod calls it when it takes the rows (#6058,
+        #4565)."""
+        if self._active_client() is not None:
+            with self._lock:
+                self._record = record
+            return
         kept = read_state_record(record, _FailedRounds, [])
         limit = self._limit
         with self._lock:
@@ -2021,61 +2021,154 @@ class FailureLedger:
         """How many failed rounds in a row suspend a job."""
         return self._limit
 
-    def suspended(self, repo: str, job: str, current: str, now: datetime) -> bool:
-        """Whether `job` failed `limit` rounds in a row on this same input and `now` is before its
-        retry time. An entry with no retry time is suspended until its input changes."""
+    def suspended(
+        self, repo: str, job: str, current: str, now: datetime, *, item: int | None = None
+    ) -> bool:
+        """Whether `job` (or `(job, item)`) failed `limit` rounds in a row on this same input and
+        `now` is before its retry time. An entry with no retry time is suspended until its input
+        changes."""
+        from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
+
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
         with self._lock:
-            rounds, failed_on, retry_at = self._failed.get((repo, job), (0, None, None))
+            if client is not None:
+                rounds, failed_on, causes, retry_at = read_failure_entry(client, repo, job, item)
+                if rounds > 0 and failed_on is not None:
+                    self._failed[(repo, entry_name)] = (rounds, failed_on, retry_at)
+                    self._causes[(repo, entry_name)] = deque(
+                        causes[-self._limit :], maxlen=self._limit
+                    )
+                else:
+                    self._failed.pop((repo, entry_name), None)
+                    self._causes.pop((repo, entry_name), None)
+            else:
+                rounds, failed_on, retry_at = self._failed.get((repo, entry_name), (0, None, None))
             if rounds < self._limit or failed_on != current:
                 return False
             if retry_at is None:
                 return True
-            self._report_locked(repo, job, now)
+            if item is None:
+                self._report_locked(repo, job, now)
             return now < retry_at
 
-    def holds_failure(self, repo: str, job: str) -> bool:
-        """Whether `job` failed a round that no success has cleared since."""
-        with self._lock:
-            return (repo, job) in self._failed
+    def holds_failure(self, repo: str, job: str, *, item: int | None = None) -> bool:
+        """Whether `job` (or `(job, item)`) failed a round that no success has cleared since."""
+        from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
 
-    def retry_at(self, repo: str, job: str) -> datetime | None:
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
+        with self._lock:
+            if client is not None:
+                rounds, _, _, _ = read_failure_entry(client, repo, job, item)
+                return rounds > 0
+            return (repo, entry_name) in self._failed
+
+    def retry_at(self, repo: str, job: str, *, item: int | None = None) -> datetime | None:
         """The time of the next probe round of `job`, or None when it has none."""
-        with self._lock:
-            return self._failed.get((repo, job), (0, None, None))[2]
+        from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
 
-    def failed(self, repo: str, job: str, current: str, cause: str, now: datetime) -> int:
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
+        with self._lock:
+            if client is not None:
+                _, _, _, retry = read_failure_entry(client, repo, job, item)
+                return retry
+            return self._failed.get((repo, entry_name), (0, None, None))[2]
+
+    def failed(
+        self,
+        repo: str,
+        job: str,
+        current: str,
+        cause: str,
+        now: datetime,
+        *,
+        item: int | None = None,
+    ) -> int:
         """Count a failed round at `now` on `current` with its `cause`, the value of its failure
         class; the rounds in a row, which restart at 1 when the input is not the one of the last
         failure. From the limit on, the retry time is `now` plus the wait of the class."""
+        from devops_cli.roadmap.state_stores import (
+            failure_entry_prefix,
+            read_failure_entry,
+            record_failure_entry,
+        )
+
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
         with self._lock:
-            rounds, failed_on, _ = self._failed.get((repo, job), (0, None, None))
+            if client is not None:
+                prev_rounds, failed_on, prev_causes, _ = read_failure_entry(client, repo, job, item)
+                reset_count = prev_rounds >= self._limit and failed_on != current
+                next_rounds = 1 if reset_count else prev_rounds + 1
+                retry_at = now + retry_after(cause) if next_rounds >= self._limit else None
+                causes_list = [cause] if reset_count else [*prev_causes, cause][-self._limit :]
+                rounds = record_failure_entry(
+                    client,
+                    repo,
+                    job,
+                    current=current,
+                    cause=cause,
+                    limit=self._limit,
+                    retry_at=retry_at,
+                    reset_count=reset_count,
+                    causes=causes_list,
+                    item=item,
+                )
+                self._failed[(repo, entry_name)] = (rounds, current, retry_at)
+                self._causes[(repo, entry_name)] = deque(causes_list, maxlen=self._limit)
+                if item is None:
+                    self._report_locked(repo, job, now)
+                return rounds
+            rounds, failed_on, _ = self._failed.get((repo, entry_name), (0, None, None))
             rounds = rounds + 1 if failed_on == current or rounds < self._limit else 1
             retry_at = now + retry_after(cause) if rounds >= self._limit else None
-            self._failed[(repo, job)] = (rounds, current, retry_at)
-            causes = self._causes.get((repo, job), deque(maxlen=self._limit))
+            self._failed[(repo, entry_name)] = (rounds, current, retry_at)
+            causes = self._causes.get((repo, entry_name), deque(maxlen=self._limit))
             if rounds == 1:
                 causes.clear()
             causes.append(cause)
-            self._causes[(repo, job)] = causes
+            self._causes[(repo, entry_name)] = causes
             self._keep_locked()
-            self._report_locked(repo, job, now)
+            if item is None:
+                self._report_locked(repo, job, now)
             return rounds
 
-    def causes(self, repo: str, job: str) -> tuple[str, ...]:
+    def causes(self, repo: str, job: str, *, item: int | None = None) -> tuple[str, ...]:
         """The cause of each of the last rounds in a row that `job` failed, oldest first. A round
         that a process before the last restart counted has the cause `unknown`."""
+        from devops_cli.roadmap.state_stores import failure_entry_prefix, read_failure_entry
+
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
         with self._lock:
-            rounds, _, _ = self._failed.get((repo, job), (0, None, None))
-            known = tuple(self._causes.get((repo, job), ()))
+            if client is not None:
+                rounds, _, known_list, _ = read_failure_entry(client, repo, job, item)
+                known = tuple(known_list[-self._limit :])
+            else:
+                rounds, _, _ = self._failed.get((repo, entry_name), (0, None, None))
+                known = tuple(self._causes.get((repo, entry_name), ()))
             return (CONST_SERVICE_CAUSE_UNKNOWN,) * (min(rounds, self._limit) - len(known)) + known
 
-    def succeeded(self, repo: str, job: str) -> None:
-        """Clear the record of `job`."""
+    def succeeded(self, repo: str, job: str, *, item: int | None = None) -> None:
+        """Clear the record of `job` (or `(job, item)`)."""
+        from devops_cli.roadmap.state_stores import clear_failure_entry, failure_entry_prefix
+
+        client = self._active_client()
+        entry_name = failure_entry_prefix(job, item)
         with self._lock:
-            self._causes.pop((repo, job), None)
-            if self._failed.pop((repo, job), None) is not None:
+            self._causes.pop((repo, entry_name), None)
+            if client is not None:
+                existed = clear_failure_entry(client, repo, job, item)
+                local_existed = self._failed.pop((repo, entry_name), None) is not None
+                if (existed or local_existed) and item is None:
+                    self._report_locked(repo, job)
+                return
+            if self._failed.pop((repo, entry_name), None) is not None:
                 self._keep_locked()
-                self._report_locked(repo, job)
+                if item is None:
+                    self._report_locked(repo, job)
 
     def _class_label_locked(self, repo: str, job: str) -> str:
         """The failure class of the last round of `job` as the `class` label of its gauges: the
@@ -2318,13 +2411,6 @@ def _observe_row(repo: str, lane: str | None, row: str, started: float | None, r
     emit(ROADMAP_ROW_SECONDS, clock.monotonic() - started, labels)
 
 
-def _stamp_stage_due(schedule_path: Path, outcome: JobOutcome, at: datetime) -> None:
-    """Stamp `stage_due` at `at`, the time of the round, when `outcome` set an item Ready, so the
-    stage row, which runs before refine, is due in the next round (#2659, #4796)."""
-    if outcome.set_ready:
-        _record_success(schedule_path, CONST_ROADMAP_STAGE_DUE_STAMP, at)
-
-
 def _execute_due_rows(
     rows: Sequence[JobRow],
     initially_due: Mapping[str, bool],
@@ -2401,10 +2487,9 @@ def _execute_due_rows(
                         subjects=tuple(subjects),
                     )
             outcomes[row.name] = outcome or JobOutcome()
-            _stamp_stage_due(schedule_path, outcomes[row.name], current_time)
             cadences.keep(repo, row.name, outcomes[row.name].queue)
             succeeded_jobs.append(row.name)
-            _record_success(schedule_path, row.name, current_time)
+            _record_success(repo, schedule_path, row.name, current_time)
             failures.succeeded(repo, row.name)
             _count_job(repo, lane, row.name, CONST_SERVICE_JOB_RESULT_SUCCESS)
             _observe_row(repo, lane, row.name, started, CONST_SERVICE_JOB_RESULT_SUCCESS)
@@ -2413,7 +2498,6 @@ def _execute_due_rows(
             _count_job(repo, lane, row.name, failed_result(exc))
             _observe_row(repo, lane, row.name, started, failed_result(exc))
             outcomes[row.name] = _outcome_of_failure(exc)
-            _stamp_stage_due(schedule_path, outcomes[row.name], current_time)
             _count_failure(failures, repo, row.name, inputs[row.name], exc, current_time)
             if row.needs_clone and clone_path is None:
                 clone_error = exc
@@ -2475,12 +2559,14 @@ def run_due_jobs(
     newest comments of the repository once, for a comment of a person is new input for such a
     row (#2754).
     """
+    from devops_cli.roadmap.state_stores import ScheduleStore
+
     current_time = now or datetime.now(UTC)
     base_data = _resolve_data_dir(data_dir)
     schedule_path = _resolve_roadmap_repo_path(
         base_data, repo, CONST_ROADMAP_RUN_STATE_FILENAME, error_cls=GitOperationError
     )
-    schedule = _read_schedule(schedule_path)
+    schedule = ScheduleStore().read(repo, schedule_path)
     rows = table if table is not None else DEFAULT_DUE_TABLE
     cadences = _Cadences.read(rows, schedule_path.parent)
 
@@ -2494,6 +2580,7 @@ def run_due_jobs(
         current_time,
         schedule_path.parent,
         intervals={row.name: cadences.interval(row) for row in rows},
+        repo=repo,
     )
     if not active_batch and not any(quiet.is_due(row) for row in rows):
         return ()

@@ -859,10 +859,11 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
             "+client|setname",
             f"user router on >{values.get('router')} ~roadmap:v1:brain-* ~roadmap:v1:limits:* "
             "~roadmap:v1:hold:* ~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel "
-            "~roadmap:pause +@all -@dangerous",
+            "~roadmap:pause ~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* "
+            "~roadmap:v1:failures:* +@all -@dangerous",
             f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
-            "~roadmap:v1:halt:* %R~roadmap:v1:sentinel %R~roadmap:v1:brain-* "
-            "+@all -@dangerous",
+            "~roadmap:v1:halt:* ~roadmap:v1:intake:* ~roadmap:v1:failures:* "
+            "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous",
         ],
     )
 

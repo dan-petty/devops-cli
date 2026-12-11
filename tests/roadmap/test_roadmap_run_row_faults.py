@@ -35,8 +35,8 @@ from devops_cli.exceptions import (
     ServiceStoppingError,
     ended_by_stop,
 )
-from devops_cli.roadmap.run import read_intake_record
 from devops_cli.roadmap.stage.stage import parse_filters
+from devops_cli.roadmap.state_stores import read_intake_record
 from tests.support.builders import make_plan_reply
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore

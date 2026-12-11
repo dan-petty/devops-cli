@@ -21,7 +21,6 @@ from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
-    TWENTY_MINUTES_AGO,
     poll_round,
     recorded,
     stamp_successes,
@@ -116,14 +115,18 @@ def test_a_closed_plan_pull_request_wakes_the_lanes_of_its_rows() -> None:
     assert scoped_update_wakes_lanes(webhook_delivery("closed", 42), None) is False
 
 
-def test_a_critical_placement_stamps_refine_due_and_the_model_lane_round_runs_refine(
+def test_stale_refine_due_stamp_in_schedule_does_not_make_refine_due(
     roadmap_store: InMemoryRoadmapStore, tmp_path: Path
 ) -> None:
-    """With `refine_due` stamped after refine's last success, a round that a webhook that no row declares
-    starts runs `refine` before its interval (#4412)."""
+    """A leftover `refine_due` entry in `schedule.json` does not trigger `refine` ahead of its
+    interval once due marks are removed (#4565, ADR 0049)."""
     stamp_successes(
         tmp_path,
-        **{**{name: NOW for name in _ROWS}, "refine": TWENTY_MINUTES_AGO, "refine_due": NOW},
+        **{
+            **{name: NOW for name in _ROWS},
+            "refine": NOW - timedelta(minutes=5),
+            "refine_due": NOW,
+        },
     )
     ran: list[str] = []
     result = poll_round(
@@ -132,7 +135,7 @@ def test_a_critical_placement_stamps_refine_due_and_the_model_lane_round_runs_re
         table=build_stub_table({name: recorded(ran, name) for name in _ROWS}),
         batch={("webhook", "issues", "assigned"): 1},
     )
-    assert (set(result), set(ran)) == ({"refine"}, {"refine"})
+    assert (set(result), set(ran)) == (set(), set())
 
 
 def test_run_due_jobs_processes_trigger_batch_subjects_before_poll_rows(
