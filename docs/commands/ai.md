@@ -2179,7 +2179,7 @@ devops ai cost reconcile-openrouter [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
-| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference of the gateway spend of each model before exiting 1. |
 | `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -2343,7 +2343,7 @@ devops ai spend reconcile-openrouter [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--day` | `string` | - | UTC date (YYYY-MM-DD) to reconcile. Defaults to yesterday. |
-| `--tolerance` | `float` | `5.0` | Allowed percentage difference before exiting 1. |
+| `--tolerance` | `float` | `5.0` | Allowed percentage difference of the gateway spend of each model before exiting 1. |
 | `--format`, `-f` | `choice (text|json)` | `text` | Output format: text or json. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

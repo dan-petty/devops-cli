@@ -1103,7 +1103,9 @@ def cost_reconcile_openrouter(
     tolerance: Annotated[
         float,
         typer.Option(
-            "--tolerance", min=0.0, help="Allowed percentage difference before exiting 1."
+            "--tolerance",
+            min=0.0,
+            help="Allowed percentage difference of the gateway spend of each model before exiting 1.",
         ),
     ] = DEFAULT_OPENROUTER_TOLERANCE_PERCENT,
     output_format: Annotated[
@@ -1162,7 +1164,8 @@ def cost_reconcile_openrouter(
         f"OpenRouter spend for {result.day.isoformat()}: "
         f"gateway=${result.gateway_usd:.4f} USD, "
         f"activity=${result.activity_usd:.4f} USD, "
-        f"difference={result.difference_percent:.2f}% (tolerance {result.tolerance_percent:.2f}%)."
+        f"total difference={result.difference_percent:.2f}%, "
+        f"tolerance of each model {result.tolerance_percent:.2f}%."
     )
     passed = result.within_tolerance and result.models_within_band
     if output_format.lower() == "json":
@@ -1188,6 +1191,8 @@ def cost_reconcile_openrouter(
                             "difference_usd": entry.difference_usd,
                             "unpriced": entry.unpriced,
                             "within_band": entry.within_band,
+                            "gateway_usd": entry.gateway_usd,
+                            "gateway_within_band": entry.gateway_within_band,
                         }
                         for entry in result.models
                     ],
@@ -1203,15 +1208,20 @@ def cost_reconcile_openrouter(
                 f"prompt={entry.prompt_tokens}, cached={entry.cached_tokens}, "
                 f"completion={entry.completion_tokens}"
             )
+            gateway_note = "" if entry.gateway_within_band else " [GATEWAY OUT OF BAND]"
+            gateway_part = f"gateway=${entry.gateway_usd:.4f} USD{gateway_note}"
             if entry.unpriced or entry.configured_usd is None or entry.difference_usd is None:
-                line = f"  {entry.model} ({providers}) [{tokens}]: usage=${entry.usage_usd:.4f} USD, unpriced"
+                line = (
+                    f"  {entry.model} ({providers}) [{tokens}]: "
+                    f"usage=${entry.usage_usd:.4f} USD, unpriced, {gateway_part}"
+                )
             else:
                 band_note = "" if entry.within_band else " [OUT OF BAND]"
                 line = (
                     f"  {entry.model} ({providers}) [{tokens}]: "
                     f"usage=${entry.usage_usd:.4f} USD, "
                     f"configured=${entry.configured_usd:.4f} USD, "
-                    f"diff={entry.difference_usd:+.4f} USD{band_note}"
+                    f"diff={entry.difference_usd:+.4f} USD{band_note}, {gateway_part}"
                 )
             write_stdout(line + "\n")
 
