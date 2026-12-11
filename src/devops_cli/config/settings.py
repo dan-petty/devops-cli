@@ -143,6 +143,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    DEFAULT_ROADMAP_ERROR_BUDGET_MODE,
     DEFAULT_ROADMAP_EVALUATE,
     DEFAULT_ROADMAP_EVALUATE_SAMPLE,
     DEFAULT_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT,
@@ -2600,11 +2601,26 @@ class ModelTrialConfig(BaseModel):
         return cleaned[:64] if cleaned else self.task
 
 
+class RoadmapErrorBudgetConfig(BaseModel):
+    """SRE8 error-budget hold policy settings for the roadmap implement row (#7805, ADR 0048)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description=(
+            "Mode of the SRE8 error-budget hold in the implement row (`off`, `plan`, or `on`); "
+            "starts in `plan` (#7805)"
+        ),
+        default=DEFAULT_ROADMAP_ERROR_BUDGET_MODE,
+    )
+
+
 class RoadmapConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     alternatives: AlternativesConfig = Field(default_factory=AlternativesConfig)
     brain: RoadmapBrainConfig = Field(default_factory=RoadmapBrainConfig)
+    error_budget: RoadmapErrorBudgetConfig = Field(default_factory=RoadmapErrorBudgetConfig)
     stage: RoadmapStageConfig = Field(default_factory=RoadmapStageConfig)
     implement: RoadmapImplementConfig = Field(default_factory=RoadmapImplementConfig)
     inbox: RoadmapInboxConfig = Field(default_factory=RoadmapInboxConfig)

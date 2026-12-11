@@ -1204,6 +1204,8 @@ DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV: int = 50
 # no branch waits, so it runs often. It starts in `plan`, as each new row does.
 DEFAULT_ROADMAP_OPEN_INTERVAL_MINUTES: int = 7
 DEFAULT_ROADMAP_OPEN_MODE: RowMode = "plan"
+# The mode of the SRE8 error-budget hold in the implement row (#7805, ADR 0048).
+DEFAULT_ROADMAP_ERROR_BUDGET_MODE: RowMode = "plan"
 # The cadence, modes and caps of the step fix-conflict (#5019, #5028).
 DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES: int = 37
 DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE: RowMode = "on"
