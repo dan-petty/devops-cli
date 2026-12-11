@@ -162,3 +162,22 @@ def test_pr_create_and_edit_make_no_rest_fallback_when_gh_fails(
     assert edit_res.exit_code == 1
     assert github_api.sent == []
     assert not any("api" in argv for argv in gh_argv(process_fake))
+
+
+def test_pr_ready_undo_dry_run_and_failure_exit_1(
+    process_fake: ProcessFake,
+    clock: ClockFake,
+) -> None:
+    """`devops pr ready 42 --undo --dry-run` plans without GET; failing `gh pr ready --undo`
+    prints the error and exits 1."""
+    _ready_env(process_fake)
+
+    dry = CliRunner().invoke(app, ["ready", "42", "--undo", "--dry-run"])
+    assert dry.exit_code == 0
+    assert "--undo" in dry.output
+    assert gh_argv(process_fake) == []
+
+    answer_gh(process_fake, "pr", "ready", returncode=1, stderr="GraphQL error")
+    failed = CliRunner().invoke(app, ["ready", "42", "--undo"])
+    assert failed.exit_code == 1
+    assert "GraphQL error" in failed.output
