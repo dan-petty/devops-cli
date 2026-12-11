@@ -251,3 +251,66 @@ def test_the_docs_package_refuses_an_unknown_name() -> None:
     docs = importlib.import_module("devops_cli.docs")
     with pytest.raises(AttributeError, match="no_such_name"):
         _ = docs.no_such_name
+
+
+def test_multiple_adrs_read_in_one_batch_git_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify reading many ADRs uses one `git cat-file --batch` per revision, not N `git show`
+    calls (#9400)."""
+    import devops_cli.docs.adr_path_history as module
+
+    repo, _ = _init_repo(
+        tmp_path,
+        _adr_text(path_line="Uses `tests/old.py`."),
+        {
+            "tests/old.py": "x = 1\n",
+            "tests/keep.py": "y = 2\n",
+            "docs/adr/0098-second-record.md": _adr_text(path_line="Uses `tests/keep.py`."),
+            "docs/adr/0097-third-record.md": _adr_text(
+                status="proposed", path_line="Uses `tests/old.py`."
+            ),
+        },
+    )
+    _git(repo, "mv", "tests/old.py", "tests/new.py")
+
+    git_subcommands: list[tuple[str, ...]] = []
+    real_run = module.run_subprocess
+
+    def recording_run(cmd: list[str], *args: object, **kwargs: object) -> object:
+        if cmd and cmd[0] == "git":
+            git_subcommands.append(tuple(cmd[3:5]))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(module, "run_subprocess", recording_run)
+
+    code, output = _run_check(repo, monkeypatch, capsys)
+
+    assert code == 1
+    assert "0099-sample-record.md" in output
+    assert "0098-second-record.md" not in output
+    assert "0097-third-record.md" not in output
+    assert not any(sub[0] == "show" for sub in git_subcommands)
+    batch_calls = [sub for sub in git_subcommands if sub == ("cat-file", "--batch")]
+    assert len(batch_calls) == 2
+
+
+def test_parse_cat_file_batch_handles_missing_and_multibyte_blobs() -> None:
+    """Verify `_parse_cat_file_batch` decodes UTF-8 byte lengths and maps missing entries to ''."""
+    from devops_cli.docs.adr_path_history import _parse_cat_file_batch
+
+    body = "héllo — world\n".encode()
+    raw = (
+        f"abc123 blob {len(body)}\n".encode()
+        + body
+        + b"\n"
+        + b"HEAD:docs/adr/0099-missing.md missing\n"
+    )
+    parsed = _parse_cat_file_batch(
+        ["HEAD:docs/adr/0001-a.md", "HEAD:docs/adr/0099-missing.md"],
+        raw,
+    )
+    assert parsed == {
+        "HEAD:docs/adr/0001-a.md": "héllo — world\n",
+        "HEAD:docs/adr/0099-missing.md": "",
+    }
