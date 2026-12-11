@@ -2749,9 +2749,9 @@ class DataConfig(BaseModel):
     @model_validator(mode="after")
     def _rebase_child_paths_if_custom_dir(self) -> DataConfig:
         if self.dir != DEFAULT_DATA_DIR:
-            for field, default_val, rel_path in _DEFAULT_CHILD_DATA_PATHS:
-                if getattr(self, field) == default_val:
-                    setattr(self, field, self.dir / rel_path)
+            for field_name, default_val, rel_path in _DEFAULT_CHILD_DATA_PATHS:
+                if getattr(self, field_name) == default_val:
+                    setattr(self, field_name, self.dir / rel_path)
         return self
 
 
