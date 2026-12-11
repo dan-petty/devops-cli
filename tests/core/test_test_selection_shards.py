@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from devops_cli.config.constants import CONST_CI_TEST_DURATIONS_PATH
-from devops_cli.core.test_selection import directory_modules, is_test_module, shard_test_files
+from devops_cli.core.test_shards import (
+    directory_modules,
+    is_test_module,
+    recorded_durations,
+    shard_test_files,
+)
 from tests.support.paths import REPO_ROOT
 
 
@@ -96,7 +101,7 @@ def test_a_recorded_module_that_the_tree_no_longer_holds_is_ignored(tmp_path: Pa
 def test_the_committed_durations_are_seconds_of_test_modules() -> None:
     """The committed file maps the path of a test module to the seconds it took, so a typing
     error fails here and not in the four shards of CI."""
-    recorded = json.loads((REPO_ROOT / CONST_CI_TEST_DURATIONS_PATH).read_text(encoding="utf-8"))
+    recorded = recorded_durations(REPO_ROOT)
 
     assert (
         bool(recorded),

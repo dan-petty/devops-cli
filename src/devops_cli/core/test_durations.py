@@ -6,7 +6,7 @@ shard of `ci.yml` uploads a JUnit XML report with the time of each of its tests,
 `coverage-shard-<n>` (#4673). `record_durations` reads these reports of the last runs of the test
 check on a branch, adds the seconds of the tests of each module, and takes the mean of each module
 over the runs that ran it. `write_durations` writes the means to `CONST_CI_TEST_DURATIONS_PATH`,
-which `core.test_selection.shard_test_files` reads. gh downloads and unpacks the artifacts.
+which `devops_cli.core.test_shards.shard_test_files` reads. gh downloads and unpacks the artifacts.
 """
 
 from __future__ import annotations

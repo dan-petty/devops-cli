@@ -22,7 +22,7 @@ from devops_cli.core.test_durations import (
     module_seconds,
     write_durations,
 )
-from devops_cli.core.test_selection import recorded_durations
+from devops_cli.core.test_shards import recorded_durations
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 

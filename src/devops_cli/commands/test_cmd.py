@@ -1,4 +1,4 @@
-"""Test suite orchestration, git-diff aware test selector, and load testing."""
+"""Test suite orchestration, pytest-testmon changed-test runs, and load testing."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from devops_cli.config.defaults import (
 from devops_cli.core.cli import new_typer
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_worktree_root
-from devops_cli.core.test_selection import directory_modules, select_tests_for_sources
+from devops_cli.core.test_shards import directory_modules
 from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
@@ -40,7 +40,6 @@ from devops_cli.output import (
     format_duration,
     print_error,
     print_info,
-    print_muted,
     print_success,
     print_warning,
     write_stderr,
@@ -58,65 +57,6 @@ from devops_cli.telemetry.tracer import trace_span
 app = new_typer(help=HELP.test.app, no_args_is_help=False)
 
 
-def _porcelain_path(entry: str) -> str:
-    """The path a `git status --porcelain=v1 -z --no-renames` entry names; empty if none."""
-    if len(entry) < 4:
-        return ""
-    if entry[2] == " ":
-        return entry[3:]
-    parts = entry.strip().split(maxsplit=1)
-    if len(parts) == 2:
-        return parts[1].strip().strip('"')
-    return ""
-
-
-def _changed_paths(repo_root: Path) -> list[str]:
-    """The files changed since the branch left `main`, committed or not, as git lists them,
-    each file of an untracked directory by its own path, and a rename as its old path deleted
-    and its new path added, so a helper renamed away reaches what it reached (#1312)."""
-    changed: set[str] = set()
-    diff_proc = run_subprocess(
-        ["git", "diff", "--name-only", "-z", "--no-renames", f"{CONST_GIT_MAIN_BRANCH}...HEAD"],
-        cwd=repo_root,
-        check=False,
-        local_read=True,
-    )
-    if diff_proc.returncode == 0 and diff_proc.stdout:
-        diff_entries = (
-            diff_proc.stdout.split("\0")
-            if "\0" in diff_proc.stdout
-            else diff_proc.stdout.strip().splitlines()
-        )
-        changed.update(p for p in diff_entries if p)
-
-    status = ["git", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]
-    wt_proc = run_subprocess(status, cwd=repo_root, check=False, local_read=True)
-    if wt_proc.returncode == 0 and wt_proc.stdout:
-        wt_entries = (
-            wt_proc.stdout.split("\0")
-            if "\0" in wt_proc.stdout
-            else wt_proc.stdout.strip().splitlines()
-        )
-        changed.update(_porcelain_path(entry) for entry in wt_entries if entry)
-    return sorted(path for path in changed if path)
-
-
-def _changed_targets(repo_root: Path) -> list[str]:
-    """The pytest targets that cover what changed, as the shared selector maps it, naming
-    each changed source no test module covers; the whole suite when nothing maps."""
-    selection = select_tests_for_sources(_changed_paths(repo_root), repo_root)
-    for source in selection.unmapped_sources:
-        print_warning(MESSAGES.test.unmapped_source.format(source=source))
-    targets = [target for target in selection.pytest_targets() if (repo_root / target).exists()]
-    if not targets:
-        print_info(MESSAGES.test.changed_whole_suite)
-        return [CONST_TESTS_ROOT_DIR]
-    print_info(MESSAGES.test.changed_targets.format(count=len(targets)))
-    for target in targets:
-        print_muted(f"  • {target}")
-    return targets
-
-
 # =============================================================================
 # Command: devops test run
 # =============================================================================
@@ -125,6 +65,7 @@ def _changed_targets(repo_root: Path) -> list[str]:
 def pytest_argv(
     targets: list[str],
     *,
+    changed: bool = False,
     verbose: bool = False,
     fail_fast: bool = False,
     filter_expr: str | None = None,
@@ -132,6 +73,8 @@ def pytest_argv(
 ) -> list[str]:
     """The command of `devops test run`: `uv run pytest` with its options, then the targets."""
     args = ["uv", "run", "pytest"]
+    if changed:
+        args.append("--testmon")
     if verbose:
         args.append("-vv")
     if fail_fast:
@@ -179,18 +122,17 @@ def run_test_cmd(
         typer.Option("--dry-run", help=HELP.test.dry_run),
     ] = False,
 ) -> None:
-    """Execute pytest test suite with optional git-diff aware test selection."""
+    """Execute pytest test suite, optionally narrowing with pytest-testmon (`--changed`)."""
     repo_root = find_worktree_root()
     target_paths: list[str] = []
     if target:
         target_paths.append(str(target))
-    elif changed:
-        target_paths.extend(_changed_targets(repo_root))
-    else:
+    elif not changed:
         target_paths.append(CONST_TESTS_ROOT_DIR)
 
     cmd = pytest_argv(
         target_paths,
+        changed=changed,
         verbose=verbose,
         fail_fast=fail_fast,
         filter_expr=filter_expr,
