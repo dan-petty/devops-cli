@@ -319,9 +319,12 @@ def _is_resolved_now(kind: UsageErrorKind, command_path: str, name: str | None) 
         return False
     if not name or name == VALUE_PLACEHOLDER:
         return False
-    from devops_cli.core.command_resolver import resolve_devops_argv
+    from devops_cli.core.command_resolver import resolve_command_path, resolve_devops_argv
 
     tokens = [*command_path.split(), name]
+    if kind == UsageErrorKind.UNKNOWN_COMMAND:
+        _, other_words = resolve_command_path(tokens)
+        return other_words == 0
     return resolve_devops_argv(tokens) is None
 
 
@@ -331,13 +334,13 @@ def _hint_pairs() -> set[tuple[str, str]]:
     return {(entry.command_path, entry.typed) for entry in load_usage_hints()}
 
 
-def _passthrough_config() -> tuple[dict[str, tuple[str, ...]], frozenset[str]]:
+def _passthrough_config() -> tuple[dict[str, tuple[str, ...]], frozenset[str], Mapping[str, str]]:
     from devops_cli.core import passthrough
 
     paths = {
         tool_path: tuple(entry.devops_paths) for tool_path, entry in passthrough.REGISTRY.items()
     }
-    return paths, frozenset(passthrough.NEVER_WRAPPED)
+    return paths, frozenset(passthrough.NEVER_WRAPPED), passthrough.GROUP_TOOLS
 
 
 def _strip_gh_prefix(tool_path: str) -> str:
@@ -380,22 +383,49 @@ def _matched_passthrough_tool(
     return None if best is None else best[1]
 
 
-def _is_passthrough_candidate(
+def _matched_group_tool(
+    cmd_words: tuple[str, ...],
+    group_tools: Mapping[str, str],
+) -> str | None:
+    if not cmd_words:
+        return None
+    best: tuple[int, str] | None = None
+    for group_path, tool_name in group_tools.items():
+        words = tuple(group_path.split())
+        if (
+            words
+            and tool_name
+            and len(cmd_words) >= len(words)
+            and cmd_words[: len(words)] == words
+        ):
+            candidate = (len(words), tool_name)
+            if best is None or candidate > best:
+                best = candidate
+    return None if best is None else best[1]
+
+
+def _matched_passthrough_candidate_tool(
     kind: UsageErrorKind,
     command_path: str,
     name: str | None,
     passthrough_paths: Mapping[str, Iterable[str]],
     never_wrapped: frozenset[str],
-) -> bool:
+    group_tools: Mapping[str, str],
+) -> tuple[bool, str | None]:
     if kind != UsageErrorKind.UNKNOWN_COMMAND:
-        return False
+        return False, None
     if not name or name == VALUE_PLACEHOLDER:
-        return False
+        return False, None
     cmd_words = tuple(command_path.split())
     matched_tool = _matched_passthrough_tool(cmd_words, passthrough_paths)
-    if matched_tool is None:
-        return False
-    return not _is_never_wrapped(cmd_words, name, matched_tool, never_wrapped)
+    if matched_tool is not None:
+        return not _is_never_wrapped(cmd_words, name, matched_tool, never_wrapped), None
+    group_tool = _matched_group_tool(cmd_words, group_tools)
+    if group_tool is None:
+        return False, None
+    if _is_never_wrapped(cmd_words, name, group_tool, never_wrapped):
+        return False, None
+    return True, group_tool
 
 
 def _classify_group(
@@ -407,20 +437,26 @@ def _classify_group(
     hint_pairs: set[tuple[str, str]],
     passthrough_paths: Mapping[str, Iterable[str]],
     never_wrapped: frozenset[str],
-) -> ProposalClass:
+    group_tools: Mapping[str, str],
+) -> tuple[ProposalClass, str | None]:
     if _is_resolved_now(kind, command_path, name):
-        return ProposalClass.RESOLVED
+        return ProposalClass.RESOLVED, best_suggestion
     if hinted_any or (name is not None and (command_path, name) in hint_pairs):
-        return ProposalClass.HINTED
-    if _is_passthrough_candidate(kind, command_path, name, passthrough_paths, never_wrapped):
-        return ProposalClass.PASSTHROUGH_CANDIDATE
+        return ProposalClass.HINTED, best_suggestion
+    is_passthrough, group_tool = _matched_passthrough_candidate_tool(
+        kind, command_path, name, passthrough_paths, never_wrapped, group_tools
+    )
+    if is_passthrough:
+        return ProposalClass.PASSTHROUGH_CANDIDATE, (
+            group_tool if group_tool is not None else best_suggestion
+        )
     if best_suggestion:
-        return ProposalClass.ALIAS_CANDIDATE
+        return ProposalClass.ALIAS_CANDIDATE, best_suggestion
     if kind == UsageErrorKind.UNKNOWN_OPTION:
-        return ProposalClass.FLAG_CANDIDATE
+        return ProposalClass.FLAG_CANDIDATE, best_suggestion
     if kind == UsageErrorKind.UNKNOWN_COMMAND:
-        return ProposalClass.FEATURE_CANDIDATE
-    return ProposalClass.HELP_CANDIDATE
+        return ProposalClass.FEATURE_CANDIDATE, best_suggestion
+    return ProposalClass.HELP_CANDIDATE, best_suggestion
 
 
 def _most_frequent_suggestion(suggestions: Counter[str]) -> str | None:
@@ -508,7 +544,7 @@ def build_usage_error_report(
         caller_filter=caller,
     )
     hint_pairs = _hint_pairs() if groups else set()
-    registry_paths, never_wrapped = _passthrough_config()
+    registry_paths, never_wrapped, group_tools = _passthrough_config()
     active_paths = registry_paths if passthrough_paths is None else passthrough_paths
 
     ordered_keys = sorted(
@@ -519,7 +555,7 @@ def build_usage_error_report(
     rows: list[UsageErrorRow] = []
     for (kind, command_path, name), acc in ordered_keys[:limit]:
         best_suggestion = _most_frequent_suggestion(acc.suggestions)
-        proposal_class = _classify_group(
+        proposal_class, row_suggestion = _classify_group(
             kind,
             command_path,
             name,
@@ -528,6 +564,7 @@ def build_usage_error_report(
             hint_pairs,
             active_paths,
             never_wrapped,
+            group_tools,
         )
         distinct_days = len(acc.days)
         rows.append(
@@ -540,7 +577,7 @@ def build_usage_error_report(
                 callers=sorted(c.value for c in acc.callers),
                 first_date=acc.first_day.isoformat() if acc.first_day else "",
                 last_date=acc.last_day.isoformat() if acc.last_day else "",
-                suggestion=best_suggestion,
+                suggestion=row_suggestion,
                 proposal_class=proposal_class,
                 is_proposal=acc.count >= threshold_count and distinct_days >= threshold_days,
             )
