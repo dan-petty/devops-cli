@@ -18,6 +18,12 @@ A handler that a block sets later replaces this one while the block runs and giv
 such as `sigterm_raises` of a stage Job, whose kill exports at exit, and the stop of uvicorn in the
 Service, which sends SIGTERM again when it ends.
 
+`tini` starts `devops`, so the process is not PID 1 and the kernel delivers the second SIGTERM.
+The process then stops inside the handler, and `main.py` never counts the command (#9219). So
+`main.py` records the command in flight here, and this handler takes that record when the handler
+before it is the default action. The export thread counts the command with the status
+`terminated`, ends its open span, and then exports.
+
 A signal handler runs in the main thread between two bytecodes, and that thread can hold a lock
 that the export needs. So the export runs in a thread of its own, and the handler waits for it for
 at most `_EXPORT_SECONDS`, well below the grace period of 30 s that a pod has by default.
@@ -49,6 +55,55 @@ if TYPE_CHECKING:
 _EXPORT_SECONDS: Final[float] = 5.0
 _TRACER_MODULE: Final[str] = "devops_cli.telemetry.tracer"
 _PROCESS_MODULE: Final[str] = "devops_cli.core.process"
+_INSTRUMENTS_MODULE: Final[str] = "devops_cli.telemetry.instruments"
+
+
+@dataclass(frozen=True)
+class CommandInFlight:
+    """The command that runs now: its name, the time it started and its open span."""
+
+    name: str
+    start_time: float
+    span: Any
+
+
+# The command of `_delegate` that runs now, and whether this handler already counted its exit.
+_COMMAND_IN_FLIGHT: CommandInFlight | None = None
+_COMMAND_EXIT_RECORDED = False
+
+
+def command_labels(name: str, status: str) -> dict[str, str]:
+    """The labels of one `devops_cli_command_total` point of the command `name`."""
+    return {"command": name, "status": status}
+
+
+def record_command_in_flight(name: str, start_time: float, span: Any) -> None:
+    """Record the command that runs now, so the SIGTERM handler can count its exit (#9219)."""
+    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
+    _COMMAND_IN_FLIGHT = CommandInFlight(name=name, start_time=start_time, span=span)
+    _COMMAND_EXIT_RECORDED = False
+
+
+def take_command_in_flight() -> CommandInFlight | None:
+    """The command in flight, cleared. `command_exit_recorded` then names that one command."""
+    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
+    record = _COMMAND_IN_FLIGHT
+    if record is not None:
+        _COMMAND_IN_FLIGHT = None
+        _COMMAND_EXIT_RECORDED = True
+    return record
+
+
+def command_exit_recorded() -> bool:
+    """Whether the SIGTERM handler already counted the exit of the command in flight."""
+    return _COMMAND_EXIT_RECORDED
+
+
+def clear_command_in_flight() -> None:
+    """Forget the command in flight, so no later exit counts it."""
+    global _COMMAND_IN_FLIGHT, _COMMAND_EXIT_RECORDED
+    _COMMAND_IN_FLIGHT = None
+    _COMMAND_EXIT_RECORDED = False
 
 
 def _export_buffered_telemetry() -> None:
@@ -75,6 +130,36 @@ def _stop_seam_children(sig: int) -> None:
         process.stop_children(sig)
 
 
+def _end_terminated_span(span: Any) -> None:
+    """Set `cli.status` to `terminated` on the open command span and end it once (#9219)."""
+    if span is None:
+        return
+    span.set_attribute("cli.status", "terminated")
+    span.end()
+
+
+def _record_terminated_exit(record: CommandInFlight) -> None:
+    """Count the command that the signal ends and end its span. The span work comes first: an
+    `emit` can wait on a lock that the stopped main thread holds (#9219)."""
+    _end_terminated_span(record.span)
+    instruments = sys.modules.get(_INSTRUMENTS_MODULE)
+    if instruments is None:
+        return
+    instruments.emit(instruments.COMMAND_TOTAL, 1.0, command_labels(record.name, "terminated"))
+    instruments.emit(
+        instruments.COMMAND_DURATION,
+        time.perf_counter() - record.start_time,
+        {"command": record.name},
+    )
+
+
+def _export_sigterm_telemetry(record: CommandInFlight | None) -> None:
+    """Count the command that SIGTERM ends, then export what the tracer holds (#9219)."""
+    if record is not None:
+        _record_terminated_exit(record)
+    _export_buffered_telemetry()
+
+
 @dataclass(frozen=True)
 class SigtermExport:
     """The SIGTERM handler that exports first, then does what `previous` did."""
@@ -85,8 +170,13 @@ class SigtermExport:
         stop = self.previous is None or self.previous == signal.SIG_DFL
         if stop:
             _refuse_new_children()
+        # The record is taken here, on the main thread, so a second signal finds none (#9219).
+        record = take_command_in_flight() if stop else None
         export = threading.Thread(
-            target=_export_buffered_telemetry, name="devops-otel-sigterm", daemon=True
+            target=_export_sigterm_telemetry,
+            args=(record,),
+            name="devops-otel-sigterm",
+            daemon=True,
         )
         threads = [export]
         if stop:
@@ -134,4 +224,14 @@ def uninstall_sigterm_export() -> None:
         signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
 
 
-__all__ = ["SigtermExport", "install_sigterm_export", "uninstall_sigterm_export"]
+__all__ = [
+    "CommandInFlight",
+    "SigtermExport",
+    "clear_command_in_flight",
+    "command_exit_recorded",
+    "command_labels",
+    "install_sigterm_export",
+    "record_command_in_flight",
+    "take_command_in_flight",
+    "uninstall_sigterm_export",
+]

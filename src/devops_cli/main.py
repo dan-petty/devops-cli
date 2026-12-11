@@ -200,6 +200,17 @@ def _log_failed_command(
     )
 
 
+def _record_command_exit(command_name: str, status: str, duration: float) -> None:
+    """Count and time one finished command, unless the SIGTERM handler recorded that exit (#9219)."""
+    from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
+    from devops_cli.telemetry.sigterm_export import command_exit_recorded, command_labels
+
+    if command_exit_recorded():
+        return
+    emit(COMMAND_TOTAL, 1.0, command_labels(command_name, status))
+    emit(COMMAND_DURATION, duration, {"command": command_name})
+
+
 def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
     # Fast dispatch for help queries skips devops_cli.telemetry and the tracer span.
     # Arguments after `--` belong to a passed-through command (`devops k8s run-job -- review
@@ -229,7 +240,14 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
 
     from devops_cli.core.untrusted_trees import reading_untrusted_trees
     from devops_cli.telemetry import trace_span
-    from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
+    from devops_cli.telemetry.sigterm_export import (
+        clear_command_in_flight,
+        record_command_in_flight,
+    )
+
+    # The SIGTERM handler reaches the instruments through `sys.modules`, so the module must be
+    # loaded before the command runs (#9219). A command that emits no metric loads it here.
+    import_module("devops_cli.telemetry.instruments")
 
     # A review reads a tree devops-cli does not own, so it takes no project config from the
     # repository it starts in, unless that is devops-cli's own repository (#972). The rule holds
@@ -262,6 +280,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         span_h.add_event("command_delegated", {"command": command_name, "module": module_path})
         run_token = COMMAND_RUN.set(None)
         try:
+            record_command_in_flight(command_name, start_time, span_h)
             result = command.main(
                 args=effective_args,
                 prog_name=prog,
@@ -276,15 +295,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 "command_completed",
                 {"command": command_name, "exit_code": exit_code, "duration_seconds": dur},
             )
-            emit(
-                COMMAND_TOTAL,
-                1.0,
-                {
-                    "command": command_name,
-                    "status": "ok" if exit_code == 0 else "error",
-                },
-            )
-            emit(COMMAND_DURATION, dur, {"command": command_name})
+            _record_command_exit(command_name, "ok" if exit_code == 0 else "error", dur)
         except typer.TyperException as exc:
             # Typer has its own copy of Click, and its usage errors (`UsageError`, `BadParameter`,
             # `NoSuchOption`) come from `typer.TyperException`, not from `click.ClickException`.
@@ -304,8 +315,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                     "exit_code": exc.exit_code,
                 },
             )
-            emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
-            emit(COMMAND_DURATION, dur, {"command": command_name})
+            _record_command_exit(command_name, "error", dur)
             raise
         except SystemExit as exc:
             dur = time.perf_counter() - start_time
@@ -317,12 +327,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 "command_exited",
                 {"command": command_name, "exit_code": code, "duration_seconds": dur},
             )
-            emit(
-                COMMAND_TOTAL,
-                1.0,
-                {"command": command_name, "status": "ok" if code == 0 else "error"},
-            )
-            emit(COMMAND_DURATION, dur, {"command": command_name})
+            _record_command_exit(command_name, "ok" if code == 0 else "error", dur)
             if code != 0:
                 _log_failed_command(command_name, code, error_type(exc))
             raise typer.Exit(code) from exc
@@ -344,8 +349,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                     "exit_code": failure.exit_code,
                 },
             )
-            emit(COMMAND_TOTAL, 1.0, {"command": command_name, "status": "error"})
-            emit(COMMAND_DURATION, dur, {"command": command_name})
+            _record_command_exit(command_name, "error", dur)
             _log_failed_command(
                 command_name, failure.exit_code, error_type(exc), unhandled=failure.unhandled
             )
@@ -362,6 +366,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 _log_failed_command(command_name, exit_code)
                 raise typer.Exit(exit_code)
         finally:
+            clear_command_in_flight()
             COMMAND_RUN.reset(run_token)
             from devops_cli.telemetry.tracer import get_tracer
 

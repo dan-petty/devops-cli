@@ -16,6 +16,8 @@ run and flushes one OTLP `/v1/metrics` batch when the command finishes (`shutdow
 A command that runs longer, such as the command of a Job pod, also flushes every
 60 s from its first metric on (`OTEL_METRIC_EXPORT_INTERVAL` sets the interval in milliseconds).
 SIGTERM flushes once more before the process stops as it did with no handler (#5916).
+A command that SIGTERM ends with the default action counts once with the status
+`terminated`, and its command span ends with `cli.status` set to `terminated` (#9219).
 A CLI usage error also flushes active tracer metrics before exiting with code 2 (#5220).
 `devops serve --service` is one long process, so it also flushes when each lane batch
 ends. One flush runs at a time, so the deltas reach the collector in the order they
@@ -122,7 +124,7 @@ writes by name.
 
 | Metric Name | Type | Unit | Description |
 |---|---|---|---|
-| `devops_cli_command_total` | Counter | `1` | Commands run, by command and status. |
+| `devops_cli_command_total` | Counter | `1` | Commands run, by command and status: ok, error or terminated. A command that SIGTERM ends with the default action counts as terminated (#9219). |
 | `devops_cli_command_duration_seconds` | Histogram | `s` | Command wall time, by command. |
 | `devops_cli_usage_error_total` | Counter | `1` | Usage errors of the CLI, by kind (such as unknown_command or unknown_option), command path below devops and caller: person, agent, ci or mcp. |
 | `devops_cli_help_requests_total` | Counter | `1` | Help requests of the CLI for a leaf command (-h or --help), by command path below devops and caller: person, agent, ci or mcp. The help of a group, such as devops -h or devops gh -h, or of a group with no command, does not count: it starts with no telemetry (#5450). |
