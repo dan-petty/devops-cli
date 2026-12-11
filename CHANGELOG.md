@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.327.1](https://github.com/dan-petty/devops-cli/compare/v0.327.0...v0.327.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ai:** exit 75 when a RAG ingest fault is transient ([#9391](https://github.com/dan-petty/devops-cli/issues/9391)) ([737cd3e](https://github.com/dan-petty/devops-cli/commit/737cd3e1b224ffd5dcb30417f72ab70aa79d4f48))
+
 ## [0.327.0](https://github.com/dan-petty/devops-cli/compare/v0.326.6...v0.327.0) (2026-12-11)
 
 
