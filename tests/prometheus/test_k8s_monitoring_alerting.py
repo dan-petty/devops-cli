@@ -733,6 +733,53 @@ def test_a_spec_with_no_grouping_guards_each_alert_on_no_label(tmp_path: Path) -
     ]
 
 
+def test_outer_ungrouped_aggregation_over_inner_by_guards_on_empty_label_set(
+    tmp_path: Path,
+) -> None:
+    """An outer ungrouped aggregation such as `count(max by (job_name) (...) > 0)` strips
+    `job_name`, so the event guard must match `on ()` rather than `on (job_name)` (#9420)."""
+    from devops_cli.prometheus.slo_rules import render_slo_groups
+
+    nested_spec = """\
+version: "prometheus/v1"
+service: runner-jobs
+slos:
+  - name: duration
+    objective: 90
+    description: Runner jobs duration.
+    sli:
+      events:
+        error_query: >-
+          count((max by (job_name) (last_over_time(kube_job_status_completion_time[{{.window}}]))
+          - on (job_name)
+          max by (job_name) (last_over_time(kube_job_status_start_time[{{.window}}]))) >= 3600)
+          or vector(0)
+        total_query: >-
+          count(max by (job_name) (last_over_time(kube_job_status_completion_time[{{.window}}])) > 0)
+    alerting:
+      name: RunnerJobsDuration
+"""
+    (spec,) = _slo_specs(tmp_path, nested_spec, "runner-jobs-duration")
+    (group,) = render_slo_groups([spec])
+
+    assert spec.grouping == frozenset()
+    guards = [rule["expr"].rsplit("\n", 1)[-1] for rule in group["rules"] if "alert" in rule]
+    assert all(guard.startswith("and on () (") for guard in guards)
+    assert not any("on (job_name)" in guard for guard in guards)
+
+
+def test_outer_grouping_labels_strips_outer_parens_and_excludes_nested_by() -> None:
+    """`outer_grouping_labels` strips balanced enclosing parentheses, preserves non-enclosing
+    parenthesized sub-expressions, and keeps only outer `by (...)` labels (#9420)."""
+    from devops_cli.prometheus.promql import outer_grouping_labels
+
+    assert outer_grouping_labels("count(max by (job_name) (x))") == frozenset()
+    assert outer_grouping_labels("(count(max by (job_name) (x)))") == frozenset()
+    assert outer_grouping_labels("(sum by (a) (x)) + (sum by (b) (y))") == frozenset()
+    assert outer_grouping_labels("sum by (row, repo) (rate(x[5m]))") == frozenset({"row", "repo"})
+    assert outer_grouping_labels("(sum by (row) (x))") == frozenset({"row"})
+
+
 def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: Path) -> None:
     """The values file keeps its other groups and keys: `write_slo_groups` replaces the text
     between the two marker comments, and nothing else (#4709)."""

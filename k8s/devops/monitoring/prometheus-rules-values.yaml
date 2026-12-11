@@ -1597,7 +1597,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate5m{service="runner-jobs", slo="duration"} > (13.44 * 0.1)
             )
-            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0) >= 20)
+            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0) >= 20)
           labels:
             severity: critical
         - alert: RunnerJobsDurationPage6h
@@ -1607,7 +1607,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate30m{service="runner-jobs", slo="duration"} > (5.6 * 0.1)
             )
-            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0) >= 20)
+            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0) >= 20)
           labels:
             severity: critical
         - alert: RunnerJobsDurationTicket1d
@@ -1617,7 +1617,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate2h{service="runner-jobs", slo="duration"} > (2.8 * 0.1)
             )
-            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0) >= 20)
+            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0) >= 20)
           labels:
             severity: warning
         - alert: RunnerJobsDurationTicket3d
@@ -1627,7 +1627,7 @@ serverFiles:
               and
               slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"} > (0.93 * 0.1)
             )
-            and on (job_name) (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0) >= 20)
+            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0) >= 20)
           labels:
             severity: warning
       # END slo-rules
