@@ -38,10 +38,12 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
+        # A user and group above 10000 keep the pod clear of host IDs (Trivy KSV-0020 and
+        # KSV-0021); nginx writes only to /tmp and /var/cache/nginx emptyDir mounts.
         runAsNonRoot: true
-        runAsUser: 101
-        runAsGroup: 101
-        fsGroup: 101
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:

@@ -15,7 +15,7 @@
   - Modifying `dan-petty/homelab` NetworkPolicies (existing `browser-clients` ingress policy already selects `browser-client: "true"` in namespace `devops`).
 
 ## Decisions
-1. **Relay runtime & image**: Use `docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236` under the default runtime, running as UID/GID 101 with `readOnlyRootFilesystem: true`, `emptyDir` mounts at `/tmp` and `/var/cache/nginx`, `-e /dev/stderr`, and `pid /tmp/nginx.pid`.
+1. **Relay runtime & image**: Use `docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236` under the default runtime, running as UID/GID 10001 with `readOnlyRootFilesystem: true`, `emptyDir` mounts at `/tmp` and `/var/cache/nginx`, `-e /dev/stderr`, and `pid /tmp/nginx.pid`.
 2. **Network isolation**: Keep `browser-relay` selected by `devops-default-perimeter-ingress` (zero pod ingress), exclude it from `devops-default-perimeter-egress`, give it `browser-client: "true"` (matching `browser-check-client` egress and `browser-clients` ingress on TCP 3000), and add `browser-relay-client` granting CoreDNS only.
 3. **MCP config scope**: Commit `.agents/playwright-mcp.json` with loopback addresses and Google Fonts origins only; wire `browser` in `.mcp.json` and `kilo.jsonc` only.
 
