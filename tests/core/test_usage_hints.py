@@ -213,6 +213,36 @@ def test_missing_option_shows_option_help_line(cli: CliRunnerFn) -> None:
     assert "Summary of the title" in result.output
 
 
+@pytest.mark.parametrize("typed", ["plan-check", "plan-recheck", "check-plan"])
+def test_roadmap_plan_check_hints(cli: CliRunnerFn, typed: str) -> None:
+    """The deleted roadmap plan commands name `devops openspec validate --strict` (#9226)."""
+    result = cli("roadmap", typed)
+
+    assert result.exit_code == 2
+    hint = _hint_after_box(result.output)
+    assert "removed (#8364)" in hint
+    assert "devops openspec validate <change> --strict" in hint
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("prometheus", "query", "up", "-o", "json"),
+        ("prometheus", "query", "up", "--output", "json"),
+        ("prometheus", "query-range", "up", "-o", "json"),
+        ("prometheus", "query-range", "up", "--output", "json"),
+    ],
+)
+def test_prometheus_output_flag_hints(cli: CliRunnerFn, args: tuple[str, ...]) -> None:
+    """`-o` and `--output` of the Prometheus queries name `-f json` and `--json` (#9226)."""
+    result = cli(*args)
+
+    assert result.exit_code == 2
+    hint = _hint_after_box(result.output)
+    assert "-f json" in hint
+    assert "--json" in hint
+
+
 def test_hint_table_commands_resolve_with_command_resolver() -> None:
     """Every `devops` command cited by `usage_hints.yaml` resolves cleanly."""
     for entry in load_usage_hints():

@@ -337,6 +337,10 @@ def update(
 @trace_span("openspec.archive")
 def archive(
     change: Annotated[str, typer.Argument(help=HELP.openspec.archive_change)],
+    # NOTE (Design Justification - ADR 0037): a command that runs a tool takes the options of the
+    # tool, so the wrapper mirrors the confirmation option of upstream `openspec archive`.
+    # `archive_commands` always passes `--yes` itself, so no code path reads this parameter.
+    yes: Annotated[bool, typer.Option("--yes", "-y", help=HELP.openspec.archive_yes)] = False,
     skip_specs: Annotated[
         bool, typer.Option("--skip-specs", help=HELP.openspec.archive_skip_specs)
     ] = False,

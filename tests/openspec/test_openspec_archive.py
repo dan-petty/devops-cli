@@ -157,6 +157,42 @@ def test_archive_with_the_dry_run_option_does_not_report_archived(
     assert openspec_fake.calls == []
 
 
+def test_archive_accepts_yes(
+    cli: Cli, openspec_fake: OpenSpecFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--yes` and `-y` of upstream `openspec archive` are accepted and change nothing (#9226)."""
+    tree = openspec_fake.tree("archive-adds-a-spec")
+    monkeypatch.chdir(tree)
+
+    result = cli("openspec", "archive", CHANGE, "--yes")
+
+    assert result.exit_code == 0, result.output
+    assert "Archived" in result.output
+    assert _archive_commands(openspec_fake) == [
+        ARCHIVE_COMMAND,
+        ("validate", "--all", "--strict"),
+    ]
+
+    plan = cli("openspec", "archive", CHANGE, "-y", "--dry-run")
+
+    assert plan.exit_code == 0
+    assert f"openspec archive {CHANGE} --yes" in plan.output
+
+
+def test_archive_help_names_the_upstream_call_without_the_yes_form(cli: Cli) -> None:
+    """The plain help, as an agent reads it, names the upstream call with no prompt, and the
+    option explains the pass-through."""
+    result = cli("openspec", "archive", "--help", env={"TYPER_USE_RICH": "0"})
+
+    assert result.exit_code == 0
+    help_text = " ".join(result.output.split())
+    assert "-y, --yes" in help_text
+    assert "always passes `--yes` to upstream `openspec archive`" in help_text
+    assert "option changes nothing" in help_text
+    assert "with no prompt" in help_text
+    assert "openspec archive <change> --yes" not in help_text
+
+
 def _nested_clone_worktree(tmp_path: Path, openspec_fake: OpenSpecFake) -> tuple[Path, Path]:
     """Create an outer workspace holding a linked worktree of a nested clone."""
     outer = tmp_path / "outer"

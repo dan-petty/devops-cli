@@ -158,6 +158,36 @@ hints:
     reason: by_design
     hint: "Use `devops pr monitor <number>` with `--interval` to wait for checks to finish."
 
+  - command_path: roadmap
+    typed: plan-check
+    reason: by_design
+    hint: "The roadmap plan-check command was removed (#8364); a plan passes when `devops openspec validate <change> --strict` passes."
+  - command_path: roadmap
+    typed: plan-recheck
+    reason: by_design
+    hint: "The roadmap plan-recheck command was removed (#8364); a plan passes when `devops openspec validate <change> --strict` passes."
+  - command_path: roadmap
+    typed: check-plan
+    reason: by_design
+    hint: "The roadmap check-plan command was removed (#8364); a plan passes when `devops openspec validate <change> --strict` passes."
+
+  - command_path: prometheus query
+    typed: -o
+    reason: other_name
+    hint: "Use `-f json` or `--json`: `devops prometheus query` takes `-f/--format` and `--json`."
+  - command_path: prometheus query
+    typed: --output
+    reason: other_name
+    hint: "Use `-f json` or `--json`: `devops prometheus query` takes `-f/--format` and `--json`."
+  - command_path: prometheus query-range
+    typed: -o
+    reason: other_name
+    hint: "Use `-f json` or `--json`: `devops prometheus query-range` takes `-f/--format` and `--json`."
+  - command_path: prometheus query-range
+    typed: --output
+    reason: other_name
+    hint: "Use `-f json` or `--json`: `devops prometheus query-range` takes `-f/--format` and `--json`."
+
   - command_path: ""
     typed: ci
     reason: by_design
