@@ -163,14 +163,14 @@ repos:
         files: ^(\.ast-grep/|sgconfig\.yml$)
         pass_filenames: false
 
-      # `openspec validate` checks the change folders and the specs (ADR 0062). It needs Node and
-      # the openspec that `npm ci --ignore-scripts` installs from package-lock.json, so it runs only
-      # when a commit touches `openspec/`. The tool runs directly, with no `uv run` start and no
-      # time limit under the limit of AGENTS.md rule 5 (#7928). `openspec-archived` checks the
-      # archive, which only CI runs.
+      # `openspec validate` checks the change folders and the specs (ADR 0062). It runs `openspec`
+      # from PATH (provided by the devtools image in `/usr/local/bin`, or `node_modules/.bin` in a
+      # checkout with npm packages installed, #8137), so it runs directly with no `uv run` start and
+      # no time limit under the limit of AGENTS.md rule 5 (#7928). `openspec-archived` checks the
+      # archive, which runs in the `OpenSpec` CI job and local `make lint`.
       - id: openspec-validate
         name: openspec validate (change folders and specs)
-        entry: npm exec --offline -- openspec validate --all --strict
+        entry: openspec validate --all --strict
         language: unsupported
         files: ^openspec/
         pass_filenames: false
@@ -179,7 +179,7 @@ repos:
 
       - id: openspec-archived
         name: openspec validate (archived changes)
-        entry: npm exec --offline -- openspec validate --archived
+        entry: openspec validate --archived
         language: unsupported
         files: ^openspec/
         pass_filenames: false

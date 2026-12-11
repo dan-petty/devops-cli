@@ -62,16 +62,6 @@ jobs:
         with:
           cache-suffix: static
 
-      # The Node that `.node-version` names runs the OpenSpec that package-lock.json pins, which the
-      # openspec row runs from node_modules/.bin (#6409).
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
-      - name: Install OpenSpec
-        run: npm ci --ignore-scripts
-
       # The tools of the devtools image for the hooks and the scan: tofu (#5862) and osv-scanner;
       # kube-linter, which runs the hook `kube-linter` on the build of the product base k8s/devops
       # (#6068); Trivy, which runs `trivy-config`, the IaC scan of the Security Scan step, in the
@@ -118,18 +108,15 @@ jobs:
           gitleaks git --log-opts="${BASE_SHA}..${HEAD_SHA}" --redact --verbose
 
       # Every static check is a hook of the stage `manual` of .pre-commit-config.yaml, so a person
-      # runs the same checks with `make lint` (#8041).
+      # runs the same checks with `make lint` (#8041). OpenSpec hooks run in the `OpenSpec` container
+      # job using the devtools image (#8137), so `Static Analysis` skips them on the runner host.
       - name: Static checks (pre-commit, stage manual)
         timeout-minutes: 5
-        run: make lint
+        run: SKIP=openspec-validate,openspec-archived make lint
 
       - name: Sandbox contract tests
         timeout-minutes: 3
         run: make test-bwrap
-
-      - name: OpenSpec contract tests
-        timeout-minutes: 3
-        run: make test-openspec
 
       # The scan skips Trivy's filesystem scan, `trivy`, which took 194 s over this tree. The hooks
       # `uv-audit` and `osv-scanner` of `make lint` check the dependencies. It skips kube-linter and
@@ -145,6 +132,42 @@ jobs:
         with:
           sarif_file: .data/scan.sarif
           category: "/devops-scan"
+
+  # OpenSpec validation and contract tests run inside the devtools image, which provides `openspec`
+  # and `node` in `/usr/local/bin` (#8137). No `if` condition so this required check runs on every
+  # pull request (including release PRs) and on push to `main`.
+  openspec:
+    name: OpenSpec
+    runs-on: ubuntu-26.04
+    container:
+      image: ghcr.io/dan-petty/devtools:1.12.5@sha256:99c7b61cd662d38f9bc25d12f928278ad946d5941d9e0430595814f1a8494f1f
+    timeout-minutes: 6
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache-suffix: openspec
+          save-uv-cache: "false"
+
+      - name: Validate OpenSpec changes and specs
+        timeout-minutes: 2
+        run: openspec validate --all --strict
+
+      - name: Validate archived OpenSpec changes
+        timeout-minutes: 2
+        run: openspec validate --archived
+
+      - name: OpenSpec contract tests
+        timeout-minutes: 3
+        run: make test-openspec
 
   # The shared lint of the workflow library validates `.github/renovate.json` with
   # renovate-config-validator in strict mode (#6090). The validator reads no preset, so it needs no

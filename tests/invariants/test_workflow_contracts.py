@@ -353,6 +353,7 @@ def _required_check_skip_problems(
     """Return problems when any required check job can skip on a `pull_request` event."""
     required = {
         "Static Analysis": ci_workflow,
+        "OpenSpec": ci_workflow,
         "Tests & Coverage": ci_workflow,
         "Semantic PR title": pr_checks_workflow,
     }
@@ -383,7 +384,7 @@ def _required_check_skip_problems(
 
 
 def test_required_pull_request_checks_never_skip() -> None:
-    """`Static Analysis`, `Tests & Coverage`, and `Semantic PR title` never skip on pull_request."""
+    """`Static Analysis`, `OpenSpec`, `Tests & Coverage`, and `Semantic PR title` never skip on pull_request."""
     ci_wf = _load_workflow(WORKFLOWS_DIR / "ci.yml")
     pr_wf = _load_workflow(WORKFLOWS_DIR / "pr-checks.yml")
     assert _required_check_skip_problems(ci_wf, pr_wf) == []
