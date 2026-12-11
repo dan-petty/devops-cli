@@ -49,13 +49,12 @@ def _fail(store: InMemoryRoadmapStore, number: int, *, ago: timedelta) -> None:
     )
 
 
-def _taken(store: InMemoryRoadmapStore, *, item: int | None = None) -> tuple[list[int], dict]:
+def _taken(store: InMemoryRoadmapStore) -> tuple[list[int], dict]:
     selection = select_stageable(
         store,
         filters=parse_filters(()),
         holder_of=lambda _issue, _branch: None,
         planned=NO_PLANS,
-        item_number=item,
         limit=5,
         planned_limit=20,
         now=NOW,
@@ -112,17 +111,6 @@ def test_the_job_takes_a_failed_item_again_only_after_the_retry_delay(
     assert (before, after) == ([other], [failed, other])
     assert "AIClientError" in reasons[failed]
     assert "2026-11-04 12:01 UTC" in reasons[failed]
-
-
-def test_a_person_who_names_the_item_overrules_the_retry_delay(
-    store: InMemoryRoadmapStore,
-) -> None:
-    number = seed_stageable(store)
-    _fail(store, number, ago=timedelta(minutes=1))
-
-    taken, _ = _taken(store, item=number)
-
-    assert taken == [number]
 
 
 def test_a_failure_time_that_is_no_time_holds_the_item_for_no_time(

@@ -33,13 +33,12 @@ def _flag(store: InMemoryRoadmapStore, number: int, *, ago: timedelta) -> None:
     store.set_marks(item, {IntakeRecordKey.DUPLICATE_OF: flag.encoded()})
 
 
-def _round(store: InMemoryRoadmapStore, *, item: int | None = None) -> tuple[list[int], dict]:
+def _round(store: InMemoryRoadmapStore) -> tuple[list[int], dict]:
     selection = select_stageable(
         store,
         filters=parse_filters(()),
         holder_of=lambda _issue, _branch: None,
         planned=NO_PLANS,
-        item_number=item,
         limit=5,
         planned_limit=20,
         now=NOW,
@@ -62,10 +61,3 @@ def test_an_item_flagged_7_days_ago_is_staged(store: InMemoryRoadmapStore) -> No
     _flag(store, number, ago=timedelta(days=7))
 
     assert _round(store) == ([number], {})
-
-
-def test_a_person_who_names_the_item_overrules_the_hold(store: InMemoryRoadmapStore) -> None:
-    number = seed_stageable(store)
-    _flag(store, number, ago=timedelta(days=1))
-
-    assert _round(store, item=number) == ([number], {})

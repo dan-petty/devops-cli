@@ -435,7 +435,6 @@ def stage_plan(
     limit: int | None = None,
     now: datetime | None = None,
     writer: StageWriter | None = None,
-    named: bool = True,
     job: str | None = None,
     why: bool = False,
 ) -> StagePlan:
@@ -466,7 +465,6 @@ def stage_plan(
         item_number=item_number,
         why=why,
         now=now,
-        named=named,
         job=job,
     )
     plan = read.plan

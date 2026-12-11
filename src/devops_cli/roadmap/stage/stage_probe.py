@@ -17,12 +17,6 @@ says that the class defines no such field. A token whose left part names no clas
 a line of the body says that a class field is absent and the commit defines it, the probe records
 the line as a false premise, and the stage job returns the item to New with it.
 
-A plan text can also say that a call site runs no named check (#3416). The scan of the plan texts
-finds each such claim, and the search reads the body of the call site and the body of each function
-that it calls in the same file. It then reads the source files of the staging commit. A check that
-it finds is a false premise with its path and line, and the stage job returns the item to New with
-it. The search is deterministic and spends the commands that the probe of the item has left.
-
 The probe runs at most `CONST_ROADMAP_STAGE_PROBE_MAX_COMMANDS` commands for one item. An
 identifier that only files of other languages than Python name needs two commands, one to find the
 files and one to read them; with one command left, the probe lists it as not probed. Every

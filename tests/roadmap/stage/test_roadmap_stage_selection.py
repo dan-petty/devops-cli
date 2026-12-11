@@ -512,7 +512,6 @@ def test_an_item_with_a_recorded_split_waits_for_a_person(store: InMemoryRoadmap
 
     assert _numbers(_select(store)) == []
     assert "1. Group (50000 tokens)" in _reasons(_select(store))[number]
-    assert _numbers(_select(store, item=number)) == [number]
 
 
 def test_a_recorded_split_of_an_earlier_measure_does_not_stop_the_item(
@@ -759,13 +758,6 @@ def test_the_planned_count_holds_only_open_planned_items(store: InMemoryRoadmapS
     selection = _select(store, *DEFAULT_ROADMAP_STAGE_FILTER, planned_limit=2)
 
     assert _numbers(selection) == [ready]
-
-
-def test_a_named_item_passes_the_planned_limit(store: InMemoryRoadmapStore) -> None:
-    _seed_planned(store, 2)
-    ready = _seed(store, priority="P2-Medium")
-
-    assert _numbers(_select(store, item=ready, planned_limit=2)) == [ready]
 
 
 def test_an_item_that_fails_another_rule_keeps_that_reason_at_the_planned_limit(

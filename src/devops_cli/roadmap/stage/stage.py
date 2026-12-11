@@ -23,8 +23,8 @@ the wait of its failure class ago (`RETRY_AFTER`; its record holds `stage.failed
 `stage.failed_error`, `stage.failed_step` and `stage.failed_class`, #3493, #4056), and an item whose
 record holds `stage.needs_split` made with the file cap of now (`stage.file_cap`): a stop under
 another measure does not count. A run takes at most `--limit`
-items, highest priority first. `--item` takes the one item it names when that item is open and
-Ready.
+items, highest priority first. A stage Job (`--job-item`) takes the one item it names when that
+item is open and Ready, and keeps every rule of the round.
 
 **Refused plans.** The job counts the `plan_defect` and `plan_unreadable` failures of an item on the same body
 (`stage.plan_defects`, #4491, #5214). The failure that reaches `roadmap.stage.plan_defect_limit` (#5440)
@@ -397,7 +397,7 @@ class StageSelection:
     """The items one run stages, and those it leaves out with their reasons. `beyond` holds the
     numbers of the items that pass every rule but come after the limit (see `walk_named`).
     `queue` counts the open items that the filter names, before the rules of each item and the
-    limit: the queue of the stage row (#5470). The selection of a named item has none."""
+    limit: the queue of the stage row (#5470). The selection of the item of a stage Job has none."""
 
     selected: tuple[StageTarget, ...] = ()
     left_out: tuple[LeftOut, ...] = ()
@@ -436,10 +436,9 @@ class _Judge:
         """The target of `item`."""
         return _target_of(item)
 
-    def reason(self, item: Item, *, named: bool) -> tuple[LeftOutKind, str] | None:
+    def reason(self, item: Item) -> tuple[LeftOutKind, str] | None:
         """The kind and the text of the reason the job leaves `item` out, or None when it may
-        stage it. A person who names the item (`--item`) overrules the record of an earlier
-        split."""
+        stage it."""
         kind = LeftOutKind
         checks: list[tuple[LeftOutKind, Callable[[Item], str | None]]] = [
             (kind.NOT_READY, self._not_ready),
@@ -455,24 +454,15 @@ class _Judge:
             (kind.DEPENDENCY, self._dependency),
             (kind.BLOCKED, self._recorded_blocker),
             (kind.PLANNED, self._planned_on_default),
-            *([] if named else [(kind.REJECTED, self._rejected)]),
-            *(
-                []
-                if named
-                else [
-                    (kind.RECORDED_SPLIT, self._recorded_split),
-                    (kind.FAILED_LATELY, self._failed_lately),
-                    (kind.FLAGGED, self._flagged),
-                ]
-            ),
+            (kind.REJECTED, self._rejected),
+            (kind.RECORDED_SPLIT, self._recorded_split),
+            (kind.FAILED_LATELY, self._failed_lately),
+            (kind.FLAGGED, self._flagged),
             (kind.HELD, self._held),
             (kind.STAGE_JOB, self._stage_job),
             (kind.REDACTED, self._secret),
+            (kind.QUEUE_FULL, self._queue_full),
         ]
-        if not named:
-            checks += [
-                (kind.QUEUE_FULL, self._queue_full),
-            ]
         return next(
             ((name, why) for name, check in checks if (why := check(item)) is not None), None
         )
@@ -490,8 +480,7 @@ class _Judge:
 
     def _no_openspec(self, _item: Item) -> str | None:
         """The default branch holds no `openspec/config.yaml` (#4629): a plan is an OpenSpec change,
-        so the job holds every item until onboarding adds the file. `--item` does not overrule
-        this hold."""
+        so the job holds every item until onboarding adds the file."""
         if CONST_OPENSPEC_CONFIG_PATH not in self._missing:
             return None
         return MESSAGES.roadmap.stage_left_no_openspec.format(
@@ -611,7 +600,7 @@ class _Judge:
     def _stage_job(self, item: Item) -> str | None:
         """A stage Job works on the item (#4559): the list of the Jobs of the Service shows one
         that runs, or the check-out of the item names a Job that is not the Job of this pod. The
-        Job list is the lock, so a person's `--item` keeps the rule too."""
+        Job list is the lock."""
         held = self._busy.get(item.number) or item.job_record.get(StageRecordKey.JOB)
         if held is None or held == self._job:
             return None
@@ -623,7 +612,7 @@ class _Judge:
 
     def _queue_full(self, item: Item) -> str | None:
         """The queue of Planned items is at its limit (#3487): the job plans only a P0 or P1 item
-        (#3692). `--item` overrules it, as it overrules a recorded split."""
+        (#3692)."""
         if not self._queue.full or item.priority in CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES:
             return None
         return MESSAGES.roadmap.stage_left_planned_limit.format(
@@ -684,11 +673,8 @@ def priority_order(item: Item) -> tuple[int, int]:
     return rank, item.number
 
 
-def _named_item(
-    judge: _Judge, store: RoadmapStore, number: int, *, named: bool = True
-) -> StageSelection:
-    """The selection of one item: the item when it is open and Ready, else why not. A person who
-    names the item (`--item`, `named`) overrules the rules that only a round keeps; a stage Job
+def _named_item(judge: _Judge, store: RoadmapStore, number: int) -> StageSelection:
+    """The selection of one item: the item when it is open and Ready, else why not. A stage Job
     (`--job-item`) keeps every rule of the round (#5483)."""
     texts = MESSAGES.roadmap
     item = store.item(number)
@@ -698,7 +684,7 @@ def _named_item(
     elif item.state is not GitHubState.OPEN:
         why = (LeftOutKind.CLOSED, texts.item_left_closed)
     else:
-        why = judge.reason(item, named=named)
+        why = judge.reason(item)
     if item is not None and why is None:
         return StageSelection(selected=(judge.target(item),))
     kind, text = why or (LeftOutKind.OTHER, "")
@@ -718,7 +704,6 @@ def select_stageable(
     now: datetime | None = None,
     rejected: Mapping[int, RejectedPlan] | None = None,
     missing: tuple[str, ...] = (),
-    named: bool = True,
     busy: Mapping[int, str] | None = None,
     job: str | None = None,
 ) -> StageSelection:
@@ -732,10 +717,10 @@ def select_stageable(
     item whose plan a person rejected waits for a change of its text or of a file that the reason
     names; `rejected` holds the rejections of this run that the record does not hold yet (#3503).
     `missing` holds the project files that the default branch lacks: with no
-    `openspec/config.yaml` the job takes no item (#4629). With `named` false, the item of
-    `item_number` keeps every rule of a round, as a stage Job selects it (#5483). `busy` names
-    the stage Job of each item that a Job works on, and `job` is the stage Job of this pod: an
-    item that another stage Job works on stays out (#4559).
+    `openspec/config.yaml` the job takes no item (#4629). The item of `item_number` keeps every
+    rule of a round, as a stage Job selects it (#5483). `busy` names the stage Job of each item
+    that a Job works on, and `job` is the stage Job of this pod: an item that another stage Job
+    works on stays out (#4559).
     """
     opened = _open_items(store)
     judge = _Judge(
@@ -750,12 +735,12 @@ def select_stageable(
         job,
     )
     if item_number is not None:
-        return _named_item(judge, store, item_number, named=named)
+        return _named_item(judge, store, item_number)
 
     kinds: dict[int, LeftOutKind] = {}
 
     def verdict(item: Item) -> StageTarget | str:
-        why = judge.reason(item, named=False)
+        why = judge.reason(item)
         if why is None:
             return judge.target(item)
         kinds[item.number], text = why
@@ -793,21 +778,14 @@ class Blocked:
     paths: tuple[str, ...]
 
 
-class PremiseKind(StrEnum):
-    ABSENT_FIELD = "absent_field"
-    MISSING_CHECK = "missing_check"
-
-
 @dataclass(frozen=True)
 class FalsePremise:
     """An item whose body says that a class field is absent while the staging commit defines it
-    (#3406), or whose plan says a call site runs no check that the staging commit defines (#3416).
-    The job returns it to New with the probe `evidence` as its comment, records the next step, and
-    plans no change for it."""
+    (#3406). The job returns it to New with the probe `evidence` as its comment, records the next
+    step, and plans no change for it."""
 
     target: StageTarget
     evidence: tuple[str, ...]
-    kind: PremiseKind = PremiseKind.ABSENT_FIELD
 
 
 @dataclass(frozen=True)
@@ -1304,7 +1282,6 @@ def read_stage_selection(
     planned: PlannedChanges | None = None,
     now: datetime | None = None,
     rejected: Mapping[int, RejectedPlan] | None = None,
-    named: bool = True,
     busy: Mapping[int, str] | None = None,
     job: str | None = None,
 ) -> StageRead:
@@ -1332,7 +1309,6 @@ def read_stage_selection(
         now=now,
         rejected=rejected,
         missing=missing,
-        named=named,
         busy=busy,
         job=job,
     )
@@ -1360,7 +1336,6 @@ def read_stage_round(
     item_number: int | None = None,
     why: bool = False,
     now: datetime | None = None,
-    named: bool = True,
     job: str | None = None,
     busy: Mapping[int, str] | None = None,
     cleanup: bool = True,
@@ -1371,7 +1346,7 @@ def read_stage_round(
     The writer of the round then replaces those records, and removes and rejects what the plan
     holds.
 
-    `named`, `item_number`, `job` and `why` are those of the stage Job. `busy` names the stage Job
+    `item_number`, `job` and `why` are those of the stage Job. `busy` names the stage Job
     of each item that a Job works on, which the selection leaves out. With `cleanup` false, the
     round reads no rejection, no closed item and no orphan: the cleanup row of the Service reads
     them (`steps/cleanup.py`, #5026), and the stage row of the Service plans only. The stage Job
@@ -1380,7 +1355,6 @@ def read_stage_round(
     inspect_checkout(source, repo)  # refuses a clone whose origin is not `repo`
     heads = read_remote_heads(source)
     planned = read_planned_changes(source, operation=_GIT_OPERATION)
-    only = None if named else item_number
     rejections = Rejections()
     removals: tuple[Removal, ...] = ()
     kept: tuple[KeptBranch, ...] = ()
@@ -1389,11 +1363,11 @@ def read_stage_round(
     if cleanup:
         rejections = _rejections(store, repo, source, heads, planned, item_number)
         heads = _heads_after(heads, (found.branch for found in rejections.found))
-        removals, kept = _reconcile(store, source, heads, only)
+        removals, kept = _reconcile(store, source, heads, item_number)
         orphans, orphans_kept = _orphans(
-            store, source, heads, now or datetime.now(UTC), only=only, job=job
+            store, source, heads, now or datetime.now(UTC), only=item_number, job=job
         )
-    resets = tuple(item for item in _items_of(store, only) if item.foreign_record)
+    resets = tuple(item for item in _items_of(store, item_number) if item.foreign_record)
     settings = load_settings().roadmap.stage
     with observe_step(repo, _ROW, StepName.SELECT):
         sha, _, planned, selection, missing = read_stage_selection(
@@ -1414,7 +1388,6 @@ def read_stage_round(
             planned=planned,
             now=now,
             rejected={found.number: found.plan for found in rejections.found},
-            named=named,
             busy=busy,
             job=job,
         )
@@ -1787,16 +1760,11 @@ def _return_blocked(store: RoadmapStore, blocked: Blocked, *, repo: str = "") ->
 
 def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "") -> None:
     """Return the item to New with the probe evidence in a comment, and record the next step (#3406,
-    #3416). The body says that a class field is absent, or the plan claims a check that the staging
-    commit defines."""
+    #3416). The body says that a class field is absent that the staging commit defines."""
     texts = MESSAGES.roadmap
     item = premise.target.item
-    if premise.kind == PremiseKind.MISSING_CHECK:
-        comment_text = texts.stage_returned_claim.format(evidence=" ".join(premise.evidence))
-        next_step = NextStep.RETRY.value
-    else:
-        comment_text = texts.stage_returned_premise.format(evidence=" ".join(premise.evidence))
-        next_step = NextStep.EDIT.value
+    comment_text = texts.stage_returned_premise.format(evidence=" ".join(premise.evidence))
+    next_step = NextStep.EDIT.value
     comment = f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\n\n{comment_text}"
     target_repo = repo or getattr(store, "repo", getattr(store, "_repo", ""))
     apply_return(
@@ -2428,11 +2396,9 @@ def render_stage_plan(plan: StagePlan) -> str:
         for b in plan.blocked
     ]
     returned += [
-        (
-            texts.stage_returned_claim_line
-            if p.kind == PremiseKind.MISSING_CHECK
-            else texts.stage_returned_premise_line
-        ).format(number=p.target.item.number, title=p.target.item.title)
+        texts.stage_returned_premise_line.format(
+            number=p.target.item.number, title=p.target.item.title
+        )
         for p in plan.premise
     ]
     lines += _section(texts.stage_heading_returned, returned)
@@ -2472,7 +2438,6 @@ __all__ = [
     "LeftOut",
     "PlanPush",
     "PlannedQueue",
-    "PremiseKind",
     "Rejection",
     "Removal",
     "StageApplied",
