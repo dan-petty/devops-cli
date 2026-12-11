@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.332.1](https://github.com/dan-petty/devops-cli/compare/v0.332.0...v0.332.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **roadmap:** run repository incident triggers when Alertmanager fails ([b390d85](https://github.com/dan-petty/devops-cli/commit/b390d85c6e53cacd1320bff2796e39082cdb794c))
+* **roadmap:** run repository incident triggers when Alertmanager fails ([#9365](https://github.com/dan-petty/devops-cli/issues/9365)) ([b390d85](https://github.com/dan-petty/devops-cli/commit/b390d85c6e53cacd1320bff2796e39082cdb794c))
+
 ## [0.332.0](https://github.com/dan-petty/devops-cli/compare/v0.331.1...v0.332.0) (2026-12-11)
 
 
