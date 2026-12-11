@@ -548,8 +548,6 @@ def measure(
     ] = False,
 ) -> None:
     """Measure the Qdrant research index against web search on up to 10 recorded questions."""
-    from datetime import datetime
-
     from devops_cli.core.repo import get_repo_origin_name
     from devops_cli.github.session import get_github_session
     from devops_cli.roadmap.ask_tools import research_ask
@@ -591,9 +589,7 @@ def measure(
 
     comments = get_github_session().client.list_issue_comments(target, issue)
     dated_comments = [
-        (comment.body, datetime.fromisoformat(comment.created_at))
-        for comment in comments
-        if comment.created_at
+        (comment.body, comment.created_at) for comment in comments if comment.created_at is not None
     ]
     questions = recorded_questions(dated_comments)
     if not questions:
