@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 import devops_cli.roadmap.resolve as resolve_mod
+import devops_cli.roadmap.resolve_answer as resolve_answer_mod
 from devops_cli.config.constants import (
     CONST_ROADMAP_JOB_COMMENT_MARKERS,
     CONST_ROADMAP_RESOLVE_COMMENT_MARKER,
@@ -32,7 +33,7 @@ from devops_cli.roadmap.resolve import (
     run_resolve,
     select_resolve_candidates,
 )
-from devops_cli.roadmap.resolve_answer import AnswerReply
+from devops_cli.roadmap.resolve_answer import AnswerReply, SpendCap
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS
 from devops_cli.roadmap.stores.store import (
     Item,
@@ -42,7 +43,10 @@ from devops_cli.roadmap.stores.store import (
     StageRecordKey,
     install_roadmap_store,
 )
+from tests.support.fakes.git import GitFake
+from tests.support.fakes.github import GitHubApiFake
 from tests.support.fakes.model import ModelFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_refine import REPO as REFINE_REPO
@@ -155,9 +159,12 @@ def test_resolve_cli_reads_roadmap_resolve_limit_when_flag_omitted(
     assert len(selected_headers) == 2
 
 
+@pytest.mark.parametrize(("with_source", "cloned"), [(False, True), (True, False)])
 def test_resolve_dry_run_sends_zero_requests(
-    cli: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+    cli: Callable[..., Any], tmp_path: Path, with_source: bool, cloned: bool
 ) -> None:
+    """The dry run opens no store. Its plan lists the shallow clone that a run without --source
+    makes, and no clone with --source (#8884)."""
     calls: list[str] = []
 
     def fail_open(repo: str, **_: Any) -> Any:
@@ -165,10 +172,11 @@ def test_resolve_dry_run_sends_zero_requests(
         raise AssertionError("dry run must not open the store")
 
     install_roadmap_store(fail_open)
-    result = cli("roadmap", "resolve", "--repo", REPO, "--dry-run", "--limit", "1")
+    source = ["--source", str(tmp_path)] if with_source else []
+    result = cli("roadmap", "resolve", "--repo", REPO, *source, "--dry-run", "--limit", "1")
 
-    assert result.exit_code == 0
-    assert calls == []
+    clone = f"git clone --depth 1 -- https://github.com/{REPO}.git"
+    assert (result.exit_code, calls, clone in result.output) == (0, [], cloned), result.output
 
 
 def test_resolve_plan_mode_writes_nothing(
@@ -202,6 +210,320 @@ def test_resolve_plan_mode_writes_nothing(
     assert store.writes == []
     assert f"#{item.number}" in result.output
     assert QuestionClass.ANSWERABLE.value in result.output
+
+
+_ONE = "acme/one"
+_TWO = "acme/two"
+_THREE = "acme/three"
+_QUESTION_BODY = "### Key questions\n\n- Which storage backend should store blobs?\n"
+
+
+def _repo_stores(*eligible: int) -> dict[str, InMemoryRoadmapStore]:
+    """One store for each of `acme/one`, `acme/two` and `acme/three`, in that order, as many as
+    `eligible` has values, with `eligible[i]` eligible items in the store at index `i`."""
+    stores: dict[str, InMemoryRoadmapStore] = {}
+    for repo, count in zip((_ONE, _TWO, _THREE)[: len(eligible)], eligible, strict=True):
+        store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+        for idx in range(count):
+            _seed_trusted_item(
+                store,
+                f"fix(a): {repo} item {idx}",
+                body=_QUESTION_BODY,
+                marks={RefineRecordKey.NEXT_STEP: "person"},
+            )
+        stores[repo] = store
+    return stores
+
+
+def _install_repo_stores(stores: dict[str, InMemoryRoadmapStore]) -> list[str]:
+    """Install `stores`, each for its repository, and return the repositories that the command
+    opens a store for, in order."""
+    opened: list[str] = []
+
+    def open_store(repo: str, **_: Any) -> InMemoryRoadmapStore:
+        opened.append(repo)
+        return stores[repo]
+
+    install_roadmap_store(open_store)
+    return opened
+
+
+def _fake_clones(git_fake: GitFake) -> dict[Path, str]:
+    """Answer `git clone` with an empty checkout folder, and the origin of each clone with the
+    repository that it cloned. Returns the folder of each clone and its repository."""
+    clones: dict[Path, str] = {}
+
+    def clone(call: ProcessCall) -> ProcessAnswer:
+        dest = Path(call.argv[-1])
+        (dest / ".git").mkdir()
+        url = call.argv[-2]
+        clones[dest.resolve()] = url.removeprefix("https://github.com/").removesuffix(".git")
+        return ProcessAnswer()
+
+    def is_clone_origin(call: ProcessCall) -> bool:
+        return (
+            call.argv[1:] == ("remote", "get-url", "origin")
+            and call.cwd is not None
+            and Path(call.cwd).resolve() in clones
+        )
+
+    git_fake.answer(["git", "clone"], clone)
+    git_fake.answer(
+        is_clone_origin,
+        lambda call: ProcessAnswer(
+            stdout=f"https://github.com/{clones[Path(str(call.cwd)).resolve()]}.git\n"
+        ),
+    )
+    return clones
+
+
+def _clone_calls(git_fake: GitFake) -> list[tuple[str, ...]]:
+    return [call.argv for call in git_fake.calls if call.argv[:2] == ("git", "clone")]
+
+
+def _item_lines(output: str) -> list[str]:
+    return [line for line in output.splitlines() if line.startswith("#")]
+
+
+def test_resolve_without_repo_reads_each_repo_of_service_repos_with_one_limit(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No `--repo` and no `--source` in a folder that is not a checkout: the run reads each
+    repository of `service.repos` and takes at most `--limit` items over both (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    opened = _install_repo_stores(_repo_stores(1, 2))
+    _fake_clones(git_fake)
+    for _ in range(3):
+        model_fake.answer(AnswerReply())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan", "--limit", "2")
+
+    assert result.exit_code == 0, result.output
+    assert opened == [_ONE, _TWO]
+    assert len(_item_lines(result.output)) == 2
+    assert f"Resolve for {_ONE}:" in result.output
+    assert f"Resolve for {_TWO}:" in result.output
+
+
+def test_resolve_without_source_clones_only_the_repo_that_has_an_eligible_item(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A shallow clone of the repository with the eligible item, which the run removes, and no
+    clone of the repository without one (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    _install_repo_stores(_repo_stores(0, 1))
+    clones = _fake_clones(git_fake)
+    model_fake.answer(AnswerReply())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan", "--limit", "2")
+
+    assert result.exit_code == 0, result.output
+    calls = _clone_calls(git_fake)
+    assert len(calls) == 1
+    assert calls[0][2:4] == ("--depth", "1")
+    assert calls[0][-2] == f"https://github.com/{_TWO}.git"
+    assert list(clones.values()) == [_TWO]
+    assert [folder for folder in clones if folder.exists()] == []
+
+
+def test_resolve_measures_a_repo_that_has_no_eligible_item_without_a_clone(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_fake: GitFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A repository with no eligible item gets no clone, and a live run still marks its answered
+    items whose 7 days ended, as the run of one repository did before #8884. The packaged gold
+    score lets the live run start."""
+    monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
+    config(service={"repos": [_ONE]})
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    answered = _seed_trusted_item(
+        store,
+        marks={ResolveRecordKey.ANSWERED_AT: (NOW - timedelta(days=10)).isoformat()},
+    )
+    _install_repo_stores({_ONE: store})
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve")
+
+    assert result.exit_code == 0, result.output
+    assert _clone_calls(git_fake) == []
+    record = store.item(answered.number)
+    assert record is not None
+    assert record.job_record.get(ResolveRecordKey.USEFUL) is not None
+
+
+def test_resolve_with_source_reads_the_checkout_and_clones_nothing(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--source` names the checkout of one repository: the run reads the origin of that checkout,
+    not the origin of the working folder, and makes no clone (#8884)."""
+    config(service={"repos": [_ONE, _TWO]})
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    _seed_trusted_item(store, body=_QUESTION_BODY, marks={RefineRecordKey.NEXT_STEP: "person"})
+    opened: list[str] = []
+    install_roadmap_store(lambda repo, **_: opened.append(repo) or store)
+    model_fake.answer(AnswerReply())
+    work = tmp_path / "work"
+    (work / ".git").mkdir(parents=True)
+    git_fake.answer(
+        lambda call: (
+            call.argv[1:] == ("remote", "get-url", "origin")
+            and call.cwd is not None
+            and Path(call.cwd).resolve() == work.resolve()
+        ),
+        ProcessAnswer(stdout=f"https://github.com/{_TWO}.git\n"),
+    )
+    monkeypatch.chdir(work)
+
+    result = cli("roadmap", "resolve", "--plan", "--source", str(git_repo))
+
+    assert result.exit_code == 0, result.output
+    assert opened == [REFINE_REPO]
+    assert _clone_calls(git_fake) == []
+
+
+def test_resolve_item_reads_the_repo_of_the_working_folder_only(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An item number names an item of one repository: the origin of the working folder, never
+    each repository of `service.repos` (#8884)."""
+    config(service={"repos": [REFINE_REPO, _TWO]})
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    item = _seed_trusted_item(
+        store, body=_QUESTION_BODY, marks={RefineRecordKey.NEXT_STEP: "person"}
+    )
+    opened: list[str] = []
+    install_roadmap_store(lambda repo, **_: opened.append(repo) or store)
+    _fake_clones(git_fake)
+    model_fake.answer(AnswerReply())
+    monkeypatch.chdir(git_repo)
+
+    result = cli("roadmap", "resolve", "--plan", "--item", str(item.number))
+
+    assert result.exit_code == 0, result.output
+    assert opened == [REFINE_REPO]
+
+
+def test_resolve_without_limit_takes_roadmap_resolve_limit_over_all_repos(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no `--limit`, `roadmap.resolve.limit` bounds the items of the whole run (#8884)."""
+    config(service={"repos": [_ONE, _TWO]}, roadmap={"resolve": {"limit": 1}})
+    opened = _install_repo_stores(_repo_stores(1, 1))
+    _fake_clones(git_fake)
+    model_fake.answer(AnswerReply(), AnswerReply())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan")
+
+    assert result.exit_code == 0, result.output
+    assert len(_item_lines(result.output)) == 1
+    assert opened == [_ONE]
+
+
+def test_resolve_spend_cap_counts_the_spend_of_all_repos(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`roadmap.resolve.run_cap_usd` (0.10 USD) bounds the spend of the whole run: when the answer
+    in the first repository spends it, the next repository gets no answer and the run stops there
+    (#8884)."""
+    config(service={"repos": [_ONE, _TWO, _THREE]})
+    opened = _install_repo_stores(_repo_stores(1, 1, 1))
+    _fake_clones(git_fake)
+    answered: list[str] = []
+
+    class PricedAnswerer:
+        """An answer run of one model call that costs 0.10 USD of the cap that the run gives."""
+
+        def __init__(self, *, cap: SpendCap, **_: Any) -> None:
+            self.cap = cap
+
+        def answer(self, item: Item, questions: Any) -> AnswerReply | None:
+            self.cap.check()
+            self.cap.observe({"cost_usd": 0.10})
+            answered.append(item.title)
+            return AnswerReply()
+
+        def refutes(self, answer: str, quotes: Any) -> bool:
+            return False
+
+    monkeypatch.setattr(resolve_answer_mod, "AgentAnswerer", PricedAnswerer)
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan", "--limit", "3")
+
+    assert result.exit_code == 0, result.output
+    assert answered == [f"fix(a): {_ONE} item 0"]
+    assert opened == [_ONE, _TWO]
+    assert "The run stopped before its last item: spend_cap." in result.output
+
+
+def test_resolve_with_empty_service_repos_exits_0_and_sends_nothing(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    roadmap_store: InMemoryRoadmapStore,
+    roadmap_store_repos: list[str],
+    git_fake: GitFake,
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty `service.repos` gives a message and exit 0, with no store, clone or request."""
+    config(service={"repos": []})
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan")
+
+    assert result.exit_code == 0, result.output
+    assert "No repository in service.repos: nothing to resolve." in result.output
+    assert roadmap_store_repos == []
+    assert git_fake.calls == []
+    assert github_api.sent == []
 
 
 def test_selection_filters_skip_all_excluded_items() -> None:
@@ -657,11 +979,26 @@ def test_resolve_stop_after_each_write_resumes_cleanly() -> None:
     store.fail_on_next_write = True
 
     with pytest.raises(RuntimeError, match="simulated stop after mark write"):
-        run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
+        run_resolve(
+            store,
+            candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+            now=NOW,
+            **_NO_ANSWERS,
+        )
 
     # Resume with write interruption cleared; should complete cleanly without duplicate comment.
-    result = run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
-    second = run_resolve(store, repo=REPO, item_number=item.number, now=NOW, **_NO_ANSWERS)
+    result = run_resolve(
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        **_NO_ANSWERS,
+    )
+    second = run_resolve(
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        **_NO_ANSWERS,
+    )
 
     resolve_comments = [
         c for c in store.comments_on(item.number) if CONST_ROADMAP_RESOLVE_COMMENT_MARKER in c.body

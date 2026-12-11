@@ -1497,7 +1497,10 @@ class GHCommandHelp:
         "and when GitHub ends it, never the token. GitHub ends the token after 1 hour, so run "
         "the command again before each run that uses it. --app renovate reads "
         "renovate.github_app_id (the App ID or the Client ID), "
-        "renovate.github_app_installation_id and renovate.github_app_private_key."
+        "renovate.github_app_installation_id and renovate.github_app_private_key. --app service "
+        "reads service.github_app.app_id, service.github_app.slug, "
+        "service.github_app.installation_ids (one owner) and service.github_app.private_key, and "
+        "asks for the read permissions only."
     )
     app_token_app: str = "The GitHub App whose settings give the token."
     app_token_write: str = (
@@ -2025,11 +2028,17 @@ class RoadmapCommandHelp:
         "tools of refine. A run stops before a model call that would take its spend above "
         "roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged "
         "gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is "
-        "absent."
+        "absent. Without --repo, --source and --item, the run covers each repository of "
+        "service.repos, and the limit and the spend cap count all of them."
+    )
+    resolve_repo: str = (
+        "Repository as owner/name (default: each repository of service.repos; with --source, the "
+        "origin of that checkout; with --item, the origin of the working folder)."
     )
     resolve_source: str = (
-        "Checkout of the repository whose HEAD the answer step reads (default: the current "
-        "directory). Its origin must be the target repository."
+        "Checkout of the repository whose HEAD the answer step reads (default: a shallow clone of "
+        "each repository that has an eligible item, in the temporary folder, which the run "
+        "removes)."
     )
     resolve_item: str = "Specific issue number to resolve instead of selecting from the queue."
     resolve_limit: str = (
@@ -2045,7 +2054,12 @@ class RoadmapCommandHelp:
         "Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying "
         "size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. "
         "Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per "
-        "item, and 0.05 USD per run."
+        "item, and 0.05 USD per run. Without --repo and --item, the run covers each repository of "
+        "service.repos, and the bounds of items and of USD per run count all of them."
+    )
+    split_repo: str = (
+        "Repository as owner/name (default: each repository of service.repos; with --item, the "
+        "origin of the working folder)."
     )
     split_source: str = (
         "Checkout of the repository whose HEAD the split reads (default: the current directory). "

@@ -26,6 +26,7 @@ from devops_cli.roadmap.run import (
     run_due_jobs,
     service_job,
     service_jobs,
+    service_lanes,
 )
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_shared import TieredSnapshotStore
@@ -82,6 +83,17 @@ def _lane_of(jobs: Mapping[str, Any], row: str) -> str:
     return lane
 
 
+def test_no_lane_and_no_model_row_holds_the_split_row() -> None:
+    """CronWorkflow `roadmap-split` is the only schedule of the split row, which starts in `plan`
+    mode, so the Service runs no split lane (#8884)."""
+    lanes = service_lanes()
+
+    assert (
+        [lane for lane, rows in lanes.items() if any(row.name == "split" for row in rows)],
+        [row.name for row in MODEL_ROWS if row.name == "split"],
+    ) == ([], [])
+
+
 @pytest.mark.usefixtures("roadmap_bot")
 def test_a_poll_of_the_lanes_of_the_rows_that_call_no_model_reads_no_change_and_sends_no_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -113,7 +125,6 @@ def test_a_poll_of_the_lanes_of_the_model_rows_when_not_due_reads_no_change_and_
         retitle=recent,
         stage=recent,
         alternatives=recent,
-        split=recent,
     )
     jobs = service_jobs(tmp_path)
     for lane in _lanes_within(jobs, MODEL_ROWS):
@@ -443,7 +454,7 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
         )
         assert (triage_round, model_round) == (
             ("intake",),
-            ("refine", "alternatives", "split"),
+            ("refine", "alternatives"),
         )
         return JobOutcome()
 
@@ -477,7 +488,6 @@ def test_each_lanes_success_stays_in_schedule_json_when_their_rounds_interleave(
             "intake": later.isoformat(),
             "refine": later.isoformat(),
             "alternatives": later.isoformat(),
-            "split": later.isoformat(),
             "recover": NOW.isoformat(),
             "metrics": NOW.isoformat(),
             "implement": NOW.isoformat(),

@@ -2321,14 +2321,19 @@ class RoadmapResolveConfig(_EvaluateSettingsMixin):
         description="Mode of the scheduled `roadmap-resolve` workflow (`off`, `plan`, or `on`); starts in `plan` until the gold-set gate passes",
         default=DEFAULT_ROADMAP_RESOLVE_MODE,
     )
-    repos: Annotated[list[str], Variable()] = Field(
-        description="Repositories scanned by the scheduled `roadmap-resolve` workflow, matching `service.repos`",
-        default_factory=list,
-    )
     limit: Annotated[int, Variable()] = Field(
         description="Maximum number of eligible items processed per scheduled `roadmap-resolve` run",
         default=DEFAULT_ROADMAP_RESOLVE_LIMIT,
         ge=1,
+    )
+    github_token_file: Annotated[Path | None, Variable()] = Field(
+        description=(
+            "The file that holds the read-only GitHub token of the `roadmap-resolve` pod, which "
+            "the init container of its WorkflowTemplate writes. The process gives that token to "
+            "its `gh` and `git` children, so the main container holds no App key. Empty: the "
+            "process uses the token of `gh auth token`"
+        ),
+        default=None,
     )
     max_questions: Annotated[int, Variable()] = Field(
         description="The most open questions of one item that one run of `devops roadmap resolve` answers, in the order of the item. A later question waits for a later run. The settings load refuses a value above 4 times the default",

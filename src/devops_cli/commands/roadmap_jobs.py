@@ -3,7 +3,9 @@ stage, run, implement and repair."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+import tempfile
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,11 +20,14 @@ from devops_cli.commands.roadmap_shared import (
     _one_mode,
     _open_store,
     _refuse,
+    _row_targets,
     _target,
 )
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_ROADMAP_CONSOLIDATE_MAX_LIMIT,
+    CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN,
+    CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD,
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
@@ -315,8 +320,12 @@ def alternatives_cmd(
 
 @dry_run_class("request-plan")
 def resolve_cmd(
-    repo: RepoOption = None,
-    source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.resolve_source)] = Path("."),
+    repo: Annotated[
+        str | None, typer.Option("--repo", "-R", help=HELP.roadmap.resolve_repo)
+    ] = None,
+    source: Annotated[
+        Path | None, typer.Option("--source", help=HELP.roadmap.resolve_source)
+    ] = None,
     item: Annotated[
         int | None, typer.Option("--item", min=1, help=HELP.roadmap.resolve_item)
     ] = None,
@@ -328,7 +337,10 @@ def resolve_cmd(
 ) -> None:
     """Find, classify and answer open questions on eligible roadmap items (#4805, #4808)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
-    target = _target(repo)
+    targets = _row_targets(repo, source, item)
+    if not targets:
+        write_stdout(MESSAGES.roadmap.resolve_no_repos + "\n")
+        return
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap import resolve as job
 
@@ -336,8 +348,9 @@ def resolve_cmd(
     limits = settings.roadmap.resolve
     effective_limit = limits.limit if limit is None else limit
     if dry_run or is_dry_run():
-        planned = job.dry_run_resolve(target, item=item, limit=effective_limit)
-        render_dry_run("resolve", target, planned.requests, planned.write_requests)
+        for target in targets:
+            planned = job.dry_run_resolve(target, item=item, limit=effective_limit, source=source)
+            render_dry_run("resolve", target, planned.requests, planned.write_requests)
         return
     if not plan_only:
         from devops_cli.roadmap.resolve_measure import live_run_problem
@@ -348,37 +361,76 @@ def resolve_cmd(
     from devops_cli.ai.client.factory import get_task_model
     from devops_cli.roadmap.refine.refine import inspect_checkout
     from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
+    from devops_cli.roadmap.resolve_measure import measure_useful
     from devops_cli.roadmap.resolve_question_class import question_class_of
 
+    now = datetime.now(UTC)
+    remaining = effective_limit
+    # One cap for the whole run: `roadmap.resolve.run_cap_usd` bounds the spend of all repositories.
+    cap = SpendCap(limit_usd=limits.run_cap_usd)
     with _exit_on_failure("Could not resolve open questions"):
-        sha = inspect_checkout(source, target)
-        _, store = _open_store(target)
-        answerer = AgentAnswerer(
-            model=get_task_model("refine"),
-            source=source,
-            sha=sha,
-            cap=SpendCap(limit_usd=limits.run_cap_usd),
-            max_tool_calls=limits.max_tool_calls,
-            max_tokens=limits.max_tokens,
-        )
-        reader = CheckoutSources(source=source, sha=sha, store=store, repo=target)
-        result = job.run_resolve(
-            store,
-            repo=target,
-            answerer=answerer,
-            reader=reader,
-            item_number=item,
-            limit=effective_limit,
-            plan_only=plan_only,
-            max_questions=limits.max_questions,
-            question_chain=question_class_of(settings),
-        )
-    write_stdout(job.render_resolve_plan(result) + "\n")
+        model = get_task_model("refine")
+        for target in targets:
+            _, store = _open_store(target)
+            candidates = job.select_resolve_candidates(
+                store, item_number=item, limit=remaining, now=now
+            )
+            if not candidates:
+                # No clone: the run only measures the answered items of the repository, as
+                # `run_resolve` does for each repository that it reads.
+                share = measure_useful(store, now=now, write=not plan_only)
+                result = job.ResolveResult(processed=0, skipped=0, useful_share=share)
+            else:
+                with _checkout_of(target, source) as checkout:
+                    sha = inspect_checkout(checkout, target)
+                    answerer = AgentAnswerer(
+                        model=model,
+                        source=checkout,
+                        sha=sha,
+                        cap=cap,
+                        max_tool_calls=limits.max_tool_calls,
+                        max_tokens=limits.max_tokens,
+                    )
+                    reader = CheckoutSources(source=checkout, sha=sha, store=store, repo=target)
+                    result = job.run_resolve(
+                        store,
+                        candidates=candidates,
+                        answerer=answerer,
+                        reader=reader,
+                        plan_only=plan_only,
+                        now=now,
+                        max_questions=limits.max_questions,
+                        question_chain=question_class_of(settings),
+                    )
+                remaining -= len(candidates)
+            write_stdout(
+                MESSAGES.roadmap.resolve_repo_heading.format(repo=target)
+                + "\n"
+                + job.render_resolve_plan(result)
+                + "\n"
+            )
+            if remaining <= 0 or result.stopped == "spend_cap":
+                break
+
+
+@contextmanager
+def _checkout_of(target: str, source: Path | None) -> Iterator[Path]:
+    """`source` when it is given, else a shallow clone of `target` in a temporary folder that the
+    block removes, whose HEAD the answer step reads (#8884)."""
+    if source is not None:
+        yield source
+        return
+    from devops_cli.config.constants import CONST_GITHUB_CLONE_URL
+    from devops_cli.git.operations import clone_repo
+
+    with tempfile.TemporaryDirectory(prefix="roadmap-resolve-") as folder:
+        clone_repo(CONST_GITHUB_CLONE_URL.format(repo=target), Path(folder), depth=1)
+        yield Path(folder)
 
 
 @dry_run_class("request-plan")
 def split_cmd(
-    repo: RepoOption = None,
+    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.split_repo)] = None,
     source: Annotated[Path, typer.Option("--source", help=HELP.roadmap.split_source)] = Path("."),
     item: Annotated[int | None, typer.Option("--item", min=1, help=HELP.roadmap.split_item)] = None,
     limit: Annotated[
@@ -389,24 +441,42 @@ def split_cmd(
 ) -> None:
     """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
-    target = _target(repo)
+    targets = _row_targets(repo, item=item)
+    if not targets:
+        write_stdout(MESSAGES.roadmap.split_no_repos + "\n")
+        return
     from devops_cli.roadmap.split import split as job
 
     if dry_run or is_dry_run():
-        planned = job.dry_run_split(target, item=item, limit=limit)
-        render_dry_run("split", target, planned.requests, planned.write_requests)
+        for target in targets:
+            planned = job.dry_run_split(target, item=item, limit=limit)
+            render_dry_run("split", target, planned.requests, planned.write_requests)
         return
+    # The bounds of items and of USD count all the repositories of the run.
+    remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
+    spent_usd = 0.0
     with _exit_on_failure("Could not split stalled items"):
-        _, store = _open_store(target)
-        result = job.run_split(
-            store,
-            repo=target,
-            source=source,
-            item_number=item,
-            limit=limit,
-            plan_only=plan_only,
-        )
-    write_stdout(job.render_split_plan(result) + "\n")
+        for target in targets:
+            _, store = _open_store(target)
+            result = job.run_split(
+                store,
+                repo=target,
+                source=source,
+                item_number=item,
+                limit=remaining,
+                plan_only=plan_only,
+                spent_usd=spent_usd,
+            )
+            remaining -= sum(1 for entry in result.entries if entry.action != "skipped")
+            spent_usd += result.cost_usd
+            write_stdout(
+                MESSAGES.roadmap.split_repo_heading.format(repo=target)
+                + "\n"
+                + job.render_split_plan(result)
+                + "\n"
+            )
+            if remaining <= 0 or spent_usd >= CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD:
+                break
 
 
 @dry_run_class("request-plan")

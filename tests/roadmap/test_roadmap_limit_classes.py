@@ -934,6 +934,16 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "the items with open questions that one scheduled resolve run answers (#4809)",
     ),
+    # ── Split run bounds (#4819, #8884) ──────────────────────────────────────────────────
+    "CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN": (
+        "kept",
+        "the stalled items that one split run takes over all its repositories, so that the parts "
+        "that one run files stay few enough for a person to read",
+    ),
+    "CONST_ROADMAP_SPLIT_MAX_RUN_COST_USD": (
+        "kept",
+        "a hard USD ceiling of one split run over all its repositories (ADR 0048)",
+    ),
     # ── Phase B weekly outcome fit (#4871) ───────────────────────────────────────────────
     "CONST_ROADMAP_FIT_SOFT_VALUE_MIN_RUNS": (
         "other",

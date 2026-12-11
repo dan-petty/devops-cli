@@ -16,7 +16,12 @@ from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_COMMENT_MARKER
 from devops_cli.config.defaults import DEFAULT_ROADMAP_RESOLVE_RUN_CAP_USD
 from devops_cli.config.settings import RoadmapResolveConfig
 from devops_cli.roadmap.owner_question import frame_hash
-from devops_cli.roadmap.resolve import ClassifiedQuestion, QuestionClass, run_resolve
+from devops_cli.roadmap.resolve import (
+    ClassifiedQuestion,
+    QuestionClass,
+    run_resolve,
+    select_resolve_candidates,
+)
 from devops_cli.roadmap.resolve_answer import (
     AgentAnswerer,
     AnswerClass,
@@ -482,7 +487,11 @@ def test_a_changed_answers_hash_posts_exactly_one_comment_with_the_hash() -> Non
     answerer = _Answerer(_path_answer("docs/a.md:1", "The timeout is 30 s."))
 
     result = run_resolve(
-        store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=reader
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        answerer=answerer,
+        reader=reader,
     )
 
     (body,) = _resolve_comments(store, item.number)
@@ -505,13 +514,21 @@ def test_the_answers_hash_of_the_last_comment_posts_no_second_comment() -> None:
     reader = _Reader(files={"docs/a.md": "The timeout is 30 s.\n"})
     answerer = _Answerer(_path_answer("docs/a.md:1", "The timeout is 30 s."))
     run_resolve(
-        store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=reader
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        answerer=answerer,
+        reader=reader,
     )
     store.seed_comment(item.number, "The timeout stays as it is.", author_login="owner")
 
     later = NOW + timedelta(days=2)
     run_resolve(
-        store, repo=REPO, item_number=item.number, now=later, answerer=answerer, reader=reader
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=later),
+        now=later,
+        answerer=answerer,
+        reader=reader,
     )
 
     assert len(_resolve_comments(store, item.number)) == 1
@@ -535,14 +552,26 @@ def test_a_stop_after_each_write_writes_nothing_new_on_the_second_run() -> None:
 
     with pytest.raises(RuntimeError, match="stopped after the comment"):
         run_resolve(
-            store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=reader
+            store,
+            candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+            now=NOW,
+            answerer=answerer,
+            reader=reader,
         )
     run_resolve(
-        store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=reader
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        answerer=answerer,
+        reader=reader,
     )
     store.writes.clear()
     run_resolve(
-        store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=reader
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        answerer=answerer,
+        reader=reader,
     )
 
     assert len(_resolve_comments(store, item.number)) == 1
@@ -558,7 +587,13 @@ def test_a_run_that_reaches_the_cap_stops_before_the_next_item() -> None:
     first = _seed(store)
     _seed(store, "Which retry count applies?")
 
-    result = run_resolve(store, repo=REPO, now=NOW, answerer=_CapAnswerer(), reader=_Reader())
+    result = run_resolve(
+        store,
+        candidates=select_resolve_candidates(store, now=NOW),
+        now=NOW,
+        answerer=_CapAnswerer(),
+        reader=_Reader(),
+    )
 
     assert result.stopped == "spend_cap"
     assert result.processed == 0
@@ -656,8 +691,7 @@ def test_an_answered_item_whose_status_changed_within_seven_days_is_useful() -> 
     answerer = _Answerer(_path_answer("docs/a.md:1", "The timeout is 30 s."))
     run_resolve(
         store,
-        repo=REPO,
-        item_number=item.number,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=clock["now"]),
         now=clock["now"],
         answerer=answerer,
         reader=reader,
@@ -666,7 +700,13 @@ def test_an_answered_item_whose_status_changed_within_seven_days_is_useful() -> 
     store.label_issue(item.number, "status/ready")
     clock["now"] = NOW
 
-    result = run_resolve(store, repo=REPO, limit=5, now=NOW, answerer=_Answerer(), reader=reader)
+    result = run_resolve(
+        store,
+        candidates=select_resolve_candidates(store, limit=5, now=NOW),
+        now=NOW,
+        answerer=_Answerer(),
+        reader=reader,
+    )
 
     record = store.item(item.number)
     assert record is not None
@@ -680,7 +720,11 @@ def test_an_item_with_only_a_frame_counts_in_no_useful_share() -> None:
     answerer = _Answerer(_path_answer(ABSENT_PATH, "TIMEOUT = 30"))
 
     run_resolve(
-        store, repo=REPO, item_number=item.number, now=NOW, answerer=answerer, reader=_Reader()
+        store,
+        candidates=select_resolve_candidates(store, item_number=item.number, now=NOW),
+        now=NOW,
+        answerer=answerer,
+        reader=_Reader(),
     )
 
     record = store.item(item.number)

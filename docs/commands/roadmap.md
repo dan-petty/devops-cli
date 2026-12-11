@@ -95,7 +95,7 @@ devops roadmap alternatives [OPTIONS]
 
 ## `devops roadmap resolve`
 
-**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is absent.**
+**Find open questions on trusted items, classify them, and answer each one with a verified source, or frame it for the owner. Reads the Key questions section, pending person criteria, judge findings, staged handoffs and trusted comments, and stops cleanly after any write. One agent run for each item reads the checkout at its HEAD with the read-only tools of refine. A run stops before a model call that would take its spend above roadmap.resolve.run_cap_usd (0.10 USD). A run without --plan needs a stored or packaged gold-set score of 52 of 58, and selects up to roadmap.resolve.limit items when --limit is absent. Without --repo, --source and --item, the run covers each repository of service.repos, and the limit and the spend cap count all of them.**
 
 ```bash
 devops roadmap resolve [OPTIONS]
@@ -105,8 +105,8 @@ devops roadmap resolve [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
-| `--source` | `path` | `.` | Checkout of the repository whose HEAD the answer step reads (default: the current directory). Its origin must be the target repository. |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: each repository of service.repos; with --source, the origin of that checkout; with --item, the origin of the working folder). |
+| `--source` | `path` | - | Checkout of the repository whose HEAD the answer step reads (default: a shallow clone of each repository that has an eligible item, in the temporary folder, which the run removes). |
 | `--item` | `integer` | - | Specific issue number to resolve instead of selecting from the queue. |
 | `--limit` | `integer` | - | Maximum number of eligible items to process in this run (default: roadmap.resolve.limit). |
 | `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
@@ -116,7 +116,7 @@ devops roadmap resolve [OPTIONS]
 
 ## `devops roadmap split`
 
-**Split stalled open items into 2 to 5 smaller non-overlapping sub-issues via intake (#4819). Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per item, and 0.05 USD per run.**
+**Split stalled open items into 2 to 5 smaller non-overlapping sub-issues via intake (#4819). Selects open items with the `needs-split` label, a `too-large` stage return, or qualifying size stops after stripping `ci_infra`, provider, conflict, and open dependency causes. Stops cleanly at 2 items per run, 5 parts per item, 10 parts per day, 300,000 tokens per item, and 0.05 USD per run. Without --repo and --item, the run covers each repository of service.repos, and the bounds of items and of USD per run count all of them.**
 
 ```bash
 devops roadmap split [OPTIONS]
@@ -126,7 +126,7 @@ devops roadmap split [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: each repository of service.repos; with --item, the origin of the working folder). |
 | `--source` | `path` | `.` | Checkout of the repository whose HEAD the split reads (default: the current directory). Its origin must be the target repository. |
 | `--item` | `integer` | - | Specific issue number to split instead of selecting from the queue. |
 | `--limit` | `integer` | - | Maximum number of eligible items to process in this run (at most 2). |
