@@ -1361,9 +1361,6 @@ class PRCommandHelp:
     comment_body_file: str = "Read comment text from a file (or - for stdin)."
     close_comment: str = "Comment text to include when closing the pull request."
     delete_branch: str = "Delete remote topic branch upon closing."
-    ready_monitor: str = (
-        "Automatically transition to monitoring checks and reviews after marking ready."
-    )
     update: str = "Update pull request branch with latest changes from its base branch."
     update_number: str = "Number of the pull request to update."
     update_expected_head_sha: str = (

@@ -100,18 +100,18 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`openspec_validate`](#openspec_validate) | `true` | Validate OpenSpec changes and specs under the isolated configuration. |
 | [`pr_check_readiness`](#pr_check_readiness) | `false` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding and draft readiness.  Grounding applies where the base holds openspec/changes/. The PR targets the default branch. It closes one or more open issues of its own repository that each hold a priority/* label: roadmap items. GitHub closes those issues when the PR merges. The PR adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive writes for each issue's change. Only those archives write openspec/specs/ and openspec/changes/archive/. An implement pull request must have every task group ticked. |
 | [`pr_checks`](#pr_checks) | `true` | Check remote CI quality gate status on a pull request. |
-| [`pr_close`](#pr_close) | `false` | Close a pull request. |
+| [`pr_close`](#pr_close) | `false` | Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`. |
 | [`pr_comment`](#pr_comment) | `false` | Post a comment on a pull request. |
 | [`pr_describe`](#pr_describe) | `true` | Print the title and the body of the pull request that delivers an issue. Line 1 is the title. Line 2 is empty. The body starts on line 3. |
 | [`pr_diff`](#pr_diff) | `true` | View diff of a pull request. |
 | [`pr_edit`](#pr_edit) | `false` | Edit pull request base branch, title, body, or milestone. |
 | [`pr_list`](#pr_list) | `true` | List pull requests with base targeting and review status. |
 | [`pr_monitor`](#pr_monitor) | `true` | Wait until the checks of a PR settle, then name every blocker of its merge.  While a check runs or a Copilot review is active, it waits. Then it reports the blockers of the merge-readiness verdict and of its review gate (requested changes, Copilot's review, an approval of the head with --require-reviews). A merged or closed PR stops the wait at once. Exit 0: ready, or merged; 1: a check failed or could not be read; 2: another blocker, or closed without a merge; 3: the timeout passed first. |
-| [`pr_ready`](#pr_ready) | `false` | Mark a draft pull request as ready for review once draft readiness allows it.  It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head commit with no check waits for one, unless the rules of the base branch require no check. Then the command says so and marks the pull request ready with no --force. For an implement pull request, it names each unticked task group. Every other blocker of the merge-readiness verdict prints as a warning. --force skips the readiness check. It sets the Status of the roadmap item the pull request closes to In Review. |
+| [`pr_ready`](#pr_ready) | `false` | Mark a draft pull request as ready for review once draft readiness allows it.  It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head commit with no check waits for one, unless the rules of the base branch require no check. Then the command says so and marks the pull request ready. For an implement pull request, it names each unticked task group. Every other blocker of the merge-readiness verdict prints as a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`; `--undo` converts a pull request back to draft without running readiness checks. It sets the Status of the roadmap item the pull request closes to In Review. |
 | [`pr_threads_list`](#pr_threads_list) | `true` | List PR review discussion threads, file locations, and comments. |
 | [`pr_threads_reply`](#pr_threads_reply) | `false` | Post an in-thread reply to a PR review discussion thread. |
 | [`pr_threads_resolve`](#pr_threads_resolve) | `false` | Programmatically mark one or more PR review discussion threads as resolved. |
-| [`pr_update`](#pr_update) | `false` | Merge the base branch into a pull request only when a required check failed on its head. |
+| [`pr_update_branch`](#pr_update_branch) | `false` | Merge the base branch into a pull request only when a required check failed on its head. |
 | [`prometheus_query`](#prometheus_query) | `true` | Execute an instant PromQL query. |
 | [`repos_list`](#repos_list) | `true` | List all cloned repositories. |
 | [`repos_sync`](#repos_sync) | `false` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.  GitHub owns the default branch. devops repos sync carries the default branch from origin to Gitea without force. Pass --no-gitea to skip pushing to Gitea. |
@@ -1674,7 +1674,7 @@ Check remote CI quality gate status on a pull request.
 
 ### `pr_close`
 
-Close a pull request.
+Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -1815,10 +1815,11 @@ Mark a draft pull request as ready for review once draft readiness allows it.
 
 It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
 commit with no check waits for one, unless the rules of the base branch require no check.
-Then the command says so and marks the pull request ready with no --force. For an implement pull request, it names each unticked task
-group. Every other blocker of the merge-readiness verdict prints as a warning. --force skips
-the readiness check. It sets the Status of the roadmap item the pull request closes to In
-Review.
+Then the command says so and marks the pull request ready. For an implement pull request, it
+names each unticked task group. Every other blocker of the merge-readiness verdict prints as
+a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
+`--undo` converts a pull request back to draft without running readiness checks. It sets the
+Status of the roadmap item the pull request closes to In Review.
 
 **Annotations:** `readOnlyHint: false`
 
@@ -1828,8 +1829,6 @@ Review.
 |---|---|---|---|---|
 | `number` | `integer` | Yes | - | Pull request number. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
-| `monitor` | `boolean` | No | `False` | Automatically transition to monitoring checks and reviews after marking ready. |
-| `force` | `boolean` | No | `False` | Bypass failing check verification and force ready status |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `pr_threads_list`
@@ -1876,7 +1875,7 @@ Programmatically mark one or more PR review discussion threads as resolved.
 | `without_reply` | `boolean` | No | `False` | Force resolution of review threads even if they lack a reply from someone other than the thread opener. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
-### `pr_update`
+### `pr_update_branch`
 
 Merge the base branch into a pull request only when a required check failed on its head.
 

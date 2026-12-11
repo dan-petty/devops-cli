@@ -20,7 +20,7 @@ from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.roadmap.stores.store import ChangeKind
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.gh_process import answer_gh, gh_argv, mentions
+from tests.support.gh_process import gh_argv, mentions
 
 REPO = "example/roadmap"
 LABELS_PATH = ".github/labels.yml"
@@ -246,27 +246,6 @@ def test_create_exits_1_and_names_pull_request_when_label_issue_unauthenticated(
     result, _ = _create(runner, "fix(ai): a title")
     assert result.exit_code == 1
     assert f"#{pull}" in result.stderr
-
-
-@pytest.mark.usefixtures("status")
-def test_the_rest_fallback_gives_the_labels_too(
-    runner: CliRunner, roadmap_store: InMemoryRoadmapStore, pull: int, status: ProcessFake
-) -> None:
-    created = {"number": pull, "html_url": "https://example.com/org/repo/pull/1"}
-    status.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="fix/x\n"))
-    answer_gh(status, "pr", "create", returncode=1, stderr="GraphQL: the query failed")
-    status.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-    status.answer(
-        mentions(f"repos/{REPO}/pulls", "title="), ProcessAnswer(stdout=json.dumps(created))
-    )
-    status.answer(["gh", "api", f"repos/{REPO}"], ProcessAnswer(stdout='{"default_branch": "m"}'))
-    result = runner.invoke(
-        app, ["create", "--title", "fix(ai): a title", "--body", BODY, "--repo", REPO]
-    )
-    assert (result.exit_code, _labeled(roadmap_store)) == (
-        0,
-        {(pull, "type/bug"), (pull, "scope/ai")},
-    )
 
 
 @pytest.mark.usefixtures("status")

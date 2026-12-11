@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import time
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from typer.testing import CliRunner
 
-from devops_cli.ai.mcp.server import pr_update
+from devops_cli.ai.mcp.server import pr_update_branch
 from devops_cli.commands.pr import app
 from devops_cli.config.defaults import (
     DEFAULT_PR_UPDATE_HEAD_POLL_ATTEMPTS,
@@ -166,7 +164,7 @@ def test_a_dirty_pull_request_gets_the_rebase_steps_and_no_api_write(
     api, gh = github_api_and_gh
     _answer_reads_of_pr_42(gh, state="dirty")
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (
         result.exit_code,
@@ -186,7 +184,7 @@ def test_a_pull_request_behind_main_with_green_checks_gets_no_update(
     _answer_reads_of_pr_42(gh, state="behind")
     _serve_checks(api, failing=())
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (
         result.exit_code,
@@ -205,7 +203,7 @@ def test_a_failed_required_check_with_no_conflict_gets_one_update(
     _serve_checks(api)
     gh.answer(PUT_42, ProcessAnswer(stdout='{"message": "Updating branch"}'))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (
         result.exit_code,
@@ -220,7 +218,7 @@ def test_a_failed_check_that_no_rule_requires_gets_no_update(github_api_and_gh: 
     _answer_reads_of_pr_42(gh, state="unstable")
     _serve_checks(api, failing=("Docs",), extra=("Docs",))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (result.exit_code, _updates(gh)) == (0, [])
 
@@ -231,7 +229,7 @@ def test_checks_that_cannot_be_read_get_no_update(github_api_and_gh: Edges) -> N
     _, gh = github_api_and_gh
     _answer_reads_of_pr_42(gh)
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (
         result.exit_code,
@@ -297,7 +295,7 @@ def test_execute_update_branch(github_api_and_gh: Edges) -> None:
     _answer_reads_of_pr_42(gh)
     _serve_checks(api)
     gh.answer(PUT_42, ProcessAnswer(stdout='{"message": "Updating branch"}'))
-    success = runner.invoke(app, ["update", "42", "--repo", "owner/repo"])
+    success = runner.invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     gh.answer(
         PUT_42,
@@ -305,7 +303,7 @@ def test_execute_update_branch(github_api_and_gh: Edges) -> None:
             returncode=1, stderr=json.dumps({"message": "Merge conflict between base and head"})
         ),
     )
-    failed = runner.invoke(app, ["update", "42", "--repo", "owner/repo"])
+    failed = runner.invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
 
     assert (
         success.exit_code,
@@ -321,7 +319,7 @@ def test_update_single_pr_cli_success(github_api_and_gh: Edges, clock: ClockFake
     _serve_checks(api)
     gh.answer(PUT_42, ProcessAnswer(stdout='{"message": "Updating branch"}'))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
     assert (
         result.exit_code,
         len(_updates(gh)),
@@ -333,7 +331,7 @@ def test_update_single_pr_cli_success(github_api_and_gh: Edges, clock: ClockFake
 
 def test_update_single_pr_cli_dry_run(process_fake: ProcessFake) -> None:
     """Test CLI devops pr update with --dry-run bypassing remote API call."""
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo", "--dry-run"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo", "--dry-run"])
     assert (
         result.exit_code,
         len(process_fake.calls),
@@ -348,16 +346,16 @@ def test_update_single_pr_cli_failure(github_api_and_gh: Edges) -> None:
     _serve_checks(api)
     gh.answer(PUT_42, ProcessAnswer(returncode=1, stderr=json.dumps({"message": "merge conflict"})))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo"])
+    result = CliRunner().invoke(app, ["update-branch", "42", "--repo", "owner/repo"])
     assert (
         result.exit_code,
         "Failed to update PR #42" in result.output,
     ) == (1, True)
 
 
-def test_mcp_pr_update(mcp_dispatcher: DispatcherFake) -> None:
-    """Test FastMCP pr_update tool command assembly."""
-    res = pr_update(
+def test_mcp_pr_update_branch(mcp_dispatcher: DispatcherFake) -> None:
+    """Test FastMCP pr_update_branch tool command assembly."""
+    res = pr_update_branch(
         number=55,
         repo="owner/repo",
         expected_head_sha="sha123",
@@ -369,7 +367,7 @@ def test_mcp_pr_update(mcp_dispatcher: DispatcherFake) -> None:
         "run",
         "devops",
         "pr",
-        "update",
+        "update-branch",
         "55",
         "--repo",
         "owner/repo",
@@ -404,7 +402,9 @@ def test_update_single_pr_cli_dispatch_ci_success(
     gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
     gh.answer(POST_DISPATCH, ProcessAnswer())
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo", "--dispatch-ci"])
+    result = CliRunner().invoke(
+        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
+    )
     assert (
         result.exit_code,
         _dispatches(gh),
@@ -435,7 +435,9 @@ def test_update_single_pr_cli_head_sha_unchanged(
     _serve_checks(api, "unchanged_sha")
     gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo", "--dispatch-ci"])
+    result = CliRunner().invoke(
+        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
+    )
     polls = [w for w in clock.waits if w == DEFAULT_PR_UPDATE_HEAD_POLL_INTERVAL_SECONDS]
     assert (
         result.exit_code,
@@ -453,7 +455,9 @@ def test_update_single_pr_cli_fork_head(github_api_and_gh: Edges, clock: ClockFa
     _serve_checks(api, "fork_sha")
     gh.answer(PUT_42, ProcessAnswer(stdout="{}"))
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo", "--dispatch-ci"])
+    result = CliRunner().invoke(
+        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
+    )
     assert (
         result.exit_code,
         len(_dispatches(gh)),
@@ -473,7 +477,9 @@ def test_update_single_pr_cli_dispatch_failed(github_api_and_gh: Edges, clock: C
         ProcessAnswer(returncode=1, stderr=json.dumps({"message": "Workflow not found"})),
     )
 
-    result = CliRunner().invoke(app, ["update", "42", "--repo", "owner/repo", "--dispatch-ci"])
+    result = CliRunner().invoke(
+        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci"]
+    )
     assert (
         result.exit_code,
         "Workflow not found" in result.output,
@@ -485,7 +491,7 @@ def test_update_single_pr_cli_dispatch_ci_dry_run(
 ) -> None:
     """update 42 --repo owner/repo --dispatch-ci --dry-run: no poll, no sleep, no dispatch."""
     result = CliRunner().invoke(
-        app, ["update", "42", "--repo", "owner/repo", "--dispatch-ci", "--dry-run"]
+        app, ["update-branch", "42", "--repo", "owner/repo", "--dispatch-ci", "--dry-run"]
     )
     assert (
         result.exit_code,
@@ -493,144 +499,3 @@ def test_update_single_pr_cli_dispatch_ci_dry_run(
         clock.waits,
         "[dry-run]" in result.output,
     ) == (0, 0, [], True)
-
-
-def _rate_limit_answer(call: ProcessCall) -> ProcessAnswer:
-    return ProcessAnswer(
-        returncode=0,
-        stdout=json.dumps(
-            {
-                "resources": {
-                    "core": {"limit": 5000, "remaining": 5000, "reset": int(time.time()) + 1},
-                    "graphql": {"limit": 5000, "remaining": 5000, "reset": int(time.time()) + 1},
-                }
-            }
-        ),
-    )
-
-
-def test_pr_edit_fallback_patch_title_body_base_milestone(
-    cli: Callable[..., Any], process_fake: ProcessFake, clock: ClockFake
-) -> None:
-    """devops pr edit falls back to REST PATCH when gh pr edit fails (#2159)."""
-    # 0. Answer rate_limit requests
-    process_fake.answer(
-        lambda call: "rate_limit" in call.argv,
-        _rate_limit_answer,
-    )
-    # 1. gh pr edit fails (triggering fallback)
-    process_fake.answer(
-        ["gh", "pr", "edit"],
-        ProcessAnswer(returncode=1, stderr="GraphQL: mutation error"),
-    )
-    # 2. REST PATCH pulls (title, body, base) succeeds
-    process_fake.answer(
-        ["gh", "api", "--method", "PATCH", "repos/owner/repo/pulls/184"],
-        ProcessAnswer(returncode=0, stdout='{"number": 184}'),
-    )
-    # 3. REST PATCH issues (milestone) succeeds
-    process_fake.answer(
-        ["gh", "api", "--method", "PATCH", "repos/owner/repo/issues/184"],
-        ProcessAnswer(returncode=0, stdout='{"number": 184}'),
-    )
-
-    result = cli(
-        "pr",
-        "edit",
-        "184",
-        "--title",
-        "fix(pr): update the title",
-        "--body",
-        "New Body",
-        "--base",
-        "main",
-        "--milestone",
-        "2026-11",
-        "--repo",
-        "owner/repo",
-    )
-
-    assert result.exit_code == 0
-    assert "Successfully updated PR #184" in result.output
-    # Verify the exact commands executed (excluding internal rate_limit checks)
-    cmd_argvs = [call.argv for call in process_fake.calls if "rate_limit" not in call.argv]
-    assert len(cmd_argvs) == 3
-    assert cmd_argvs[0] == (
-        "gh",
-        "pr",
-        "edit",
-        "184",
-        "--base",
-        "main",
-        "--title",
-        "fix(pr): update the title",
-        "--body",
-        "New Body",
-        "--repo",
-        "owner/repo",
-        "--milestone",
-        "2026-11",
-    )
-    assert cmd_argvs[1] == (
-        "gh",
-        "api",
-        "--method",
-        "PATCH",
-        "repos/owner/repo/pulls/184",
-        "-f",
-        "title=fix(pr): update the title",
-        "-f",
-        "body=New Body",
-        "-f",
-        "base=main",
-    )
-    assert cmd_argvs[2] == (
-        "gh",
-        "api",
-        "--method",
-        "PATCH",
-        "repos/owner/repo/issues/184",
-        "-F",
-        "milestone=2026-11",
-    )
-
-
-def test_pr_edit_fallback_milestone_failure_fails_with_message(
-    cli: Callable[..., Any], process_fake: ProcessFake, clock: ClockFake
-) -> None:
-    """A failed milestone PATCH makes devops pr edit fail with its message (#2159)."""
-    # 0. Answer rate_limit requests
-    process_fake.answer(
-        lambda call: "rate_limit" in call.argv,
-        _rate_limit_answer,
-    )
-    # 1. gh pr edit fails
-    process_fake.answer(
-        ["gh", "pr", "edit"],
-        ProcessAnswer(returncode=1, stderr="GraphQL: mutation error"),
-    )
-    # 2. REST PATCH pulls succeeds
-    process_fake.answer(
-        ["gh", "api", "--method", "PATCH", "repos/owner/repo/pulls/184"],
-        ProcessAnswer(returncode=0, stdout='{"number": 184}'),
-    )
-    # 3. REST PATCH issues (milestone) fails with descriptive error message
-    process_fake.answer(
-        ["gh", "api", "--method", "PATCH", "repos/owner/repo/issues/184"],
-        ProcessAnswer(returncode=1, stderr="Milestone '2026-11' does not exist."),
-    )
-
-    result = cli(
-        "pr",
-        "edit",
-        "184",
-        "--title",
-        "fix(pr): update the title",
-        "--milestone",
-        "2026-11",
-        "--repo",
-        "owner/repo",
-    )
-
-    assert result.exit_code != 0
-    assert "Milestone '2026-11' does not exist." in result.output

@@ -13,7 +13,6 @@ import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.pr import app
-from devops_cli.config.defaults import DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS
 from tests.support.fakes.process import ProcessAnswer
 from tests.support.gh_process import (
     answer_gh,
@@ -25,7 +24,6 @@ from tests.support.gh_process import (
 )
 
 if TYPE_CHECKING:
-    from tests.support.fakes.clock import ClockFake
     from tests.support.fakes.github import GitHubApiFake
     from tests.support.fakes.process import ProcessFake
     from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -392,30 +390,6 @@ class TestPrCommands:
             github_api.requested,
         ) == (1, True, [("gh", "pr", "checks")], []), res.output
 
-    def test_pr_edit_fallback(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
-        """devops pr edit falls back to REST PATCH when gh pr edit fails."""
-        answer_origin(gh_edge, "owner/repo")
-        script_gh(gh_edge, GH_FAILED, ProcessAnswer())
-        res = runner.invoke(
-            app,
-            [
-                "edit",
-                "184",
-                "--title",
-                "fix(pr): update the title",
-                "--body",
-                "New Body",
-                "--base",
-                "main",
-            ],
-        )
-        assert res.exit_code == 0
-        assert "Successfully updated PR #184" in res.output
-        assert len(gh_argv(gh_edge)) == 2
-        patch_cmd = gh_argv(gh_edge)[1]
-        assert "PATCH" in patch_cmd
-        assert "title=fix(pr): update the title" in patch_cmd
-
     def test_pr_edit_no_changes(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
         """devops pr edit warns when no options are provided."""
         answer_origin(gh_edge, "owner/repo")
@@ -524,107 +498,6 @@ class TestPrCommands:
         assert res.exit_code == 1
         assert "ghp_secrettoken" not in res.output
 
-    def test_fallback_create_pr_existing(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
-        """The REST fallback of `pr create` discovers an existing PR and avoids a duplicate POST."""
-        mock_existing = json.dumps(
-            [
-                {
-                    "number": 187,
-                    "html_url": "https://github.com/dan-petty/devops-cli/pull/187",
-                    "base": {"ref": "main"},
-                }
-            ]
-        )
-        answer_origin(gh_edge, REPO)
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/test\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout=mock_existing))
-        result = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY, "--base", "main"])
-        lookups = [argv for argv in gh_argv(gh_edge) if argv[:1] == ["api"]]
-        assert (result.exit_code, "Pull request #187 already exists" in result.output) == (0, True)
-        # Only the query was sent, not a POST.
-        assert [argv[1] for argv in lookups] == [
-            "repos/example/roadmap/pulls?head=example:feat/test&state=open"
-        ]
-
-    def test_fallback_create_pr_paces_its_post_as_a_write(
-        self,
-        runner: CliRunner,
-        gh_edge: ProcessFake,
-        clock: ClockFake,
-        labels: InMemoryRoadmapStore,
-    ) -> None:
-        """Through the real `run_gh` with gh's process faked (#1125): the implicit-POST
-        `gh api .../pulls -f ...` of the REST fallback is paced as a write, so it waits for the
-        minimum interval after the write of `gh pr create` before it, and the lookup between them does
-        not."""
-        number = labels.seed_issue("feat(pr): a pull request", pull_request=True)
-        created = {
-            "number": number,
-            "html_url": f"https://github.com/example/roadmap/pull/{number}",
-        }
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-        gh_edge.answer(
-            mentions("repos/example/roadmap/pulls", "title="),
-            ProcessAnswer(stdout=json.dumps(created)),
-        )
-        gh_edge.answer(mentions("closingIssuesReferences"), ProcessAnswer(stdout=CLOSING_ISSUE))
-        # A wait happens before the command that follows it: note how many commands had started.
-        started_before_long_waits: list[int] = []
-
-        def note_long_wait() -> None:
-            if clock.waits[-1] >= DEFAULT_GH_MUTATION_MIN_INTERVAL_SECONDS / 2:
-                started_before_long_waits.append(len(gh_edge.calls))
-
-        clock.after_each_sleep(note_long_wait)
-        result = runner.invoke(
-            app, ["create", "--title", TITLE, "--body", BODY, "--base", "main", "--repo", REPO]
-        )
-        waited_for = [gh_edge.calls[index].argv for index in started_before_long_waits]
-        assert (
-            result.exit_code,
-            [argv[1:3] for argv in waited_for],
-            any("title=" in a for a in waited_for[-1]),
-        ) == (0, [("pr", "create"), ("api", "repos/example/roadmap/pulls")], True)
-
-    @pytest.mark.parametrize(
-        ("stdout", "said"),
-        [
-            (
-                json.dumps({"html_url": "https://example.com/example/roadmap/pull/9"}),
-                "Opened a draft pull request: https://example.com/example/roadmap/pull/9.",
-            ),
-            ("not json", "Opened a draft pull request into main."),
-            ("[]", "Opened a draft pull request into main."),
-        ],
-        ids=["url", "not-json", "no-url"],
-    )
-    def test_the_fallback_names_the_draft_by_its_url_or_else_its_base(
-        self, runner: CliRunner, gh_edge: ProcessFake, stdout: str, said: str
-    ) -> None:
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-        gh_edge.answer(mentions("title="), ProcessAnswer(stdout=stdout))
-        result = runner.invoke(
-            app, ["create", "--title", TITLE, "--body", BODY, "--base", "main", "--repo", REPO]
-        )
-        assert said in result.output
-
-    def test_the_fallback_reports_a_failed_post(
-        self, runner: CliRunner, gh_edge: ProcessFake
-    ) -> None:
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-        gh_edge.answer(mentions("title="), ProcessAnswer(returncode=1, stderr="HTTP 422"))
-        result = runner.invoke(
-            app, ["create", "--title", TITLE, "--body", BODY, "--base", "main", "--repo", REPO]
-        )
-        assert (result.exit_code, "Could not create the pull request" in result.output) == (1, True)
-
     def test_pr_list_fallback_merged_filter(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
         """The REST fallback of `pr list` keeps the pull requests with a `merged_at` when the
         state is merged."""
@@ -657,17 +530,6 @@ class TestPrCommands:
             False,
         )
 
-    def test_create_pr_fallback_on_nonzero(self, runner: CliRunner, gh_edge: ProcessFake) -> None:
-        """devops pr create falls back to the REST API when gh pr create fails."""
-        answer_origin(gh_edge, REPO)
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/test\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        existing = [{"number": 5, "html_url": "https://example.com/pull/5", "base": {"ref": ""}}]
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout=json.dumps(existing)))
-        result = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY])
-        assert result.exit_code == 0
-        assert "Pull request #5 already exists" in result.output
-
     def test_create_has_no_option_to_skip_the_draft(
         self, runner: CliRunner, gh_edge: ProcessFake
     ) -> None:
@@ -679,64 +541,6 @@ class TestPrCommands:
         accepted = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY, "--draft"])
         assert accepted.exit_code == 0, accepted.output
         assert "--draft" in gh_argv(gh_edge)[0]
-
-    def test_the_fallback_opens_a_draft_into_the_default_branch_it_reads(
-        self, runner: CliRunner, gh_edge: ProcessFake, labels: InMemoryRoadmapStore
-    ) -> None:
-        """Without --base the REST fallback reads the default branch, then posts a draft, and the
-        new pull request gets its Status."""
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("closingIssuesReferences"), ProcessAnswer(stdout=CLOSING_ISSUE))
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-        gh_edge.answer(
-            ["gh", "api", "repos/example/roadmap"],
-            ProcessAnswer(stdout='{"default_branch": "trunk"}'),
-        )
-        number = labels.seed_issue("feat(pr): a pull request", pull_request=True)
-        post = {"html_url": f"https://example.com/example/roadmap/pull/{number}", "number": number}
-        gh_edge.answer(
-            mentions("repos/example/roadmap/pulls", "title="),
-            ProcessAnswer(stdout=json.dumps(post)),
-        )
-        result = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY, "--repo", REPO])
-        sent = gh_argv(gh_edge)
-        posted = next(argv for argv in sent if any("title=" in a for a in argv))
-        closing = next(argv for argv in sent if any("closingIssuesReferences" in a for a in argv))
-        assert (
-            result.exit_code,
-            "base=trunk" in posted,
-            posted[-2:],
-            f"https://example.com/example/roadmap/pull/{number}" in result.output,
-            f"number={number}" in closing,
-        ) == (0, True, ["-F", "draft=true"], True, True)
-
-    @pytest.mark.parametrize(
-        ("repository", "sends"),
-        [
-            pytest.param(
-                ProcessAnswer(returncode=1, stderr="gh: Server Error (HTTP 500)"),
-                5,
-                id="unread",
-            ),
-            pytest.param(ProcessAnswer(stdout="not json"), 3, id="not-json"),
-            pytest.param(ProcessAnswer(stdout="[]"), 3, id="no-object"),
-        ],
-    )
-    def test_the_fallback_creates_nothing_when_the_default_branch_is_unread(
-        self, runner: CliRunner, gh_edge: ProcessFake, repository: ProcessAnswer, sends: int
-    ) -> None:
-        gh_edge.answer(["git", "branch", "--show-current"], ProcessAnswer(stdout="feat/x\n"))
-        answer_gh(gh_edge, "pr", "create", returncode=1, stderr="GraphQL error")
-        gh_edge.answer(mentions("pulls?head="), ProcessAnswer(stdout="[]"))
-        gh_edge.answer(["gh", "api", "repos/example/roadmap"], repository)
-        result = runner.invoke(app, ["create", "--title", TITLE, "--body", BODY, "--repo", REPO])
-        sent = gh_argv(gh_edge)
-        assert (result.exit_code, len(sent), any("title=" in a for argv in sent for a in argv)) == (
-            1,
-            sends,
-            False,
-        )
 
     def test_check_readiness_no_repo(self, runner: CliRunner, process_fake: ProcessFake) -> None:
         """devops pr check-readiness fails when repo cannot be resolved."""

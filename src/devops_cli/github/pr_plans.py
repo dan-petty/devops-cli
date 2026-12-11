@@ -363,9 +363,10 @@ def plan_pr_create(
 def pr_ready_args(
     number: int | str,
     repo: str | None = None,
+    extra_args: Sequence[str] = (),
 ) -> list[str]:
     """CLI arguments for gh pr ready."""
-    cmd = [CONST_GH_CLI, "pr", "ready", str(number)]
+    cmd = [CONST_GH_CLI, "pr", "ready", str(number), *extra_args]
     if repo:
         cmd.extend(["--repo", repo])
     return cmd
@@ -374,20 +375,24 @@ def pr_ready_args(
 def plan_pr_ready(
     number: int | str,
     repo: str | None = None,
+    extra_args: Sequence[str] = (),
 ) -> list[PlannedRequest]:
     """Generate planned requests for devops pr ready."""
     target_repo = repo or ":owner/:repo"
+    ready_req = PlannedRequest(
+        method="POST",
+        target=f"repos/{target_repo}/pulls/{number}/ready",
+        argv=tuple(pr_ready_args(number, repo, extra_args=extra_args)),
+    )
+    if "--undo" in extra_args:
+        return [ready_req]
     return [
         PlannedRequest(
             method="GET",
             target=f"repos/{target_repo}/pulls/{number}",
             argv=(CONST_GH_CLI, "api", f"repos/{target_repo}/pulls/{number}"),
         ),
-        PlannedRequest(
-            method="POST",
-            target=f"repos/{target_repo}/pulls/{number}/ready",
-            argv=tuple(pr_ready_args(number, repo)),
-        ),
+        ready_req,
     ]
 
 
@@ -450,6 +455,7 @@ def pr_close_args(
     comment: str | None = None,
     delete_branch: bool = False,
     repo: str | None = None,
+    extra_args: Sequence[str] = (),
 ) -> list[str]:
     """CLI arguments for gh pr close."""
     cmd = [CONST_GH_CLI, "pr", "close", str(number)]
@@ -459,6 +465,8 @@ def pr_close_args(
         cmd.append("--delete-branch")
     if repo:
         cmd.extend(["--repo", repo])
+    if extra_args:
+        cmd.extend(extra_args)
     return cmd
 
 
@@ -467,6 +475,7 @@ def plan_pr_close(
     comment: str | None = None,
     delete_branch: bool = False,
     repo: str | None = None,
+    extra_args: Sequence[str] = (),
 ) -> list[PlannedRequest]:
     """Generate planned requests for devops pr close."""
     target_repo = repo or ":owner/:repo"
@@ -474,7 +483,7 @@ def plan_pr_close(
         PlannedRequest(
             method="POST",
             target=f"repos/{target_repo}/pulls/{number}",
-            argv=tuple(pr_close_args(number, comment, delete_branch, repo)),
+            argv=tuple(pr_close_args(number, comment, delete_branch, repo, extra_args=extra_args)),
         )
     ]
 

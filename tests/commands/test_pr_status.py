@@ -302,8 +302,13 @@ def test_the_status_setter_returns_the_issue_it_moves(
 
 
 def test_ready_sets_the_status_of_the_issue_the_pull_request_closes(
-    runner: CliRunner, roadmap_store: InMemoryRoadmapStore, gh_edge: ProcessFake
+    runner: CliRunner,
+    roadmap_store: InMemoryRoadmapStore,
+    gh_edge: ProcessFake,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from devops_cli.roadmap.implement.implement_pull import Answer, Readiness
+
     item, pull = _delivery(roadmap_store, gh_edge)
     reads: list[bool] = []
 
@@ -312,7 +317,15 @@ def test_ready_sets_the_status_of_the_issue_the_pull_request_closes(
         return ProcessAnswer(stdout=json.dumps({"draft": len(reads) == 1}))
 
     gh_edge.answer(["gh", "api", f"repos/{REPO}/pulls/{pull}"], pull_request)
-    result = runner.invoke(app, ["ready", str(pull), "--repo", REPO, "--force"])
+    monkeypatch.setattr(
+        "devops_cli.commands.pr._validate_pr_ready",
+        lambda *_args, **_kwargs: object(),
+    )
+    monkeypatch.setattr(
+        "devops_cli.roadmap.steps.ready.draft_readiness",
+        lambda *_args, **_kwargs: Readiness(Answer.READY),
+    )
+    result = runner.invoke(app, ["ready", str(pull), "--repo", REPO])
     assert (result.exit_code, _status(roadmap_store, item)) == (0, "In Review")
 
 

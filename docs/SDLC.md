@@ -326,7 +326,7 @@ gitGraph
   - After a rebase, push with `git push --force-with-lease`.
 - **No Catch-Up Updates**:
   - Do not update an open pull request only to catch up with `main`, with a push, the **Update branch** button, or a merge of `main`.
-  - Update it only when GitHub reports a conflict or when a required check fails and its fix is on `main`: `devops pr update <number>` merges `main` for a failed required check and prints rebase steps when conflicting.
+  - Update it only when GitHub reports a conflict or when a required check fails and its fix is on `main`: `devops pr update-branch <number>` merges `main` for a failed required check and prints rebase steps when conflicting.
 - **Branch Push Policy**: Nobody pushes to `main`. An agent can create, delete, and force-push (`--force-with-lease`) any other branch that no other session works on.
 - **No Stacked Pull Requests**: Never base a pull request on another pull request that is not merged and that changes the same files. When the owner asks for pull requests, open them at once, with no report before them.
 - **Push When the Work Is Complete**: Keep the implementation, the review fixes, and the OpenSpec archive as local commits, and push and open the pull request only when all of them are done.

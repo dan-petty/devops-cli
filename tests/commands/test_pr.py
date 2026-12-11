@@ -719,11 +719,10 @@ def test_pr_ready_and_check_readiness_complete_compare_above_300_files(
     )
 
 
-def test_pr_ready_refused_item_read_stops_unless_forced(
+def test_pr_ready_refused_item_read_stops(
     cli: Callable[..., Any], draft: _GitHub, unreadable_github_roadmap: Any
 ) -> None:
-    """A refused read of the item: exit 1 with the error. With --force the pull request is marked,
-    and the exit is still 1 because the Status of its item could not be set."""
+    """A refused read of the item stops `devops pr ready` with exit 1 and the error."""
     _set_draft_pull(
         draft,
         head={
@@ -737,11 +736,6 @@ def test_pr_ready_refused_item_read_stops_unless_forced(
     assert exit_code == 1, output
     assert "HTTP 503: Service Unavailable" in output
     assert not _readied(draft)
-
-    exit_code_forced, output_forced = _ready(cli, "--force")
-    assert exit_code_forced == 1, output_forced
-    assert "the Status of its item was not set" in " ".join(output_forced.split())
-    assert _readied(draft)
 
 
 def test_pr_ready_marks_branch_with_no_issue_without_reading_item(

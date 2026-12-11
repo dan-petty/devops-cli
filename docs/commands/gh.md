@@ -1153,10 +1153,11 @@ Mark a draft pull request as ready for review once draft readiness allows it.
 
 It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
 commit with no check waits for one, unless the rules of the base branch require no check.
-Then the command says so and marks the pull request ready with no --force. For an implement pull request, it names each unticked task
-group. Every other blocker of the merge-readiness verdict prints as a warning. --force skips
-the readiness check. It sets the Status of the roadmap item the pull request closes to In
-Review.
+Then the command says so and marks the pull request ready. For an implement pull request, it
+names each unticked task group. Every other blocker of the merge-readiness verdict prints as
+a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
+`--undo` converts a pull request back to draft without running readiness checks. It sets the
+Status of the roadmap item the pull request closes to In Review.
 
 ```bash
 devops gh pr ready [OPTIONS] <number>
@@ -1173,8 +1174,6 @@ devops gh pr ready [OPTIONS] <number>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
-| `--monitor`, `-m` | `boolean` | - | Automatically transition to monitoring checks and reviews after marking ready. |
-| `--force`, `-f` | `boolean` | - | Bypass failing check verification and force ready status |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops gh pr diff`
@@ -1204,7 +1203,7 @@ devops gh pr diff [OPTIONS] <number>
 
 ### `devops gh pr close`
 
-**Close a pull request.**
+**Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`.**
 
 ```bash
 devops gh pr close [OPTIONS] <number>
@@ -1285,12 +1284,12 @@ devops gh pr check-readiness [OPTIONS] <number>
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops gh pr update`
+### `devops gh pr update-branch`
 
 **Merge the base branch into a pull request only when a required check failed on its head.**
 
 ```bash
-devops gh pr update [OPTIONS] <number>
+devops gh pr update-branch [OPTIONS] <number>
 ```
 
 **Arguments:**

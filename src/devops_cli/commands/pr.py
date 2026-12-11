@@ -1041,63 +1041,6 @@ def monitor_pr_command(
 # =============================================================================
 
 
-def _run_patch_step(cmd: list[str]) -> bool:
-    """Execute a single PATCH command in the fallback and report error on failure."""
-    res = run_gh(cmd, check=False)
-    if res.returncode != 0:
-        err_msg = (res.stderr or res.stdout or "").strip()
-        if err_msg:
-            print_error(err_msg, prefix=False)
-        return False
-    return True
-
-
-def _fallback_patch_pr(
-    number: int,
-    base: str | None = None,
-    title: str | None = None,
-    body: str | None = None,
-    repo: str | None = None,
-    milestone: str | None = None,
-) -> bool:
-    """Fallback to REST API PATCH when gh pr edit fails (e.g. rate limit)."""
-    target = _target_repo(repo)
-    if not target or "/" not in target:
-        return False
-    owner, repo_name = target.split("/", 1)
-    patch_cmd = [
-        CONST_GH_CLI,
-        "api",
-        "--method",
-        "PATCH",
-        f"repos/{owner}/{repo_name}/pulls/{number}",
-    ]
-    if title is not None:
-        patch_cmd.extend(["-f", f"title={title}"])
-    if body is not None:
-        patch_cmd.extend(["-f", f"body={body}"])
-    if base is not None:
-        patch_cmd.extend(["-f", f"base={base}"])
-    pull_ok = True
-    if len(patch_cmd) > 5:
-        pull_ok = _run_patch_step(patch_cmd)
-        if not pull_ok:
-            return False
-
-    if milestone is not None:
-        ms_cmd = [
-            CONST_GH_CLI,
-            "api",
-            "--method",
-            "PATCH",
-            f"repos/{owner}/{repo_name}/issues/{number}",
-            "-F",
-            f"milestone={milestone}",
-        ]
-        return _run_patch_step(ms_cmd)
-    return pull_ok
-
-
 def _resolve_body_input(body: str | None, body_file: TextIO | None) -> str | None:
     """Resolve PR body text from `--body` or `--body-file` (stdin `-`), refusing both."""
     if body is not None and body_file is not None:
@@ -1165,9 +1108,11 @@ def edit_pr(
     cmd = pr_edit_args(number, base, title, resolved_body, repo, milestone)
     res = run_gh(cmd, check=False)
     if res.returncode != 0:
-        if _fallback_patch_pr(number, base, title, resolved_body, repo, milestone=milestone):
-            print_success(f"Successfully updated PR #{number}")
-            return
+        from devops_cli.security.sanitizer import mask_secrets
+
+        detail = mask_secrets((res.stderr or res.stdout or "").strip()[:512])
+        if detail:
+            print_error(detail, safe=True)
         raise typer.Exit(res.returncode)
     print_success(f"Successfully updated PR #{number}")
 
@@ -1182,45 +1127,6 @@ def _detect_current_branch() -> str | None:
         ["git", "branch", "--show-current"], check=False, quiet=True, local_read=True
     )
     return res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else None
-
-
-def _find_existing_pr(owner: str, repo_name: str, head: str, base: str) -> dict[str, Any] | None:
-    """Check if an open pull request already exists for the given head and base branches."""
-    res = run_gh(
-        [CONST_GH_CLI, "api", f"repos/{owner}/{repo_name}/pulls?head={owner}:{head}&state=open"],
-        check=False,
-        quiet=True,
-    )
-    if res.returncode != 0 or not res.stdout.strip():
-        return None
-    try:
-        items = json.loads(res.stdout)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(items, list):
-        return None
-
-    for item in items:
-        if isinstance(item, dict) and (not base or item.get("base", {}).get("ref") == base):
-            return item
-    return None
-
-
-def _print_created_pr_message(stdout: str, base: str) -> int | None:
-    """Name the draft the REST API opened, by its URL, or by its base when the reply names none.
-    Return its number, or None when the reply names none."""
-    try:
-        data = json.loads(stdout) if stdout.strip() else {}
-    except json.JSONDecodeError:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
-    number = data.get("number")
-    if url := data.get("html_url"):
-        print_success(MESSAGES.pr.draft_created.format(url=url))
-    else:
-        print_success(MESSAGES.pr.draft_created_into.format(base=base))
-    return number if isinstance(number, int) else None
 
 
 def _report_create_failure(res: Any, target_base: str | None) -> None:
@@ -1240,70 +1146,6 @@ def _report_create_failure(res: Any, target_base: str | None) -> None:
     )
     if detail and "must first push" in detail:
         print_info("Push the branch first: git push -u origin HEAD")
-
-
-def _repository_default_branch(owner: str, repo_name: str) -> str:
-    """The repository's default branch from `repos/{owner}/{repo}`; empty when it can't be read."""
-    res = run_gh([CONST_GH_CLI, "api", f"repos/{owner}/{repo_name}"], check=False, quiet=True)
-    if res.returncode != 0:
-        return ""
-    try:
-        data = json.loads(res.stdout or "null")
-    except json.JSONDecodeError:
-        return ""
-    return str(data.get("default_branch") or "") if isinstance(data, dict) else ""
-
-
-def _fallback_create_pr(
-    title: str,
-    body: str,
-    base: str | None,
-    repo: str | None = None,
-    head: str | None = None,
-) -> bool:
-    """Open the draft through REST `POST /pulls` when gh pr create fails (e.g. GraphQL rate
-    limits), from `head` or else the branch of the checkout, into `base` or else the repository's
-    default branch."""
-    target = _target_repo(repo)
-    if not target or "/" not in target:
-        return False
-    owner, repo_name = target.split("/", 1)
-    head = head or _detect_current_branch()
-    if not head:
-        return False
-
-    existing = _find_existing_pr(owner, repo_name, head, base or "")
-    if existing:
-        num = existing.get("number", "")
-        url = existing.get("html_url") or existing.get("url", "")
-        print_success(f"Pull request #{num} already exists: {url}")
-        return True
-
-    target_base = base or _repository_default_branch(owner, repo_name)
-    if not target_base:
-        return False
-    cmd = [
-        CONST_GH_CLI,
-        "api",
-        f"repos/{owner}/{repo_name}/pulls",
-        "-f",
-        f"title={title}",
-        "-f",
-        f"body={body}",
-        "-f",
-        f"base={target_base}",
-        "-f",
-        f"head={head}",
-        "-F",
-        "draft=true",
-    ]
-    res = run_gh(cmd, check=False)
-    if res.returncode == 0:
-        number = _print_created_pr_message(res.stdout, target_base)
-        if number is not None:
-            _finish_created_pr(repo, number, title, base, head=head)
-        return True
-    return False
 
 
 def _status_recorded(repo: str | None, number: int, status: str, state: str) -> bool:
@@ -1629,8 +1471,6 @@ def create_pr(
 
     res = run_gh(cmd, check=False)
     if res.returncode != 0:
-        if _fallback_create_pr(title, body_text, base, repo, head):
-            return
         _report_create_failure(res, base)
         raise typer.Exit(res.returncode)
     if url := res.stdout.strip():
@@ -1691,7 +1531,6 @@ def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[st
         draft = read_draft(repo, number, pull=pull, checks=checks, declared=True)
     except (GitHubOperationError, GitHubUnreadError) as exc:
         print_error(f"Cannot mark PR #{number} as ready for review: {exc}", safe=True)
-        print_info("Pass --force to override failing check verification.")
         raise typer.Exit(1) from exc
     if no_ci:
         base = str(pr_data.get("base", {}).get("ref") or "")
@@ -1700,11 +1539,9 @@ def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[st
     readiness = draft_readiness(draft)
     if readiness.answer is Answer.REFUSE:
         print_error(f"Cannot mark PR #{number} as ready for review: {readiness.reason}", safe=True)
-        print_info("Pass --force to override failing check verification.")
         raise typer.Exit(1)
     if readiness.answer is Answer.WAIT:
         print_error(f"Cannot mark PR #{number} as ready for review: {readiness.reason}", safe=True)
-        print_info("Pass --force to override failing check verification.")
         raise typer.Exit(8)
 
     for blocker in verdict.blocking:
@@ -1721,35 +1558,41 @@ def _verify_pr_draft_transition(number: int, owner: str, repo_name: str) -> None
         raise typer.Exit(1)
 
 
-def _read_pr_to_ready(number: int, owner: str, repo_name: str, force: bool) -> dict[str, Any]:
-    """Read the pull request `pr ready` marks; a failed read stops it unless `force` is given,
-    since a pull request it cannot read is no proof that its checks pass."""
-    try:
-        return fetch_pr_details(owner, repo_name, number, runner=run_gh)
-    except GitHubOperationError:
-        if not force:
-            raise
-        return {}
+def _read_pr_to_ready(number: int, owner: str, repo_name: str) -> dict[str, Any]:
+    """Read the pull request `pr ready` marks; a failed read stops it, since a pull request it
+    cannot read is no proof that its checks pass."""
+    return fetch_pr_details(owner, repo_name, number, runner=run_gh)
 
 
-@app.command("ready")
+_REMOVED_READY_FLAGS = frozenset({"-m", "--monitor", "-f", "--force"})
+
+
+def _refuse_removed_ready_flags(extra_args: list[str]) -> None:
+    """Exit 2 before any `gh` call when a removed `pr ready` option is passed (#5908)."""
+    for arg in extra_args:
+        flag = arg.partition("=")[0]
+        if flag in _REMOVED_READY_FLAGS:
+            print_error(
+                f"No such option: {flag} (removed from `devops pr ready`; "
+                "run `devops pr monitor` separately, or `devops gh pr ready` directly).",
+                safe=True,
+                to_stderr=True,
+            )
+            raise typer.Exit(2)
+
+
+@app.command(
+    "ready",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
 @dry_run_class("request-plan")
 def ready_pr(
+    ctx: typer.Context,
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
     repo: Annotated[
         str | None,
         typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
     ] = None,
-    monitor: Annotated[
-        bool,
-        typer.Option("--monitor", "-m", help=HELP.pr.ready_monitor),
-    ] = False,
-    force: Annotated[
-        bool,
-        typer.Option(
-            "--force", "-f", help="Bypass failing check verification and force ready status"
-        ),
-    ] = False,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
@@ -1759,13 +1602,16 @@ def ready_pr(
 
     It exits 1 for a refusal and 8 while a check runs. `gh pr checks` reads the checks. A head
     commit with no check waits for one, unless the rules of the base branch require no check.
-    Then the command says so and marks the pull request ready with no --force. For an implement pull request, it names each unticked task
-    group. Every other blocker of the merge-readiness verdict prints as a warning. --force skips
-    the readiness check. It sets the Status of the roadmap item the pull request closes to In
-    Review.
+    Then the command says so and marks the pull request ready. For an implement pull request, it
+    names each unticked task group. Every other blocker of the merge-readiness verdict prints as
+    a warning. Extra `gh pr ready` arguments (such as `--undo`) pass through to `gh pr ready`;
+    `--undo` converts a pull request back to draft without running readiness checks. It sets the
+    Status of the roadmap item the pull request closes to In Review.
     """
+    extra_args = list(ctx.args)
+    _refuse_removed_ready_flags(extra_args)
     if dry_run or is_dry_run():
-        plan = plan_pr_ready(number, repo=repo)
+        plan = plan_pr_ready(number, repo=repo, extra_args=extra_args)
         render_request_plan("Planned requests for devops pr ready:", plan)
         return
     _require_gh_cli()
@@ -1773,19 +1619,28 @@ def ready_pr(
     if not owner:
         print_error("Target repository must be in OWNER/REPO format.")
         raise typer.Exit(1)
-    pr_data = _read_pr_to_ready(number, owner, repo_name, force)
-    if pr_data and not pr_data.get("draft", True):
-        print_info(MESSAGES.pr.pr_already_ready.format(number=number))
-        if monitor:
-            monitor_pr_command(number=number, repo=repo)
+
+    from devops_cli.roadmap.steps.ready import mark_draft, mark_ready
+
+    if "--undo" in extra_args:
+        try:
+            mark_draft(f"{owner}/{repo_name}", number, extra_args=extra_args)
+        except RoadmapImplementError as exc:
+            output = getattr(exc, "output", "") or str(exc)
+            _handle_pr_ready_failure(output, number)
+            raise typer.Exit(1) from exc
+        print_success(f"PR #{number} converted to draft.")
         return
 
-    draft = None if force else _validate_pr_ready(number, owner, repo_name, pr_data)
+    pr_data = _read_pr_to_ready(number, owner, repo_name)
+    if pr_data and not pr_data.get("draft", True):
+        print_info(MESSAGES.pr.pr_already_ready.format(number=number))
+        return
 
-    from devops_cli.roadmap.steps.ready import mark_ready
+    draft = _validate_pr_ready(number, owner, repo_name, pr_data)
 
     try:
-        mark_ready(f"{owner}/{repo_name}", number, draft=draft, force=force)
+        mark_ready(f"{owner}/{repo_name}", number, draft=draft, extra_args=extra_args)
     except RoadmapImplementError as exc:
         output = getattr(exc, "output", "") or str(exc)
         _handle_pr_ready_failure(output, number)
@@ -1794,8 +1649,6 @@ def ready_pr(
     _verify_pr_draft_transition(number, owner, repo_name)
     print_success(MESSAGES.pr.pr_marked_ready_success.format(number=number))
     _record_status(repo, number, CONST_ROADMAP_STATUS_IN_REVIEW, "ready")
-    if monitor:
-        monitor_pr_command(number=number, repo=repo)
 
 
 # =============================================================================
@@ -1872,9 +1725,13 @@ def diff_pr(
 # =============================================================================
 
 
-@app.command("close")
+@app.command(
+    "close",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
 @dry_run_class("request-plan")
 def close_pr(
+    ctx: typer.Context,
     number: Annotated[int, typer.Argument(help=HELP.pr.number)],
     comment: Annotated[
         str | None,
@@ -1893,13 +1750,16 @@ def close_pr(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Close a pull request."""
+    """Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`."""
+    extra_args = list(ctx.args)
     if dry_run or is_dry_run():
-        plan = plan_pr_close(number, comment=comment, delete_branch=delete_branch, repo=repo)
+        plan = plan_pr_close(
+            number, comment=comment, delete_branch=delete_branch, repo=repo, extra_args=extra_args
+        )
         render_request_plan("Planned requests for devops pr close:", plan)
         return
     _require_gh_cli()
-    cmd = pr_close_args(number, comment, delete_branch, repo)
+    cmd = pr_close_args(number, comment, delete_branch, repo, extra_args=extra_args)
     res = run_gh(cmd, check=False)
     if res.returncode != 0:
         from devops_cli.security.sanitizer import mask_secrets
@@ -2180,7 +2040,7 @@ def check_readiness(
 
 
 # =============================================================================
-# Command: devops pr update
+# Command: devops pr update-branch
 # =============================================================================
 
 _build_update_branch_cmd = build_update_branch_cmd
@@ -2338,7 +2198,7 @@ def _update_single_pr(
     return _dispatch_ci_for_head(target_repo, number, pr, pre_sha)
 
 
-@app.command("update")
+@app.command("update-branch")
 @dry_run_class("request-plan")
 def update_pr(
     number: Annotated[
