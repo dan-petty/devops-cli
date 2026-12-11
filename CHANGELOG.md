@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.333.0](https://github.com/dan-petty/devops-cli/compare/v0.332.3...v0.333.0) (2026-12-11)
+
+
+### Features
+
+* **monitoring:** chart running, pending, and failed roadmap workflows ([#9455](https://github.com/dan-petty/devops-cli/issues/9455)) ([991c2c9](https://github.com/dan-petty/devops-cli/commit/991c2c92c280f67069403f8b2e47d8168d94b976)), closes [#8374](https://github.com/dan-petty/devops-cli/issues/8374) [#8375](https://github.com/dan-petty/devops-cli/issues/8375) [#8376](https://github.com/dan-petty/devops-cli/issues/8376)
+* **telemetry:** propose pass-through entries for unregistered groups ([#9452](https://github.com/dan-petty/devops-cli/issues/9452)) ([7ed172e](https://github.com/dan-petty/devops-cli/commit/7ed172e946b1a0a5cd9fee6e425f8b95de014d2e)), closes [#7622](https://github.com/dan-petty/devops-cli/issues/7622)
+
+
+### Bug Fixes
+
+* **ai:** send the task reasoning effort to gateway models ([d942b3f](https://github.com/dan-petty/devops-cli/commit/d942b3fee13af844cdb2613ad99f293a1ee17b1e))
+* **ai:** send the task reasoning effort to gateway models ([#9367](https://github.com/dan-petty/devops-cli/issues/9367)) ([d942b3f](https://github.com/dan-petty/devops-cli/commit/d942b3fee13af844cdb2613ad99f293a1ee17b1e))
+* **cli:** accept openspec archive --yes and add usage hints ([#9357](https://github.com/dan-petty/devops-cli/issues/9357)) ([552c9dc](https://github.com/dan-petty/devops-cli/commit/552c9dc6d92d9327c85895e85906e081cf51577f))
+* **security:** delete the kubectl Trivy ignore entries ([#9453](https://github.com/dan-petty/devops-cli/issues/9453)) ([8828960](https://github.com/dan-petty/devops-cli/commit/8828960649ac9c5d6b7841545a191e58259ac97b))
+
+
+### Code Refactoring
+
+* **ci:** take OpenSpec and Style Dictionary from the devtools image ([#9454](https://github.com/dan-petty/devops-cli/issues/9454)) ([424cf8f](https://github.com/dan-petty/devops-cli/commit/424cf8f6d08058c5e78fc6351cff2672885026ba)), closes [#8137](https://github.com/dan-petty/devops-cli/issues/8137)
+* **k8s:** parse JSON output in bootstrap-mattermost ([#9459](https://github.com/dan-petty/devops-cli/issues/9459)) ([93b0f4d](https://github.com/dan-petty/devops-cli/commit/93b0f4d23fa52acb4955a080306386b9a19c5b5f))
+
 ## [0.332.3](https://github.com/dan-petty/devops-cli/compare/v0.332.2...v0.332.3) (2026-12-11)
 
 
