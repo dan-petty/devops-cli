@@ -53,11 +53,11 @@ def test_project_metrics_dashboard_spec_matches_dashboard() -> None:
     assert "last_over_time(<metric>[1h])" in spec_text
     assert "[$__range]" not in spec_text
     for expected_title in (
-        "Commits & Pull Requests per Release",
-        "Items by Release",
+        "Commits & pull requests per release",
+        "Items by release",
         "Items by state",
-        "Oldest Item Age by Phase",
-        "Inbox Items by Kind",
+        "Oldest item age by phase",
+        "Inbox items by kind",
     ):
         assert expected_title in spec_text
 
@@ -68,7 +68,7 @@ def test_drift_check_fails_when_a_panel_query_is_removed() -> None:
     spec_text = SPEC_PATH.read_text(encoding="utf-8")
     dashboard = copy.deepcopy(json.loads(DASHBOARD_PATH.read_text(encoding="utf-8")))
     for panel in dashboard["panels"]:
-        if panel.get("title") == "Inbox Items by Kind":
+        if panel.get("title") == "Inbox items by kind":
             panel["targets"] = []
 
     errors = check_dashboard_spec_sync(spec_text, dashboard)
@@ -81,8 +81,8 @@ def test_drift_check_fails_when_a_panel_title_is_removed() -> None:
     spec_text = SPEC_PATH.read_text(encoding="utf-8")
     dashboard = copy.deepcopy(json.loads(DASHBOARD_PATH.read_text(encoding="utf-8")))
     dashboard["panels"] = [
-        panel for panel in dashboard["panels"] if panel.get("title") != "Inbox Items by Kind"
+        panel for panel in dashboard["panels"] if panel.get("title") != "Inbox items by kind"
     ]
 
     errors = check_dashboard_spec_sync(spec_text, dashboard)
-    assert any("Inbox Items by Kind" in error for error in errors)
+    assert any("Inbox items by kind" in error for error in errors)
