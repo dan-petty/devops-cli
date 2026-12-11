@@ -429,6 +429,10 @@ class GrafanaErrorMessages:
     dashboards_not_found: str = "Dashboard path not found: {path}"
     generate_invalid_spec: str = "Invalid dashboard spec '{path}': {exc}"
     generate_drift: str = "Generated dashboard artifacts out of date: {paths}. Run: devops grafana dashboards generate {spec}"
+    loki_datasource_count: str = (
+        "Grafana has {count} Loki datasources (expected exactly 1). "
+        "Set `loki.url` or pass `--loki-url`."
+    )
 
 
 @dataclass(frozen=True)

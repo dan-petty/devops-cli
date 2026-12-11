@@ -59,6 +59,7 @@ from devops_cli.exceptions.k8s import (
     KubernetesDeployError,
     KubernetesError,
     KubernetesLoggingError,
+    LokiRouteNotConfiguredError,
 )
 from devops_cli.exceptions.roadmap import (
     RoadmapAlternativesError,
@@ -209,6 +210,7 @@ __all__ = [
     "KubernetesError",
     "KubernetesLoggingError",
     "LogfireConfigurationError",
+    "LokiRouteNotConfiguredError",
     "RegistryReadError",
     "RegistryTagNotFoundError",
     "RoadmapAlternativesError",

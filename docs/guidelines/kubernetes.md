@@ -150,7 +150,7 @@ A runtime or a node setting changes every pod on a node. So it gets an A/B measu
 
 Run a PromQL query with `devops prometheus query '<expr>'`. A query that groups by `node` or `instance` prints the names of the hosts. Do not copy those names into a document or an issue.
 
-Run an instant LogQL metric query against Loki with `devops k8s logs --metrics '<expr>'` (when `loki.url` or `--loki-url` is configured):
+Run an instant LogQL metric query against Loki with `devops k8s logs --metrics '<expr>'` (when `--loki-url`, `loki.url`, or `grafana.url` with a Loki datasource in that Grafana is configured):
 
 - **Image pull time** (from kubelet `Pulled` events):
   `sum by (reason) (count_over_time({reason="Pulled"} |~ "Successfully pulled image" [24h]))`

@@ -17,7 +17,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_GRAFANA_FOLDER_ID,
 )
-from devops_cli.config.settings import Settings, get_grafana_token, load_settings
+from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import render_request_plan
@@ -74,30 +74,15 @@ def _client_args(settings: Settings) -> tuple[str, dict[str, str]]:
 
     The URL check reads only the URL. The client of `_client` checks the address at the connect.
     """
-    if not settings.grafana.url:
-        print_error(
-            MESSAGES.grafana.url_not_configured,
-            prefix=False,
-        )
-        raise typer.Exit(1)
-    try:
-        base = service_base_url(settings.grafana.url, "grafana.url")
-    except ValueError as exc:
-        print_error(str(exc), prefix=False)
-        raise typer.Exit(1) from exc
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    token = get_grafana_token(settings)
-    if token and not token.startswith("*"):
-        headers["Authorization"] = f"Bearer {token}"
-    else:
-        from devops_cli.k8s.credentials import get_or_mint_grafana_auth
+    from devops_cli.exceptions import ConfigurationError
+    from devops_cli.grafana.endpoint import resolve_grafana_endpoint
 
-        minted_token, basic_auth = get_or_mint_grafana_auth(settings)
-        if minted_token:
-            headers["Authorization"] = f"Bearer {minted_token}"
-        elif basic_auth:
-            headers["Authorization"] = basic_auth
-    return base, headers
+    try:
+        endpoint = resolve_grafana_endpoint(settings)
+    except ConfigurationError as exc:
+        print_error(exc.message, prefix=False)
+        raise typer.Exit(1) from exc
+    return endpoint.base_url, endpoint.headers
 
 
 def _client(settings: Settings, base: str, headers: dict[str, str]) -> GrafanaClient:

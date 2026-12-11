@@ -161,6 +161,12 @@ class KubernetesLoggingError(KubernetesError, RuntimeError):
         )
 
 
+class LokiRouteNotConfiguredError(KubernetesLoggingError):
+    """Raised when no direct Loki URL or Grafana proxy route is configured (#9208)."""
+
+    error_code = "K8S_LOKI_ROUTE_NOT_CONFIGURED"
+
+
 class ClusterSecretPushError(KubernetesError, RuntimeError):
     """Raised when cluster Secrets cannot be pushed from the keyring; nothing was written."""
 

@@ -77,11 +77,13 @@ def test_the_dry_run_plan_shows_the_setting(
 
 
 def test_the_help_names_the_setting(cli: Callable[..., Any]) -> None:
-    """The help of `--loki-url` names `loki.url`."""
+    """The help of `--loki-url` names `loki.url`, `grafana.url`, and `/api/datasources/proxy/uid` (#9208)."""
     result = cli("k8s", "logs", "--help")
 
     assert result.exit_code == 0
     assert "loki.url" in result.output
+    assert "grafana.url" in result.output
+    assert "/api/datasources/proxy/uid" in result.output
 
 
 def test_with_no_setting_the_command_falls_back_to_kubectl_with_no_http(

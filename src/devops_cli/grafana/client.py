@@ -24,12 +24,13 @@ from urllib.parse import quote
 import httpx2
 
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
-from devops_cli.exceptions import ServiceRequestError, SSRFBlockedError
+from devops_cli.exceptions import ConfigurationError, ServiceRequestError, SSRFBlockedError
 from devops_cli.exceptions.http import ClientLifecycleError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
+from devops_cli.lang import ERRORS
 from devops_cli.models.grafana import DashboardSyncOutcome, GrafanaDashboardDetail
 
 
@@ -90,6 +91,24 @@ class GrafanaClient:
     def datasources(self) -> list[dict[str, Any]]:
         """Return the configured datasources."""
         return list(self._get("/api/datasources"))
+
+    def loki_datasource_uid(self) -> str:
+        """Return the uid of the single configured Loki datasource, or raise `ConfigurationError` (#9208)."""
+        loki_sources = [
+            ds for ds in self.datasources() if isinstance(ds, dict) and ds.get("type") == "loki"
+        ]
+        if len(loki_sources) != 1:
+            raise ConfigurationError(
+                ERRORS.grafana.loki_datasource_count.format(count=len(loki_sources)),
+                key="loki.url",
+            )
+        uid = str(loki_sources[0].get("uid") or "").strip()
+        if not uid:
+            raise ConfigurationError(
+                ERRORS.grafana.loki_datasource_count.format(count=0),
+                key="loki.url",
+            )
+        return uid
 
     def alert_rules(self) -> list[dict[str, Any]]:
         """Return the alert rules of unified alerting (Grafana 9 and later)."""

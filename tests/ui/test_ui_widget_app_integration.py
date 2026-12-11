@@ -222,3 +222,27 @@ async def test_unrenderable_data_is_confined_to_its_own_panel(
             "render failed" in banner,
             app.query_one("#valkey-table", DataTable).row_count,
         ) == (["docker"], True, 7)
+
+
+def test_the_live_log_source_shows_a_grafana_datasource_failure(
+    config: Callable[..., Any],
+    monkeypatch: Any,
+    keyring_store: Any,
+    clock: Any,
+    web: Any,
+) -> None:
+    """A Grafana 5xx on `/api/datasources` surfaces as an `[ERROR] Loki query failed` line in
+    `LokiLogSource` rather than crashing the generator (#9208)."""
+    import httpx2
+
+    from devops_cli.ui.widgets import LokiLogSource
+
+    del keyring_store, clock
+    config(grafana={"url": "http://grafana.example.com:3000"})
+    monkeypatch.setenv("DEVOPS_CLI_GRAFANA_TOKEN", "glsa-test-9208")
+    web.serve(lambda _request: httpx2.Response(502, text="Bad Gateway"))
+
+    lines = list(LokiLogSource('{namespace="devops"}')())
+
+    assert lines
+    assert lines[0].startswith("[ERROR] Loki query failed")

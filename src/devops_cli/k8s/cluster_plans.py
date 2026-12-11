@@ -14,8 +14,7 @@ from devops_cli.config.commands import (
 )
 from devops_cli.config.defaults import DEFAULT_SECURITY_STREAM_DURATION_SECONDS
 from devops_cli.dry_run.requests import PlannedRequest
-from devops_cli.exceptions.k8s import KubernetesLoggingError
-from devops_cli.k8s.logql import resolve_loki_url
+from devops_cli.k8s.logql import plan_loki_query_target
 from devops_cli.k8s.logs import stream_logs_argv
 from devops_cli.k8s.security_stream import security_stream_argv
 
@@ -113,17 +112,14 @@ def plan_k8s_logs(
 ) -> list[PlannedRequest]:
     """Plan pod log retrieval either via Loki HTTP query or kubectl logs."""
     if query:
-        try:
-            url = resolve_loki_url(loki_url)
-            endpoint = "query" if metrics else "query_range"
+        target = plan_loki_query_target(loki_url, metrics=metrics)
+        if target is not None:
             return [
                 PlannedRequest(
                     method="GET",
-                    target=f"{url.rstrip('/')}/loki/api/v1/{endpoint}?query={query}",
+                    target=f"{target}?query={query}",
                 )
             ]
-        except KubernetesLoggingError:
-            pass
 
     bounded_tail = max(1, min(tail, 10000))
     cmd = ["kubectl", "logs", pod, f"--tail={bounded_tail}"]
