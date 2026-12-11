@@ -13,9 +13,9 @@ Kind: behavior. Reads: `src/devops_cli/github/app_token.py`. Changes: `src/devop
 
 Kind: behavior. Changes: `src/devops_cli/commands/roadmap_jobs.py`, `tests/roadmap/test_roadmap_resolve.py`.
 
-- [ ] 2.1 Write the test first, and see it fail. `test_resolve_spend_cap_counts_the_spend_of_all_repos` expects the run to open and clone only the first of three repositories after its answer spends the cap, and to print the stop `spend_cap`.
+- [x] 2.1 Write the test first, and see it fail. `test_resolve_spend_cap_counts_the_spend_of_all_repos` expects the run to open and clone only the first of three repositories after its answer spends the cap, and to print the stop `spend_cap`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py`
-- [ ] 2.2 `resolve_cmd` sets `stopped="spend_cap"` on the result of a repository when the run has more items and another repository, and `cap.allows()` is false.
+- [x] 2.2 `resolve_cmd` sets `stopped="spend_cap"` on the result of a repository when the run has more items and another repository, and `cap.allows()` is false.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_resolve.py tests/roadmap/test_roadmap_resolve_answer.py`
 
 ## 3. A test of the split limit over two repositories
