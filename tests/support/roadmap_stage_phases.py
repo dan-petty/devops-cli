@@ -44,7 +44,13 @@ class PreCommit:
     Git runs for real."""
 
     def __init__(
-        self, process_fake: ProcessFake, *, status: int = 0, real: bool = False, output: str = ""
+        self,
+        process_fake: ProcessFake,
+        *,
+        status: int = 0,
+        real: bool = False,
+        output: str = "",
+        install_hook_script: str | None = None,
     ) -> None:
         self.calls: list[list[str]] = []
         self.environments: list[dict[str, str]] = []
@@ -52,6 +58,7 @@ class PreCommit:
         self.status = status
         self.real = real
         self.output = output
+        self.install_hook_script = install_hook_script
         process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
         process_fake.answer("pre-commit", ProcessAnswer(side_effect=self._answer))
 
@@ -66,6 +73,11 @@ class PreCommit:
         self.environments.append(env)
         if "--config" in argv:
             self.configs.append(Path(argv[argv.index("--config") + 1]).read_text(encoding="utf-8"))
+        if self.install_hook_script is not None and "install" in argv[1:] and call.cwd is not None:
+            hook_path = Path(call.cwd) / ".git" / "hooks" / "pre-commit"
+            hook_path.parent.mkdir(parents=True, exist_ok=True)
+            hook_path.write_text(self.install_hook_script, encoding="utf-8")
+            hook_path.chmod(0o755)
         if self.real:
             return subprocess.run(
                 argv, cwd=call.cwd, env=env, capture_output=True, text=True, check=False

@@ -43,11 +43,17 @@ test-bwrap:
 	uv run --no-sync pytest -m bwrap -n 0 --timeout=60 tests/sandbox/test_host_sandbox.py tests/ai/test_tool_executor_contract.py
 
 # `test-openspec` runs the contract tests of the pinned OpenSpec CLI: the cases with the mark
-# `openspec_contract`, which a default test run deselects (#5250). Each test ends after 60 s,
+# `openspec_contract`, which a default test run deselects (#5250, #8639). Each test ends after 60 s,
 # under the step limit of CI.
 .PHONY: test-openspec
 test-openspec:
-	PATH="$(CURDIR)/node_modules/.bin:$$PATH" uv run --no-sync pytest -m openspec_contract -n 0 --timeout=60 tests/openspec/test_openspec_contract.py
+	PATH="$(CURDIR)/node_modules/.bin:$$PATH" uv run --no-sync pytest -m openspec_contract -n 0 --timeout=60 tests/openspec/test_openspec_contract.py tests/roadmap/stage/test_roadmap_stage_validate.py tests/github/onboard/test_onboard_openspec.py
+
+# `test-browser` runs the Playwright layout checks on Chrome: the cases with the mark `browser`,
+# which a default test run deselects (#8639). Each test ends after 60 s, under the step limit of CI.
+.PHONY: test-browser
+test-browser:
+	uv run --no-sync pytest -m browser -n 0 --timeout=60 tests/roadmap/project_review/test_review_page_browser.py tests/design/test_hosted.py
 
 # `mutate` runs mutmut over the functions that match `MUTANTS`, a glob over the names that mutmut
 # gives a function: `make mutate MUTANTS='devops_cli.ai.personas.*'` (#853, #8042). mutmut copies the

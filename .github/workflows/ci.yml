@@ -169,6 +169,33 @@ jobs:
         timeout-minutes: 3
         run: make test-openspec
 
+  # Playwright browser layout checks run on a stock GitHub-hosted ubuntu-latest runner that
+  # preinstalls Google Chrome, with no package install step (#8639).
+  browser:
+    name: Browser
+    if: >-
+      !(startsWith(github.head_ref, 'release-please--')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache-suffix: browser
+          save-uv-cache: "false"
+
+      - name: Browser layout checks
+        run: make test-browser
+
   # The shared lint of the workflow library validates `.github/renovate.json` with
   # renovate-config-validator in strict mode (#6090). The validator reads no preset, so it needs no
   # network. The call also runs actionlint and zizmor, which the hooks of `make lint` run too: both
@@ -250,18 +277,16 @@ jobs:
           tooling-cache-paths: |
             .pytest_cache
 
-      # The promtool of the devtools image runs the rule checks and rule unit tests of
-      # tests/test_k8s_monitoring_alerting.py, which skip where promtool is not installed (#2472).
-      # The shards stay on the runner host: the coverage data of each names the paths of its
-      # checkout, and the job `Tests & Coverage` joins the data on the host (#6416). The next step
-      # puts the directory of promtool first on PATH for the steps after it.
-      - name: Copy promtool from the devtools image
+      # promtool and kubectl from the devtools image back the dashboard/alerting rule checks and
+      # offline kustomize dry-run tests without skipping on host state (#2472, #8639). The shards
+      # stay on the runner host so coverage paths match for the join job (#6416).
+      - name: Copy promtool and kubectl from the devtools image
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: promtool
+          commands: promtool kubectl
 
-      - name: Put promtool on PATH
+      - name: Put devtools commands on PATH
         env:
           BIN_DIR: ${{ steps.devtools.outputs.path }}
         run: echo "$BIN_DIR" >> "$GITHUB_PATH"

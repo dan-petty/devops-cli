@@ -410,7 +410,6 @@ def test_a_phase_needs_its_job_item_confirm_and_a_run_folder_and_no_source_after
     assert not (tmp_path / "run").exists()
 
 
-@pytest.mark.live("pre-commit")
 def test_the_three_phases_run_in_turn_on_one_run_folder(
     cli: Cli,
     roadmap_store: InMemoryRoadmapStore,
@@ -425,6 +424,9 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     of the agent would, and ends."""
     from devops_cli.ai.client import factory
     from devops_cli.core import process_hardening
+    from devops_cli.core.process import get_process_runner, set_process_runner
+    from tests.support.fakes.process import ProcessFake
+    from tests.support.roadmap_stage_phases import PreCommit
 
     get_github_rate_limiter().update_quota(
         "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
@@ -456,11 +458,18 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     base = ("--job-item", str(number), "--confirm", "--work", str(work))
 
     codes = [_stage(cli, stage_repo, *base, "--phase", "prepare").exit_code]
-    with pytest.MonkeyPatch.context() as patch:
-        fail_the_github_lookup(patch)
-        codes.append(
-            cli("roadmap", "stage", "--repo", STAGE_REPO, *base, "--phase", "agent").exit_code
-        )
+    previous_runner = get_process_runner()
+    agent_fake = ProcessFake()
+    PreCommit(agent_fake)
+    set_process_runner(agent_fake)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            fail_the_github_lookup(patch)
+            codes.append(
+                cli("roadmap", "stage", "--repo", STAGE_REPO, *base, "--phase", "agent").exit_code
+            )
+    finally:
+        set_process_runner(previous_runner)
     codes.append(
         cli("roadmap", "stage", "--repo", STAGE_REPO, *base, "--phase", "publish").exit_code
     )

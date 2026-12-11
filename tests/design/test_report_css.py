@@ -2,39 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import re
-import subprocess
 from pathlib import Path
-
-import pytest
 
 from devops_cli.design import report_css
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
-from tests.support.paths import REPO_ROOT
 
 _MEDIA_WIDTH = re.compile(r"@media[^{]*\((?:min|max)-width:\s*([0-9.]+[a-z]+)\)")
 
 
 def _report_css_path() -> Path:
     return PACKAGE_DESIGN_DIR / "css" / "report.css"
-
-
-@pytest.mark.live("ast-grep")
-def test_no_color_literal() -> None:
-    """Running `css-color-literal` over `report.css` reports zero color-literal findings."""
-    css_path = _report_css_path()
-    assert css_path.is_file(), f"Missing stylesheet: {css_path}"
-    rule_path = REPO_ROOT / ".ast-grep" / "rules" / "css-color-literal.yml"
-
-    proc = subprocess.run(
-        ["ast-grep", "scan", "--rule", str(rule_path), "--json=compact", str(css_path)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    findings = json.loads(proc.stdout or "[]")
-    assert findings == []
 
 
 def test_bundle_order() -> None:

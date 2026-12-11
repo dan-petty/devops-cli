@@ -275,7 +275,7 @@ def test_a_repository_with_no_makefile_or_few_targets_warns_in_the_log_and_the_t
         assert "Warning:" in text
 
 
-@pytest.mark.live("sh", "test", "git", "pre-commit")
+@pytest.mark.live("sh", "test", "git")
 def test_a_commit_of_the_agent_runs_the_installed_hook_in_the_environment_of_the_install(
     store: InMemoryRoadmapStore,
     stage_repo: StageRepo,
@@ -290,7 +290,10 @@ def test_a_commit_of_the_agent_runs_the_installed_hook_in_the_environment_of_the
         f"        entry: sh -c 'printenv HOME PRE_COMMIT_HOME PATH > {seen}'\n"
         "        language: system\n        always_run: true\n        pass_filenames: false\n"
     )
-    pre_commit = PreCommit(process_fake, real=True)
+    pre_commit = PreCommit(
+        process_fake,
+        install_hook_script=f"#!/bin/sh\nprintenv HOME PRE_COMMIT_HOME PATH > '{seen}'\n",
+    )
     folders = _prepared(
         store, stage_repo, tmp_path, track={CONST_PRE_COMMIT_CONFIG_FILENAME: config}
     )

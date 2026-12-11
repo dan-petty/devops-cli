@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, sync_playwright
 
 from devops_cli.roadmap.project_review.data import (
@@ -21,7 +20,7 @@ from devops_cli.roadmap.project_review.data import (
 )
 from devops_cli.roadmap.project_review.page import render_review_page
 
-pytestmark = pytest.mark.live("google-chrome", "node")
+pytestmark = [pytest.mark.browser, pytest.mark.live("google-chrome", "node")]
 
 
 def _sample_page(tmp_path: Path) -> str:
@@ -63,13 +62,10 @@ def _sample_page(tmp_path: Path) -> str:
 
 @pytest.fixture
 def browser_page(tmp_path: Path) -> Iterator[tuple[Page, str]]:
-    """Launch Chrome via the `chrome` channel, skipping when Chrome is unavailable."""
+    """Launch Chrome via the `chrome` channel (opt-in `browser` suite, #8639)."""
     page_url = _sample_page(tmp_path)
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(channel="chrome")
-        except PlaywrightError as exc:
-            pytest.skip(f"Chrome browser unavailable in this environment: {exc}")
+        browser = playwright.chromium.launch(channel="chrome")
         try:
             context = browser.new_context()
             try:

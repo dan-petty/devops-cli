@@ -2,37 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import re
-import subprocess
 from typing import Any
 
 import pytest
-from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from devops_cli.design import HOSTED_UIS, THEME_MODES, hosted_css
 from devops_cli.exceptions.validation import ValidationError
 from tests.support.design_tokens import PACKAGE_DESIGN_DIR
-from tests.support.paths import REPO_ROOT
-
-
-@pytest.mark.live("ast-grep")
-def test_hosted_css_maps_have_no_color_literals() -> None:
-    """Running `css-color-literal` over `css/hosted/` reports zero color-literal findings."""
-    hosted_css_dir = PACKAGE_DESIGN_DIR / "css" / "hosted"
-    css_files = sorted(hosted_css_dir.glob("*.css"))
-    assert css_files, f"Missing hosted CSS maps under {hosted_css_dir}"
-    rule_path = REPO_ROOT / ".ast-grep" / "rules" / "css-color-literal.yml"
-
-    proc = subprocess.run(
-        ["ast-grep", "scan", "--rule", str(rule_path), "--json=compact", str(hosted_css_dir)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    findings = json.loads(proc.stdout or "[]")
-    assert findings == []
 
 
 def test_hosted_css_bundles_tokens_and_service_maps() -> None:
@@ -96,6 +74,7 @@ def test_hosted_css_rejects_unknown_service_or_mode() -> None:
                 hosted_css(service, mode)  # type: ignore[arg-type]
 
 
+@pytest.mark.browser
 @pytest.mark.live("google-chrome", "node")
 def test_gitea_stylesheet_computes_properties_per_theme_and_preserves_tritanopia_focus() -> None:
     """Gitea override defines every mapped property for base themes and leaves color-vision themes intact."""
@@ -105,10 +84,7 @@ def test_gitea_stylesheet_computes_properties_per_theme_and_preserves_tritanopia
     assert mapped_properties
 
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(channel="chrome")
-        except PlaywrightError as exc:
-            pytest.skip(f"Chrome browser unavailable in this environment: {exc}")
+        browser = playwright.chromium.launch(channel="chrome")
         try:
             context = browser.new_context()
             try:

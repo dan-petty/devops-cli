@@ -159,10 +159,11 @@ def test_uncaught_and_caught_process_reaches_fail_with_edge_name(
     assert "process edge reached without a fake: gh api user" in output
 
 
-def test_live_marker_allows_installed_binary_and_skips_missing_binary(
+def test_live_marker_allows_installed_binary_and_conftest_has_no_host_skip(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`@pytest.mark.live` allows an installed local tool and skips when the tool is missing."""
+    """`@pytest.mark.live` allows an installed tool and `tests/conftest.py` keeps only the `bwrap`
+    capability skip in `pytest_collection_modifyitems` (#1310, #8639)."""
     result = _run_with_floor(
         pytester,
         monkeypatch,
@@ -174,13 +175,27 @@ def test_live_marker_allows_installed_binary_and_skips_missing_binary(
         def test_present_live_tool():
             completed = subprocess.run(["echo", "ready"], capture_output=True, text=True, check=True)
             assert completed.stdout.strip() == "ready"
-
-        @pytest.mark.live("nonexistent_binary_1310")
-        def test_missing_live_tool():
-            subprocess.run(["nonexistent_binary_1310"])
         """,
     )
-    result.assert_outcomes(passed=1, skipped=1)
+    result.assert_outcomes(passed=1)
+
+    conftest_source = (REPO_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+    assert "_missing_live_binary" not in conftest_source
+    tree = ast.parse(conftest_source)
+    hook = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "pytest_collection_modifyitems"
+    )
+    skip_calls = [
+        ast.unparse(node)
+        for node in ast.walk(hook)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "skip"
+    ]
+    assert len(skip_calls) == 1
+    assert "bubblewrap is not installed" in skip_calls[0]
 
 
 def test_the_floor_refuses_bubblewrap_in_a_test_without_the_bwrap_mark(
