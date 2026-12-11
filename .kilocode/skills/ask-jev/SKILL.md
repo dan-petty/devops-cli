@@ -15,7 +15,7 @@ TypeSafe Jev (`typesafe/jev-1.14`) is a System One decision model. It answers on
 | Write a plan, a comment, a commit, a finding or code | A generative model | A decision model writes no text |
 | Read the repository, run a command or use a tool | A generative model with tools | A decision model sees only the text that you send |
 | Judge a long document or a whole diff | A generative model, or a short digest that tools make | A decision model does not read a long state |
-| Change a workflow decision | A rule first, then a decision model, then today's behavior (ADR 0020) | A rule is cheaper and testable, and a model answer is evidence |
+| Change a workflow decision | A rule first, then a decision model, then today's behavior (ADR 0044) | A rule is cheaper and testable, and a model answer is evidence |
 
 The two model kinds have separate settings. `ai.model` and `ai.tasks.<task>.model` name generative models. A registered workflow decision point uses the model that `ai.decision_model` names. That setting is empty by default, and the point then does what it does today. A chat model name is not valid there.
 

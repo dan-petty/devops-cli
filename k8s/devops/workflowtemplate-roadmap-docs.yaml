@@ -1,4 +1,4 @@
-# Scheduled docs-audit and pages-health Workflow (#5159, ADR 0021).
+# Scheduled docs-audit and pages-health Workflow (#5159, ADR 0049).
 # Resolves `service.repos` as JSON for withParam and runs one pod per repository.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate

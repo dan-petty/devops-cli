@@ -390,14 +390,14 @@ A rule with no row applies as the guideline says.
 
 | Rule or part of the guideline | devops-cli applies it in |
 | :--- | :--- |
-| P1, AW-L1, AW-L2 | [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#2-the-resolver-chain) (the resolver chain; section 5 gives the modes of a decision point) and [ADR 0019](adr/0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) (the decision steps). The skill [`ask-jev`](../.agents/skills/ask-jev/SKILL.md) gives the model kind for an agent. |
+| P1, AW-L1, AW-L2 | [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md) (the resolver chain, decision steps, and modes of a decision point). The skill [`ask-jev`](../.agents/skills/ask-jev/SKILL.md) gives the model kind for an agent. |
 | P2 | [ADR 0053](adr/0053-review-findings-come-from-tools-sandbox-checked-facts.md) |
 | P3, AW-J1 | The pipeline split into jobs, tracker #5482 |
 | P7 | [ADR 0047](adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md#rules-of-the-shared-state), section 3: GitHub is the source of truth, and Valkey holds copies, marks, ledgers and caches |
 | P8, AW-G4 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), items 11 to 14 |
 | P9 | #5427: a record that picks a tool says how to replace it |
 | P10, AW-J7 | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md#units): only the webhook router and the sweep, a schedule that also reconciles, create units. No unit sets a due mark: the next sweep finds the work through `due_jobs`, and a unit name fixed by its input makes a second create get 409. [Stage Jobs](CLUSTER.md#stage-jobs) gives the name of a stage Job. |
-| AW-J2 | [ADR 0048](adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md#row-modes) (the modes of a row); [ADR 0020](adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md#5-shadow-first), section 5 (the modes of a decision point) |
+| AW-J2 | [ADR 0048](adr/0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md#row-modes) (the modes of a row); [ADR 0044](adr/0044-the-decision-model-holds-rules-and-a-resolver-chain.md) (the modes of a decision point) |
 | AW-J3 | [CONTEXT.md](../CONTEXT.md), Roadmap step |
 | AW-J4 | [ARCHITECTURE.md](../ARCHITECTURE.md#6-sre-reliability-observability--quality-gates), section 6 (Nested Time Limits) |
 | AW-J5 | [CONTEXT.md](../CONTEXT.md), Branch run. #5533 adds more branch runs and a judge. |

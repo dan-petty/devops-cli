@@ -5,7 +5,7 @@ devops-cli automates DevOps work across the GitHub repositories it manages. This
 ## Planning and releases
 
 **Roadmap**:
-The items, the milestones that agents plan them into, and the backlog, taken together. Labels and milestones on GitHub hold them (ADR 0016).
+The items, the milestones that agents plan them into, and the backlog, taken together. Labels and milestones on GitHub hold them (ADR 0042).
 _Avoid_: plan, board
 
 **Item**:
@@ -135,7 +135,7 @@ The pure function that decides when any draft pull request is ready for review: 
 _Avoid_: ready check, draft gate
 
 **Decision point**:
-A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0020).
+A named place of a roadmap job where the job picks one band of a closed set: continue, review or flag. The registry holds each point with its fixed questions, its evidence builder, what each band does and its cuts file. A resolver chain answers it: a proven rule, then the decision model that `ai.decision_model` names, then the current behavior. Its mode in `roadmap.decisions` is off, shadow or on. A point returns a band and never a text (ADR 0044).
 _Avoid_: gate, judge, pilot
 
 **Job grade**:

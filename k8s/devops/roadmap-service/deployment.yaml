@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: roadmap-service
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
-  # One replica. The Service acts as GitHub App devops-cli-service (ADR 0015) on each repository
+  # One replica. The Service acts as GitHub App devops-cli-service (ADR 0059) on each repository
   # in service.repos. Argo CD self-heals this value, so a scale by hand does not stay. To stop
   # the Service, do the stop switch in docs/CLUSTER.md, "Roadmap service".
   replicas: 1
