@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.332.0](https://github.com/dan-petty/devops-cli/compare/v0.331.1...v0.332.0) (2026-12-11)
+
+
+### Features
+
+* **grafana:** use sentence-case panel titles and descriptions ([#9431](https://github.com/dan-petty/devops-cli/issues/9431)) ([dbd74ac](https://github.com/dan-petty/devops-cli/commit/dbd74acc90b7d3148bd51b36e2d2bae6e0ca5d51))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.12.4 ([#9441](https://github.com/dan-petty/devops-cli/issues/9441)) ([00d9e8e](https://github.com/dan-petty/devops-cli/commit/00d9e8e065530190fec10b9b3483af8ee90b014c))
+* **monitoring:** match RunnerJobsDuration event guard on empty label set ([#9433](https://github.com/dan-petty/devops-cli/issues/9433)) ([4aed38a](https://github.com/dan-petty/devops-cli/commit/4aed38add57baa83c88b5ac11f3537aa025956db))
+
+
+### Code Refactoring
+
+* **release:** delete the release-merge poller ([#9437](https://github.com/dan-petty/devops-cli/issues/9437)) ([c6e282c](https://github.com/dan-petty/devops-cli/commit/c6e282c41b0eaa62f6fd4e422f30af335d56b60c))
+
 ## [0.331.1](https://github.com/dan-petty/devops-cli/compare/v0.331.0...v0.331.1) (2026-12-11)
 
 
