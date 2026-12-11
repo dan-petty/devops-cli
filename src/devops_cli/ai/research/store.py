@@ -58,6 +58,8 @@ def _check_page(page: object) -> None:
         raise ValidationError(
             "The research index needs the source URL of the page", field="source_url"
         )
+    if not page.text.strip():
+        raise ValidationError("The research index needs text from the fetched page", field="text")
 
 
 def _payload(
@@ -142,8 +144,9 @@ class ResearchStore:
         writes no vector. A changed page, or a URL that the collection does not hold, writes the
         text, its hash, the dates and the question.
 
-        Raises `ValidationError` with the field `page` for a page that is not a `PageText`, and with
-        the field `source_url` for a page with a blank source URL, before any write.
+        Raises `ValidationError` with the field `page` for a page that is not a `PageText`, with
+        the field `source_url` for a page with a blank source URL, and with the field `text` for a
+        page with empty or whitespace-only text, before any write.
         """
         _check_page(page)
         payload = _payload(page, question, expiry_days=self.expiry_days)
