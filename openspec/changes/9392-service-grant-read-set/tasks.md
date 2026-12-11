@@ -4,9 +4,9 @@
 
 Kind: behavior. Reads: `src/devops_cli/github/app_token.py`. Changes: `src/devops_cli/github/app_installation.py`, `tests/github/test_service_app_grant.py`, `docs/adr/0059-github-app-token-sets-and-write-guards.md`.
 
-- [ ] 1.1 Write the test first, and see it fail. `test_permission_sets_hold_eight_mappings_with_reader_set` expects `SERVICE_PERMISSION_SETS` to hold `ROW_TOKEN_PERMISSIONS` and the seven sets that the Service App mints, with `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` after the metrics set.
+- [x] 1.1 Write the test first, and see it fail. `test_permission_sets_hold_eight_mappings_with_reader_set` expects `SERVICE_PERMISSION_SETS` to hold `ROW_TOKEN_PERMISSIONS` and the seven sets that the Service App mints, with `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` after the metrics set.
   - Verification: `$ uv run pytest -n 4 tests/github/test_service_app_grant.py`
-- [ ] 1.2 `SERVICE_PERMISSION_SETS` holds the read set, and its comment names the init container of the `roadmap-resolve` pod. ADR 0059 gets a `Status History` line for the read token.
+- [x] 1.2 `SERVICE_PERMISSION_SETS` holds the read set, and its comment names the init container of the `roadmap-resolve` pod. ADR 0059 gets a `Status History` line for the read token.
   - Verification: `$ uv run pytest -n 4 tests/github/test_service_app_grant.py tests/invariants/test_adr_records.py tests/docs/test_docs_adr_records.py`
 
 ## 2. A cap with no room left stops resolve before the next repository

@@ -40,3 +40,7 @@ The personal account owns GitHub App `devops-cli-service`, which roadmap jobs an
 - Each workload requests only the minimum permission set required for its phase or job while `service.github_app.installation_ids` supports multi-owner installations.
 - Drift and onboard tokens hold `administration: write` on the token grant for GitHub API read visibility, bounded offline and live by `RouteWriter`, `--plan`, and `--confirm`.
 - Because `service.github_app.private_key` can mint any token granted on the App, rotating a leaked key or narrowing installation grants requires a person.
+
+## Status History
+
+- 2026-12-11: Fact out of date: the Service App also mints `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` for the read-only token of the init container of the roadmap-resolve pod (#8884).

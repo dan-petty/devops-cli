@@ -59,8 +59,9 @@ def _baseline_permissions() -> dict[str, str]:
     return required_installation_permissions()
 
 
-def test_permission_sets_hold_seven_mappings_without_reader_set() -> None:
-    """The check tuple holds ROW_TOKEN_PERMISSIONS and the six Service constants only."""
+def test_permission_sets_hold_eight_mappings_with_reader_set() -> None:
+    """The check tuple holds ROW_TOKEN_PERMISSIONS and the seven sets that the Service App mints,
+    with the read set of the roadmap-resolve init container (#8884)."""
     from devops_cli.github.app_installation import SERVICE_PERMISSION_SETS
 
     mappings = [mapping for _, mapping in SERVICE_PERMISSION_SETS]
@@ -68,14 +69,14 @@ def test_permission_sets_hold_seven_mappings_without_reader_set() -> None:
         ROW_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS,
+        CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
     ]
-    assert len(mappings) == 7
+    assert len(mappings) == 8
     assert all(m is e for m, e in zip(mappings, expected, strict=True))
-    assert all(m is not CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS for m in mappings)
 
 
 def test_required_union_takes_highest_level_and_accepts_new_set() -> None:
