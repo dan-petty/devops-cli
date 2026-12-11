@@ -6,8 +6,8 @@ code_owner: '@dan-petty'
 extra_labels:
     hold-release:
         color: 86867F
-        description: 'A person sets it on the release pull request: the scheduled
-            merge skips it'
+        description: 'A person sets it on the release pull request: the release workflow
+            keeps auto-merge off'
     release-now:
         color: DCDCD6
         description: 'A person sets it on a fix pull request: its merge turns on auto-merge

@@ -77,7 +77,7 @@ A version that release-please publishes when its release pull request merges. It
 _Avoid_: milestone, sprint, cut
 
 **Release pull request**:
-The one pull request that release-please opens and updates on `main`. It holds the next version and its changelog section, and the scheduled merge (daily, `release-merge.yml`) or a person merges it.
+The one pull request that release-please opens and updates on `main`. It holds the next version and its changelog section, and the shared release workflow (`release.yml`) enables auto-merge unless `hold-release` is set, or a person merges it.
 _Avoid_: cut PR, release branch
 
 ## Roadmap jobs

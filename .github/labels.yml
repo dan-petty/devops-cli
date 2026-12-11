@@ -210,7 +210,7 @@
 
 - name: "hold-release"
   color: "86867F"
-  description: "A person sets it on the release pull request: the scheduled merge skips it"
+  description: "A person sets it on the release pull request: the release workflow keeps auto-merge off"
 
 - name: "release-now"
   color: "DCDCD6"

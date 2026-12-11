@@ -1,6 +1,6 @@
 # Routine Tasks, Order, Frequency & Methodology — devops-cli
 
-This document serves as the authoritative operational manual for developers, maintainers, and AI agents contributing to `devops-cli`. It defines the exact **order of operations**, **execution frequency**, and **engineering methodology** across all routine maintenance, development and security workflows. The workflow `release-merge.yml` merges the release pull request, or a person merges it: [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) tells how.
+This document serves as the authoritative operational manual for developers, maintainers, and AI agents contributing to `devops-cli`. It defines the exact **order of operations**, **execution frequency**, and **engineering methodology** across all routine maintenance, development and security workflows. The shared release workflow (`release.yml`) enables auto-merge on the release pull request unless `hold-release` is set, or a person merges it: [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) tells how.
 
 ---
 
@@ -41,7 +41,7 @@ The following matrix categorizes all project routine tasks by operational layer,
 | **Feature / PR Lifecycle** | AI Code Review | Step 5 | `devops ai review branch <name> --dry-run` | Automated review and group analysis | Findings inspected in `.data/reviews/` |
 | **Feature / PR Lifecycle** | Human Squash Merge | Step 6 | GitHub web UI (a person) | Maintainer squash-merges the approved PR into `main` | PR merged and topic branch deleted |
 | **Feature / PR Lifecycle** | Remote Branch Audit & Pruning | Step 7 | `git fetch --prune origin` | Prunes merged, closed, or superseded remote tracking branches | Zero orphan remote branches on origin |
-| **Release (scheduled)** | Release Pull Request Merge | Every 6 hours | `release-merge.yml`, or a person in the GitHub web UI | The workflow merges the release-please pull request when it passes the guards; a person can merge it at any time or hold it with the label `hold-release`. `release.yml` then publishes. Agents have no step ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)) | GitHub release, tag, packages and images published |
+| **Release (automatic)** | Release Pull Request Merge | On push to `main` | `release.yml`, or a person in the GitHub web UI | The shared release workflow enables auto-merge on the release-please pull request unless `hold-release` is set; `Tests on Main` checks `release_files`; a person can merge it at any time or hold it with `hold-release`. `release.yml` then publishes. Agents have no step ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)) | GitHub release, tag, packages and images published |
 | **Security & Audits** | Dependency Security Audit | Weekly | `uv run pre-commit run uv-audit --hook-stage manual --all-files` and `uv run pre-commit run osv-scanner --hook-stage manual --all-files` | Scans installed packages and the root `package-lock.json` of the Node tools for known vulnerabilities | 0 known vulnerabilities |
 | **Security & Audits** | Ignore Entry Renewal | Daily / Pre-PR | `uv run devops scan report` | Lists ignore entries ending within 3 days (`Ignore entries ending soon`), exits `1` when an entry ends within 1 UTC day or has ended, and renews or drops each before its end date, as [SECURITY.md](../SECURITY.md#a-finding-with-no-fix) says | No entry is past its date; the image scans and the audit pass |
 | **Security & Audits** | Static Security Scan (SAST) | Weekly | `uv run pre-commit run bandit-src --hook-stage manual --all-files` and `uv run pre-commit run bandit-tests --hook-stage manual --all-files` | Static security scan for code vulnerabilities | 0 issues in `src/`; 0 high/medium issues in `tests/` |
@@ -177,7 +177,7 @@ sequenceDiagram
 
 ### Cadence C: Releases (a Scheduled Merge)
 
-release-please opens and updates the release pull request, and the workflow `release-merge.yml` merges it every 6 hours unless a person holds it. [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) is the procedure, and this cadence does not repeat it.
+release-please opens and updates the release pull request, and the shared release workflow (`release.yml`) enables auto-merge unless a person holds it with `hold-release`. [`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md) is the procedure, and this cadence does not repeat it.
 
 ---
 

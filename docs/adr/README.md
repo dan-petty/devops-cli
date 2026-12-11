@@ -226,7 +226,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023 |
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009; amended by 0057 |
-| [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | accepted | 2026-12-04 | supersedes 0013 |
+| [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | superseded | 2026-12-04 | supersedes 0013; superseded by 0067 |
 | [0051](0051-open-tools-own-child-stops-retries-subtasks-deadlines.md) | Open tools own child stops, retries, sub-tasks and deadlines | accepted | 2026-12-04 |  |
 | [0052](0052-argo-workflows-is-the-engine-of-the-roadmap-jobs.md) | Argo Workflows is the engine of the roadmap jobs | accepted | 2026-12-05 | supersedes 0008 |
 | [0053](0053-review-findings-come-from-tools-sandbox-checked-facts.md) | Review findings come from tools, sandbox and checked facts | accepted | 2026-12-05 | supersedes 0005 |
@@ -243,5 +243,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 |  |
 | [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | accepted | 2026-12-10 | amends 0006 |
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
+| [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
 
 <!-- ADR_INDEX_END -->
