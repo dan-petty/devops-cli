@@ -80,12 +80,22 @@ def judge_limits_from_settings(settings: Any) -> JudgeLimits:
     )
 
 
+class JudgeRecordOutcome(BaseModel):
+    """Per-record verdict and citation-check status produced by `judge_records` (#6569)."""
+
+    record_id: str
+    finding: JudgeFinding | None = None
+    kept: bool = False
+    drop_reason: str = ""
+
+
 class JudgeReport(BaseModel):
     """Outcome of a judge run over records."""
 
     findings: list[JudgeFinding] = Field(default_factory=list)
     dropped: list[JudgeFinding] = Field(default_factory=list)
     withheld: list[str] = Field(default_factory=list)
+    outcomes: list[JudgeRecordOutcome] = Field(default_factory=list)
     stop: JudgeStop | None = None
     tokens_used: int = 0
 
@@ -326,7 +336,7 @@ def judge_records(
 
         usage = getattr(result, "usage", None)
         if usage is not None:
-            report.tokens_used += getattr(usage, "total_tokens", 0)
+            report.tokens_used += int(getattr(usage, "total_tokens", 0) or 0)
 
         finding = result.output
         if isinstance(finding, JudgeFinding):
@@ -335,6 +345,16 @@ def judge_records(
                 report.findings.append(finding)
             if check.dropped:
                 report.dropped.extend(check.dropped)
+            report.outcomes.append(
+                JudgeRecordOutcome(
+                    record_id=rec_id,
+                    finding=finding,
+                    kept=bool(check.kept),
+                    drop_reason=check.reasons[0] if check.reasons else "",
+                )
+            )
+        else:
+            report.outcomes.append(JudgeRecordOutcome(record_id=rec_id))
 
     return report
 

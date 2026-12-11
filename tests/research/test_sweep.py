@@ -66,6 +66,16 @@ _PROPOSAL: dict[str, Any] = {
 }
 
 
+_JUDGE_NO: dict[str, Any] = {
+    "affects_us": "no",
+    "why": "Does not affect our usage.",
+    "severity": "low",
+    "action": "none",
+    "evidence_record_ids": [],
+    "evidence_urls": [],
+}
+
+
 def _finding(
     advisory: str = "GHSA-aaaa-bbbb-cccc",
     *,
@@ -364,9 +374,17 @@ def test_the_command_files_the_critical_findings_of_the_recorded_repository(
     )
     for _ in range(2):
         model_fake.answer(json.dumps(_PROPOSAL))
+    model_fake.route("Evaluate record ", json.dumps(_JUDGE_NO))
 
     result = cli(
-        "research", "sweep", "--root", str(RECORDED_REPO), "--repo", _REPO, "--confirm", "--json"
+        "research",
+        "sweep",
+        "--root",
+        str(RECORDED_REPO),
+        "--repo",
+        _REPO,
+        "--confirm",
+        "--json",
     )
 
     payload = json.loads(result.output)
@@ -623,6 +641,7 @@ def test_max_candidates_per_sweep_setting_caps_command_intake_calls(
     )
     for _ in range(2):
         model_fake.answer(json.dumps(_PROPOSAL))
+    model_fake.route("Evaluate record ", json.dumps(_JUDGE_NO))
 
     result = cli(
         "research",
@@ -638,10 +657,11 @@ def test_max_candidates_per_sweep_setting_caps_command_intake_calls(
 
     payload = json.loads(result.output)
     filed = [entry["advisory_id"] for entry in payload["entries"] if entry["result"] == "filed"]
+    intake_calls = sum(1 for call in model_fake.sent if "Evaluate record " not in call.prompt)
     assert (
         result.exit_code,
         len(roadmap_store.issues()),
-        model_fake.call_count,
+        intake_calls,
         filed,
         payload["deferred"],
         payload["open_findings"]["CRITICAL"],

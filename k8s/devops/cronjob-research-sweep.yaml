@@ -2,10 +2,12 @@
 # `/work/repos/dan-petty/devops-cli` and runs `devops research sweep --confirm`, filing up to
 # `research.max_candidates_per_sweep` intake candidates and updating `devops_cli_research_open_findings`.
 #
-# The pod takes `DEVOPS_CLI_AI_API_KEY` and `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` via
-# `secretKeyRef` from Secret `devops-cli`, with no `envFrom` and no
-# `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK`. Its egress is that of `devops-default-perimeter-egress`
-# (public TCP 443 to OSV, GitHub, endoflife.date and the gateway).
+# The pod takes `DEVOPS_CLI_AI_API_KEY` from `devops-jobs-llm-key` and
+# `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, `VALKEY_SWEEP_PASSWORD`, and
+# `DEVOPS_CLI_QDRANT_API_KEY` (read-only) via `secretKeyRef` from Secret `devops-cli`, with no
+# `envFrom` and no `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK`. Its egress is that of
+# `devops-default-perimeter-egress` (public TCP 443 to OSV, GitHub, endoflife.date and the gateway,
+# plus TCP 6379 and TCP 6333 to namespace `llm`).
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -146,6 +148,12 @@ spec:
                     secretKeyRef:
                       name: devops-cli
                       key: VALKEY_SWEEP_PASSWORD
+                      optional: true
+                - name: DEVOPS_CLI_QDRANT_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: devops-cli
+                      key: DEVOPS_CLI_QDRANT_API_KEY
                       optional: true
                 - name: OTEL_SERVICE_NAME
                   value: research-sweep

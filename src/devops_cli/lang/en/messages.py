@@ -5920,6 +5920,18 @@ class ResearchMessages:
         "skipped. Open findings by severity: {severities}."
     )
     sweep_deferred: str = "{count} findings left for the next run."
+    sweep_judged_filed: str = "judge {record_id}: {verdict} — {reason} (intake filed #{number})."
+    sweep_judged_planned: str = (
+        "judge {record_id}: {verdict} — {reason} (intake would file with --confirm)."
+    )
+    sweep_judged_deferred: str = (
+        "judge {record_id}: {verdict} — {reason} (deferred by candidate limit)."
+    )
+    sweep_judged_dropped: str = (
+        "judge {record_id}: {verdict} — {reason} (dropped: citation check failed)."
+    )
+    sweep_judged_other: str = "judge {record_id}: {verdict} — {reason}."
+    sweep_judge_unread: str = "{count} new records not read by the judge ({setting})."
     sweep_none: str = "No advisory affects a pin."
     sweep_incomplete: str = (
         "{count} lookups got no answer. The gauge of open findings is not set, because the "

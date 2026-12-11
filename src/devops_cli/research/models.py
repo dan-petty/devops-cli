@@ -198,6 +198,19 @@ class SweepEntry(BaseModel):
     reason: str = ""
 
 
+class JudgedSweepEntry(BaseModel):
+    """One record evaluated by the research judge inside `run_sweep` (#6569)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    record_id: str
+    verdict: str
+    reason: str
+    issue: int | None = None
+    dropped: bool = False
+    deferred: bool = False
+
+
 class SweepReport(BaseModel):
     """What a sweep did: one entry for each finding, most severe first, and the open findings by
     severity (#3899).
@@ -211,6 +224,10 @@ class SweepReport(BaseModel):
 
     dry_run: bool = False
     entries: list[SweepEntry] = []
+    judged: list[JudgedSweepEntry] = Field(default_factory=list)
+    judge_dropped: int = 0
+    judge_unread: int = 0
+    judge_stop_setting: str = ""
     open_findings: dict[str, int] = {}
     failed: int = 0
     deferred: int = 0
