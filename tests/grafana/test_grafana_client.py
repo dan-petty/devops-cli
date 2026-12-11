@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from devops_cli.exceptions import ServiceRequestError, SSRFBlockedError
+from devops_cli.exceptions import ConfigurationError, ServiceRequestError, SSRFBlockedError
 from devops_cli.grafana.client import GrafanaClient
 from devops_cli.http.egress import EgressLevel
 from devops_cli.models.grafana import DashboardSyncOutcome
@@ -341,3 +341,78 @@ def test_a_refused_address_stops_the_sync_instead_of_failing_the_file(
         grafana.sync_dashboard(_dashboard_file(tmp_path, "a"))
 
     assert web.recorded == []
+
+
+def test_loki_datasource_uid_returns_the_one_loki_source(web: WebFake) -> None:
+    """`loki_datasource_uid()` returns the uid of the single datasource of type `loki` (#9208)."""
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json=[
+                {"uid": "prom-1", "name": "Prometheus", "type": "prometheus"},
+                {"uid": "loki-1", "name": "Loki", "type": "loki"},
+            ],
+        )
+    )
+
+    with _client() as grafana:
+        assert grafana.loki_datasource_uid() == "loki-1"
+
+
+def test_loki_datasource_uid_raises_for_no_loki_source(web: WebFake) -> None:
+    """Zero Loki datasources raises `ConfigurationError` naming `loki.url` and the count (#9208)."""
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json=[{"uid": "prom-1", "name": "Prometheus", "type": "prometheus"}],
+        )
+    )
+
+    with _client() as grafana, pytest.raises(ConfigurationError) as raised:
+        grafana.loki_datasource_uid()
+
+    assert "loki.url" in raised.value.message
+    assert "0" in raised.value.message
+
+
+def test_loki_datasource_uid_raises_for_two_loki_sources(web: WebFake) -> None:
+    """Two Loki datasources raises `ConfigurationError` naming `loki.url` and the count (#9208)."""
+    web.serve(
+        lambda request: httpx2.Response(
+            200,
+            json=[
+                {"uid": "loki-1", "name": "Loki A", "type": "loki"},
+                {"uid": "loki-2", "name": "Loki B", "type": "loki"},
+            ],
+        )
+    )
+
+    with _client() as grafana, pytest.raises(ConfigurationError) as raised:
+        grafana.loki_datasource_uid()
+
+    assert "loki.url" in raised.value.message
+    assert "2" in raised.value.message
+
+
+def test_loki_datasource_proxy_url_builds_the_uid_path() -> None:
+    """`datasource_proxy_url` joins the base URL and uid under `/api/datasources/proxy/uid` (#9208)."""
+    from devops_cli.grafana.endpoint import datasource_proxy_url
+
+    assert (
+        datasource_proxy_url("http://grafana.example.com:3000", "loki-1")
+        == "http://grafana.example.com:3000/api/datasources/proxy/uid/loki-1"
+    )
+
+
+def test_loki_datasource_proxy_base_drops_the_trailing_slash() -> None:
+    """`datasource_proxy_base` and `datasource_proxy_url` normalize a trailing slash (#9208)."""
+    from devops_cli.grafana.endpoint import datasource_proxy_base, datasource_proxy_url
+
+    assert (
+        datasource_proxy_base("http://grafana.example.com:3000/")
+        == "http://grafana.example.com:3000/api/datasources/proxy/uid"
+    )
+    assert (
+        datasource_proxy_url("http://grafana.example.com:3000/", "loki-1")
+        == "http://grafana.example.com:3000/api/datasources/proxy/uid/loki-1"
+    )

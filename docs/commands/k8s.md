@@ -134,7 +134,7 @@ devops k8s logs [OPTIONS] <pod> <query_arg>
 | `--tail` | `integer` | `100` | Number of recent lines to display. |
 | `--limit` | `integer` | `100` | Max lines for LogQL query |
 | `--since` | `string` | `1h` | Time range for LogQL query |
-| `--loki-url` | `string` | - | Loki service endpoint; overrides the `loki.url` setting. |
+| `--loki-url` | `string` | - | Loki service endpoint; overrides `loki.url` and the `grafana.url` datasource proxy route (`/api/datasources/proxy/uid/<uid>`). |
 | `--metrics` | `boolean` | - | Run an instant LogQL metric query via Loki instead of fetching log streams. |
 | `--format` | `choice (text|json)` | `text` | Output format (text, json) |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

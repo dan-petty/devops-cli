@@ -457,7 +457,10 @@ def logs(
         str | None,
         typer.Option(
             "--loki-url",
-            help="Loki service endpoint; overrides the `loki.url` setting.",
+            help=(
+                "Loki service endpoint; overrides `loki.url` and the `grafana.url` "
+                "datasource proxy route (`/api/datasources/proxy/uid/<uid>`)."
+            ),
         ),
     ] = None,
     metrics: Annotated[

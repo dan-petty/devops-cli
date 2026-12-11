@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
 
@@ -21,14 +21,24 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.validation import is_valid_k8s_name
 from devops_cli.dry_run import is_dry_run, render_dry_run_result
-from devops_cli.exceptions import ValidationError
-from devops_cli.exceptions.k8s import KubernetesLoggingError
+from devops_cli.exceptions import ServiceRequestError, ValidationError
+from devops_cli.exceptions.k8s import KubernetesLoggingError, LokiRouteNotConfiguredError
+from devops_cli.grafana.client import GrafanaClient
+from devops_cli.grafana.endpoint import (
+    datasource_proxy_base,
+    datasource_proxy_url,
+    resolve_grafana_endpoint,
+)
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import SERVICE_READ_RETRY, service_error
+from devops_cli.http.urls import service_base_url
 from devops_cli.lang import ERRORS
 from devops_cli.models.prometheus import PrometheusQueryResult
 from devops_cli.telemetry.tracer import trace_span
+
+if TYPE_CHECKING:
+    from devops_cli.config.settings import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +281,7 @@ def _build_kubectl_logs_cmd(
         label_parts = [f"{k}={v}" for k, v in selectors.items() if k != "namespace"]
         if not label_parts:
             raise KubernetesLoggingError(
-                "kubectl fallback requires a pod or pod label selector; set `loki.url` or pass `--loki-url`.",
+                "kubectl fallback requires a pod or pod label selector; set `loki.url`, `grafana.url`, or pass `--loki-url`.",
                 query=raw_query,
             )
         cmd.extend(["-l", ",".join(label_parts)])
@@ -360,11 +370,13 @@ def execute_loki_query(
     *,
     start: str | None = None,
     end: str | None = None,
+    headers: Mapping[str, str] | None = None,
+    level: EgressLevel = EgressLevel.PRIVATE,
 ) -> LogQueryResult:
     """Execute LogQL query against Loki REST API (/loki/api/v1/query_range).
 
-    The client dials the private level and resolves the host once, at the connect. httpx2
-    refuses a scheme other than http and https with UnsupportedProtocol before any lookup.
+    The client dials `level` (private by default) and resolves the host once, at the connect.
+    httpx2 refuses a scheme other than http and https with UnsupportedProtocol before any lookup.
     """
     endpoint = f"{loki_url.strip().rstrip('/')}/loki/api/v1/query_range"
     params: dict[str, Any] = (
@@ -384,8 +396,8 @@ def execute_loki_query(
         }
     )
     try:
-        with http_client(EgressLevel.PRIVATE, timeout=10.0) as client:
-            resp = client.get(endpoint, params=params)
+        with http_client(level, timeout=10.0) as client:
+            resp = client.get(endpoint, params=params, headers=headers)
     except (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.NetworkError) as conn_err:
         raise ConnectionError(f"Loki connection failed: {conn_err}") from conn_err
 
@@ -434,27 +446,33 @@ def execute_loki_query(
 
 
 def query_loki_metrics(
-    expressions: Sequence[str], loki_url: str, *, at: str | None = None
+    expressions: Sequence[str],
+    loki_url: str,
+    *,
+    at: str | None = None,
+    headers: Mapping[str, str] | None = None,
+    level: EgressLevel = EgressLevel.PRIVATE,
 ) -> list[PrometheusQueryResult]:
     """Run each LogQL metric expression as an instant query (`/loki/api/v1/query`) and return the
     vector of each, in order. The query runs at the time `at` (RFC 3339 or Unix seconds), which
     is sent as `time`, else at the current time: the project review reads a past window at its
     end (#4692).
 
-    A metric query counts the lines in Loki, so no line limit applies. One client at the private
-    level sends all the queries, with the retry policy of a cluster service, so a Loki that starts
-    again gets more attempts. A Loki that does not answer, or that refuses a query, raises
-    `ServiceRequestError`, and an answer that is not JSON raises `KubernetesLoggingError`.
+    A metric query counts the lines in Loki, so no line limit applies. One client at `level`
+    (private by default) sends all the queries, with the retry policy of a cluster service, so a
+    Loki that starts again gets more attempts. A Loki that does not answer, or that refuses a
+    query, raises `ServiceRequestError`, and an answer that is not JSON raises
+    `KubernetesLoggingError`.
     """
     endpoint = f"{loki_url.strip().rstrip('/')}/loki/api/v1/query"
     results: list[PrometheusQueryResult] = []
     with http_client(
-        EgressLevel.PRIVATE, timeout=_METRIC_QUERY_TIMEOUT_SECONDS, retries=SERVICE_READ_RETRY
+        level, timeout=_METRIC_QUERY_TIMEOUT_SECONDS, retries=SERVICE_READ_RETRY
     ) as client:
         for expression in expressions:
             try:
                 params = {"query": expression} if at is None else {"query": expression, "time": at}
-                resp = client.get(endpoint, params=params)
+                resp = client.get(endpoint, params=params, headers=headers)
                 resp.raise_for_status()
             except httpx2.HTTPError as exc:
                 raise service_error("Loki", exc, setting="loki.url") from exc
@@ -478,6 +496,15 @@ def _json(resp: httpx2.Response, expression: str) -> Any:
         raise refusal from exc
 
 
+@dataclass(frozen=True)
+class LokiEndpoint:
+    """Resolved Loki HTTP route: direct URL or Grafana datasource proxy (#9208)."""
+
+    base_url: str
+    headers: dict[str, str]
+    level: EgressLevel
+
+
 def resolve_loki_url(loki_url: str | None = None) -> str:
     """The Loki address: the option, else the `loki.url` setting; raise when neither is set."""
     if loki_url:
@@ -485,9 +512,53 @@ def resolve_loki_url(loki_url: str | None = None) -> str:
     configured = load_settings().loki.url
     if configured:
         return configured
-    raise KubernetesLoggingError(
+    raise LokiRouteNotConfiguredError(
         "Loki URL is not configured. Set `loki.url`, or pass `--loki-url`."
     )
+
+
+def _grafana_loki_endpoint(settings: Settings) -> LokiEndpoint:
+    """Resolve the Loki proxy route through the configured Grafana server (#9208)."""
+    grafana_ep = resolve_grafana_endpoint(settings)
+    try:
+        with GrafanaClient(grafana_ep.base_url, grafana_ep.headers, grafana_ep.level) as grafana:
+            uid = grafana.loki_datasource_uid()
+    except ServiceRequestError as exc:
+        raise KubernetesLoggingError(str(exc)) from exc
+    return LokiEndpoint(
+        base_url=datasource_proxy_url(grafana_ep.base_url, uid),
+        headers=grafana_ep.headers,
+        level=grafana_ep.level,
+    )
+
+
+def resolve_loki_endpoint(loki_url: str | None = None) -> LokiEndpoint:
+    """Resolve Loki route in order: `--loki-url`, `loki.url`, then `grafana.url` proxy (#9208)."""
+    try:
+        url = resolve_loki_url(loki_url)
+    except LokiRouteNotConfiguredError:
+        settings = load_settings()
+        if settings.grafana.url:
+            return _grafana_loki_endpoint(settings)
+        raise
+    return LokiEndpoint(base_url=url, headers={}, level=EgressLevel.PRIVATE)
+
+
+def plan_loki_query_target(loki_url: str | None = None, *, metrics: bool = False) -> str | None:
+    """Return the planned Loki query URL without sending HTTP requests, or None for kubectl (#9208)."""
+    path = "query" if metrics else "query_range"
+    try:
+        url = resolve_loki_url(loki_url)
+    except LokiRouteNotConfiguredError:
+        settings = load_settings()
+        if not settings.grafana.url:
+            return None
+        try:
+            base = service_base_url(settings.grafana.url, "grafana.url")
+        except ValueError:
+            return None
+        return f"{datasource_proxy_base(base)}/<uid>/loki/api/v1/{path}"
+    return f"{url.strip().rstrip('/')}/loki/api/v1/{path}"
 
 
 def execute_logql_metrics_query(
@@ -498,14 +569,21 @@ def execute_logql_metrics_query(
 ) -> PrometheusQueryResult:
     """Run an instant LogQL metric query against Loki; refuse kubectl fallback when unset (#5486)."""
     try:
-        url = resolve_loki_url(loki_url)
-    except KubernetesLoggingError as exc:
+        endpoint = resolve_loki_endpoint(loki_url)
+    except LokiRouteNotConfiguredError as exc:
         raise KubernetesLoggingError(
-            "The kubectl fallback cannot run a LogQL metric query. Configure `loki.url` or pass `--loki-url`.",
+            "The kubectl fallback cannot run a LogQL metric query. "
+            "Configure `loki.url`, `grafana.url`, or pass `--loki-url`.",
             query=query,
         ) from exc
     with trace_span("k8s.logql.metrics", attributes={"query": query}):
-        return query_loki_metrics([query], url, at=at)[0]
+        return query_loki_metrics(
+            [query],
+            endpoint.base_url,
+            at=at,
+            headers=endpoint.headers,
+            level=endpoint.level,
+        )[0]
 
 
 def execute_logql_query(
@@ -557,14 +635,21 @@ def execute_logql_query(
         return LogQueryResult(query=parsed, entries=[mock_entry], source="dry_run")
 
     try:
-        url = resolve_loki_url(loki_url)
-    except KubernetesLoggingError:
+        endpoint = resolve_loki_endpoint(loki_url)
+    except LokiRouteNotConfiguredError:
         logger.info("No Loki URL configured; falling back to kubectl logs stream")
         return execute_kubectl_logql(parsed, namespace=target_ns, limit=limit, since=since)
 
     with trace_span("k8s.logql.query", attributes={"query": parsed.raw_query}):
         try:
-            return execute_loki_query(parsed, loki_url=url, limit=limit, since=since)
+            return execute_loki_query(
+                parsed,
+                loki_url=endpoint.base_url,
+                limit=limit,
+                since=since,
+                headers=endpoint.headers,
+                level=endpoint.level,
+            )
         except (ConnectionError, httpx2.ConnectError, httpx2.TimeoutException) as exc:
             logger.info("Loki unreachable (%s); falling back to kubectl logs stream", exc)
             return execute_kubectl_logql(parsed, namespace=target_ns, limit=limit, since=since)
