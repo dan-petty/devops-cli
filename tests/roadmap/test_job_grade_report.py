@@ -1539,3 +1539,53 @@ def test_drafted_line_with_first_pass_false_is_not_first_pass() -> None:
     )
     drafted = _drafted(result)
     assert [(entry.item, entry.first_pass) for entry in drafted] == [(1, False), (2, True)]
+
+
+def test_per_engine_table_shows_infra_share_column(
+    web: WebFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`LokiFake` serving `coder` and `kilo` stage lines where 2 of 10 `kilo` lines have
+    `infra=true` renders `0.20` in the `Infra` column of the `kilo` row (#7958)."""
+    loki = LokiFake()
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        for idx in range(5):
+            log_job_result(
+                RoadmapJob.STAGE,
+                GRADES_REPO,
+                300 + idx,
+                "staged",
+                failure=None,
+                counts={"plan_calls": 1, "tokens": 1000, "seconds": 30},
+                engine="coder",
+            )
+        for idx in range(10):
+            is_infra = idx < 2
+            log_job_result(
+                RoadmapJob.STAGE,
+                GRADES_REPO,
+                400 + idx,
+                "failed" if is_infra else "staged",
+                failure=FailureClass.CI_INFRA if is_infra else None,
+                counts={"plan_calls": 1, "tokens": 1000, "seconds": 30},
+                engine="kilo",
+            )
+    for record in caplog.records:
+        if record.getMessage().startswith(LINE_PREFIX):
+            loki.push(SERVICE_STREAM, JsonLogFormatter().format(record))
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+    rendered = render_grade_report(report)
+
+    engine_section = rendered.split("Per-engine", maxsplit=1)[1]
+    section_lines = [line for line in engine_section.splitlines() if line.strip()]
+    header_line = next(line for line in section_lines if "Engine" in line)
+    kilo_line = next(line for line in section_lines if "kilo" in line)
+    coder_line = next(line for line in section_lines if "coder" in line)
+
+    assert (
+        "Infra" in header_line,
+        kilo_line.split()[-1],
+        coder_line.split()[-1],
+    ) == (True, "0.20", "0.00")
