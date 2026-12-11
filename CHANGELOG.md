@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.331.0](https://github.com/dan-petty/devops-cli/compare/v0.330.0...v0.331.0) (2026-12-11)
+
+
+### Features
+
+* **repos:** check the GitHub App webhook events in onboard row 12 ([#9426](https://github.com/dan-petty/devops-cli/issues/9426)) ([2d08bea](https://github.com/dan-petty/devops-cli/commit/2d08beac43ee54c1d5e04e36802ef354d4200b20))
+
+
+### Bug Fixes
+
+* **ai:** check each model gateway spend in reconcile-openrouter ([#9428](https://github.com/dan-petty/devops-cli/issues/9428)) ([a3cca1d](https://github.com/dan-petty/devops-cli/commit/a3cca1d933544ca673edc55bbdc76bc503c0c73f))
+* **k8s:** mount the ServiceAccount token in the drift plan ([#9396](https://github.com/dan-petty/devops-cli/issues/9396)) ([d0871d4](https://github.com/dan-petty/devops-cli/commit/d0871d4f8e6258b9b89198887aaf49ee331c914b))
+* **k8s:** mount the ServiceAccount token in the drift plan step ([d0871d4](https://github.com/dan-petty/devops-cli/commit/d0871d4f8e6258b9b89198887aaf49ee331c914b))
+
 ## [0.330.0](https://github.com/dan-petty/devops-cli/compare/v0.329.0...v0.330.0) (2026-12-11)
 
 
