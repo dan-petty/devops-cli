@@ -768,6 +768,18 @@ slos:
     assert not any("on (job_name)" in guard for guard in guards)
 
 
+def test_outer_grouping_labels_strips_outer_parens_and_excludes_nested_by() -> None:
+    """`outer_grouping_labels` strips balanced enclosing parentheses, preserves non-enclosing
+    parenthesized sub-expressions, and keeps only outer `by (...)` labels (#9420)."""
+    from devops_cli.prometheus.promql import outer_grouping_labels
+
+    assert outer_grouping_labels("count(max by (job_name) (x))") == frozenset()
+    assert outer_grouping_labels("(count(max by (job_name) (x)))") == frozenset()
+    assert outer_grouping_labels("(sum by (a) (x)) + (sum by (b) (y))") == frozenset()
+    assert outer_grouping_labels("sum by (row, repo) (rate(x[5m]))") == frozenset({"row", "repo"})
+    assert outer_grouping_labels("(sum by (row) (x))") == frozenset({"row"})
+
+
 def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: Path) -> None:
     """The values file keeps its other groups and keys: `write_slo_groups` replaces the text
     between the two marker comments, and nothing else (#4709)."""
