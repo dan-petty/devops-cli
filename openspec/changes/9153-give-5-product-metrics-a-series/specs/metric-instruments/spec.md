@@ -1,0 +1,35 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Brain task run counter starts at zero
+`devops roadmap brain` SHALL create a zero child of `devops_cli_brain_task_runs_total` for each task and result that its command can record, before the first task runs.
+
+#### Scenario: A daily run starts its run counter
+- **WHEN** a test primes the brain task series for the `daily` command at a known time and reads the exporter
+- **THEN** the exporter holds a `devops_cli_brain_task_runs_total` sample with the value 0 for each of the tasks `repair`, `consolidate`, `evaluate` and `daily` and each result `ok`, `partial`, `tempfail`, `stopped` and `off`
+
+### Requirement: Brain task last success starts at the process start
+`devops roadmap brain` SHALL set `devops_cli_brain_task_last_success_timestamp_seconds` to the process start time for each task that its command runs, before the first task runs.
+
+#### Scenario: No task has succeeded
+- **WHEN** a test primes the brain task series at a known time and reads the exporter
+- **THEN** each `devops_cli_brain_task_last_success_timestamp_seconds` sample is within 5 seconds of that time and is not 0
+
+### Requirement: Brain undurable entries starts at zero
+`devops roadmap brain repair` and `devops roadmap brain daily` SHALL set `devops_cli_brain_undurable_entries` to 0 for the repository of the command, before the first task runs.
+
+#### Scenario: No undurable entry
+- **WHEN** a test primes the brain task series for `example/app` and reads the exporter
+- **THEN** the exporter holds a `devops_cli_brain_undurable_entries` sample with the value 0 for `example/app`
+
+### Requirement: Person cause inflow counter starts at zero
+The premise step and the watch row SHALL create a zero child of `devops_cli_roadmap_person_cause_inflow_total` for the repository and the cause that each can emit, before the first item.
+
+#### Scenario: A premise round starts its inflow series
+- **WHEN** a test runs a premise round for `example/app` and reads the exporter
+- **THEN** the first `devops_cli_roadmap_person_cause_inflow_total` sample for `example/app` and `premise_reject` has the value 0
+
+#### Scenario: A watch round starts its inflow series
+- **WHEN** a test runs a watch round for `example/app` and reads the exporter
+- **THEN** the first `devops_cli_roadmap_person_cause_inflow_total` sample for `example/app` and `watch_cycles` has the value 0
