@@ -3,12 +3,21 @@
 A run reads GitHub with a token of `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`: GitHub
 answers the Pages read of a private repository with HTTP 403 unless the token has Pages read
 (#8889).
+
+The 404 check gives lychee the pages of the sitemap and keeps only the 404s of internal links. So
+lychee checks only the links of the site host: an `--include` pattern of the scheme and host wins
+over `--exclude .*`, which excludes every other link (#8889). One page of the site can hold
+thousands of github.com links, and with no scope the unauthenticated run did not end in 30 min.
+A lychee run that does not end in `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS` stops the
+step with a `ToolExecutionError` that names lychee and the masked end of its output.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import re
+import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -20,7 +29,12 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 import httpx2
 import yaml
 
-from devops_cli.config.constants import CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS,
+)
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
@@ -28,6 +42,7 @@ from devops_cli.core.process import run_subprocess, token_permissions_scope
 from devops_cli.docs.site import BUILD_COMMIT_META
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import GitHubNotFoundError
+from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -43,6 +58,7 @@ from devops_cli.roadmap.finding_issues import (
 )
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.roadmap.request_plan import planned_session_read
+from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "pages-health"
 _CHECK_NAME: Final[str] = "pages_health"
@@ -56,6 +72,8 @@ _FAILED_CONCLUSIONS: Final[frozenset[str]] = frozenset(
 _FAILED_STATUSES: Final[frozenset[str]] = frozenset({"errored", "failure", "failed"})
 _STALE_THRESHOLD: Final[timedelta] = timedelta(hours=24)
 _WORKFLOW_DIR: Final[str] = ".github/workflows"
+# The characters of the end of the lychee output that the error of a run past its time limit holds.
+_LYCHEE_OUTPUT_TAIL_CHARS: Final[int] = 300
 
 
 @dataclass(frozen=True)
@@ -626,6 +644,27 @@ def _extract_lychee_404_urls(stdout: str, site_url: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
+def _lychee_scope_pattern(site_url: str) -> str:
+    """The `--include` pattern of the links that `_is_internal_url` counts as internal (#8889):
+    the scheme and host of `site_url`, then the end of the URL or its path, query or fragment.
+    Scheme and host do not use case, so the pattern does not either."""
+    base = urlsplit(site_url)
+    return rf"(?i)^{re.escape(f'{base.scheme}://{base.netloc}')}(?:[/?#]|$)"
+
+
+def _lychee_timed_out(exc: subprocess.TimeoutExpired) -> ToolExecutionError:
+    """The error of a lychee run past its time limit (#8889): the limit and the end of its output
+    on one line, masked, as the check tool errors of `docs-audit` are. The full output is masked
+    before the join and the cut, so the cut cannot hide a secret from the masker."""
+    raw = exc.stderr if exc.stderr else exc.output
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
+    output = " ".join(mask_secrets(text).split())
+    tail = output[-_LYCHEE_OUTPUT_TAIL_CHARS:] if output else "no output"
+    return ToolExecutionError(
+        f"lychee did not finish in {exc.timeout:g} s: {tail}", tool_name="lychee"
+    )
+
+
 def _check_404_pages(
     repo: str,
     site_url: str,
@@ -638,11 +677,30 @@ def _check_404_pages(
     urls = _site_urls_to_check(site_url, home_snapshot, recorded)
     if not urls:
         return ()
-    proc = run_subprocess(
-        [str(lychee_bin), "--format", "json", "--no-progress", *urls],
-        check=False,
-        quiet=True,
-    )
+    argv = [
+        str(lychee_bin),
+        "--format",
+        "json",
+        "--no-progress",
+        "--include",
+        _lychee_scope_pattern(site_url),
+        "--exclude",
+        ".*",
+        "--timeout",
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS),
+        "--max-retries",
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES),
+        *urls,
+    ]
+    try:
+        proc = run_subprocess(
+            argv,
+            check=False,
+            quiet=True,
+            timeout=CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise _lychee_timed_out(exc) from exc
     broken = _extract_lychee_404_urls(proc.stdout or "", site_url)
     return tuple(
         FindingIssueGroup(

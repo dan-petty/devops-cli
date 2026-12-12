@@ -4172,6 +4172,14 @@ CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
 # checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+# The limits of the lychee run of `pages-health` (#8889). The run checks only the links of the site
+# host, and on 2026-12-12 lychee 0.24.2 checked the 165 sitemap pages of devops-cli in 17 s. A
+# request that gets no answer in the timeout is a lychee error, not a 404, so the retries only
+# catch a short network fault. The time limit of the run stops a run that hangs with a named error
+# before the deadline of the `roadmap-docs` Workflow (7200 s) stops the pod.
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS: Final[int] = 20
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES: Final[int] = 2
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS: Final[float] = 900.0
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
 CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The folder of the data folder that holds the run folders of `fix-checks --phase all` only

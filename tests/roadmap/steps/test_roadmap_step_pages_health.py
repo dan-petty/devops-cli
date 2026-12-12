@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import re
+import subprocess
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -362,6 +364,176 @@ def test_sitemap_and_home_fallback_filter_external_links_and_group_404_pages(
     assert len(lychee_calls) == 1
     assert f"{SITE_URL}guide/missing.html" in lychee_calls[0].argv
     assert "https://external.example.com/gone" not in lychee_calls[0].argv
+
+
+def _route_site_with_sitemap(github_api: GitHubApiFake) -> None:
+    """A workflow-built site with no deploy workflow and a sitemap of two pages."""
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pages",
+        github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
+    )
+    _route_workflows(github_api, {})
+    _route_clean_site(
+        github_api,
+        live_commit=None,
+        sitemap_xml=(
+            f"<urlset><url><loc>{SITE_URL}</loc></url>"
+            f"<url><loc>{SITE_URL}CHANGELOG/</loc></url></urlset>"
+        ),
+    )
+
+
+def _lychee_option(argv: tuple[str, ...], option: str) -> str:
+    """The value that follows `option` in the lychee argv."""
+    return argv[argv.index(option) + 1]
+
+
+def test_lychee_checks_only_the_links_of_the_site_host_with_the_limits_of_the_step(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """The step keeps only internal 404s, so lychee checks only the links of the site host: the
+    `--include` pattern wins over `--exclude .*`, which excludes every other link. The request
+    timeout, the retries and the time limit of the run come from the constants (#8889)."""
+    from devops_cli.config.constants import (
+        CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES,
+        CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+        CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS,
+    )
+
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    _route_site_with_sitemap(github_api)
+
+    pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    (call,) = [call for call in process_fake.calls if call.argv[0].endswith("lychee")]
+
+    assert (
+        _lychee_option(call.argv, "--exclude"),
+        _lychee_option(call.argv, "--timeout"),
+        _lychee_option(call.argv, "--max-retries"),
+        call.timeout,
+        call.argv[-2:],
+    ) == (
+        ".*",
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS),
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES),
+        CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+        (SITE_URL, f"{SITE_URL}CHANGELOG/"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "checked"),
+    [
+        (f"{SITE_URL}guide/missing/", True),
+        ("https://octo.github.io/other-repo/", True),
+        ("https://octo.github.io", True),
+        ("https://github.com/octo/repo/issues/404", False),
+        ("http://octo.github.io/repo/", False),
+        ("https://octo.github.io.example.com/repo/", False),
+        ("https://octo.github.io:8443/repo/", False),
+        ("mailto:someone@example.com", False),
+    ],
+)
+def test_the_lychee_scope_matches_the_urls_that_the_step_counts_as_internal(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    url: str,
+    checked: bool,
+) -> None:
+    """The `--include` pattern matches a URL exactly when `_is_internal_url` counts it as a link
+    of the site: the same scheme and host. lychee does not check another link (#8889)."""
+    assert pages_health_module is not None
+    _allow_lychee(process_fake)
+    _route_site_with_sitemap(github_api)
+
+    pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    (call,) = [call for call in process_fake.calls if call.argv[0].endswith("lychee")]
+    pattern = _lychee_option(call.argv, "--include")
+
+    assert (
+        re.search(pattern, url) is not None,
+        pages_health_module._is_internal_url(url, SITE_URL),
+    ) == (checked, checked)
+
+
+def test_an_internal_404_of_the_lychee_report_is_a_finding_and_an_excluded_link_is_not(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """lychee 0.24 puts a 404 in `error_map` and a link out of the scope in `excluded_map`. The
+    internal 404 gives one group, and the excluded external link gives none (#8889)."""
+    assert pages_health_module is not None
+    report = {
+        "error_map": {
+            f"{SITE_URL}CHANGELOG/": [
+                {
+                    "url": f"{SITE_URL}guide/missing/",
+                    "status": {"text": "Rejected status code: 404 Not Found", "code": 404},
+                }
+            ]
+        },
+        "excluded_map": {
+            f"{SITE_URL}CHANGELOG/": [
+                {"url": "https://github.com/octo/repo/issues/404", "status": {"text": "Excluded"}}
+            ]
+        },
+    }
+    process_fake.answer(
+        "/usr/local/bin/lychee", ProcessAnswer(returncode=2, stdout=json.dumps(report))
+    )
+    _route_site_with_sitemap(github_api)
+
+    result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+    (call,) = [call for call in process_fake.calls if call.argv[0].endswith("lychee")]
+
+    assert (
+        [group.key for group in result.groups],
+        re.search(_lychee_option(call.argv, "--include"), f"{SITE_URL}guide/missing/") is not None,
+        re.search(
+            _lychee_option(call.argv, "--include"), "https://github.com/octo/repo/issues/404"
+        ),
+    ) == (["/repo/guide/missing/"], True, None)
+
+
+def test_a_lychee_run_past_its_time_limit_raises_a_tool_error_with_masked_output(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """A lychee run that does not end in its time limit stops the step with a `ToolExecutionError`
+    that names lychee, the limit and the masked end of its output, not an unexpected error
+    (#8889)."""
+    from devops_cli.config.constants import CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert pages_health_module is not None
+    password = "Zq7xLm2Pv9Rt4Kw8"
+    process_fake.answer(
+        "/usr/local/bin/lychee",
+        ProcessAnswer(
+            side_effect=subprocess.TimeoutExpired(
+                cmd=["lychee"],
+                timeout=CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+                stderr=f"[WARN] https://user:{password}@example.com/repo is slow".encode(),
+            )
+        ),
+    )
+    _route_site_with_sitemap(github_api)
+
+    with pytest.raises(ToolExecutionError) as caught:
+        pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    message = str(caught.value)
+    assert (
+        caught.value.details.get("tool_name"),
+        message.startswith(
+            f"lychee did not finish in {CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS:g} s"
+        ),
+        "is slow" in message,
+        password in message,
+    ) == ("lychee", True, True, False)
 
 
 def test_missing_pages_site_returns_no_groups(github_api: GitHubApiFake) -> None:

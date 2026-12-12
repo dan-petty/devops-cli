@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ import httpx2
 import pytest
 
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.roadmap_job_result import stderr_result_fields
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -142,3 +144,40 @@ def test_a_refused_pages_request_names_the_repository_and_status_and_writes_fail
         "403" in result.output,
         [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)],
     ) == (1, True, True, [("pages_health", "failed")])
+
+
+def test_a_lychee_timeout_exits_1_with_the_named_error_and_writes_failed(
+    cli: Cli,
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """A lychee run past its time limit ends the command with exit 1, an error that names lychee
+    and no unexpected error, and the result line is `failed` (#8889)."""
+    site = "https://octo.github.io/repo/"
+    github_api.route(
+        "GET",
+        "/repos/octo/repo/pages",
+        github_json({"status": "built", "html_url": site, "build_type": "workflow"}),
+    )
+    github_api.route(
+        "GET", "/repos/octo/repo/contents/.github/workflows", github_json([], status=404)
+    )
+    github_api.route("GET", site, httpx2.Response(200, text="<html><body></body></html>"))
+    github_api.route(
+        "GET",
+        f"{site}sitemap.xml",
+        httpx2.Response(200, text=f"<urlset><url><loc>{site}</loc></url></urlset>"),
+    )
+    process_fake.answer(
+        "/usr/local/bin/lychee",
+        ProcessAnswer(side_effect=subprocess.TimeoutExpired(cmd=["lychee"], timeout=900.0)),
+    )
+
+    result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo")
+
+    assert (
+        result.exit_code,
+        "Could not audit Pages health: lychee did not finish" in result.output,
+        "UNEXPECTED_ERROR" in result.output,
+        [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)],
+    ) == (1, True, False, [("pages_health", "failed")])
