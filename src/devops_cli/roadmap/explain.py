@@ -55,6 +55,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     RoadmapStore,
     is_onboarding_issue,
+    no_item_reason,
 )
 
 _GIT_OPERATION: Final[str] = "roadmap.explain"
@@ -70,8 +71,10 @@ class JobVerdict(NamedTuple):
 
 @dataclass(frozen=True)
 class Explanation:
-    """The verdict of each job for one issue. `title` is empty for an issue that is no item, and
-    `stop` is None for an item whose record holds no stop."""
+    """The verdict of each job for one issue. `title` is empty only for an issue that does not
+    exist or is a pull request: an onboarding issue and an issue of an author in
+    `roadmap.skip_authors` are no item and keep their title. `stop` is None for an item whose
+    record holds no stop."""
 
     repo: str
     number: int
@@ -218,12 +221,14 @@ def explain_item(
     uses for the job: `roadmap.stage.limit` for stage, one item for implement. A `planned_limit`
     left as None is `roadmap.stage.planned_limit`."""
     item = store.item(number)
-    if item is None or item.state is not GitHubState.OPEN:
-        texts = MESSAGES.roadmap
-        refusal = JobVerdict(
-            False, texts.item_left_not_item if item is None else texts.item_left_closed
-        )
-        return Explanation(repo, number, item.title if item else "", refusal, refusal, refusal)
+    if item is not None and item.state is not GitHubState.OPEN:
+        refusal = JobVerdict(False, MESSAGES.roadmap.item_left_closed)
+        return Explanation(repo, number, item.title, refusal, refusal, refusal)
+    if item is None:
+        issue = store.issue(number)
+        refusal = JobVerdict(False, no_item_reason(issue))
+        title = issue.title if issue is not None else ""
+        return Explanation(repo, number, title, refusal, refusal, refusal)
     checkout = Path(source)
     stage_settings = load_settings().roadmap.stage
     reads = _Reads(
