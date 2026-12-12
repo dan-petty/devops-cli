@@ -35,7 +35,7 @@ See `proposal.md` - Why for the motivation. This design takes the state of the r
 
 ## Risks / Trade-offs
 
-- [An item waits on an issue of another repository that never closes, so the item stops moving] → That is the wait that the issue asks for (#8448), and a person ends it with a reply or a body edit; each change of the rules gives the item one new look (`_set_by_older_rules`, `:3728`).
+- [An item waits on an issue of another repository that never closes, so the item stops moving] → That is the wait that the issue asks for (#8448), and a person ends it with a reply or a body edit; each change of the rules gives the item one new look (`_set_by_older_rules`).
 - [A suspected block names several open references, and the item waits on all of them] → The existing rule of `next_step_of` for a list of blockers already holds that, and the details name each one.
 - [`service.repos` is `not set` on a checkout, so no reference becomes a blocker there] → `BlockerReads.is_open` sends no request for a repository outside `service.repos`, and the tests install a fake store and the setting `DEVOPS_CLI_SERVICE_REPOS`, as `tests/roadmap/refine/test_roadmap_refine_person_wait.py` does in `test_cross_repo_service_issue_close_wakes_person_wait_and_unconfigured_repo_sends_no_request`.
 - [The rules bump costs one model call for each item that waits under the older rules] → The repository rule requires the bump, and the round that it buys is the one that records the blocker; an item that waits on a person under the current rules costs nothing.
@@ -45,7 +45,7 @@ See `proposal.md` - Why for the motivation. This design takes the state of the r
 - **Append the reference to `repository_dependencies` so the section names it under Dependencies.** Rejected: `body_dependencies` reads a "Dependencies" heading anywhere in the body, so the next round would read the reference from the section after the issue closed, and the section would name a closed dependency for the life of the body. The model also declared a suspected block, not a dependency.
 - **Keep the `person` step and keep only the cause paths in `wait_refs` (the fallback of the issue).** Rejected: it still posts an owner question for a wait that no person can answer, and `wait_refs` holds the issue reference of #6003 alone (`dan-petty/homelab#306`), so a filter of paths would leave that item asking the question.
 - **Read the state of the reference in `next_step_of`.** Rejected: `next_step_of` is pure and takes no store, and the tests of it call it with no store; a read there would open a store in a pure function.
-- **Treat a closed issue of another repository as an ended wait with no `Live since` comment.** Rejected: the release state of #8454 reads the `Live since` comments of this repository (`_live_release_of`, `:4085`), and another repository holds no such comment in this store.
+- **Treat a closed issue of another repository as an ended wait with no `Live since` comment.** Rejected: the release state of #8454 reads the `Live since` comments of this repository (`_live_release_of`), and another repository holds no such comment in this store.
 
 ## Open Questions
 
