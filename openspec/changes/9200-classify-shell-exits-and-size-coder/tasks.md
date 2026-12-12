@@ -18,8 +18,8 @@ Adds: `_CAP_OUTPUT_LIMITS`
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/roadmap/test_roadmap_tool_error_classes.py -k 'coder and run_accounting'`
 - [ ] 2.2 Add the run state and the hooks `before_run`, `prepare_tools`, `after_tool_execute` and `after_run` to `observe_tool_calls`, which call `start_run` for the tools that the run offers, and do not call `end_run`. `after_tool_execute` records the raw size of the answer by `tool_call_id`. `on_execute` reads the size of the answer that the model reads, emits `answer_chars` with it, and emits `ROADMAP_TOOL_CUTS_TOTAL` with `_CAP_OUTPUT_LIMITS` when that size is below the raw size of the same call. `after_run` emits `ROADMAP_TOOL_CALLS_PER_RUN` and `ROADMAP_TOOL_LIMIT_HITS_TOTAL` from `wrapped_up_by`. The two builders keep the hooks capability after `Coder` (`stage/stage_agent.py:105-119`, `phases/agent.py:451-457`), and need no change. Add `output_limits` to the description of `ROADMAP_TOOL_CUTS_TOTAL` in `telemetry/instruments.py`.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/roadmap/test_roadmap_tool_error_classes.py tests/roadmap/stage/test_roadmap_stage_agent.py tests/roadmap/phases/test_roadmap_phase_agent.py tests/telemetry/`
-- [ ] 2.3 Add one test to `tests/roadmap/stage/test_roadmap_stage_agent.py` and one to `tests/roadmap/phases/test_roadmap_phase_agent.py` that build the agent of the builder and assert that the `Hooks` capability that holds the tool call hooks follows the `Coder` capability in `agent.root_capability.capabilities`. The tests fail when a builder lists the hooks capability before `Coder`, because the cut count then falls to 0 with no error.
-  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/roadmap/stage/test_roadmap_stage_agent.py tests/roadmap/phases/test_roadmap_phase_agent.py -k 'hooks and coder'`
+- [ ] 2.3 Add `test_the_stage_agent_lists_the_hooks_after_coder` to `tests/roadmap/stage/test_roadmap_stage_agent.py` and `test_the_implement_agent_lists_the_hooks_after_coder` to `tests/roadmap/phases/test_roadmap_phase_agent.py`. Each builds the agent of its builder and asserts that the `Hooks` capability that holds the tool call hooks follows the `Coder` capability in `agent.root_capability.capabilities`. The tests fail when a builder lists the hooks capability before `Coder`, because the cut count then falls to 0 with no error.
+  - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/roadmap/stage/test_roadmap_stage_agent.py::test_the_stage_agent_lists_the_hooks_after_coder tests/roadmap/phases/test_roadmap_phase_agent.py::test_the_implement_agent_lists_the_hooks_after_coder`
 
 ## 3. The planner tool panels select a row
 
@@ -47,7 +47,10 @@ Kind: documents. Changes: `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `k8s/README.md
   - Verification: `$ uv run devops docs check`
 
 - [ ] 5.2 In the row of `RoadmapServiceToolUnused` of `docs/CLUSTER.md` (alert table of the group `roadmap-service-tools`), replace the sentence `The Service made plan runs of the same row and toolset in the 7 days.` with `A Service Job of the same row and toolset ran in the 7 days.` and name the jobs `roadmap-service`, `roadmap-stage`, `roadmap-implement` and `roadmap-fix-checks` in the same row. In the row of `k8s/README.md`, replace `its row ran during that window` with `a Service Job of its row and toolset ran during that window`.
-  - Verification: `$ git grep -n 'RoadmapServiceToolUnused' -- docs/CLUSTER.md k8s/README.md`
+  - Verification: `$ git grep -c 'A Service Job of the same row and toolset ran in the 7 days' -- docs/CLUSTER.md` prints 1.
+  - Verification: `$ git grep -c 'a Service Job of its row and toolset ran during that window' -- k8s/README.md` prints 1.
+  - Verification: `$ git grep -c 'RoadmapServiceToolUnused.*roadmap-service.*roadmap-stage.*roadmap-implement.*roadmap-fix-checks' -- docs/CLUSTER.md` prints 1.
+  - Verification: `$ ! git grep -n -e 'The Service made plan runs of the same row' -e 'its row ran during that window' -- docs/CLUSTER.md k8s/README.md` prints nothing and exits 0.
 
 ## Workflow follow-up
 
