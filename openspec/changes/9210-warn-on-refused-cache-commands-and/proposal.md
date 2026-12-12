@@ -22,13 +22,15 @@ None.
 ### Modified Capabilities
 
 - `valkey-cache-tier`: the tier warns once for each refused command op and error label, and keeps later refusals at debug, with no change to the breaker or the error counter.
-- `cluster-secret-keys`: a push waits for each restarted workload with `kubectl rollout status` under a timeout, fails on a non-zero exit, `--dry-run` lists the wait, and the Cluster Secrets section of `k8s/README.md` states the wait.
+- `cluster-secret-keys`: a push waits for each restarted workload with `kubectl rollout status` under a timeout, fails on a non-zero exit, `deploy-stack` pushes with no wait, `--dry-run` lists the wait, and the Cluster Secrets section of `k8s/README.md` states the wait.
 - `roadmap-service-deployment`: a key replacement deletes the old key only after the rollout of the Service passes, and a failed rollout stops the run before the delete.
 
 ## Impact
 
 - `src/devops_cli/valkey/cache.py`: the `_send` failure log and a per-tier set of the logged `(op, error)` pairs.
-- `src/devops_cli/k8s/secret_push.py`: `_restart` and its rollout-status call, and `_plan_writes`, which lists the wait for `--dry-run`.
+- `src/devops_cli/k8s/secret_push.py`: `PushOptions.wait`, `_restart` and its rollout-status call, and `_plan_writes`, which lists the wait for `--dry-run`.
+- `src/devops_cli/commands/k8s/cluster_secret_push.py`: `push_for_stacks` sets `wait=False`, so `devops k8s deploy-stack` keeps its push with no wait.
+- `src/devops_cli/lang/en/help.py`: the `deploy_stack` help text says that its push does not wait. `docs/commands/k8s.md` follows from `devops docs generate`.
 - `src/devops_cli/commands/k8s/roadmap_key_bootstrap.py`: the comment at the delete step and the help text of `--force`. `docs/commands/k8s.md` follows from `devops docs generate`.
 - `src/devops_cli/config/defaults.py`: `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS`.
 - `k8s/README.md`: the Cluster Secrets section and the `bootstrap-roadmap-key` bullet.

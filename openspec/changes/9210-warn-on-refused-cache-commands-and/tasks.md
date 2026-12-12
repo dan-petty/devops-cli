@@ -17,10 +17,12 @@
   Verification: `$ uv run pytest -n 4 tests/k8s/test_cluster_secret_plan.py -k rollout_status`
 - [ ] 2.2 Add `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS: int = 180` to `src/devops_cli/config/defaults.py` beside the other `DEFAULT_K8S_` constants and import it in `src/devops_cli/k8s/secret_push.py`.
   Verification: `$ uv run python -c "from devops_cli.config.defaults import DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS as value; assert value == 180"`
-- [ ] 2.3 In `_restart` of `src/devops_cli/k8s/secret_push.py`, run `kubectl rollout status <workload> -n <namespace> --timeout=<constant>s` after each `kubectl rollout restart` in the branch that restarts, and raise a `ClusterSecretPushError` that names the workload and namespace when the wait exits non-zero. Run no wait in the `--plan` branch and in the `--no-restart` branch.
+- [ ] 2.3 In `_restart` of `src/devops_cli/k8s/secret_push.py`, run `kubectl rollout status <workload> -n <namespace> --timeout=<constant>s` after each `kubectl rollout restart` in the branch that restarts, and raise a `ClusterSecretPushError` that names the workload and namespace when the wait exits non-zero. Run the wait only under `if not preview:` after the restart call and only when `options.wait` is set, so the `--plan` run (`preview=True`) runs no restart and no wait, and the `not options.restart` branch continues before any restart or wait.
   Verification: `$ uv run pytest -n 4 tests/k8s/test_cluster_secret_push.py -k rollout_status`
-- [ ] 2.3a In `src/devops_cli/k8s/secret_push.py`, add `_rollout_status_args(workload, namespace)` beside `_rollout_args`, use it in `_restart`, and make `_plan_writes` list that request after each `kubectl rollout restart`, under the same conditions (`options.restart` is set and `<workload> exists`).
+- [ ] 2.3a In `src/devops_cli/k8s/secret_push.py`, add `_rollout_status_args(workload, namespace)` beside `_rollout_args`, use it in `_restart`, and make `_plan_writes` list that request after each `kubectl rollout restart`, under the same conditions (`options.restart` and `options.wait` are set and `<workload> exists`).
   Verification: `$ uv run pytest -n 4 tests/k8s/test_cluster_secret_plan.py tests/k8s/test_cluster_secret_push.py`
+- [ ] 2.3b Add tests to `tests/k8s/test_cluster_secret_push.py` that call `push_for_stacks` with a fake cluster that holds the workload of a `restarts` row: one asserts the calls hold `rollout restart` and no `rollout status`, and one asserts that a failing `rollout status` does not stop the push. Run the command and confirm the new tests fail. Then add `wait: bool = True` to `PushOptions` in `src/devops_cli/k8s/secret_push.py`, make `_restart` and `_plan_writes` read it, and make `push_for_stacks` in `src/devops_cli/commands/k8s/cluster_secret_push.py` pass `PushOptions(context=context, wait=False)`.
+  Verification: `$ uv run pytest -n 4 tests/k8s/test_cluster_secret_push.py -k "deploy_stack or push_for_stacks"`
 - [ ] 2.4 Update the existing `cluster.commands("kubectl", "rollout")` assertions in `tests/k8s/test_cluster_secret_push.py` so each restart is followed by its `rollout status` call, and keep the `--no-restart` assertion at no call.
   Verification: `$ uv run pytest -n 4 tests/k8s/test_cluster_secret_push.py`
 
@@ -33,7 +35,9 @@
 - [ ] 3.0b Replace the sentence at `k8s/README.md:376` ("The command does not wait for the new pod, so a pod that still runs with the old key gets HTTP 401 ...") with one that says the command waits for the rollout of the Deployment before it deletes the old key, and that a failed rollout stops the run before the delete and names the step.
   Verification: `$ git grep -n "does not wait for the new pod" -- k8s docs src` prints nothing
 
-- [ ] 3.1 Add one sentence to the Cluster Secrets section of `k8s/README.md` that states that `devops k8s push-secrets` waits for each restarted workload with `kubectl rollout status` under the timeout, and that `--plan` and `--no-restart` run no wait. Change the bullet "A created or changed Secret has its workloads restarted" so that it names the wait.
+- [ ] 3.0c Add one sentence to `HELP.k8s.deploy_stack` in `src/devops_cli/lang/en/help.py` that says its push restarts the workloads of a changed Secret and does not wait for their rollout, then run `uv run devops docs generate` so that `docs/commands/k8s.md` follows. In `k8s/README.md`, make the sentence at the start of the Cluster Secrets section that says `deploy-stack` "runs the same push" say that it does not wait.
+  Verification: `$ uv run devops docs check`
+- [ ] 3.1 Add one sentence to the Cluster Secrets section of `k8s/README.md` that states that `devops k8s push-secrets` waits for each restarted workload with `kubectl rollout status` under the timeout, and that `--plan`, `--no-restart` and the push of `deploy-stack` run no wait. Change the bullet "A created or changed Secret has its workloads restarted" so that it names the wait.
   Verification: `$ uv run devops docs check`
 
 ## 4. Run the repository checks
