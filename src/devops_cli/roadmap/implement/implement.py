@@ -126,6 +126,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     RoadmapStore,
     StageRecordKey,
+    no_item_reason,
 )
 from devops_cli.roadmap.trust import is_approved, is_trusted
 from devops_cli.roadmap.verification_command import shown
@@ -598,7 +599,7 @@ def _named(judge: _Judge, store: RoadmapStore, number: int) -> ImplementPlanPart
     (#8001)."""
     item = store.item(number, fresh=True)
     if item is None:
-        return (), (LeftOut(number, MESSAGES.roadmap.item_left_not_item),)
+        return (), (LeftOut(number, no_item_reason(store.issue(number, fresh=True))),)
     if item.state is not GitHubState.OPEN:
         return (), (_left(item, MESSAGES.roadmap.item_left_closed),)
     try:

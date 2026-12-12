@@ -197,8 +197,23 @@ def test_a_clean_grounded_pull_request_is_ready(github: _GitHub, tmp_path: Path)
 
 def test_the_verdict_judges_no_form_of_a_delivery_body(github: _GitHub, tmp_path: Path) -> None:
     """The check `Semantic PR title` and the item rules gate the merge; no rule judges the text of
-    a delivery body (#8045)."""
+    a delivery body (#8045), apart from a `Refs #` line of its final paragraph (#9517)."""
     assert _assess(tmp_path, _pr(body="x")).blockers == ()
+
+
+def test_the_verdict_blocks_a_refs_footer_of_the_final_paragraph(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """release-please writes the footer line as a closing reference in the release pull request,
+    and GitHub then closes the issue it names (#9517)."""
+    verdict = _assess(tmp_path, _pr(body=f"{_BODY}\n\nRefs #8889"))
+
+    assert (
+        verdict.is_ready,
+        len(verdict.blocking),
+        verdict.blocking[0].kind is BlockerKind.GROUNDING,
+        "Refs #8889" in verdict.blocking[0].text,
+    ) == (False, 1, True, True)
 
 
 def test_a_merged_pull_request_is_ready_and_nothing_is_read(
@@ -1011,6 +1026,14 @@ def test_a_plan_pull_request_that_closes_its_issue_is_blocked(
     verdict = _assess(tmp_path, pr)
     assert len(verdict.blockers) == 1
     assert "closing keyword closes" in verdict.blockers[0]
+
+
+def test_a_plan_body_with_a_refs_footer_is_blocked(github: _GitHub, tmp_path: Path) -> None:
+    """A plan gets the rule of the `Refs #` footer as a delivery does (#9517)."""
+    github.files(_PLAN_FOLDER)
+    pr = _pr(title=_PLAN_TITLE, body="Plans #3183\n\nWhy and what.\nRefs #123")
+    verdict = _assess(tmp_path, pr)
+    assert (len(verdict.blockers), "Refs #123" in verdict.blockers[0]) == (1, True)
 
 
 # ── The steps before the merge of the change (#8585) ────────────────────────────────────────────

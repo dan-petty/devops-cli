@@ -28,6 +28,7 @@ from devops_cli.roadmap.pull_form import (
     is_placeholder,
     plan_body_problems,
     plan_body_room,
+    refs_footer_problems,
     summary_length,
     summary_problems,
 )
@@ -303,3 +304,44 @@ def test_a_short_plan_text_names_plans_and_where_the_text_goes() -> None:
     (problem,) = plan_body_problems(body, 3215)
 
     assert ("Plans" in problem, "above" in problem, "20" in problem) == (True, True, True)
+
+
+# ── The Refs footer of the final paragraph (#9517) ────────────────────────────
+
+
+def test_a_refs_footer_of_the_final_paragraph_is_a_problem() -> None:
+    """release-please writes a `Refs #` line of the final paragraph as a closing reference in the
+    body of the release pull request, and GitHub closes that issue when it merges (#9517)."""
+    body = f"{WHY}\n\nCloses #704\n\nRefs #123"
+
+    (problem,) = refs_footer_problems(body)
+
+    assert ("Refs #123" in problem, "closing reference" in problem) == (True, True)
+
+
+def test_a_refs_footer_above_the_final_paragraph_is_no_problem() -> None:
+    """A `Refs #` line outside the final paragraph gives no reference at the release."""
+    body = f"{WHY}\n\nRefs #123\n\nCloses #704"
+
+    assert refs_footer_problems(body) == []
+
+
+def test_a_final_paragraph_that_closes_an_issue_is_no_problem() -> None:
+    assert refs_footer_problems(f"{WHY}\n\nCloses #123") == []
+
+
+def test_each_refs_footer_line_of_the_final_paragraph_is_a_problem() -> None:
+    body = f"{WHY}\n\nCloses #704\n\nRefs #123\nrefs #456"
+
+    assert len(refs_footer_problems(body)) == 2
+
+
+@pytest.mark.parametrize("line", ["Refs #<n>", "References #123", "See #123"])
+def test_a_final_paragraph_with_no_refs_footer_is_no_problem(line: str) -> None:
+    assert refs_footer_problems(f"{WHY}\n\n{line}") == []
+
+
+def test_a_body_of_one_paragraph_is_its_own_final_paragraph() -> None:
+    (problem,) = refs_footer_problems("Refs #123")
+
+    assert "Refs #123" in problem
