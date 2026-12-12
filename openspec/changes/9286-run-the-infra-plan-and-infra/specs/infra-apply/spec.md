@@ -1,5 +1,60 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Origin holds the commit of the plan
+After a fetch of `origin`, the command SHALL refuse a commit that the default branch, the head of the pull request of the plan's ref, or the branch of the plan's ref does not hold. An agent SHALL apply only a commit of the default branch, or at `full` the head of an open pull request whose head is the commit. The apply SHALL export that commit, never the working tree. In the phased form, `prepare` SHALL make the fetch and the check, and `agent` SHALL make no fetch.
+
+#### Scenario: A commit that origin does not hold
+- **WHEN** no ref of origin holds the commit of the plan
+- **THEN** the command exits 1, names the commit, and exports nothing
+
+#### Scenario: An agent and another branch
+- **WHEN** an agent applies a plan of `--ref fix/k3s` that the default branch does not hold
+- **THEN** the command exits 1 and says that an agent applies only a commit of the default branch
+
+#### Scenario: An agent and the head of a pull request
+- **WHEN** an agent at `full` applies a plan of `--ref pull/19/head`
+- **THEN** the apply goes on when pull request 19 is open at the commit, and exits 1 when it is closed
+
+#### Scenario: The phased form checks the hold once
+- **WHEN** `devops roadmap step infra-apply --phase prepare` and then `--phase agent` run on one `--work` folder
+- **THEN** `prepare` fetches `origin` and writes the hold to `work/infra-state.json`, and `agent` starts no `git fetch` and applies the commit that `prepare` wrote
+
+#### Scenario: The one-run form checks the hold itself
+- **WHEN** `devops roadmap step infra-apply` runs with no `--phase`, or `devops infra apply` runs
+- **THEN** `apply_saved_plan` fetches `origin` and checks the hold as before
+
+### Requirement: Each apply writes an audit record
+Each apply that passes the argument checks SHALL write one audit record `infra.apply` with its result (`ok`, `refused` or `stopped`), the caller and the level, with no secret and no path of a key, and add one to `devops_cli_infra_runs_total` with the repo, the command and the result. In the phased form, `agent` SHALL write none and `publish` SHALL write them once, from the apply report.
+
+#### Scenario: The record of an agent apply
+- **WHEN** an agent at `full` applies a plan of node-3
+- **THEN** the details of the last audit record are the id, the caller `agent`, the tool `claude_code`, the level, the repo, the commit, the ref, the plan id, the playbook, the limit, the tags, the result, the reason, the hosts, the alerts that the health gate left out and the duration; node-3 has its node, disruptive classes, outcome, step, reason, two runner idents and the workloads that were down; and the record holds no name or folder of the key of `devops ssh`
+
+#### Scenario: The record of a refusal
+- **WHEN** an agent applies on a repo at `plan`
+- **THEN** the last audit record has the result `refused` and the reason
+
+#### Scenario: The phased form writes one record
+- **WHEN** the three phases of `devops roadmap step infra-apply` run on one `--work` folder
+- **THEN** `agent` calls `apply_saved_plan` with `record=False` and writes no audit record, and `publish` writes one record and adds one to `devops_cli_infra_runs_total`
+
+#### Scenario: The CLI form and the one-run form write the record
+- **WHEN** `devops infra apply` or the one-run form of the step finishes an apply
+- **THEN** `apply_saved_plan` writes the record and the metric as before
+
+### Requirement: Emit one infra_apply result line per apply
+Each `devops infra apply` run SHALL log one `RoadmapJob.INFRA_APPLY` result line via `log_job_result` with `applied` for `ApplyResult.OK` or `failed` for `REFUSED`/`STOPPED`, carrying `repo`, `item` (pull request number when run from `roadmap step infra-apply`, else `None`), `playbook`, `hosts`, `changed`, `retries`, and no host name or address (#8500). In the phased form, the `publish` phase SHALL log the line once, and the `agent` phase SHALL log none.
+
+#### Scenario: Apply ends ok or stops
+- **WHEN** `apply_saved_plan` finishes `ok` or stops/refuses in the CLI form or in the one-run form
+- **THEN** `log_job_result` receives one `INFRA_APPLY` call with `applied` or `failed`, `playbook`, `hosts`, `changed`, and `retries`
+
+#### Scenario: The phased form logs the line in publish
+- **WHEN** the three phases run on one `--work` folder
+- **THEN** the `agent` phase makes no `log_job_result` call, and the `publish` phase makes one `INFRA_APPLY` call with the same fields
+
 ## ADDED Requirements
 
 ### Requirement: The infra-apply step takes a phase and a run folder

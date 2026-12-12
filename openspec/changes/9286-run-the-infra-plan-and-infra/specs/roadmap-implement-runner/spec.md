@@ -46,3 +46,18 @@ The policy SHALL admit `ANSIBLE_SSH_PRIVATE_KEY_FILE` with the value `/home/devo
 #### Scenario: The SSH key path
 - **WHEN** a Job from the template sets `ANSIBLE_SSH_PRIVATE_KEY_FILE` to `/home/devops/.ssh/id_ed25519` on `agent`
 - **THEN** the policy admits it, and a Job that sets it on `prepare` or `publish`, or with another value, is refused
+
+### Requirement: The pod of an infra row has the SSH egress
+The runner Job of the row `infra-plan` or `infra-apply` SHALL carry the pod label `roadmap.devops-cli/egress: infra-ssh`, and the runner Job of every other row SHALL NOT. NetworkPolicy `runner-infra-ssh-egress` SHALL select the runner pods with that label and SHALL admit the destination and TCP port 22 of policy `infra-ssh-egress`. The admission policy SHALL admit the label only with the value `infra-ssh` and only on a Job whose row is `infra-plan` or `infra-apply`.
+
+#### Scenario: The label of the infra rows
+- **WHEN** a test builds the Job of `infra_plan_unit`, of `infra_apply_unit` and of a docs-audit unit with `runner_job`
+- **THEN** the pods of the two infra rows carry `roadmap.devops-cli/egress: infra-ssh` and the pod of the docs-audit row carries no such label
+
+#### Scenario: The policy of the egress
+- **WHEN** `uv run devops k8s lint k8s/devops` renders `k8s/devops/networkpolicy-infra.yaml`
+- **THEN** policy `runner-infra-ssh-egress` selects the runner pods with the label and allows TCP port 22 to the destination of `infra-ssh-egress`, and no policy gives that egress to another runner pod
+
+#### Scenario: The label on another row
+- **WHEN** a Job of the row `docs-audit`, or a Job with the label value `other`, carries the label `roadmap.devops-cli/egress`
+- **THEN** the admission policy refuses the Job and names the rule
