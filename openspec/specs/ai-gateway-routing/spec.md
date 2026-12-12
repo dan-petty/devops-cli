@@ -290,3 +290,7 @@ The CLI SHALL send the setting `reasoning_effort` of the task on every request t
 #### Scenario: A model of a direct provider
 - **WHEN** `anthropic:claude-sonnet-5-5` is resolved with provider `anthropic` and a task `reasoning_effort` of `high`
 - **THEN** the model settings hold no `openai_reasoning_effort` key
+
+#### Scenario: A decision model of the gateway
+- **WHEN** `ai.tasks.refine.model` is `typesafe/jev-1.14` on provider `gateway` with `ai.tasks.refine.reasoning_effort` set to `high`, and a `build_agent(task="refine")` run and two `client.chat` calls of the task, one with no effort and one with `high`, reach the gateway stub
+- **THEN** no recorded request body holds a `reasoning_effort` key, and only the first `client.chat` call reaches the stub

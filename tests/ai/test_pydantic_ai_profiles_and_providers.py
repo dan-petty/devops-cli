@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import httpx2
 import pytest
+from pydantic import BaseModel, Field
 
 from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.providers import create_pydantic_ai_provider
@@ -15,10 +17,11 @@ from devops_cli.ai.thinking_stream import (
     extract_think_blocks,
     strip_think_blocks,
 )
-from devops_cli.config.constants import CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
+from devops_cli.config.constants import CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS, CONST_AI_JEV_MODEL
 from devops_cli.config.settings import Settings
 from devops_cli.exceptions import SSRFBlockedError
 from tests.support.fakes.http import WebFake
+from tests.support.llm_stream_fakes import serve_llm
 
 
 class TestPydanticAIProviders:
@@ -704,16 +707,8 @@ def _task_effort_settings(task_effort: str | None, global_effort: str | None = N
     return settings
 
 
-def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]]:
-    """The request bodies that a `chat_structured` call and a `build_agent` run of the task
-    `refine` send to the gateway, as the web fake recorded them (#9214)."""
-    import json
-
-    from pydantic_ai import NativeOutput
-
-    from devops_cli.ai.client import LLMClient
-    from devops_cli.ai.client.factory import build_agent
-
+def _serve_proposal(web: WebFake) -> None:
+    """Make the gateway of the web fake answer each chat request with a valid `_Proposal`."""
     web.respond(
         "POST",
         f"{_EXAMPLE_GATEWAY}/chat/completions",
@@ -733,6 +728,28 @@ def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]
             "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
         },
     )
+
+
+def _chat_bodies(web: WebFake) -> list[dict[str, Any]]:
+    """The bodies of the chat requests that the web fake recorded."""
+    import json
+
+    return [
+        json.loads(request.body)
+        for request in web.recorded
+        if request.url.endswith("/chat/completions")
+    ]
+
+
+def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]]:
+    """The request bodies that a `chat_structured` call and a `build_agent` run of the task
+    `refine` send to the gateway, as the web fake recorded them (#9214)."""
+    from pydantic_ai import NativeOutput
+
+    from devops_cli.ai.client import LLMClient
+    from devops_cli.ai.client.factory import build_agent
+
+    _serve_proposal(web)
     structured = LLMClient(settings.ai.for_task("refine"), api_key="sk").chat_structured(
         "sys", "go", _Proposal, use_cache=False
     )
@@ -741,11 +758,7 @@ def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]
     ).run_sync("go")
 
     assert (structured.summary, agent_reply.output.summary) == ("ok", "ok")
-    return [
-        json.loads(request.body)
-        for request in web.recorded
-        if request.url.endswith("/chat/completions")
-    ]
+    return _chat_bodies(web)
 
 
 @pytest.mark.parametrize(
@@ -774,6 +787,142 @@ def test_a_task_reasoning_effort_wins_over_the_global_effort(
     bodies = _task_effort_bodies(_task_effort_settings("low", global_effort="high"), web)
 
     assert [body.get("reasoning_effort") for body in bodies] == ["low", "low"]
+
+
+@pytest.mark.parametrize(
+    ("efforts", "sent"),
+    [
+        ((None, "low"), ["no key", "low"]),
+        (("low", None), ["low", "no key"]),
+        (("low", "high"), ["low", "high"]),
+        (("low", "low"), ["low"]),
+    ],
+    ids=["none-then-low", "low-then-none", "low-then-high", "same-effort"],
+)
+def test_a_cached_structured_reply_answers_only_a_call_at_the_same_reasoning_effort(
+    remote_bridge: Any,
+    web: WebFake,
+    spend_ledger: SpendLedger,
+    efforts: tuple[str | None, str | None],
+    sent: list[str],
+) -> None:
+    """Verify the reply cache keys a structured call of a gateway chat model on the reasoning
+    effort that its request sends: a call at another effort sends its own request, and a call at
+    the same effort takes the cached reply (#9214)."""
+    from devops_cli.ai.client import LLMClient
+
+    _serve_proposal(web)
+    for effort in efforts:
+        config = _task_effort_settings(effort).ai.for_task("refine")
+        LLMClient(config, api_key="sk").chat_structured("sys", "go", _Proposal)
+
+    assert [body.get("reasoning_effort", "no key") for body in _chat_bodies(web)] == sent
+
+
+class _Verdict(BaseModel):
+    """The answer of a decision model to one Noul question."""
+
+    is_bug: float = Field(ge=0, le=1, description="Is this a software defect?")
+
+
+def _decision_task_settings(task_effort: str | None) -> Settings:
+    """The settings of `_task_effort_settings`, with the decision model on the task `refine`."""
+    settings = _task_effort_settings(task_effort)
+    settings.ai.tasks.refine.model = CONST_AI_JEV_MODEL
+    return settings
+
+
+def test_a_decision_model_of_the_gateway_gets_no_task_reasoning_effort(
+    remote_bridge: Any, web: WebFake, spend_ledger: SpendLedger
+) -> None:
+    """Verify a decision model of the gateway gets no reasoning effort, also when its task sets
+    one: an agent run sends none on the Decisions route, and a call at `high` takes the cached
+    reply of the same call with no effort, because the two requests are the same (#9214)."""
+    import json
+
+    from devops_cli.ai.client import LLMClient
+    from devops_cli.ai.client.factory import build_agent
+
+    def gateway(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/systemone"):
+            answer = {"is_bug": {"type": "noul", "noul": 0.96, "confidence": 0.9}}
+            return httpx2.Response(
+                200,
+                json={
+                    "id": "gen-dec-1",
+                    "model": CONST_AI_JEV_MODEL,
+                    "answers": answer,
+                    "usage": {"input_tokens": 3, "output_tokens": 2},
+                },
+            )
+        message = {"role": "assistant", "content": "ok"}
+        return httpx2.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": CONST_AI_JEV_MODEL,
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+            },
+        )
+
+    sent = serve_llm(web, gateway)
+    verdict = build_agent(
+        task="refine",
+        settings=_decision_task_settings("high"),
+        output_type=_Verdict,
+        request_type="decision",
+    ).run_sync("Is the page blank after Pay a defect?")
+    replies = [
+        LLMClient(_decision_task_settings(effort).ai.for_task("refine"), api_key="sk").chat(
+            "sys", "go"
+        )
+        for effort in (None, "high")
+    ]
+
+    assert (
+        verdict.output.is_bug,
+        [
+            (request.url.path.rpartition("/")[2], "reasoning_effort" in json.loads(request.content))
+            for request in sent
+        ],
+        replies[0] == replies[1],
+    ) == (pytest.approx(0.96), [("systemone", False), ("completions", False)], True)
+
+
+def test_a_cached_chat_reply_answers_a_call_at_another_task_reasoning_effort(
+    remote_bridge: Any, web: WebFake, spend_ledger: SpendLedger
+) -> None:
+    """Verify the reply cache key of a `chat` call of a gateway chat model holds no task reasoning
+    effort: its driver sends none, so a call at `low` takes the cached reply of the same call with
+    no effort and sends no second request (#9466)."""
+    import json
+
+    from devops_cli.ai.client import LLMClient
+
+    def gateway(request: httpx2.Request) -> httpx2.Response:
+        message = {"role": "assistant", "content": "ok"}
+        return httpx2.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": _TASK_EFFORT_MODEL,
+                "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+            },
+        )
+
+    sent = serve_llm(web, gateway)
+    for effort in (None, "low"):
+        LLMClient(_task_effort_settings(effort).ai.for_task("refine"), api_key="sk").chat(
+            "sys", "go"
+        )
+
+    assert ["reasoning_effort" in json.loads(request.content) for request in sent] == [False]
 
 
 def test_a_direct_provider_model_takes_no_task_reasoning_effort(remote_bridge: Any) -> None:
