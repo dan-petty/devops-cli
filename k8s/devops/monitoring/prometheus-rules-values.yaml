@@ -82,6 +82,18 @@ serverFiles:
             annotations:
               summary: "GitHub refused the identity {{ $labels.identity }} of the roadmap Service"
               description: "The roadmap Service stopped all rounds and starts no round, also after a restart, until a person removes its halt record. Its health check stays healthy. Repair the GitHub App, remove the halt record, then restart the Service (docs/CLUSTER.md, Roadmap service)."
+          # The probe of the Service sends a dry-run create of each Job kind when it starts and every
+          # hour, and each real create sets the same gauge (#9493). The gauge is 1 while the API
+          # server refuses the last create of the row with HTTP 403 or 422, an admission policy,
+          # a Role or a schema. A refusal stops every Job of the row, so it pages at once.
+          - alert: RoadmapServiceJobCreateRefused
+            expr: max by (row, repo) (devops_cli_service_job_create_refused{job="roadmap-service"}) > 0
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "The Kubernetes API refuses to create a Job of the row {{ $labels.row }} for {{ $labels.repo }}"
+              description: "The API server refused the last create of a {{ $labels.row }} Job of {{ $labels.repo }} with HTTP 403 or 422, so no Job of the row starts. Read the message of the API server in the Service log, then compare the Job with the admission policy roadmap-service-jobs (docs/CLUSTER.md, Roadmap service, Admission policy)."
           # Each sample is a throttle, so one sample in 15 minutes fires. increase() needs two
           # samples in its window and does not see one throttle alone. A stage Job (job
           # roadmap-stage, #4559) acts as the same GitHub App, so its throttles count.

@@ -686,6 +686,9 @@ class FakeCustomObjects(_FakeApi):
         try:
             self._find(group, version, namespace, plural, str(name))
         except Exception:  # noqa: BLE001
+            if kwargs.get("dry_run") == "All":
+                # A dry run is admitted and stored nowhere, as the API server does it.
+                return copy.deepcopy(body)
             created = _merge(
                 copy.deepcopy(body),
                 {"metadata": {"namespace": namespace, "resourceVersion": self._next_version()}},
