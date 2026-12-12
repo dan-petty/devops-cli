@@ -1043,6 +1043,12 @@ class K8sMessages:
     )
     # Logged at the info level for each Job kind that the probe sent (#9493).
     job_probe_line: str = "Job create probe: row {row}, repository {repo}, result {result}."
+    # Logged at the error level when the request of one Job kind of the probe fails (#9493).
+    job_probe_failed_kind: str = (
+        "Job create probe: row {row}, repository {repo}, the request failed: {error}"
+    )
+    # The error of the probe when one or more kinds failed (#9493).
+    job_probe_failed_kinds: str = "The probe of these Job kinds failed: {failures}"
     job_follow_failed: str = (
         "Following Job {name} stopped: {error}. The Job can still run. Inspect it: "
         "kubectl -n devops describe job/{name}"

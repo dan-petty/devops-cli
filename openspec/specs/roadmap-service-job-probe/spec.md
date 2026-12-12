@@ -42,6 +42,10 @@ The Service SHALL start the probe when it starts its rows, before it starts a wo
 - **WHEN** the Service starts its rows and the read of the round hold fails
 - **THEN** the probe still sends its 7 creates
 
+#### Scenario: One kind fails and the others go on
+- **WHEN** the request of one Job kind fails for a reason that is no refusal, such as a missing CronJob or an HTTP 500
+- **THEN** the probe logs the failure at ERROR with the row and the repository, sends the other kinds, and then raises one error that names the failed kinds
+
 #### Scenario: The hourly run
 - **WHEN** one hour passes after a probe
 - **THEN** the probe sends its 7 creates again

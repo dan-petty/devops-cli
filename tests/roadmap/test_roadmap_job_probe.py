@@ -238,6 +238,50 @@ def test_a_failure_to_reach_the_api_is_raised_and_sets_no_gauge(kube: FakeCluste
     assert _gauge(ServiceRow.STAGE) == 0.0
 
 
+def test_a_failed_create_of_one_kind_does_not_stop_the_other_kinds(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    original = kube.custom_objects.create_namespaced_custom_object
+    sent: list[str] = []
+
+    def create(*args: Any, **kwargs: Any) -> Any:
+        body = args[4]
+        sent.append(_row(body))
+        if len(sent) == 2:
+            raise api_exception(500, "Server Error")
+        return original(*args, **kwargs)
+
+    kube.custom_objects.create_namespaced_custom_object = create  # type: ignore[method-assign]
+
+    with caplog.at_level(logging.ERROR), pytest.raises(ClusterJobError, match="HTTP 500"):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    assert sorted(sent) == sorted(row.value for row in KINDS)
+    failed = [r for r in caplog.records if r.levelno == logging.ERROR and "HTTP 500" in r.message]
+    assert len(failed) == 1
+    assert REPO in failed[0].message or INFRA_REPO in failed[0].message
+
+
+def test_a_missing_stage_cronjob_leaves_the_six_runner_kinds_probed(kube: FakeCluster) -> None:
+    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
+
+    with pytest.raises(ClusterJobError, match=STAGE_TEMPLATE.cronjob):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    assert sorted(_row(call["body"]) for call in _sent(kube)) == sorted(
+        row.value for row in KINDS if row is not ServiceRow.STAGE
+    )
+
+
+def test_a_missing_runner_cronjob_leaves_the_stage_kind_probed(kube: FakeCluster) -> None:
+    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(STAGE_TEMPLATE)]
+
+    with pytest.raises(ClusterJobError, match=RUNNER_TEMPLATE.cronjob):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    assert [_row(call["body"]) for call in _sent(kube)] == ["stage"]
+
+
 def test_a_repository_row_with_no_repository_is_not_probed(kube: FakeCluster) -> None:
     run_job_probe(ClusterJobs(), settings=_settings(repos=()), now=NOW)
 

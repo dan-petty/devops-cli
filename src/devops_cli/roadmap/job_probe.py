@@ -19,7 +19,9 @@ The probe does not call `launch`, which stops while a Service maintenance pause 
 
 The create sets the gauge `devops_cli_service_job_create_refused{row, repo}` (`refusal_noted`):
 1 when the API refuses it with 403 or 422, and 0 when it accepts it. A dry-run create of a name
-that exists gets 409 and no admission decision, so it is no refusal. A kind has a probe only when
+that exists gets 409 and no admission decision, so it is no refusal. A request that fails for
+another reason (a missing CronJob, a 500, no answer) fails its kind only: the probe logs it at
+ERROR, sends the other kinds, and raises at the end. A kind has a probe only when
 a repository serves it: the first repository of `service.repos` for the five repository rows, and
 the first of `infra.repos` for `infra-plan` and `infra-apply`. The stage rules pin the repository
 of the token to the repository of `--repo` only, so one repository for each kind is enough.
@@ -36,7 +38,11 @@ from functools import partial
 from typing import Final
 
 from devops_cli.config.settings import Settings, load_settings
-from devops_cli.exceptions.k8s import ClusterJobExistsError, ClusterJobRefusedError
+from devops_cli.exceptions.k8s import (
+    ClusterJobError,
+    ClusterJobExistsError,
+    ClusterJobRefusedError,
+)
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, STAGE_TEMPLATE, repository_label
 from devops_cli.k8s.cluster_job_api import ClusterJobs
@@ -64,6 +70,7 @@ class ProbeResult(StrEnum):
     ADMITTED = "admitted"
     REFUSED = "refused"
     EXISTS = "exists"
+    FAILED = "failed"
 
 
 @dataclass(frozen=True)
@@ -110,8 +117,9 @@ def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUni
     return units
 
 
-def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> Callable[[], str]:
-    """The dry-run create of the stage Job of the probe of `repo`, from CronJob `roadmap-stage`."""
+def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> str:
+    """The dry-run create of the stage Job of the probe of `repo`, from CronJob `roadmap-stage`.
+    The read of the CronJob is part of this send, so a missing CronJob fails the stage kind only."""
     cronjob = api.cronjob(STAGE_TEMPLATE)
     ref = RepoRef(repo)
     name = ref.unit_name(ServiceRow.STAGE, PROBE_KEY, PROBE_NUMBER)
@@ -123,12 +131,14 @@ def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> Callable[[], str]
         branch=PROBE_KEY,
         source=PROBE_KEY,
     )
+    with refusal_noted(ServiceRow.STAGE, ref):
+        return api.create(args, cronjob=cronjob, dry_run=True, **options)
 
-    def send() -> str:
-        with refusal_noted(ServiceRow.STAGE, ref):
-            return api.create(args, cronjob=cronjob, dry_run=True, **options)
 
-    return send
+def _send_runner(api: ClusterJobs, unit: RunnerUnit) -> str:
+    """The dry-run create of the Job of `unit`, from CronJob `devops-cli-runner`. The read of the
+    CronJob is part of this send, so a missing CronJob fails the runner kinds only."""
+    return dry_run(api, unit, cronjob=api.cronjob(RUNNER_TEMPLATE))
 
 
 def run_job_probe(
@@ -141,8 +151,10 @@ def run_job_probe(
     log one line for each at INFO, and give the lines. The API server's message of a refusal is
     logged at ERROR by the gauge (`refusal_noted`).
 
-    Raises ClusterJobError when a CronJob is missing or a call fails for a reason that is no
-    refusal of the create, such as no answer from the API server.
+    A kind whose request fails for a reason that is no refusal of the create, such as a missing
+    CronJob or no answer from the API server, is logged at ERROR with its row and repository and
+    does not stop the other kinds. The probe sends every kind first and then raises
+    ClusterJobError for the kinds that failed.
     """
     api = jobs or ClusterJobs()
     active = settings or load_settings()
@@ -151,14 +163,12 @@ def run_job_probe(
     sends: list[tuple[ServiceRow, str, Callable[[], str]]] = []
     if active.service.repos:
         stage_repo = active.service.repos[0]
-        sends.append((ServiceRow.STAGE, stage_repo, _send_stage(api, stage_repo, moment)))
-    if units:
-        runner = api.cronjob(RUNNER_TEMPLATE)
-        sends.extend(
-            (row, unit.repo.key, partial(dry_run, api, unit, cronjob=runner))
-            for row, unit in units.items()
-        )
+        sends.append((ServiceRow.STAGE, stage_repo, partial(_send_stage, api, stage_repo, moment)))
+    sends.extend(
+        (row, unit.repo.key, partial(_send_runner, api, unit)) for row, unit in units.items()
+    )
     lines: list[ProbeLine] = []
+    failures: list[str] = []
     for row, repo, send in sends:
         try:
             send()
@@ -166,10 +176,21 @@ def run_job_probe(
             result = ProbeResult.REFUSED
         except ClusterJobExistsError:
             result = ProbeResult.EXISTS
+        except ClusterJobError as error:
+            result = ProbeResult.FAILED
+            logger.error(
+                MESSAGES.k8s.job_probe_failed_kind.format(row=row, repo=repo, error=error),
+                exc_info=True,
+            )
+            failures.append(f"{row} {repo}: {error}")
         else:
             result = ProbeResult.ADMITTED
         logger.info(MESSAGES.k8s.job_probe_line.format(row=row, repo=repo, result=result))
         lines.append(ProbeLine(row, repo, result))
+    if failures:
+        raise ClusterJobError(
+            MESSAGES.k8s.job_probe_failed_kinds.format(failures="; ".join(failures))
+        )
     return tuple(lines)
 
 

@@ -66,6 +66,26 @@ tests:
           - labels: '{repo="dan-petty/devops-cli", row="r6"}'
             value: 1
 
+  - name: the Service sets the gauge of the refused Job creates once for each row (#9493)
+    shape: snapshot_gauge
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_service_job_create_refused{job="roadmap-service", repo="example-org/app", row="stage"}'
+        values: "0 0 0 0 0 0 0 0 0"
+      - series: 'devops_cli_service_job_create_refused{job="roadmap-service", repo="example-org/app", row="implement"}'
+        values: "0 1 1 1 1 1 1 1 1"
+    promql_expr_test:
+      - panel: "Errors: refused Job creates by repository and row"
+        ref_id: A
+        variables: { job: roadmap-service, repo: example-org/app }
+        expr: 'max by (repo, row) (last_over_time(devops_cli_service_job_create_refused{job=~"$job",repo=~"$repo"}[5m]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{repo="example-org/app", row="stage"}'
+            value: 0
+          - labels: '{repo="example-org/app", row="implement"}'
+            value: 1
+
   - name: the Service runs jobs, tracks durations, and records errors
     shape: sparse_counter
     interval: 15m
