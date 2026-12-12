@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import valkey
@@ -41,6 +42,9 @@ FIXED_CLOCK = 1_796_947_200.0
 # A key of a request window of a probe installation, as `limits` names it.
 WINDOW_KEY = "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
 DELIVERY_KEY = "roadmap:v1:delivery:acl-probe"
+# The maintenance pause of the Service, and the end time of the pause of the scenario (#8979).
+PAUSE_KEY = "roadmap:pause"
+PAUSE_END = "2026-12-11T12:00:00Z"
 # A script that reads its key, as the moving window scripts of `limits` do.
 SCRIPT = "return redis.call('LLEN', KEYS[1])"
 # How long a client waits for a reply of the server or of the replay.
@@ -152,6 +156,38 @@ def agent_writes_no_key(client: valkey.Valkey) -> tuple[Any, ...]:
     )
 
 
+def agent_reads_the_pause(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router writes the maintenance pause, and agent reads its value and its TTL with the strict
+    read of a scheduled run, so a run stops while the pause is in force. agent may not write the
+    key, brain reads it too, and a store with no key gives no pause (#8979)."""
+    from devops_cli.roadmap.pause import read_pause_for_scheduled_run
+    from devops_cli.valkey.cache import ValkeyCacheTier
+
+    # No TTL: the reply and the PTTL reply of each read stay the same in each recording.
+    written = client.set(PAUSE_KEY, PAUSE_END)
+    seen = (client.exists(PAUSE_KEY), client.ttl(PAUSE_KEY))
+    now = datetime.fromtimestamp(FIXED_CLOCK, UTC)
+    _auth(client, "agent")
+    in_force = read_pause_for_scheduled_run(now=now, tier=ValkeyCacheTier(_product(client)))
+    refused = _refusal(lambda: client.set(PAUSE_KEY, "x"))
+    _auth(client, "brain")
+    brain = read_pause_for_scheduled_run(now=now, tier=ValkeyCacheTier(_product(client)))
+    _auth(client, "router")
+    removed = client.delete(PAUSE_KEY)
+    _auth(client, "agent")
+    absent = read_pause_for_scheduled_run(now=now, tier=ValkeyCacheTier(_product(client)))
+    _auth(client, "router")
+    return (
+        written,
+        *seen,
+        None if in_force is None else in_force.isoformat(),
+        refused,
+        None if brain is None else brain.isoformat(),
+        removed,
+        absent,
+    )
+
+
 def metrics_reads_appendonly(client: valkey.Valkey) -> tuple[Any, ...]:
     """metrics reads `appendonly` with CONFIG GET, and may not read a key."""
     return (
@@ -206,6 +242,7 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("sweep_reads_the_sentinel", "router", sweep_reads_the_sentinel),
     AclScenario("sweep_is_refused_the_writes", "router", sweep_is_refused_the_writes),
     AclScenario("agent_writes_no_key", "agent", agent_writes_no_key),
+    AclScenario("agent_reads_the_pause", "router", agent_reads_the_pause),
     AclScenario("metrics_reads_appendonly", "metrics", metrics_reads_appendonly),
     AclScenario(
         "router_writes_and_sweep_requires_the_sentinel",

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
+from devops_cli.commands.roadmap_shared import SkipIfPausedOption, _skip_scheduled_run_if_paused
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
@@ -51,6 +52,7 @@ def docs_audit_cmd(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_docs_audit_dry_run)
     ] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Audit repository docs links, lint, style, stale pages, and undocumented code (#5155)."""
     if dry_run and confirm:
@@ -67,6 +69,7 @@ def docs_audit_cmd(
         planned = dry_run_docs_audit(target)
         render_dry_run("docs-audit", target, planned.requests, planned.write_requests)
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
 
     try:
         with (

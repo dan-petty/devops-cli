@@ -11,8 +11,9 @@ import pytest
 from fakeredis import FakeServer, FakeValkey
 from fastapi.testclient import TestClient
 
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import load_settings
-from devops_cli.exceptions import ClusterJobError, RoadmapRunError
+from devops_cli.exceptions import ClusterJobError, RoadmapRunError, SharedStateUnavailableError
 from devops_cli.exceptions.validation import ValidationError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.roadmap import job_launcher
@@ -239,6 +240,55 @@ def test_pause_parsing_and_valkey_edge_cases(
         pause_mod.pause_service("2026-11-27T18:00:00Z", now=now, tier=failing_tier)
     with pytest.raises(RoadmapRunError, match="Failed to clear"):
         pause_mod.resume_service(tier=failing_tier)
+
+
+def test_scheduled_run_read_gives_the_end_time_and_no_pause_for_a_miss(
+    roadmap_state_valkey: Any,
+    clock: Any,
+) -> None:
+    """`read_pause_for_scheduled_run` gives the end time of a pause in force, no pause for a
+    missing key and no pause for an end time that has passed (#8979)."""
+    now = datetime(2026, 11, 27, 17, 0, 0, tzinfo=UTC)
+    clock.move_to(now)
+    assert pause_mod.read_pause_for_scheduled_run(now=now) is None
+
+    pause_mod.pause_service("2026-11-27T18:00:00Z", now=now)
+    assert pause_mod.read_pause_for_scheduled_run(now=now) == datetime(
+        2026, 11, 27, 18, 0, 0, tzinfo=UTC
+    )
+    after = datetime(2026, 11, 27, 19, 0, 0, tzinfo=UTC)
+    assert pause_mod.read_pause_for_scheduled_run(now=after) is None
+
+    pause_mod.resume_service()
+    assert pause_mod.read_pause_for_scheduled_run(now=now) is None
+
+
+def test_scheduled_run_read_fails_closed_with_no_tier_and_a_failed_read(
+    clock: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`read_pause_for_scheduled_run` raises exit 75 with a message that names `roadmap.state`
+    when the process holds no tier and when the store gives no reply (#8979)."""
+    now = datetime(2026, 11, 27, 17, 0, 0, tzinfo=UTC)
+    clock.move_to(now)
+
+    class _FailedTier:
+        def get_with_ttl(self, key: str) -> tuple[str | None, int] | None:
+            return None
+
+    configured = pause_mod.roadmap_state_tier
+    monkeypatch.setattr(pause_mod, "roadmap_state_tier", lambda: None)
+    with pytest.raises(SharedStateUnavailableError) as no_tier:
+        pause_mod.read_pause_for_scheduled_run(now=now)
+    monkeypatch.setattr(pause_mod, "roadmap_state_tier", configured)
+
+    failed: Any = _FailedTier()
+    with pytest.raises(SharedStateUnavailableError) as no_reply:
+        pause_mod.read_pause_for_scheduled_run(now=now, tier=failed)
+
+    for raised in (no_tier.value, no_reply.value):
+        assert raised.exit_code == CONST_EXIT_TEMPFAIL
+        assert "roadmap.state" in str(raised)
 
 
 def test_manual_launch_proceeds_while_paused_and_service_poll_launch_blocks(

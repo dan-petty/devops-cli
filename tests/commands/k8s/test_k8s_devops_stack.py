@@ -530,18 +530,24 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
         [{"name": "split"}],
         [{"configMapKeyRef": {"name": "roadmap-limits", "key": "steward"}}],
         "asInt(lastRetry.exitCode) == 75",
-        ["roadmap", "split", "--plan", "--limit", "2"],
+        ["roadmap", "split", "--plan", "--limit", "2", "--skip-if-paused"],
         {
             ("devops-jobs-llm-key", "api-key"),
             ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
+            ("valkey-roadmap-auth", "agent"),
         },
         {
             "app.kubernetes.io/name": "devops-cli-job",
             "app.kubernetes.io/component": "roadmap-split",
             "app.kubernetes.io/part-of": "devops-cli-stack",
             "app.kubernetes.io/managed-by": "roadmap-service",
+            "valkey-client": "true",
         },
     )
+    assert (
+        spec["templates"][0]["metadata"]["labels"]["valkey-client"],
+        [env for env in container["env"] if env["name"] == "DEVOPS_CLI_ROADMAP_STATE_USER"],
+    ) == ("true", [{"name": "DEVOPS_CLI_ROADMAP_STATE_USER", "value": "agent"}])
     assert (
         cron["kind"],
         cron["metadata"]["name"],

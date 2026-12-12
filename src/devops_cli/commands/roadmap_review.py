@@ -15,6 +15,7 @@ from typing import Annotated
 
 import typer
 
+from devops_cli.commands.roadmap_shared import SkipIfPausedOption, _skip_scheduled_run_if_paused
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
@@ -176,6 +177,7 @@ def due_cmd(
         str | None, typer.Option("--repo", "-R", help=HELP.roadmap.review_due_repo)
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.review_dry_run)] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Select due complete ISO weeks across `service.repos`, or run an on-demand version window."""
     settings = load_settings()
@@ -187,6 +189,7 @@ def due_cmd(
             planned_due_reviews(repos, window=window, run=run),
         )
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
     if window:
         target = repo or (repos[0] if repos else "")
         if not target or "/" not in target:

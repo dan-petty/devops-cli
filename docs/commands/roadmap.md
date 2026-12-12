@@ -111,6 +111,7 @@ devops roadmap resolve [OPTIONS]
 | `--limit` | `integer` | - | Maximum number of eligible items to process in this run (default: roadmap.resolve.limit). |
 | `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ---
 
@@ -132,6 +133,7 @@ devops roadmap split [OPTIONS]
 | `--limit` | `integer` | - | Maximum number of eligible items to process in this run (at most 2). |
 | `--plan` | `boolean` | - | Read GitHub, plan split parts, and print the plan without filing issues or writing comments. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ---
 
@@ -354,7 +356,7 @@ devops roadmap finding-issues [OPTIONS]
 
 ## `devops roadmap pause`
 
-**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454).**
+**Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979).**
 
 ```bash
 devops roadmap pause [OPTIONS]
@@ -371,7 +373,7 @@ devops roadmap pause [OPTIONS]
 
 ## `devops roadmap resume`
 
-**Clear the Service maintenance pause key so Service polling resumes launching Jobs (#7454).**
+**Clear the Service maintenance pause key so Service polling resumes launching Jobs, and so a scheduled run that passes `--skip-if-paused` does its work again (#7454, #8979).**
 
 ```bash
 devops roadmap resume [OPTIONS]
@@ -503,6 +505,7 @@ devops roadmap brain daily [OPTIONS]
 | `--confirm` | `boolean` | - | Apply store and GitHub writes when RowMode allows them. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run would send. |
 | `--format` | `choice (table|json)` | `table` | Output format (table or json). |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap brain repair`
 
@@ -741,6 +744,7 @@ devops roadmap review due [OPTIONS]
 | `--window` | `string` | - | On-demand version range A..B to review for --repo instead of selecting due ISO weeks. |
 | `--repo`, `-R` | `string` | - | Target repository (owner/name) for --window or to scope due selection. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ---
 
@@ -785,6 +789,7 @@ devops roadmap step docs-audit [OPTIONS]
 | `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the checks on the clone, with no GitHub call) or publish (the finding issues). Without it, one process runs the three. |
 | `--work` | `path` | - | The run folder of a phase: work/ for the clone and out/ for the groups of the checks. |
 | `--dry-run` | `boolean` | - | Make no request, clone nothing, and write nothing. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap step fix-checks`
 
@@ -845,6 +850,7 @@ devops roadmap step grade-check [OPTIONS]
 | `--prometheus-url` | `string` | - | Override the Prometheus base URL used to read recorded baseline limits and efficiency signals. |
 | `--confirm` | `boolean` | - | File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap step incident`
 
@@ -950,6 +956,7 @@ devops roadmap step pages-health [OPTIONS]
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.pages_health.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap step premise`
 
@@ -1054,6 +1061,7 @@ devops roadmap step usage-errors [OPTIONS]
 | `--loki-url` | `string` | - | Override the Loki base URL used to query CLI usage-error records. |
 | `--confirm` | `boolean` | - | Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
 ### `devops roadmap step watch`
 

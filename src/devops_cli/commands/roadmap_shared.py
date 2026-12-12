@@ -12,13 +12,36 @@ import typer
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import print_error
+from devops_cli.output import print_error, print_info
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing
 from devops_cli.roadmap.stores.store import RoadmapStore
 
 RepoOption = Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.repo)]
 RefOption = Annotated[str | None, typer.Option("--ref", help=HELP.roadmap.ref)]
+SkipIfPausedOption = Annotated[
+    bool, typer.Option("--skip-if-paused", help=HELP.roadmap.skip_if_paused)
+]
+
+
+def _skip_scheduled_run_if_paused(enabled: bool) -> None:
+    """Stop a run that a schedule starts while the maintenance pause is in force (#8979).
+
+    The command reads `roadmap:pause` before it sends a GitHub request or calls a model. A pause
+    in force prints its end time and exits 0, so the Argo step ends `Succeeded`. A process with no
+    `roadmap.state` tier or a store that gives no reply raises `SharedStateUnavailableError`, which
+    the wrapper reports with exit 75, so the engine runs the step again (ADR 0047). A command with
+    no `--skip-if-paused` reads no pause, so a manual run stays unblocked.
+    """
+    if not enabled:
+        return
+    from devops_cli.roadmap.pause import format_utc_iso, read_pause_for_scheduled_run
+
+    until = read_pause_for_scheduled_run()
+    if until is None:
+        return
+    print_info(MESSAGES.roadmap.scheduled_run_paused.format(until=format_utc_iso(until)))
+    raise typer.Exit(0)
 
 
 @contextmanager

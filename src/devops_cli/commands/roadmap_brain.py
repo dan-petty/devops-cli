@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 from valkey.exceptions import ValkeyError
 
-from devops_cli.commands.roadmap_shared import RepoOption, _target
+from devops_cli.commands.roadmap_shared import (
+    RepoOption,
+    SkipIfPausedOption,
+    _skip_scheduled_run_if_paused,
+    _target,
+)
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
@@ -50,12 +55,14 @@ def _execute_brain_task(
     confirm: bool,
     dry_run: bool,
     fmt: TableJsonFormat,
+    skip_if_paused: bool = False,
 ) -> None:
     """Dispatch `brain <task>` honoring dry-run, RowMode, and exit 75 on Valkey connection errors."""
     target = _target(repo)
     if dry_run or is_dry_run():
         render_dry_run(f"brain-{task}", target, _planned(task, target), [])
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
     mode: RowMode = load_settings().roadmap.brain.mode if confirm else "plan"
     try:
         brain_tier, devops_tier = brain_upkeep.open_brain_tiers()
@@ -112,9 +119,10 @@ def brain_daily_cmd(
     format_: Annotated[
         TableJsonFormat, typer.Option("--format", help=HELP.roadmap.brain_format)
     ] = TableJsonFormat.TABLE,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Run repair, signals, consolidate, and evaluate in sequence."""
-    _execute_brain_task("daily", repo, confirm, dry_run, format_)
+    _execute_brain_task("daily", repo, confirm, dry_run, format_, skip_if_paused)
 
 
 @brain_app.command("repair", help=HELP.roadmap.brain_repair)

@@ -152,9 +152,10 @@ class CodeReviewResult(StrEnum):
 # body (#6559: the watch row and the fix-checks Jobs take the draft to ready), a refine attempt
 # sets the next step of the item, the review approves, the alternatives check writes a verdict,
 # intake places the candidate, and retitle shortens or keeps the title. A fix-checks Job pushes a
-# repair or marks its repaired draft ready (#5027). A review attempt gives the pull request one verdict (#5969); an attempt that waits for
-# its checks, or that a guard skips, writes no line. Each value is a member of the result enum of
-# its job.
+# repair or marks its repaired draft ready (#5027). A review attempt gives the pull request one
+# verdict (#5969); an attempt that waits for its checks, or that a guard skips, writes no line, and
+# a scheduled run that `--skip-if-paused` stops during a maintenance pause writes no line either
+# (#8979). Each value is a member of the result enum of its job.
 SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
     {
         RoadmapJob.STAGE: frozenset({"staged"}),
@@ -789,7 +790,10 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
     ),
     JobResultContract(
         job=RoadmapJob.GRADE_CHECK,
-        source="Each repository run of `devops roadmap step grade-check`.",
+        source=(
+            "Each repository run of `devops roadmap step grade-check`; a run that skips for a "
+            "pause with `--skip-if-paused` writes no line (#8979)."
+        ),
         results="`checked`, `failed`",
         counts_and_names="none",
     ),
@@ -803,8 +807,9 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.DOCS_AUDIT,
         source=(
             "Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of "
-            "its runner Job; a phase that an error stops writes `failed`, and mode `off` writes "
-            "no line (#8889). The grade reads the line of a scheduled run (container `main`) and "
+            "its runner Job; a phase that an error stops writes `failed`, mode `off` writes no "
+            "line (#8889), and a run that skips for a pause with `--skip-if-paused` writes no line "
+            "(#8979). The grade reads the line of a scheduled run (container `main`) and "
             "of the `prepare` and `publish` phases, not the `failed` line of an `agent` phase "
             "(#9542)."
         ),
@@ -815,7 +820,8 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.PAGES_HEALTH,
         source=(
             "Each repository run of `devops roadmap step pages-health`; mode `off` writes no line "
-            "(#8889). The grade reads the line from the container `main` (#9542)."
+            "(#8889), and a run that skips for a pause with `--skip-if-paused` writes no line "
+            "(#8979). The grade reads the line from the container `main` (#9542)."
         ),
         results="`synced`, `planned`, `partial`, `failed`",
         counts_and_names="`groups`, `filed`, `edited`, `closed`",

@@ -2301,14 +2301,22 @@ class RoadmapCommandHelp:
     )
     finding_issues_confirm: str = "Apply planned creates, body edits, comments, and closes."
     pause: str = (
-        "Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454)."
+        "Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A "
+        "scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, "
+        "and a manual run keeps its behavior (#8979)."
     )
     pause_until: str = "UTC ISO-8601 end time for the maintenance pause, e.g. 2026-11-27T18:00:00Z."
     pause_dry_run: str = "Print the Valkey pause write plan without contacting Valkey."
     resume: str = (
-        "Clear the Service maintenance pause key so Service polling resumes launching Jobs (#7454)."
+        "Clear the Service maintenance pause key so Service polling resumes launching Jobs, and "
+        "so a scheduled run that passes `--skip-if-paused` does its work again (#7454, #8979)."
     )
     resume_dry_run: str = "Print the Valkey resume unlink plan without contacting Valkey."
+    skip_if_paused: str = (
+        "Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and "
+        "exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; "
+        "a manual run leaves it out. A store that gives no reply exits 75."
+    )
     halt: str = (
         "Show the halt of an installation in `valkey-roadmap`, which a refusal of the identity "
         "sets, and clear it with --clear --confirm (#4563)."

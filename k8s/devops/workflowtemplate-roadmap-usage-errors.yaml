@@ -1,4 +1,8 @@
 # Daily scheduled CLI usage-errors finding reconciler Workflow (#8887).
+# The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
+# valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
+# label valkey-client: "true" admits it to the store through valkey-ingress and
+# valkey-roadmap-client-egress, and the retryStrategy runs a step that exits 75 again.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -33,6 +37,7 @@ spec:
       app.kubernetes.io/component: roadmap-usage-errors
       app.kubernetes.io/part-of: devops-cli-stack
       app.kubernetes.io/managed-by: roadmap-service
+      valkey-client: "true"
   securityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -48,6 +53,7 @@ spec:
           app.kubernetes.io/component: roadmap-usage-errors
           app.kubernetes.io/part-of: devops-cli-stack
           app.kubernetes.io/managed-by: roadmap-service
+          valkey-client: "true"
       retryStrategy:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
@@ -55,7 +61,15 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "step", "usage-errors", "--repo", "dan-petty/devops-cli", "--confirm"]
+        args:
+          - "roadmap"
+          - "step"
+          - "usage-errors"
+          - "--repo"
+          - "dan-petty/devops-cli"
+          - "--confirm"
+          # A scheduled run stops while the maintenance pause is in force (#8979).
+          - "--skip-if-paused"
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -71,6 +85,16 @@ spec:
               secretKeyRef:
                 name: devops-jobs-llm-key
                 key: api-key
+          # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
+          # scheduled run stops during a maintenance window (#8979, #4563).
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: agent
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: agent
+                optional: true
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_CONFIG_OVERRIDE

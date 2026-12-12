@@ -1,9 +1,9 @@
 {
  "valkey_py": "6.2.0",
  "server": {
-  "valkey_version": "9.2.1"
+  "valkey_version": "9.2.2"
  },
- "acl_template_sha256": "51eaf8ad72d0bdf829a6360466b25fe2c937e4d00597a35b02f0e1044601a7cc",
+ "acl_template_sha256": "1235ba8eb15c8026e7b0a916a6f5711ef67b7d7ca7ff08314fe38c406a2832d8",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797037112\r\n$5\r\n81293\r\n"
+    "reply": "*2\r\n$10\r\n1797114845\r\n$6\r\n538120\r\n"
    },
    {
     "command": [
@@ -390,6 +390,153 @@
      "f"
     ],
     "reply": "$-1\r\n"
+   }
+  ],
+  "agent_reads_the_pause": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:pause",
+     "2026-12-11T12:00:00Z"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:pause"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "TTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "agent",
+     "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:pause"
+    ],
+    "reply": "$20\r\n2026-12-11T12:00:00Z\r\n"
+   },
+   {
+    "command": [
+     "PTTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:pause",
+     "x"
+    ],
+    "reply": "-NOPERM User agent has no permissions to run the 'set' command\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "brain",
+     "brain-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:pause"
+    ],
+    "reply": "$20\r\n2026-12-11T12:00:00Z\r\n"
+   },
+   {
+    "command": [
+     "PTTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:pause"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "agent",
+     "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:pause"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "PTTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-2\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
    }
   ],
   "metrics_reads_appendonly": [
