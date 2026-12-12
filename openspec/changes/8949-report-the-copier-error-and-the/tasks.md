@@ -2,7 +2,7 @@
 
 ## 1. Copier error detail
 
-- [ ] 1.1 Add a failing test in `tests/github/onboard/test_onboard_baseline.py` that gives `_render` a failed run whose stderr ends with `Command line: | git remote update --prune`, a `| error: ...` line and a last `| * [new ref] ...` line, and asserts that the error message holds the error line and the git command, holds no `| ` indent and no ref line, and is no longer than `CONST_MAX_ERROR_DETAIL_LENGTH`. Add a second case with no error, fatal or command line that asserts the last line.
+- [ ] 1.1 Add a failing test in `tests/github/onboard/test_onboard_baseline.py` that gives `_render` a failed run whose stderr ends with `Command line: | git remote update --prune`, a `| error: ...` line and a last `| * [new ref] ...` line, and asserts that the error message holds the error line and the git command, holds no `| ` indent and no ref line. Make the error line and the git command line together longer than `CONST_MAX_ERROR_DETAIL_LENGTH` and assert that the detail after the `(exit N): ` prefix of the message is exactly `CONST_MAX_ERROR_DETAIL_LENGTH` characters long (the constant bounds the detail only, not the fixed prefix). Add a second case with no error, fatal or command line that asserts the last line.
   - Verification: `$ uv run pytest tests/github/onboard/test_onboard_baseline.py -q`
 - [ ] 1.2 Add the `output` attribute to `BaselineUnreadableError`, add the pure line selector beside `_render`, use it in `_render` to build the cut masked detail and the full masked `output`, and change the comment on the last-line rule to agree with the code.
   - Verification: `$ uv run pytest tests/github/onboard/test_onboard_baseline.py -q`

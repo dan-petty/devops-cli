@@ -14,4 +14,4 @@ When the baseline render fails, the onboard run SHALL keep the full masked copie
 #### Scenario: A render failure with no output
 
 - **WHEN** the render fails before it writes output, as when `copier` is not on PATH
-- **THEN** the run logs no WARNING for that failure, and the onboarding issue still lists the `not readable` status and the person step
+- **THEN** the run logs no WARNING for that failure, and the onboarding issue still lists the `not readable` status and the agent step that installs `copier` (`BaselineUnreadableError` holds an `AgentStep` for this error, no person step)
