@@ -1,0 +1,9 @@
+# The Trivy config of this repository. Trivy reads `trivy.yaml` from its working directory, so
+# each Trivy run from the root reads this file: `devops scan report`, which the Security Scan step
+# of CI runs, and `trivy config .` by hand. A review hands Trivy an empty config in place of this
+# file (#972).
+rego:
+  # The data of the Rego checks of `trivy config`, the same as `--config-data`. Trivy reads each
+  # JSON and YAML file below each directory. It takes a directory, not a file.
+  data:
+    - .trivy/data

@@ -9,18 +9,6 @@ misconfigurations:
     paths: *uid-1000-workloads
     statement: Same cause as KSV-0020; the planner run Job and the Service pod run as group 1000 (#8954)
     expired_at: 2026-12-03
-  - id: KSV-0125
-    paths:
-      - k8s/devops/cronjob-openrouter-reconcile.yaml
-      - k8s/devops/cronjob-repos-drift.yaml
-      - k8s/devops/cronjob-runner.yaml
-      - k8s/devops/cronjob-stage.yaml
-      - k8s/devops/cronjob.yaml
-      - k8s/devops/mcp-server/deployment.yaml
-      - k8s/devops/roadmap-service/cronjob-planner-run.yaml
-      - k8s/devops/roadmap-service/deployment.yaml
-    statement: Project images from ghcr.io/dan-petty that CI of this repository builds; the check trusts only cloud registries by default (#4409)
-    expired_at: 2026-12-03
   - id: KSV-0048
     paths:
       - k8s/devops/roadmap-service/role.yaml
@@ -28,21 +16,6 @@ misconfigurations:
     expired_at: 2026-12-03
   - id: KSV-0125
     paths:
-      - k8s/devops/cronjob-research-sweep.yaml
-    statement: Project service image from ghcr.io/dan-petty built by CI of this repository; the check trusts only cloud registries by default and no change of the manifest moves the registry (#8859)
-    expired_at: 2026-12-13
-  - id: KSV-0125
-    paths:
-      - k8s/devops/cronjob-valkey-roadmap-check.yaml
-    statement: Project service image from ghcr.io/dan-petty built by CI of this repository; the check trusts only cloud registries by default and no change of the manifest moves the registry (#9468)
-    expired_at: 2026-12-15
-  - id: KSV-0125
-    paths:
-      - k8s/devops/cronjob-roadmap-incident.yaml
-    statement: Project service image from ghcr.io/dan-petty built by CI of this repository; the check trusts only cloud registries by default and no change of the manifest moves the registry (#9469)
-    expired_at: 2026-12-15
-  - id: KSV-0125
-    paths:
       - k8s/devops/browser-relay/deployment.yaml
-    statement: Docker Official Image nginx pinned by tag and digest on docker.io/library; the check trusts only cloud registries by default and no change of the manifest moves the registry (#4409, #5348)
+    statement: Docker Official Image nginx pinned by tag and digest on docker.io/library; the check trusts only ghcr.io (.trivy/data/ksv0125.yaml) and no change of the manifest moves the registry (#4409, #5348)
     expired_at: 2026-12-14
