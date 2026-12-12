@@ -526,7 +526,6 @@ DEFAULT_JOB_NAMES = (
     "release_comments",
     "onboard",
     "incident",
-    "incident_cluster",
     "github_status",
     "cloudflare_status",
     "intake",

@@ -107,8 +107,8 @@ def test_the_dry_run_of_the_cli_lists_the_alternatives_row(
     assert (
         result.exit_code,
         "Due: recover, metrics, implement, watch, retitle, stage, cleanup, open, release_comments,"
-        " redeliver, onboard, incident, incident_cluster, inherit, github_status,"
-        " cloudflare_status, intake, refine, alternatives\n" in result.output,
+        " redeliver, onboard, incident, inherit, github_status, cloudflare_status,"
+        " intake, refine, alternatives\n" in result.output,
     ) == (0, True)
 
 

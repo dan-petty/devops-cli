@@ -996,31 +996,13 @@ def _incident_row(name: str) -> Any:
     return next(row for row in NO_MODEL_ROWS if row.name == name)
 
 
-def test_incident_cluster_row_follows_incident_in_the_due_table() -> None:
-    """`incident_cluster` is a row of its own beside `incident`, with the cadence of
-    `roadmap.incident`, and a stub table holds it only when a test asks for it (#9192)."""
-    from devops_cli.config.settings import RoadmapConfig
-    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, JobOutcome, build_stub_table
-
-    names = [row.name for row in DEFAULT_DUE_TABLE]
-    assert names[names.index("incident") + 1] == "incident_cluster"
-
-    roadmap = RoadmapConfig()
-    cluster_row = DEFAULT_DUE_TABLE[names.index("incident_cluster")]
-    assert cluster_row.cadence is not None
-    assert cluster_row.cadence(roadmap) is roadmap.incident
-
-    assert all(row.name != "incident_cluster" for row in build_stub_table())
-    asked = build_stub_table({"incident_cluster": lambda **_: JobOutcome()})
-    assert [row.name for row in asked].count("incident_cluster") == 1
-
-
 def test_incident_repo_triggers_survive_alertmanager_connect_error(
     web: WebFake,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A refused Alertmanager read fails only the `incident_cluster` row: the `incident` row still
-    evaluates the required-check and revert triggers of its repository (#9192)."""
+    """A refused Alertmanager read stops no repository trigger: the `incident` row still evaluates
+    the required-check and revert triggers of its repository, and reads no Alertmanager state
+    (#9192). The step of CronJob `roadmap-incident` reads Alertmanager (#9469)."""
     from devops_cli.roadmap import incident as incident_mod
     from devops_cli.roadmap import run as run_mod
     from devops_cli.roadmap.run import JobOutcome
@@ -1051,28 +1033,6 @@ def test_incident_repo_triggers_survive_alertmanager_connect_error(
     assert _incident_row("incident").runner(repo=_REPO, now=_now()) == JobOutcome()
     assert called == ["required", "revert"]
 
-    with pytest.raises(httpx2.ConnectError) as refused:
-        _incident_row("incident_cluster").runner(repo=_REPO, now=_now())
-    assert "Connection refused" in str(refused.value)
-
-
-def test_incident_cluster_row_sends_no_request_outside_first_repo(
-    web: WebFake,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The cluster state is the cluster's, so the `incident_cluster` row of a repository that is
-    not the first of `service.repos` sends no request (#9192)."""
-    from devops_cli.roadmap import run as run_mod
-    from devops_cli.roadmap.run import JobOutcome
-
-    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
-    _setup_alertmanager(web, [_ci_job_time_alert()])
-    _setup_github_base(web)
-    _setup_github_repo_base(web, _SECOND_REPO)
-
-    assert _incident_row("incident_cluster").runner(repo=_SECOND_REPO, now=_now()) == JobOutcome()
-    assert web.recorded == []
-
 
 def test_incident_row_sends_no_alertmanager_request(monkeypatch: pytest.MonkeyPatch) -> None:
     """The `incident` row of each repository calls `run_incident_job` with
@@ -1097,56 +1057,6 @@ def test_incident_row_sends_no_alertmanager_request(monkeypatch: pytest.MonkeyPa
 
     assert [call["repo"] for call in calls] == [_REPO, _SECOND_REPO]
     assert [call["include_global_triggers"] for call in calls] == [False, False]
-
-
-def test_incident_cluster_row_skips_repo_triggers(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The `incident_cluster` row calls `run_incident_job` with `include_repo_triggers=False`, so it
-    evaluates no required-check and no revert trigger (#9192)."""
-    from devops_cli.roadmap import incident as incident_mod
-    from devops_cli.roadmap import run as run_mod
-    from devops_cli.roadmap.run import JobOutcome
-
-    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
-    calls: list[dict[str, Any]] = []
-
-    def _fake_run_incident_job(repo: str, *, config: Any, **kwargs: Any) -> Any:
-        calls.append({"repo": repo, **kwargs})
-        return incident_mod.IncidentRunResult(mode=config.mode)
-
-    monkeypatch.setattr(incident_mod, "run_incident_job", _fake_run_incident_job)
-
-    assert _incident_row("incident_cluster").runner(repo=_REPO, now=_now()) == JobOutcome()
-
-    assert [call["repo"] for call in calls] == [_REPO]
-    assert calls[0]["include_repo_triggers"] is False
-    assert calls[0].get("include_global_triggers", True) is True
-
-
-def test_incident_cluster_row_files_alertmanager_alert_only_in_first_repo(
-    web: WebFake,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With two repos in `service.repos`, the `incident_cluster` row files an active
-    `CIJobTimeOverBudget` alert only in the first repo and sends nothing from the second (#9192)."""
-    from devops_cli.roadmap import run as run_mod
-    from devops_cli.roadmap.run import JobOutcome
-
-    monkeypatch.setattr(run_mod, "load_settings", _two_repo_settings)
-
-    _setup_alertmanager(web, [_ci_job_time_alert()])
-    _setup_github_base(web)
-    _setup_github_repo_base(web, _SECOND_REPO)
-    _gh_answer(web, "POST", f"/repos/{_REPO}/issues", {"number": 704}, status=201)
-    _gh_answer(web, "POST", f"/repos/{_SECOND_REPO}/issues", {"number": 705}, status=201)
-
-    cluster_row = _incident_row("incident_cluster")
-    assert cluster_row.runner(repo=_SECOND_REPO, now=_now()) == JobOutcome()
-    cluster_row.runner(repo=_REPO, now=_now())
-
-    issue_posts = [
-        req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
-    ]
-    assert [req.url for req in issue_posts] == [f"{_GH_API}/repos/{_REPO}/issues"]
 
 
 def test_incident_row_keeps_per_repo_triggers_for_second_repo(
@@ -1199,3 +1109,79 @@ def test_incident_row_keeps_per_repo_triggers_for_second_repo(
         include_global_triggers=False,
     )
     assert slo_only.opened == []
+
+
+def _commander_run(web: WebFake, commander: str | None) -> tuple[Any, Any]:
+    """Run the incident job two times, 15 minutes apart, while one SLO burn alert fires: the first
+    run opens the issue, and the second comments on it."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    settings: dict[str, Any] = {"mode": "on", "alertmanager_url": _AM_URL}
+    if commander is not None:
+        settings["commander"] = commander
+    cfg = RoadmapIncidentConfig.model_validate(settings)
+    _setup_alertmanager(web, [_alert(burn_rate="16.2", events="28", minutes_ago=75)])
+    opened_store: list[dict[str, Any]] = []
+    _setup_github_base(web, search_items=lambda _req: opened_store)
+    _gh_answer(
+        web,
+        "POST",
+        f"/repos/{_REPO}/issues",
+        lambda req: (
+            opened_store.append(
+                {"number": 510, "state": "open", **json.loads(req.content.decode("utf-8") or "{}")}
+            ),
+            {"number": 510},
+        )[1],
+        status=201,
+    )
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/510/comments", {"id": 98}, status=201)
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    second = run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=15))
+    return first, second
+
+
+def test_new_incident_issue_assigns_the_commander(web: WebFake) -> None:
+    """A new incident issue holds the login of `roadmap.incident.commander` as its one assignee,
+    so GitHub notifies the commander on a path that is not the chat channel. The repeat comment
+    assigns nobody (#9469)."""
+    first, second = _commander_run(web, "octocat")
+
+    assert (first.opened, second.commented) == ([510], [510])
+    assert [issue["assignees"] for issue in _created_issues(web)] == [["octocat"]]
+    assert [sorted(comment) for comment in _posted_comments(web)] == [["body"]]
+    assert not [req for req in web.recorded if "/assignees" in str(req.url)]
+
+
+def test_incident_issue_without_commander_sends_no_assignees(web: WebFake) -> None:
+    """With no `roadmap.incident.commander`, the issue POST holds no key `assignees` (#9469)."""
+    first, _ = _commander_run(web, None)
+
+    assert first.opened == [510]
+    assert ["assignees" in issue for issue in _created_issues(web)] == [False]
+
+
+@pytest.mark.parametrize("login", ["octo/cat", "octo.cat", "", "octo cat"])
+def test_commander_setting_refuses_a_value_that_is_no_login(login: str) -> None:
+    """`roadmap.incident.commander` takes one GitHub login: one name segment with no dot, as
+    `service.github_app.installation_ids` takes an owner (#9469)."""
+    from pydantic import ValidationError
+
+    from devops_cli.config.settings import RoadmapIncidentConfig
+
+    with pytest.raises(ValidationError, match="commander"):
+        RoadmapIncidentConfig.model_validate({"commander": login})
+
+
+def test_due_table_holds_incident_and_no_incident_cluster_row() -> None:
+    """The Service keeps the row `incident`, with the triggers of each repository, and has no row
+    `incident_cluster`: CronJob `roadmap-incident` runs the cluster triggers outside the rounds, so
+    an outage of `valkey-roadmap` cannot stop them (#9469, ADR 0069)."""
+    from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, JobOutcome, build_stub_table
+
+    names = [row.name for row in DEFAULT_DUE_TABLE]
+    stub = build_stub_table({"incident_cluster": lambda **_: JobOutcome()})
+
+    assert ("incident" in names, "incident_cluster" in names) == (True, False)
+    assert "incident_cluster" not in [row.name for row in stub]

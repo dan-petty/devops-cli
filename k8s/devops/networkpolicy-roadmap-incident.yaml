@@ -1,0 +1,29 @@
+# Lets the pods of CronJob roadmap-incident reach Alertmanager in namespace monitoring on TCP 9093
+# (#9469, ADR 0069). This policy adds to `devops-default-perimeter-egress`, which gives the pods
+# DNS, the OTLP collector and public HTTPS (GitHub). The ingress policy of namespace monitoring in
+# dan-petty/homelab admits only the pod label `app.kubernetes.io/name: roadmap-incident` of
+# namespace devops on this port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: roadmap-incident-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: roadmap-incident
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alertmanager
+      ports:
+        - protocol: TCP
+          port: 9093

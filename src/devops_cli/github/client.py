@@ -1124,10 +1124,22 @@ class GitHubClient:
         path = f"/search/issues?{urlencode({'q': query, 'per_page': limit})}"
         return _read_as(_OpenItemPage, self._session.rest("GET", path), path=path).items
 
-    def create_issue(self, repo: str, *, title: str, body: str, labels: Sequence[str]) -> int:
-        """File an issue with `title`, `body` and `labels` in `repo`; return its number."""
+    def create_issue(
+        self,
+        repo: str,
+        *,
+        title: str,
+        body: str,
+        labels: Sequence[str],
+        assignees: Sequence[str] = (),
+    ) -> int:
+        """File an issue with `title`, `body`, `labels` and `assignees` in `repo`; return its
+        number. An issue with no assignee sends no `assignees` key. GitHub drops an assignee that
+        cannot take the issue, with no error ("Create an issue")."""
         path = _repo_path(repo, "issues")
-        payload = {"title": title, "body": body, "labels": list(labels)}
+        payload: dict[str, Any] = {"title": title, "body": body, "labels": list(labels)}
+        if assignees:
+            payload["assignees"] = list(assignees)
         return _read_as(
             _CreatedIssue, self._session.rest("POST", path, body=payload), path=path
         ).number

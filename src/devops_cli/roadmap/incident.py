@@ -88,10 +88,12 @@ def raise_incident_alarm(
     repeat_comment: str,
     labels: Sequence[str],
     facts: Mapping[str, Any] | None = None,
+    assignees: Sequence[str] = (),
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
-    same facts adds no second comment while the alarm stays active (#6193)."""
+    same facts adds no second comment while the alarm stays active (#6193). A new issue gets
+    `assignees`, and a repeat comment assigns nobody (#9469)."""
     held = sorted(
         hit.number
         for hit in client.search_issue_bodies(repo, search_marker)
@@ -111,7 +113,7 @@ def raise_incident_alarm(
             client=client,
         )
         return Alarm(number=held[0], filed=False)
-    number = client.create_issue(repo, title=title, body=body, labels=labels)
+    number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignees)
     return Alarm(number=number, filed=True)
 
 
@@ -580,7 +582,7 @@ def run_incident_job(
     `include_global_triggers` evaluates Alertmanager triggers of the cluster,
     `include_slo_triggers` (defaulting to `include_global_triggers`) evaluates SLO-budget triggers,
     and `include_repo_triggers` evaluates required-check and revert-commit triggers of `repo`
-    (#9192, #7805)."""
+    (#9192, #7805). A new issue gets `config.commander` as its assignee (#9469)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -634,6 +636,7 @@ def run_incident_job(
             repeat_comment=repeat_comment,
             labels=signal.labels,
             facts={"class_key": signal.class_key},
+            assignees=(config.commander,) if config.commander else (),
         )
         if alarm.filed:
             opened.append(alarm.number)
