@@ -188,6 +188,7 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
         ("a page with no `pre-commit run check` is read", "The item SHALL pass.", False),
         ("`pre-commit run check` (target) runs", "The item SHALL pass.", False),
         ("a page with no ``pre-commit run check`` is read", "The item SHALL pass.", False),
+        ("run ``pre-commit run check`` (target)", "The item SHALL pass.", False),
     ],
     ids=[
         "named-by-the-requirement",
@@ -211,6 +212,7 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
         "code-span-after-a-negation",
         "code-span-before-a-target-mark",
         "code-span-of-double-backticks-after-a-negation",
+        "code-span-of-double-backticks-before-a-target-mark",
     ],
 )
 def test_a_hook_that_the_requirement_names_needs_no_resolution(

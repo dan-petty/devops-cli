@@ -145,11 +145,20 @@ def _is_exempt(needle: str, text: str, exempt_text: str, *, in_code: bool = Fals
     elif named.search(exempt_text):
         return True
     for match in named.finditer(text):
-        if in_code and not any(start <= match.start() < end for start, end, _ in spans):
+        span_end = (
+            next((end for start, end, _ in spans if start <= match.start() < end), None)
+            if in_code
+            else None
+        )
+        if in_code and span_end is None:
             continue
         before = text[: match.start()].rsplit("\n", 1)[-1]
-        after = text[match.end() :]
-        closed = after.split("`", 1)[1] if "`" in after else after
+        if span_end is not None:
+            # The closing run of backticks of the span, of any length, then the text after it.
+            closed = re.sub(r"^ ?`+", "", text[span_end:])
+        else:
+            after = text[match.end() :]
+            closed = after.split("`", 1)[1] if "`" in after else after
         if _NEGATION_RE.search(before) or _TARGET_MARK_RE.match(closed):
             return True
     return False
