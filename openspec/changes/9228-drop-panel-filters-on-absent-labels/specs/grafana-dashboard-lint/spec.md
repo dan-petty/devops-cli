@@ -40,16 +40,25 @@ The live lint SHALL send one `GET /api/v1/labels` request for each distinct `dev
 
 ### Requirement: The static lint sends no request
 
-`devops grafana dashboards lint` SHALL send no request when `--live` is absent or when the run is a dry run.
+`devops grafana dashboards lint` SHALL send no request and print no request plan when `--live` is absent, with or without `--dry-run`.
 
-#### Scenario: The lint without the live option and with dry-run sends no request
+#### Scenario: The lint without the live option sends no request
 
-- **WHEN** `uv run pytest tests/grafana/test_dashboards_live_label.py -k no_request` runs the lint once without `--live` and once with `--live` under `DEVOPS_CLI_DRY_RUN=true`, against the `web` HTTP fake that records each request
-- **THEN** the recorded request count is 0 after both runs
+- **WHEN** `uv run pytest tests/grafana/test_dashboards_live_label.py -k no_request` runs the lint once without `--live` and once with `--dry-run` and without `--live`, against the `web` HTTP fake that records each request
+- **THEN** the recorded request count is 0 after both runs and the output holds no planned request
+
+### Requirement: The live lint under dry run prints the planned requests
+
+`devops grafana dashboards lint` SHALL declare the option `--dry-run` and the dry-run class `request-plan`. With `--live` and a dry run, by the flag `--dry-run` or by `DEVOPS_CLI_DRY_RUN=true`, the command SHALL send no request, SHALL lint the local files, and SHALL print one planned `GET /api/v1/labels` request with `match[]` and `start` for each distinct `devops_cli_` metric of the dashboards.
+
+#### Scenario: The flag form prints the plan
+
+- **WHEN** `uv run pytest tests/grafana/test_dashboards_live_label.py -k dry_run_flag` runs `devops grafana dashboards lint --live --dry-run` on a test dashboard with two `devops_cli_` metrics, and once with `DEVOPS_CLI_DRY_RUN=true` and `--live`, with the `refuse_requests` fixture
+- **THEN** each run exits 0, sends no request, and prints one planned `GET` of `/api/v1/labels` for each of the two metrics
 
 ### Requirement: The live lint stops when the Prometheus URL is not set
 
-`devops grafana dashboards lint` SHALL exit 1 with the message `Prometheus URL not configured. Run: devops config set prometheus.url <url>` when `--live` is set and `prometheus.url` is not set, and SHALL send no request.
+`devops grafana dashboards lint` SHALL exit 1 with the message `Prometheus URL not configured. Run: devops config set prometheus.url <url>` when `--live` is set, the run is not a dry run, and `prometheus.url` is not set, and SHALL send no request.
 
 #### Scenario: A missing Prometheus URL stops the live lint
 
