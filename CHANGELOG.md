@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.338.2](https://github.com/dan-petty/devops-cli/compare/v0.338.1...v0.338.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **roadmap:** repair the scheduled docs-audit and pages-health runs ([#9529](https://github.com/dan-petty/devops-cli/issues/9529)) ([07750a3](https://github.com/dan-petty/devops-cli/commit/07750a359b7008f3c96eaaba2412b18d37fcd952)), closes [#8889](https://github.com/dan-petty/devops-cli/issues/8889) [#9518](https://github.com/dan-petty/devops-cli/issues/9518) [#9519](https://github.com/dan-petty/devops-cli/issues/9519)
+
 ## [0.338.1](https://github.com/dan-petty/devops-cli/compare/v0.338.0...v0.338.1) (2026-12-12)
 
 
