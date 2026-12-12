@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 _PAIR_RE: Final[re.Pattern[str]] = re.compile(r"([a-z_]+)=([^\s]+)")
 _EPOCH_ZERO_CUTOFF: Final = 1_000_000_000_000
 _LOKI_LINE_LIMIT: Final = 5000
+# Not `RESULT_LINE_SELECTOR`: this reader takes only the lines `job=stage` and `job=implement`.
+# Only the containers `stage` and `service` write them. The container `main` writes the scheduled
+# steps, so it holds no such line (#9542).
 _SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 _RESULT_LINES_BASE: Final = (
     f'{_SELECTOR} |= "{LINE_PREFIX}" | json message '
