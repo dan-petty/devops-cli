@@ -1,3 +1,10 @@
+# Daily grade-check Workflow (#5173, #5174).
+# Runs `devops roadmap step grade-check --all --confirm`, reads Loki result lines and recorded
+# Prometheus series, and files an issue through intake when roadmap.grade_check.mode is `on`.
+# The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
+# valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
+# label valkey-client: "true" admits it to the store through valkey-ingress and
+# valkey-roadmap-client-egress, and the retryStrategy runs a step that exits 75 again.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -25,6 +32,7 @@ spec:
       app.kubernetes.io/name: devops-cli-job
       app.kubernetes.io/component: grade-check
       app.kubernetes.io/part-of: devops-cli-stack
+      valkey-client: "true"
   securityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -39,11 +47,18 @@ spec:
           app.kubernetes.io/name: devops-cli-job
           app.kubernetes.io/component: grade-check
           app.kubernetes.io/part-of: devops-cli-stack
+          valkey-client: "true"
+      # Exit 75 means "try again later" in this project, so only that code retries, as the four
+      # roadmap templates do. A scheduled run that finds a pause exits 0 and needs no retry (#8979).
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
       container:
         image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "step", "grade-check", "--all", "--confirm"]
+        # A scheduled run stops while the maintenance pause is in force (#8979).
+        args: ["roadmap", "step", "grade-check", "--all", "--confirm", "--skip-if-paused"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -59,6 +74,16 @@ spec:
               secretKeyRef:
                 name: devops-jobs-llm-key
                 key: api-key
+          # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
+          # scheduled run stops during a maintenance window (#8979, #4563).
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: agent
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: agent
+                optional: true
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_VALKEY_PASSWORD

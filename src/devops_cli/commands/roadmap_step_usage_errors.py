@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from devops_cli.commands.roadmap_shared import SkipIfPausedOption, _skip_scheduled_run_if_paused
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
@@ -35,6 +36,7 @@ def usage_errors_cmd(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_usage_errors_dry_run)
     ] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Reconcile ranked CLI usage-error proposals from Loki into finding issues (#8887)."""
     if dry_run and confirm:
@@ -51,6 +53,7 @@ def usage_errors_cmd(
         planned = dry_run_usage_errors(target, loki_url=loki_url)
         render_dry_run("usage-errors", target, planned.requests, planned.write_requests)
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
 
     try:
         with (

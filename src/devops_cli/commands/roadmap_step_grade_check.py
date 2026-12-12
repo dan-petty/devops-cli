@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from devops_cli.commands.roadmap_shared import SkipIfPausedOption, _skip_scheduled_run_if_paused
 from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
@@ -50,6 +51,7 @@ def grade_check_cmd(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_grade_check_dry_run)
     ] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Evaluate daily held grades and file, edit, or close one issue per workflow (#5173)."""
     if dry_run and confirm:
@@ -67,6 +69,7 @@ def grade_check_cmd(
             planned = dry_run_grade_check(target, loki_url=loki_url, prometheus_url=prometheus_url)
             render_dry_run("grade-check", target, planned.requests, planned.write_requests)
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
 
     try:
         with job_lines_to_stderr():

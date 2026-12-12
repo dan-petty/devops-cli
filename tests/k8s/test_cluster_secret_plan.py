@@ -823,8 +823,9 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
 ) -> None:
     """The plan generates one password for each user of `valkey-roadmap` and builds the aclfile
     of Secret devops/valkey-roadmap-auth from them. The aclfile turns the user `default` off:
-    `brain` reads and writes the brain keys, `agent` only reads them, and `metrics` holds the
-    commands of an exporter scrape and no key (#7294). `router`, the user of the Service pod,
+    `brain` reads and writes the brain keys and reads the maintenance pause, `agent` only reads
+    the brain keys and the maintenance pause, and `metrics` holds the commands of an exporter
+    scrape and no key (#7294, #8979). `router`, the user of the Service pod,
     reads and writes the brain keys, the coordination keys, the delivery marks and the pause of
     the Service. `sweep`, the user of a Job, reads and writes the request windows, the hold and
     the halt, and reads the brain keys and the sentinel (#4563). A second plan changes nothing."""
@@ -851,8 +852,9 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
         5,
         [
             "user default off",
-            f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* +@all -@dangerous",
-            f"user agent on >{values.get('agent')} %R~roadmap:v1:brain-* "
+            f"user brain on >{values.get('brain')} ~roadmap:v1:brain-* %R~roadmap:pause "
+            "+@all -@dangerous",
+            f"user agent on >{values.get('agent')} %R~roadmap:v1:brain-* %R~roadmap:pause "
             "+@read +@connection -@dangerous",
             f"user metrics on >{values.get('metrics')} +info +config|get +latency|latest "
             "+latency|histogram +slowlog|len +slowlog|get +commandlog|len +command|info "

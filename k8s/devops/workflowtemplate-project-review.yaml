@@ -1,4 +1,8 @@
 # Scheduled weekly and on-demand version project review Workflow (#4736, ADR 0048, ADR 0052).
+# The pod of the scheduled template `due-review` reads the maintenance pause `roadmap:pause`
+# as the ACL user `agent` of valkey-roadmap, so `--skip-if-paused` stops a run during a
+# maintenance window (#8979). The on-demand template `version-review` reads no pause and holds
+# no valkey-client label.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -55,11 +59,20 @@ spec:
           app.kubernetes.io/name: devops-cli-job
           app.kubernetes.io/component: project-review
           app.kubernetes.io/part-of: devops-cli-stack
+          # The scheduled pod reads the maintenance pause of valkey-roadmap (#8979). The
+          # on-demand pod of version-review below reads no pause, so it holds no such label.
+          valkey-client: "true"
+      # Exit 75 means "try again later" in this project, so only that code retries, as the four
+      # roadmap templates do. A scheduled run that finds a pause exits 0 and needs no retry (#8979).
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
       container:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "review", "due", "--run"]
+        # A scheduled run stops while the maintenance pause is in force (#8979).
+        args: ["roadmap", "review", "due", "--run", "--skip-if-paused"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -75,6 +88,16 @@ spec:
               secretKeyRef:
                 name: devops-jobs-llm-key
                 key: api-key
+          # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
+          # scheduled run stops during a maintenance window (#8979, #4563).
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: agent
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: agent
+                optional: true
           - name: DEVOPS_CLI_STORE_S3_ENDPOINT
             value: http://seaweedfs-s3.object-store.svc.cluster.local:8333
           - name: DEVOPS_CLI_STORE_ACCESS_KEY_ID
