@@ -8,8 +8,9 @@ the finding issues. Only `prepare` and `publish` hold the App key, and the agent
 GitHub request.
 
 A check tool that fails, or whose output does not parse, stops the run with a `ToolExecutionError`
-that names the tool and the last line of its output (#9519). It never gives a finding or a clean
-audit.
+that names the tool and the end of its output on one line (#9519). It never gives a finding or a
+clean audit. `devops docs check` exits 1 with its summary line for each kind of defect that it
+finds, so each defect line gives a finding of the page that it names.
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.lang import MESSAGES
 from devops_cli.project.profile import resolve_profile
 from devops_cli.roadmap.finding_issues import (
     FindingCategory,
@@ -105,6 +107,15 @@ _STALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (re.compile(r"Missing documentation file:\s*(\S+)"), "missing-generated-doc"),
     (re.compile(r"Missing index link in\s+(\S+?):"), "missing-index-link"),
 )
+# A defect line of `devops docs check` that names a file and a line, such as a code-span path that
+# is not in git: `docs/TESTING.md:295: code-span path ... does not exist in git`. The file has an
+# extension, so a time stamp such as `01:30:58` is no defect line.
+_DOCS_CHECK_DEFECT: Final[re.Pattern[str]] = re.compile(r"^([\w./-]+\.[A-Za-z]\w*):\d+\b")
+_DOCS_CHECK_RULE: Final[str] = "docs-check"
+# `devops docs check` exits 1 when it finds defects, and gives another code when it fails.
+_DOCS_CHECK_DEFECT_EXIT: Final[int] = 1
+# The most characters of the output of a failed check tool that its error keeps.
+_TOOL_OUTPUT_TAIL_CHARS: Final[int] = 300
 
 
 @dataclass(frozen=True)
@@ -246,11 +257,12 @@ def _tool_failed(
     tool: str, proc: subprocess.CompletedProcess[str], what: str
 ) -> ToolExecutionError:
     """The error of a check tool that failed (#9519): the tool, what went wrong, its exit code and
-    the last line of its output, masked."""
-    output = (proc.stderr or "").strip() or (proc.stdout or "").strip()
-    last = mask_secrets(output.splitlines()[-1].strip()) if output else "no output"
+    the end of its output on one line, masked. Vale writes an error as indented JSON, so one line
+    of it holds no cause."""
+    output = " ".join((proc.stderr or "").split()) or " ".join((proc.stdout or "").split())
+    tail = mask_secrets(output[-_TOOL_OUTPUT_TAIL_CHARS:]) if output else "no output"
     return ToolExecutionError(
-        f"{tool} {what} (exit code {proc.returncode}): {last}", tool_name=tool
+        f"{tool} {what} (exit code {proc.returncode}): {tail}", tool_name=tool
     )
 
 
@@ -397,20 +409,25 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
     )
     if proc.returncode == 0:
         return []
-    combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+    lines = [
+        line.strip()
+        for part in (proc.stdout, proc.stderr)
+        if part
+        for line in part.splitlines()
+        if line.strip()
+    ]
+    if proc.returncode != _DOCS_CHECK_DEFECT_EXIT or MESSAGES.docs.check_failed not in lines:
+        raise _tool_failed("devops docs check", proc, "failed")
     by_page: dict[str, list[FindingEntry]] = {}
-    for line in combined.splitlines():
-        for pattern, rule in _STALE_PATTERNS:
-            match = pattern.search(line)
-            if match is None:
-                continue
-            page = _normalize_repo_path(clone_dir, match.group(1))
+    for line in lines:
+        found = _docs_check_defect(line)
+        if found is not None:
+            page = _normalize_repo_path(clone_dir, found[0])
             by_page.setdefault(page, []).append(
-                FindingEntry(location=page, rule=rule, text=line.strip())
+                FindingEntry(location=page, rule=found[1], text=line)
             )
-            break
     if not by_page:
-        raise _tool_failed("devops docs check", proc, "failed with no stale page")
+        raise _tool_failed("devops docs check", proc, "named no defect")
     return [
         FindingIssueGroup(
             repo=repo,
@@ -419,11 +436,26 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
             key=page,
             kind=FindingKind.DOCS,
             category=FindingCategory.STALE_DOCS,
-            title=f"regenerate stale doc {page}",
+            title=(
+                f"fix the docs check defects of {page}"
+                if all(entry.rule == _DOCS_CHECK_RULE for entry in by_page[page])
+                else f"regenerate stale doc {page}"
+            ),
             findings=tuple(by_page[page]),
         )
         for page in sorted(by_page)
     ]
+
+
+def _docs_check_defect(line: str) -> tuple[str, str] | None:
+    """The page and the rule of a defect line of `devops docs check`: a stale or missing generated
+    page, or a defect of another kind on a page and a line. None for any other line."""
+    for pattern, rule in _STALE_PATTERNS:
+        if match := pattern.search(line):
+            return match.group(1), rule
+    if match := _DOCS_CHECK_DEFECT.match(line):
+        return match.group(1), _DOCS_CHECK_RULE
+    return None
 
 
 def _inspect_params(full_path: str, params: Any, buckets: dict[str, list[FindingEntry]]) -> None:

@@ -703,7 +703,8 @@ def test_pages_health_reads_a_private_repository_with_no_site_through_a_pages_to
     """GitHub answers `GET /repos/{repo}/pages` of a private repository with HTTP 403 for a token
     with no Pages permission, and with HTTP 404 for a token that has it when the repository has no
     site. The pages-health step asks for its own set, which holds `pages: read`, so a private
-    repository with no site ends with no finding (#8889)."""
+    repository with no site ends with no finding (#8889). The set holds `pull_requests: read` for
+    the files of a merged pull request that the intake duplicate check reads."""
     from devops_cli.roadmap.steps.pages_health import run_pages_health
 
     app_identity.route("POST", MINT, _installation_token("ghs_pages", timedelta(hours=1)))
@@ -732,6 +733,7 @@ def test_pages_health_reads_a_private_repository_with_no_site_through_a_pages_to
             "issues": "write",
             "metadata": "read",
             "pages": "read",
+            "pull_requests": "read",
         },
     )
 

@@ -21,27 +21,20 @@
 - [x] 3.2 Add `--confirm` to the args of `docs_audit_unit`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/server/test_server_docs_audit_push.py tests/roadmap/test_runner_unit_args.py`
 
-## 4. rumdl paths and failed check tools (behavior, #9518, #9519)
+## 4. The WorkflowTemplate (manifest)
 
-- [x] 4.1 Add the failing tests: the rumdl call of a clone with no Markdown config holds `--no-config --enable MD038,MD051,MD057`, and each failure of a check tool raises `ToolExecutionError`.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py`
-- [x] 4.2 Replace the fallback config with the rumdl options, parse each tool output with `_tool_json`, raise for a failed `docs check`, `docs generate` or drift probe, and delete `_DEFAULT_RUMDL_TOML`, its file write and the fallback finding of `_check_stale_docs`.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/commands/test_roadmap_step_docs_audit.py`
-
-## 5. The WorkflowTemplate (manifest)
-
-- [x] 5.1 Add `--confirm` to the args of the template `run-step` of `k8s/devops/workflowtemplate-roadmap-docs.yaml`.
+- [x] 4.1 Add `--confirm` to the args of the template `run-step` of `k8s/devops/workflowtemplate-roadmap-docs.yaml`.
   - Verification: `$ uv run devops k8s lint k8s/devops`
 
-## 6. Documents
+## 5. Documents
 
-- [x] 6.1 Name `--confirm`, the result lines, the failed-tool exit and the token set in `docs/ROUTINE_TASKS.md`, fix the devtools versions in `docs/CLUSTER.md`, and add the Status History line of ADR 0059.
+- [x] 5.1 Name `--confirm`, the result lines, the failed-tool exit and the token set in `docs/ROUTINE_TASKS.md`, fix the devtools versions in `docs/CLUSTER.md`, and add the Status History line of ADR 0059.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
 
 - Pending an agent: after the release of this change reaches the runner tag of the cluster, run `argo submit -n devops --from cronwf/roadmap-docs-audit` and `argo submit -n devops --from cronwf/roadmap-pages-health`. Post in one comment on #8889 that both Workflows end `Succeeded`, and that Loki holds one result line with `job=docs_audit` or `job=pages_health` for each repository of `service.repos`, with no `result=failed`.
-- Pending a person: the owner approves the new token set `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS` (`pages: read`), a token-scope change (SECURITY.md, "Agent Steps").
+- Pending a person: the owner approves the new token set `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS` (`pages: read` and `pull_requests: read`), a token-scope change (SECURITY.md, "Agent Steps").
 - #9517: a `Refs #N` footer closes issue N when the release pull request merges.
 - #9514 and #9521: the duplicate env entries and the stale texts of the Job admission policy.
 - #9522: the claims check of docs-audit runs for about 15 minutes on devops-cli.

@@ -39,15 +39,11 @@ Default-branch `push` deliveries whose changed paths match `docs_audit.DOCS_AUDI
 - **THEN** `DOCS_FINDINGS_TOTAL` records one sample with those four labels and value `1.0`
 
 ### Requirement: Each docs run writes one result line
-A docs-audit or pages-health run for one repository SHALL write one result line with `job=docs_audit` or `job=pages_health` and the counts `groups`, `filed`, `edited` and `closed`. The result SHALL be `planned` when the run may not write, `synced` when intake filed each planned issue, `partial` when it filed fewer, and `failed` when an error stops the run. Of the phases of a Job, only `publish` SHALL write the line. Mode `off` SHALL write no line.
+A docs-audit or pages-health run for one repository SHALL write one result line with `job=docs_audit` or `job=pages_health` and the counts `groups`, `filed`, `edited` and `closed`. The result SHALL be `planned` when the run may not write, `synced` when intake filed each planned issue, `partial` when it filed fewer, and `failed` when an error stops the run. Mode `off` SHALL write no line.
 
 #### Scenario: A plan run and a failed run of docs-audit
 - **WHEN** a test runs `devops roadmap step docs-audit --repo example/project` in mode `plan` on a clone with one broken link, and again with a clone that `git clone` refuses
 - **THEN** the first run writes one line with `job=docs_audit`, `result=planned`, `groups=1` and `filed=0`, and the second exits 1 and writes one line with `result=failed`
-
-#### Scenario: The phases of a docs-audit Job write one line
-- **WHEN** a test runs `prepare`, `agent` and `publish` of the docs-audit step on one run folder
-- **THEN** `prepare` and `agent` write no result line, and `publish` writes one line with `result=planned`
 
 #### Scenario: A repository with no Pages site and a refused Pages read
 - **WHEN** a test runs `devops roadmap step pages-health --repo octo/repo` with a GitHub fake that answers `GET /repos/octo/repo/pages` with HTTP 404, and again with HTTP 403
@@ -56,3 +52,10 @@ A docs-audit or pages-health run for one repository SHALL write one result line 
 #### Scenario: The outcome follows the writes of the run
 - **WHEN** a test reconciles one finding group with no `confirm`, with `confirm` and a filer that files nothing, and with `confirm` and a filer that files the issue, and writes the result line of each run
 - **THEN** the lines have `result=planned`, `result=partial` and `result=synced`, with `success=true`, `success=false` and `success=true`, because `synced` and `planned` are the success results
+
+### Requirement: The phases of a docs-audit Job write one result line
+Of the phases of a Job, `prepare` and `agent` SHALL write no line when they end, a phase that an error stops SHALL write `result=failed`, and `publish` SHALL write the outcome.
+
+#### Scenario: The phases of a docs-audit Job write one line
+- **WHEN** a test runs `prepare`, `agent` and `publish` of the docs-audit step on one run folder
+- **THEN** `prepare` and `agent` write no result line, and `publish` writes one line with `result=planned`

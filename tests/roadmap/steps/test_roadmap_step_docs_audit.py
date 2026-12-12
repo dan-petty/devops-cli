@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -16,6 +17,7 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import RoadmapConfig
 from devops_cli.exceptions.tools import DependencyError
 from devops_cli.github import rate_limiter
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.finding_issues import FindingCategory, format_finding_marker, group_key_hash
 from devops_cli.roadmap.intake.intake import NewCandidate
 from tests.support.fakes.github import GitHubApiFake, github_json
@@ -107,7 +109,7 @@ def test_three_defects_give_three_groups(
     )
     stale_stdout = (
         f"Out-of-date documentation file: {tmp_path / 'docs' / 'CLI_REFERENCE.md'} "
-        "differs from generated content.\n"
+        f"differs from generated content.\n{MESSAGES.docs.check_failed}\n"
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
     process_fake.answer(
@@ -556,7 +558,7 @@ def _uv_answers(
             1,
             stdout="",
             stderr="Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated "
-            "content.\nDocumentation check failed.",
+            f"content.\n{MESSAGES.docs.check_failed}",
         ),
         "generate": subprocess.CompletedProcess([], 0, stdout=json.dumps({"groups": []})),
         "drift": subprocess.CompletedProcess([], 2, stdout="", stderr="No such command 'drift'."),
@@ -576,7 +578,12 @@ def _failed(
     return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
 
 
-_VALE_ERROR = json.dumps({"Code": "E201", "Text": "The StylesPath doesn't exist.", "Line": 1})
+# Vale writes a runtime error to stderr as indented JSON and exits 2, so its last line is `}`.
+_VALE_TEXT = "The StylesPath 'repo/missing-styles' doesn't exist."
+_VALE_ERROR = json.dumps(
+    {"Line": 1, "Path": "repo/.vale.ini", "Text": _VALE_TEXT, "Code": "E201", "Span": 14},
+    indent=2,
+)
 
 
 @pytest.mark.parametrize(
@@ -590,13 +597,30 @@ _VALE_ERROR = json.dumps({"Code": "E201", "Text": "The StylesPath doesn't exist.
             {},
             "Failed to find markdown files",
         ),
-        (ProcessAnswer(stdout="[]"), ProcessAnswer(returncode=2, stdout=_VALE_ERROR), {}, "vale"),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(returncode=2, stderr=_VALE_ERROR),
+            {},
+            re.escape('vale failed (exit code 2): { "Line": 1,') + ".*" + re.escape(_VALE_TEXT),
+        ),
         (ProcessAnswer(stdout="[]"), ProcessAnswer(stdout="not-json"), {}, "vale"),
         (
             ProcessAnswer(stdout="[]"),
             ProcessAnswer(stdout="{}"),
             {"check": _failed(2, stderr="  Caused by: Connection refused (os error 111)")},
             "Connection refused",
+        ),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"check": _failed(1, stderr="Traceback (most recent call last):\nRuntimeError: boom")},
+            "devops docs check failed .*RuntimeError: boom",
+        ),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"check": _failed(1, stderr=MESSAGES.docs.check_failed)},
+            "devops docs check named no defect",
         ),
         (
             ProcessAnswer(stdout="[]"),
@@ -623,7 +647,9 @@ _VALE_ERROR = json.dumps({"Code": "E201", "Text": "The StylesPath doesn't exist.
         "rumdl-fails",
         "vale-fails",
         "vale-prints-no-json",
-        "docs-check-fails-with-no-stale-page",
+        "docs-check-fails-with-no-summary",
+        "docs-check-crashes",
+        "docs-check-names-no-defect",
         "docs-generate-fails",
         "docs-generate-prints-no-json",
         "drift-probe-fails",
@@ -654,6 +680,54 @@ def test_a_failed_check_tool_stops_the_audit_with_an_error_that_names_it(
 
     with pytest.raises(ToolExecutionError, match=named):
         docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+
+def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """`devops docs check` exits 1 for each kind of defect that it finds, and ends with its summary
+    line. A defect line of a hand-written page gives a `docs-check` finding of that page, next to
+    the group of a stale page, and the run goes on with the other checks."""
+    assert docs_audit_module is not None
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
+    defect = "docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git"
+    check = _failed(
+        1,
+        stderr=f"{defect}\nOut-of-date documentation file: docs/CLI_REFERENCE.md differs from "
+        f"generated content.\n{MESSAGES.docs.check_failed}\n",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(stdout="[]"))
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=check)))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert [
+        (group.check, group.key, group.title, [(f.rule, f.text) for f in group.findings])
+        for group in result.groups
+    ] == [
+        (
+            "stale-docs",
+            "docs/CLI_REFERENCE.md",
+            "regenerate stale doc docs/CLI_REFERENCE.md",
+            [
+                (
+                    "stale-generated-doc",
+                    "Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated "
+                    "content.",
+                )
+            ],
+        ),
+        (
+            "stale-docs",
+            "docs/TESTING.md",
+            "fix the docs check defects of docs/TESTING.md",
+            [("docs-check", defect)],
+        ),
+    ]
 
 
 def test_claims_spec_missing_and_existing_commands(
