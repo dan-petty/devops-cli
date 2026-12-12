@@ -1,0 +1,218 @@
+"""The ACL scenarios of `valkey-roadmap`: what each user of the aclfile may and may not do (#9468).
+
+`ROADMAP_STATE_VALKEY_ACL_TEMPLATE` gives the users of the store. fakeredis does not apply its
+selectors as a real server does (it refuses a read of sweep under `%R~` and admits `KEYS` of
+router), so these scenarios run only against a real `valkey-server` that loads the aclfile of
+`acl_file`. `tests/support/valkey_recording.py` records their replies in
+`tests/fixtures/valkey/recorded_acl_exchanges.json`, with the SHA-256 of the template, and
+`tests/valkey/test_roadmap_state_acl_contract.py` replays them.
+
+Each scenario connects as its first user and changes the user of the connection with `AUTH`. The
+passwords are test values that no store uses. Each scenario deletes the keys that it wrote, as
+`router`, so the next scenario starts on an empty store. The writes of the sentinel use a fixed
+clock, so the request bytes do not change between runs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import valkey
+from valkey.exceptions import ResponseError
+
+from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
+from devops_cli.roadmap.shared_state import SENTINEL_KEY, SharedState
+from devops_cli.valkey.client import ValkeyClient
+from devops_cli.valkey.endpoint import parse_valkey_url
+
+# Test values: no store uses them, and the record holds them.
+ACL_PASSWORDS = {
+    "brain": "brain-test-password",
+    "agent": "agent-test-password",
+    "metrics": "metrics-test-password",
+    "router": "router-test-password",
+    "sweep": "sweep-test-password",
+}
+# 2026-12-11T00:00:00Z: the clock of each write of the sentinel.
+FIXED_CLOCK = 1_796_947_200.0
+# A key of a request window of a probe installation, as `limits` names it.
+WINDOW_KEY = "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+DELIVERY_KEY = "roadmap:v1:delivery:acl-probe"
+# A script that reads its key, as the moving window scripts of `limits` do.
+SCRIPT = "return redis.call('LLEN', KEYS[1])"
+# How long a client waits for a reply of the server or of the replay.
+REPLY_SECONDS = 10.0
+
+
+def acl_file() -> str:
+    """The aclfile of the store, with the test passwords."""
+    return ROADMAP_STATE_VALKEY_ACL_TEMPLATE.format(**ACL_PASSWORDS)
+
+
+def template_sha256() -> str:
+    """The SHA-256 of the ACL template, which the record keeps."""
+    return hashlib.sha256(ROADMAP_STATE_VALKEY_ACL_TEMPLATE.encode()).hexdigest()
+
+
+def client_as(user: str, port: int) -> valkey.Valkey:
+    """A valkey-py client on a loopback port, as `user`."""
+    return valkey.Valkey(
+        host="127.0.0.1",
+        port=port,
+        username=user,
+        password=ACL_PASSWORDS[user],
+        decode_responses=True,
+        socket_timeout=REPLY_SECONDS,
+    )
+
+
+def _auth(client: valkey.Valkey, user: str) -> None:
+    client.execute_command("AUTH", user, ACL_PASSWORDS[user])
+
+
+def _refusal(call: Callable[[], Any]) -> str:
+    """The class of the error that a call raises, or `none`."""
+    try:
+        call()
+    except ResponseError as exc:
+        return type(exc).__name__
+    return "none"
+
+
+def _product(client: valkey.Valkey) -> ValkeyClient:
+    """The client of the product over the one connection of `client`, so a later `AUTH` applies
+    to it too."""
+    return ValkeyClient(
+        parse_valkey_url("valkey://127.0.0.1", setting="roadmap.state.url"),
+        timeout=REPLY_SECONDS,
+        connection_pool=client.connection_pool,
+    )
+
+
+def router_writes_the_sentinel(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router writes the sentinel with NX and no TTL, and reads it."""
+    first = client.set(SENTINEL_KEY, "2026-12-11T00:00:00+00:00", nx=True)
+    second = client.set(SENTINEL_KEY, "again", nx=True)
+    return (
+        first,
+        second,
+        client.exists(SENTINEL_KEY),
+        client.ttl(SENTINEL_KEY),
+        client.delete(SENTINEL_KEY),
+    )
+
+
+def router_is_refused_keys_and_config_get(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`-@dangerous` refuses KEYS and CONFIG GET to router."""
+    return (
+        _refusal(lambda: client.execute_command("KEYS", "roadmap:v1:limits:*")),
+        _refusal(lambda: client.execute_command("CONFIG", "GET", "appendonly")),
+    )
+
+
+def router_runs_the_window_commands(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router runs TIME, SCRIPT LOAD and EVALSHA on a window key, and deletes the exact key."""
+    seconds_and_micros = client.execute_command("TIME")
+    pushed = client.lpush(WINDOW_KEY, "1")
+    sha = client.script_load(SCRIPT)
+    length = client.evalsha(sha, 1, WINDOW_KEY)
+    return len(seconds_and_micros), pushed, len(sha), length, client.delete(WINDOW_KEY)
+
+
+def sweep_reads_the_sentinel(client: valkey.Valkey) -> tuple[Any, ...]:
+    """sweep reads the sentinel under its read selector `%R~roadmap:v1:sentinel`."""
+    client.set(SENTINEL_KEY, "2026-12-11T00:00:00+00:00", nx=True)
+    _auth(client, "sweep")
+    seen = (client.exists(SENTINEL_KEY), client.get(SENTINEL_KEY))
+    _auth(client, "router")
+    return *seen, client.delete(SENTINEL_KEY)
+
+
+def sweep_is_refused_the_writes(client: valkey.Valkey) -> tuple[Any, ...]:
+    """sweep may not SET or PERSIST the sentinel, and may not write a delivery mark."""
+    client.set(SENTINEL_KEY, "2026-12-11T00:00:00+00:00", nx=True)
+    _auth(client, "sweep")
+    refusals = (
+        _refusal(lambda: client.set(SENTINEL_KEY, "x")),
+        _refusal(lambda: client.persist(SENTINEL_KEY)),
+        _refusal(lambda: client.set(DELIVERY_KEY, "1", ex=5)),
+    )
+    _auth(client, "router")
+    return *refusals, client.exists(DELIVERY_KEY), client.delete(SENTINEL_KEY)
+
+
+def agent_writes_no_key(client: valkey.Valkey) -> tuple[Any, ...]:
+    """agent reads the brain keys with read commands only, and writes no key."""
+    return (
+        _refusal(lambda: client.hset("roadmap:v1:brain-item:probe", "f", "v")),
+        client.hget("roadmap:v1:brain-item:probe", "f"),
+    )
+
+
+def metrics_reads_appendonly(client: valkey.Valkey) -> tuple[Any, ...]:
+    """metrics reads `appendonly` with CONFIG GET, and may not read a key."""
+    return (
+        client.config_get("appendonly"),
+        _refusal(lambda: client.exists(SENTINEL_KEY)),
+    )
+
+
+def router_writes_and_sweep_requires_the_sentinel(client: valkey.Valkey) -> tuple[Any, ...]:
+    """`SharedState.write_sentinel` as router, then `require_sentinel` and `round_hold` as sweep,
+    as the Service writes it and a stage or runner Job reads it."""
+    product = _product(client)
+    wrote = SharedState(product, "init", clock=lambda: FIXED_CLOCK).write_sentinel()
+    _auth(client, "sweep")
+    sweep = SharedState(product, "4563", clock=lambda: FIXED_CLOCK)
+    sweep.require_sentinel()
+    hold = sweep.round_hold()
+    _auth(client, "router")
+    return wrote, hold, client.delete(SENTINEL_KEY)
+
+
+def check_writes_the_sentinel_as_router(client: valkey.Valkey) -> tuple[Any, ...]:
+    """The sentinel row of `devops k8s valkey-roadmap-check --init-sentinel` as router, on a store
+    with no sentinel: the row writes it, and `EXISTS` then gives 1 (#9468)."""
+    from devops_cli.commands.k8s.valkey_roadmap_check import Row, StoreClients, run_store_rows
+
+    (row,) = run_store_rows(
+        StoreClients(user=_product(client)),
+        [Row.SENTINEL],
+        installation="check",
+        init_sentinel=True,
+        clock=lambda: FIXED_CLOCK,
+    )
+    return row.result, row.passed, client.exists(SENTINEL_KEY), client.delete(SENTINEL_KEY)
+
+
+@dataclass(frozen=True)
+class AclScenario:
+    """A scenario: its name, the user that it connects as, and its calls."""
+
+    name: str
+    user: str
+    run: Callable[[valkey.Valkey], tuple[Any, ...]]
+
+
+ACL_SCENARIOS: tuple[AclScenario, ...] = (
+    AclScenario("router_writes_the_sentinel", "router", router_writes_the_sentinel),
+    AclScenario(
+        "router_is_refused_keys_and_config_get", "router", router_is_refused_keys_and_config_get
+    ),
+    AclScenario("router_runs_the_window_commands", "router", router_runs_the_window_commands),
+    AclScenario("sweep_reads_the_sentinel", "router", sweep_reads_the_sentinel),
+    AclScenario("sweep_is_refused_the_writes", "router", sweep_is_refused_the_writes),
+    AclScenario("agent_writes_no_key", "agent", agent_writes_no_key),
+    AclScenario("metrics_reads_appendonly", "metrics", metrics_reads_appendonly),
+    AclScenario(
+        "router_writes_and_sweep_requires_the_sentinel",
+        "router",
+        router_writes_and_sweep_requires_the_sentinel,
+    ),
+    AclScenario(
+        "check_writes_the_sentinel_as_router", "router", check_writes_the_sentinel_as_router
+    ),
+)

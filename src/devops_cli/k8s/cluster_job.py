@@ -78,6 +78,10 @@ DEFAULT_TEMPLATE = JobTemplate(cronjob="devops-cli", container="devops-cli")
 RUNNER_TEMPLATE = JobTemplate(cronjob="devops-cli-runner", container="runner")
 STAGE_TEMPLATE = JobTemplate(cronjob="roadmap-stage", container="stage")
 PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-planner-run", container="runner")
+# The Job of `devops k8s valkey-roadmap-check`, which runs the store rows in namespace devops as
+# the ACL users router, sweep and metrics (#9468). `TemplateName` has no member for it, so
+# `devops k8s run-job` cannot start it with other args.
+VALKEY_ROADMAP_CHECK_TEMPLATE = JobTemplate(cronjob="valkey-roadmap-check", container="check")
 # The pod label of a planner run Job: the deny-all NetworkPolicy and the admission policy select
 # it, and no egress allow policy does (ADR 0061, #4003).
 PLANNER_NAME_LABEL_VALUE = "devops-cli-planner-run"

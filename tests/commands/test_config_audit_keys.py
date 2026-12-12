@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 36)
+    ) == (True, True, True, 38)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -105,7 +105,9 @@ def test_config_audit_keys_json_output() -> None:
         "tf.github_reader.private_key" in keys,
         "infra.ssh_private_key" in keys,
         "openrouter.management_key" in keys,
-    ) == (True,) * 27
+        "roadmap.state.sweep_password" in keys,
+        "roadmap.state.metrics_password" in keys,
+    ) == (True,) * 29
 
 
 def test_config_audit_keys_table_rendering() -> None:

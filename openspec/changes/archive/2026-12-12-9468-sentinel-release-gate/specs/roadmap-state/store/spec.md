@@ -1,0 +1,114 @@
+## ADDED Requirements
+
+### Requirement: A new Service pod reports ready only after it reads the sentinel or holds the rows Lease
+A pod of the roadmap Service with a store and the Lease `roadmap-service-rows` SHALL report ready only after `EXISTS roadmap:v1:sentinel` gives 1 as its own user, or after it holds the Lease. Until then it SHALL read again each `CONST_SERVICE_START_GATE_RETRY_SECONDS` and stay healthy. The gate SHALL open one time only. A pod with no store or no Lease SHALL report ready at once.
+
+#### Scenario: A standby pod on a store with no sentinel
+- **WHEN** a test starts the Service app with a Lease that another pod holds and an in-memory store that holds no sentinel
+- **THEN** after 3 reads of the gate `/readyz` gives 503, `/healthz` gives 200, and the other pod keeps the Lease
+
+#### Scenario: The sentinel write opens the gate
+- **WHEN** a test writes the sentinel while the standby pod waits
+- **THEN** `/readyz` gives 200 at a later read, and the pod logs one wait line and one open line
+
+#### Scenario: The pod takes the Lease
+- **WHEN** the other pod gives the Lease back while the store holds no sentinel
+- **THEN** the standby pod takes the Lease and `/readyz` gives 200
+
+#### Scenario: A store that does not answer
+- **WHEN** a test starts the standby pod while the in-memory store does not answer
+- **THEN** `/readyz` gives 503 until the store answers with its sentinel
+
+#### Scenario: A later loss of the store
+- **WHEN** the gate opened and the store then stops to answer
+- **THEN** the gate reads no more, and `/readyz` gives 200
+
+#### Scenario: A gate that ends with an error
+- **WHEN** a read of the gate raises an error that is not a refusal of the store
+- **THEN** the gate ends with the pod unready, and `/healthz` gives 503
+
+#### Scenario: The live release
+- **WHEN** after the next release an agent reads `kubectl -n devops get rs -l app.kubernetes.io/name=roadmap-service` and the log of the new pod
+- **THEN** the new ReplicaSet has 1 ready pod, the old one has 0, and the log holds `The start gate of the Service opened`
+
+### Requirement: The check runs each row of the store with its own error
+With `--in-cluster`, `devops k8s valkey-roadmap-check` SHALL run the rows of the store in its process, in the order `sentinel`, `acl`, `appendonly`, `clock-skew` and `shared-window`, and `--only <row>` SHALL select rows. An error of a row SHALL make that row FAIL and SHALL NOT stop a later row.
+
+#### Scenario: The first write survives a later failure
+- **WHEN** a test runs the command with `--in-cluster --init-sentinel` on an empty store and no password of `metrics`
+- **THEN** the store holds the sentinel, the appendonly row names `DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD`, and the command exits 1
+
+### Requirement: The check exits 0, 75 or 1
+The command SHALL exit 0 when each row passes, 75 when each failed row failed because the store did not answer, and 1 in each other case, also for a refused password.
+
+#### Scenario: A store with no sentinel
+- **WHEN** a test runs the command with `--in-cluster --only sentinel` over an in-memory store that holds no sentinel
+- **THEN** the command names `roadmap:v1:sentinel` and exits 1
+
+#### Scenario: A store that does not answer
+- **WHEN** a test runs the command with `--in-cluster --only sentinel` against a port that refuses each connection
+- **THEN** the command says that the store did not answer and exits 75
+
+### Requirement: The check reads the store as router, sweep and metrics
+The sentinel row SHALL read `EXISTS roadmap:v1:sentinel` as the user of `roadmap.state.username`, and also as `sweep` when `roadmap.state.sweep_password` is set. The acl row SHALL pass only when `sweep` gets `NOPERM` for a write of a delivery mark and for `PERSIST roadmap:v1:sentinel`. The appendonly row SHALL read as `metrics`.
+
+#### Scenario: A sweep user that may write the sentinel
+- **WHEN** a test runs the row `acl` with a `sweep` client that admits `PERSIST roadmap:v1:sentinel`
+- **THEN** the row fails and the command exits 1
+
+#### Scenario: The first write as router under the ACL
+- **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords, and runs the sentinel row with `init_sentinel=True` as `router` on a store that holds no sentinel
+- **THEN** the row passes and says that it wrote the sentinel, and `EXISTS roadmap:v1:sentinel` gives 1
+
+### Requirement: The shared-window row deletes its probe keys
+The shared-window row SHALL delete the exact keys of its probe installation, and SHALL send no `KEYS`.
+
+#### Scenario: The probe keys of the shared window
+- **WHEN** a test runs the row `shared-window` as `router` and `sweep` on a store that holds a window of another installation
+- **THEN** no key of the probe stays, the window of the other installation stays, and no client sends `KEYS`
+
+### Requirement: The check runs the rows of the store in a Job from a workstation
+With no `--in-cluster`, the command SHALL probe the perimeter from a pod of namespace `default` and run the rows of the store in a Job of CronJob `valkey-roadmap-check`, with no `roadmap.state.url` on the workstation. No password SHALL be in its output or in its dry run.
+
+#### Scenario: The run on a workstation
+- **WHEN** a test runs the command with no `--in-cluster`, and the check Job exits 75
+- **THEN** the command starts the Job from template `valkey-roadmap-check` with `--in-cluster`, waits for it, and exits 75
+
+## MODIFIED Requirements
+
+### Requirement: valkey-roadmap keeps its data on disk and evicts no key
+The settings of the store SHALL set `appendonly yes`, `appendfsync everysec` and `maxmemory-policy noeviction`. The claim of the store SHALL request 2Gi of the storage class `local-path`, and the pod SHALL have the required node affinity that keeps it off a control-plane node.
+
+#### Scenario: The live settings
+- **WHEN** after the merge an agent runs `uv run devops k8s valkey-roadmap-check --only appendonly`, and reads `kubectl -n devops get pvc valkey-data-roadmap`
+- **THEN** the row `appendonly` passes as the user `metrics` in the Job of CronJob `valkey-roadmap-check`, the claim is bound with 2Gi, and no password is in a command line or in the output
+
+### Requirement: The default user of valkey-roadmap is off and each user holds the keys of its role
+The aclfile of the store SHALL hold `user default off`. The user `brain` SHALL hold `~roadmap:v1:brain-*` with `+@all -@dangerous`. The user `agent` SHALL hold `%R~roadmap:v1:brain-*` with `+@read +@connection -@dangerous`. The user `metrics` SHALL hold no key pattern and only the commands `info`, `config|get`, `latency|latest`, `latency|histogram`, `slowlog|len`, `slowlog|get`, `commandlog|len`, `command|info` and `client|setname`. Each other user SHALL be one that this capability names.
+
+#### Scenario: The aclfile of a plan
+- **WHEN** a test plans the push of `devops/valkey-roadmap-auth` on the fake cluster with an empty keyring
+- **THEN** the lines of `users.acl` are `user default off` and one `user <name> on` line for each of `brain`, `agent`, `metrics`, `router` and `sweep` with the patterns and the commands of this capability, in this order
+
+#### Scenario: A connection with no user
+- **WHEN** after the merge an agent runs `kubectl -n devops exec deploy/valkey-roadmap -c valkey -- valkey-cli ping`
+- **THEN** the command prints `NOAUTH Authentication required.`
+
+#### Scenario: The agent user writes no key
+- **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords, and sends `HSET roadmap:v1:brain-item:probe f v` as `agent`
+- **THEN** the server refuses the command with `NOPERM`, and the record holds the SHA-256 of the template
+
+### Requirement: The users router and sweep reach the coordination keys
+`router` SHALL hold `brain-*`, `limits:*`, `hold:*`, `halt:*`, `delivery:*`, `sentinel`, `roadmap:pause`, `sched:*`, `intake:*`, `release:*`, and `failures:*` under `roadmap:v1:` with `+@all -@dangerous`. `sweep` SHALL hold `limits:*`, `hold:*`, `halt:*`, `intake:*`, and `failures:*`, plus read-only `sentinel` and `brain-*`, with `+@all -@dangerous`. Neither user SHALL hold `~roadmap:v1:*` (#4565).
+
+#### Scenario: The lines of the two users
+- **WHEN** a test plans the push of `devops/valkey-roadmap-auth` on the fake cluster with an empty keyring
+- **THEN** the fifth and the sixth line of `users.acl` are the `user router on` line and the `user sweep on` line with these patterns and `+@all -@dangerous`, and neither holds `~roadmap:v1:*`
+
+#### Scenario: The sweep user writes no sentinel
+- **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords, and sends `SET roadmap:v1:sentinel x`, `PERSIST roadmap:v1:sentinel` and `SET roadmap:v1:delivery:acl-probe 1 EX 5` as `sweep`
+- **THEN** the server refuses each command with `NOPERM`, and `EXISTS roadmap:v1:sentinel` as `sweep` gives 1
+
+#### Scenario: The live ACL rows
+- **WHEN** after the merge an agent runs `uv run devops k8s valkey-roadmap-check --only acl --only sentinel`
+- **THEN** the Job of CronJob `valkey-roadmap-check` reads each password from a `secretKeyRef`, both rows pass, and no password is in a command line or in the output

@@ -38,8 +38,8 @@ The `sweep`, `brain`, and `agent` users SHALL each hold only the Valkey key pref
 - **THEN** The line holds `~valkey:rag:*` and `%R~valkey:brain:v1:fact:*`, and no pattern that matches `valkey:roadmap:*` (while `sweep` holds `roadmap`, `gh`, `rag`, `brain`, `threat_intel` and `brain` holds `~valkey:brain:*` and `%R~valkey:roadmap:*`)
 
 #### Scenario: Agent refuses a roadmap key
-- **WHEN** A person runs `kubectl -n llm exec deploy/valkey-devops -c valkey -- valkey-cli --user agent --pass "$AGENT_PASSWORD" --no-auth-warning GET valkey:roadmap:probe` with the `agent` password of Secret `llm/valkey-devops-auth`
-- **THEN** The command prints an error that starts with `NOPERM` and reads no value
+- **WHEN** A person starts a pod of namespace `devops` that the network policies of `valkey-devops` admit, with the env `VALKEYCLI_AUTH` from `secretKeyRef` of Secret `devops-cli` key `VALKEY_AGENT_PASSWORD`, which `devops k8s push-secrets` copies from the key `agent` of `llm/valkey-devops-auth`, and runs `valkey-cli -h valkey-devops.llm.svc.cluster.local --user agent GET valkey:roadmap:probe` in it with no `--pass`
+- **THEN** The command prints an error that starts with `NOPERM` and reads no value, and no password is in a command line or in the output
 
 #### Scenario: Metrics user line
 - **WHEN** A person runs `kubectl -n llm exec deploy/valkey-devops -c valkey -- sh -c "grep '^user metrics ' /run/valkey/users.acl"`

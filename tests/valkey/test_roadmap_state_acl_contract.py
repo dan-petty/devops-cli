@@ -1,0 +1,150 @@
+"""The ACL users of `valkey-roadmap` on the recorded replies of a real `valkey-server` (#9468).
+
+Each scenario of `tests/support/valkey_acl_scenarios.py` runs through a real valkey-py client over
+`RecordedValkey`, which replays the replies of a `valkey-server` that loaded the aclfile of
+`ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords. The record keeps the SHA-256 of the
+template, so a change of an ACL line fails here until somebody records again. These replies are
+the premise of the release gate of the Service (ADR 0068): sweep reads the sentinel under its read
+selector, and router writes it. They also prove the refusals that `devops k8s valkey-roadmap-check`
+reads in its acl row, with no password of the store in git or on a command line.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+import valkey
+
+from tests.support.valkey_acl_scenarios import (
+    ACL_SCENARIOS,
+    AclScenario,
+    client_as,
+    template_sha256,
+)
+from tests.support.valkey_replay import ACL_RECORD, RecordedValkey
+
+EXPECTED: dict[str, tuple[Any, ...]] = {
+    "router_writes_the_sentinel": (True, None, 1, -1, 1),
+    "router_is_refused_keys_and_config_get": ("NoPermissionError", "NoPermissionError"),
+    "router_runs_the_window_commands": (2, 1, 40, 1, 1),
+    "sweep_reads_the_sentinel": (1, "2026-12-11T00:00:00+00:00", 1),
+    "sweep_is_refused_the_writes": (
+        "NoPermissionError",
+        "NoPermissionError",
+        "NoPermissionError",
+        0,
+        1,
+    ),
+    "agent_writes_no_key": ("NoPermissionError", None),
+    "metrics_reads_appendonly": ({"appendonly": "no"}, "NoPermissionError"),
+    "router_writes_and_sweep_requires_the_sentinel": (True, None, 1),
+    "check_writes_the_sentinel_as_router": ("written on a new store", True, 1, 1),
+}
+
+
+def _record() -> dict[str, Any]:
+    import json
+
+    record: dict[str, Any] = json.loads(ACL_RECORD.read_text(encoding="utf-8"))
+    return record
+
+
+def _replay(scenario: AclScenario) -> tuple[tuple[Any, ...], list[str], int]:
+    with RecordedValkey(_record()["scenarios"][scenario.name]) as server:
+        client = client_as(scenario.user, server.port)
+        try:
+            seen = scenario.run(client)
+        finally:
+            client.close()
+    return seen, server.unexpected, server.remaining
+
+
+def _scenario(name: str) -> AclScenario:
+    (scenario,) = [s for s in ACL_SCENARIOS if s.name == name]
+    return scenario
+
+
+def test_the_acl_record_matches_the_template() -> None:
+    """The record is of the ACL template, of the locked valkey-py and of each scenario."""
+    record = _record()
+    assert (
+        record["acl_template_sha256"],
+        record["valkey_py"],
+        sorted(record["scenarios"]),
+    ) == (template_sha256(), valkey.__version__, sorted(s.name for s in ACL_SCENARIOS))
+
+
+def test_router_writes_the_sentinel_with_nx_and_reads_it() -> None:
+    assert _replay(_scenario("router_writes_the_sentinel")) == (
+        EXPECTED["router_writes_the_sentinel"],
+        [],
+        0,
+    )
+
+
+def test_router_is_refused_keys_and_config_get() -> None:
+    assert _replay(_scenario("router_is_refused_keys_and_config_get")) == (
+        EXPECTED["router_is_refused_keys_and_config_get"],
+        [],
+        0,
+    )
+
+
+def test_router_deletes_an_exact_window_key_and_runs_time_script_load_and_evalsha() -> None:
+    assert _replay(_scenario("router_runs_the_window_commands")) == (
+        EXPECTED["router_runs_the_window_commands"],
+        [],
+        0,
+    )
+
+
+def test_sweep_reads_the_sentinel_under_its_read_selector() -> None:
+    """The premise of the gate: sweep holds `%R~roadmap:v1:sentinel`, and EXISTS gives 1."""
+    assert _replay(_scenario("sweep_reads_the_sentinel")) == (
+        EXPECTED["sweep_reads_the_sentinel"],
+        [],
+        0,
+    )
+
+
+def test_sweep_is_refused_set_and_persist_of_the_sentinel_and_a_delivery_write() -> None:
+    assert _replay(_scenario("sweep_is_refused_the_writes")) == (
+        EXPECTED["sweep_is_refused_the_writes"],
+        [],
+        0,
+    )
+
+
+def test_agent_writes_no_key() -> None:
+    assert _replay(_scenario("agent_writes_no_key")) == (EXPECTED["agent_writes_no_key"], [], 0)
+
+
+def test_metrics_reads_config_get_appendonly() -> None:
+    assert _replay(_scenario("metrics_reads_appendonly")) == (
+        EXPECTED["metrics_reads_appendonly"],
+        [],
+        0,
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_write_sentinel_as_router_then_require_sentinel_as_sweep_passes() -> None:
+    """`SharedState.write_sentinel` as router, then `require_sentinel` and `round_hold` as sweep,
+    raise nothing: a stage or runner Job finds the sentinel that the Service wrote."""
+    assert _replay(_scenario("router_writes_and_sweep_requires_the_sentinel")) == (
+        EXPECTED["router_writes_and_sweep_requires_the_sentinel"],
+        [],
+        0,
+    )
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_init_sentinel_as_router_leaves_exists_sentinel_1() -> None:
+    """`run_store_rows` with `init_sentinel=True` as router writes the sentinel under the ACL of
+    the template, and `EXISTS roadmap:v1:sentinel` then gives 1 (#9468, criterion c)."""
+    assert _replay(_scenario("check_writes_the_sentinel_as_router")) == (
+        EXPECTED["check_writes_the_sentinel_as_router"],
+        [],
+        0,
+    )

@@ -31,13 +31,22 @@ def test_record_docker_engine_runs() -> None:
 
 @pytest.mark.record
 @pytest.mark.live()
-def test_record_valkey_runs() -> None:
-    """Record Valkey contract exchanges inside pytest isolation."""
-    from tests.support.valkey_recording import RECORD, record_scenarios
+@pytest.mark.parametrize(
+    ("record", "variable", "default"),
+    [
+        pytest.param("contract", "DEVOPS_CLI_VALKEY_RECORD_PORT", "6390", id="contract"),
+        pytest.param("acl", "DEVOPS_CLI_VALKEY_ACL_RECORD_PORT", "6391", id="acl"),
+    ],
+)
+def test_record_valkey_runs(record: str, variable: str, default: str) -> None:
+    """Record the Valkey contract exchanges, or the ACL exchanges of `valkey-roadmap` (#9468),
+    inside pytest isolation. Each record reads the loopback port of its own server from its
+    variable."""
+    from tests.support.valkey_recording import record_acl_scenarios, record_scenarios
 
-    port = int(os.environ.get("DEVOPS_CLI_VALKEY_RECORD_PORT", "6390"))
-    record_scenarios(port)
-    assert RECORD.is_file()
+    recorders = {"contract": record_scenarios, "acl": record_acl_scenarios}
+    written = recorders[record](int(os.environ.get(variable, default)))
+    assert written.is_file()
 
 
 @pytest.mark.record

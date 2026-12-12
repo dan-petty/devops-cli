@@ -118,6 +118,18 @@ CREDENTIALS: tuple[Credential, ...] = (
         "(stored in OS keyring)",
     ),
     Credential(
+        "roadmap.state.sweep_password",
+        "Password of the ACL user sweep of the roadmap state Valkey, which only "
+        "`devops k8s valkey-roadmap-check` reads; its Job gets it from Secret "
+        "devops/valkey-roadmap-auth (stored in OS keyring)",
+    ),
+    Credential(
+        "roadmap.state.metrics_password",
+        "Password of the ACL user metrics of the roadmap state Valkey, which only "
+        "`devops k8s valkey-roadmap-check` reads; its Job gets it from Secret "
+        "devops/valkey-roadmap-auth (stored in OS keyring)",
+    ),
+    Credential(
         "gitea.admin_password",
         "Password of Gitea's admin user, which `devops k8s push-secrets` writes to Secret "
         "gitea/gitea-admin (stored in OS keyring)",

@@ -517,7 +517,17 @@ class K8sCommandHelp:
         "GitHub App installation id used for the shared window and sentinel check."
     )
     valkey_roadmap_check_init_sentinel: str = (
-        "Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store."
+        "Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store, then read it again. "
+        "Use it only after the owner names the write (docs/CLUSTER.md, valkey-roadmap)."
+    )
+    valkey_roadmap_check_in_cluster: str = (
+        "Run the rows of the store here, with the user and the password of roadmap.state, in place "
+        "of the perimeter probe and the check Job. The Job of CronJob valkey-roadmap-check sets this "
+        "option, and a person does not."
+    )
+    valkey_roadmap_check_only: str = (
+        "Run only this row: perimeter, sentinel, acl, appendonly, clock-skew or shared-window. "
+        "Repeat the option for more rows. With no option, each row runs."
     )
     mcp_server_check_local_port: str = "Local port of the kubectl port-forward to Service mcp-server. Use a port that no program holds."
     image_pins_managed: str = (

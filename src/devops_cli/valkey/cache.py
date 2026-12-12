@@ -415,3 +415,24 @@ def install_roadmap_state_tier(tier: ValkeyCacheTier | None) -> None:
 def reset_roadmap_state_tier() -> None:
     """Drop the tier of the roadmap state, so the next `roadmap_state_tier` builds it again."""
     _ROADMAP_STATE_TIER.reset()
+
+
+def roadmap_state_client_as(user: str, password: str) -> ValkeyClient | None:
+    """A client of the Valkey that `roadmap.state.url` names, as the ACL user `user` with
+    `password`; None when the setting names no Valkey (#9468).
+
+    The client has the vetted connection and the timeouts of the tier of the roadmap state, but no
+    breaker: `devops k8s valkey-roadmap-check` reads the store as a second user, and each failure
+    must show. It makes no DNS lookup and opens no connection.
+    """
+    settings = load_settings()
+    endpoint = settings.roadmap.state.endpoint
+    if endpoint is None:
+        return None
+    timeout = settings.valkey.timeout
+    return ValkeyClient(
+        endpoint,
+        credential_provider=_SettingsValkeyCredentialProvider(lambda: user, lambda: password),
+        timeout=timeout,
+        connect_timeout=min(timeout, DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS),
+    )

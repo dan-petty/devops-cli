@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.337.0](https://github.com/dan-petty/devops-cli/compare/v0.336.3...v0.337.0) (2026-12-12)
+
+
+### Features
+
+* **monitoring:** chart the soft-cap extensions ([#9505](https://github.com/dan-petty/devops-cli/issues/9505)) ([e1efb98](https://github.com/dan-petty/devops-cli/commit/e1efb9814c14d60d7bc34283833ca237c1b2a1c5))
+
 ## [0.336.3](https://github.com/dan-petty/devops-cli/compare/v0.336.2...v0.336.3) (2026-12-12)
 
 
