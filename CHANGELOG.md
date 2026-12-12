@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.6](https://github.com/dan-petty/devops-cli/compare/v0.339.5...v0.339.6) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** use the shared Renovate Python hold rule ([#9592](https://github.com/dan-petty/devops-cli/issues/9592)) ([7834b07](https://github.com/dan-petty/devops-cli/commit/7834b07ca3b91ff64b7819f824ff0b528b9b3473)), closes [#9591](https://github.com/dan-petty/devops-cli/issues/9591)
+* **roadmap:** count every failed attempt in the job grades ([#9583](https://github.com/dan-petty/devops-cli/issues/9583)) ([4c123e8](https://github.com/dan-petty/devops-cli/commit/4c123e8197cc33bed98ec8db2ec0e3fa93a42667)), closes [#9575](https://github.com/dan-petty/devops-cli/issues/9575) [#9542](https://github.com/dan-petty/devops-cli/issues/9542)
+* **roadmap:** let a refine retry clear its stop ([#9586](https://github.com/dan-petty/devops-cli/issues/9586)) ([5180eda](https://github.com/dan-petty/devops-cli/commit/5180edaff0d59e1a0db3b238365069e6416925b4)), closes [#9576](https://github.com/dan-petty/devops-cli/issues/9576) [#9579](https://github.com/dan-petty/devops-cli/issues/9579) [#9580](https://github.com/dan-petty/devops-cli/issues/9580)
+
 ## [0.339.5](https://github.com/dan-petty/devops-cli/compare/v0.339.4...v0.339.5) (2026-12-12)
 
 
