@@ -377,9 +377,30 @@ The form check `unrunnable_command` SHALL fail a proposal whose criterion `when`
 
 ### Requirement: A command that a criterion adds or rejects needs no resolution
 
-A command that the problem statement, or the name or the requirement of any criterion, names, a command after a negation word and a command that the mark `(target)` or `(example)` follows SHALL pass the form check `unrunnable_command`.
+A `devops` command, or a hook that the `.pre-commit-config.yaml` of the commit does not hold, that the problem statement, or the name or the requirement of any criterion, names, one after a negation word and one that the mark `(target)` or `(example)` follows SHALL pass the form check `unrunnable_command`. A hook of the config that a command runs in a stage that it does not run in SHALL still fail.
 
 #### Scenario: A command that the criterion adds or rejects
 
 - **WHEN** `form_checks` reads a criterion whose requirement names `devops ci` *(example)*
 - **THEN** it holds no `unrunnable_command`
+
+#### Scenario: A hook that the requirement names
+
+- **WHEN** `form_checks` reads a criterion that runs `pre-commit run sloth-render`, whose requirement names the hook `sloth-render`, with no such hook in the config
+- **THEN** it holds no `unrunnable_command`, and the same command with no requirement that names the hook holds it
+
+#### Scenario: A stage mismatch of a hook of the config
+
+- **WHEN** `form_checks` reads a criterion that runs `pre-commit run kube-linter` in the stage `pre-commit`, whose requirement names `kube-linter`, with the hook in the stage `manual` only
+- **THEN** it holds `unrunnable_command`
+
+### Requirement: The unknown_path failure says how to clear it
+The failure text of the check `unknown_path` SHALL name each missing path and say to write `*(target)*` right after a path that the change creates, and to correct a path that exists elsewhere. The task files of the proposal step SHALL say that a `when` or a `then` that names a file that the change creates marks it `*(target)*`, and that a command that serves only as test input, or that must fail, is marked `*(example)*`.
+
+#### Scenario: A round that cites a file that the change creates
+- **WHEN** a proposal cites `.github/workflows/labels.yml` in a `when`, the commit tree has no such path, and no mark follows it
+- **THEN** refine records `refine.failed_check` `unknown_path`, and `refine.failure` names the path, `*(target)*` and the correction of a path that exists elsewhere
+
+#### Scenario: A criterion with a marked path
+- **WHEN** `form_check_details` reads a criterion that names `src/new_file.py` *(target)* in its `when`
+- **THEN** it returns no detail
