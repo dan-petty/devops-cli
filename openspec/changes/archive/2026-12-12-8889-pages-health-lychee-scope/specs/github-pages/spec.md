@@ -13,3 +13,10 @@ A `lychee` run that does not end in `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEO
 #### Scenario: The lychee call times out
 - **WHEN** the `lychee` call raises `subprocess.TimeoutExpired`
 - **THEN** the step raises a `ToolExecutionError` that starts with `lychee did not finish in 900 s` and holds no secret of the output, and `devops roadmap step pages-health` exits 1, prints `Could not audit Pages health`, prints no `UNEXPECTED_ERROR` and writes `result=failed`
+
+### Requirement: A lychee run with no report is a named tool error
+The internal 404 check SHALL accept only the `lychee` exit codes 0 and 2, with a JSON object on stdout. Another exit code, output that is not JSON, or JSON that is not an object SHALL stop the step with a `ToolExecutionError`. The error SHALL name `lychee`, the exit code and the masked end of its output. The command SHALL exit 1 and write `result=failed`.
+
+#### Scenario: An input page of lychee answers 404
+- **WHEN** `lychee` exits 1 with no stdout and the stderr `Error: Cannot read input content from URL: status code 404 Not Found`
+- **THEN** the step raises a `ToolExecutionError` that starts with `lychee failed (exit code 1)` and holds no secret of the output, and `devops roadmap step pages-health` exits 1, prints `Could not audit Pages health`, prints no `UNEXPECTED_ERROR` and writes `result=failed`

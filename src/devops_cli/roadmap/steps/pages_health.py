@@ -9,7 +9,10 @@ lychee checks only the links of the site host: an `--include` pattern of the sch
 over `--exclude .*`, which excludes every other link (#8889). One page of the site can hold
 thousands of github.com links, and with no scope the unauthenticated run did not end in 30 min.
 A lychee run that does not end in `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS` stops the
-step with a `ToolExecutionError` that names lychee and the masked end of its output.
+step with a `ToolExecutionError` that names lychee and the masked end of its output. So does a run
+with another exit code than 0 or 2, or with output that is not a JSON object: lychee exits 1 with
+no report when one input page answers 404, and zero findings from that run would close open
+finding issues (#8889).
 """
 
 from __future__ import annotations
@@ -72,8 +75,11 @@ _FAILED_CONCLUSIONS: Final[frozenset[str]] = frozenset(
 _FAILED_STATUSES: Final[frozenset[str]] = frozenset({"errored", "failure", "failed"})
 _STALE_THRESHOLD: Final[timedelta] = timedelta(hours=24)
 _WORKFLOW_DIR: Final[str] = ".github/workflows"
-# The characters of the end of the lychee output that the error of a run past its time limit holds.
+# The characters of the end of the lychee output that the error of a failed run holds.
 _LYCHEE_OUTPUT_TAIL_CHARS: Final[int] = 300
+# lychee 0.24 exits 0 when no link fails and 2 when a link fails, with the JSON report on stdout.
+# It exits 1 on a bad input or a run error and 3 on a bad configuration file, with no report.
+_LYCHEE_REPORT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 2})
 
 
 @dataclass(frozen=True)
@@ -623,15 +629,7 @@ def _internal_404_url(item: Any, site_url: str) -> str | None:
     return None
 
 
-def _extract_lychee_404_urls(stdout: str, site_url: str) -> tuple[str, ...]:
-    if not stdout.strip():
-        return ()
-    try:
-        payload = json.loads(stdout)
-    except json.JSONDecodeError:
-        return ()
-    if not isinstance(payload, dict):
-        return ()
+def _extract_lychee_404_urls(payload: dict[str, Any], site_url: str) -> tuple[str, ...]:
     found = [
         matched
         for map_key in ("fail_map", "error_map")
@@ -652,17 +650,31 @@ def _lychee_scope_pattern(site_url: str) -> str:
     return rf"(?i)^{re.escape(f'{base.scheme}://{base.netloc}')}(?:[/?#]|$)"
 
 
-def _lychee_timed_out(exc: subprocess.TimeoutExpired) -> ToolExecutionError:
-    """The error of a lychee run past its time limit (#8889): the limit and the end of its output
-    on one line, masked, as the check tool errors of `docs-audit` are. The full output is masked
-    before the join and the cut, so the cut cannot hide a secret from the masker."""
-    raw = exc.stderr if exc.stderr else exc.output
+def _lychee_failed(what: str, raw: str | bytes | None) -> ToolExecutionError:
+    """The error of a failed lychee run (#8889): what went wrong and the end of its output on one
+    line, masked, as the check tool errors of `docs-audit` are. The full output is masked before
+    the join and the cut, so the cut cannot hide a secret from the masker."""
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
     output = " ".join(mask_secrets(text).split())
     tail = output[-_LYCHEE_OUTPUT_TAIL_CHARS:] if output else "no output"
-    return ToolExecutionError(
-        f"lychee did not finish in {exc.timeout:g} s: {tail}", tool_name="lychee"
-    )
+    return ToolExecutionError(f"lychee {what}: {tail}", tool_name="lychee")
+
+
+def _lychee_report(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    """The JSON report of a lychee run (#8889). Another exit code than 0 or 2, output that is not
+    JSON, or JSON that is not an object is an error of lychee, not a report with no findings."""
+    output = proc.stderr if (proc.stderr or "").strip() else proc.stdout
+    if proc.returncode not in _LYCHEE_REPORT_EXIT_CODES:
+        raise _lychee_failed(f"failed (exit code {proc.returncode})", output)
+    try:
+        report = json.loads(proc.stdout or "")
+    except ValueError as exc:
+        raise _lychee_failed(f"printed no JSON (exit code {proc.returncode})", output) from exc
+    if not isinstance(report, dict):
+        raise _lychee_failed(
+            f"printed JSON that is no object (exit code {proc.returncode})", output
+        )
+    return report
 
 
 def _check_404_pages(
@@ -700,8 +712,10 @@ def _check_404_pages(
             timeout=CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
-        raise _lychee_timed_out(exc) from exc
-    broken = _extract_lychee_404_urls(proc.stdout or "", site_url)
+        raise _lychee_failed(
+            f"did not finish in {exc.timeout:g} s", exc.stderr or exc.output
+        ) from exc
+    broken = _extract_lychee_404_urls(_lychee_report(proc), site_url)
     return tuple(
         FindingIssueGroup(
             repo=repo,

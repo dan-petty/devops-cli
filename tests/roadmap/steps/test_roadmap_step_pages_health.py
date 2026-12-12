@@ -536,6 +536,79 @@ def test_a_lychee_run_past_its_time_limit_raises_a_tool_error_with_masked_output
     ) == ("lychee", True, True, False)
 
 
+@pytest.mark.parametrize("returncode", [1, 3])
+def test_a_lychee_exit_code_of_a_run_error_raises_a_tool_error_with_masked_output(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    returncode: int,
+) -> None:
+    """lychee 0.24 exits 0 when no link fails and 2 when a link fails, with the JSON report on
+    stdout. It exits 1 or 3 with no report when an input or its configuration is bad, for example
+    a sitemap page that answers 404. The step stops with a `ToolExecutionError` that names lychee,
+    the exit code and the masked end of its stderr, and does not report zero findings (#8889)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert pages_health_module is not None
+    password = "Zq7xLm2Pv9Rt4Kw8"
+    process_fake.answer(
+        "/usr/local/bin/lychee",
+        ProcessAnswer(
+            returncode=returncode,
+            stdout="",
+            stderr=(
+                f"Error: Cannot read input content from URL https://user:{password}@example.com/"
+                ": status code 404 Not Found"
+            ),
+        ),
+    )
+    _route_site_with_sitemap(github_api)
+
+    with pytest.raises(ToolExecutionError) as caught:
+        pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    message = str(caught.value)
+    assert (
+        caught.value.details.get("tool_name"),
+        message.startswith(f"lychee failed (exit code {returncode})"),
+        "status code 404 Not Found" in message,
+        password in message,
+    ) == ("lychee", True, True, False)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "what"),
+    [
+        (0, "", "printed no JSON"),
+        (0, "not-json", "printed no JSON"),
+        (2, "[]", "printed JSON that is no object"),
+    ],
+)
+def test_a_lychee_report_that_is_no_json_object_raises_a_tool_error(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    returncode: int,
+    stdout: str,
+    what: str,
+) -> None:
+    """With exit code 0 or 2, lychee 0.24 prints its report as a JSON object. Other output is an
+    error of lychee and not a report with no findings (#8889)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert pages_health_module is not None
+    process_fake.answer(
+        "/usr/local/bin/lychee", ProcessAnswer(returncode=returncode, stdout=stdout)
+    )
+    _route_site_with_sitemap(github_api)
+
+    with pytest.raises(ToolExecutionError) as caught:
+        pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
+
+    assert (
+        caught.value.details.get("tool_name"),
+        str(caught.value).startswith(f"lychee {what} (exit code {returncode})"),
+    ) == ("lychee", True)
+
+
 def test_missing_pages_site_returns_no_groups(github_api: GitHubApiFake) -> None:
     """GET /repos/{owner}/{repo}/pages answering 404 yields 0 groups cleanly."""
     assert pages_health_module is not None
@@ -789,14 +862,14 @@ def test_direct_commit_lookup_flags_stale_deploy(
     assert [g.rule for g in res_stale.groups[0].findings] == ["stale-pages-deploy"]
 
 
-def test_legacy_failure_bad_lychee_stdout_and_transport_errors(
+def test_legacy_failure_and_transport_errors(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
 ) -> None:
-    """Verify legacy Pages build failure, Z-suffix timestamps, and bad lychee/network payloads (#5154)."""
+    """Verify legacy Pages build failure, Z-suffix timestamps, and network errors (#5154)."""
     assert pages_health_module is not None
 
-    # 1. Failing legacy Pages build + non-base64 workflow + Z timestamp + invalid JSON lychee output
+    # 1. Failing legacy Pages build + non-base64 workflow + Z timestamp + no page to give lychee
     github_api.route(
         "GET",
         f"/repos/{REPO}/pages",
@@ -831,17 +904,18 @@ def test_legacy_failure_bad_lychee_stdout_and_transport_errors(
     )
     github_api.route("GET", SITE_URL, httpx2.ConnectError)
     github_api.route("GET", f"{SITE_URL}sitemap.xml", httpx2.ConnectError)
-    process_fake.answer("/usr/local/bin/lychee", ProcessAnswer(returncode=0, stdout="not-json"))
+    _allow_lychee(process_fake)
 
     res_legacy = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
     assert [g.key for g in res_legacy.groups] == ["pages:deploy"]
 
 
-def test_builds_404_and_non_dict_lychee_payload_return_empty(
+def test_builds_404_returns_no_groups(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
 ) -> None:
-    """Verify `/pages/builds` 404 and non-dict lychee JSON yield no findings (#5154)."""
+    """Verify `/pages/builds` 404 yields no findings (#5154). A lychee report that is not a JSON
+    object is an error (#8889): see `test_a_lychee_report_that_is_no_json_object_raises_a_tool_error`."""
     assert pages_health_module is not None
 
     github_api.route(
@@ -868,7 +942,7 @@ def test_builds_404_and_non_dict_lychee_payload_return_empty(
         SITE_URL,
         httpx2.Response(200, text="<html><body><a href='docs/a.html'>A</a></body></html>"),
     )
-    process_fake.answer("/usr/local/bin/lychee", ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_lychee(process_fake)
 
     res_list = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
     assert res_list.groups == ()

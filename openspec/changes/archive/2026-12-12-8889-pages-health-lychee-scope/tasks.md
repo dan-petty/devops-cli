@@ -9,7 +9,10 @@
 - [x] 1.3 Run the new argv of lychee 0.24.2 against the 165 sitemap pages of the live site. Run the old argv for at most 300 s.
   - Verification: `$ lychee --format json --no-progress --include '<pattern>' --exclude '.*' --timeout 20 --max-retries 2 <sitemap URLs>` ends in less than 60 s.
 
+- [x] 1.4 Accept only the lychee exit codes 0 and 2 with a JSON object on stdout, and raise `ToolExecutionError` for another result. Add the tests of exit codes 1 and 3, of output that is not a JSON object, and of the CLI exit code and `result=failed`.
+  - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_step_pages_health.py tests/commands/test_roadmap_step_pages_health.py -k lychee`
+
 ## 2. Documents
 
-- [x] 2.1 Give the scope, the limits and the timeout error in the module text of `pages_health.py` and in two new requirements of the `github-pages` spec.
+- [x] 2.1 Give the scope, the limits, the timeout error and the exit code error in the module text of `pages_health.py` and in three new requirements of the `github-pages` spec.
   - Verification: `$ uv run devops docs check`

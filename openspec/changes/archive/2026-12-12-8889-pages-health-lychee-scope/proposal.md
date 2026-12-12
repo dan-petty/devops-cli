@@ -14,12 +14,13 @@ The call used the default time limit of `run_subprocess` (`DEFAULT_SUBPROCESS_TI
 - The argv gets `--timeout` from `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS` (20). It gets `--max-retries` from `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES` (2).
 - The call of `run_subprocess` gets `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS` (900 s). This is less than the 7200 s deadline of the `roadmap-docs` Workflow.
 - A lychee run past its time limit raises a `ToolExecutionError`. The error names lychee, the limit and the masked end of its output. The command prints `Could not audit Pages health: lychee did not finish in 900 s: ...`, exits 1 and writes `result=failed`.
+- The step reads the lychee exit code. lychee 0.24.2 exits 0 or 2 with a JSON report on stdout. It exits 1 or 3 with no report when an input or its configuration is bad, for example when one input page answers 404. The step read each exit code, and output that is not a JSON object, as zero findings. In mode `on`, zero findings close the open finding issues. Now another exit code than 0 or 2, or output that is not a JSON object, raises a `ToolExecutionError` that names lychee, the exit code and the masked end of its output.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `github-pages`: the internal 404 check limits lychee to the links of the site host and to a time limit. A run past the limit is a named tool error.
+- `github-pages`: the internal 404 check limits lychee to the links of the site host and to a time limit. A run past the limit, and a run with no report, is a named tool error.
 
 ## Impact
 
@@ -33,6 +34,7 @@ The call used the default time limit of `run_subprocess` (`DEFAULT_SUBPROCESS_TI
 - `lychee --help` of 0.24.2: `--include` gives "URLs to check (supports regex). Has preference over all excludes", `--timeout` defaults to 20 and `--max-retries` to 3.
 - A local probe page holds an internal 404, an internal 200 and an external github.com 404. With the scope, lychee put the internal 404 in `error_map` (`"code": 404`). It put the github.com link in `excluded_map`. With no scope, it checked the github.com link too.
 - On 2026-12-12 the new argv checked the 165 sitemap pages of the live site in 17.4 s. It found 53,119 links: 8,236 excluded, 44,882 good and 1 internal 404. The old argv did not end in 300 s.
+- lychee 0.24.2 ran against a local HTTP server. With an input page that answers 404, lychee exited 1 with 0 bytes on stdout, and the old step gave zero findings. The new step raises `lychee failed (exit code 1): Error: Cannot read input content from URL: status code 404 Not Found ...`. With only the index page as input, the step still finds the internal 404 of its link.
 
 ## Existing Tool Considered
 

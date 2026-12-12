@@ -146,13 +146,8 @@ def test_a_refused_pages_request_names_the_repository_and_status_and_writes_fail
     ) == (1, True, True, [("pages_health", "failed")])
 
 
-def test_a_lychee_timeout_exits_1_with_the_named_error_and_writes_failed(
-    cli: Cli,
-    github_api: GitHubApiFake,
-    process_fake: ProcessFake,
-) -> None:
-    """A lychee run past its time limit ends the command with exit 1, an error that names lychee
-    and no unexpected error, and the result line is `failed` (#8889)."""
+def _route_one_page_site(github_api: GitHubApiFake) -> None:
+    """A workflow-built site with no deploy workflow and a sitemap of one page."""
     site = "https://octo.github.io/repo/"
     github_api.route(
         "GET",
@@ -168,6 +163,16 @@ def test_a_lychee_timeout_exits_1_with_the_named_error_and_writes_failed(
         f"{site}sitemap.xml",
         httpx2.Response(200, text=f"<urlset><url><loc>{site}</loc></url></urlset>"),
     )
+
+
+def test_a_lychee_timeout_exits_1_with_the_named_error_and_writes_failed(
+    cli: Cli,
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """A lychee run past its time limit ends the command with exit 1, an error that names lychee
+    and no unexpected error, and the result line is `failed` (#8889)."""
+    _route_one_page_site(github_api)
     process_fake.answer(
         "/usr/local/bin/lychee",
         ProcessAnswer(side_effect=subprocess.TimeoutExpired(cmd=["lychee"], timeout=900.0)),
@@ -178,6 +183,34 @@ def test_a_lychee_timeout_exits_1_with_the_named_error_and_writes_failed(
     assert (
         result.exit_code,
         "Could not audit Pages health: lychee did not finish" in result.output,
+        "UNEXPECTED_ERROR" in result.output,
+        [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)],
+    ) == (1, True, False, [("pages_health", "failed")])
+
+
+def test_a_lychee_run_error_exits_1_with_the_named_error_and_writes_failed(
+    cli: Cli,
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """lychee exit code 1 with no report, as when a sitemap page answers 404, ends the command with
+    exit 1, an error that names lychee and its exit code, and the result line is `failed`. The
+    run does not end as a clean run with zero findings (#8889)."""
+    _route_one_page_site(github_api)
+    process_fake.answer(
+        "/usr/local/bin/lychee",
+        ProcessAnswer(
+            returncode=1,
+            stdout="",
+            stderr="Error: Cannot read input content from URL: status code 404 Not Found",
+        ),
+    )
+
+    result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo")
+
+    assert (
+        result.exit_code,
+        "Could not audit Pages health: lychee failed (exit code 1)" in result.output,
         "UNEXPECTED_ERROR" in result.output,
         [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)],
     ) == (1, True, False, [("pages_health", "failed")])
