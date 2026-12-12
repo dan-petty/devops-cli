@@ -29,7 +29,7 @@ The issue reports the onboarding row text and the explain output as data. The ex
 
 ### 1. Select the failure lines in `_render` with one pure helper
 
-`_render` masks the combined stderr and stdout once, then calls a module-level helper that returns the detail text. The helper:
+`_render` masks the stderr, else the stdout (`result.stderr or result.stdout`, as the code reads it now), once, then calls a module-level helper that returns the detail text. The helper:
 
 1. Splits the masked text into lines.
 2. Removes the plumbum prefix from each line: leading whitespace, an optional `Stdout:` or `Stderr:` label, then `| `. For the `Command line:` line, it keeps the label and removes the `| ` after it. The result is `error: ...`, `fatal: ...` or `Command line: git remote update --prune`.
@@ -39,7 +39,7 @@ The issue reports the onboarding row text and the explain output as data. The ex
 
 The error line comes first so the cut keeps it. The command line follows so the reason still names the failed command when it fits. The helper is pure and sits beside `_render`, because only that module reads it. The comment at `baseline.py:317` changes to name the error and command lines and the last-line fallback.
 
-Rejected: keep the last line. The observed row text `| * [new ref] refs/pull/180/merge` is a fetch ref, not the error. Rejected: select only the `error:` line. The reason would lose the failed command, which the issue asks for. Rejected: write the full traceback into the issue body. It is long, changes on each run, and each body write starts Service work.
+Rejected: keep the last line. The observed row text `| * [new ref] refs/pull/180/merge` is a fetch ref, not the error. Rejected: select only the `error:` line. The reason would lose the failed command, which the issue asks for. Rejected: write the full traceback into the issue body. It is long and changes on each run, and the round rewrites the issue body each time the report text differs.
 
 ### 2. Carry the full output on the error and log at the handler
 
@@ -99,7 +99,7 @@ item_left_onboarding: str = (
 item_left_no_priority: str = "It is not an item of the roadmap: it has no Priority label."
 ```
 
-The onboarding text names the close rule of `_close_onboarding_issue` (`src/devops_cli/github/onboard/service_onboard.py:309-330`), so the reader learns why the issue exists and when it goes away.
+The onboarding text names the close rule of `_run_with_workdir` (`src/devops_cli/github/onboard/service_onboard.py:357-358`), which calls `_close_onboarding_issue` (`:311-331`) only when no row needs an action and no person step or agent step is open, so the reader learns why the issue exists and when it goes away.
 
 Rejected: add "or is the onboarding issue" to the one text. The reader still cannot tell which filter applies, and the skipped-author reason would stay hidden.
 
@@ -138,4 +138,4 @@ Rejected: add "or is the onboarding issue" to the one text. The reader still can
 - **Keep the last line as the reason.** The issue's observed row text `| * [new ref] refs/pull/180/merge` is a fetch ref, and `copier/_vcs.py:294` shows the `git remote update --prune` that writes it. The last line does not name the failure.
 - **Add "or is the onboarding issue" to `item_left_not_item`.** The issue's problem statement names two distinct filters, `roadmap.skip_authors` and `is_onboarding_issue` (`store.py:1511-1525` and `:1542-1547`), and a merged text would still not tell the reader which one applies.
 - **Call `copier.run_copy` to read `ProcessExecutionError.stderr`.** `pyproject.toml` names no copier, and `python/copier.txt:11` is the devtools image pin. The call would add a dependency for a tool that the image supplies.
-- **Write the full traceback into the issue body.** The text is long and changes on each run, and each body write starts Service work (`service_onboard.py:295-308`). The WARNING record keeps the full output instead.
+- **Write the full traceback into the issue body.** The text is long and changes on each run, and the round rewrites the issue body each time the report text differs (`src/devops_cli/github/onboard/service_onboard.py:305-307`). The WARNING record keeps the full output instead.

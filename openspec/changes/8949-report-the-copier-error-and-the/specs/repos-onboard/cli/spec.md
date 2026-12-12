@@ -8,8 +8,13 @@ When the `copier` render fails, the baseline reason SHALL hold each output line 
 
 #### Scenario: A git fetch failure with a ref line
 
-- **WHEN** a test in `tests/github/onboard/test_onboard_baseline.py` gives the render a failed run whose stderr ends with `Command line: | git remote update --prune`, a `| error: ...` line and a last `| * [new ref] ...` line
-- **THEN** the baseline error message holds the `error:` line and the git command, holds no `| ` indent and no ref line; the test input holds an `error:` line and a git command line that together are longer than `CONST_MAX_ERROR_DETAIL_LENGTH`, and the detail after the `(exit N): ` prefix of the message is exactly `CONST_MAX_ERROR_DETAIL_LENGTH` characters long (the constant bounds the detail only, the fixed prefix of the message is not part of the bound); `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
+- **WHEN** a test in `tests/github/onboard/test_onboard_baseline.py` gives the render a failed run in the plumbum form: a `Command line: | git remote update --prune` line, a `Stderr: | error: ...` line, and a last `| * [new ref] ...` line; the `error:` line and the git command line together are not longer than `CONST_MAX_ERROR_DETAIL_LENGTH`
+- **THEN** the baseline error message holds the full `error:` line and the full git command, holds no `| ` indent and no ref line; `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
+
+#### Scenario: A long failure is cut at the bound
+
+- **WHEN** a test in the same file gives the render a failed run in the same form, with an `error:` line shorter than `CONST_MAX_ERROR_DETAIL_LENGTH` and a git command line that makes the joined text longer than `CONST_MAX_ERROR_DETAIL_LENGTH`
+- **THEN** the detail after the `(exit N): ` prefix of the message is exactly `CONST_MAX_ERROR_DETAIL_LENGTH` characters long, holds the `error:` line, and lacks the end of the command line (the constant bounds the detail only, the fixed prefix of the message is not part of the bound); `uv run pytest tests/github/onboard/test_onboard_baseline.py -q` passes
 
 #### Scenario: A failure with no error line
 
