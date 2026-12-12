@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.0](https://github.com/dan-petty/devops-cli/compare/v0.338.3...v0.339.0) (2026-12-12)
+
+
+### Features
+
+* **k8s:** set the destination namespace on namespaced custom kinds ([#9530](https://github.com/dan-petty/devops-cli/issues/9530)) ([7181598](https://github.com/dan-petty/devops-cli/commit/7181598c003051d1b10e86d1cc2a4d919832acb8))
+
+
+### Bug Fixes
+
+* **deps:** update uv to v0.13.15 ([#9563](https://github.com/dan-petty/devops-cli/issues/9563)) ([7f0dc1a](https://github.com/dan-petty/devops-cli/commit/7f0dc1a7ca8d9bf5a3409e14c5d633f52ae72add))
+* **roadmap:** run the incident step in a CronJob outside the Service ([#9553](https://github.com/dan-petty/devops-cli/issues/9553)) ([b96eda6](https://github.com/dan-petty/devops-cli/commit/b96eda6ef6df2225eeac69de00809f4f395829d6)), closes [#9469](https://github.com/dan-petty/devops-cli/issues/9469)
+
 ## [0.338.3](https://github.com/dan-petty/devops-cli/compare/v0.338.2...v0.338.3) (2026-12-12)
 
 
