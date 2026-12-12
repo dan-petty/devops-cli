@@ -10,9 +10,6 @@
     "automergeStrategy": "squash",
     "platformAutomerge": true
   },
-  "statusCheckWhen": {
-    "artifactError": "always"
-  },
   "kubernetes": {
     "managerFilePatterns": ["/^k8s/devops/.+\\.ya?ml$/"]
   },
@@ -127,12 +124,6 @@
       "prBodyNotes": [
         "Before the merge, run `devcontainer upgrade --workspace-folder . --config .devcontainer/image/devcontainer.json` in the devcontainer on this branch and push `.devcontainer/image/devcontainer-lock.json`; Renovate runs no upgrade task until #6020."
       ]
-    },
-    {
-      "description": "A Python update that uv cannot lock opens no pull request (#9574). Renovate makes the branch and runs uv lock, which sets the renovate/artifacts status red when a package caps another one, as pydantic-ai-slim caps fastmcp-slim or logfire-sdk caps opentelemetry. With prCreation status-success Renovate opens the pull request only when the status is green, so the update arrives when its dependency chain resolves, with no skip list to edit. The CI of the repository runs on pull_request only, so the branch holds no other status: statusCheckWhen.artifactError always sets a green renovate/artifacts status, and internalChecksAsSuccess counts it.",
-      "matchManagers": ["pep621"],
-      "prCreation": "status-success",
-      "internalChecksAsSuccess": true
     },
     {
       "description": "opentelemetry-semantic-conventions and opentelemetry-instrumentation-httpx publish 0.x beta releases alongside opentelemetry 1.x (#8844). Allow beta minor bumps so they move with 1.x releases.",
