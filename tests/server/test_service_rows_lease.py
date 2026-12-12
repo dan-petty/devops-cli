@@ -286,3 +286,27 @@ def test_a_state_read_that_blocks_keeps_the_probes_answering_and_the_rows_waitin
         True,
         True,
     )
+
+
+def test_a_stop_that_comes_while_the_state_reads_starts_no_row(
+    cluster: FakeCluster, tmp_path: Path
+) -> None:
+    """The read of the state runs in a thread, so the stop of the Service can come before it
+    returns. A pod that drains must not start its workers then (#9422)."""
+    ended = threading.Event()
+    app = _app(lambda batch: None, _lease("pod-a"), tmp_path)
+    manager = app.state.service_manager
+    worker = manager.workers[(REPO, LANE)]
+
+    def read_row_state() -> None:
+        manager._stop_event.set()
+        ended.set()
+
+    manager._read_row_state = read_row_state
+
+    with TestClient(app):
+        assert wait_until(ended.is_set)
+        assert wait_until(lambda: manager._rows_task.done())
+        started = (worker.is_alive(), manager._rows_started)
+
+    assert started == (False, False)
