@@ -309,12 +309,8 @@ def _item_lines(output: str) -> list[str]:
     return [line for line in output.splitlines() if line.startswith("#")]
 
 
-def _freeze_the_row_start(monkeypatch: pytest.MonkeyPatch, run: int) -> None:
-    """Make the clock of the command show the `run`-th period of the schedule, so the run takes the
-    start of the row that this period gives."""
-    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
-
-    moment = NOW + timedelta(seconds=CONST_ROADMAP_RESOLVE_ROTATION_SECONDS * run)
+def _set_the_clock_of_the_command(monkeypatch: pytest.MonkeyPatch, moment: datetime) -> None:
+    """Make `datetime.now` of the resolve command return `moment`."""
 
     class _Clock(datetime):
         @classmethod
@@ -322,6 +318,29 @@ def _freeze_the_row_start(monkeypatch: pytest.MonkeyPatch, run: int) -> None:
             return moment
 
     monkeypatch.setattr("devops_cli.commands.roadmap_jobs.datetime", _Clock)
+
+
+def _freeze_the_row_start(monkeypatch: pytest.MonkeyPatch, run: int) -> None:
+    """Make the clock of the command show the `run`-th period of the schedule, so the run takes the
+    start of the row that this period gives."""
+    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+
+    _set_the_clock_of_the_command(
+        monkeypatch, NOW + timedelta(seconds=CONST_ROADMAP_RESOLVE_ROTATION_SECONDS * run)
+    )
+
+
+@pytest.fixture(autouse=True)
+def _the_row_starts_at_the_first_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start of the row comes from the clock (#9456). Move the clock back to the period whose
+    number is a multiple of 60, so each row of 1 to 6 repositories starts at its first repository
+    at any hour, and a test that names the order of the repositories does not depend on the hour."""
+    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+
+    now = datetime.now(UTC)
+    period = int(now.timestamp()) // CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+    back = timedelta(seconds=period % 60 * CONST_ROADMAP_RESOLVE_ROTATION_SECONDS)
+    _set_the_clock_of_the_command(monkeypatch, now - back)
 
 
 def test_resolve_without_repo_reads_each_repo_of_service_repos_with_one_limit(
