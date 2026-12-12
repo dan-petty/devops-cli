@@ -59,7 +59,7 @@ Each `devops infra apply` run SHALL log one `RoadmapJob.INFRA_APPLY` result line
 
 ### Requirement: The infra-apply step takes a phase and a run folder
 
-`devops roadmap step infra-apply` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and `--phase` SHALL have no value `all`. A phase with no `--work` SHALL exit 1. With no `--phase`, one process SHALL run the clone, the plan, the apply and the comment. The agent phase SHALL clear the dumpable flag of its process before it runs a playbook, and SHALL refuse to start when its environment holds the App private key, `GH_TOKEN` or `GITHUB_TOKEN`.
+`devops roadmap step infra-apply` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and `--phase` SHALL have no value `all`. A phase with no `--work` SHALL exit 1. With no `--phase`, one process SHALL run the plan and the apply on the configured checkout (`resolve_target`) and post the comment, with no clone.
 
 #### Scenario: Each container of an infra-apply runner Job accepts its args
 
@@ -70,6 +70,15 @@ Each `devops infra apply` run SHALL log one `RoadmapJob.INFRA_APPLY` result line
 
 - **WHEN** `devops roadmap step infra-apply --repo example/infra --pull 1 --commit <sha> --phase prepare` runs with no `--work`
 - **THEN** the command exits 1, names `--work`, and clones nothing
+
+#### Scenario: The one-run form reads the configured checkout
+
+- **WHEN** `devops roadmap step infra-apply --repo example/infra --pull 1 --commit main` runs with no `--phase`
+- **THEN** the command reads the repository through `resolve_target`, fetches `origin` in that checkout, starts no `git clone`, and writes no `work/infra` folder
+
+### Requirement: The infra-apply agent phase holds no GitHub credential
+
+The agent phase SHALL clear the dumpable flag of its process before it runs a playbook, and SHALL refuse to start when its environment holds the App private key, `GH_TOKEN` or `GITHUB_TOKEN`.
 
 #### Scenario: The agent phase refuses a GitHub token
 
@@ -88,6 +97,7 @@ Each `devops infra apply` run SHALL log one `RoadmapJob.INFRA_APPLY` result line
 ### Requirement: The infra-apply agent and publish phases apply the plan and write the line
 
 The agent phase SHALL plan and apply the plan on the clone of `prepare` with the SSH key and no GitHub request, and SHALL write the plan, the commit that it read, the apply report and its counts to `out/infra-apply.json`. `publish` SHALL read them as data with a size limit, post or update the marked comment, create or update the failure issue as one run does, and write the `infra_apply` result line.
+
 
 #### Scenario: The three phases give the result of one run
 

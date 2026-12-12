@@ -8,7 +8,7 @@ A `--phase` option alone does not fix the rows. The plan (`run_plan`, `src/devop
 
 ## What Changes
 
-- `devops roadmap step infra-plan` and `devops roadmap step infra-apply` get `--phase prepare|agent|publish` and `--work <folder>`. `--phase` has no value `all`. With no `--phase`, one process runs the clone, the plan or apply, and the comment, as it does now.
+- `devops roadmap step infra-plan` and `devops roadmap step infra-apply` get `--phase prepare|agent|publish` and `--work <folder>`. `--phase` has no value `all`. With no `--phase`, one process runs the plan or apply on the configured local checkout of the infra repository (`resolve_target`, which fetches `origin` there) and posts the comment, as it does now. That form makes no clone. Only `prepare` clones, into `work/infra`.
 - Each step splits into three phases:
   - `prepare` holds the App key. It clones the infra repository at the ref or commit that the command names, which may be a branch, a pull request head or a commit SHA, into `work/infra` of the run folder. It resolves the commit and, for an apply, the origin hold, and writes them to `work/infra-state.json`. It runs no playbook.
   - `agent` holds the SSH key and the model key, and no App key. It refuses to start with the App key or a GitHub token in its environment. It runs the plan, and for `infra-apply` the apply, on the clone with the SSH key and no GitHub request. It writes the plan, the commit that it read and, for an apply, the report and its counts to `out/`.
@@ -53,6 +53,7 @@ None.
 - The runner CronJob has no SSH key volume and no `ANSIBLE_SSH_PRIVATE_KEY_FILE` (`k8s/devops/cronjob-runner.yaml:1-420`). The admission policy admits only the emptyDir and config volumes and the App, model and Valkey password keys (`k8s/devops/roadmap-service/admissionpolicy.yaml:184-196`, `:229-245`).
 - Secret `devops/infra-ssh-key`, key `id_ed25519`, already exists for the infra-drift Workflow, which mounts it at `/secrets/ssh` and sets `ANSIBLE_SSH_PRIVATE_KEY_FILE` (`k8s/devops/workflowtemplate-infra-drift.yaml:86`, `:120`; `docs/CLUSTER.md:332`; `k8s/README.md:368`). The infra code reads `ssh.key_dir` and does not read that variable now.
 - `infra.repos` is empty by default (`src/devops_cli/config/settings.py:2923-2926`), so no infra Job runs now. The first Job fails when an operator sets it.
+- Host key checks stay on (`src/devops_cli/infra/ansible_facts.py:65-75`, `src/devops_cli/infra/apply.py:525-528`), and the `agent` pod has no `known_hosts` file for the nodes: the Secret holds only `id_ed25519`, and the rest of the home folder is an empty `emptyDir` (`k8s/devops/cronjob-runner.yaml:205-217`). The acceptance criteria of #9286 name the checkout and the SSH key, not the host keys. The design records the gap and the follow-up #9624; this change adds no `known_hosts` file and turns no host key check off.
 - The apply health gate and the node steps run `kubectl` (`src/devops_cli/infra/nodes.py:359-434`), and no runner volume holds a kubeconfig. The acceptance criteria of #9286 name the checkout and the SSH key, not a kubeconfig. The design records the gap and the follow-up #9618; this change adds no kubeconfig.
 - The premise holds. The change fits one pull request.
 

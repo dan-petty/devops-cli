@@ -33,7 +33,7 @@ The command SHALL run `ansible-runner run` with `--check --diff -v`, the invento
 
 ### Requirement: The infra-plan step takes a phase and a run folder
 
-`devops roadmap step infra-plan` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and `--phase` SHALL have no value `all`. A phase with no `--work` SHALL exit 1. With no `--phase`, one process SHALL run the clone, the plan and the comment. The agent phase SHALL clear the dumpable flag of its process before it runs a playbook, and SHALL refuse to start when its environment holds the App private key, `GH_TOKEN` or `GITHUB_TOKEN`.
+`devops roadmap step infra-plan` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and `--phase` SHALL have no value `all`. A phase with no `--work` SHALL exit 1. With no `--phase`, one process SHALL run the plan on the configured checkout (`resolve_target`) and post the comment, with no clone.
 
 #### Scenario: Each container of an infra-plan runner Job accepts its args
 
@@ -44,6 +44,15 @@ The command SHALL run `ansible-runner run` with `--check --diff -v`, the invento
 
 - **WHEN** `devops roadmap step infra-plan --repo example/infra --pull 1 --head main --phase prepare` runs with no `--work`
 - **THEN** the command exits 1, names `--work`, and clones nothing
+
+#### Scenario: The one-run form reads the configured checkout
+
+- **WHEN** `devops roadmap step infra-plan --repo example/infra --pull 1 --head main` runs with no `--phase`
+- **THEN** the command reads the repository through `resolve_target`, fetches `origin` in that checkout, starts no `git clone`, and writes no `work/infra` folder
+
+### Requirement: The infra-plan agent phase holds no GitHub credential
+
+The agent phase SHALL clear the dumpable flag of its process before it runs a playbook, and SHALL refuse to start when its environment holds the App private key, `GH_TOKEN` or `GITHUB_TOKEN`.
 
 #### Scenario: The agent phase refuses a GitHub token
 
@@ -62,6 +71,7 @@ The command SHALL run `ansible-runner run` with `--check --diff -v`, the invento
 ### Requirement: The infra-plan agent and publish phases read the clone and the plan
 
 The agent phase SHALL run the plan on the clone of `prepare` with the SSH key and no GitHub request, and SHALL write the plan and the commit that it read to `out/infra-plan.json`. `publish` SHALL read the plan as data with a size limit, refuse a plan of another repository, and post or update the marked comment as one run does.
+
 
 #### Scenario: The three phases give the result of one run
 
