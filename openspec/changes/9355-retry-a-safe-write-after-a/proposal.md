@@ -8,7 +8,7 @@ GitHub sometimes ends its reply to a write before the JSON body is complete. `gh
 
 - A new predicate `is_gh_truncated_reply` in `src/devops_cli/github/error_classifier.py` matches the fixed text `unexpected end of JSON input` in gh's stderr, from one new phrase of the gh-output table in `src/devops_cli/config/constants.py`. It matches no HTTP 5xx, no rate limit and no network error.
 - A new module `src/devops_cli/github/read_back.py` gives the read-back of a safe write and its verdict. It builds the `gh api` GET argv of the same REST endpoint, it reads the fields that the write sent (the `-f` and `-F` fields and a JSON object body of `--input`), and it compares them with the answer as `APPLIED`, `NOT_APPLIED` or `UNPROVEN`.
-- `run_gh` in `src/devops_cli/github/rate_limiter.py` reads the object back after a truncated reply to a REST PATCH, PUT or DELETE, and sends the write again only when the read-back shows that GitHub did not apply it. It returns the read-back body with exit 0 when GitHub applied the write, and the failure when the read-back proves nothing. A REST POST and a GraphQL mutation are sent once, as they are today.
+- `run_gh` in `src/devops_cli/github/rate_limiter.py` reads the object back after a truncated reply to a REST PATCH, PUT or DELETE, and sends the write again only when the read-back shows that GitHub did not apply it. It returns the read-back body with exit 0 when GitHub applied the write, and the failure when the read-back proves nothing. A DELETE has a read-back only for a path with a GET route of the same object (a git ref, an issue comment, a review comment); another DELETE, such as the label removal, is sent once, as today. A REST POST and a GraphQL mutation are sent once, as they are today.
 - A new record `docs/adr/0070-retry-a-truncated-reply-after-a-read-back.md` supersedes ADR 0065. The same pull request sets ADR 0065 to `superseded` with its `Superseded by` line and adds no body text. The new record restates each rule and each rejected option of ADR 0065 that stays in force, and adds this rule. `docs/adr/README.md` is regenerated.
 - The change deletes no code. A command's exit status and stdout, and a Job's result, are behavior that a consumer observes, so the change carries a spec delta. It fits one pull request.
 
@@ -20,7 +20,7 @@ None.
 
 ### Modified Capabilities
 
-- `github-run-gh-retry`: new requirements hold the read-back of a safe write, the resend of a write that GitHub did not apply, the return of the read-back body for a write that GitHub applied, the stop of a write whose read-back proves nothing, the 404 answer of the read-back of a PATCH, a PUT and a DELETE, and the one-send rule of a REST POST and a GraphQL mutation.
+- `github-run-gh-retry`: new requirements hold the read-back of a safe write, the resend of a write that GitHub did not apply, the return of the read-back body for a write that GitHub applied, the stop of a write whose read-back proves nothing, the 404 answer of the read-back of a PATCH, a PUT and a DELETE, the one-send rule of a DELETE with no GET route, and the one-send rule of a REST POST and a GraphQL mutation.
 
 ## Impact
 

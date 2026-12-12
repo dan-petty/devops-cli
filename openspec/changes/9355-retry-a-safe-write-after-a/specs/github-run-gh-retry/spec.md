@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: A safe write that GitHub did not apply is sent again
-`run_gh` SHALL read back a `gh api` REST PATCH, PUT or DELETE that failed with stderr `unexpected end of JSON input`, with one GET of the same endpoint, and SHALL send the write again only when the read-back shows that GitHub did not apply it: a PATCH or PUT whose answer differs in a comparable field, or a DELETE whose read-back answers HTTP 200. It SHALL stop after `max_retries` resends.
+`run_gh` SHALL read back a `gh api` REST PATCH, PUT or DELETE that failed with stderr `unexpected end of JSON input`, with one GET of the same endpoint, and SHALL send the write again only when the read-back shows that GitHub did not apply it: a PATCH or PUT whose answer differs in a comparable field, or a DELETE of a path with a GET route whose read-back answers HTTP 200. It SHALL stop after `max_retries` resends.
 
 #### Scenario: The read-back answers another title
 - **WHEN** a fake `gh` answers `gh api -X PATCH repos/octo/repo/issues/7 -f title=x` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET answers the issue with `"title": "y"`
 - **THEN** `run_gh` sends the PATCH one more time and returns the second answer, and `uv run pytest tests/github -k "truncated_reply"` passes
 
 #### Scenario: The deleted object is still there
-- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/issues/7/labels/bug` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET answers the label with exit 0
+- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/issues/comments/5` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET of `repos/octo/repo/issues/comments/5` answers the comment with exit 0
 - **THEN** `run_gh` sends the DELETE one more time and returns the second answer
 
 ### Requirement: A safe write that GitHub applied is not sent again
@@ -40,8 +40,19 @@
 `run_gh` MUST NOT send a DELETE again when its read-back answers HTTP 404. It SHALL return exit 0 with empty stdout.
 
 #### Scenario: The deleted object is gone
-- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/issues/7/labels/bug` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET answers 404
+- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/issues/comments/5` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET of `repos/octo/repo/issues/comments/5` answers 404
 - **THEN** `run_gh` sends the DELETE once and returns exit 0 with empty stdout
+
+#### Scenario: A deleted git ref is read at the exact path
+- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/git/refs/heads/topic` with exit 1 and stderr `unexpected end of JSON input`, and the read-back GET of `repos/octo/repo/git/ref/heads/topic` answers 404
+- **THEN** `run_gh` sends the DELETE once, sends no GET of `git/refs/heads/topic`, and returns exit 0 with empty stdout
+
+### Requirement: A DELETE of a path with no GET route is not sent again
+`run_gh` MUST NOT send a read-back for a DELETE whose path has no GET route of the same object, and MUST NOT report it as applied. It SHALL send the DELETE once and return the failure.
+
+#### Scenario: A truncated reply to a label removal
+- **WHEN** a fake `gh` answers `gh api -X DELETE repos/octo/repo/issues/7/labels/bug` with exit 1 and stderr `unexpected end of JSON input`
+- **THEN** `run_gh` sends one request, sends no read-back, and returns the failure with exit 1
 
 ### Requirement: A REST POST is not sent again after a truncated reply
 `run_gh` MUST NOT send a REST POST again after a truncated reply, whether gh takes the method from `-X POST` or from fields with no method. It SHALL send no read-back for it.
