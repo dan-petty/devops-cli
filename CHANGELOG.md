@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.1](https://github.com/dan-petty/devops-cli/compare/v0.339.0...v0.339.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **k8s:** volume move can start pods on a node without the ([#9511](https://github.com/dan-petty/devops-cli/issues/9511)) ([43032d9](https://github.com/dan-petty/devops-cli/commit/43032d914db0bc0d7aabbe7f8865dd40a592662a))
+* **k8s:** volume move can start pods on a node without the CSI driver ([43032d9](https://github.com/dan-petty/devops-cli/commit/43032d914db0bc0d7aabbe7f8865dd40a592662a))
+
 ## [0.339.0](https://github.com/dan-petty/devops-cli/compare/v0.338.3...v0.339.0) (2026-12-12)
 
 
