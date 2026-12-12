@@ -45,7 +45,7 @@ None.
 - `_render` at `src/devops_cli/github/onboard/baseline.py:306-324` keeps `lines[-1]`, and its comment at `:317` says that line names the error. `read_baseline` at `src/devops_cli/github/onboard/run.py:211-231` keeps only `exc.message`.
 - `roadmap_issues` at `src/devops_cli/roadmap/stores/store.py:1511-1525` leaves out a pull request, an issue of an author in `roadmap.skip_authors`, and the onboarding issue. `is_onboarding_issue` at `:1542-1547` applies the start-of-body test.
 - `explain_item` at `src/devops_cli/roadmap/explain.py:204-225` gives `item_left_not_item` and an empty title when `store.item` is None. The stage caller is `stage.py:676-685`, the implement caller is `implement.py:595-602`, and the two re-reads are `implement_report.py:145-150` and `implement_phases.py:338-342`.
-- `messages.py:2917-2920` holds `item_left_not_item`, and `grep -rn "item_left_not_item" src/devops_cli` gives 6 matches: the definition and 5 uses.
+- `messages.py:2928-2931` holds `item_left_not_item`, and `grep -rn "item_left_not_item" src/devops_cli` gives 6 matches: the definition and 5 uses.
 - The external evidence in the issue, the edit history of dan-petty/dotfiles#27 and dan-petty/dreamscaper#40, is not in this checkout. The local code and the installed tool source confirm the mechanism, and the issue's observed row text has the plumbum form. The premise holds, so the change is feasible as written. This change fits one pull request.
 
 ## Existing Tool Considered
