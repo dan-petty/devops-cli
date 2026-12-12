@@ -13,3 +13,10 @@ A check tool of the step that fails SHALL stop the run with a `ToolExecutionErro
 #### Scenario: A code-span path that is not in git and a stale page
 - **WHEN** a test runs the step on a clone of devops-cli where `docs check` exits 1 with the line `docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git`, the line of a stale `docs/CLI_REFERENCE.md` and the summary line
 - **THEN** the step gives a `stale-docs` group for `docs/CLI_REFERENCE.md` with the rule `stale-generated-doc`, and a `stale-docs` group for `docs/TESTING.md` with the title `fix the docs check defects of docs/TESTING.md` and the rule `docs-check`
+
+### Requirement: A defect line of docs check names a page of the clone
+A defect line of `devops docs check` SHALL give a finding only when its file, after the normalization of the path, is a relative path in the clone that git does not ignore. A Python warning line that names a host path, or a path under `.venv`, SHALL give no finding.
+
+#### Scenario: Python warning lines on stderr
+- **WHEN** a test runs the step on a clone of devops-cli where `docs check` exits 1 with a defect line of `docs/TESTING.md` and the summary line on stdout, and with a warning line of a host path and a warning line of a path under `.venv` on stderr
+- **THEN** the step gives one `stale-docs` group, for `docs/TESTING.md`

@@ -783,6 +783,37 @@ def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
     ]
 
 
+def test_a_python_warning_line_of_the_docs_check_gives_no_finding(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """A Python warning line on stderr names a file and a line, as a defect line does. A path out
+    of the clone, or in a folder that git ignores, such as the `.venv` that uv makes, is no page
+    of the repository: it gives no finding, and no host path goes into an issue (#8889)."""
+    assert docs_audit_module is not None
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / ".gitignore").write_text("*\n", encoding="utf-8")
+    defect = "docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git"
+    check = _failed(
+        1,
+        stdout=f"{defect}\n{MESSAGES.docs.check_failed}\n",
+        stderr="/usr/lib/python3/dist-packages/pkg/mod.py:12: SyntaxWarning: x\n"
+        ".venv/lib/python3.12/site-packages/x.py:7: UserWarning: y\n",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(stdout="[]"))
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=check)))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert [
+        (group.check, group.key, [f.text for f in group.findings]) for group in result.groups
+    ] == [("stale-docs", "docs/TESTING.md", [defect])]
+
+
 def test_claims_spec_missing_and_existing_commands(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,

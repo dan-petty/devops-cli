@@ -38,6 +38,7 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import is_ignored_by_git
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
@@ -165,6 +166,18 @@ def _normalize_repo_path(clone_dir: Path, raw_path: str) -> str:
     return cleaned or "docs"
 
 
+def _is_repository_page(clone_dir: Path, page: str) -> bool:
+    """Whether the page of a docs check line is a path of the repository: relative after the
+    normalization, in the clone, and not ignored by git. A Python warning line also names a file
+    and a line, but its path is a host path, or a path under `.venv`, which uv makes with its own
+    `.gitignore` (#8889)."""
+    if Path(page).is_absolute():
+        return False
+    root = clone_dir.resolve()
+    path = (root / page).resolve()
+    return path.is_relative_to(root) and not is_ignored_by_git(root, path)
+
+
 def _doc_globs(clone_dir: Path) -> tuple[str, ...]:
     if not (clone_dir / ".devops" / "project.toml").is_file():
         return tuple(DOCS_AUDIT_GLOBS)
@@ -260,7 +273,9 @@ def _tool_failed(
     the end of its output on one line, masked. Vale writes an error as indented JSON, so one line
     of it holds no cause. The full output is masked before the join and the cut: the masker reads
     a keyword and its value on one line, and the cut can remove the text that lets it find a
-    secret."""
+    secret. The mask of the raw output is the project form of a subprocess error, as in
+    `_clone_repo`, and the masker does not take a value on the line after its keyword by design
+    (`_build_secret_patterns` of `security/sanitizer.py`), so the join adds no second mask."""
     raw = proc.stderr if (proc.stderr or "").strip() else (proc.stdout or "")
     output = " ".join(mask_secrets(raw).split())
     tail = output[-_TOOL_OUTPUT_TAIL_CHARS:] if output else "no output"
@@ -424,8 +439,10 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
     by_page: dict[str, list[FindingEntry]] = {}
     for line in lines:
         found = _docs_check_defect(line)
-        if found is not None:
-            page = _normalize_repo_path(clone_dir, found[0])
+        if found is None:
+            continue
+        page = _normalize_repo_path(clone_dir, found[0])
+        if _is_repository_page(clone_dir, page):
             by_page.setdefault(page, []).append(
                 FindingEntry(location=page, rule=found[1], text=line)
             )
