@@ -12,6 +12,7 @@ from devops_cli.commands.roadmap_step_docs_audit import docs_audit_cmd
 from devops_cli.commands.roadmap_step_fix_checks import fix_checks_cmd
 from devops_cli.commands.roadmap_step_fix_conflict import fix_conflict_cmd
 from devops_cli.commands.roadmap_step_grade_check import grade_check_cmd
+from devops_cli.commands.roadmap_step_incident import incident_cmd
 from devops_cli.commands.roadmap_step_infra_apply import infra_apply_cmd
 from devops_cli.commands.roadmap_step_infra_plan import infra_plan_cmd
 from devops_cli.commands.roadmap_step_inherit import inherit_cmd
@@ -33,6 +34,7 @@ step_app.command("docs-audit", help=HELP.roadmap.step_docs_audit)(docs_audit_cmd
 step_app.command("fix-checks", help=HELP.roadmap.step_fix_checks)(fix_checks_cmd)
 step_app.command("fix-conflict", help=HELP.roadmap.step_fix_conflict)(fix_conflict_cmd)
 step_app.command("grade-check", help=HELP.roadmap.step_grade_check)(grade_check_cmd)
+step_app.command("incident", help=HELP.roadmap.step_incident)(incident_cmd)
 step_app.command("infra-apply", help=HELP.roadmap.step_infra_apply)(infra_apply_cmd)
 step_app.command("infra-plan", help=HELP.roadmap.step_infra_plan)(infra_plan_cmd)
 step_app.command("inherit", help=HELP.roadmap.step_inherit)(inherit_cmd)

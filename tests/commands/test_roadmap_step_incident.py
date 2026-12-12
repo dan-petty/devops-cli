@@ -1,0 +1,358 @@
+"""CLI tests of `devops roadmap step incident`, the step that CronJob `roadmap-incident` runs
+outside the rounds of the Service (#9469, ADR 0069)."""
+
+from __future__ import annotations
+
+import json
+import socket
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final
+
+import httpx2
+import pytest
+
+from devops_cli.github import rate_limiter
+from tests.support.fakes.github import PacedClock, github_json
+from tests.support.fakes.valkey import valkey_client_on
+
+if TYPE_CHECKING:
+    from fakeredis import FakeServer
+
+    from tests.support.fakes.http import WebFake
+
+pytestmark = pytest.mark.usefixtures("keyring_store")
+
+Cli = Callable[..., Any]
+
+_REPO = "octocat/Hello-World"
+_SECOND_REPO = "octocat/Spoon-Knife"
+_AM_URL = "http://alertmanager.example.com:9093"
+_GH_API = "https://api.github.com"
+_ISSUE_NUMBER = 900
+# The read bound of the test of a silent Alertmanager, so that the test ends at once.
+_SHORT_READ_SECONDS: Final = 0.05
+
+
+@pytest.fixture(autouse=True)
+def _pace_github_without_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rate_limiter, "clock", PacedClock([]))
+
+
+@pytest.fixture
+def incident_on(config: Callable[..., Any]) -> None:
+    """Two repositories in `service.repos`, and the incident triggers in mode `on`."""
+    config(
+        service={"repos": [_REPO, _SECOND_REPO]},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL}},
+    )
+
+
+@pytest.fixture
+def store_commands(valkey_server: FakeServer) -> Iterator[list[tuple[Any, ...]]]:
+    """`valkey-roadmap` as in the outage of #9469: a store that holds no `roadmap:v1:sentinel`,
+    installed as the tier of the roadmap state of the process. The list records each command that
+    a client of the tier sends."""
+    from devops_cli.valkey.cache import (
+        ValkeyCacheTier,
+        install_roadmap_state_tier,
+        reset_roadmap_state_tier,
+    )
+
+    commands: list[tuple[Any, ...]] = []
+    client = valkey_client_on(valkey_server, after_command=commands.append)
+    install_roadmap_state_tier(ValkeyCacheTier(client))
+    try:
+        yield commands
+    finally:
+        reset_roadmap_state_tier()
+        client.close()
+
+
+def _critical_alert() -> dict[str, Any]:
+    """The alert of the outage of #9469: critical, and active for 45 minutes."""
+    now = datetime.now(UTC)
+    return {
+        "fingerprint": "fp-sentinel",
+        "startsAt": (now - timedelta(minutes=45)).isoformat(),
+        "endsAt": (now + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": "ValkeyRoadmapSentinelMissing",
+            "severity": "critical",
+            "namespace": "devops",
+        },
+        "annotations": {},
+    }
+
+
+def _ci_alert() -> dict[str, Any]:
+    """A `CIJobTimeOverBudget` alert, which files a P0 issue at once."""
+    now = datetime.now(UTC)
+    return {
+        "fingerprint": "fp-ci",
+        "startsAt": (now - timedelta(minutes=15)).isoformat(),
+        "endsAt": (now + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": "CIJobTimeOverBudget",
+            "severity": "warning",
+            "ci_workflow": "CI Quality Gate",
+            "ci_job": "test-shard-1",
+            "ci_branch": "main",
+        },
+        "annotations": {"mean_seconds": "410", "limit_seconds": "360"},
+    }
+
+
+def _serve(web: WebFake, alerts: list[dict[str, Any]]) -> None:
+    """Alertmanager with `alerts` and no silence, and GitHub with no open incident issue."""
+    limiter = rate_limiter.get_github_rate_limiter()
+    for resource in ("core", "search"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=time.time() + 600.0)
+
+    def _route(req: httpx2.Request) -> httpx2.Response | None:
+        url = str(req.url).split("?", 1)[0]
+        answers: dict[tuple[str, str], tuple[int, Any]] = {
+            ("GET", f"{_AM_URL}/api/v2/alerts"): (200, alerts),
+            ("GET", f"{_AM_URL}/api/v2/silences"): (200, []),
+            ("GET", f"{_GH_API}/search/issues"): (
+                200,
+                {"total_count": 0, "incomplete_results": False, "items": []},
+            ),
+            ("GET", f"{_GH_API}/repos/{_REPO}/releases"): (200, []),
+            ("POST", f"{_GH_API}/repos/{_REPO}/issues"): (201, {"number": _ISSUE_NUMBER}),
+        }
+        answer = answers.get((req.method, url))
+        return None if answer is None else github_json(answer[1], status=answer[0])
+
+    web.serve(_route)
+
+
+def _issue_posts(web: WebFake) -> list[str]:
+    return [
+        str(req.url) for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
+    ]
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_opens_the_issue_while_the_store_has_no_sentinel(
+    cli: Cli,
+    web: WebFake,
+    store_commands: list[tuple[Any, ...]],
+) -> None:
+    """With `valkey-roadmap` that holds no sentinel, as in the outage of #9469, the step still
+    opens the incident issue of a critical alert. It sends no command to the store and installs
+    no shared request window, so a fail-closed store cannot stop it (ADR 0069)."""
+    _serve(web, [_critical_alert()])
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert _issue_posts(web) == [f"{_GH_API}/repos/{_REPO}/issues"]
+    assert json.loads(result.stdout)["opened"] == [_ISSUE_NUMBER]
+    assert store_commands == []
+    assert rate_limiter._request_gate is None
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_files_ci_alert_only_in_first_repo(cli: Cli, web: WebFake) -> None:
+    """The cluster alerts go to the first repository of `service.repos`, and the step sends no
+    request for any other repository (#9469)."""
+    _serve(web, [_ci_alert()])
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert _issue_posts(web) == [f"{_GH_API}/repos/{_REPO}/issues"]
+    assert [str(req.url) for req in web.recorded if _SECOND_REPO in str(req.url)] == []
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_with_no_signal_sends_no_github_request(cli: Cli, web: WebFake) -> None:
+    """A run with no signal reads Alertmanager two times and sends no GitHub request, so the load
+    of the step on the GitHub budget is 0 while no trigger fires (ADR 0069)."""
+    _serve(web, [])
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert [str(req.url).split("?", 1)[0] for req in web.recorded] == [
+        f"{_AM_URL}/api/v2/alerts",
+        f"{_AM_URL}/api/v2/silences",
+    ]
+    assert json.loads(result.stdout)["signals"] == []
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_without_confirm_writes_nothing(cli: Cli, web: WebFake) -> None:
+    """In mode `on`, only `--confirm` lets the step write: without it, the step prints the signal
+    and sends no write (#9469)."""
+    _serve(web, [_critical_alert()])
+
+    result = cli("roadmap", "step", "incident")
+
+    assert result.exit_code == 0, result.output
+    assert [req for req in web.recorded if req.method != "GET"] == []
+    payload = json.loads(result.stdout)
+    assert (payload["mode"], payload["writes"]) == ("on", False)
+    assert payload["signals"] == ["alert:ValkeyRoadmapSentinelMissing:cluster"]
+
+
+def test_step_mode_off_sends_no_request(cli: Cli, web: WebFake, config: Callable[..., Any]) -> None:
+    """Mode `off` sends no request, also with `--confirm` (#9469)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "off", "alertmanager_url": _AM_URL}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert json.loads(result.stdout)["mode"] == "off"
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_dry_run_sends_no_request(cli: Cli, web: WebFake) -> None:
+    """`--dry-run` prints the requests that a run sends and sends none (#9469)."""
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert f"{_AM_URL}/api/v2/alerts" in result.output
+    assert f"/repos/{_REPO}/issues" in result.output
+
+
+def test_step_dry_run_names_the_assignee_check_of_the_commander(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """With `roadmap.incident.commander` set, `--dry-run` also names the assignee check that a new
+    incident issue sends first, and sends no request (#9469)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL, "commander": "octocat"}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert f"/repos/{_REPO}/assignees/octocat" in result.output
+
+
+def test_step_dry_run_in_mode_plan_gives_the_confirm_condition_and_no_write(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """A run in mode `plan`, or a run without `--confirm`, returns before the GitHub reads of a
+    signal, and `--confirm` adds no write in mode `plan`. So `--dry-run` gives these reads the
+    condition `--confirm` in mode `on`, and lists no write (#9469)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "plan", "alertmanager_url": _AM_URL}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    releases = [line for line in result.output.splitlines() if f"/repos/{_REPO}/releases" in line]
+    assert len(releases) == 1, result.output
+    assert "`--confirm` in mode `on`" in releases[0]
+    assert f"new incident issue in {_REPO}" not in result.output
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_exits_1_when_alertmanager_does_not_answer(
+    cli: Cli, config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An Alertmanager that takes the connection and sends no answer stops the step at the read
+    bound of the step, here made short. The step prints one error line and exits 1, so the read
+    ends before `activeDeadlineSeconds` of the CronJob kills the pod with no diagnostic (#9469)."""
+    from devops_cli.roadmap import incident as incident_mod
+
+    monkeypatch.setattr(
+        incident_mod, "CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS", _SHORT_READ_SECONDS
+    )
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        config(
+            service={"repos": [_REPO]},
+            roadmap={"incident": {"mode": "on", "alertmanager_url": f"http://127.0.0.1:{port}"}},
+        )
+
+        result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 1
+    assert "Could not evaluate the incident triggers" in result.output
+    assert "timed out" in result.output
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_refuses_dry_run_and_confirm(cli: Cli, web: WebFake) -> None:
+    """`--dry-run` and `--confirm` together exit 1 with no request (#9469)."""
+    result = cli("roadmap", "step", "incident", "--dry-run", "--confirm")
+
+    assert result.exit_code == 1
+    assert web.sent == []
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_exits_1_when_alertmanager_refuses(
+    cli: Cli, web: WebFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused Alertmanager read prints one error line and exits 1, so the Job of the CronJob
+    ends `Failed` and `KubeJobFailed` fires (#9469)."""
+    from devops_cli.roadmap import incident as incident_mod
+
+    def _refuse(_url: str, **_: Any) -> Any:
+        raise httpx2.ConnectError("Connection refused")
+
+    monkeypatch.setattr(incident_mod, "fetch_alertmanager_state", _refuse)
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 1
+    assert "Connection refused" in result.output
+    assert "Traceback" not in result.output
+    assert web.sent == []
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_evaluates_no_repository_trigger(cli: Cli, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The step evaluates the Alertmanager triggers only: the row `incident` of the Service keeps
+    the required-check, revert-commit and SLO-budget triggers of each repository (#9469)."""
+    from devops_cli.roadmap.incident import IncidentRunResult
+    from devops_cli.roadmap.steps import incident as step_mod
+
+    calls: list[dict[str, Any]] = []
+
+    def _record(repo: str, *, config: Any, **kwargs: Any) -> IncidentRunResult:
+        calls.append({"repo": repo, "mode": config.mode, **kwargs})
+        return IncidentRunResult(mode=config.mode)
+
+    monkeypatch.setattr(step_mod, "run_incident_job", _record)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--repo", _SECOND_REPO)
+
+    assert result.exit_code == 0, result.output
+    assert [(call["repo"], call["mode"]) for call in calls] == [(_SECOND_REPO, "on")]
+    assert (calls[0]["include_repo_triggers"], calls[0]["include_slo_triggers"]) == (False, False)
+
+
+def test_step_without_repo_or_service_repos_exits_1(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """With no `--repo` and no `service.repos`, the step names `--repo` and exits 1: the pod of
+    the CronJob has no checkout to read a remote from (#9469)."""
+    config(service={"repos": []}, roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL}})
+
+    result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 1
+    assert "--repo" in result.output
+    assert web.sent == []

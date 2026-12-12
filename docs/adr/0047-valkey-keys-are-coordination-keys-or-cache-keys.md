@@ -6,7 +6,7 @@ issue: 5245
 tracker: 5233
 supersedes: ["0021"]
 amends: ["0023"]
-amended-by: ["0068"]
+amended-by: ["0068", "0069"]
 body-hash: 8a1ce1505dd6ac8d5f326cf610dcc0ee8aa527f2eb03af4b7670fe097e71230a
 ---
 
@@ -94,3 +94,5 @@ The patterns ST1 to ST3, CL4 and BG1 of [the service patterns](../SERVICE_PATTER
 2026-12-08: Fact out of date: section Derived insights, no brain task is due by `due_jobs`; `brain-daily` runs on its schedule at 02:30 UTC each day, and one run a day keeps the weekly spend bound (#6596).
 
 2026-12-12: Amended by ADR 0068, sections Rules of the shared state and Consequences.
+
+2026-12-12: Amended by ADR 0069, section Request budget and replicas.

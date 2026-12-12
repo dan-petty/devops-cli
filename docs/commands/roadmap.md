@@ -846,6 +846,22 @@ devops roadmap step grade-check [OPTIONS]
 | `--confirm` | `boolean` | - | File, edit, and close workflow grade issues when roadmap.grade_check.mode is on. Without it, the step prints its plan and writes nothing. |
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
 
+### `devops roadmap step incident`
+
+**Evaluate the Alertmanager triggers of the cluster and open or comment on their incident issues, outside the rounds of the Service (#9469).**
+
+```bash
+devops roadmap step incident [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository of the incident issues, as owner/name (default: the first repository of service.repos). |
+| `--confirm` | `boolean` | - | Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+
 ### `devops roadmap step infra-apply`
 
 **Apply a merged infra pull request in a step job (#5130).**

@@ -45,3 +45,4 @@ The personal account owns GitHub App `devops-cli-service`, which roadmap jobs an
 
 - 2026-12-11: Fact out of date: the Service App also mints `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS` for the read-only token of the init container of the roadmap-resolve pod (#8884).
 - 2026-12-12: Fact out of date: the pages-health step mints only `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`. This set adds `pages: read` for a private repository and holds `pull_requests: read` for the intake duplicate check (#8889).
+- 2026-12-12: Fact out of date: CronJob roadmap-incident mints the Service set and the metrics set, not a minimum set of its own (#9469).

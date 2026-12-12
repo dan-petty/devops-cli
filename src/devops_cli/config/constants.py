@@ -4008,7 +4008,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 43 ADRs in force keep newest ADR 0068 at 308 tokens of options; the cap keeps at least a 1000-token margin.
+# The 44 ADRs in force keep newest ADR 0069 at 143 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4544,6 +4544,11 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+# The read bound of each Alertmanager read of the incident triggers (#9469): the longest wait for
+# each part of an answer. It is shorter than `activeDeadlineSeconds` of CronJob `roadmap-incident`,
+# with a margin, so a read that gets no answer fails the step with its error line, and the deadline
+# does not kill the pod with no diagnostic.
+CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

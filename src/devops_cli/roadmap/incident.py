@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
-from devops_cli.config.constants import CONST_GIT_MAIN_BRANCH
+from devops_cli.config.constants import (
+    CONST_GIT_MAIN_BRANCH,
+    CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
+)
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
@@ -88,10 +91,15 @@ def raise_incident_alarm(
     repeat_comment: str,
     labels: Sequence[str],
     facts: Mapping[str, Any] | None = None,
+    assignees: Sequence[str] = (),
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
-    same facts adds no second comment while the alarm stays active (#6193)."""
+    same facts adds no second comment while the alarm stays active (#6193). A new issue gets
+    each login of `assignees` that GitHub can assign in `repo`. GitHub refuses the whole issue
+    when it cannot assign a login, so the job checks each login first, opens the issue without
+    a login that GitHub cannot assign, and logs a warning. A repeat comment assigns nobody
+    (#9469)."""
     held = sorted(
         hit.number
         for hit in client.search_issue_bodies(repo, search_marker)
@@ -111,7 +119,17 @@ def raise_incident_alarm(
             client=client,
         )
         return Alarm(number=held[0], filed=False)
-    number = client.create_issue(repo, title=title, body=body, labels=labels)
+    assignable: list[str] = []
+    for login in assignees:
+        if client.can_be_assigned(repo, login):
+            assignable.append(login)
+        else:
+            logger.warning(
+                "GitHub cannot assign %s in %s: the new incident issue opens without this assignee.",
+                login,
+                repo,
+            )
+    number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
     return Alarm(number=number, filed=True)
 
 
@@ -580,7 +598,9 @@ def run_incident_job(
     `include_global_triggers` evaluates Alertmanager triggers of the cluster,
     `include_slo_triggers` (defaulting to `include_global_triggers`) evaluates SLO-budget triggers,
     and `include_repo_triggers` evaluates required-check and revert-commit triggers of `repo`
-    (#9192, #7805)."""
+    (#9192, #7805). Each Alertmanager read waits at most
+    `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` for an answer, and a new issue gets
+    `config.commander` as its assignee (#9469)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -593,7 +613,9 @@ def run_incident_job(
     signals: list[IncidentSignal] = []
     if include_global_triggers:
         if config.alertmanager_url:
-            alerts, silences = fetch_alertmanager_state(config.alertmanager_url)
+            alerts, silences = fetch_alertmanager_state(
+                config.alertmanager_url, timeout=CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS
+            )
         signals.extend(
             evaluate_alertmanager_triggers(alerts, silences, config.triggers, now=current_time)
         )
@@ -634,6 +656,7 @@ def run_incident_job(
             repeat_comment=repeat_comment,
             labels=signal.labels,
             facts={"class_key": signal.class_key},
+            assignees=(config.commander,) if config.commander else (),
         )
         if alarm.filed:
             opened.append(alarm.number)
