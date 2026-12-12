@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
@@ -59,9 +60,10 @@ def _baseline_permissions() -> dict[str, str]:
     return required_installation_permissions()
 
 
-def test_permission_sets_hold_eight_mappings_with_reader_set() -> None:
-    """The check tuple holds ROW_TOKEN_PERMISSIONS and the seven sets that the Service App mints,
-    with the read set of the roadmap-resolve init container (#8884)."""
+def test_permission_sets_hold_nine_mappings_with_reader_and_pages_sets() -> None:
+    """The check tuple holds ROW_TOKEN_PERMISSIONS and the eight sets that the Service App mints,
+    with the read set of the roadmap-resolve init container (#8884) and the set of the
+    pages-health step (#8889)."""
     from devops_cli.github.app_installation import SERVICE_PERMISSION_SETS
 
     mappings = [mapping for _, mapping in SERVICE_PERMISSION_SETS]
@@ -74,8 +76,9 @@ def test_permission_sets_hold_eight_mappings_with_reader_set() -> None:
         CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
+        CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
     ]
-    assert len(mappings) == 8
+    assert len(mappings) == 9
     assert all(m is e for m, e in zip(mappings, expected, strict=True))
 
 
@@ -156,7 +159,7 @@ def test_extra_grant_logs_single_warning_and_continues(
     from devops_cli.github.app_installation import check_installation_grant
 
     granted = _baseline_permissions()
-    granted["pages"] = "write"
+    granted["deployments"] = "write"
     github_api.route("GET", INSTALL_PATH, github_json({"permissions": granted}))
 
     with caplog.at_level(logging.WARNING):
@@ -164,9 +167,9 @@ def test_extra_grant_logs_single_warning_and_continues(
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
-    assert "pages" in warnings[0].message
+    assert "deployments" in warnings[0].message
     assert "write" in warnings[0].message
-    assert result["pages"] == "write"
+    assert result["deployments"] == "write"
 
 
 def test_service_start_reads_grant_before_minting_token(

@@ -1,9 +1,13 @@
-"""`devops roadmap step pages-health`: audit Pages deploy health and 404 links (#5154)."""
+"""`devops roadmap step pages-health`: audit Pages deploy health and 404 links (#5154).
+
+A run writes one `pages_health` result line, and a run that an error stops writes
+`result=failed` (#8889).
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -12,6 +16,9 @@ from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import print_error, write_stdout
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.steps.pages_health import PagesHealthResult
 
 
 def _repository(repo: str | None) -> str:
@@ -41,7 +48,7 @@ def pages_health_cmd(
     from devops_cli.github.request_scope import request_scope
     from devops_cli.roadmap.job_result import job_lines_to_stderr
     from devops_cli.roadmap.request_plan import render_dry_run
-    from devops_cli.roadmap.steps.pages_health import dry_run_pages_health, run_pages_health
+    from devops_cli.roadmap.steps.pages_health import dry_run_pages_health
 
     target = _repository(repo)
     if dry_run or is_dry_run():
@@ -54,9 +61,32 @@ def pages_health_cmd(
             job_lines_to_stderr(),
             request_scope(repo=target, row="pages_health"),
         ):
-            result = run_pages_health(target, confirm=confirm)
+            result = _run_with_result_line(target, confirm)
     except DevOpsCLIError as exc:
         print_error(f"Could not audit Pages health: {exc}", safe=True)
         raise typer.Exit(1) from exc
 
     write_stdout(result.to_json() + "\n")
+
+
+def _run_with_result_line(target: str, confirm: bool) -> PagesHealthResult:
+    """`run_pages_health`, with the one result line of the run (#8889): `failed` when an error
+    stops the run, else the outcome of the reconcile. Mode `off` writes no line."""
+    from devops_cli.roadmap.finding_issues import log_finding_step_result
+    from devops_cli.roadmap.job_result import FindingStepResult, RoadmapJob, log_job_result
+    from devops_cli.roadmap.steps.pages_health import run_pages_health
+
+    try:
+        result = run_pages_health(target, confirm=confirm)
+    except Exception:
+        log_job_result(RoadmapJob.PAGES_HEALTH, target, None, FindingStepResult.FAILED.value)
+        raise
+    if result.mode != "off":
+        log_finding_step_result(
+            RoadmapJob.PAGES_HEALTH,
+            target,
+            groups=len(result.groups),
+            plan=result.plan,
+            writes=result.mode == "on" and confirm,
+        )
+    return result

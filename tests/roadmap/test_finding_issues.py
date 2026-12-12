@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,12 +29,15 @@ from devops_cli.roadmap.finding_issues import (
     findings_digest,
     format_finding_marker,
     group_key_hash,
+    log_finding_step_result,
     parse_finding_marker,
     reconcile_finding_issues,
     render_finding_title,
 )
 from devops_cli.roadmap.intake.intake import Filer, NewCandidate
+from devops_cli.roadmap.job_result import RoadmapJob
 from tests.support.fakes.github import API, GitHubApiFake, github_json, quota_headers
+from tests.support.roadmap_job_result import result_fields
 
 _REPO = "octo/repo"
 _NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
@@ -178,6 +182,55 @@ def test_two_runs_with_same_findings_file_once_and_make_zero_edits(
     assert len(filed) == 1
     assert (second.filed, second.edited, second.closed) == ((), (), ())
     assert _calls_for(github_api, "PATCH") == []
+
+
+def test_a_finding_step_logs_its_outcome_and_counts_on_one_result_line(
+    github_api: GitHubApiFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run that may not write is `planned`, a run that filed each planned issue is `synced`,
+    and a run that filed fewer is `partial`, each with the counts of its groups and writes
+    (#8889)."""
+    group = _group()
+    client = get_github_session().client
+    numbers: list[int | None] = [None, 101]
+
+    def _filer(_candidate: NewCandidate) -> int | None:
+        return numbers.pop(0)
+
+    with caplog.at_level(logging.INFO):
+        for confirm in (False, True, True):
+            _route_search(github_api)
+            plan = reconcile_finding_issues(
+                [group],
+                repo=_REPO,
+                job=group.job,
+                now=_NOW,
+                filer=_filer,
+                client=client,
+                confirm=confirm,
+            )
+            log_finding_step_result(
+                RoadmapJob.PAGES_HEALTH, _REPO, groups=1, plan=plan, writes=confirm
+            )
+
+    assert [
+        {name: line[name] for name in ("job", "repo", "result", "success", "groups", "filed")}
+        for line in result_fields(caplog)
+    ] == [
+        {
+            "job": "pages_health",
+            "repo": _REPO,
+            "result": result,
+            "success": success,
+            "groups": "1",
+            "filed": filed,
+        }
+        for result, success, filed in (
+            ("planned", "true", "0"),
+            ("partial", "false", "0"),
+            ("synced", "true", "1"),
+        )
+    ]
 
 
 def test_changed_findings_edit_open_issue_body_once(github_api: GitHubApiFake) -> None:

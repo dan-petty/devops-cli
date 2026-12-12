@@ -14,7 +14,7 @@ Each roadmap job writes one line for each attempt:
 roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> [effort=<high|low|medium|none>] <count>=<n> ... pipeline=1 unit=<unit|-> version=<version>
 ```
 
-- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`.
+- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`, `docs_audit`, `pages_health`.
 - **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).
 - **`class`**: failure class from `roadmap/failure.py`, or `none`.
 - **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`).
@@ -39,6 +39,8 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 | `code_review` | Each non-dry-run `devops review` session on a PR, branch, or path. | `completed`, `partial`, `failed` | `completed` | `files`, `findings`, `chunk_retries`, `fallbacks` |
 | `grade_check` | Each repository run of `devops roadmap step grade-check`. | `checked`, `failed` | `checked` | none |
 | `infra_apply` | Each apply run of `devops infra apply`. | `applied`, `failed` | `applied` | `hosts`, `changed`, `retries`, `seconds`, `playbook` |
+| `docs_audit` | Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of its runner Job; a phase that an error stops writes `failed`, and mode `off` writes no line (#8889). The grade reads only the lines of the `prepare` and `publish` phases: not the line of a scheduled run (container `main`) or of a failed `agent` phase (#9542). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
+| `pages_health` | Each repository run of `devops roadmap step pages-health`; mode `off` writes no line (#8889). The grade does not read the line yet, because the run is in the container `main` (#9542). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
 
 <!-- JOB_RESULTS_END -->
 
@@ -73,7 +75,12 @@ Each query reads the result lines with this base:
   | regexp `^roadmap job result: job=(?P<roadmap_job>\S+) repo=\S+ item=\S+ result=(?P<result>\S+) success=(?P<success>\S+) class=(?P<failure_class>\S+) infra=(?P<infra>\S+)`
 ```
 
-The selector reads the containers of the units that write the lines: the Service (`service`), the pod of each stage Job (`stage`, #4559). A runner pod and the other pods that run a coding agent stay out, because their logs hold the output of tests, which can hold copies of result lines. A stream that OpenTelemetry exports has no label `namespace`, so no line counts twice. `json` gives the message of a JSON line, which the Service and a Job pod both write. The fallback keeps an old plain line readable: it gets an error label, `drop` removes the label, because Loki refuses a metric query whose lines hold an error, and `line_format` then gives the full plain line. The filter `|~` keeps only a line that starts with the prefix: a line that the `regexp` does not match still counts, with no labels. `RESULT_LINES` of `roadmap/job_grade_report.py` holds this base up to the `regexp`, and a test checks that each count of the dashboard starts with it.
+The selector reads the containers of the units that write the lines: the Service (`service`) and the phases of a stage Job (`stage`, #4559; `prepare`, `publish`, #6814). The container `agent` of a phased Job, the container `runner` of a one-container runner pod and the other pods that run a coding agent stay out, because their logs hold the output of tests, which can hold copies of result lines. Of the runner Jobs, only the docs-audit Job writes a result line, from `prepare` and `publish` (#8889). The Service logs the line of an implement or fix-checks runner Job. A stream that OpenTelemetry exports has no label `namespace`, so no line counts twice. `json` gives the message of a JSON line, which the Service and a Job pod both write. The fallback keeps an old plain line readable: it gets an error label, `drop` removes the label, because Loki refuses a metric query whose lines hold an error, and `line_format` then gives the full plain line. The filter `|~` keeps only a line that starts with the prefix: a line that the `regexp` does not match still counts, with no labels. `RESULT_LINES` of `roadmap/job_grade_report.py` holds this base up to the `regexp`, and a test checks that each count of the dashboard starts with it.
+
+The selector does not read the phase `agent` or the Argo container `main`. So no grade counts these result lines yet, but Loki holds them (#9542):
+
+- The `failed` line that the phase `agent` writes when a docs-audit check tool fails.
+- The lines of the scheduled steps `grade_check`, `docs_audit` and `pages_health`, which run in the container `main`.
 
 `devops roadmap eval grades` reads the same lines with LogQL metric instant queries, so no line limit applies. Its base also takes `repo` and `version` from the line, and each query groups by the job and the repository. For `refine` failures with `infra=false`, the report also counts every `failed_1` value with no cap and prints a second `Failed checks:` list beside `Failure classes:`, keeping `none` and all classes in the class list (#8197). Each query keeps only the labels that its aggregation and filters use with LogQL `keep` before its range or `unwrap` stage. If Loki rejects a count query with HTTP 400 at the series limit (`maximum number of series`), the command splits that query window in half down to a 1-hour floor and adds the counts together (#7064). `--dry-run` prints each query and sends no request. [Count the lines](../guidelines/agentic-jobs.md#count-the-lines) of the guideline gives the form of the ratio.
 

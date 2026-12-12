@@ -39,6 +39,7 @@ from devops_cli.roadmap.intake.intake import (
     intake_candidate,
 )
 from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_model
+from devops_cli.roadmap.job_result import FindingStepResult, RoadmapJob, log_job_result
 from devops_cli.roadmap.pull_form import SUMMARY_MAX_CHARS, summary_length
 from devops_cli.roadmap.pull_labels import checkout_labels
 from devops_cli.roadmap.request_plan import planned_session_read
@@ -798,6 +799,41 @@ def reconcile_finding_issues(
     )
 
 
+def log_finding_step_result(
+    job: RoadmapJob,
+    repo: str,
+    *,
+    groups: int,
+    plan: FindingIssuesPlan | None,
+    writes: bool,
+) -> None:
+    """Write the one result line of a run of a finding step for `repo` (#8889), with the counts
+    `groups`, `filed`, `edited` and `closed`. A run that may not write (`writes` is false) is
+    `planned`. A run that may write is `synced`, or `partial` when intake filed fewer issues than
+    the run planned. A run with no plan, such as a repository with no Pages site, has nothing to
+    reconcile."""
+    filed = len(plan.filed) if plan is not None else 0
+    planned_creates = len(plan.creates) if plan is not None else 0
+    if not writes:
+        result = FindingStepResult.PLANNED
+    elif filed < planned_creates:
+        result = FindingStepResult.PARTIAL
+    else:
+        result = FindingStepResult.SYNCED
+    log_job_result(
+        job,
+        repo,
+        None,
+        result.value,
+        counts={
+            "groups": groups,
+            "filed": filed,
+            "edited": len(plan.edited) if plan is not None else 0,
+            "closed": len(plan.closed) if plan is not None else 0,
+        },
+    )
+
+
 def render_finding_issues_plan(plan: FindingIssuesPlan) -> str:
     """Render concise human-readable plan summary for `--plan` or `--confirm` output."""
     texts = MESSAGES.roadmap
@@ -886,6 +922,7 @@ __all__ = [
     "format_finding_marker",
     "group_key_hash",
     "load_finding_groups",
+    "log_finding_step_result",
     "parse_finding_marker",
     "plan_finding_issues",
     "reconcile_finding_issues",

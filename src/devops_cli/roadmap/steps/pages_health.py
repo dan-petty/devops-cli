@@ -1,4 +1,9 @@
-"""The roadmap step `pages-health`: audit GitHub Pages deploy state and internal 404s (#5154)."""
+"""The roadmap step `pages-health`: audit GitHub Pages deploy state and internal 404s (#5154).
+
+A run reads GitHub with a token of `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`: GitHub
+answers the Pages read of a private repository with HTTP 403 unless the token has Pages read
+(#8889).
+"""
 
 from __future__ import annotations
 
@@ -15,10 +20,11 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 import httpx2
 import yaml
 
+from devops_cli.config.constants import CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, token_permissions_scope
 from devops_cli.docs.site import BUILD_COMMIT_META
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import GitHubNotFoundError
@@ -723,7 +729,27 @@ def run_pages_health(
         )
     if dry_run:
         return dry_run_pages_health(repo, mode=active_mode)
+    with token_permissions_scope(CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS):
+        return _audit_pages_health(
+            repo,
+            active_mode=active_mode,
+            confirm=confirm,
+            session=session,
+            filer=filer,
+            now=now,
+        )
 
+
+def _audit_pages_health(
+    repo: str,
+    *,
+    active_mode: RowMode,
+    confirm: bool,
+    session: GitHubSession | None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None,
+    now: datetime | None,
+) -> PagesHealthResult:
+    """The reads, the checks and the reconcile of one run of `run_pages_health`."""
     gh_session = session or get_github_session()
     recorded: list[PlannedRequest] = []
     pages_api = f"/repos/{repo}/pages"

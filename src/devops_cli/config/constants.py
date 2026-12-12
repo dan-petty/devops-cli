@@ -1747,6 +1747,19 @@ CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "metadata": "read",
     "pull_requests": "write",
 }
+# What the token of the pages-health step asks for, in a phase scope (#8889): the Pages site and
+# its builds (Pages read, without which GitHub answers HTTP 403 for a private repository), the
+# workflow files and the commits (Contents read), the runs of the deploy workflow (Actions read),
+# the finding issues (Issues write) and the files of a merged pull request that the intake
+# duplicate check reads (Pull requests read). The installation grants Pages write already.
+CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    "actions": "read",
+    "contents": "read",
+    "issues": "write",
+    "metadata": "read",
+    "pages": "read",
+    "pull_requests": "read",
+}
 
 
 def publish_token_permissions(*, workflows: bool = False) -> dict[str, str]:

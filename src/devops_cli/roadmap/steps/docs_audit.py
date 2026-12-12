@@ -6,13 +6,20 @@ runner Job runs the same three parts as the phases of its three containers (#370
 the clone, and writes the groups to `out/`, and `publish` reads the groups as data and reconciles
 the finding issues. Only `prepare` and `publish` hold the App key, and the agent phase makes no
 GitHub request.
+
+A check tool that fails, or whose output does not parse, stops the run with a `ToolExecutionError`
+that names the tool and the end of its output on one line (#9519). It never gives a finding or a
+clean audit. `devops docs check` exits 1 with its summary line for each kind of defect that it
+finds. A defect line gives a finding of the page that it names only when that page is in the clone
+and git does not ignore it.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+import subprocess
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -32,12 +39,15 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import is_ignored_by_git
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.roadmap import PhaseOutputError
+from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
+from devops_cli.lang import MESSAGES
 from devops_cli.project.profile import resolve_profile
 from devops_cli.roadmap.finding_issues import (
     FindingCategory,
@@ -74,7 +84,11 @@ _DRIFT_CHECK: Final[str] = "drift"
 _LINK_RULES: Final[frozenset[str]] = frozenset({"MD051", "MD057"})
 _DEFAULT_DOC_GLOBS: Final[tuple[str, ...]] = ("docs/**/*.md", "*.md")
 DOCS_AUDIT_GLOBS: list[str] = list(_DEFAULT_DOC_GLOBS)
-_DEFAULT_RUMDL_TOML: Final[str] = '[global]\nenable = ["MD038", "MD051", "MD057"]\n'
+# The rules that rumdl checks in a repository with no Markdown config (#4899). The options, and no
+# config file in the parent of the clone, keep each reported path relative to the clone (#9518).
+_DEFAULT_RUMDL_ARGS: Final[tuple[str, ...]] = ("--no-config", "--enable", "MD038,MD051,MD057")
+# rumdl and Vale exit 1 when they find defects, and 2 or more when they fail.
+_LINT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 1})
 _REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
     ".rumdl.toml",
     "rumdl.toml",
@@ -95,6 +109,15 @@ _STALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (re.compile(r"Missing documentation file:\s*(\S+)"), "missing-generated-doc"),
     (re.compile(r"Missing index link in\s+(\S+?):"), "missing-index-link"),
 )
+# A defect line of `devops docs check` that names a file and a line, such as a code-span path that
+# is not in git: `docs/TESTING.md:295: code-span path ... does not exist in git`. The file has an
+# extension, so a time stamp such as `01:30:58` is no defect line.
+_DOCS_CHECK_DEFECT: Final[re.Pattern[str]] = re.compile(r"^([\w./-]+\.[A-Za-z]\w*):\d+\b")
+_DOCS_CHECK_RULE: Final[str] = "docs-check"
+# `devops docs check` exits 1 when it finds defects, and gives another code when it fails.
+_DOCS_CHECK_DEFECT_EXIT: Final[int] = 1
+# The most characters of the output of a failed check tool that its error keeps.
+_TOOL_OUTPUT_TAIL_CHARS: Final[int] = 300
 
 
 @dataclass(frozen=True)
@@ -144,6 +167,18 @@ def _normalize_repo_path(clone_dir: Path, raw_path: str) -> str:
     return cleaned or "docs"
 
 
+def _is_repository_page(clone_dir: Path, page: str) -> bool:
+    """Whether the page of a docs check line is a path of the repository: relative after the
+    normalization, in the clone, and not ignored by git. A Python warning line also names a file
+    and a line, but its path is a host path, or a path under `.venv`, which uv makes with its own
+    `.gitignore` (#8889)."""
+    if Path(page).is_absolute():
+        return False
+    root = clone_dir.resolve()
+    path = (root / page).resolve()
+    return path.is_relative_to(root) and not is_ignored_by_git(root, path)
+
+
 def _doc_globs(clone_dir: Path) -> tuple[str, ...]:
     if not (clone_dir / ".devops" / "project.toml").is_file():
         return tuple(DOCS_AUDIT_GLOBS)
@@ -173,7 +208,7 @@ def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
         row=ServiceRow.DOCS_AUDIT,
         repo=ref,
         item=0,
-        args=("roadmap", "step", "docs-audit", "--repo", repo),
+        args=("roadmap", "step", "docs-audit", "--repo", repo, "--confirm"),
         size=RUNNER_SIZES[0],
         name=ref.unit_name(ServiceRow.DOCS_AUDIT, head or "push"),
         deadline=7200,
@@ -232,9 +267,46 @@ def _clone_repo(repo: str, work_dir: Path, recorded: list[PlannedRequest]) -> Pa
     return clone_dir
 
 
-def _run_rumdl(
-    clone_dir: Path, markdown_files: tuple[str, ...], work_dir: Path
-) -> list[dict[str, Any]]:
+def _tool_failed(
+    tool: str, proc: subprocess.CompletedProcess[str], what: str
+) -> ToolExecutionError:
+    """The error of a check tool that failed (#9519): the tool, what went wrong, its exit code and
+    the end of its output on one line, masked. Vale writes an error as indented JSON, so one line
+    of it holds no cause. The full output is masked before the join and the cut: the masker reads
+    a keyword and its value on one line, and the cut can remove the text that lets it find a
+    secret. The mask of the raw output is the project form of a subprocess error, as in
+    `_clone_repo`, and the masker does not take a value on the line after its keyword by design
+    (`_build_secret_patterns` of `security/sanitizer.py`), so the join adds no second mask."""
+    raw = proc.stderr if (proc.stderr or "").strip() else (proc.stdout or "")
+    output = " ".join(mask_secrets(raw).split())
+    tail = output[-_TOOL_OUTPUT_TAIL_CHARS:] if output else "no output"
+    return ToolExecutionError(
+        f"{tool} {what} (exit code {proc.returncode}): {tail}", tool_name=tool
+    )
+
+
+def _tool_json[T](
+    tool: str,
+    proc: subprocess.CompletedProcess[str],
+    shape: type[T],
+    *,
+    exit_codes: Collection[int] = _LINT_EXIT_CODES,
+    text: str | None = None,
+) -> T:
+    """The JSON output of a check tool, of the type `shape` (#9519): `text`, or else its stdout.
+    Another exit code, output that is not JSON, or JSON of another type is an error of the tool."""
+    if proc.returncode not in exit_codes:
+        raise _tool_failed(tool, proc, "failed")
+    try:
+        parsed = json.loads(proc.stdout if text is None else text)
+    except ValueError as exc:
+        raise _tool_failed(tool, proc, "printed no JSON") from exc
+    if not isinstance(parsed, shape):
+        raise _tool_failed(tool, proc, f"printed JSON that is no {shape.__name__}")
+    return parsed
+
+
+def _run_rumdl(clone_dir: Path, markdown_files: tuple[str, ...]) -> list[dict[str, Any]]:
     if not markdown_files:
         return []
     rumdl_bin = require_binary(
@@ -242,17 +314,10 @@ def _run_rumdl(
     )
     args = [str(rumdl_bin), "check", "--output-format", "json"]
     if not _has_repo_markdown_config(clone_dir):
-        fallback_cfg = work_dir / "rumdl-default.toml"
-        fallback_cfg.write_text(_DEFAULT_RUMDL_TOML, encoding="utf-8")
-        args.extend(["--config", str(fallback_cfg)])
+        args.extend(_DEFAULT_RUMDL_ARGS)
     args.extend(markdown_files)
     proc = run_subprocess(args, cwd=clone_dir, check=False, quiet=True)
-    try:
-        parsed = json.loads((proc.stdout or "").strip() or "[]")
-    except ValueError:
-        return []
-    if not isinstance(parsed, list):
-        return []
+    parsed = _tool_json("rumdl", proc, list)
     return [row for row in parsed if isinstance(row, dict)]
 
 
@@ -321,12 +386,7 @@ def _run_vale_style(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         check=False,
         quiet=True,
     )
-    try:
-        parsed = json.loads((proc.stdout or "").strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(parsed, dict):
-        return []
+    parsed = _tool_json("vale", proc, dict)
 
     groups: list[FindingIssueGroup] = []
     for raw_file in sorted(parsed):
@@ -368,25 +428,27 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
     )
     if proc.returncode == 0:
         return []
-    combined = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+    lines = [
+        line.strip()
+        for part in (proc.stdout, proc.stderr)
+        if part
+        for line in part.splitlines()
+        if line.strip()
+    ]
+    if proc.returncode != _DOCS_CHECK_DEFECT_EXIT or MESSAGES.docs.check_failed not in lines:
+        raise _tool_failed("devops docs check", proc, "failed")
     by_page: dict[str, list[FindingEntry]] = {}
-    for line in combined.splitlines():
-        for pattern, rule in _STALE_PATTERNS:
-            match = pattern.search(line)
-            if match is None:
-                continue
-            page = _normalize_repo_path(clone_dir, match.group(1))
+    for line in lines:
+        found = _docs_check_defect(line)
+        if found is None:
+            continue
+        page = _normalize_repo_path(clone_dir, found[0])
+        if _is_repository_page(clone_dir, page):
             by_page.setdefault(page, []).append(
-                FindingEntry(location=page, rule=rule, text=line.strip())
+                FindingEntry(location=page, rule=found[1], text=line)
             )
-            break
     if not by_page:
-        summary = (
-            combined.strip().splitlines()[-1] if combined.strip() else "devops docs check failed"
-        )
-        by_page["docs/CLI_REFERENCE.md"] = [
-            FindingEntry(location="docs/CLI_REFERENCE.md", rule="stale-generated-doc", text=summary)
-        ]
+        raise _tool_failed("devops docs check", proc, "named no defect")
     return [
         FindingIssueGroup(
             repo=repo,
@@ -395,11 +457,26 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
             key=page,
             kind=FindingKind.DOCS,
             category=FindingCategory.STALE_DOCS,
-            title=f"regenerate stale doc {page}",
+            title=(
+                f"fix the docs check defects of {page}"
+                if all(entry.rule == _DOCS_CHECK_RULE for entry in by_page[page])
+                else f"regenerate stale doc {page}"
+            ),
             findings=tuple(by_page[page]),
         )
         for page in sorted(by_page)
     ]
+
+
+def _docs_check_defect(line: str) -> tuple[str, str] | None:
+    """The page and the rule of a defect line of `devops docs check`: a stale or missing generated
+    page, or a defect of another kind on a page and a line. None for any other line."""
+    for pattern, rule in _STALE_PATTERNS:
+        if match := pattern.search(line):
+            return match.group(1), rule
+    if match := _DOCS_CHECK_DEFECT.match(line):
+        return match.group(1), _DOCS_CHECK_RULE
+    return None
 
 
 def _inspect_params(full_path: str, params: Any, buckets: dict[str, list[FindingEntry]]) -> None:
@@ -494,15 +571,8 @@ def _check_code_with_no_doc(repo: str, clone_dir: Path, work_dir: Path) -> list[
         quiet=True,
     )
     schema_file = schema_dir / "cli_schema.json"
-    raw_json = (
-        schema_file.read_text(encoding="utf-8") if schema_file.is_file() else (proc.stdout or "")
-    )
-    try:
-        payload = json.loads(raw_json.strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(payload, dict):
-        return []
+    schema = schema_file.read_text(encoding="utf-8") if schema_file.is_file() else None
+    payload = _tool_json("devops docs generate", proc, dict, exit_codes=(0,), text=schema)
 
     buckets: dict[str, list[FindingEntry]] = {}
     for group in payload.get("groups") or ():
@@ -555,8 +625,10 @@ def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         quiet=True,
     )
     probe_text = f"{probe.stdout or ''}\n{probe.stderr or ''}".lower()
-    if probe.returncode != 0 or "no such command" in probe_text:
+    if "no such command" in probe_text:
         return []
+    if probe.returncode != 0:
+        raise _tool_failed("devops docs drift --help", probe, "failed")
 
     proc = run_subprocess(
         [BIN_UV, "run", "devops", "docs", "drift", "--format", "json"],
@@ -564,15 +636,10 @@ def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         check=False,
         quiet=True,
     )
-    try:
-        payload = json.loads((proc.stdout or "").strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(payload, dict):
-        return []
-    raw_findings = payload.get("findings") or payload.get("items") or ()
+    payload = _tool_json("devops docs drift", proc, dict)
+    raw_findings = payload.get("findings", payload.get("items", []))
     if not isinstance(raw_findings, list):
-        return []
+        raise _tool_failed("devops docs drift", proc, "printed findings that are no list")
 
     by_page: dict[str, list[FindingEntry]] = {}
     for item in raw_findings:
@@ -605,9 +672,7 @@ def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingI
     groups: list[FindingIssueGroup] = []
     markdown_files = _collect_markdown_files(clone_dir)
     if markdown_files:
-        groups.extend(
-            _groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files, work_dir))
-        )
+        groups.extend(_groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files)))
     groups.extend(_run_vale_style(repo, clone_dir))
     groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
     if (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir():

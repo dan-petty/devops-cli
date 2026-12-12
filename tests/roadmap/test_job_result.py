@@ -15,6 +15,7 @@ from devops_cli.roadmap.intake.intake import CandidateResult
 from devops_cli.roadmap.job_result import (
     SUCCESS_RESULTS,
     CodeReviewResult,
+    FindingStepResult,
     GradeCheckResult,
     InfraApplyResult,
     JevResult,
@@ -142,12 +143,30 @@ def test_each_intended_result_is_a_result_of_its_job() -> None:
         RoadmapJob.CODE_REVIEW: {result.value for result in CodeReviewResult},
         RoadmapJob.GRADE_CHECK: {result.value for result in GradeCheckResult},
         RoadmapJob.INFRA_APPLY: {result.value for result in InfraApplyResult},
+        RoadmapJob.DOCS_AUDIT: {result.value for result in FindingStepResult},
+        RoadmapJob.PAGES_HEALTH: {result.value for result in FindingStepResult},
     }
     if RetitleResult is not None and hasattr(RoadmapJob, "RETITLE"):
         results[RoadmapJob.RETITLE] = {result.value for result in RetitleResult}
 
     assert {job: SUCCESS_RESULTS[job] <= results[job] for job in RoadmapJob} == dict.fromkeys(
         RoadmapJob, True
+    )
+
+
+def test_the_docs_and_pages_steps_count_a_written_or_planned_run_as_a_success() -> None:
+    """`docs_audit` and `pages_health` write `synced`, `planned`, `partial` or `failed`, and only
+    `synced` and `planned` are a success (#8889)."""
+    jobs = (RoadmapJob.DOCS_AUDIT, RoadmapJob.PAGES_HEALTH)
+
+    assert (
+        [job.value for job in jobs],
+        {result.value for result in FindingStepResult},
+        [SUCCESS_RESULTS[job] for job in jobs],
+    ) == (
+        ["docs_audit", "pages_health"],
+        {"synced", "planned", "partial", "failed"},
+        [frozenset({"synced", "planned"})] * 2,
     )
 
 

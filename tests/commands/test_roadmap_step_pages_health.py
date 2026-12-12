@@ -10,6 +10,7 @@ import httpx2
 import pytest
 
 from tests.support.fakes.github import GitHubApiFake, github_json
+from tests.support.roadmap_job_result import stderr_result_fields
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -65,6 +66,9 @@ def test_pages_health_cli_exits_1_naming_lychee_when_missing(
 
     assert result.exit_code == 1
     assert "lychee" in result.output.lower()
+    assert [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)] == [
+        ("pages_health", "failed")
+    ]
 
 
 def test_pages_health_cli_refuses_dry_run_and_confirm(cli: Cli) -> None:
@@ -96,6 +100,45 @@ def test_pages_health_cli_writes_json_when_pages_absent(
     result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo")
 
     assert result.exit_code == 0
-    payload = json.loads(result.output)
+    payload = json.loads(result.stdout)
     assert payload["repo"] == "octo/repo"
     assert payload["groups"] == []
+    assert [
+        {
+            name: line[name]
+            for name in ("job", "repo", "result", "groups", "filed", "edited", "closed")
+        }
+        for line in stderr_result_fields(result.stderr)
+    ] == [
+        {
+            "job": "pages_health",
+            "repo": "octo/repo",
+            "result": "planned",
+            "groups": "0",
+            "filed": "0",
+            "edited": "0",
+            "closed": "0",
+        }
+    ]
+
+
+def test_a_refused_pages_request_names_the_repository_and_status_and_writes_failed(
+    cli: Cli,
+    github_api: GitHubApiFake,
+) -> None:
+    """GitHub refuses the Pages read of a repository with HTTP 403: the command exits 1, its error
+    names the repository and the status, and the result line is `failed` (#8889)."""
+    github_api.route(
+        "GET",
+        "/repos/octo/repo/pages",
+        github_json({"message": "Resource not accessible by integration"}, status=403),
+    )
+
+    result = cli("roadmap", "step", "pages-health", "--repo", "octo/repo")
+
+    assert (
+        result.exit_code,
+        "/repos/octo/repo/pages" in result.output,
+        "403" in result.output,
+        [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)],
+    ) == (1, True, True, [("pages_health", "failed")])
