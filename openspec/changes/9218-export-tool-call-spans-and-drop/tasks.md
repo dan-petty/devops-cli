@@ -4,13 +4,13 @@
 
 - [ ] 1.1 Add `test_mcp_tool_call_span` to `tests/ai/mcp/test_mcp_telemetry_profile.py`. It resets the OpenTelemetry API set-once guard (`_TRACER_PROVIDER_SET_ONCE._done = False` and `_TRACER_PROVIDER = None`), uses the `otlp` and `mcp_dispatcher` fixtures, replaces `devops_cli.ai.mcp.server.mcp.run` with a fake that calls `config_show` through an in-memory `fastmcp.Client`, calls `run_mcp_server(transport="stdio")`, and asserts the collector holds a span named `tools/call config_show`. Confirm that the test fails on `origin/main`.
   - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_telemetry_profile.py -k test_mcp_tool_call_span`
-- [ ] 1.2 Add the ordering test to `tests/ai/mcp/test_mcp_server_start.py`. It replaces `devops_cli.ai.mcp.server.install_library_spans` and `devops_cli.ai.mcp.server.mcp` with fakes, calls `run_mcp_server(transport="stdio")`, and asserts that the install runs one time and before the transport. Confirm that the test fails on `origin/main`.
-  - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_server_start.py -k install`
+- [ ] 1.2 Add `test_run_installs_spans_before_the_transport` to `tests/ai/mcp/test_mcp_server_start.py`. It replaces `devops_cli.ai.mcp.server.install_library_spans` and `devops_cli.ai.mcp.server.mcp` with fakes, calls `run_mcp_server(transport="stdio")`, and asserts that the install runs one time and before the transport. Confirm that the test fails on `origin/main`.
+  - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_server_start.py -k test_run_installs_spans_before_the_transport`
 - [ ] 1.3 Import `install_library_spans` in `src/devops_cli/ai/mcp/server.py` and call it one time in `run_mcp_server`, after `check_bind` and `transport_token` and before the transport branch, so stdio, sse and streamable-http all export the FastMCP span.
   - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_server_start.py tests/ai/mcp/test_mcp_telemetry_profile.py`
 
-- [ ] 1.4 Change the text that says the provider is set only when a process builds its first pydantic-ai model: the module docstring of `src/devops_cli/telemetry/library_spans.py` (lines 3 to 6, which also says that a command that builds no model loads no SDK) and the Library Spans sentence in `src/devops_cli/docs/generator.py` (the source of `docs/TELEMETRY.md`). Both say that `devops mcp serve` also sets the provider at start, with no model, while telemetry export is on. Change no code.
-  - Verification: `$ ! git grep -n -i -E 'first pydantic-ai model|loads no SDK' -- src docs`
+- [ ] 1.4 Change the text that says the provider is set only when a process builds its first pydantic-ai model: the module docstring of `src/devops_cli/telemetry/library_spans.py` (lines 3 to 6, which also says that a command that builds no model loads no SDK) and the Library Spans sentence in `src/devops_cli/docs/generator.py` (the source of `docs/TELEMETRY.md`). Both say that `devops mcp serve` also sets the provider at start, with no model, while telemetry export is on. Change no code. The sentence in `generator.py` wraps across lines, so a grep of `src` cannot match it: regenerate `docs/TELEMETRY.md` first, and the grep then checks the generated line.
+  - Verification: `$ uv run devops docs generate && ! git grep -n -i -E 'first pydantic-ai model|loads no SDK' -- src docs`
 
 ## 2. Remove the unread MCP URL setting
 
