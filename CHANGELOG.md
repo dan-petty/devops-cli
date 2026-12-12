@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.338.0](https://github.com/dan-petty/devops-cli/compare/v0.337.2...v0.338.0) (2026-12-12)
+
+
+### Features
+
+* **monitoring:** give each repository folder one dashboard structure ([#9526](https://github.com/dan-petty/devops-cli/issues/9526)) ([a400981](https://github.com/dan-petty/devops-cli/commit/a400981d18481d104689eb23076adfc4d3fe4cc7)), closes [#9524](https://github.com/dan-petty/devops-cli/issues/9524)
+
+
+### Performance Improvements
+
+* **review:** measure the grounding and lens arms against the A/A floor ([#9528](https://github.com/dan-petty/devops-cli/issues/9528)) ([4703013](https://github.com/dan-petty/devops-cli/commit/470301365becea74170bd6c09aa80b57c2ff05da))
+
 ## [0.337.2](https://github.com/dan-petty/devops-cli/compare/v0.337.1...v0.337.2) (2026-12-12)
 
 
