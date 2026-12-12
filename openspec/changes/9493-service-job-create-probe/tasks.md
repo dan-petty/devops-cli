@@ -31,7 +31,7 @@ Kind: behavior. Changes: `src/devops_cli/server/service.py`.
 
 Kind: manifests. Changes: `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 
-- [ ] 4.1 Add the critical alert `RoadmapServiceJobCreateRefused` to the group `roadmap-service`.
+- [x] 4.1 Add the critical alert `RoadmapServiceJobCreateRefused` to the group `roadmap-service`.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py`
   - Verification: `$ uv run devops k8s lint k8s/devops`
 
@@ -39,17 +39,17 @@ Kind: manifests. Changes: `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 
 Kind: manifests and documents. Changes: `k8s/devops/roadmap-service/admissionpolicy.yaml`, `docs/CLUSTER.md`, `k8s/README.md`, `src/devops_cli/roadmap/job_launcher.py`.
 
-- [ ] 5.1 Change the message of `validations[11]` and wrap the comment lines 16 and 17 of the policy, with no change of a CEL expression, and correct the docstring of `runner_job`.
+- [x] 5.1 Change the message of `validations[11]` and wrap the comment lines 16 and 17 of the policy, with no change of a CEL expression, and correct the docstring of `runner_job`.
   - Verification: `$ ! git diff origin/main -U0 -- k8s/devops/roadmap-service/admissionpolicy.yaml | grep -E '^[+-] +(- )?expression:'`
   - Verification: `$ uv run devops k8s lint k8s/devops`
-- [ ] 5.2 In `docs/CLUSTER.md`, name the three pinned paths, correct the column of the Runner Jobs table to "Secret variables (Secret, key)", replace the manual dry-run step with the probe, the gauge and the alert, and add the alert to the tables of `docs/CLUSTER.md` and `k8s/README.md`.
+- [x] 5.2 In `docs/CLUSTER.md`, name the three pinned paths, correct the column of the Runner Jobs table to "Secret variables (Secret, key)", replace the manual dry-run step with the probe, the gauge and the alert, and add the alert to the tables of `docs/CLUSTER.md` and `k8s/README.md`.
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 6. The spec
 
 Kind: spec. Changes: `openspec/changes/9493-service-job-create-probe/specs`.
 
-- [ ] 6.1 Add the capability `roadmap-service-job-probe`, add the alert requirement, and modify the requirement of `roadmap-stage/job`.
+- [x] 6.1 Add the capability `roadmap-service-job-probe`, add the alert requirement, and modify the requirement of `roadmap-stage/job`.
   - Verification: `$ uv run devops openspec validate 9493-service-job-create-probe --strict`
 
 ## Workflow follow-up

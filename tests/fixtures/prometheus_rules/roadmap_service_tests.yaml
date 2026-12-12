@@ -39,6 +39,33 @@ tests:
               summary: "GitHub refused the identity devops-cli-service of the roadmap Service"
               description: "The roadmap Service stopped all rounds and starts no round, also after a restart, until a person removes its halt record. Its health check stays healthy. Repair the GitHub App, remove the halt record, then restart the Service (docs/CLUSTER.md, Roadmap service)."
 
+  - name: A refused Job create fires at once and clears when the next create is accepted; a workstation's gauge does not count
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_job_create_refused{job="roadmap-service", row="stage", repo="example-org/repo1"}'
+        values: '0x2 1x5 0x10'
+      - series: 'devops_cli_service_job_create_refused{job="roadmap-service", row="implement", repo="example-org/repo1"}'
+        values: '0x20'
+      - series: 'devops_cli_service_job_create_refused{job="devops-cli", row="docs-audit", repo="example-org/repo1"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RoadmapServiceJobCreateRefused
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: RoadmapServiceJobCreateRefused
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              row: stage
+              repo: example-org/repo1
+            exp_annotations:
+              summary: "The Kubernetes API refuses to create a Job of the row stage for example-org/repo1"
+              description: "The API server refused the last create of a stage Job of example-org/repo1 with HTTP 403 or 422, so no Job of the row starts. Read the message of the API server in the Service log, then compare the Job with the admission policy roadmap-service-jobs (docs/CLUSTER.md, Roadmap service, Admission policy)."
+      - eval_time: 15m
+        alertname: RoadmapServiceJobCreateRefused
+        exp_alerts: []
+
   - name: One throttle fires for 15 minutes; a workstation's throttle does not count
     interval: 1m
     input_series:

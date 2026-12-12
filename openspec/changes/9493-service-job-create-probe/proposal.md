@@ -8,7 +8,7 @@ No check applies the ValidatingAdmissionPolicy `roadmap-service-jobs` to the Job
 - `src/devops_cli/roadmap/implement/implement_submit.py`: a pure `implement_unit` that `_create` and the probe both call.
 - `src/devops_cli/k8s/cluster_job_api.py`: `ClusterJobs.create` takes `dry_run` and passes `dry_run="All"` to the API. A create that the API refuses with HTTP 403 or 422 raises `ClusterJobRefusedError`, a subclass of `ClusterJobError` that holds the status.
 - `src/devops_cli/roadmap/job_probe.py` (new): one dry-run create for each Job kind, and the gauge `devops_cli_service_job_create_refused{row, repo}` that a probe and a real create set.
-- `src/devops_cli/server/service.py`: the Service runs the probe when it starts its rows, before the first round and outside the round hold, and then every hour.
+- `src/devops_cli/server/service.py`: the Service starts the probe when it starts its rows, before it starts a worker and outside the round hold, and then runs it every hour.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`: the critical alert `RoadmapServiceJobCreateRefused`.
 - `k8s/devops/roadmap-service/admissionpolicy.yaml`: text only. The message of the `valueFrom` rule names Secret `valkey-roadmap-auth`, and a comment line of 129 characters is wrapped. No CEL expression changes and no rule loosens.
 - `docs/CLUSTER.md`, `k8s/README.md`: the probe, the gauge and the alert replace the manual dry-run step. The Runner Jobs table and the admission-policy text name the three pinned paths and the Secret of each variable.

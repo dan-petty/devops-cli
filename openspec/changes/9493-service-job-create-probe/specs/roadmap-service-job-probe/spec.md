@@ -36,7 +36,7 @@ The Service SHALL set the gauge `devops_cli_service_job_create_refused{row, repo
 - **THEN** the gauge of the row is 1 after the 403 and still 1 after the 409
 
 ### Requirement: The probe runs at the start, outside the round hold
-The Service SHALL run the probe when it starts its rows, before the first round, and then every hour. The probe SHALL NOT read the round hold, so a round that fails closed does not stop it. A probe that fails to reach the API SHALL log the error at ERROR and SHALL NOT stop the Service.
+The Service SHALL start the probe when it starts its rows, before it starts a worker, and then run it every hour. The probe SHALL NOT read the round hold, so a round that fails closed does not stop it. A probe that fails to reach the API SHALL log the error at ERROR and SHALL NOT stop the Service.
 
 #### Scenario: The round hold fails closed
 - **WHEN** the Service starts its rows and the read of the round hold fails
