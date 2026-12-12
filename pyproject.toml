@@ -25,7 +25,7 @@ dependencies = [
     "kubernetes==37.0.3",
     "docker==7.2.0",
     "requests==2.34.2",
-    "fastmcp==4.2.5",
+    "fastmcp==4.2.9",
     "py-key-value-aio[memory]==0.5.0",
     "qdrant-client==1.20.1",
     "pydantic-settings==2.16.4",
