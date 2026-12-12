@@ -2572,12 +2572,72 @@
       "type": "bargauge"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "State timeline indicating whether the API server refused the last create of the Job of a row with HTTP 403 or 422, such as the admission policy does (1), or accepted it (0). The Service sends a dry-run create for each Job kind each hour (#9493).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "text",
+                  "index": 0,
+                  "text": "Admitted"
+                },
+                "1": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "Refused"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 89
+      },
+      "id": 916,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "title": "Errors: refused Job creates by repository and row",
+      "type": "state-timeline",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (repo, row) (last_over_time(devops_cli_service_job_create_refused{job=~\"$job\",repo=~\"$repo\"}[5m]))",
+          "legendFormat": "{{repo}} {{row}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 89
+        "y": 97
       },
       "id": 49,
       "title": "Alternatives check",
@@ -2603,7 +2663,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 90
+        "y": 98
       },
       "id": 50,
       "options": {
@@ -2651,7 +2711,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 90
+        "y": 98
       },
       "id": 51,
       "options": {
@@ -2699,7 +2759,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 90
+        "y": 98
       },
       "id": 52,
       "options": {
@@ -2747,7 +2807,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 90
+        "y": 98
       },
       "id": 62,
       "options": {
@@ -2781,7 +2841,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 98
+        "y": 106
       },
       "id": 55,
       "title": "Roadmap job success",
@@ -2821,7 +2881,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 99
+        "y": 107
       },
       "id": 56,
       "options": {
@@ -2897,7 +2957,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 99
+        "y": 107
       },
       "id": 57,
       "options": {
@@ -2963,7 +3023,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 99
+        "y": 107
       },
       "id": 58,
       "options": {
@@ -3034,7 +3094,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 107
+        "y": 115
       },
       "id": 59,
       "interval": "1d",
@@ -3169,7 +3229,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 115
+        "y": 123
       },
       "id": 73,
       "options": {
@@ -3234,7 +3294,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 115
+        "y": 123
       },
       "id": 74,
       "options": {
@@ -3367,7 +3427,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 115
+        "y": 123
       },
       "id": 75,
       "options": {
@@ -3518,7 +3578,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 123
+        "y": 131
       },
       "id": 76,
       "options": {
@@ -3715,7 +3775,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 123
+        "y": 131
       },
       "id": 77,
       "options": {
@@ -3785,7 +3845,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 131
+        "y": 139
       },
       "id": 80,
       "options": {
@@ -3833,7 +3893,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 139
+        "y": 147
       },
       "id": 81,
       "options": {
@@ -3895,7 +3955,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 147
+        "y": 155
       },
       "id": 903,
       "options": {
@@ -3960,7 +4020,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 147
+        "y": 155
       },
       "id": 904,
       "options": {
@@ -4023,7 +4083,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 147
+        "y": 155
       },
       "id": 905,
       "options": {
@@ -4089,7 +4149,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 155
+        "y": 163
       },
       "id": 906,
       "options": {
@@ -4154,7 +4214,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 155
+        "y": 163
       },
       "id": 907,
       "options": {
@@ -4213,7 +4273,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 155
+        "y": 163
       },
       "id": 908,
       "options": {
@@ -4264,7 +4324,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 163
+        "y": 171
       },
       "id": 914,
       "options": {
@@ -4313,7 +4373,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 163
+        "y": 171
       },
       "id": 915,
       "options": {
