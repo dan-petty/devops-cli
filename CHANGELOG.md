@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.336.2](https://github.com/dan-petty/devops-cli/compare/v0.336.1...v0.336.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **k8s:** admit the roadmap state user in stage Job env ([#9491](https://github.com/dan-petty/devops-cli/issues/9491)) ([29e205f](https://github.com/dan-petty/devops-cli/commit/29e205fecbe3da90beeb4b7fb1c01a61570b8bb5)), closes [#9486](https://github.com/dan-petty/devops-cli/issues/9486)
+
 ## [0.336.1](https://github.com/dan-petty/devops-cli/compare/v0.336.0...v0.336.1) (2026-12-12)
 
 
