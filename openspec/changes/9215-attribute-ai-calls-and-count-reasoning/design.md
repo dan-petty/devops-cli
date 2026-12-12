@@ -144,7 +144,7 @@ See `proposal.md` (Why) for the problem. This section holds the state that shape
   deployment change inside a group, and the role groups `devops-chat`, `devops-coder` and
   `devops-reasoning` are served by `ollama_chat/qwen3.8:27b`, so each of their answers would
   count as a fallback. `devops-chat` is the default route
-  (`src/devops_cli/config/constants.py:3593`). A new label answers the question without
+  (`CONST_AI_GATEWAY_DEFAULT_ROUTE` in `src/devops_cli/config/constants.py`). A new label answers the question without
   changing the meaning of `fallback`.
 - **Give `build_agent` an optional name with a default such as `task`.** `build_agent` takes
   `task` for `chat`, `project_review` and the other tasks, so several agents would share one

@@ -44,9 +44,10 @@ None.
 ### Modified Capabilities
 
 - `ai-spend-pricing`: two new requirements hold the `request_type` label and the token
-  arithmetic. Three existing requirements add the `served` label: "Answer counter keeps the
-  group", "A run records and counts the model that answered" and "An agent of build_agent
-  records and counts each model request".
+  arithmetic. Two existing requirements add the `served` label: "Answer counter keeps the
+  group" and "A run records and counts the model that answered". The requirement "An agent of
+  build_agent records and counts each model request" lists no label (it points to the labels of
+  `record_run_spend`), so it needs no change.
 - `library-spans`: two new requirements hold the agent name of each run span and the fixed name
   of each agent call in the source.
 - `metric-instruments`: one new requirement holds the text of the four AI instruments and the
@@ -97,7 +98,7 @@ Confirmed in this checkout on 2026-12-12, with pydantic-ai 2.80.0 from `pyprojec
 - #9194 is closed in this checkout: `src/devops_cli/roadmap/refine/refine_judge.py:128-146`
   runs the judge through `investigate(...)` with `request_type="judge"`, and the module holds no
   `build_agent` call. The name of the judge must come from `investigate`.
-- `src/devops_cli/config/constants.py:3593` sets `CONST_AI_GATEWAY_DEFAULT_ROUTE = "devops-chat"`,
+- `CONST_AI_GATEWAY_DEFAULT_ROUTE` in `src/devops_cli/config/constants.py` sets `CONST_AI_GATEWAY_DEFAULT_ROUTE = "devops-chat"`,
   so a compare of the asked name with the served deployment would mark each default answer a
   fallback. That confirms the design of item 3 of the issue.
 - `openspec/specs/ai-spend-pricing/spec.md:576-581` holds the requirement "Answer counter keeps

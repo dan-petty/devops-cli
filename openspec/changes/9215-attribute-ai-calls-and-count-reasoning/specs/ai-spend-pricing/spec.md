@@ -42,17 +42,6 @@ the gateway names in `x-litellm-model-name`, else the reply group. `asked`, `ans
 - **WHEN** a run ends with a reply that has no model name
 - **THEN** the run adds no answer count
 
-### Requirement: An agent of build_agent records and counts each model request
-The spend hook of `build_agent` SHALL write one spend record for each model request, with the cached prompt tokens of the reply, and SHALL add 1 to `devops_cli_ai_model_answers_total` for a reply that names its model, with the labels of `record_run_spend`. A request SHALL add one count only.
-
-#### Scenario: A stage, refine or alternatives run with two model requests
-- **WHEN** the run of `investigate` sends two model requests in the row `refine`
-- **THEN** the ledger has two records, and the answer count adds 2 with `row` `refine`
-
-#### Scenario: A request with cached prompt tokens through the hook
-- **WHEN** a request of an agent on the DeepSeek group reads 900,000 of its 1,000,000 prompt tokens from the cache of the provider
-- **THEN** the record costs the cached input rate for the 900,000 tokens
-
 ## ADDED Requirements
 
 ### Requirement: The AI counters name the request type
