@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.4](https://github.com/dan-petty/devops-cli/compare/v0.340.3...v0.340.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **mcp:** export tool call spans and drop the unread MCP ([#9616](https://github.com/dan-petty/devops-cli/issues/9616)) ([1fe7a16](https://github.com/dan-petty/devops-cli/commit/1fe7a1677673c71129648f1eace68ae7af8674de))
+
 ## [0.340.3](https://github.com/dan-petty/devops-cli/compare/v0.340.2...v0.340.3) (2026-12-12)
 
 
