@@ -26,6 +26,7 @@ from prometheus_client import (
     GCCollector,
     PlatformCollector,
     ProcessCollector,
+    disable_created_metrics,
     generate_latest,
     start_http_server,
 )
@@ -1309,7 +1310,9 @@ def _prepare_service_startup(
     resolved_secret: str,
     check_grant: Callable[[], object] | None,
 ) -> None:
-    """Emit startup warnings, verify optional grant callback, and silence HTTP client info logs."""
+    """Disable `_created` counter series, emit startup warnings, verify optional grant callback,
+    and silence HTTP client info logs."""
+    disable_created_metrics()  # type: ignore[no-untyped-call]
     _warn_missing_webhook_secret(resolved_secret)
     if check_grant is not None:
         check_grant()

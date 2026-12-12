@@ -88,18 +88,7 @@ def prime_service_counters(
     repo_names = list(repos)
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
-        (
-            {
-                "class": klass.value,
-                "repo": repo,
-                "size_bucket": size_bucket,
-                "item_class": item_class,
-            }
-            for klass in FailureClass
-            for repo in repo_names
-            for size_bucket in SIZE_BUCKETS
-            for item_class in CONST_BRANCH_TYPES
-        ),
+        ({"class": klass.value, "repo": repo} for klass in FailureClass for repo in repo_names),
     )
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
