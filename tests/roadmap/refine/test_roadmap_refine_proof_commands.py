@@ -152,8 +152,30 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
         ),
         ("`pre-commit run sloth-render` (target) runs", "The item SHALL pass.", False),
         ("`pre-commit run kube-linter` runs", "The hook `kube-linter` SHALL run.", True),
+        ("`pre-commit run check` runs", "The check SHALL pass.", True),
+        ("`pre-commit run test` runs", "The test SHALL pass.", True),
+        ("`pre-commit run ruf` runs", "The hook ruff SHALL pass.", True),
+        ("`pre-commit run sloth` runs", "The hook sloth-render SHALL pass.", True),
+        ("`pre-commit run sloth-render` runs", "The hook sloth-render SHALL render.", True),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The command `pre-commit run sloth-render` SHALL pass.",
+            False,
+        ),
     ],
-    ids=["named-by-the-requirement", "unnamed", "negated", "marked-target", "stage-mismatch"],
+    ids=[
+        "named-by-the-requirement",
+        "unnamed",
+        "negated",
+        "marked-target",
+        "stage-mismatch",
+        "id-inside-a-word-check",
+        "id-inside-a-word-test",
+        "id-prefix-of-a-word",
+        "id-prefix-of-a-hook",
+        "named-in-plain-words",
+        "named-in-a-command",
+    ],
 )
 def test_a_hook_that_the_requirement_names_needs_no_resolution(
     when: str, requirement: str, fails: bool

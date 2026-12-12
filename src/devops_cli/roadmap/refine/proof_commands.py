@@ -102,13 +102,21 @@ def _words(rest: str) -> list[str]:
     return words
 
 
-def _is_exempt(needle: str, text: str, exempt_text: str) -> bool:
+def _whole(needle: str) -> str:
+    """A pattern for `needle` that no word character or hyphen touches, so `check` is not in
+    `checks` and `ruf` is not in `ruff`."""
+    return rf"(?<![\w-]){re.escape(needle)}(?![\w-])"
+
+
+def _is_exempt(needle: str, text: str, exempt_text: str, *, in_code: bool = False) -> bool:
     """Whether the command that `needle` names (`devops <group>`, or the id of a hook) is no proof
     that must run: the text that states the requirement names it, a negation stands before it, or
-    a target mark follows it."""
-    if needle in exempt_text:
+    a target mark follows it. The needle is a whole word. With `in_code`, the requirement must
+    name it in code marks, as a hook id is often an ordinary word."""
+    named = rf"`[^`\n]*{_whole(needle)}[^`\n]*`" if in_code else _whole(needle)
+    if re.search(named, exempt_text):
         return True
-    for match in re.finditer(re.escape(needle), text):
+    for match in re.finditer(_whole(needle), text):
         before = text[: match.start()].rsplit("\n", 1)[-1]
         after = text[match.end() :]
         closed = after.split("`", 1)[1] if "`" in after else after
@@ -179,7 +187,7 @@ def _precommit_findings(text: str, hook_stages: HookStages, exempt_text: str) ->
         seen.add((hook, stage))
         texts = MESSAGES.roadmap
         if hook not in hook_stages:
-            if _is_exempt(hook, text, exempt_text):
+            if _is_exempt(hook, text, exempt_text, in_code=True):
                 continue
             lines.append(texts.refine_command_hook_unknown.format(hook=hook))
             continue
