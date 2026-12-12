@@ -37,6 +37,8 @@ Kind: manifests. Reads: `k8s/devops/monitoring/prometheus-rules-values.yaml`, `t
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/prometheus/test_k8s_monitoring_alerting.py`
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/roadmap/test_roadmap_tool_error_classes.py tests/prometheus/test_dashboard_queries.py tests/prometheus/test_k8s_monitoring_alerting.py`
   - Verification: `$ uv run devops k8s lint k8s/devops`
+- [ ] 4.2 Keep the delta `specs/roadmap-stage/job/spec.md`, which modifies the requirement `The rules read the series of the stage Jobs` so that it names the 4 jobs of `RoadmapServiceToolUnused`. At the archive, the live requirement of `openspec/specs/roadmap-stage/job/spec.md` holds that text.
+  - Verification: `$ uv run devops openspec validate 9200-classify-shell-exits-and-size-coder --strict`
 
 ## 5. Documents
 

@@ -13,7 +13,7 @@ The Coder rows `stage`, `implement` and `fix_checks` record each failed `shell` 
 - The module docstring of `tool_metrics.py` names the event and the run series, the description of `devops_cli_roadmap_tool_cuts_total` names `output_limits`, and `docs/TELEMETRY.md` is regenerated.
 - The alert tables of `docs/CLUSTER.md` and `k8s/README.md` name the runs of the Service Jobs of the same row and toolset, because the runs of `RoadmapServiceToolUnused` now include the implement and fix-checks Jobs.
 
-The change carries a spec delta: a consumer reads another `outcome` and `error_class` of a `shell` call from `devops_cli_roadmap_tool_calls_total` and from the attempt result line, reads new series of the Coder rows, sees another panel filter in the dashboard and another job matcher in the alert rule.
+The change carries 4 spec deltas: a consumer reads another `outcome` and `error_class` of a `shell` call from `devops_cli_roadmap_tool_calls_total` and from the attempt result line, reads new series of the Coder rows, sees another panel filter in the dashboard and another job matcher in the alert rule.
 
 ## Capabilities
 
@@ -26,10 +26,11 @@ None.
 - `roadmap-tool-errors`: a Coder `shell` call takes its outcome from `CommandFinishedEvent`, and a Coder run sends the run series.
 - `ai-rag-dashboard`: panels 34 and 35 filter by the new `row` variable.
 - `roadmap-service-alerts`: `RoadmapServiceToolUnused` matches the implement and fix-checks Jobs, and the group requirement names the matcher of each alert.
+- `roadmap-stage/job`: the requirement `The rules read the series of the stage Jobs` names the wider matcher of `RoadmapServiceToolUnused`.
 
 ## Impact
 
-`src/devops_cli/roadmap/tool_metrics.py`, `src/devops_cli/telemetry/instruments.py`, `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `k8s/README.md`, `k8s/devops/dashboards/devops-ai-rag.json`, `k8s/devops/monitoring/prometheus-rules-values.yaml`, `tests/roadmap/test_roadmap_tool_error_classes.py`, `tests/roadmap/stage/test_roadmap_stage_agent.py`, `tests/roadmap/phases/test_roadmap_phase_agent.py`, `tests/fixtures/dashboard_queries/devops-ai-rag.yaml` and `tests/fixtures/prometheus_rules/roadmap_service_tools_tests.yaml`. No new dependency: `pydantic-ai-harness` 0.80.0 of `uv.lock` holds the event, the hook and the output limit. The change fits one pull request.
+`src/devops_cli/roadmap/tool_metrics.py`, `src/devops_cli/telemetry/instruments.py`, `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `k8s/README.md`, `k8s/devops/dashboards/devops-ai-rag.json`, `k8s/devops/monitoring/prometheus-rules-values.yaml`, `openspec/specs/roadmap-stage/job/spec.md` (by the delta), `tests/roadmap/test_roadmap_tool_error_classes.py`, `tests/roadmap/stage/test_roadmap_stage_agent.py`, `tests/roadmap/phases/test_roadmap_phase_agent.py`, `tests/fixtures/dashboard_queries/devops-ai-rag.yaml` and `tests/fixtures/prometheus_rules/roadmap_service_tools_tests.yaml`. No new dependency: `pydantic-ai-harness` 0.80.0 of `uv.lock` holds the event, the hook and the output limit. The change fits one pull request.
 
 ## Feasibility
 
