@@ -3,12 +3,27 @@
 A run reads GitHub with a token of `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`: GitHub
 answers the Pages read of a private repository with HTTP 403 unless the token has Pages read
 (#8889).
+
+The 404 check gives lychee the pages of the sitemap and keeps only the 404s of internal links.
+With no internal sitemap page, it gives lychee the home page, never the links of the home page:
+lychee checks the links of an input page, and an input that answers 404 stops lychee with no
+report (#8889). lychee checks only the links of the site host: an `--include` pattern of the
+scheme and host wins over `--exclude .*`, which excludes every other link (#8889). One page of
+the site can hold thousands of github.com links, and with no scope the unauthenticated run did
+not end in 30 min.
+A lychee run that does not end in `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS` stops the
+step with a `ToolExecutionError` that names lychee and the masked end of its output. So does a run
+with another exit code than 0 or 2, or with output that is not a JSON object: lychee exits 1 with
+no report when one input page answers 404, and zero findings from that run would close open
+finding issues (#8889).
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import re
+import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -20,7 +35,12 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 import httpx2
 import yaml
 
-from devops_cli.config.constants import CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+    CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS,
+)
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
@@ -28,6 +48,7 @@ from devops_cli.core.process import run_subprocess, token_permissions_scope
 from devops_cli.docs.site import BUILD_COMMIT_META
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import GitHubNotFoundError
+from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
@@ -43,6 +64,7 @@ from devops_cli.roadmap.finding_issues import (
 )
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.roadmap.request_plan import planned_session_read
+from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "pages-health"
 _CHECK_NAME: Final[str] = "pages_health"
@@ -56,6 +78,11 @@ _FAILED_CONCLUSIONS: Final[frozenset[str]] = frozenset(
 _FAILED_STATUSES: Final[frozenset[str]] = frozenset({"errored", "failure", "failed"})
 _STALE_THRESHOLD: Final[timedelta] = timedelta(hours=24)
 _WORKFLOW_DIR: Final[str] = ".github/workflows"
+# The characters of the end of the lychee output that the error of a failed run holds.
+_LYCHEE_OUTPUT_TAIL_CHARS: Final[int] = 300
+# lychee 0.24 exits 0 when no link fails and 2 when a link fails, with the JSON report on stdout.
+# It exits 1 on a bad input or a run error and 3 on a bad configuration file, with no report.
+_LYCHEE_REPORT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 2})
 
 
 @dataclass(frozen=True)
@@ -331,23 +358,28 @@ def _site_urls_to_check(
     home_snapshot: _LiveSiteSnapshot,
     recorded: list[PlannedRequest],
 ) -> tuple[str, ...]:
+    """The input pages of lychee: the internal URLs of `sitemap.xml`. With no such URL, the home
+    page is the one input when it has an internal link, so lychee checks the links of the home
+    page. A link is never an input: lychee 0.24 exits 1 with no report when an input answers 404
+    (#8889)."""
     if not site_url:
         return ()
+    home_page = (site_url,) if home_snapshot.internal_links else ()
     sitemap_url = urljoin(site_url.rstrip("/") + "/", "sitemap.xml")
     recorded.append(PlannedRequest(method="GET", target=sitemap_url, argv=("GET", sitemap_url)))
     try:
         with http_client(EgressLevel.PUBLIC) as client:
             resp = client.get(sitemap_url)
     except OSError, httpx2.HTTPError:
-        return home_snapshot.internal_links
+        return home_page
 
     if resp.status_code != 200:
-        return home_snapshot.internal_links
+        return home_page
     parser = _SitemapLocParser()
     parser.feed(resp.text)
     parser.close()
     urls = tuple(dict.fromkeys(url for url in parser.urls if _is_internal_url(url, site_url)))
-    return urls or home_snapshot.internal_links
+    return urls or home_page
 
 
 def _check_deploy_paths(
@@ -605,15 +637,7 @@ def _internal_404_url(item: Any, site_url: str) -> str | None:
     return None
 
 
-def _extract_lychee_404_urls(stdout: str, site_url: str) -> tuple[str, ...]:
-    if not stdout.strip():
-        return ()
-    try:
-        payload = json.loads(stdout)
-    except json.JSONDecodeError:
-        return ()
-    if not isinstance(payload, dict):
-        return ()
+def _extract_lychee_404_urls(payload: dict[str, Any], site_url: str) -> tuple[str, ...]:
     found = [
         matched
         for map_key in ("fail_map", "error_map")
@@ -624,6 +648,41 @@ def _extract_lychee_404_urls(stdout: str, site_url: str) -> tuple[str, ...]:
         if (matched := _internal_404_url(item, site_url)) is not None
     ]
     return tuple(dict.fromkeys(found))
+
+
+def _lychee_scope_pattern(site_url: str) -> str:
+    """The `--include` pattern of the links that `_is_internal_url` counts as internal (#8889):
+    the scheme and host of `site_url`, then the end of the URL or its path, query or fragment.
+    Scheme and host do not use case, so the pattern does not either."""
+    base = urlsplit(site_url)
+    return rf"(?i)^{re.escape(f'{base.scheme}://{base.netloc}')}(?:[/?#]|$)"
+
+
+def _lychee_failed(what: str, raw: str | bytes | None) -> ToolExecutionError:
+    """The error of a failed lychee run (#8889): what went wrong and the end of its output on one
+    line, masked, as the check tool errors of `docs-audit` are. The full output is masked before
+    the join and the cut, so the cut cannot hide a secret from the masker."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
+    output = " ".join(mask_secrets(text).split())
+    tail = output[-_LYCHEE_OUTPUT_TAIL_CHARS:] if output else "no output"
+    return ToolExecutionError(f"lychee {what}: {tail}", tool_name="lychee")
+
+
+def _lychee_report(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    """The JSON report of a lychee run (#8889). Another exit code than 0 or 2, output that is not
+    JSON, or JSON that is not an object is an error of lychee, not a report with no findings."""
+    output = proc.stderr if (proc.stderr or "").strip() else proc.stdout
+    if proc.returncode not in _LYCHEE_REPORT_EXIT_CODES:
+        raise _lychee_failed(f"failed (exit code {proc.returncode})", output)
+    try:
+        report = json.loads(proc.stdout or "")
+    except ValueError as exc:
+        raise _lychee_failed(f"printed no JSON (exit code {proc.returncode})", output) from exc
+    if not isinstance(report, dict):
+        raise _lychee_failed(
+            f"printed JSON that is no object (exit code {proc.returncode})", output
+        )
+    return report
 
 
 def _check_404_pages(
@@ -638,12 +697,33 @@ def _check_404_pages(
     urls = _site_urls_to_check(site_url, home_snapshot, recorded)
     if not urls:
         return ()
-    proc = run_subprocess(
-        [str(lychee_bin), "--format", "json", "--no-progress", *urls],
-        check=False,
-        quiet=True,
-    )
-    broken = _extract_lychee_404_urls(proc.stdout or "", site_url)
+    argv = [
+        str(lychee_bin),
+        "--format",
+        "json",
+        "--no-progress",
+        "--include",
+        _lychee_scope_pattern(site_url),
+        "--exclude",
+        ".*",
+        "--timeout",
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS),
+        "--max-retries",
+        str(CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES),
+        *urls,
+    ]
+    try:
+        proc = run_subprocess(
+            argv,
+            check=False,
+            quiet=True,
+            timeout=CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise _lychee_failed(
+            f"did not finish in {exc.timeout:g} s", exc.stderr or exc.output
+        ) from exc
+    broken = _extract_lychee_404_urls(_lychee_report(proc), site_url)
     return tuple(
         FindingIssueGroup(
             repo=repo,
