@@ -308,62 +308,63 @@ def test_failed_run_and_last_modified_fallback_detect_pages_deploy(
     assert len(result.groups[0].findings) == 2
 
 
-def test_sitemap_and_home_fallback_filter_external_links_and_group_404_pages(
+@pytest.mark.parametrize(
+    "sitemap",
+    [
+        httpx2.Response(404, text="not found"),
+        httpx2.ConnectError,
+        httpx2.Response(
+            200, text="<urlset><url><loc>https://external.example.com/page</loc></url></urlset>"
+        ),
+    ],
+    ids=["sitemap-404", "sitemap-unread", "sitemap-with-no-internal-url"],
+)
+def test_with_no_sitemap_page_lychee_checks_the_links_of_the_home_page(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    sitemap: httpx2.Response | type[httpx2.TransportError],
 ) -> None:
-    """Missing sitemap falls back to home page internal links; external 404s are excluded; internal 404s yield groups."""
+    """When `sitemap.xml` answers 404, cannot be read or holds no internal URL, the home page is
+    the one lychee input. lychee checks its links: lychee 0.24 exits 1 with no report when an
+    input answers 404, so a link of the home page is never an input. lychee puts the internal 404
+    in `error_map` and exits 2, and the external link in `excluded_map` (#8889)."""
     assert pages_health_module is not None
-    _allow_lychee(
-        process_fake,
-        fail_map={
+    report = {
+        "error_map": {
             SITE_URL: [
-                {"url": f"{SITE_URL}guide/missing.html", "status": {"code": 404}},
-                {"url": "https://external.example.com/gone", "status": {"code": 404}},
+                {
+                    "url": f"{SITE_URL}guide/missing.html",
+                    "status": {"text": "Rejected status code: 404 Not Found", "code": 404},
+                }
             ]
         },
+        "excluded_map": {
+            SITE_URL: [{"url": "https://external.example.com/gone", "status": {"text": "Excluded"}}]
+        },
+    }
+    process_fake.answer(
+        "/usr/local/bin/lychee", ProcessAnswer(returncode=2, stdout=json.dumps(report))
     )
     github_api.route(
         "GET",
         f"/repos/{REPO}/pages",
         github_json({"status": "built", "html_url": SITE_URL, "build_type": "workflow"}),
     )
-    _route_workflows(
-        github_api,
-        {
-            "pages.yml": (
-                "on:\n  push:\n    paths:\n      - 'docs/**'\n"
-                "jobs:\n  deploy:\n    steps:\n      - uses: actions/deploy-pages@v4\n"
-            )
-        },
-    )
-    github_api.route(
-        "GET",
-        f"/repos/{REPO}/actions/workflows/pages.yml/runs?per_page=1",
-        github_json({"workflow_runs": [{"conclusion": "success", "status": "completed"}]}),
-    )
-    commit_iso = (NOW - timedelta(hours=1)).isoformat()
-    github_api.route(
-        "GET",
-        f"/repos/{REPO}/commits?path=docs&per_page=5",
-        github_json([{"sha": "aaa1111", "commit": {"committer": {"date": commit_iso}}}]),
-    )
+    _route_workflows(github_api, {})
     _route_clean_site(
         github_api,
-        live_commit="aaa1111",
-        sitemap_xml=None,
+        live_commit=None,
         home_links=["guide/missing.html", "https://external.example.com/gone"],
     )
+    github_api.route("GET", f"{SITE_URL}sitemap.xml", sitemap)
 
     result = pages_health_module.run_pages_health(REPO, mode="plan", now=NOW)
-    lychee_calls = [call for call in process_fake.calls if call.argv[0].endswith("lychee")]
+    (call,) = [call for call in process_fake.calls if call.argv[0].endswith("lychee")]
 
-    assert [group.key for group in result.groups] == ["/repo/guide/missing.html"]
-    assert len(lychee_calls) == 1
-    assert f"{SITE_URL}guide/missing.html" in lychee_calls[0].argv
-    assert "https://external.example.com/gone" not in lychee_calls[0].argv
+    assert (
+        [group.key for group in result.groups],
+        call.argv[call.argv.index("--max-retries") + 2 :],
+    ) == (["/repo/guide/missing.html"], (SITE_URL,))
 
 
 def _route_site_with_sitemap(github_api: GitHubApiFake) -> None:

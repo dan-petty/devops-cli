@@ -12,7 +12,10 @@
 - [x] 1.4 Accept only the lychee exit codes 0 and 2 with a JSON object on stdout, and raise `ToolExecutionError` for another result. Add the tests of exit codes 1 and 3, of output that is not a JSON object, and of the CLI exit code and `result=failed`.
   - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_step_pages_health.py tests/commands/test_roadmap_step_pages_health.py -k lychee`
 
+- [x] 1.5 In the home-page fallback, give lychee the home page as its one input, not the internal links of the home page. Test the three fallback cases with the report form of lychee 0.24.
+  - Verification: `$ uv run pytest tests/roadmap/steps/test_roadmap_step_pages_health.py -k home_page`
+
 ## 2. Documents
 
-- [x] 2.1 Give the scope, the limits, the timeout error and the exit code error in the module text of `pages_health.py` and in three new requirements of the `github-pages` spec.
+- [x] 2.1 Give the scope, the limits, the timeout error and the exit code error in the module text of `pages_health.py` and in three new requirements of the `github-pages` spec. Give the input pages of the fallback in the requirement "Internal 404 check with lychee".
   - Verification: `$ uv run devops docs check`

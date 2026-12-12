@@ -4,10 +4,13 @@ A run reads GitHub with a token of `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSI
 answers the Pages read of a private repository with HTTP 403 unless the token has Pages read
 (#8889).
 
-The 404 check gives lychee the pages of the sitemap and keeps only the 404s of internal links. So
-lychee checks only the links of the site host: an `--include` pattern of the scheme and host wins
-over `--exclude .*`, which excludes every other link (#8889). One page of the site can hold
-thousands of github.com links, and with no scope the unauthenticated run did not end in 30 min.
+The 404 check gives lychee the pages of the sitemap and keeps only the 404s of internal links.
+With no internal sitemap page, it gives lychee the home page, never the links of the home page:
+lychee checks the links of an input page, and an input that answers 404 stops lychee with no
+report (#8889). lychee checks only the links of the site host: an `--include` pattern of the
+scheme and host wins over `--exclude .*`, which excludes every other link (#8889). One page of
+the site can hold thousands of github.com links, and with no scope the unauthenticated run did
+not end in 30 min.
 A lychee run that does not end in `CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS` stops the
 step with a `ToolExecutionError` that names lychee and the masked end of its output. So does a run
 with another exit code than 0 or 2, or with output that is not a JSON object: lychee exits 1 with
@@ -355,23 +358,28 @@ def _site_urls_to_check(
     home_snapshot: _LiveSiteSnapshot,
     recorded: list[PlannedRequest],
 ) -> tuple[str, ...]:
+    """The input pages of lychee: the internal URLs of `sitemap.xml`. With no such URL, the home
+    page is the one input when it has an internal link, so lychee checks the links of the home
+    page. A link is never an input: lychee 0.24 exits 1 with no report when an input answers 404
+    (#8889)."""
     if not site_url:
         return ()
+    home_page = (site_url,) if home_snapshot.internal_links else ()
     sitemap_url = urljoin(site_url.rstrip("/") + "/", "sitemap.xml")
     recorded.append(PlannedRequest(method="GET", target=sitemap_url, argv=("GET", sitemap_url)))
     try:
         with http_client(EgressLevel.PUBLIC) as client:
             resp = client.get(sitemap_url)
     except OSError, httpx2.HTTPError:
-        return home_snapshot.internal_links
+        return home_page
 
     if resp.status_code != 200:
-        return home_snapshot.internal_links
+        return home_page
     parser = _SitemapLocParser()
     parser.feed(resp.text)
     parser.close()
     urls = tuple(dict.fromkeys(url for url in parser.urls if _is_internal_url(url, site_url)))
-    return urls or home_snapshot.internal_links
+    return urls or home_page
 
 
 def _check_deploy_paths(

@@ -228,11 +228,11 @@ The step SHALL return one `pages:deploy` group when the latest selected deploy f
 - **THEN** the step returns one `pages:deploy` group naming the failure or both commits
 
 ### Requirement: Internal 404 check with lychee
-The step SHALL require `lychee` on `PATH` (exiting 1 naming `lychee` when missing), pass internal URLs from `sitemap.xml` (or home page `<a href>` links when `sitemap.xml` returns 404) excluding external links to `lychee`, and return one group keyed by page path for each internal 404 URL.
+The step SHALL require `lychee` on `PATH` (exiting 1 naming `lychee` when missing) and give `lychee` the internal URLs of `sitemap.xml` as input pages. With no such URL, it SHALL give `lychee` the home page as its one input page when the home page has an internal link, and never a link of the home page. It SHALL return one group keyed by page path for each internal link of an input page that answers 404, and none for an external link.
 
 #### Scenario: Sitemap, home-page fallback, external filter, and missing lychee
-- **WHEN** `sitemap.xml` or home page links include an internal 404 URL and an external 404 URL, or `lychee` is missing from `PATH`
-- **THEN** internal 404s each yield a page-path group, external 404s yield none, and missing `lychee` stops with exit 1 naming `lychee`
+- **WHEN** a sitemap page, or the home page when `sitemap.xml` answers 404, links to an internal 404 URL and an external 404 URL, or `lychee` is missing from `PATH`
+- **THEN** the home page is the one `lychee` input when `sitemap.xml` answers 404, internal 404s each yield a page-path group, external 404s yield none, and missing `lychee` stops with exit 1 naming `lychee`
 
 ### Requirement: The docs theme reads only token variables
 The hand-written docs theme CSS SHALL set each theme value from a design token variable, and SHALL hold no color literal.
