@@ -13,7 +13,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +24,7 @@ from markdown_it import MarkdownIt
 
 from devops_cli.ai.client import models
 from devops_cli.config.constants import (
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
@@ -34,12 +35,21 @@ from devops_cli.config.env import setting_variables
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.k8s.cluster_job import ITEM_LABEL, OWNER_LABEL, REPO_LABEL, RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job import (
+    BRANCH_ANNOTATION,
+    ITEM_LABEL,
+    OWNER_LABEL,
+    REPO_LABEL,
+    RUNNER_TEMPLATE,
+    WORKTREE_ANNOTATION,
+    repository_label,
+)
+from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import FailureClass, failure_lines
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
-from devops_cli.roadmap.implement.implement_submit import run_implement_round
-from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
+from devops_cli.roadmap.implement.implement_submit import implement_unit, run_implement_round
+from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION, launch
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stores.store import (
@@ -239,6 +249,33 @@ def test_a_round_creates_one_job_for_a_staged_item_with_its_args_and_a_token_for
         True,
         False,
     )
+
+
+def test_the_job_of_a_round_equals_the_job_that_implement_unit_builds_for_the_same_inputs(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
+) -> None:
+    """The probe of the Job creates builds its implement Job with `implement_unit`, so a body that
+    the round sends and the probe body differ only by a different input (#9493)."""
+    number = seed_staged(store)
+    _round(store, staged_repo)
+    (real,) = _creates(kube)
+    annotations = real["metadata"]["annotations"]
+    unit = implement_unit(
+        STAGE_REPO,
+        number,
+        name=real["metadata"]["name"],
+        label=repository_label(STAGE_REPO),
+        branch=annotations[BRANCH_ANNOTATION],
+        source=annotations[WORKTREE_ANNOTATION],
+        now=datetime.fromtimestamp(
+            int(annotations[CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT]), UTC
+        ),
+    )
+
+    kube.custom_objects.objects[JOBS] = []  # the name is free again, as for a probe
+    launch(ClusterJobs(), unit, cronjob=kube.custom_objects.objects[CRONJOBS][0])
+
+    assert _creates(kube)[1] == real
 
 
 def test_each_container_of_the_job_of_a_round_on_the_phases_accepts_its_args(

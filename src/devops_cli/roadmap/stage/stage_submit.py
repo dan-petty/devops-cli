@@ -72,7 +72,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import GitHubNotAnIssueError, RoadmapStageError
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
-from devops_cli.github.repo_ref import RepoRef
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     ITEM_LABEL,
     OWNER_LABEL,
@@ -88,7 +88,7 @@ from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapsh
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import service_claim, service_release
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
-from devops_cli.roadmap.job_launcher import model_slots
+from devops_cli.roadmap.job_launcher import model_slots, refusal_noted
 from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.stage.stage import (
@@ -299,6 +299,32 @@ def _busy(running: Iterable[ClusterJob]) -> dict[int, str]:
     }
 
 
+def stage_deadline(cronjob: dict[str, Any], now: datetime) -> datetime:
+    """The time at which a stage Job that starts at `now` ends: the `activeDeadlineSeconds` of
+    CronJob `roadmap-stage` after `now`, in UTC."""
+    seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
+    return (now + timedelta(seconds=seconds)).astimezone(UTC)
+
+
+def stage_job_call(
+    repo: str, number: int, *, name: str, deadline: datetime, branch: str, source: Path | str
+) -> tuple[list[str], dict[str, Any]]:
+    """The args and the keyword arguments of `ClusterJobs.create` for the stage Job `name` of
+    item `number` of `repo`: the command of the Job, its template, the env, the labels and the
+    annotations. Pure: `_submit` and the probe of the Job creates both create the Job from it
+    (#9493)."""
+    ref = RepoRef(repo)
+    args = ["roadmap", "stage", "--repo", repo, "--job-item", str(number), "--confirm"]
+    options: dict[str, Any] = {
+        "template": STAGE_TEMPLATE,
+        "env": stage_job_env(ref, name, deadline),
+        "labels": stage_job_labels(ref, number),
+        "annotations": stage_job_annotations(branch, str(source)),
+        "name": name,
+    }
+    return args, options
+
+
 def _submit(
     store: RoadmapStore,
     api: ClusterJobs,
@@ -315,8 +341,7 @@ def _submit(
     nothing written, when an agent or a person claimed the item since the read."""
     item = target.item
     ref = RepoRef(repo)
-    seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
-    deadline = (now + timedelta(seconds=seconds)).astimezone(UTC)
+    deadline = stage_deadline(cronjob, now)
     marks = {
         StageRecordKey.JOB: name,
         StageRecordKey.JOB_AT: now.astimezone(UTC).isoformat(),
@@ -325,15 +350,11 @@ def _submit(
     if not service_claim(store, item.number, marks):
         return None
     try:
-        api.create(
-            ["roadmap", "stage", "--repo", repo, "--job-item", str(item.number), "--confirm"],
-            template=STAGE_TEMPLATE,
-            env=stage_job_env(ref, name, deadline),
-            labels=stage_job_labels(ref, item.number),
-            annotations=stage_job_annotations(target.branch, str(source)),
-            name=name,
-            cronjob=cronjob,
+        args, options = stage_job_call(
+            repo, item.number, name=name, deadline=deadline, branch=target.branch, source=source
         )
+        with refusal_noted(ServiceRow.STAGE, ref):
+            api.create(args, cronjob=cronjob, **options)
     except ClusterJobExistsError:
         return "existed"
     except ClusterJobError:
@@ -432,4 +453,6 @@ __all__ = [
     "job_name_of",
     "recover_stage_checkout",
     "run_stage_round",
+    "stage_deadline",
+    "stage_job_call",
 ]

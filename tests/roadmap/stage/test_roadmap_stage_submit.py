@@ -36,12 +36,13 @@ from devops_cli.k8s.cluster_job import (
     REPO_LABEL,
     stage_job_labels,
 )
+from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap import run
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.run import MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stage.stage_job import JobCheckIn
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
-from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
+from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round, stage_job_call
 from devops_cli.roadmap.stores.store import Item, StageRecordKey
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import github_json
@@ -556,6 +557,32 @@ def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
         f"service.instance.id={_name(store)}",
         1.0,
     )
+
+
+def test_the_job_of_a_round_equals_the_job_that_stage_job_call_builds_for_the_same_inputs(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
+) -> None:
+    """The probe of the Job creates builds its stage Job with `stage_job_call`, so the body that
+    the round sends and the probe body differ only by a different input (#9493)."""
+    seed_stageable(store)
+    _round(store, stage_repo)
+    (real,) = _creates(kube)
+    annotations = real["metadata"]["annotations"]
+    cronjob = kube.custom_objects.objects[CRONJOBS][0]
+    deadline = datetime.fromisoformat(_record(store)["stage.job_deadline"])
+
+    args, options = stage_job_call(
+        STAGE_REPO,
+        1,
+        name=real["metadata"]["name"],
+        deadline=deadline,
+        branch=annotations["roadmap.devops-cli/branch"],
+        source=annotations["roadmap.devops-cli/worktree"],
+    )
+    kube.custom_objects.objects[JOBS] = []  # the name is free again, as for a probe
+    ClusterJobs().create(args, cronjob=cronjob, dry_run=True, **options)
+
+    assert _creates(kube)[1] == real
 
 
 def test_the_stage_job_carries_its_branch_and_lane_clone(

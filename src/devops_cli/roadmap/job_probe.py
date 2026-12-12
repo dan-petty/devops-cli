@@ -1,0 +1,176 @@
+"""The probe of the Job creates of the roadmap Service (#9493).
+
+The ValidatingAdmissionPolicy `roadmap-service-jobs` judges each Job that the Service creates, and
+only that user. A change of a template that the policy refuses passes review and the checks, and
+fails when the Service creates its first Job. The P0 of #9486 refused each stage Job for about 18
+hours, because no round got to a create.
+
+The probe sends one dry-run create (`dry_run="All"`) for each Job kind: `stage`, `implement`,
+`fix-checks`, `fix-conflict`, `docs-audit`, `infra-plan` and `infra-apply`. The Service sends it as
+its own ServiceAccount, so the policy matches it and the probe needs no impersonation right. The
+API server runs its admission and makes no Job and no pod, and the probe claims no item.
+
+Each body comes from the builder that the real create calls, with inputs that only the probe uses:
+`job_launcher.runner_job` and the unit builders of the rows for the six runner kinds, and
+`stage_submit.stage_job_call` for the stage kind. So a change of a real Job changes its probe, and
+no copy of a Job or of a CEL rule drifts. The name of a probe keeps the prefix of its kind, because
+the policy picks the rules of a stage Job by the name `devops-cli-stage-`, and no real Job has it.
+The probe does not call `launch`, which stops while a Service maintenance pause is active.
+
+The create sets the gauge `devops_cli_service_job_create_refused{row, repo}` (`refusal_noted`):
+1 when the API refuses it with 403 or 422, and 0 when it accepts it. A dry-run create of a name
+that exists gets 409 and no admission decision, so it is no refusal. A kind has a probe only when
+a repository serves it: the first repository of `service.repos` for the five repository rows, and
+the first of `infra.repos` for `infra-plan` and `infra-apply`. The stage rules pin the repository
+of the token to the repository of `--repo` only, so one repository for each kind is enough.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from functools import partial
+from typing import Final
+
+from devops_cli.config.settings import Settings, load_settings
+from devops_cli.exceptions.k8s import ClusterJobExistsError, ClusterJobRefusedError
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, STAGE_TEMPLATE, repository_label
+from devops_cli.k8s.cluster_job_api import ClusterJobs
+from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.fix_checks_row import FixConflictDue, FixDue, fix_conflict_unit, fix_unit
+from devops_cli.roadmap.implement.implement_submit import implement_unit
+from devops_cli.roadmap.job_launcher import RunnerUnit, dry_run, refusal_noted
+from devops_cli.roadmap.stage.stage_submit import stage_deadline, stage_job_call
+from devops_cli.roadmap.steps.docs_audit import docs_audit_unit
+from devops_cli.roadmap.steps.infra_apply import infra_apply_unit
+from devops_cli.roadmap.steps.infra_plan import infra_plan_unit
+
+logger = logging.getLogger(__name__)
+
+# The input of each probe name, and the item and the pull request of each probe. The stage rule
+# needs an item that matches `^[1-9][0-9]*$`.
+PROBE_KEY: Final[str] = "probe"
+PROBE_NUMBER: Final[int] = 1
+_PROBE_BASE: Final[str] = "main"
+
+
+class ProbeResult(StrEnum):
+    """What the API server said to the dry-run create of one Job kind."""
+
+    ADMITTED = "admitted"
+    REFUSED = "refused"
+    EXISTS = "exists"
+
+
+@dataclass(frozen=True)
+class ProbeLine:
+    """The result of the probe of one Job kind of one repository."""
+
+    row: ServiceRow
+    repo: str
+    result: ProbeResult
+
+
+def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUnit]:
+    """The runner unit of each runner kind that a repository serves, built by the builder of its
+    row with the inputs of the probe. The kinds that need a repository of `service.repos` have no
+    unit when it is empty, and `infra-plan` and `infra-apply` have none when `infra.repos` is."""
+    units: dict[ServiceRow, RunnerUnit] = {}
+    if settings.service.repos:
+        repo = settings.service.repos[0]
+        ref = RepoRef(repo)
+        due = FixDue(pull=PROBE_NUMBER, head=PROBE_KEY, check=PROBE_KEY, item=PROBE_NUMBER)
+        conflict = FixConflictDue(
+            pull=PROBE_NUMBER, base=_PROBE_BASE, head=PROBE_KEY, item=PROBE_NUMBER
+        )
+        units[ServiceRow.IMPLEMENT] = implement_unit(
+            repo,
+            PROBE_NUMBER,
+            name=ref.unit_name(ServiceRow.IMPLEMENT, PROBE_KEY, PROBE_NUMBER),
+            label=repository_label(repo),
+            branch=PROBE_KEY,
+            source=PROBE_KEY,
+            now=now,
+        )
+        units[ServiceRow.FIX_CHECKS] = fix_unit(
+            repo, due, attempt=1, confirm=True, suspend=False, now=now
+        )
+        units[ServiceRow.FIX_CONFLICT] = fix_conflict_unit(
+            repo, conflict, attempt=1, confirm=True, suspend=False, now=now
+        )
+        units[ServiceRow.DOCS_AUDIT] = docs_audit_unit(repo, head=PROBE_KEY)
+    if settings.infra.repos:
+        infra = settings.infra.repos[0].repo
+        units[ServiceRow.INFRA_PLAN] = infra_plan_unit(infra, PROBE_NUMBER, PROBE_KEY)
+        units[ServiceRow.INFRA_APPLY] = infra_apply_unit(infra, PROBE_NUMBER, PROBE_KEY)
+    return units
+
+
+def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> Callable[[], str]:
+    """The dry-run create of the stage Job of the probe of `repo`, from CronJob `roadmap-stage`."""
+    cronjob = api.cronjob(STAGE_TEMPLATE)
+    ref = RepoRef(repo)
+    name = ref.unit_name(ServiceRow.STAGE, PROBE_KEY, PROBE_NUMBER)
+    args, options = stage_job_call(
+        repo,
+        PROBE_NUMBER,
+        name=name,
+        deadline=stage_deadline(cronjob, now),
+        branch=PROBE_KEY,
+        source=PROBE_KEY,
+    )
+
+    def send() -> str:
+        with refusal_noted(ServiceRow.STAGE, ref):
+            return api.create(args, cronjob=cronjob, dry_run=True, **options)
+
+    return send
+
+
+def run_job_probe(
+    jobs: ClusterJobs | None = None,
+    *,
+    settings: Settings | None = None,
+    now: datetime | None = None,
+) -> tuple[ProbeLine, ...]:
+    """Send the dry-run create of each Job kind that a repository serves, set the gauge of each,
+    log one line for each at INFO, and give the lines. The API server's message of a refusal is
+    logged at ERROR by the gauge (`refusal_noted`).
+
+    Raises ClusterJobError when a CronJob is missing or a call fails for a reason that is no
+    refusal of the create, such as no answer from the API server.
+    """
+    api = jobs or ClusterJobs()
+    active = settings or load_settings()
+    moment = now or datetime.now(UTC)
+    units = probe_units(active, moment)
+    sends: list[tuple[ServiceRow, str, Callable[[], str]]] = []
+    if active.service.repos:
+        stage_repo = active.service.repos[0]
+        sends.append((ServiceRow.STAGE, stage_repo, _send_stage(api, stage_repo, moment)))
+    if units:
+        runner = api.cronjob(RUNNER_TEMPLATE)
+        sends.extend(
+            (row, unit.repo.key, partial(dry_run, api, unit, cronjob=runner))
+            for row, unit in units.items()
+        )
+    lines: list[ProbeLine] = []
+    for row, repo, send in sends:
+        try:
+            send()
+        except ClusterJobRefusedError:
+            result = ProbeResult.REFUSED
+        except ClusterJobExistsError:
+            result = ProbeResult.EXISTS
+        else:
+            result = ProbeResult.ADMITTED
+        logger.info(MESSAGES.k8s.job_probe_line.format(row=row, repo=repo, result=result))
+        lines.append(ProbeLine(row, repo, result))
+    return tuple(lines)
+
+
+__all__ = ["PROBE_KEY", "PROBE_NUMBER", "ProbeLine", "ProbeResult", "probe_units", "run_job_probe"]

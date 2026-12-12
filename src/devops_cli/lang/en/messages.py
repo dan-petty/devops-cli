@@ -1036,6 +1036,13 @@ class K8sMessages:
     )
     job_api_refused_why: str = "{refused}. The API server says: {message}"
     job_call_failed: str = "A call to the Kubernetes API failed: {error}"
+    # Logged at the error level when the API server refuses the create of a Job of a row (#9493).
+    job_create_refused: str = (
+        "The Kubernetes API refused to create a Job of the row {row} for {repo}: {message}. "
+        "Read the message, then compare the Job with the policy roadmap-service-jobs."
+    )
+    # Logged at the info level for each Job kind that the probe sent (#9493).
+    job_probe_line: str = "Job create probe: row {row}, repository {repo}, result {result}."
     job_follow_failed: str = (
         "Following Job {name} stopped: {error}. The Job can still run. Inspect it: "
         "kubectl -n devops describe job/{name}"
@@ -2698,6 +2705,11 @@ class ServeMessages:
     start_gate_opened: str = (
         "The start gate of the Service opened, and the pod reports ready: it read "
         "roadmap:v1:sentinel, or it holds the Lease {lease}."
+    )
+    # Logged at the error level when the probe of the Job creates cannot send its requests (#9493).
+    job_probe_failed: str = (
+        "The probe of the Job creates could not send its requests: {kind}: {error}. "
+        "It runs again in {seconds} s."
     )
     # Logged at the error level when the pod holds the Lease and cannot start its rows (#6058).
     rows_start_failed: str = (

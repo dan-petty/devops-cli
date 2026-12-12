@@ -668,6 +668,41 @@ def _report_ended(
     return tuple(reported)
 
 
+def implement_unit(
+    repo: str,
+    number: int,
+    *,
+    name: str,
+    label: str,
+    branch: str,
+    source: Path | str,
+    now: datetime,
+) -> RunnerUnit:
+    """The runner unit of the implement Job `name` of item `number` of `repo`: the args, the first
+    row of `RUNNER_SIZES`, the deadline of `roadmap.implement`, the labels `label` of the repository and
+    of the item, and the annotations of the progress time `now`, the branch and the clone `source`.
+    Pure: `_create` and the probe of the Job creates both build the Job from it (#9493)."""
+    ref = RepoRef(repo)
+    return RunnerUnit(
+        row=ServiceRow.IMPLEMENT,
+        repo=ref,
+        item=number,
+        args=("roadmap", "implement", "--repo", repo, "--item", str(number), "--confirm"),
+        size=RUNNER_SIZES[0],
+        name=name,
+        deadline=load_settings().roadmap.implement.deadline_extension_seconds,
+        labels={
+            CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label,
+            ITEM_LABEL: str(number),
+        },
+        annotations={
+            CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(now.timestamp())),
+            BRANCH_ANNOTATION: branch,
+            WORKTREE_ANNOTATION: str(source),
+        },
+    )
+
+
 def _create(
     store: RoadmapStore,
     jobs: ClusterJobs,
@@ -685,9 +720,7 @@ def _create(
     of this Job reads only the counts that its own runner wrote (#8176). The name of the Job, or
     None, with nothing written, when an agent or a person claimed the item since the plan."""
     number = target.item.number
-    settings = load_settings().roadmap.implement
-    ref = RepoRef(repo)
-    name = runner_job_name(ref, number)
+    name = runner_job_name(RepoRef(repo), number)
     cronjob = jobs.cronjob(RUNNER_TEMPLATE)
     marks = {
         ImplementRecordKey.JOB: name,
@@ -699,23 +732,14 @@ def _create(
     }
     if not service_claim(store, number, marks):
         return None
-    unit = RunnerUnit(
-        row=ServiceRow.IMPLEMENT,
-        repo=ref,
-        item=number,
-        args=("roadmap", "implement", "--repo", repo, "--item", str(number), "--confirm"),
-        size=RUNNER_SIZES[0],
+    unit = implement_unit(
+        repo,
+        number,
         name=name,
-        deadline=settings.deadline_extension_seconds,
-        labels={
-            CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label,
-            ITEM_LABEL: str(number),
-        },
-        annotations={
-            CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(datetime.now(UTC).timestamp())),
-            BRANCH_ANNOTATION: target.branch,
-            WORKTREE_ANNOTATION: str(source),
-        },
+        label=label,
+        branch=target.branch,
+        source=source,
+        now=datetime.now(UTC),
     )
     try:
         launch(jobs, unit, cronjob=cronjob)

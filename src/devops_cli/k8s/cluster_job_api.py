@@ -27,7 +27,7 @@ from enum import StrEnum
 from typing import Any
 
 from devops_cli.config.defaults import DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS
-from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
+from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError, ClusterJobRefusedError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.api import (
     CoreApi,
@@ -52,6 +52,10 @@ _BATCH = ("batch", "v1")
 _APPS = ("apps", "v1")
 _NOT_FOUND = 404
 _CONFLICT = 409
+# The statuses of a create that the API server refuses: an admission policy and a Role give 403, a
+# schema gives 422 (#9493). The value of `dry_run` that runs admission and stores nothing.
+_CREATE_REFUSED = frozenset({403, 422})
+_DRY_RUN = "All"
 # The read bound of one API call: the time that the API server may send no byte (#8507).
 _API_READ_TIMEOUT_SECONDS = 10.0
 _REQUEST_TIMEOUT = (DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS, _API_READ_TIMEOUT_SECONDS)
@@ -317,8 +321,10 @@ class ClusterJobs:
         item: int | None = None,
         row: ServiceRow | str | None = None,
         suspend: bool = False,
+        dry_run: bool = False,
     ) -> str:
         """Create a Job from the template's CronJob and return its name: `name`, else a new one.
+        With `dry_run`, the API server runs its admission and makes no Job (`dry_run="All"`).
         `deadline` replaces the `activeDeadlineSeconds` of the template, `annotations` go on
         the Job, and `resources` replaces the named request and limit values of its container.
         `suspend` creates it suspended (`build_job`).
@@ -326,8 +332,9 @@ class ClusterJobs:
         caller that records the digest of the image passes the `cronjob` that it read with
         `cronjob()`, so the record and the Job come from one read.
 
-        Raises ClusterJobExistsError when a Job of the name exists (409), and ClusterJobError when
-        the CronJob is missing or the API refuses a call.
+        Raises ClusterJobExistsError when a Job of the name exists (409), ClusterJobRefusedError
+        when the API refuses the create with 403 or 422, and ClusterJobError when the CronJob is
+        missing or the API refuses a call.
         """
         cronjob = cronjob or self.cronjob(template)
         name = name or job_name(template=template)
@@ -348,12 +355,21 @@ class ClusterJobs:
         )
         try:
             self._custom().create_namespaced_custom_object(
-                *_BATCH, JOB_NAMESPACE, "jobs", job, _request_timeout=_REQUEST_TIMEOUT
+                *_BATCH,
+                JOB_NAMESPACE,
+                "jobs",
+                job,
+                _request_timeout=_REQUEST_TIMEOUT,
+                **({"dry_run": _DRY_RUN} if dry_run else {}),
             )
         except api_error_type() as error:
-            if getattr(error, "status", None) == _CONFLICT:
+            status = getattr(error, "status", None)
+            if status == _CONFLICT:
                 raise ClusterJobExistsError(MESSAGES.k8s.job_exists.format(name=name)) from error
-            raise self._refused("create Job", error) from error
+            refused = self._refused("create Job", error)
+            if status in _CREATE_REFUSED:
+                raise ClusterJobRefusedError(refused.message, status=status) from error
+            raise refused from error
         return name
 
     def template_digest(self, template: JobTemplate) -> str | None:
