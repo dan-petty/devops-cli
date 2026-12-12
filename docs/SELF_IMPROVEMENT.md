@@ -802,17 +802,33 @@ arm, and a second agent checks the counts.
    done
    ```
 
-#### Group-analysis arm comparison (#4831)
+#### Group-analysis arm comparison (#4831, #5820)
 
-Group analysis compares candidate prompt sections against the generic prompt baseline before any section becomes the default. Run the baseline set and an identical A/A set first with `k = 3` to establish the noise floor, then interleave `arm G` (a producer grounding section) and `arm L` (the persona lens section of `#4830`), each with `k = 3`:
+Group analysis compares candidate prompt sections against the generic prompt before any section becomes the default. An arm is `k = 3` reviews of one corpus from one checkout, and its prompt is the one in that checkout. `devops_cli.ai.review.prompt_benchmark` scores the sessions of each arm and applies the rule below.
 
-1. **Pin one model.** All arms must read one shared `DEVOPS_CLI_CONFIG` file that pins the analysis model to a single-model gateway group. A group serving multiple models reports `not model-pinned` and is not compared.
-2. **Compare runs.** Record the base run set with `devops ai runs baseline set <run>` and compare each candidate run with `devops ai runs compare <run>`.
-3. **Keep-or-delete rule.** An arm becomes the default only when all three conditions hold:
-   - its `G10 accept rate` is above the A/A noise floor for both `mypy` and `semgrep`;
-   - no producer drops below the floor;
-   - prompt tokens for each accepted group increase by `10 %` or less.
-4. **Delete losing arms.** When an arm fails any condition, the pull request that records the comparison deletes that arm's section.
+1. **Pin one model.** All arms read one shared `DEVOPS_CLI_CONFIG` file that pins the analysis model to a single-model gateway group. A group that serves several models reports `not model-pinned` and is not compared.
+2. **Run the four arms.** Run `devops review benchmark <targets> -n 3` once for each arm from the root of one corpus repository: `baseline`, `A/A` (the same prompt again, for the noise floor), arm G (a producer grounding section) and arm L (the persona lens section of #4830). Give each arm its own `DEVOPS_CLI_DATA_REVIEWS_DIR`. The four runs share one corpus digest.
+3. **Score.** The G10 accept rate of a producer is the dispatched groups that hold its findings and have status `verified`, over the dispatched groups that hold its findings. A group counts once for each producer in it, and a `skipped` group is left out. The A/A floor of a producer is the `[min, max]` of the A/A sessions' rates.
+4. **Keep-or-delete rule.** An arm becomes the default only when all three conditions hold:
+   - its G10 accept rate is above the A/A floor for both `mypy` and `semgrep`;
+   - no producer's rate is below the lower bound of its floor;
+   - its prompt tokens for each accepted group rise by 10 % or less over the baseline.
+5. **Delete losing arms.** When an arm fails a condition, the pull request that records the comparison deletes that arm's section.
+
+The corpus of the first comparison (#5820) is the files `utils.py`, `parser.py` and `_termui_impl.py` of the `click` sample (`devops review samples list`, pinned commit), copied into a scratch repository with `[tool.mypy] strict = true` and a `python_version`, and a `uv.lock`: the review runs mypy only when the lock file of the tree and of its checkout match. The model was `local/qwen3.8:27b` through one gateway group. Arm G added this section to the group-analysis prompt:
+
+> Copy every `doc_quotes[i].key` verbatim from `received_keys` and every `doc_quotes[i].text` byte-for-byte from `references[key]`; copy every `code_quotes[i]` byte-for-byte from the anchor excerpt; never write a version number that `environment` does not hold; for `mypy` cite the reported error code, and for `semgrep` quote the matched line.
+
+Arm L put the role text of the persona that `select_lens` chose in front of the generic prompt.
+
+| Arm | A/A floor (mypy; semgrep) | mypy rate | semgrep rate | Prompt tokens per accepted group | Decision |
+| --- | --- | ---: | ---: | ---: | --- |
+| baseline | [0.20, 0.40]; [0.00, 0.67] | 0.20 | 0.33 | 9,451 | baseline |
+| A/A | [0.20, 0.40]; [0.00, 0.67] | 0.27 | 0.33 | 8,401 | floor |
+| G | [0.20, 0.40]; [0.00, 0.67] | 0.80 | 1.00 | 5,858 | delete: `c901` rate 0.33 is below its floor of 0.50 |
+| L | [0.20, 0.40]; [0.00, 0.67] | 0.20 | 0.00 | 13,156 | delete: `mypy` and `semgrep` not above the floor, `c901` and `ruff` below it, tokens +39 % |
+
+Both arms lose, so neither section is in the repository and group analysis keeps the generic prompt. Arm G beat the floor for `mypy` and `semgrep` and cut prompt tokens by 38 %. It failed only the producer gate, on `c901`, where each session holds 4 groups: one group of difference moves that rate by 0.25. A later measurement of arm G needs a corpus with more `c901` groups.
 
 ### Sample Repositories
 

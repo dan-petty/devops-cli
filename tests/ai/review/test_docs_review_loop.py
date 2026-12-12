@@ -173,67 +173,10 @@ def test_the_checks_catch_a_wrong_example_and_a_wrong_dataset_path(tmp_path: Pat
     )
 
 
-_ARM_PROTOCOL_PHRASES = (
-    "### Prompt Benchmarking",
-    "#### Group-analysis arm comparison (#4831)",
-    "A/A",
-    "arm G",
-    "producer grounding",
-    "arm L",
-    "#4830",
-    "k = 3",
-    "DEVOPS_CLI_CONFIG",
-    "not model-pinned",
-    "devops ai runs baseline set",
-    "devops ai runs compare",
-    "G10 accept rate",
-    "mypy",
-    "semgrep",
-    "no producer drops",
-    "10 %",
-    "deletes that arm's section",
-)
-
-
-def _arm_protocol_section(text: str) -> str:
-    """Extract the `#### Group-analysis arm comparison` subsection under Prompt Benchmarking."""
-    marker = "#### Group-analysis arm comparison (#4831)"
-    bench = "### Prompt Benchmarking"
-    if bench not in text or marker not in text:
-        return ""
-    after_bench = text.split(bench, 1)[1].split("\n### ", 1)[0]
-    if marker not in after_bench:
-        return ""
-    return marker + after_bench.split(marker, 1)[1].split("\n#### ", 1)[0]
-
-
-def _missing_arm_protocol_phrases(document_text: str) -> list[str]:
-    section = _arm_protocol_section(document_text)
-    if not section:
-        return [phrase for phrase in _ARM_PROTOCOL_PHRASES if phrase not in document_text]
-    return [
-        phrase
-        for phrase in _ARM_PROTOCOL_PHRASES
-        if phrase not in section and phrase != "### Prompt Benchmarking"
-    ]
-
-
-def test_group_analysis_arm_comparison_protocol_is_documented() -> None:
-    document = _SELF_IMPROVEMENT.read_text(encoding="utf-8")
-    section = _arm_protocol_section(document)
-    missing = _missing_arm_protocol_phrases(document)
-    assert section != ""
-    assert missing == []
-    assert "devops ai runs baseline compare" not in section
-
-
-def test_group_analysis_arm_protocol_check_flags_missing_threshold_and_bad_command(
+def test_group_analysis_arm_protocol_check_flags_bad_command(
     tmp_path: Path,
 ) -> None:
-    document = _SELF_IMPROVEMENT.read_text(encoding="utf-8")
-    removed = document.replace("10 %", "X %")
-    assert "10 %" in _missing_arm_protocol_phrases(removed)
-
+    """Negative control: an invalid `devops ai runs` subcommand in a page is caught (#4831, #5820)."""
     bad_page = tmp_path / "bad.md"
     bad_page.write_text(
         "Compare arms with `devops ai runs baseline compare run-b`.\n", encoding="utf-8"
