@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for the motivation. The tier logs a failed command at `src/devops_cli/valkey/cache.py:228` and excludes `ValkeyCommandError` from the breaker at `src/devops_cli/valkey/cache.py:109`. `_restart` at `src/devops_cli/k8s/secret_push.py:628` runs `kubectl rollout restart` at `src/devops_cli/k8s/secret_push.py:640` and runs no wait. `execute_push` already wraps a mid-write failure in `ClusterSecretWriteError` with the steps in `completed` (`src/devops_cli/k8s/secret_push.py:681`), and the command prints them (`src/devops_cli/commands/k8s/cluster_secret_push.py:122`).
+See `proposal.md` for the motivation. The tier logs a failed command at `src/devops_cli/valkey/cache.py:228` and excludes `ValkeyCommandError` from the breaker at `src/devops_cli/valkey/cache.py:109`. `_restart` at `src/devops_cli/k8s/secret_push.py:628` runs `kubectl rollout restart` at `src/devops_cli/k8s/secret_push.py:640` and runs no wait. `execute_push` already wraps a mid-write failure in `ClusterSecretWriteError` with the steps in `completed` (`src/devops_cli/k8s/secret_push.py:687`), and the command prints them (`src/devops_cli/commands/k8s/cluster_secret_push.py:122`).
 
 ## Goals / Non-Goals
 
@@ -17,7 +17,7 @@ See `proposal.md` for the motivation. The tier logs a failed command at `src/dev
 - No change to the breaker, the error counter, the cache key layout or the cache tiers.
 - No retry of a failed rollout, no probe of the aclfile and no second Valkey user.
 - No user setting for the rollout timeout.
-- No change to `--plan`, `--dry-run` or `--no-restart` requests.
+- No change to `--plan` output or to the requests of `--no-restart`. The `--dry-run` list gains the wait (decision 6).
 
 ## Decisions
 
@@ -45,6 +45,14 @@ A non-zero exit of `rollout status` raises `ClusterSecretPushError` from `_kubec
 
 The Cluster Secrets section of `k8s/README.md` gets one sentence that states that a push waits for each restarted workload with `kubectl rollout status` under the timeout.
 
+### 6. The dry run lists the wait
+
+`_plan_writes` in `src/devops_cli/k8s/secret_push.py` lists each request that `execute_push` makes, and the help text of `--dry-run` says that it prints the requests of a push, in order. After the change a real push runs `kubectl rollout status`, so `_plan_writes` lists `kubectl rollout status <workload> -n <namespace> --timeout=180s` after each `kubectl rollout restart`. It lists the request under the same conditions: `options.restart` is set and `<workload> exists`. A shared helper builds the status arguments, so `_restart` and `_plan_writes` cannot differ. The test `test_the_dry_run_lists_exactly_the_requests_a_push_then_makes` compares the dry-run list with the real calls, but its fake cluster has no existing workload, so the test does not see the wait. A new test gives the fake cluster a workload and compares the lists.
+
+### 7. `bootstrap-roadmap-key` waits for the Service rollout
+
+`devops k8s bootstrap-roadmap-key` pushes Secret `devops/roadmap-service-llm-key` through `run_push` (`src/devops_cli/commands/k8s/roadmap_key_bootstrap.py:201`), and that Secret restarts `deployment/roadmap-service`. After the change the push waits for the rollout. In a key replacement (`--force`, or no stored key), the delete of the old key therefore comes after the rollout passes, and a failed rollout stops the run before the delete. The `_step` wrapper names the step `push the Secret`. The sentence at `k8s/README.md:376` ("The command does not wait for the new pod ...") and the comment at `src/devops_cli/commands/k8s/roadmap_key_bootstrap.py:234` state the old behavior, and both change in this pull request (AGENTS.md rule 8). The archived design `openspec/changes/archive/2026-12-03-8157-roadmap-key-replace/design.md` stays as the record of its time.
+
 ## Rejected alternatives
 
 - **Log each failed command at WARNING**: 276,000 refusals in 4 days (#9210) would flood the log and hide other warnings. The set of pairs logs one line for each failure kind.
@@ -61,6 +69,7 @@ The Cluster Secrets section of `k8s/README.md` gets one sentence that states tha
 
 - A second refusal period in the same process logs no new WARNING, because the set holds the pair for the life of the tier. This is the scope that #9210 names: the first failure of each op and label in a process. The counter still counts each refusal, and a process restart warns again.
 - A concurrent first failure of one pair can log two WARNING records. The set operation is not atomic with the log call. A duplicate warning is harmless, and the alternative is a lock on the failure path of a cache.
+- A key replacement takes up to 180 s longer when the Service rollout is slow, and it stops before the delete when the rollout fails. The old key then stays on the gateway, as it does for any failed step after the mint, and a run with `--force` again ends with one key under the alias.
 - A workload that needs more than 180 s to roll out fails the push. The constant is in one place, and a later issue can raise it or add a setting if a real workload needs more time.
 
 ## Migration Plan

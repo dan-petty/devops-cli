@@ -29,6 +29,20 @@ A non-zero exit of `kubectl rollout status` SHALL raise `ClusterSecretWriteError
 - **WHEN** the push runs with `--plan` and then with `--no-restart`
 - **THEN** the fake `kubectl` gets no `rollout status` call in either run
 
+### Requirement: The dry run lists the wait
+
+`devops k8s push-secrets --dry-run` SHALL list `kubectl rollout status <workload> -n <namespace> --timeout=180s` after each `kubectl rollout restart` that it lists, under the same conditions, so that it lists each request that a push makes, in order.
+
+#### Scenario: The dry run lists the wait
+
+- **WHEN** the fake cluster holds the workload of a `restarts` row and the push runs with `--dry-run`, and then runs for real
+- **THEN** the `kubectl` requests of the dry run equal the `kubectl` calls of the real push, and each `rollout restart` is followed by its `rollout status`
+
+#### Scenario: The dry run with no restart lists no wait
+
+- **WHEN** the push runs with `--dry-run --no-restart`
+- **THEN** the dry run lists no `rollout restart` and no `rollout status`
+
 ### Requirement: The Cluster Secrets docs state the wait
 
 The Cluster Secrets section of `k8s/README.md` SHALL state that `devops k8s push-secrets` waits for each restarted workload.

@@ -8,6 +8,8 @@ For about 4 days the cache Valkey refused each rag and brain command of the road
 
 - `ValkeyCacheTier._send` logs the first failed command of each `op` and error label in a process at WARNING. The message names the op, the error label and the reply text. Later failures of the same `op` and error label stay at debug. The breaker and `devops_cli_valkey_cache_errors_total` do not change.
 - `_restart` in `src/devops_cli/k8s/secret_push.py` runs `kubectl rollout status` for each restarted workload after `kubectl rollout restart`. The command passes `--timeout` from the new constant `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS` (180) in `src/devops_cli/config/defaults.py`. A non-zero exit raises `ClusterSecretWriteError` and names the workload and the steps already done. `--plan` and `--no-restart` run no `rollout status`.
+- `--dry-run` lists `kubectl rollout status` after each `kubectl rollout restart`, under the same conditions, so it still lists each request that a push makes.
+- `devops k8s bootstrap-roadmap-key` pushes through the same code, so a key replacement waits for the rollout of `deployment/roadmap-service` before it deletes the old key. The sentence at `k8s/README.md:376`, the comment in `roadmap_key_bootstrap.py` and the help text of `--force` change to match.
 - The Cluster Secrets section of `k8s/README.md` states that a push waits for each restarted workload.
 - The change adds no command, option or setting. The warning log line and the failed push are observable behavior, so the change carries spec deltas.
 
@@ -20,15 +22,17 @@ None.
 ### Modified Capabilities
 
 - `valkey-cache-tier`: the tier warns once for each refused command op and error label, and keeps later refusals at debug, with no change to the breaker or the error counter.
-- `cluster-secret-keys`: a push waits for each restarted workload with `kubectl rollout status` under a timeout, fails on a non-zero exit, and the Cluster Secrets section of `k8s/README.md` states the wait.
+- `cluster-secret-keys`: a push waits for each restarted workload with `kubectl rollout status` under a timeout, fails on a non-zero exit, `--dry-run` lists the wait, and the Cluster Secrets section of `k8s/README.md` states the wait.
+- `roadmap-service-deployment`: a key replacement deletes the old key only after the rollout of the Service passes, and a failed rollout stops the run before the delete.
 
 ## Impact
 
 - `src/devops_cli/valkey/cache.py`: the `_send` failure log and a per-tier set of the logged `(op, error)` pairs.
-- `src/devops_cli/k8s/secret_push.py`: `_restart` and its rollout-status call.
+- `src/devops_cli/k8s/secret_push.py`: `_restart` and its rollout-status call, and `_plan_writes`, which lists the wait for `--dry-run`.
+- `src/devops_cli/commands/k8s/roadmap_key_bootstrap.py`: the comment at the delete step and the help text of `--force`. `docs/commands/k8s.md` follows from `devops docs generate`.
 - `src/devops_cli/config/defaults.py`: `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS`.
-- `k8s/README.md`: the Cluster Secrets section.
-- `tests/valkey/test_valkey_cache_tier.py` and `tests/k8s/test_cluster_secret_push.py`: the new tests, and the rollout assertions that the added `rollout status` call changes.
+- `k8s/README.md`: the Cluster Secrets section and the `bootstrap-roadmap-key` bullet.
+- `tests/valkey/test_valkey_cache_tier.py`, `tests/k8s/test_cluster_secret_push.py`, `tests/k8s/test_cluster_secret_plan.py` and `tests/commands/k8s/test_bootstrap_roadmap_key.py`: the new tests, and the rollout assertions that the added `rollout status` call changes.
 - `tests/support/cluster_secret_fakes.py`: the fake cluster answers `kubectl rollout status` and can fail it.
 - No dependency, API or manifest changes. The change deletes no code.
 
