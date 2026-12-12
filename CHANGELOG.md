@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.3](https://github.com/dan-petty/devops-cli/compare/v0.339.2...v0.339.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **telemetry:** read the whole --since/--until window from Loki ([#9570](https://github.com/dan-petty/devops-cli/issues/9570)) ([0ab89cc](https://github.com/dan-petty/devops-cli/commit/0ab89cc0a6d699c97488691730a69a17ce10920f))
+
 ## [0.339.2](https://github.com/dan-petty/devops-cli/compare/v0.339.1...v0.339.2) (2026-12-12)
 
 
