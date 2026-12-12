@@ -28,7 +28,7 @@ the gateway names in `x-litellm-model-name`, else the reply group. `asked`, `ans
 - **THEN** each count holds `served="deepseek-v4.1-flash-1017"`
 
 ### Requirement: A run records and counts the model that answered
-`record_run_spend` SHALL store the model name of the replies of a run in `served_model` of the spend record, and SHALL add 1 for each reply to `devops_cli_ai_model_answers_total` with the labels `asked`, `answered`, `served`, `fallback` and `row`. `served` is the deployment of the requirement "Answer counter keeps the group". A reply with no model name SHALL add no count.
+`record_run_spend` SHALL store the model name of the replies of a run in `served_model` of the spend record, and SHALL add 1 per reply to `devops_cli_ai_model_answers_total` with the labels `asked`, `answered`, `served`, `fallback` and `row`. `fallback` SHALL be `true` when the answered model is neither the asked model nor the asked model under a provider prefix, and `false` otherwise. `served` is the deployment of "Answer counter keeps the group". A reply with no model name SHALL add no count.
 
 #### Scenario: Another model answers
 - **WHEN** a run of `claude-sonnet-5-5` ends with a reply that names `deepseek-v4.1-flash-1017`

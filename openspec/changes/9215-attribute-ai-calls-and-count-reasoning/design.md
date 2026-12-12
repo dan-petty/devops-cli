@@ -97,6 +97,8 @@ See `proposal.md` (Why) for the problem. This section holds the state that shape
    `served=served_last or name` for each reply, so a turn whose replies name no header keeps the
    group. Its `served_model` for the ledger stays `served_last or answered[-1]`. A reply that
    names no model still adds no count.
+   The docstrings of `model_answer_labels` and `record_run_spend` list the labels of the count, so
+   both name `served` in the same commit.
 
 6. **The spend record gives `record_attempt_ai` the prompt plus the completion tokens.** The
    reasoning tokens stay in the ledger column and on the `type="reasoning"` token series, and
