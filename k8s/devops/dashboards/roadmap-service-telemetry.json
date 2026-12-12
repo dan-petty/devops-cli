@@ -4253,6 +4253,103 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Extensions of each soft-cap decision point that ended in the last 7 days, success or failure. A point writes one outcome line for each decision id when the extended run ends (#9116).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "short"
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 163
+      },
+      "id": 914,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Outcomes: soft-cap extensions (7 d)",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (point) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish\"} |= \"decision outcome \" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^decision outcome \" | regexp `^decision outcome (?P<payload>\\{.*\\})$` | line_format \"{{.payload}}\" | json | point=~`implement\\.repair_rounds|fix_conflict\\.soft_cap_rounds|refine\\.max_tries` [7d]))",
+          "legendFormat": "{{point}}",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ]
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Share of the extensions of each soft-cap decision point that ended in success in the last 7 days. The check turned green, the conflict cleared, or refine set the item Ready (#9116).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "min": 0,
+          "unit": "percentunit",
+          "max": 1
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 163
+      },
+      "id": 915,
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "title": "Outcomes: soft-cap extension success share (7 d)",
+      "type": "bargauge",
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum by (point) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish\"} |= \"decision outcome \" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^decision outcome \" | regexp `^decision outcome (?P<payload>\\{.*\\})$` | line_format \"{{.payload}}\" | json | point=~`implement\\.repair_rounds|fix_conflict\\.soft_cap_rounds|refine\\.max_tries` | result=\"success\" [7d])) or on (point) (sum by (point) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish\"} |= \"decision outcome \" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^decision outcome \" | regexp `^decision outcome (?P<payload>\\{.*\\})$` | line_format \"{{.payload}}\" | json | point=~`implement\\.repair_rounds|fix_conflict\\.soft_cap_rounds|refine\\.max_tries` [7d])) * 0)) / sum by (point) (count_over_time({namespace=\"devops\", container=~\"service|stage|prepare|publish\"} |= \"decision outcome \" | json message | drop __error__, __error_details__ | line_format \"{{ or .message __line__ }}\" |~ \"^decision outcome \" | regexp `^decision outcome (?P<payload>\\{.*\\})$` | line_format \"{{.payload}}\" | json | point=~`implement\\.repair_rounds|fix_conflict\\.soft_cap_rounds|refine\\.max_tries` [7d]))",
+          "legendFormat": "{{point}}",
+          "refId": "A",
+          "queryType": "instant"
+        }
+      ]
     }
   ],
   "refresh": "1m",
