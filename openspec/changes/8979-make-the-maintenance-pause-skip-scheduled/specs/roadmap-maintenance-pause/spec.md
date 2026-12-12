@@ -49,14 +49,14 @@ A command with `--skip-if-paused` SHALL exit 75 with a `SharedStateUnavailableEr
 `WorkflowTemplate/roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-brain`, `roadmap-usage-errors`, `grade-check` and `project-review` (its `due-review` template) SHALL pass `--skip-if-paused` to the roadmap command that a CronWorkflow starts. Each of their pods SHALL carry the label `valkey-client: "true"`, set `DEVOPS_CLI_ROADMAP_STATE_USER` to `agent` or `brain`, and read `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from that user's key of Secret `valkey-roadmap-auth`.
 
 #### Scenario: The manifests hold the option, the label, the user and the password
-- **WHEN** an agent runs `git grep -L -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-{resolve,split,docs,brain,usage-errors}.yaml k8s/devops/workflowtemplate-grade-check.yaml k8s/devops/workflowtemplate-project-review.yaml`, the same command with `-e 'valkey-client: "true"'` and with `-e 'DEVOPS_CLI_ROADMAP_STATE_USER'`, then `uv run devops k8s lint k8s/devops`, `uv run pre-commit run kubeconform --hook-stage manual --all-files`, `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual`
+- **WHEN** an agent runs `git grep -L -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-{resolve,split,docs,brain,usage-errors}.yaml k8s/devops/workflowtemplate-grade-check.yaml k8s/devops/workflowtemplate-project-review.yaml`, the same command with `-e 'valkey-client: "true"'` and with `-e 'DEVOPS_CLI_ROADMAP_STATE_USER'`, then `uv run devops k8s lint k8s/devops`, `uv run pre-commit run kubeconform --hook-stage manual --all-files`, `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual --all-files`
 - **THEN** each grep prints no file and each validator command exits 0
 
 ### Requirement: The pause help names the option
 The help of `devops roadmap pause` SHALL name `--skip-if-paused` as the option that makes a scheduled roadmap run stop while the pause is in force.
 
 #### Scenario: The pause help output
-- **WHEN** a test reads `HELP.roadmap.pause` and an agent runs `uv run devops roadmap pause --help`
+- **WHEN** a test reads `HELP.roadmap.pause` and an agent runs `COLUMNS=200 uv run devops roadmap pause --help | grep -e '--skip-if-paused'`
 - **THEN** the string and the output name `--skip-if-paused`
 
 ### Requirement: A scheduled run that the change leaves out is named

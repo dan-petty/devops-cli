@@ -9,7 +9,7 @@
 
 ## 2. Behavior: the option on the eight commands
 
-- [ ] 2.1 Add the failing tests of the option to a new `tests/commands/test_roadmap_pause_skip.py`: each of the eight commands with `--skip-if-paused` against a fake tier that holds a future `roadmap:pause` exits 0, prints the end time, sends 0 GitHub requests and makes 0 model calls; the same commands without the option reach their normal work; with `(None, -2)` they do their work; with no tier and with a failed read they exit 75 with an error that names `roadmap.state`.
+- [ ] 2.1 Add the failing tests of the option to a new `tests/commands/test_roadmap_pause_skip.py`: each of the eight commands with `--skip-if-paused` against a fake tier that holds a future `roadmap:pause` exits 0, prints the end time, sends 0 GitHub requests and makes 0 model calls; the same commands without the option reach their normal work; with `(None, -2)` they do their work; with no tier and with a failed read they exit 75 with an error that names `roadmap.state`. Add a test that `HELP.roadmap.pause` and `HELP.roadmap.resume` name `--skip-if-paused`.
   Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_pause_skip.py`
 - [ ] 2.2 Implement `SkipIfPausedOption` and `_skip_scheduled_run_if_paused()` in `src/devops_cli/commands/roadmap_shared.py`, with the new `HELP.roadmap.skip_if_paused` and `MESSAGES.roadmap.scheduled_run_paused`; the guard prints the end time with `format_utc_iso()` and raises `typer.Exit(0)`.
   Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_pause_skip.py`
@@ -22,7 +22,7 @@
 - [ ] 2.6 Add the option to `due_cmd` in `src/devops_cli/commands/roadmap_review.py` (`devops roadmap review due`); the guard runs after the `--dry-run` branch and before the `if window:` branch, so it runs before `collect_due_reviews()` reads GitHub and before `execute_due_review()` calls a model, and outside any `try` that maps an error to exit 1.
   Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_pause_skip.py tests/commands/test_roadmap_review.py tests/roadmap/project_review/test_review_due.py`
 - [ ] 2.7 Name the option in `HELP.roadmap.pause` and `HELP.roadmap.resume` in `src/devops_cli/lang/en/help.py`, so the help says that a scheduled run stops while the pause is in force when it passes `--skip-if-paused`.
-  Verification: `$ uv run devops roadmap pause --help`
+  Verification: `$ COLUMNS=200 uv run devops roadmap pause --help | grep -e '--skip-if-paused'`
 - [ ] 2.8 Regenerate the command reference after the new option and the new messages.
   Verification: `$ uv run devops docs generate`
 
@@ -43,7 +43,7 @@
 - [ ] 3.7 Run the linter of the manifests.
   Verification: `$ uv run pre-commit run kube-linter --hook-stage manual --all-files`
 - [ ] 3.8 Run the Argo lint of the workflow objects.
-  Verification: `$ uv run pre-commit run argo-lint --hook-stage manual`
+  Verification: `$ uv run pre-commit run argo-lint --hook-stage manual --all-files`
 
 ## 4. Manifests: the ACL of the store and its record
 
@@ -71,8 +71,8 @@
 
 ## 6. Documents
 
-- [ ] 6.1 Name the seven scheduled WorkflowTemplates as clients in the valkey-roadmap section of `docs/CLUSTER.md` (the introduction, **Users**, **A client** and **Network**), in the valkey-roadmap paragraph of `k8s/README.md` (it says "Two pods are clients") and in its Cluster Secrets entry for `devops/valkey-roadmap-auth` (about line 365: the readers of key `agent` are the six templates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review`, and `roadmap-brain` keeps key `brain`), and in the `state` comment of `k8s/devops/configmap.yaml`, with the pause option and the users `agent` and `brain`. Correct the two texts that list the pods with the label or the pods that hold the variable: the comment above `valkey-roadmap-client-egress` in `k8s/devops/networkpolicy.yaml` and the `state` comment of `k8s/devops/configmap-sandbox.yaml` ("Only the Service pod has that variable").
-  Verification: `$ uv run python -c "import sys; from pathlib import Path; need={'docs/CLUSTER.md':'--skip-if-paused','k8s/README.md':'roadmap:pause','k8s/devops/networkpolicy.yaml':'roadmap:pause','k8s/devops/configmap-sandbox.yaml':'roadmap:pause','k8s/devops/configmap.yaml':'roadmap:pause'}; gone={'k8s/README.md':'Two pods are clients','k8s/devops/networkpolicy.yaml':'stage/runner Jobs and roadmap-brain)','k8s/devops/configmap-sandbox.yaml':'Only the Service pod has'}; bad=[f for f,s in need.items() if s not in Path(f).read_text()]+[f for f,s in gone.items() if s in Path(f).read_text()]; print(bad); sys.exit(1 if bad else 0)"`
+- [ ] 6.1 Name the seven scheduled WorkflowTemplates as clients in the valkey-roadmap section of `docs/CLUSTER.md` (the introduction, **Users**, **A client** and **Network**), in the valkey-roadmap paragraph of `k8s/README.md` (it says "Two pods are clients") and in its Cluster Secrets entry for `devops/valkey-roadmap-auth` (about line 365: the readers of key `agent` are the six templates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review`, and `roadmap-brain` keeps key `brain`), and in the `state` comment of `k8s/devops/configmap.yaml`, with the pause option and the users `agent` and `brain`. Correct the two texts that list the pods with the label or the pods that hold the variable: the comment above `valkey-roadmap-client-egress` in `k8s/devops/networkpolicy.yaml` and the `state` comment of `k8s/devops/configmap-sandbox.yaml` ("Only the Service pod has that variable"). Edit the four paragraphs of `docs/CLUSTER.md` that give the command line of a changed template: grade-check (`devops roadmap step grade-check --all --confirm`), project-review (`devops roadmap review due --run`), Question resolver (`devops roadmap resolve --plan`) and roadmap-split (`devops roadmap split --plan --limit 2`). Each gets `--skip-if-paused` in its command line, the label `valkey-client: "true"` and the key `agent` of Secret `valkey-roadmap-auth` with the user `agent`. The roadmap-split paragraph says that the Workflow mounts `DEVOPS_CLI_AI_API_KEY` and `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` only: remove the word `only` and add the key `agent`.
+  Verification: `$ uv run python -c "import sys; from pathlib import Path; need={'docs/CLUSTER.md':'--skip-if-paused','k8s/README.md':'roadmap:pause','k8s/devops/networkpolicy.yaml':'roadmap:pause','k8s/devops/configmap-sandbox.yaml':'roadmap:pause','k8s/devops/configmap.yaml':'roadmap:pause'}; gone={'k8s/README.md':'Two pods are clients','k8s/devops/networkpolicy.yaml':'stage/runner Jobs and roadmap-brain)','k8s/devops/configmap-sandbox.yaml':'Only the Service pod has'}; bad=[f for f,s in need.items() if s not in Path(f).read_text()]+[f for f,s in gone.items() if s in Path(f).read_text()]; bad+=['docs/CLUSTER.md count'] if Path('docs/CLUSTER.md').read_text().count('--skip-if-paused')<5 or 'APP_PRIVATE_KEY'+chr(96)+' only' in Path('docs/CLUSTER.md').read_text() else []; print(bad); sys.exit(1 if bad else 0)"`
 - [ ] 6.2 Check the documents against the live command tree and the paths.
   Verification: `$ uv run devops docs check`
 
