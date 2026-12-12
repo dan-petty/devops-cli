@@ -136,6 +136,36 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
     assert form_checks(_proposal(when), hook_stages=_HOOKS) == expected
 
 
+@pytest.mark.parametrize(
+    ("when", "requirement", "fails"),
+    [
+        (
+            "`pre-commit run sloth-render` runs",
+            "The hook `sloth-render` SHALL render the SLOs.",
+            False,
+        ),
+        ("`pre-commit run sloth-render` runs", "The item SHALL pass its proof.", True),
+        (
+            "a page that holds no `pre-commit run sloth-render` is read",
+            "The item SHALL pass.",
+            False,
+        ),
+        ("`pre-commit run sloth-render` (target) runs", "The item SHALL pass.", False),
+        ("`pre-commit run kube-linter` runs", "The hook `kube-linter` SHALL run.", True),
+    ],
+    ids=["named-by-the-requirement", "unnamed", "negated", "marked-target", "stage-mismatch"],
+)
+def test_a_hook_that_the_requirement_names_needs_no_resolution(
+    when: str, requirement: str, fails: bool
+) -> None:
+    """A plan that adds a hook names it in its requirement, so the hook is not in the config of
+    the commit yet. An unnamed unknown hook, and a hook of the config that does not run in the
+    stage of the command, still fail (#9580)."""
+    expected = [JobCheck.UNRUNNABLE_COMMAND] if fails else []
+
+    assert form_checks(_proposal(when, requirement=requirement), hook_stages=_HOOKS) == expected
+
+
 def test_a_pre_commit_command_with_no_hook_table_is_not_checked() -> None:
     """The check reads the config of the commit. With no config, the round names no hook."""
     assert form_checks(_proposal("`pre-commit run kube-linter` runs")) == []

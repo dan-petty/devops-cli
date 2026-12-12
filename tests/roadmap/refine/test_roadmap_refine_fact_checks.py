@@ -140,6 +140,32 @@ def test_unknown_path_round_records_retry_and_feeds_judge_findings(
     assert any("src/devops_cli/commands/help.py" in entry for entry in findings_sent)
 
 
+def test_the_unknown_path_failure_tells_the_model_how_to_clear_it(
+    store: InMemoryRoadmapStore, tmp_path: Path, model_fake: ModelFake
+) -> None:
+    """A file that the change creates needs `*(target)*` right after it. The failure text, which
+    the next request gives to the model as a finding, says so and says to correct a path that
+    exists elsewhere (#9579)."""
+    store.seed_visibility(is_private=True)
+    repo = _setup_repo(
+        tmp_path,
+        {"src/sample.py": "def hi():\n    return 'hi'\n", ".github/workflows/ci.yml": "name: ci\n"},
+    )
+    number = seed_item(store, "New", "P1-High")
+    model_fake.answer(
+        _proposal_with_scenario(
+            when="the workflow `.github/workflows/labels.yml` runs", then="the run exits 0"
+        )
+    )
+
+    apply_refine(store, plan_refine(store, repo=REPO, source=repo))
+
+    failure = require_item(store, number).job_record.get(RefineRecordKey.FAILURE) or ""
+    assert ".github/workflows/labels.yml" in failure
+    assert "*(target)*" in failure
+    assert "correct" in failure
+
+
 def test_cannot_build_evidence_unknown_path_fails_without_calling_review(
     store: InMemoryRoadmapStore, tmp_path: Path, model_fake: ModelFake
 ) -> None:

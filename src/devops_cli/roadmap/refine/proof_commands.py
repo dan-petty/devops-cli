@@ -102,10 +102,10 @@ def _words(rest: str) -> list[str]:
     return words
 
 
-def _is_exempt(tokens: Sequence[str], text: str, exempt_text: str) -> bool:
-    """Whether the command at `tokens` is no proof that must run: the text that states the
-    requirement names it, a negation stands before it, or a target mark follows it."""
-    needle = f"devops {tokens[0]}" if tokens else "devops"
+def _is_exempt(needle: str, text: str, exempt_text: str) -> bool:
+    """Whether the command that `needle` names (`devops <group>`, or the id of a hook) is no proof
+    that must run: the text that states the requirement names it, a negation stands before it, or
+    a target mark follows it."""
     if needle in exempt_text:
         return True
     for match in re.finditer(re.escape(needle), text):
@@ -131,7 +131,8 @@ def _devops_findings(text: str, exempt_text: str) -> list[str]:
         spans.append(tuple(words[: cited_command_length(words)]))
     for tokens in spans:
         key = tuple(str(token) for token in tokens)
-        if key in seen or _is_exempt(key, text, exempt_text):
+        needle = f"devops {key[0]}" if key else "devops"
+        if key in seen or _is_exempt(needle, text, exempt_text):
             continue
         seen.add(key)
         finding = resolve_devops_argv(tokens)
@@ -161,9 +162,10 @@ def _precommit_hook(words: Sequence[str]) -> tuple[str | None, str]:
     return hook, stage
 
 
-def _precommit_findings(text: str, hook_stages: HookStages) -> list[str]:
+def _precommit_findings(text: str, hook_stages: HookStages, exempt_text: str) -> list[str]:
     """One line for each `pre-commit run` command of `text` that names a hook that the config does
-    not hold, or a hook in a stage that it does not run in."""
+    not hold, or a hook in a stage that it does not run in. A hook that the config does not hold is
+    a hook to add when `_is_exempt` covers it (#9580). A hook of the config keeps its stage check."""
     lines: list[str] = []
     seen: set[tuple[str | None, str]] = set()
     for match in _PRE_COMMIT_RE.finditer(text):
@@ -177,6 +179,8 @@ def _precommit_findings(text: str, hook_stages: HookStages) -> list[str]:
         seen.add((hook, stage))
         texts = MESSAGES.roadmap
         if hook not in hook_stages:
+            if _is_exempt(hook, text, exempt_text):
+                continue
             lines.append(texts.refine_command_hook_unknown.format(hook=hook))
             continue
         stages = hook_stages[hook]
@@ -194,10 +198,10 @@ def unrunnable_commands(
     A `devops` command, in a code span or as `uv run devops ...` in plain text, must resolve in the
     command tree. A `pre-commit run` command is checked when `hook_stages` is given: the hook must
     exist and run in the stage that the command names. `exempt_text` is the text of the same
-    criterion that states what it requires: a command that it names is a command to add, or to
-    reject, and so needs no resolution.
+    criterion that states what it requires: a `devops` command or a hook that it names is one to
+    add, or to reject, and so needs no resolution (#9580).
     """
     lines = _devops_findings(text, exempt_text)
     if hook_stages is not None:
-        lines.extend(_precommit_findings(text, hook_stages))
+        lines.extend(_precommit_findings(text, hook_stages, exempt_text))
     return lines
