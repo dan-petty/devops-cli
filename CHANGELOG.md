@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.336.3](https://github.com/dan-petty/devops-cli/compare/v0.336.2...v0.336.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** drop the ampersand from four linked headings ([#9503](https://github.com/dan-petty/devops-cli/issues/9503)) ([17fd552](https://github.com/dan-petty/devops-cli/commit/17fd55267ce0f83841321efa5255bc29f30d0378)), closes [#9502](https://github.com/dan-petty/devops-cli/issues/9502)
+* **roadmap:** put the docs and Pages step programs in the runner image ([#9499](https://github.com/dan-petty/devops-cli/issues/9499)) ([10efab8](https://github.com/dan-petty/devops-cli/commit/10efab8b88c72181b09f81f1e783e789b345457f)), closes [#8889](https://github.com/dan-petty/devops-cli/issues/8889)
+
 ## [0.336.2](https://github.com/dan-petty/devops-cli/compare/v0.336.1...v0.336.2) (2026-12-12)
 
 
