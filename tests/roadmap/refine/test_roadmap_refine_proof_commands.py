@@ -162,6 +162,21 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
             "The command `pre-commit run sloth-render` SHALL pass.",
             False,
         ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `a` hook sloth-render and `b` SHALL pass.",
+            True,
+        ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `a` hook `x sloth-render y` and `b` SHALL pass.",
+            False,
+        ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `` ` `` and sloth-render `b` SHALL pass.",
+            True,
+        ),
     ],
     ids=[
         "named-by-the-requirement",
@@ -175,6 +190,9 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
         "id-prefix-of-a-hook",
         "named-in-plain-words",
         "named-in-a-command",
+        "plain-word-between-two-code-spans",
+        "id-inside-one-code-span-among-others",
+        "plain-word-after-a-code-span-of-backticks",
     ],
 )
 def test_a_hook_that_the_requirement_names_needs_no_resolution(
@@ -186,6 +204,18 @@ def test_a_hook_that_the_requirement_names_needs_no_resolution(
     expected = [JobCheck.UNRUNNABLE_COMMAND] if fails else []
 
     assert form_checks(_proposal(when, requirement=requirement), hook_stages=_HOOKS) == expected
+
+
+def test_a_lone_backtick_of_the_name_does_not_pair_with_a_span_of_the_requirement() -> None:
+    """A code span ends at the end of its paragraph, so a backtick in the name of a criterion
+    cannot open a span that a backtick in the requirement closes."""
+    base = _proposal(
+        "`pre-commit run sloth-render` runs", requirement="The sloth-render `b` SHALL run."
+    )
+    criterion = base.acceptance_criteria[0].model_copy(update={"name": "A lone ` tick"})
+    proposal = base.model_copy(update={"acceptance_criteria": [criterion]})
+
+    assert form_checks(proposal, hook_stages=_HOOKS) == [JobCheck.UNRUNNABLE_COMMAND]
 
 
 def test_a_pre_commit_command_with_no_hook_table_is_not_checked() -> None:

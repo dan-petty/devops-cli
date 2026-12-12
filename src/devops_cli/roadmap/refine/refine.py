@@ -2455,10 +2455,10 @@ def _unrunnable_command_errors(
     statement, and the name and the requirement of each criterion, state what the change requires,
     so a command that they name is a command to add or to reject."""
     errors: list[str] = []
-    required = " ".join(
+    required = "\n\n".join(
         [
             proposal.problem_statement,
-            *(f"{c.name} {c.requirement}" for c in proposal.acceptance_criteria),
+            *(f"{c.name}\n\n{c.requirement}" for c in proposal.acceptance_criteria),
         ]
     )
     for index, criterion in enumerate(proposal.acceptance_criteria):
@@ -4667,7 +4667,7 @@ def _old_section_unrunnable(item: Item) -> bool:
     _, section = extract_section_and_outside(item.body)
     if section is None:
         return False
-    required = "\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
+    required = "\n\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
     return bool(unrunnable_commands(section, exempt_text=required))
 
 

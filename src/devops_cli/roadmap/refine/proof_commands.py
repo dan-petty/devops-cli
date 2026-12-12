@@ -13,6 +13,7 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Final
 
+from markdown_it import MarkdownIt
 from ruamel.yaml import YAML
 
 from devops_cli.core.command_resolver import ArgvToken, cited_command_length, resolve_devops_argv
@@ -28,6 +29,7 @@ _STAGE_ALIASES: Final[Mapping[str, str]] = {
 }
 _DEFAULT_STAGE: Final[str] = "pre-commit"
 _CODE_SPAN_RE: Final[re.Pattern[str]] = re.compile(r"`[^`\n]*`")
+_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark")
 # A plain-text command starts with the explicit form, so a word of prose gives no command.
 _PLAIN_DEVOPS_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w./-])uv\s+run\s+devops\b([^\n`]*)")
 _PRE_COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w./-])pre-commit\s+run\b([^\n`]*)")
@@ -108,13 +110,26 @@ def _whole(needle: str) -> str:
     return rf"(?<![\w-]){re.escape(needle)}(?![\w-])"
 
 
+def _code_spans(text: str) -> list[str]:
+    """The content of each code span of `text`, as CommonMark reads the spans: a run of backticks
+    opens a span and the next run of the same length closes it, so plain words between two spans
+    are not in a span."""
+    return [
+        child.content
+        for token in _MARKDOWN.parse(text)
+        for child in token.children or ()
+        if child.type == "code_inline"
+    ]
+
+
 def _is_exempt(needle: str, text: str, exempt_text: str, *, in_code: bool = False) -> bool:
     """Whether the command that `needle` names (`devops <group>`, or the id of a hook) is no proof
     that must run: the text that states the requirement names it, a negation stands before it, or
     a target mark follows it. The needle is a whole word. With `in_code`, the requirement must
     name it in code marks, as a hook id is often an ordinary word."""
-    named = rf"`[^`\n]*{_whole(needle)}[^`\n]*`" if in_code else _whole(needle)
-    if re.search(named, exempt_text):
+    named = re.compile(_whole(needle))
+    places = _code_spans(exempt_text) if in_code else [exempt_text]
+    if any(named.search(place) for place in places):
         return True
     for match in re.finditer(_whole(needle), text):
         before = text[: match.start()].rsplit("\n", 1)[-1]

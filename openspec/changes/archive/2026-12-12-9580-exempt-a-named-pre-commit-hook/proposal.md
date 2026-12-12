@@ -5,7 +5,7 @@ The check `unrunnable_command` exempts a named `devops` command only (#9580). `_
 
 ## What Changes
 - `_is_exempt` takes the needle of the command (`devops <group>` or the id of a hook) in place of the tokens of a `devops` command, so the hook path reuses it.
-- `_precommit_findings` takes `exempt_text` and skips a hook that the config does not hold when `_is_exempt` covers it: the requirement names the hook, a negation stands before it, or the mark `(target)` or `(example)` follows it.
+- `_precommit_findings` takes `exempt_text` and skips a hook that the config does not hold when `_is_exempt` covers it: the text names the id of the hook as a whole word inside a code span, a negation stands before it, or the mark `(target)` or `(example)` follows it.
 - A hook of the config keeps its stage check: a command that runs it in a stage that it does not run in still fails.
 - `docs/roadmap/refine.md` says that the rule covers a hook that the config does not hold.
 
@@ -15,7 +15,7 @@ The change fits one pull request.
 - `roadmap-refine/proposal`: MODIFIED requirement "A command that a criterion adds or rejects needs no resolution".
 
 ## Impact
-- A plan that adds a pre-commit hook and runs it in a criterion passes the form check when its problem statement or a requirement names the hook. A mistyped hook that no text names still fails.
+- A plan that adds a pre-commit hook and runs it in a criterion passes the form check when its problem statement or a requirement names the id of the hook as a whole word inside a code span. A mistyped hook that no text names still fails.
 
 ## Feasibility
 - `unrunnable_commands` (`src/devops_cli/roadmap/refine/proof_commands.py`) passes `exempt_text` to `_devops_findings` only, and `refine_command_hook_unknown` in `src/devops_cli/lang/en/messages.py` is the line that a hook that the config lacks gives.
