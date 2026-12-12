@@ -163,7 +163,7 @@ The `Security Scan` step of CI uploads the results of `trivy config` to GitHub c
 
 **Check data.** The root file `trivy.yaml` gives `trivy config` the directory `.trivy/data` with the key `rego.data`, the same as the flag `--config-data`. Trivy reads `trivy.yaml` from its working directory. Thus `devops scan report` from the root, the `Security Scan` step of CI and `trivy config .` all read the data. Each new value makes a check less strict for all manifests, so the owner approves it, as for a lower threshold (AGENTS.md, rule 5).
 
-The file `.trivy/data/ksv0125.yaml` sets the registries that KSV-0125 trusts to `ghcr.io`, the registry of the project images. The owner approved this value on 2026-12-12 (#9386). The check takes the part of an image name before the first `/`. It trusts that part when it ends with an entry of the list, so a host such as `notghcr.io` also passes. An image from another registry still needs one of the three answers above.
+The file `.trivy/data/ksv0125.yaml` sets the registries that KSV-0125 trusts to `ghcr.io`. The project images come from `ghcr.io`. The check takes the part of an image name before the first `/`. It trusts that part when it ends with an entry of the list, so a host such as `notghcr.io` also passes. The check does not read the owner or the name of the image, so an image of each owner on `ghcr.io` passes, for example `ghcr.io/<other-owner>/<image>`. The owner accepted this wider trust on 2026-12-12 with answer 1 of #9386: the key holds only a host, so no narrower value exists. An image from another registry still needs one of the three answers above.
 
 ## Reporting a Vulnerability
 
