@@ -67,7 +67,7 @@ For each workflow and repository the report SHALL give the counts, `p`, the inte
 - **THEN** `devops docs check` names the page as out of date
 
 ### Requirement: The report reads the result lines of the Service and the Job pods, in both forms
-Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `prepare` and `publish` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and an old plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant, and each query of the dashboard row `Roadmap Job Success` SHALL start with it.
+Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `prepare`, `publish` and `main` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and an old plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant that the dashboard and the recording rules use.
 
 #### Scenario: A JSON line of the Service and a JSON line of a Job pod
 - **WHEN** Loki holds one JSON line of the Service with `job=implement`, and one JSON line on stderr of a stage Job pod with `job=stage`, both with the result line in `message`
@@ -78,12 +78,16 @@ Each query of `devops roadmap eval grades` SHALL select the containers `service`
 - **THEN** the report counts it as one more attempt of `stage`
 
 #### Scenario: A line in the log of a runner pod
-- **WHEN** Loki also holds a plain result line in the container `runner` of a Job pod
+- **WHEN** Loki also holds a plain result line in the container `runner` or `agent` of a Job pod
 - **THEN** the report does not count that line
+
+#### Scenario: A line of a scheduled step
+- **WHEN** Loki holds one `failed` line of `grade_check` and one of `pages_health` in the container `main` of an Argo workflow pod
+- **THEN** the report gives 1 attempt to each of `grade_check` and `pages_health`
 
 #### Scenario: The dashboard reads the same lines
 - **WHEN** a panel of the row `Roadmap Job Success` reads the result lines
-- **THEN** its query starts with the base of the report
+- **THEN** its query starts with the base of the report, and so does each Loki recording rule for the result lines
 
 ### Requirement: One workflow label records each verdict of a bot pull request
 The package SHALL declare the workflow labels `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-plan`, `verdict/discard-implementation` and `verdict/issue-changed`. A plan pull request SHALL read `verdict/fix-implementation` and `verdict/discard-plan`, and a delivery pull request SHALL read `verdict/fix-implementation` and `verdict/discard-implementation`. Both kinds SHALL read `verdict/mergeable` and `verdict/issue-changed`.
@@ -491,7 +495,7 @@ The dashboard row `Roadmap Job Success` in `k8s/devops/dashboards/roadmap-servic
 - **THEN** its query starts with `RESULT_LINES` and groups by `failed_1`
 
 ### Requirement: Release compare version window and paged result-line read
-`version_compare` SHALL split attempts into an after window from the first result line of version `V` to `now` (capped at 7 days) and a before window covering the 7 days before `V`'s first merge, excluding the gap between merge and first line, and the result-line reader SHALL read all pages from Loki `/loki/api/v1/query_range`.
+`version_compare` SHALL split attempts into an after window from the first result line of version `V` to `now` (capped at 7 days) and a before window covering the 7 days before `V`'s first merge, excluding the gap between merge and first line, and the result-line reader SHALL read all pages from Loki `/loki/api/v1/query_range` through `read_loki_window`, so that an entry whose timestamp is the oldest timestamp of a page is returned.
 
 #### Scenario: Window bounds exclude gap and out-of-window lines
 - **WHEN** a fixture places result lines inside the after window, inside the before window, in the gap between merge and first result line, and outside both windows
@@ -500,6 +504,10 @@ The dashboard row `Roadmap Job Success` in `k8s/devops/dashboards/roadmap-servic
 #### Scenario: Paged reader collects all pages
 - **WHEN** a fake Loki endpoint returns two pages of result lines
 - **THEN** the reader returns the result lines from both pages
+
+#### Scenario: An entry at the oldest timestamp of the first page
+- **WHEN** the fake Loki returns only the entries with `start` not later than the timestamp and the timestamp below `end`, a full first page, and a second page that holds one more entry with the oldest timestamp of the first page
+- **THEN** `read_result_lines` returns that entry
 
 ### Requirement: Release compare statistical signals and multiple-comparison control
 The version compare SHALL run `statsmodels.stats.proportion.test_proportions_2indep(..., method="score")` (minimum `MIN_ATTEMPTS` per side, `p < 0.05`, ratio fell) for success, SHALL run `scipy.stats.mannwhitneyu` on successful attempts' tokens and seconds (minimum 10 successes per side, `p < 0.05`, median rose) plus failure-loaded per-success cost, and SHALL apply Benjamini-Hochberg FDR control across comparisons before emitting a verdict.

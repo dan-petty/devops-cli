@@ -24,7 +24,7 @@ The policy `roadmap-service-jobs` SHALL check a Job of the Service whose name st
 - **THEN** no rule refuses it.
 
 #### Scenario: A stage Job that breaks one rule
-- **WHEN** the stage Job has the Service image, an image that only starts with the name of the runner repository, an `envFrom`, a third key, an MCP token or another Secret in `secretKeyRef`, a `fieldRef` or a `configMapKeyRef`, a token mount, another ServiceAccount, `backoffLimit: 2` with no `podFailurePolicy`, a deadline other than 10800, other args than `roadmap stage --repo <owner/name> --job-item <n> --confirm`, a plain environment name that is not in the template or in `stage_job_env`, a token repository other than the repository of `--repo` or none, other resources, or no component label.
+- **WHEN** the stage Job has the Service image, an image that only starts with the name of the runner repository, an `envFrom`, a `secretKeyRef` to a key that the policy does not list, such as the MCP server key or a key of a Secret other than `devops-cli`, `valkey-roadmap-auth` and `devops-jobs-llm-key`, a `fieldRef` or a `configMapKeyRef`, a token mount, another ServiceAccount, `backoffLimit: 2` with no `podFailurePolicy`, a deadline other than 10800, other args than `roadmap stage --repo <owner/name> --job-item <n> --confirm`, a plain environment name that is not in the template or in `stage_job_env`, a token repository other than the repository of `--repo` or none, other resources, or no component label.
 - **THEN** one rule refuses it.
 
 #### Scenario: A runner Job with a rule of a stage Job
@@ -384,3 +384,12 @@ The stage rule of the policy `roadmap-service-jobs` SHALL admit the plain env `D
 #### Scenario: Another user or another container
 - **WHEN** a stage Job of the Service sets `DEVOPS_CLI_ROADMAP_STATE_USER` to a value other than `sweep`, or sets it on `agent`
 - **THEN** `kubectl --as=system:serviceaccount:devops:roadmap-service create --dry-run=server -f <job>` of that Job gives the message of the stage rule, and the API server makes no Job
+
+### Requirement: A refused create of a stage Job writes a failed line
+
+When the API refuses the create of a stage Job, the row `stage` SHALL write one result line with `job=stage`, `result=failed`, `class=refused_tool` and `infra=false`, and the unit name of the Job, and SHALL then raise the error as before.
+
+#### Scenario: The API refuses the create with HTTP 403
+
+- **WHEN** a round of the row `stage` submits a Ready item and the API refuses the create of its Job with HTTP 403
+- **THEN** the round raises `ClusterJobError`, the check-out of the item is released, and exactly one line `job=stage result=failed class=refused_tool infra=false` with the unit name of the Job is logged

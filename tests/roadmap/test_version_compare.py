@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -133,6 +134,93 @@ def test_benjamini_hochberg_suppresses_one_of_twenty_at_004() -> None:
     """1 comparison at p=0.04 and 19 at p=0.90 leaves none rejected after FDR control."""
     rejected = apply_benjamini_hochberg([0.04, *([0.90] * 19)], alpha=0.05)
     assert rejected == [False] * 20
+
+
+def test_result_line_reader_keeps_an_entry_at_the_page_boundary(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A second page that holds one more entry with the oldest timestamp of the first page keeps it."""
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    for idx in (1, 2, 3):
+        log_job_result(
+            RoadmapJob.STAGE,
+            REPO,
+            idx,
+            "staged",
+            counts={"plan_calls": 1, "tokens": 500, "seconds": 5},
+        )
+    formatter = JsonLogFormatter()
+    raw_lines = [
+        formatter.format(rec)
+        for rec in caplog.records
+        if rec.getMessage().startswith("roadmap job result:")
+    ]
+    newest = int((NOW - timedelta(hours=1)).timestamp() * 1_000_000_000)
+    oldest = int((NOW - timedelta(hours=2)).timestamp() * 1_000_000_000)
+    values = [(newest, raw_lines[0]), (oldest, raw_lines[1]), (oldest, raw_lines[2])]
+
+    def handler(req: httpx2.Request) -> httpx2.Response | None:
+        if req.url.path != "/loki/api/v1/query_range":
+            return None
+        params = req.url.params
+        start, end, limit = int(params["start"]), int(params["end"]), int(params["limit"])
+        inside = sorted(
+            ((ts, line) for ts, line in values if start <= ts < end), key=lambda item: item[0]
+        )
+        page = inside[::-1][:limit]
+        return httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "result": [
+                        {
+                            "stream": {"container": "service"},
+                            "values": [[str(ts), line] for ts, line in page],
+                        }
+                    ]
+                },
+            },
+        )
+
+    web.serve(handler)
+    lines = read_result_lines(LOKI_URL, start=NOW - timedelta(days=7), end=NOW, limit=2)
+
+    assert (len(web.sent), len(lines)) == (3, 3)
+    assert sorted(int(line.at.timestamp()) for line in lines) == sorted(
+        [newest // 1_000_000_000, oldest // 1_000_000_000, oldest // 1_000_000_000]
+    )
+
+
+def test_result_line_reader_selects_the_container_main(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The version compare reads a result line of the container `main`, like the grade report (#9542)."""
+    caplog.set_level(logging.INFO, logger="devops_cli.roadmap.job_result")
+    log_job_result(RoadmapJob.GRADE_CHECK, REPO, 1, "checked", counts={"seconds": 5})
+    raw_line = JsonLogFormatter().format(
+        next(r for r in caplog.records if r.getMessage().startswith("roadmap job result:"))
+    )
+    stamp = str(int((NOW - timedelta(hours=1)).timestamp() * 1_000_000_000))
+
+    def handler(req: httpx2.Request) -> httpx2.Response | None:
+        if req.url.path != "/loki/api/v1/query_range":
+            return None
+        selector = re.search(r'container=~"([^"]+)"', req.url.params["query"])
+        reads_main = selector is not None and re.fullmatch(selector.group(1), "main") is not None
+        values = [[stamp, raw_line]] if reads_main else []
+        return httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {"result": [{"stream": {"container": "main"}, "values": values}]},
+            },
+        )
+
+    web.serve(handler)
+    lines = read_result_lines(LOKI_URL, start=NOW - timedelta(days=7), end=NOW)
+
+    assert [line.job for line in lines] == ["grade_check"]
 
 
 def test_paged_result_line_reader_reads_two_pages(

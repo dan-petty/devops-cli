@@ -6,6 +6,7 @@ A dry run makes zero external requests and returns ordered PlannedRequest items 
 from __future__ import annotations
 
 import shlex
+from datetime import UTC, datetime
 from pathlib import Path
 
 from devops_cli.dry_run.requests import PlannedRequest
@@ -141,16 +142,13 @@ def plan_telemetry_semconv_refresh(commit: str) -> list[PlannedRequest]:
 def plan_telemetry_usage_errors(
     *,
     source: str,
-    since: str,
-    limit: int,
+    start: datetime,
+    end: datetime,
     loki_url: str | None = None,
 ) -> list[PlannedRequest]:
     """Generate planned requests for `devops telemetry usage-errors`."""
-    from devops_cli.telemetry.usage_error_report import (
-        DEFAULT_USAGE_ERRORS_LOKI_LIMIT,
-        USAGE_ERRORS_LOGQL,
-        UsageSource,
-    )
+    from devops_cli.config.constants import CONST_LOKI_PAGE_LIMIT
+    from devops_cli.telemetry.usage_error_report import USAGE_ERRORS_LOGQL, UsageSource
 
     if source != UsageSource.LOKI:
         return []
@@ -158,11 +156,18 @@ def plan_telemetry_usage_errors(
     from devops_cli.k8s.logql import resolve_loki_url
 
     base_loki = resolve_loki_url(loki_url).strip().rstrip("/")
-    loki_limit = max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT)
     return [
         PlannedRequest(
             method="GET",
             target=f"{base_loki}/loki/api/v1/query_range",
-            stdin=f"query={USAGE_ERRORS_LOGQL} (since={since}, limit={loki_limit})",
+            stdin=(
+                f"query={USAGE_ERRORS_LOGQL} (start={_plan_instant(start)}, "
+                f"end={_plan_instant(end)}, limit={CONST_LOKI_PAGE_LIMIT})"
+            ),
         )
     ]
+
+
+def _plan_instant(moment: datetime) -> str:
+    """Return `moment` in ISO-8601 UTC, such as `2026-11-13T00:00:00Z`."""
+    return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")

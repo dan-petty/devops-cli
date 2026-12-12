@@ -27,7 +27,6 @@ from devops_cli.roadmap.finding_issues import (
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.telemetry.telemetry_plans import plan_telemetry_usage_errors
 from devops_cli.telemetry.usage_error_report import (
-    DEFAULT_USAGE_ERRORS_LIMIT,
     DEFAULT_USAGE_ERRORS_SINCE,
     CallerFilter,
     ProposalClass,
@@ -35,6 +34,7 @@ from devops_cli.telemetry.usage_error_report import (
     UsageErrorRow,
     UsageSource,
     build_usage_error_report,
+    parse_usage_window,
 )
 
 _JOB_NAME: Final[str] = "usage-errors"
@@ -178,11 +178,12 @@ def dry_run_usage_errors(
             dry_run=True,
             result_line=f"usage-errors skipped for {repo} (mode=off)",
         )
+    plan_start, plan_end = parse_usage_window(DEFAULT_USAGE_ERRORS_SINCE)
     loki_plan = tuple(
         plan_telemetry_usage_errors(
             source=UsageSource.LOKI.value,
-            since=DEFAULT_USAGE_ERRORS_SINCE,
-            limit=DEFAULT_USAGE_ERRORS_LIMIT,
+            start=plan_start,
+            end=plan_end,
             loki_url=loki_url,
         )
     )
@@ -226,11 +227,12 @@ def run_usage_errors(
     loki_reads: tuple[PlannedRequest, ...] = ()
     active_report = report
     if active_report is None:
+        plan_start, plan_end = parse_usage_window(DEFAULT_USAGE_ERRORS_SINCE, now=now)
         loki_reads = tuple(
             plan_telemetry_usage_errors(
                 source=UsageSource.LOKI.value,
-                since=DEFAULT_USAGE_ERRORS_SINCE,
-                limit=DEFAULT_USAGE_ERRORS_LIMIT,
+                start=plan_start,
+                end=plan_end,
                 loki_url=loki_url,
             )
         )

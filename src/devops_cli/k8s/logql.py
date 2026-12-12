@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
 
+from devops_cli.config.constants import CONST_LOKI_PAGE_LIMIT
 from devops_cli.config.defaults import (
     DEFAULT_K8S_NAMESPACE,
     DEFAULT_LOG_QUERY_LIMIT,
@@ -443,6 +445,62 @@ def execute_loki_query(
         source="loki",
         duration_ms=0.0,
     )
+
+
+def _to_ns(moment: datetime) -> int:
+    """Return the nanosecond Unix epoch of `moment`, without losing the sub-second part."""
+    utc = moment.astimezone(UTC)
+    return int(utc.timestamp()) * 1_000_000_000 + utc.microsecond * 1000
+
+
+def read_loki_window(
+    query: LogQLQuery,
+    loki_url: str,
+    *,
+    start: datetime,
+    end: datetime,
+    page_limit: int = CONST_LOKI_PAGE_LIMIT,
+    end_inclusive: bool = False,
+    headers: Mapping[str, str] | None = None,
+    level: EgressLevel = EgressLevel.PRIVATE,
+) -> Iterator[LogEntry]:
+    """Read every entry of `start` .. `end` from Loki in backward pages (#8977).
+
+    Each request sends `start` and `end` as nanosecond Unix epochs, so no request resolves the
+    window against the time of the run. Loki returns only the entries below `end`, so the next
+    `end` of a full page is the oldest timestamp of that page plus 1 ns: the rest of a group of
+    entries that share that timestamp is then read, and the entries already returned are dropped.
+    The read stops at a page shorter than `page_limit`, or at a page that adds no new entry.
+
+    `end_inclusive` sends `end` plus 1 ns, for a caller whose own filter keeps `end` inclusive.
+    """
+    start_ns = _to_ns(start)
+    cursor_end_ns = _to_ns(end) + 1 if end_inclusive else _to_ns(end)
+    seen: set[tuple[str, str]] = set()
+
+    while cursor_end_ns >= start_ns:
+        page = execute_loki_query(
+            query,
+            loki_url=loki_url,
+            limit=page_limit,
+            start=str(start_ns),
+            end=str(cursor_end_ns),
+            headers=headers,
+            level=level,
+        )
+        if not page.entries:
+            return
+        added = 0
+        for entry in page.entries:
+            key = (entry.timestamp, entry.line)
+            if key in seen:
+                continue
+            seen.add(key)
+            added += 1
+            yield entry
+        if len(page.entries) < page_limit or added == 0:
+            return
+        cursor_end_ns = min(int(entry.timestamp) for entry in page.entries) + 1
 
 
 def query_loki_metrics(

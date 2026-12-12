@@ -1106,6 +1106,10 @@ CONST_URL_GITHUB_API_BASE = "https://api.github.com"
 CONST_GITHUB_USER_AGENT: Final[str] = CONST_APP_NAME
 # The items on a page of a GitHub REST listing that sets no `per_page`.
 CONST_GITHUB_DEFAULT_PAGE_SIZE: Final[int] = 30
+# The entries that one Loki `/loki/api/v1/query_range` request asks for (#8977). It equals the Loki
+# default of `max_entries_limit_per_query` (https://grafana.com/docs/loki/latest/configure/), so
+# Loki refuses no request for its size, and a window of more entries is read in pages.
+CONST_LOKI_PAGE_LIMIT: Final[int] = 5000
 CONST_GITHUB_API_VERSION: Final[str] = "2022-11-28"
 CONST_GITHUB_HEADER_API_VERSION: Final[str] = "x-github-api-version"
 # The media type GitHub serves the unified diff of a pull request or of a comparison as.
@@ -1944,6 +1948,14 @@ CONST_SERVICE_START_GATE_RETRY_SECONDS: Final[float] = 5.0
 # The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
 # runs while valkey-roadmap does not answer (#4563).
 CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
+# 1 while the API server refused the last dry-run create or the last real create of a Job of a row
+# with HTTP 403 or 422, else 0, by `row` and `repo` (#9493). A refusal comes from an admission
+# policy, a Role or a schema, so the name says "create refused". The probe of the Service sets it at
+# its start and every `CONST_SERVICE_JOB_PROBE_SECONDS`, and each real create of a Job sets it too.
+CONST_SERVICE_METRIC_JOB_CREATE_REFUSED: Final[str] = "devops_cli_service_job_create_refused"
+# The seconds between two probes of the Job creates. A Kubernetes upgrade can change the type check
+# of the admission policy, so the probe repeats (#9493, #7713).
+CONST_SERVICE_JOB_PROBE_SECONDS: Final[float] = 3600.0
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"
