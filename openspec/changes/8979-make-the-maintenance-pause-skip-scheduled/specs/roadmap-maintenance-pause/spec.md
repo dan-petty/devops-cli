@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The maintenance pause of `valkey-roadmap` as a gate over the runs that a schedule starts: the strict read of `roadmap:pause`, the opt-in option of the six scheduled commands, and the wiring of the five scheduled WorkflowTemplates to the store.
+The maintenance pause of `valkey-roadmap` as a gate over the runs that a schedule starts: the strict read of `roadmap:pause`, the opt-in option of the seven scheduled commands, and the wiring of the six scheduled WorkflowTemplates to the store.
 
 ## ADDED Requirements
 
@@ -18,38 +18,38 @@ The maintenance pause of `valkey-roadmap` as a gate over the runs that a schedul
 - **THEN** each call raises `SharedStateUnavailableError` with exit status 75, and its message names `roadmap.state`
 
 ### Requirement: A scheduled command with --skip-if-paused stops during a pause
-Each of `devops roadmap resolve`, `devops roadmap split`, `devops roadmap step docs-audit`, `devops roadmap step pages-health`, `devops roadmap step usage-errors` and `devops roadmap brain daily` SHALL accept `--skip-if-paused`. With the option and a pause in force, the command SHALL read the pause before any GitHub request or model call, print the pause end time and exit 0.
+Each of `devops roadmap resolve`, `devops roadmap split`, `devops roadmap step docs-audit`, `devops roadmap step pages-health`, `devops roadmap step usage-errors`, `devops roadmap brain daily` and `devops roadmap review due` SHALL accept `--skip-if-paused`. With the option and a pause in force, the command SHALL read the pause before any GitHub request or model call, print the pause end time and exit 0.
 
 #### Scenario: A pause in force with the option
-- **WHEN** a test runs each of the six commands with `--skip-if-paused` against a fake `valkey-roadmap` that holds `roadmap:pause` at a future time, with a GitHub fake and a scripted model
+- **WHEN** a test runs each of the seven commands with `--skip-if-paused` against a fake `valkey-roadmap` that holds `roadmap:pause` at a future time, with a GitHub fake and a scripted model
 - **THEN** each command exits 0, prints that end time, sends 0 GitHub requests and makes 0 model calls
 
 ### Requirement: A run without the option keeps its behavior
 A command SHALL read no pause and change no behavior when `--skip-if-paused` is absent, also while a pause is in force, so a manual run stays unblocked.
 
 #### Scenario: A pause in force without the option
-- **WHEN** a test runs each of the six commands with no `--skip-if-paused` against a fake tier that holds a future `roadmap:pause`
+- **WHEN** a test runs each of the seven commands with no `--skip-if-paused` against a fake tier that holds a future `roadmap:pause`
 - **THEN** each command reaches its normal work, prints no pause end time, and exits as it does with no pause
 
 ### Requirement: A missing pause key runs the work
 A command with `--skip-if-paused` SHALL do its normal work when `roadmap:pause` does not exist, as after its TTL ended or after `devops roadmap resume`.
 
 #### Scenario: The key is absent
-- **WHEN** a test runs each of the six commands with `--skip-if-paused` against a fake tier that gives `(None, -2)` for `roadmap:pause`
+- **WHEN** a test runs each of the seven commands with `--skip-if-paused` against a fake tier that gives `(None, -2)` for `roadmap:pause`
 - **THEN** each command reaches its normal work and exits as it does with no pause, and none exits 75
 
 ### Requirement: A pause store that does not answer exits 75
 A command with `--skip-if-paused` SHALL exit 75 with a `SharedStateUnavailableError` whose message names `roadmap.state` when the process holds no `roadmap.state` tier or the read gives no reply, so the engine runs the step again.
 
 #### Scenario: No tier and a failed read
-- **WHEN** a test runs each of the six commands with `--skip-if-paused`, first with no tier and then with a fake tier whose read fails
+- **WHEN** a test runs each of the seven commands with `--skip-if-paused`, first with no tier and then with a fake tier whose read fails
 - **THEN** each command exits 75, and its error names `roadmap.state`
 
-### Requirement: The five scheduled templates pass the option and reach the store
-`WorkflowTemplate/roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-brain` and `roadmap-usage-errors` SHALL pass `--skip-if-paused` to the roadmap command that a CronWorkflow starts. Each of their pods SHALL carry the label `valkey-client: "true"`, set `DEVOPS_CLI_ROADMAP_STATE_USER` to `agent` or `brain`, and read `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from that user's key of Secret `valkey-roadmap-auth`.
+### Requirement: The six scheduled templates pass the option and reach the store
+`WorkflowTemplate/roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-brain`, `roadmap-usage-errors` and `project-review` (its `due-review` template) SHALL pass `--skip-if-paused` to the roadmap command that a CronWorkflow starts. Each of their pods SHALL carry the label `valkey-client: "true"`, set `DEVOPS_CLI_ROADMAP_STATE_USER` to `agent` or `brain`, and read `DEVOPS_CLI_ROADMAP_STATE_PASSWORD` from that user's key of Secret `valkey-roadmap-auth`.
 
 #### Scenario: The manifests hold the option, the label, the user and the password
-- **WHEN** an agent runs `git grep -L -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-{resolve,split,docs,brain,usage-errors}.yaml`, the same command with `-e 'valkey-client: "true"'` and with `-e 'DEVOPS_CLI_ROADMAP_STATE_USER'`, then `uv run devops k8s lint k8s/devops`, `uv run pre-commit run kubeconform --hook-stage manual --all-files`, `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual`
+- **WHEN** an agent runs `git grep -L -e '--skip-if-paused' -- k8s/devops/workflowtemplate-roadmap-{resolve,split,docs,brain,usage-errors}.yaml k8s/devops/workflowtemplate-project-review.yaml`, the same command with `-e 'valkey-client: "true"'` and with `-e 'DEVOPS_CLI_ROADMAP_STATE_USER'`, then `uv run devops k8s lint k8s/devops`, `uv run pre-commit run kubeconform --hook-stage manual --all-files`, `uv run pre-commit run kube-linter --hook-stage manual --all-files` and `uv run pre-commit run argo-lint --hook-stage manual`
 - **THEN** each grep prints no file and each validator command exits 0
 
 ### Requirement: The pause help names the option
@@ -58,3 +58,10 @@ The help of `devops roadmap pause` SHALL name `--skip-if-paused` as the option t
 #### Scenario: The pause help output
 - **WHEN** a test reads `HELP.roadmap.pause` and an agent runs `uv run devops roadmap pause --help`
 - **THEN** the string and the output name `--skip-if-paused`
+
+### Requirement: A scheduled run that the change leaves out is named
+The change SHALL leave `grade-check`, `infra-drift`, `github-settings-drift`, `rag-ingest`, CronJob `roadmap-incident` and CronJob `research-sweep` without the option, and `design.md` SHALL give the reason for each.
+
+#### Scenario: Each exclusion has a reason
+- **WHEN** an agent runs `git grep -n -E 'grade-check|roadmap-incident|research-sweep' -- openspec/changes/8979-make-the-maintenance-pause-skip-scheduled/design.md`
+- **THEN** the output holds one line for each of the three runs that start a roadmap or a model command, and each line gives its reason
