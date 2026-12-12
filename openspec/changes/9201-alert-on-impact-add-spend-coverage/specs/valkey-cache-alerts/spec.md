@@ -27,6 +27,11 @@ The rule group `valkey-cache` in `k8s/devops/monitoring/prometheus-rules-values.
 - **WHEN** the promtool case holds a reply error counter that grows by 20 in 30 minutes, and a counter of the error `budget` that grows by 1,000 in 30 minutes
 - **THEN** the alert stays quiet for both
 
+#### Scenario: Samples 15 minutes apart
+
+- **WHEN** the promtool case holds a reply error counter of the Service with one sample each 15 minutes that grows by 725 each sample
+- **THEN** the alert fires with the job and the error `reply` at the 120th and the 150th minute
+
 ### Requirement: The refused-command alert names the secret check
 
 The description of `ValkeyCacheCommandsRefused` SHALL name `devops k8s push-secrets --plan` as the first check, and SHALL end with `(k8s/README.md, Alerting)`.

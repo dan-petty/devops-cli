@@ -16,7 +16,7 @@ The rule group `roadmap-service` in `k8s/devops/monitoring/prometheus-rules-valu
 
 ### Requirement: Each selector names the Service
 
-Each selector of a `devops_cli_` series in the group SHALL have `job="roadmap-service"`, apart from `RoadmapServiceGitHubThrottled`, which SHALL also select `job="roadmap-stage"` because a stage Job acts as the same GitHub App. Each kube-state-metrics selector SHALL have `namespace="devops"` and the deployment `roadmap-service` or its pods.
+Each selector of a `devops_cli_` series in the group SHALL have `job="roadmap-service"`, and `RoadmapServiceGitHubThrottled` SHALL also select `job="roadmap-stage"`. Each kube-state-metrics selector SHALL have `namespace="devops"` and the deployment `roadmap-service` or its pods. Each selected series SHALL be one that the Service exports, that kube-state-metrics keeps, or that cAdvisor gives for a pod of namespace `devops`. Only `DevopsPodProcessesNearLimit` selects each pod of the namespace.
 
 #### Scenario: The selectors of the group
 
@@ -30,7 +30,7 @@ Each selector of a `devops_cli_` series in the group SHALL have `job="roadmap-se
 
 ### Requirement: A refused identity is critical and a low GitHub budget warns
 
-`RoadmapServiceIdentityRefused` SHALL fire with critical severity while the refusal counter of the Service is above 0. `RoadmapServiceGitHubThrottled` SHALL fire with warning severity after 10 minutes while the remaining GitHub budget of the resources `core` and `graphql` is under 0.1, and it SHALL NOT fire on a throttle wait.
+`RoadmapServiceIdentityRefused` SHALL fire with critical severity while the refusal counter of the Service is above 0. `RoadmapServiceGitHubThrottled` SHALL fire with warning severity after 10 minutes while the remaining GitHub budget of the resources `core` and `graphql` is under 0.1, and it SHALL NOT fire on a throttle wait. It SHALL read each budget gauge with `last_over_time` over 30 minutes, so that samples that are more than 5 minutes apart still hold the condition for the 10 minutes.
 
 #### Scenario: A refused identity
 
@@ -51,3 +51,8 @@ Each selector of a `devops_cli_` series in the group SHALL have `job="roadmap-se
 
 - **WHEN** the promtool case holds a `graphql` budget under 0.1 for the job `roadmap-stage`
 - **THEN** `RoadmapServiceGitHubThrottled` fires with the job `roadmap-stage`
+
+#### Scenario: Samples 15 minutes apart
+
+- **WHEN** the promtool case holds a `core` budget of 250 of 5,000 for the Service with one sample each 15 minutes
+- **THEN** `RoadmapServiceGitHubThrottled` is quiet at the 9th minute, fires at the 10th minute and still fires at the 40th minute with the severity `warning`
