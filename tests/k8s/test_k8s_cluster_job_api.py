@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from urllib3.exceptions import ProtocolError, ReadTimeoutError
 
-from devops_cli.exceptions.k8s import ClusterJobError
+from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError, ClusterJobRefusedError
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs, JobState, PodEnd, job_state
 from devops_cli.k8s.service import KubernetesService
@@ -876,3 +876,60 @@ def test_a_refusal_with_no_status_body_has_no_message(kube: FakeCluster) -> None
         ClusterJobs().list_jobs({"implement-repo": "aaaa"})
 
     assert "The API server says" not in str(raised.value)
+
+
+# ── The dry run and the refused create (#9493) ────────────────────────────────
+
+
+def _creates(kube: FakeCluster) -> list[dict[str, Any]]:
+    return [
+        kwargs
+        for method, kwargs in kube.custom_objects.calls
+        if method == "create_namespaced_custom_object"
+    ]
+
+
+def test_a_dry_run_create_asks_the_api_for_a_dry_run_and_makes_no_job(kube: FakeCluster) -> None:
+    name = ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE, name="probe-x", dry_run=True)
+
+    (call,) = _creates(kube)
+    assert (name, call["dry_run"], call["body"]["metadata"]["name"]) == (
+        "probe-x",
+        "All",
+        "probe-x",
+    )
+    assert kube.custom_objects.objects.get(JOBS, []) == []
+
+
+def test_a_real_create_asks_for_no_dry_run(kube: FakeCluster) -> None:
+    ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE, name="real-x")
+
+    (call,) = _creates(kube)
+    assert "dry_run" not in call
+
+
+@pytest.mark.parametrize("status", [403, 422])
+def test_a_create_that_the_api_refuses_with_403_or_422_gives_the_refused_error_with_the_status(
+    kube: FakeCluster, status: int
+) -> None:
+    kube.custom_objects.fail(
+        "create_namespaced_custom_object",
+        api_exception(status, "Refused", message="A rule says no"),
+    )
+
+    with pytest.raises(ClusterJobRefusedError, match="A rule says no") as refused:
+        ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE, dry_run=True)
+
+    assert refused.value.status == status
+
+
+def test_a_create_that_gets_409_or_another_status_is_no_refused_error(kube: FakeCluster) -> None:
+    kube.custom_objects.fail("create_namespaced_custom_object", api_exception(409, "Conflict"))
+    with pytest.raises(ClusterJobExistsError, match="exists"):
+        ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE, name="same")
+
+    kube.custom_objects.fail("create_namespaced_custom_object", api_exception(500, "Server"))
+    with pytest.raises(ClusterJobError) as failed:
+        ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE)
+
+    assert not isinstance(failed.value, ClusterJobRefusedError)
