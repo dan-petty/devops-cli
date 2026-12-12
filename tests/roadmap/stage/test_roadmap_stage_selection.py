@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -60,6 +61,7 @@ def _seed(
     labels: tuple[str, ...] = BUG,
     body: str = "",
     author: str = "OWNER",
+    author_login: str | None = None,
     state: GitHubState = GitHubState.OPEN,
     sub_issues: int = 0,
 ) -> int:
@@ -69,6 +71,7 @@ def _seed(
         labels=labels,
         fields={ItemField.STATUS: status, ItemField.PRIORITY: priority},
         author_association=author,
+        author_login=author_login,
         state=state,
         sub_issues=sub_issues,
     )
@@ -689,7 +692,34 @@ def test_a_named_issue_that_is_closed_has_the_shared_reason(store: InMemoryRoadm
 
 
 def test_a_named_issue_that_is_no_item_has_the_shared_reason(store: InMemoryRoadmapStore) -> None:
-    assert _reasons(_select(store, item=99)) == {99: MESSAGES.roadmap.item_left_not_item}
+    assert _reasons(_select(store, item=99)) == {99: MESSAGES.roadmap.item_left_missing}
+
+
+def test_a_named_onboarding_issue_has_the_onboarding_reason(store: InMemoryRoadmapStore) -> None:
+    """The onboarding issue of the Service is a status record, so no job takes it and the stage
+    selection names that reason (#8469, #8949)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+
+    number = _seed(
+        store,
+        "chore(repo): onboard repository dependencies",
+        body=f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\nMissing: `openspec/config.yaml`.\n",
+    )
+
+    assert _reasons(_select(store, item=number)) == {number: MESSAGES.roadmap.item_left_onboarding}
+
+
+def test_a_named_issue_of_a_skipped_author_has_the_bot_author_reason(
+    store: InMemoryRoadmapStore, config: Callable[..., Path]
+) -> None:
+    """A bot of `roadmap.skip_authors` owns its issue, so the stage selection names that filter
+    (#6038, #8949)."""
+    config(roadmap={"skip_authors": ["another-tool[bot]"]})
+    number = _seed(store, "Dependency Dashboard", author_login="another-tool[bot]")
+
+    assert _reasons(_select(store, item=number)) == {
+        number: MESSAGES.roadmap.item_left_skipped_author
+    }
 
 
 def _seed_planned(store: InMemoryRoadmapStore, count: int) -> None:

@@ -191,6 +191,7 @@ from devops_cli.roadmap.stores.store import (
     RefineRecordKey,
     RoadmapStore,
     StageRecordKey,
+    no_item_reason,
 )
 from devops_cli.roadmap.trust import is_approved, is_trusted
 from devops_cli.security.sanitizer import mask_secrets, redact_text
@@ -680,7 +681,7 @@ def _named_item(judge: _Judge, store: RoadmapStore, number: int) -> StageSelecti
     item = store.item(number)
     why: tuple[LeftOutKind, str] | None
     if item is None:
-        why = (LeftOutKind.NOT_ITEM, texts.item_left_not_item)
+        why = (LeftOutKind.NOT_ITEM, no_item_reason(store.issue(number)))
     elif item.state is not GitHubState.OPEN:
         why = (LeftOutKind.CLOSED, texts.item_left_closed)
     else:

@@ -9,6 +9,7 @@ are skipped.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
@@ -102,6 +103,8 @@ _OPEN_CHECKS: Final[frozenset[RowState]] = frozenset({RowState.WAITING, RowState
 _TEMPLATE_SOURCE_REASON: Final[str] = (
     "the template repository is the source of the template files and holds no render of them"
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _guarded(number: int, step: Callable[[], Row]) -> Row:
@@ -226,6 +229,14 @@ class _Run:
             )
             self.baseline = render_baseline(self.session, template, options.repo.name, ref, given)
         except BaselineUnreadableError as exc:
+            if exc.output:
+                logger.warning(
+                    "The copier render of %s at %s failed: %s",
+                    ctx.repo,
+                    template,
+                    exc.output,
+                    exc_info=True,
+                )
             self.baseline_error = exc.message
             self.baseline_steps = (exc.step,) if exc.step else ()
             self.baseline_agent_steps = (exc.agent_step,) if exc.agent_step else ()

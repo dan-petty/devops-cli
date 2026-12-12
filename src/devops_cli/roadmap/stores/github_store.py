@@ -1140,7 +1140,9 @@ class GitHubRoadmapStore(RoadmapStore):
 
     def item(self, number: int, *, fresh: bool = False) -> Item | None:
         """The Item numbered `number`, from one read of its issue, or None when the issue holds
-        no Priority, is a pull request or does not exist."""
+        no Priority, is a pull request or does not exist, its author is in
+        `roadmap.skip_authors`, or it is the onboarding issue of the Service
+        (`no_item_reason`)."""
         found = self.issue(number, fresh=fresh)
         return None if found is None else next(iter(select_items([found])), None)
 

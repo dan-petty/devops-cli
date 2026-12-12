@@ -64,6 +64,7 @@ from devops_cli.roadmap.stores.store import (
     ImplementStep,
     Item,
     RoadmapStore,
+    no_item_reason,
 )
 from devops_cli.roadmap.title_labels import title_labels
 from devops_cli.roadmap.verification_command import shown
@@ -146,7 +147,7 @@ class RunReport:
         """The item as it is now: a field write refuses an item read before an earlier write."""
         held = self.store.item(self.number)
         if held is None:
-            raise RoadmapImplementError(MESSAGES.roadmap.item_left_not_item)
+            raise RoadmapImplementError(no_item_reason(self.store.issue(self.number)))
         return held
 
     def spend(self) -> AgentSpend:
