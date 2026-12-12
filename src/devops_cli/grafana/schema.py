@@ -144,6 +144,7 @@ class Dashboard(BaseModel):
 
     uid: str = Field(default="")
     title: str = Field(default="")
+    description: str = Field(default="")
     tags: list[str] = Field(default_factory=list)
     timezone: str = Field(default="browser")
     editable: bool = Field(default=True)

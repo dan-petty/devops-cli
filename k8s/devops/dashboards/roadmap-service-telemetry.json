@@ -8,28 +8,18 @@
   "id": null,
   "links": [
     {
-      "asDropdown": false,
-      "icon": "dashboard",
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
       "includeVars": true,
       "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "CLI Commands",
-      "tooltip": "Open devops-cli Commands Telemetry",
-      "type": "link",
-      "url": "/d/devops-cli-telemetry"
-    },
-    {
-      "asDropdown": false,
-      "icon": "dashboard",
-      "includeVars": true,
-      "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "AI & RAG",
-      "tooltip": "Open AI & RAG Operations",
-      "type": "link",
-      "url": "/d/devops-ai-rag"
+      "placement": "inControlsMenu"
     }
   ],
   "liveNow": false,
@@ -4357,9 +4347,9 @@
   "style": "dark",
   "tags": [
     "devops-cli",
+    "telemetry",
     "roadmap",
-    "service",
-    "telemetry"
+    "service"
   ],
   "time": {
     "from": "now-24h",
@@ -4373,7 +4363,7 @@
       "1h"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "Roadmap Service Telemetry",
   "uid": "devops-roadmap-service-telemetry",
   "version": 1,
@@ -4446,5 +4436,6 @@
         "type": "query"
       }
     ]
-  }
+  },
+  "description": "Triggers, webhooks, rounds, failures, retries, decisions, job grades and outcomes of the roadmap Service."
 }

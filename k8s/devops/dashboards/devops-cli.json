@@ -38,28 +38,18 @@
   "id": null,
   "links": [
     {
-      "asDropdown": false,
-      "icon": "dashboard",
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
       "includeVars": true,
       "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "Roadmap Service",
-      "tooltip": "Open Roadmap Service Telemetry",
-      "type": "link",
-      "url": "/d/devops-roadmap-service-telemetry"
-    },
-    {
-      "asDropdown": false,
-      "icon": "dashboard",
-      "includeVars": true,
-      "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "AI & RAG",
-      "tooltip": "Open AI & RAG Operations",
-      "type": "link",
-      "url": "/d/devops-ai-rag"
+      "placement": "inControlsMenu"
     }
   ],
   "liveNow": false,
@@ -2241,7 +2231,7 @@
       "1h"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "devops-cli Commands Telemetry",
   "uid": "devops-cli-telemetry",
   "version": 1,
@@ -2347,5 +2337,6 @@
         "type": "query"
       }
     ]
-  }
+  },
+  "description": "The golden signals of the devops commands, the breakdown by command and sub-command, the GitHub API use, and the syncs and critical alerts as annotations."
 }

@@ -289,6 +289,7 @@ def test_panel_without_targets_or_datasource_warns() -> None:
     """An unbound panel renders blank, which is worth flagging but not fatal."""
     report = lint_dashboard(
         Dashboard(
+            **_STRUCTURE,
             uid="u",
             title="T",
             panels=[
@@ -417,7 +418,7 @@ def _write_dashboards(directory: Path, uids: dict[str, str]) -> list[Path]:
     """Write one empty dashboard per file name, with the given uid."""
     for name, uid in uids.items():
         (directory / name).write_text(
-            json.dumps({"uid": uid, "title": name, "panels": []}), encoding="utf-8"
+            json.dumps({**_STRUCTURE, "uid": uid, "title": name, "panels": []}), encoding="utf-8"
         )
     return [directory / name for name in uids]
 
@@ -1262,12 +1263,18 @@ def test_github_datasource_target_accepts_query_type_and_rejects_missing() -> No
     and reports an error naming the panel and missing query type when empty (#4747)."""
     ok_report = lint_dashboard(
         load_dashboard(
-            {"uid": "gh", "title": "GH", "panels": [_github_panel(query_type="Releases")]}
+            {
+                **_STRUCTURE,
+                "uid": "gh",
+                "title": "GH",
+                "panels": [_github_panel(query_type="Releases")],
+            }
         )
     )
     missing_report = lint_dashboard(
         load_dashboard(
             {
+                **_STRUCTURE,
                 "uid": "gh",
                 "title": "GH",
                 "panels": [_github_panel(query_type="", title="Total releases tracked")],
@@ -1588,6 +1595,7 @@ def test_linter_exempts_row_panels_and_upstream_copies_from_title_and_descriptio
             {
                 "uid": "compliant-and-row",
                 "title": "Compliant dashboard",
+                **_STRUCTURE,
                 "panels": [
                     {
                         "id": 1,
@@ -1631,6 +1639,83 @@ def test_linter_exempts_row_panels_and_upstream_copies_from_title_and_descriptio
         )
     )
     assert upstream.warnings == []
+
+
+# The structure of the dashboards of one repository folder (#9524).
+_STRUCTURE: dict[str, Any] = {
+    "description": "What the dashboard shows.",
+    "tags": ["devops-cli", "telemetry"],
+    "timezone": "utc",
+    "refresh": "1m",
+    "links": [
+        {
+            "type": "dashboards",
+            "title": "devops-cli dashboards",
+            "tags": ["devops-cli"],
+            "asDropdown": True,
+            "keepTime": True,
+        }
+    ],
+}
+
+
+def _structure_messages(**changes: Any) -> list[str]:
+    """The structure findings of a dashboard with the structure of `_STRUCTURE` and `changes`."""
+    payload = {"uid": "u", "title": "Structure", **_STRUCTURE, **changes}
+    return [
+        issue.message
+        for issue in lint_dashboard(load_dashboard(payload)).issues
+        if issue.panel == "" and issue.severity == "warning"
+    ]
+
+
+def test_a_dashboard_with_the_folder_structure_has_no_structure_finding() -> None:
+    """Tags, the link by tag, UTC, a refresh of 1 m or slower and a description are the structure
+    of each dashboard of a repository folder (#9524)."""
+    assert _structure_messages() == []
+    assert _structure_messages(refresh="5m") == []
+    assert _structure_messages(refresh="") == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"refresh": "10s"}, "Dashboard refreshes each 10s; use 1m or slower"),
+        ({"refresh": "30s"}, "Dashboard refreshes each 30s; use 1m or slower"),
+        ({"timezone": "browser"}, "Dashboard timezone is 'browser'; use 'utc'"),
+        ({"timezone": ""}, "Dashboard timezone is ''; use 'utc'"),
+        ({"description": ""}, "Dashboard has no description"),
+        ({"tags": []}, "Dashboard has no tags; the first tag is the repository"),
+        (
+            {"links": []},
+            "Dashboard has no `dashboards` link by the tag of its repository",
+        ),
+        (
+            {"links": [{"type": "dashboards", "title": "x", "tags": []}]},
+            "Dashboard has no `dashboards` link by the tag of its repository",
+        ),
+    ],
+)
+def test_a_dashboard_that_breaks_the_folder_structure_is_reported(
+    changes: dict[str, Any], message: str
+) -> None:
+    assert message in _structure_messages(**changes)
+
+
+def test_a_hand_written_link_to_one_dashboard_is_reported() -> None:
+    """One link by tag reaches each dashboard of the folder, so a link to one dashboard is
+    replaced by it (#9524)."""
+    links = [*_STRUCTURE["links"], {"type": "link", "title": "Pipeline", "url": "/d/pipeline"}]
+    assert "Dashboard link 'Pipeline' names one dashboard; use the link by tag" in (
+        _structure_messages(links=links)
+    )
+    outside = [*_STRUCTURE["links"], {"type": "link", "title": "Docs", "url": "https://x.test/"}]
+    assert _structure_messages(links=outside) == []
+
+
+def test_an_upstream_copy_keeps_its_published_structure() -> None:
+    report = lint_dashboard(load_dashboard({"uid": "u", "title": "T", "gnetId": 1860}))
+    assert [issue.message for issue in report.issues if issue.panel == ""] == []
 
 
 def test_product_dashboards_have_sentence_case_titles_and_descriptions() -> None:

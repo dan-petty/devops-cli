@@ -89,6 +89,10 @@ class ServiceSpec(BaseModel):
     namespace: str
     workload: str
     variables: bool = False
+    # The repository of the folder `dan-petty/<repo>` that holds the dashboard. With it, the tags
+    # start with the repository and the dashboard links to the others of the folder by that tag
+    # (docs/DESIGN.md, "Dashboard folder"). Without it, the dashboard has neither (#9524).
+    repo: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.-]{0,99}$")
     # The counter of the requests of the service, with the matchers that select the service. It
     # ends with its matchers in braces, because `errors` goes into them.
     requests: str = Field(

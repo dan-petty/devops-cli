@@ -6,7 +6,22 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
+      "includeVars": true,
+      "keepTime": true,
+      "placement": "inControlsMenu"
+    }
+  ],
   "liveNow": false,
   "panels": [
     {
@@ -1645,11 +1660,12 @@
       ]
     }
   ],
-  "refresh": "10s",
+  "refresh": "1m",
   "schemaVersion": 38,
   "style": "dark",
   "tags": [
     "devops-cli",
+    "telemetry",
     "ai",
     "spend",
     "prometheus",
@@ -1682,8 +1698,9 @@
       "5m"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "AI Spend & LLM Usage Telemetry",
   "uid": "ai-spend-telemetry",
-  "version": 1
+  "version": 1,
+  "description": "Spend, tokens, requests and local savings of every caller of the LLM gateway, the cost projections for 30 days, 90 days and 1 year, and the gateway traffic by status and caller."
 }

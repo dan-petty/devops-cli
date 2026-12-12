@@ -8,28 +8,18 @@
   "id": null,
   "links": [
     {
-      "asDropdown": false,
-      "icon": "dashboard",
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
       "includeVars": true,
       "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "CLI Commands",
-      "tooltip": "Open devops-cli Commands Telemetry",
-      "type": "link",
-      "url": "/d/devops-cli-telemetry"
-    },
-    {
-      "asDropdown": false,
-      "icon": "dashboard",
-      "includeVars": true,
-      "keepTime": true,
-      "tags": [],
-      "targetBlank": false,
-      "title": "Roadmap Service",
-      "tooltip": "Open Roadmap Service Telemetry",
-      "type": "link",
-      "url": "/d/devops-roadmap-service-telemetry"
+      "placement": "inControlsMenu"
     }
   ],
   "liveNow": false,
@@ -1101,9 +1091,9 @@
   "style": "dark",
   "tags": [
     "devops-cli",
+    "telemetry",
     "ai",
-    "rag",
-    "telemetry"
+    "rag"
   ],
   "time": {
     "from": "now-24h",
@@ -1117,7 +1107,7 @@
       "1h"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "devops-cli AI & RAG Operations",
   "uid": "devops-ai-rag",
   "version": 1,
@@ -1157,5 +1147,6 @@
         "type": "query"
       }
     ]
-  }
+  },
+  "description": "Latency, errors, spend and tool calls of the RAG queries and the AI steps of devops-cli."
 }

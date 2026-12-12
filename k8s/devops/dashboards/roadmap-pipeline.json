@@ -24,28 +24,18 @@
   "id": null,
   "links": [
     {
-      "icon": "dashboard",
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
       "includeVars": true,
       "keepTime": true,
-      "title": "Roadmap Service",
-      "type": "link",
-      "url": "/d/devops-roadmap-service-telemetry"
-    },
-    {
-      "icon": "dashboard",
-      "includeVars": true,
-      "keepTime": true,
-      "title": "CLI Commands",
-      "type": "link",
-      "url": "/d/devops-cli-telemetry"
-    },
-    {
-      "icon": "dashboard",
-      "includeVars": true,
-      "keepTime": true,
-      "title": "Project Brain",
-      "type": "link",
-      "url": "/d/devops-project-brain"
+      "placement": "inControlsMenu"
     }
   ],
   "liveNow": false,
@@ -2077,6 +2067,7 @@
   "style": "dark",
   "tags": [
     "devops-cli",
+    "telemetry",
     "roadmap",
     "pipeline",
     "prometheus"
@@ -2163,8 +2154,9 @@
       "1h"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "Roadmap Pipeline",
   "uid": "devops-roadmap-pipeline",
-  "version": 1
+  "version": 1,
+  "description": "The SLOs of the roadmap rounds and of the runner Jobs, plans per day, steward rows and the time that an item spends in a phase."
 }

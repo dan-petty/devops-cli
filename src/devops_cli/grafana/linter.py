@@ -702,6 +702,51 @@ def _check_design(panels: list[Panel]) -> list[DashboardLintIssue]:
     return issues
 
 
+# The shortest refresh of a dashboard of a repository folder, in seconds (#9524). A dashboard that
+# refreshes faster sends each of its queries 6 or more times a minute to Prometheus.
+_MIN_REFRESH_SECONDS: Final[int] = 60
+_REFRESH_UNIT_SECONDS: Final[dict[str, int]] = {
+    "s": 1,
+    "m": 60,
+    "h": 3600,
+    "d": 86400,
+    "w": 604800,
+    "y": 31536000,
+}
+_REFRESH_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\d+)([smhdwy])$")
+
+
+def _check_structure(dashboard: Dashboard) -> list[DashboardLintIssue]:
+    """Verify the structure that each dashboard of a repository folder has (#9524): the
+    repository as the first tag, one `dashboards` link by that tag, UTC, a refresh of 1 m or
+    slower and a description. A hand-written link to one dashboard gives way to the link by tag."""
+    issues: list[DashboardLintIssue] = []
+    match = _REFRESH_PATTERN.match(dashboard.refresh)
+    if match and int(match[1]) * _REFRESH_UNIT_SECONDS[match[2]] < _MIN_REFRESH_SECONDS:
+        issues.append(
+            _issue("warning", f"Dashboard refreshes each {dashboard.refresh}; use 1m or slower")
+        )
+    if dashboard.timezone != "utc":
+        issues.append(_issue("warning", f"Dashboard timezone is {dashboard.timezone!r}; use 'utc'"))
+    if not dashboard.description.strip():
+        issues.append(_issue("warning", "Dashboard has no description"))
+    if not dashboard.tags:
+        issues.append(_issue("warning", "Dashboard has no tags; the first tag is the repository"))
+    if not any(link.get("type") == "dashboards" and link.get("tags") for link in dashboard.links):
+        issues.append(
+            _issue("warning", "Dashboard has no `dashboards` link by the tag of its repository")
+        )
+    issues.extend(
+        _issue(
+            "warning",
+            f"Dashboard link {link.get('title', '')!r} names one dashboard; use the link by tag",
+        )
+        for link in dashboard.links
+        if link.get("type", "link") == "link" and str(link.get("url", "")).startswith("/d/")
+    )
+    return issues
+
+
 def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
     """Run the static checks of a dashboard. An upstream copy keeps its published style."""
     all_panels = _flatten_panels(dashboard.panels)
@@ -711,6 +756,7 @@ def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
     issues.extend(_check_layout(dashboard.panels))
     issues.extend(_check_targets(dashboard.uid, all_panels))
     if not dashboard.is_upstream_copy:
+        issues.extend(_check_structure(dashboard))
         issues.extend(_check_design(all_panels))
     issues.extend(_check_datasources(all_panels))
 

@@ -1172,6 +1172,23 @@ def _variables(spec: ServiceSpec) -> list[Builder[Any]]:
     return found
 
 
+def _repo_tags(spec: ServiceSpec) -> tuple[str, ...]:
+    """The tags that name the repository folder and the role of the dashboard (#9524)."""
+    return (spec.repo, "slo") if spec.repo else ()
+
+
+def _folder_link(repo: str) -> dashboard_builders.DashboardLink:
+    """The one link to each dashboard of the repository folder, by the tag of the repository."""
+    return (
+        dashboard_builders.DashboardLink(f"{repo} dashboards")
+        .type(dashboard_models.DashboardLinkType.DASHBOARDS)
+        .tags([repo])
+        .as_dropdown(True)
+        .include_vars(True)
+        .keep_time(True)
+    )
+
+
 def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
     """The SDK builder of the dashboard of `spec`, in the order of the layout."""
     queries = _Queries(spec)
@@ -1180,13 +1197,15 @@ def _builder(spec: ServiceSpec) -> dashboard_builders.Dashboard:
         dashboard_builders.Dashboard(spec.title)
         .uid(spec.uid)
         .description(spec.description)
-        .tags(list(_TAGS))
+        .tags([*_repo_tags(spec), *_TAGS])
         .time("now-24h", "now")
         .refresh("1m")
         .timezone("utc")
         .tooltip(dashboard_models.DashboardCursorSync.CROSSHAIR)
         .readonly()
     )
+    if spec.repo:
+        board = board.link(_folder_link(spec.repo))
     variables = [
         *(_variables(spec) if spec.variables else []),
         *(_job_variables() if spec.jobs else []),
