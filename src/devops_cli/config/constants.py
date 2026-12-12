@@ -1948,6 +1948,14 @@ CONST_SERVICE_START_GATE_RETRY_SECONDS: Final[float] = 5.0
 # The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
 # runs while valkey-roadmap does not answer (#4563).
 CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
+# 1 while the API server refused the last dry-run create or the last real create of a Job of a row
+# with HTTP 403 or 422, else 0, by `row` and `repo` (#9493). A refusal comes from an admission
+# policy, a Role or a schema, so the name says "create refused". The probe of the Service sets it at
+# its start and every `CONST_SERVICE_JOB_PROBE_SECONDS`, and each real create of a Job sets it too.
+CONST_SERVICE_METRIC_JOB_CREATE_REFUSED: Final[str] = "devops_cli_service_job_create_refused"
+# The seconds between two probes of the Job creates. A Kubernetes upgrade can change the type check
+# of the admission policy, so the probe repeats (#9493, #7713).
+CONST_SERVICE_JOB_PROBE_SECONDS: Final[float] = 3600.0
 # 1 while a job of a repository failed its limit of rounds in a row and waits for new input, else
 # 0, by `repo` and `row` (#2475). The label is `row`, not `job`, which is the scrape's label.
 CONST_SERVICE_METRIC_JOB_SUSPENDED: Final[str] = "devops_cli_service_job_suspended"

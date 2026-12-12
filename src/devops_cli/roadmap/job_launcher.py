@@ -25,14 +25,20 @@ that limit (`stale`).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import logging
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from devops_cli.config.constants import CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING,
+    CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
+)
 from devops_cli.config.env import setting_variables
 from devops_cli.config.settings import load_settings
+from devops_cli.exceptions.k8s import ClusterJobRefusedError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
@@ -48,8 +54,12 @@ from devops_cli.k8s.cluster_job import (
     otel_instance_env,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState
+from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.implement.implement_size import RunnerSize
 from devops_cli.roadmap.pause import is_service_poll_paused
+from devops_cli.telemetry.metrics import GLOBAL_METRICS
+
+logger = logging.getLogger(__name__)
 
 # The variable of the OpenTelemetry service name. The template sets `roadmap-implement`.
 _SERVICE_NAME_VARIABLE: Final[str] = "OTEL_SERVICE_NAME"
@@ -107,9 +117,28 @@ def _options(unit: RunnerUnit) -> dict[str, Any]:
 
 
 def runner_job(cronjob: dict[str, Any], unit: RunnerUnit) -> dict[str, Any]:
-    """The Job that `launch` creates for `unit` from `cronjob`. Pure: the gate check of the
-    admission policy reads it."""
+    """The Job that `launch` creates for `unit` from `cronjob`, and that `dry_run` sends as a dry
+    run. Pure: it makes no request."""
     return build_job(cronjob, list(unit.args), unit.name, **_options(unit))
+
+
+@contextmanager
+def refusal_noted(row: ServiceRow | str, repo: RepoRef) -> Iterator[None]:
+    """Set the gauge of the refused creates of `row` for `repo` from the create in its body: 1 and
+    an ERROR line with the message of the API server when the API refuses it with 403 or 422, and
+    0 when the API accepts it. A create that gets 409 or no answer leaves the gauge as it was,
+    because neither tells what the policy says. The error goes on (#9493)."""
+    labels = {"row": str(row), "repo": repo.key}
+    try:
+        yield
+    except ClusterJobRefusedError as error:
+        GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_JOB_CREATE_REFUSED, 1.0, labels=labels)
+        logger.exception(
+            MESSAGES.k8s.job_create_refused.format(row=row, repo=repo.key, message=error.message),
+            extra=labels,
+        )
+        raise
+    GLOBAL_METRICS.set_gauge(CONST_SERVICE_METRIC_JOB_CREATE_REFUSED, 0.0, labels=labels)
 
 
 def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | None = None) -> str:
@@ -125,7 +154,19 @@ def launch(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any] | Non
         raise ClusterJobError(
             "Service maintenance pause is active; refusing to create a new runner Job."
         )
-    return jobs.create(list(unit.args), name=unit.name, cronjob=cronjob, **_options(unit))
+    with refusal_noted(unit.row, unit.repo):
+        return jobs.create(list(unit.args), name=unit.name, cronjob=cronjob, **_options(unit))
+
+
+def dry_run(jobs: ClusterJobs, unit: RunnerUnit, *, cronjob: dict[str, Any]) -> str:
+    """Send the create of the Job of `unit` as a dry run: the API server runs its admission and
+    makes no Job. It is `launch` with `dry_run`, and it does not stop for a Service maintenance
+    pause, which is no refusal of the API. The error of the create goes on, as `launch` raises it
+    (#9493)."""
+    with refusal_noted(unit.row, unit.repo):
+        return jobs.create(
+            list(unit.args), name=unit.name, cronjob=cronjob, dry_run=True, **_options(unit)
+        )
 
 
 @dataclass(frozen=True)
