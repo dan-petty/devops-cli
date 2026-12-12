@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.337.1](https://github.com/dan-petty/devops-cli/compare/v0.337.0...v0.337.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **service:** gate the rollout on the valkey-roadmap sentinel ([#9495](https://github.com/dan-petty/devops-cli/issues/9495)) ([82766dd](https://github.com/dan-petty/devops-cli/commit/82766ddf2d245096e87634d798e8d46afd90db48)), closes [#9468](https://github.com/dan-petty/devops-cli/issues/9468) [#9483](https://github.com/dan-petty/devops-cli/issues/9483)
+
 ## [0.337.0](https://github.com/dan-petty/devops-cli/compare/v0.336.3...v0.337.0) (2026-12-12)
 
 
