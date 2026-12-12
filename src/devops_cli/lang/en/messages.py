@@ -5080,6 +5080,9 @@ class RoadmapMessages:
         "The resolver chain of the decision point {point} does not run in the mode off."
     )
     decision_point_twice: str = "The registry holds the decision point {point} two times."
+    soft_cap_unknown_signal: str = (
+        "The file of soft caps holds no signal {signal} that a setting pins."
+    )
     decision_point_series: str = (
         "The registry of decision points can write {count} label sets of "
         "devops_cli_decision_point_total, more than the bound of {bound}."

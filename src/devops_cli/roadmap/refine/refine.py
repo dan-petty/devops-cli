@@ -101,7 +101,7 @@ a question stays open after the investigation with no verified source or no answ
 investigation ends with no proposal while such a question is open. A job failure writes no body and
 no comment. The job record counts the tries on the body (`RefineRecordKey.TRIES`), names the failed
 checks and keeps the last error, with the calls of the read tools that found no source. The next
-step is `RETRY`, which a later round tries again, and `FAILED` at `CONST_ROADMAP_REFINE_MAX_TRIES`
+step is `RETRY`, which a later round tries again, and `FAILED` at `roadmap.refine.max_tries`
 tries, which a body edit ends, or one new round when older rules set it (#8185), and which the inbox
 lists. The plan report counts the items that go on without a person.
 A round records the version of the rules that set its next step (`RefineRecordKey.RULES`,
@@ -199,7 +199,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_MAX_REPLY_TOKENS,
     CONST_ROADMAP_REFINE_MAX_REQUIREMENTS_PER_SPEC,
     CONST_ROADMAP_REFINE_MAX_SPECS,
-    CONST_ROADMAP_REFINE_MAX_TRIES,
     CONST_ROADMAP_REFINE_MAX_TRIES_CEILING,
     CONST_ROADMAP_REFINE_MAX_WAIT_CHECKS,
     CONST_ROADMAP_REFINE_MIN_OPTIONS,
@@ -321,6 +320,15 @@ from devops_cli.roadmap.refine.refine_resolve import (
     verify_resolve_quote,
 )
 from devops_cli.roadmap.service_stop import raise_if_service_stops
+from devops_cli.roadmap.soft_cap_defaults import soft_cap_value
+from devops_cli.roadmap.soft_cap_points import (
+    REFINE_TRIES_POINT,
+    SoftCapCase,
+    extension,
+    remember,
+    rule_extends,
+    settle,
+)
 from devops_cli.roadmap.status_sync import StatusFacts, owns_status, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_rules import (
@@ -553,7 +561,7 @@ class NextStep(StrEnum):
     for the body, and only a body edit ends the wait. `RETRY`: the job failed (the proposal failed
     a form check, a question that is no person's stayed open, or the review of a bot item refused
     the proposal, #4798) and a later round tries again.
-    `FAILED`: the job failed `CONST_ROADMAP_REFINE_MAX_TRIES` times on the same body, and a body
+    `FAILED`: the job failed `roadmap.refine.max_tries` times on the same body, and a body
     edit ends the wait, or one new round when rules older than the present ones set the step
     (#3632, #8185). `NONE`: refine changes no item that is closed, In Progress,
     Done or Blocked, or whose title type `intake` corrects (#4508).
@@ -599,11 +607,13 @@ class JobFailure:
     """A round whose job failed, with no person to ask (#3632): the checks that failed and the
     last error, which names the calls of the read tools when they found no source. It is one line
     of text, whole. A refusal of the review also holds its open `findings`, one line each, which
-    the next round gives to the model (#4798)."""
+    the next round gives to the model (#4798). A refusal that extends the soft cap holds the case
+    that the decision point `refine.max_tries` judges (#9116)."""
 
     checks: tuple[JobCheck, ...]
     error: str
     findings: tuple[str, ...] = ()
+    extended: SoftCapCase | None = None
 
 
 @dataclass(frozen=True)
@@ -3803,12 +3813,15 @@ def _returned_wait(item: Item, comments: Sequence[IssueComment]) -> str | None:
     return texts.refine_stage_returned_twice if _returned_twice(item) else None
 
 
+def _max_tries() -> int:
+    """The soft cap of the tries on one body: the setting that pins it, else the value of
+    `soft_cap_defaults.json`, never above the hard ceiling (#9116)."""
+    return soft_cap_value("refine.max_tries", CONST_ROADMAP_REFINE_MAX_TRIES_CEILING)
+
+
 def _failure_limit(tries: int, *, extended: bool = False) -> int:
-    return (
-        CONST_ROADMAP_REFINE_MAX_TRIES_CEILING
-        if extended or tries > CONST_ROADMAP_REFINE_MAX_TRIES
-        else CONST_ROADMAP_REFINE_MAX_TRIES
-    )
+    soft_cap = _max_tries()
+    return CONST_ROADMAP_REFINE_MAX_TRIES_CEILING if extended or tries > soft_cap else soft_cap
 
 
 def _recorded_failure(item: Item) -> str:
@@ -4926,7 +4939,7 @@ def _resolve_tries(
         same_body and _recorded_step(item) is NextStep.FAILED and _failed_wait_restarted(item)
     )
     tries = (int(prior) if same_body and prior.isdecimal() and not restarted else 0) + 1
-    if tries < CONST_ROADMAP_REFINE_MAX_TRIES:
+    if tries < _max_tries():
         return tries, NextStep.RETRY, failure
     if tries >= CONST_ROADMAP_REFINE_MAX_TRIES_CEILING:
         return tries, NextStep.FAILED, failure
@@ -4942,26 +4955,22 @@ def _resolve_tries(
         and item.job_record.get(RefineRecordKey.FAILED_CHECK) == JobCheck.JUDGE_REFUSED.value
     )
     prior_count = _prior_judge_findings_count(item)
-    if (
-        failure is not None
-        and is_refusal
-        and prior_refused
-        and prior_count > 0
-        and len(failure.findings) < prior_count
-    ):
-        extended = MESSAGES.roadmap.refine_failure_extended.format(
-            prior=prior_count,
-            current=len(failure.findings),
-            error=failure.error,
-        )
-        return tries, NextStep.RETRY, replace(failure, error=extended)
+    if failure is not None and is_refusal and prior_refused and prior_count > 0:
+        case = SoftCapCase(rounds=tries, current=len(failure.findings), previous=prior_count)
+        if rule_extends(case):
+            extended = MESSAGES.roadmap.refine_failure_extended.format(
+                prior=prior_count,
+                current=len(failure.findings),
+                error=failure.error,
+            )
+            return tries, NextStep.RETRY, replace(failure, error=extended, extended=case)
     return tries, NextStep.FAILED, failure
 
 
 def _tries_on(item: Item, body_hash: str) -> tuple[int, NextStep]:
     """The count of the rounds whose job failed on the body that hashes as `body_hash`, this round
     included, and the next step that the count gives (#3632, #4867): `RETRY` below
-    `CONST_ROADMAP_REFINE_MAX_TRIES` tries and `FAILED` at the limit. A body edit starts the count
+    `roadmap.refine.max_tries` tries and `FAILED` at the limit. A body edit starts the count
     at 1 again, and so does the one new round of a `FAILED` wait that older rules set (#8185)."""
     tries, step, _ = _resolve_tries(item, body_hash, None)
     return tries, step
@@ -6822,14 +6831,35 @@ def _record_failure(
     )
 
 
-def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRecord:
+def _failure_marks(
+    item: Item,
+    failure: JobFailure | None,
+    tries: int,
+    *,
+    step: NextStep,
+    ready: bool,
+) -> JobRecord:
     """The marks of a round's job failure: the count of tries, the failed checks, the last error and
     the version of the rules, or the clear of the first three that the record holds when the round
     did not fail (#3632). A failed round writes no proposal, so this version is the one that tells a
     later round whether older rules set the step (#8185). A refusal of the review also records its
     findings, which stay until a round does not fail (#4798). A round with a result made its model
-    call, so it clears the time, the step and the class of an earlier failed call (#4061)."""
+    call, so it clears the time, the step and the class of an earlier failed call (#4061).
+
+    A round that extends the soft cap asks the decision point `refine.max_tries` and records the id
+    of its decision line. The round that ends the tries settles the ids: `success` when refine sets
+    the item Ready, else `failure` (#9116). This runs only when the round writes its marks."""
     cleared = _clear_failed_marks(item)
+    held = item.job_record.get(RefineRecordKey.DECISION_ID)
+    ended = failure is None or step is NextStep.FAILED
+    pending_marks: JobRecord = {}
+    if failure is not None and failure.extended is not None:
+        answer = extension(REFINE_TRIES_POINT, failure.extended, subject=item.number)
+        held = remember(held, answer.decision_id)
+        pending_marks = {RefineRecordKey.DECISION_ID: held or None}
+    elif ended and held:
+        settle(REFINE_TRIES_POINT, held, success=failure is None and ready)
+        pending_marks = {RefineRecordKey.DECISION_ID: None}
     if failure is None:
         keys = (
             RefineRecordKey.TRIES,
@@ -6837,7 +6867,11 @@ def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRec
             RefineRecordKey.FAILURE,
             RefineRecordKey.JUDGE_FINDINGS,
         )
-        return {**{key: None for key in keys if key in item.job_record}, **cleared}
+        return {
+            **{key: None for key in keys if key in item.job_record},
+            **cleared,
+            **pending_marks,
+        }
     findings: JobRecord = (
         {RefineRecordKey.JUDGE_FINDINGS: "\n".join(failure.findings)} if failure.findings else {}
     )
@@ -6848,6 +6882,7 @@ def _failure_marks(item: Item, failure: JobFailure | None, tries: int) -> JobRec
         RefineRecordKey.FAILURE: failure.error,
         RefineRecordKey.RULES: _RULES_VERSION,
         **findings,
+        **pending_marks,
     }
 
 
@@ -6874,7 +6909,7 @@ def _record_unwritten(
             RefineRecordKey.BODY_HASH: r.body_hash,
             RefineRecordKey.SECTION_HASH: r.section_hash,
             RefineRecordKey.NEXT_STEP: r.next_step.value,
-            **_failure_marks(r.item, r.failure, r.tries),
+            **_failure_marks(r.item, r.failure, r.tries, step=r.next_step, ready=r.is_ready),
             **_without_verdict(r.item),
         }
         if RefineRecordKey.CANNOT_BUILD in r.item.job_record:
@@ -7058,7 +7093,7 @@ def _refine_marks(
         else None,
         OwnerQuestionRecordKey.ANSWER: _recorded_answer(r),
         RefineRecordKey.FRAME: None if r.frame is None else str(r.frame),
-        **_failure_marks(r.item, r.failure, r.tries),
+        **_failure_marks(r.item, r.failure, r.tries, step=r.next_step, ready=r.is_ready),
     }
     if r.failure is None:
         marks[RefineRecordKey.READ_AT] = r.read_at.isoformat()

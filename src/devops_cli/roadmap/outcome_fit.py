@@ -51,6 +51,11 @@ from devops_cli.roadmap.decision_point import (
 )
 from devops_cli.roadmap.decision_step import Cut, Thresholds
 from devops_cli.roadmap.job_grade import GradeMeasure, JobGrade, measure_grade, wilson_interval
+from devops_cli.roadmap.soft_cap_defaults import (
+    SOFT_CAP_DEFAULTS_FILE,
+    SoftCapDefaults,
+    SoftCapEntry,
+)
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient
@@ -59,33 +64,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
-SOFT_CAP_DEFAULTS_FILE: Final[Path] = Path(__file__).with_name("soft_cap_defaults.json")
 _HELD_GRADES: Final[frozenset[JobGrade]] = frozenset(
     {JobGrade.ACCEPTABLE, JobGrade.WELL, JobGrade.CHECK_MEASURE}
 )
 _FILE_MODE: Final[str] = "100644"
-
-
-class SoftCapEntry(BaseModel):
-    """One reviewed soft-cap setting with its default, hard ceiling, and pin state."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    signal: str
-    job: str
-    value: float
-    default: float
-    ceiling: float
-    pinned: bool = False
-    source: str = "default"
-
-
-class SoftCapDefaults(BaseModel):
-    """Repository soft-cap data file read and updated by the weekly Phase B fit."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    signals: dict[str, SoftCapEntry]
 
 
 @dataclass(frozen=True)

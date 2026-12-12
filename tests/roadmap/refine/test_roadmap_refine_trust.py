@@ -892,3 +892,85 @@ def test_refine_page_documents_soft_cap_and_ceiling() -> None:
     text = doc_path.read_text(encoding="utf-8")
     assert "CONST_ROADMAP_REFINE_MAX_TRIES" in text
     assert "CONST_ROADMAP_REFINE_MAX_TRIES_CEILING" in text or "ceiling of 5" in text.lower()
+
+
+def _extension_lines(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    from devops_cli.roadmap.decision_point import parse_record
+
+    return [
+        record
+        for line in caplog.messages
+        if (record := parse_record(line)) is not None
+        and getattr(record, "point", "") == "refine.max_tries"
+    ]
+
+
+def _extended_item(store: InMemoryRoadmapStore, git_repo: Path) -> tuple[int, _Proposer, _Verifier]:
+    """An item whose third try extends the soft cap: the findings fall from 3 to 2 to 1."""
+    number = _seed(store)
+    proposer = _Proposer()
+    verifier = _Verifier(_open_finding(1), _open_finding(2), _open_finding(3))
+    _round(store, git_repo, proposer, verifier)
+    verifier.findings = [_open_finding(1), _open_finding(2)]
+    _round(store, git_repo, proposer, verifier)
+    verifier.findings = [_open_finding(1)]
+    _round(store, git_repo, proposer, verifier)
+    return number, proposer, verifier
+
+
+def test_an_extended_try_writes_a_decision_and_the_ready_item_writes_its_outcome(
+    store: InMemoryRoadmapStore, git_repo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The try that extends the soft cap writes one `decision` line and keeps its id; the round that
+    sets the item Ready writes one `decision outcome` line with the same id (#9116)."""
+    from devops_cli.roadmap.decision_point import DecisionRecord, OutcomeRecord
+
+    with caplog.at_level("INFO"):
+        number, proposer, verifier = _extended_item(store, git_repo)
+        (decision,) = _extension_lines(caplog)
+        kept = _record(store, number, RefineRecordKey.DECISION_ID)
+
+        verifier.findings = []
+        _round(store, git_repo, proposer, verifier)
+        records = _extension_lines(caplog)
+
+    assert isinstance(decision, DecisionRecord)
+    assert (decision.band.value, kept) == ("continue", decision.id)
+    assert [type(r) for r in records] == [DecisionRecord, OutcomeRecord]
+    assert (records[1].id, records[1].result, records[1].must_run) == (decision.id, "success", True)
+    assert _status(store, number) == "Ready"
+    assert _record(store, number, RefineRecordKey.DECISION_ID) is None
+
+
+def test_an_extension_that_ends_in_a_failed_step_writes_a_failure_outcome(
+    store: InMemoryRoadmapStore, git_repo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from devops_cli.roadmap.decision_point import OutcomeRecord
+
+    with caplog.at_level("INFO"):
+        number, proposer, verifier = _extended_item(store, git_repo)
+        (decision,) = _extension_lines(caplog)
+
+        flat = _round(store, git_repo, proposer, verifier).refined_items[0]
+        records = _extension_lines(caplog)
+
+    assert flat.next_step is NextStep.FAILED
+    assert [(r.id, r.result) for r in records if isinstance(r, OutcomeRecord)] == [
+        (decision.id, "failure")
+    ]
+    assert _record(store, number, RefineRecordKey.DECISION_ID) is None
+
+
+def test_a_flat_try_at_the_soft_cap_writes_no_decision(
+    store: InMemoryRoadmapStore, git_repo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    number = _seed(store)
+    proposer = _Proposer()
+    verifier = _Verifier(_open_finding(1), _open_finding(2))
+
+    with caplog.at_level("INFO"):
+        for _ in range(3):
+            _round(store, git_repo, proposer, verifier)
+
+    assert _extension_lines(caplog) == []
+    assert _record(store, number, RefineRecordKey.DECISION_ID) is None
