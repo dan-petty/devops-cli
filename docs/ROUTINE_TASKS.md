@@ -306,7 +306,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 #### 7. Renovate Lockfile Conflict Resolution
 - **Frequency**: On demand when a pull request of `dan-petty-renovate[bot]` fails `renovate/artifacts` or `uv sync --locked` on `uv.lock`, or when a Python update does not come.
 - **Methodology**:
-  1. A Python update that `uv` cannot lock opens no pull request: the `pep621` rule of `.github/renovate.json` sets `prCreation` to `status-success`. Renovate keeps the branch and runs it again, so the pull request opens when the cap of the other package lifts. Add no `allowedVersions` rule to skip a release or to cap a package for such a cap.
+  1. A Python update that `uv` cannot lock opens no pull request: the `pep621` rule of the shared preset `renovate/base.json` of github-workflows sets `prCreation` to `status-success`. Renovate keeps the branch and runs it again, so the pull request opens when the cap of the other package lifts. Add no `allowedVersions` rule to skip a release or to cap a package for such a cap.
   2. To see a held update, read the Dependency Dashboard issue (a branch with no pull request), or run `uv lock` on a temporary copy of `pyproject.toml` and `uv.lock` with the new pin. The `uv` error names the package that caps it.
   3. Do not push commits to a `renovate/*` branch and do not downgrade a runtime pin on `main` to satisfy an upstream cap, unless a security fix or critical bug requires that downgrade.
   4. When a pull request fails `renovate/artifacts` in spite of the rule, classify the conflict:
