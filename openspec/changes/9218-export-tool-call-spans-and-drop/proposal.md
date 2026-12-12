@@ -29,9 +29,10 @@ The change carries a spec delta because a consumer observes its result: traces a
 ## Impact
 
 - Code: `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/config/settings.py`.
+- Comment text only: the module docstring of `src/devops_cli/telemetry/library_spans.py` and the Library Spans sentence in `src/devops_cli/docs/generator.py`. Both say that the provider is set when a process builds its first pydantic-ai model. After this change `devops mcp serve` also sets it at start, with no model.
 - Tests: `tests/ai/mcp/test_mcp_telemetry_profile.py`, `tests/ai/mcp/test_mcp_server_start.py`, `tests/roadmap/test_roadmap_mcp.py`, `tests/security/test_config_declarations.py`, `tests/k8s/test_k8s_configmap.py`, `tests/fixtures/prometheus_rules/mcp_server_tests.yaml`.
 - Manifests: `k8s/devops/configmap.yaml`, `k8s/devops/configmap-sandbox.yaml`, `k8s/devops/monitoring/prometheus-rules-values.yaml`.
-- Documents: `docs/CLUSTER.md`, and the generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`.
+- Documents: `docs/CLUSTER.md`, and the generated `docs/CONFIGURATION.md`, `docs/ENV_VARS.md` and `docs/TELEMETRY.md`.
 - Specifications: `roadmap-mcp-client` and `library-spans`, through this change.
 - Dependencies: none. The change uses FastMCP 4.2.5, which the project already pins.
 
@@ -39,7 +40,7 @@ The change carries a spec delta because a consumer observes its result: traces a
 
 The premise holds at the plan run. The installed FastMCP is 4.2.5: `uv run python -c "import importlib.metadata as m; print(m.version('fastmcp'))"` prints `4.2.5`. `fastmcp/server/server.py:1692` opens `server_span(f"tools/call {name}", ...)` for each call, and `fastmcp/telemetry.py` reads the tracer with `opentelemetry.trace.get_tracer`; its module text says "telemetry is a no-op unless the user installs an OpenTelemetry SDK and configures exporters". `run_mcp_server` (`src/devops_cli/ai/mcp/server.py:417`) calls `check_bind`, `transport_token` and the transport, and never calls `install_library_spans`. The only callers of `install_library_spans` outside its module are `src/devops_cli/server/service.py:1362` and `src/devops_cli/ai/pydantic_ai_bridge.py:370`.
 
-The census of the stale setting names is 9 lines from `git grep -n -e 'roadmap.mcp.url' -e 'ROADMAP_MCP_URL' -e 'roadmap.implement.mcp' -- src docs k8s tests openspec/specs` at the plan run. Each member is removed: the field `url` (`src/devops_cli/config/settings.py:2335`), the generated rows (`docs/CONFIGURATION.md:729`, `docs/ENV_VARS.md:270`), the two ConfigMap comments (`k8s/devops/configmap.yaml:189`, `k8s/devops/configmap-sandbox.yaml:185`), the two tests (`tests/roadmap/test_roadmap_mcp.py:38`, `tests/security/test_config_declarations.py:152`) and the two lines of the requirement (`openspec/specs/roadmap-mcp-client/spec.md:9`, `:16`). `roadmap.mcp.timeout_seconds` stays, because `src/devops_cli/roadmap/mcp.py:73` and `src/devops_cli/roadmap/references/mcp_provider.py:237` read it.
+The census of the stale setting names is 9 lines from `git grep -n -e 'roadmap.mcp.url' -e 'ROADMAP_MCP_URL' -e 'roadmap.implement.mcp' -- src docs k8s tests openspec/specs` at the plan run. None of the 9 lines is in `src`. Each member is removed: the line of the MCP server section of `docs/CLUSTER.md` (`docs/CLUSTER.md:345`), the generated rows (`docs/CONFIGURATION.md:729`, `docs/ENV_VARS.md:270`), the two ConfigMap comments (`k8s/devops/configmap.yaml:189`, `k8s/devops/configmap-sandbox.yaml:185`), the two tests (`tests/roadmap/test_roadmap_mcp.py:38`, `tests/security/test_config_declarations.py:152`) and the two lines of the requirement (`openspec/specs/roadmap-mcp-client/spec.md:9`, `:16`). The grep does not find one more removal: the field `url` of `RoadmapMcpConfig` (`src/devops_cli/config/settings.py:2335`), because the field name is not a full setting name. `roadmap.mcp.timeout_seconds` stays, because `src/devops_cli/roadmap/mcp.py:73` and `src/devops_cli/roadmap/references/mcp_provider.py:237` read it.
 
 The change fits one pull request.
 

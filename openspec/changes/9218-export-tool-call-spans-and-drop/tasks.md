@@ -9,6 +9,9 @@
 - [ ] 1.3 Import `install_library_spans` in `src/devops_cli/ai/mcp/server.py` and call it one time in `run_mcp_server`, after `check_bind` and `transport_token` and before the transport branch, so stdio, sse and streamable-http all export the FastMCP span.
   - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_server_start.py tests/ai/mcp/test_mcp_telemetry_profile.py`
 
+- [ ] 1.4 Change the text that says the provider is set only when a process builds its first pydantic-ai model: the module docstring of `src/devops_cli/telemetry/library_spans.py` (lines 3 to 6, which also says that a command that builds no model loads no SDK) and the Library Spans sentence in `src/devops_cli/docs/generator.py` (the source of `docs/TELEMETRY.md`). Both say that `devops mcp serve` also sets the provider at start, with no model, while telemetry export is on. Change no code.
+  - Verification: `$ ! git grep -n -i -E 'first pydantic-ai model|loads no SDK' -- src docs`
+
 ## 2. Remove the unread MCP URL setting
 
 - [ ] 2.1 Replace `test_default_mcp_settings` in `tests/roadmap/test_roadmap_mcp.py` with `test_mcp_settings_drop_the_url`. It builds `RoadmapMcpConfig` from `{}` and from a mapping that holds `url` and `timeout_seconds: 5`, asserts that each build succeeds, that the second gives `timeout_seconds` as 5, and that `"url"` is not in `RoadmapMcpConfig.model_fields`. Confirm that the test fails on `origin/main`.
@@ -30,7 +33,7 @@
 
 - [ ] 5.1 Update the MCP server section and the alert row of `docs/CLUSTER.md` to name the planning-role connection of Open WebUI as the client and to state that the caller gives the remote URL.
   - Verification: `$ ! git grep -n -e 'roadmap.mcp.url' -e 'roadmap jobs cannot reach the MCP server' -e 'roadmap jobs fail their MCP calls' -- docs/CLUSTER.md`
-- [ ] 5.2 Regenerate `docs/CONFIGURATION.md` and `docs/ENV_VARS.md` with `uv run devops docs generate`, and confirm that no stale setting name remains in `src`, `docs`, `k8s` and `tests`.
+- [ ] 5.2 Regenerate `docs/CONFIGURATION.md`, `docs/ENV_VARS.md` and `docs/TELEMETRY.md` with `uv run devops docs generate`, run `uv run devops docs check`, and confirm that no stale setting name remains in `src`, `docs`, `k8s` and `tests`.
   - Verification: `$ ! git grep -n -e 'roadmap.mcp.url' -e 'ROADMAP_MCP_URL' -e 'roadmap.implement.mcp' -- src docs k8s tests`
 
 ## 6. Integration checks
