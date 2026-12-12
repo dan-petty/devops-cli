@@ -574,7 +574,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: "The MCP server has no available replica"
-              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 10 minutes, so the roadmap jobs cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
+              description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 10 minutes, so the planning-role connection of Open WebUI cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
       # The open findings of `devops research sweep` (#3899). The command sets one value for each
       # severity each time it runs, and runs when a person starts it, so the rule reads the last
       # value of the last 7 days. A sweep that finds no critical finding sets zero, and the rule
