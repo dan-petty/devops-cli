@@ -138,6 +138,8 @@ spec:
           - "{{workflow.parameters.job}}"
           - "--repo"
           - "{{inputs.parameters.repo}}"
+          # The row mode decides whether a run writes; --confirm only lets mode on write (#8889).
+          - "--confirm"
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true

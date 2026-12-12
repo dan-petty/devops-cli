@@ -697,6 +697,45 @@ def test_each_permission_set_keeps_its_own_token(app_identity: GitHubApiFake) ->
     )
 
 
+def test_pages_health_reads_a_private_repository_with_no_site_through_a_pages_token(
+    app_identity: GitHubApiFake,
+) -> None:
+    """GitHub answers `GET /repos/{repo}/pages` of a private repository with HTTP 403 for a token
+    with no Pages permission, and with HTTP 404 for a token that has it when the repository has no
+    site. The pages-health step asks for its own set, which holds `pages: read`, so a private
+    repository with no site ends with no finding (#8889)."""
+    from devops_cli.roadmap.steps.pages_health import run_pages_health
+
+    app_identity.route("POST", MINT, _installation_token("ghs_pages", timedelta(hours=1)))
+
+    def asked() -> dict[str, str]:
+        mints = [r for r in app_identity.sent if r.method == "POST" and r.url.path == MINT]
+        permissions: dict[str, str] = json.loads(mints[-1].content)["permissions"]
+        return permissions
+
+    def pages(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path != f"{REPO}/pages":
+            return None
+        if asked().get("pages") in {"read", "write"}:
+            return github_json({"message": "Not Found"}, status=404)
+        return github_json({"message": "Resource not accessible by integration"}, status=403)
+
+    app_identity.serve(pages)
+
+    result = run_pages_health("example-org/app", mode="plan")
+
+    assert (result.result_line, asked()) == (
+        "pages-health: example-org/app has no GitHub Pages site",
+        {
+            "actions": "read",
+            "contents": "read",
+            "issues": "write",
+            "metadata": "read",
+            "pages": "read",
+        },
+    )
+
+
 def test_stage_job_phases_scope_token_permissions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

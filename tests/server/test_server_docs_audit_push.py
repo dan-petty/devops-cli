@@ -111,7 +111,7 @@ def test_docs_push_starts_one_docs_audit_job(kube: FakeCluster) -> None:
     created = kube.custom_objects.objects.get(JOBS, [])
     assert len(created) == 1
     args = created[0]["spec"]["template"]["spec"]["containers"][0]["args"]
-    assert args == ["roadmap", "step", "docs-audit", "--repo", REPO]
+    assert args == ["roadmap", "step", "docs-audit", "--repo", REPO, "--confirm"]
     assert created[0]["metadata"]["labels"]["app.kubernetes.io/component"] == (
         f"roadmap-{ServiceRow.DOCS_AUDIT}"
     )

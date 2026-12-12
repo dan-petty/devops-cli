@@ -6,13 +6,18 @@ runner Job runs the same three parts as the phases of its three containers (#370
 the clone, and writes the groups to `out/`, and `publish` reads the groups as data and reconciles
 the finding issues. Only `prepare` and `publish` hold the App key, and the agent phase makes no
 GitHub request.
+
+A check tool that fails, or whose output does not parse, stops the run with a `ToolExecutionError`
+that names the tool and the last line of its output (#9519). It never gives a finding or a clean
+audit.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Sequence
+import subprocess
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -36,6 +41,7 @@ from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.roadmap import PhaseOutputError
+from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.project.profile import resolve_profile
@@ -74,7 +80,11 @@ _DRIFT_CHECK: Final[str] = "drift"
 _LINK_RULES: Final[frozenset[str]] = frozenset({"MD051", "MD057"})
 _DEFAULT_DOC_GLOBS: Final[tuple[str, ...]] = ("docs/**/*.md", "*.md")
 DOCS_AUDIT_GLOBS: list[str] = list(_DEFAULT_DOC_GLOBS)
-_DEFAULT_RUMDL_TOML: Final[str] = '[global]\nenable = ["MD038", "MD051", "MD057"]\n'
+# The rules that rumdl checks in a repository with no Markdown config (#4899). The options, and no
+# config file in the parent of the clone, keep each reported path relative to the clone (#9518).
+_DEFAULT_RUMDL_ARGS: Final[tuple[str, ...]] = ("--no-config", "--enable", "MD038,MD051,MD057")
+# rumdl and Vale exit 1 when they find defects, and 2 or more when they fail.
+_LINT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 1})
 _REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
     ".rumdl.toml",
     "rumdl.toml",
@@ -173,7 +183,7 @@ def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
         row=ServiceRow.DOCS_AUDIT,
         repo=ref,
         item=0,
-        args=("roadmap", "step", "docs-audit", "--repo", repo),
+        args=("roadmap", "step", "docs-audit", "--repo", repo, "--confirm"),
         size=RUNNER_SIZES[0],
         name=ref.unit_name(ServiceRow.DOCS_AUDIT, head or "push"),
         deadline=7200,
@@ -232,9 +242,40 @@ def _clone_repo(repo: str, work_dir: Path, recorded: list[PlannedRequest]) -> Pa
     return clone_dir
 
 
-def _run_rumdl(
-    clone_dir: Path, markdown_files: tuple[str, ...], work_dir: Path
-) -> list[dict[str, Any]]:
+def _tool_failed(
+    tool: str, proc: subprocess.CompletedProcess[str], what: str
+) -> ToolExecutionError:
+    """The error of a check tool that failed (#9519): the tool, what went wrong, its exit code and
+    the last line of its output, masked."""
+    output = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+    last = mask_secrets(output.splitlines()[-1].strip()) if output else "no output"
+    return ToolExecutionError(
+        f"{tool} {what} (exit code {proc.returncode}): {last}", tool_name=tool
+    )
+
+
+def _tool_json[T](
+    tool: str,
+    proc: subprocess.CompletedProcess[str],
+    shape: type[T],
+    *,
+    exit_codes: Collection[int] = _LINT_EXIT_CODES,
+    text: str | None = None,
+) -> T:
+    """The JSON output of a check tool, of the type `shape` (#9519): `text`, or else its stdout.
+    Another exit code, output that is not JSON, or JSON of another type is an error of the tool."""
+    if proc.returncode not in exit_codes:
+        raise _tool_failed(tool, proc, "failed")
+    try:
+        parsed = json.loads(proc.stdout if text is None else text)
+    except ValueError as exc:
+        raise _tool_failed(tool, proc, "printed no JSON") from exc
+    if not isinstance(parsed, shape):
+        raise _tool_failed(tool, proc, f"printed JSON that is no {shape.__name__}")
+    return parsed
+
+
+def _run_rumdl(clone_dir: Path, markdown_files: tuple[str, ...]) -> list[dict[str, Any]]:
     if not markdown_files:
         return []
     rumdl_bin = require_binary(
@@ -242,17 +283,10 @@ def _run_rumdl(
     )
     args = [str(rumdl_bin), "check", "--output-format", "json"]
     if not _has_repo_markdown_config(clone_dir):
-        fallback_cfg = work_dir / "rumdl-default.toml"
-        fallback_cfg.write_text(_DEFAULT_RUMDL_TOML, encoding="utf-8")
-        args.extend(["--config", str(fallback_cfg)])
+        args.extend(_DEFAULT_RUMDL_ARGS)
     args.extend(markdown_files)
     proc = run_subprocess(args, cwd=clone_dir, check=False, quiet=True)
-    try:
-        parsed = json.loads((proc.stdout or "").strip() or "[]")
-    except ValueError:
-        return []
-    if not isinstance(parsed, list):
-        return []
+    parsed = _tool_json("rumdl", proc, list)
     return [row for row in parsed if isinstance(row, dict)]
 
 
@@ -321,12 +355,7 @@ def _run_vale_style(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         check=False,
         quiet=True,
     )
-    try:
-        parsed = json.loads((proc.stdout or "").strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(parsed, dict):
-        return []
+    parsed = _tool_json("vale", proc, dict)
 
     groups: list[FindingIssueGroup] = []
     for raw_file in sorted(parsed):
@@ -381,12 +410,7 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
             )
             break
     if not by_page:
-        summary = (
-            combined.strip().splitlines()[-1] if combined.strip() else "devops docs check failed"
-        )
-        by_page["docs/CLI_REFERENCE.md"] = [
-            FindingEntry(location="docs/CLI_REFERENCE.md", rule="stale-generated-doc", text=summary)
-        ]
+        raise _tool_failed("devops docs check", proc, "failed with no stale page")
     return [
         FindingIssueGroup(
             repo=repo,
@@ -494,15 +518,8 @@ def _check_code_with_no_doc(repo: str, clone_dir: Path, work_dir: Path) -> list[
         quiet=True,
     )
     schema_file = schema_dir / "cli_schema.json"
-    raw_json = (
-        schema_file.read_text(encoding="utf-8") if schema_file.is_file() else (proc.stdout or "")
-    )
-    try:
-        payload = json.loads(raw_json.strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(payload, dict):
-        return []
+    schema = schema_file.read_text(encoding="utf-8") if schema_file.is_file() else None
+    payload = _tool_json("devops docs generate", proc, dict, exit_codes=(0,), text=schema)
 
     buckets: dict[str, list[FindingEntry]] = {}
     for group in payload.get("groups") or ():
@@ -555,8 +572,10 @@ def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         quiet=True,
     )
     probe_text = f"{probe.stdout or ''}\n{probe.stderr or ''}".lower()
-    if probe.returncode != 0 or "no such command" in probe_text:
+    if "no such command" in probe_text:
         return []
+    if probe.returncode != 0:
+        raise _tool_failed("devops docs drift --help", probe, "failed")
 
     proc = run_subprocess(
         [BIN_UV, "run", "devops", "docs", "drift", "--format", "json"],
@@ -564,15 +583,10 @@ def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
         check=False,
         quiet=True,
     )
-    try:
-        payload = json.loads((proc.stdout or "").strip() or "{}")
-    except ValueError:
-        return []
-    if not isinstance(payload, dict):
-        return []
-    raw_findings = payload.get("findings") or payload.get("items") or ()
+    payload = _tool_json("devops docs drift", proc, dict)
+    raw_findings = payload.get("findings", payload.get("items", []))
     if not isinstance(raw_findings, list):
-        return []
+        raise _tool_failed("devops docs drift", proc, "printed findings that are no list")
 
     by_page: dict[str, list[FindingEntry]] = {}
     for item in raw_findings:
@@ -605,9 +619,7 @@ def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingI
     groups: list[FindingIssueGroup] = []
     markdown_files = _collect_markdown_files(clone_dir)
     if markdown_files:
-        groups.extend(
-            _groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files, work_dir))
-        )
+        groups.extend(_groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files)))
     groups.extend(_run_vale_style(repo, clone_dir))
     groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
     if (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir():

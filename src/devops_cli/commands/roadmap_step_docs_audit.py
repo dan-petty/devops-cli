@@ -4,7 +4,8 @@ With no `--phase`, one process clones the repository, runs the checks and reconc
 issues, as the CronWorkflow `roadmap-docs-audit` runs it. A runner Job runs each part in its own
 container with `--phase` and the run folder `--work` (#9270): `prepare` clones, `agent` runs the
 checks with no GitHub credential, and `publish` reconciles. `--phase` has no `all`, as #8540 asks of
-a phased step.
+a phased step. A run, or the `publish` phase, writes one `docs_audit` result line, and a run or a
+phase that an error stops writes `result=failed` (#8889).
 """
 
 from __future__ import annotations
@@ -72,13 +73,38 @@ def docs_audit_cmd(
             job_lines_to_stderr(),
             request_scope(repo=target, row="docs_audit"),
         ):
-            result = _run(target, confirm, phase, work)
+            result = _run_with_result_line(target, confirm, phase, work)
     except DevOpsCLIError as exc:
         print_error(f"Could not audit docs: {exc}", safe=True)
         raise typer.Exit(1) from exc
 
     if result is not None:
         write_stdout(result.to_json() + "\n")
+
+
+def _run_with_result_line(
+    target: str, confirm: bool, phase: StagePhase | None, work: Path | None
+) -> DocsAuditResult | None:
+    """`_run`, with the one result line of the run (#8889): `failed` when an error stops the run
+    or a phase, and the outcome of the reconcile after a run or `publish`. `prepare` and `agent`
+    write no line when they end, and mode `off` writes none."""
+    from devops_cli.roadmap.finding_issues import log_finding_step_result
+    from devops_cli.roadmap.job_result import FindingStepResult, RoadmapJob, log_job_result
+
+    try:
+        result = _run(target, confirm, phase, work)
+    except Exception:
+        log_job_result(RoadmapJob.DOCS_AUDIT, target, None, FindingStepResult.FAILED.value)
+        raise
+    if result is not None and result.mode != "off":
+        log_finding_step_result(
+            RoadmapJob.DOCS_AUDIT,
+            target,
+            groups=len(result.groups),
+            plan=result.plan,
+            writes=result.mode == "on" and confirm,
+        )
+    return result
 
 
 def _run(

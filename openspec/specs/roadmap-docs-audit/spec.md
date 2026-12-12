@@ -21,11 +21,15 @@ The step SHALL group broken links (`MD051`/`MD057`), Markdown lint defects, pros
 - **THEN** `mode="plan"` triggers zero issue writes and zero file writes in the clone, while `mode="on"` creates or updates issues through `finding_issues.py`.
 
 ### Requirement: Conditional checks and repository configuration precedence
-The step SHALL check `docs/**/*.md` and root `*.md` unless `layout` globs exist on the profile, omit `--config` when the clone holds a rumdl/markdownlint config, restrict Vale to `hand-written` documents when `.vale.ini` exists, run `docs check` / `docs generate` / `docs drift` only when `src/devops_cli/` exists, and skip `docs drift` when the command is absent.
+The step SHALL check `docs/**/*.md` and root `*.md` unless `layout` globs exist on the profile, omit `--config` when the clone holds a rumdl/markdownlint config, pass `--no-config` to rumdl when it holds none, restrict Vale to `hand-written` documents when `.vale.ini` exists, run `docs check` / `docs generate` / `docs drift` only when `src/devops_cli/` exists, and skip `docs drift` when the command is absent.
 
 #### Scenario: Repository with no docs or without devops-cli exits cleanly
 - **WHEN** A clone has no Markdown files or lacks `src/devops_cli/` or `devops docs drift` *(example)*.
 - **THEN** No error is raised for missing optional checks and unsupported checks produce zero finding groups.
+
+#### Scenario: A clone with no Markdown config
+- **WHEN** a test runs the step on a clone with `docs/guide.md` and no rumdl or markdownlint config
+- **THEN** the rumdl call holds `--no-config --enable MD038,MD051,MD057` and no `--config`, and the step writes no config file, so rumdl names each page by its path in the clone
 
 ### Requirement: The docs-audit step takes a phase and a run folder
 `devops roadmap step docs-audit` SHALL take `--phase prepare|agent|publish` and `--work <folder>`, and `--phase` SHALL have no value `all`. A phase with no `--work` SHALL exit 1. With no `--phase`, one process SHALL run the clone, the checks and the reconcile. The agent phase SHALL clear the dumpable flag of its process before it runs a check, and SHALL refuse to start when its environment holds the App private key, `GH_TOKEN` or `GITHUB_TOKEN`.
@@ -67,3 +71,10 @@ The step SHALL check `docs/**/*.md` and root `*.md` unless `layout` globs exist 
 #### Scenario: Docs-audit claims check handles a bracketed placeholder URL span
 - **WHEN** `run_docs_audit` scans a Markdown page containing `https://[name]:6443/healthz` alongside a missing repository path
 - **THEN** the claims check completes with no `ValueError` and still reports the missing repository path
+
+### Requirement: A failed check tool stops the docs audit
+A check tool of the step that fails SHALL stop the run with a `ToolExecutionError` that names the tool, its exit code and the last line of its output, masked. A tool fails on an exit code that it does not use for findings, or on output that is not its JSON shape. The step SHALL give no finding and no clean audit for a failed tool.
+
+#### Scenario: Each failure of a check tool
+- **WHEN** a test runs the step on a clone of devops-cli where rumdl prints `{}`, rumdl prints no JSON, rumdl exits 2, Vale exits 2, Vale prints no JSON, `docs check` exits 2 with "Connection refused", `docs generate` exits 1, `docs generate` prints no JSON, or the drift probe exits 1 with an import error
+- **THEN** each run raises `ToolExecutionError` that names the tool or the last line of its output

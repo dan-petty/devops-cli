@@ -77,6 +77,8 @@ def test_json_gives_one_object_for_each_workflow_and_repository(
         ("code_review", None, "too few"),
         ("grade_check", None, "too few"),
         ("infra_apply", None, "too few"),
+        ("docs_audit", None, "too few"),
+        ("pages_health", None, "too few"),
     ]
 
 

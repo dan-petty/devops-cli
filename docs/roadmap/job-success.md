@@ -14,7 +14,7 @@ Each roadmap job writes one line for each attempt:
 roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> success=<true|false> class=<class> infra=<true|false> first_pass=<true|false> [effort=<high|low|medium|none>] <count>=<n> ... pipeline=1 unit=<unit|-> version=<version>
 ```
 
-- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`.
+- **`job`**: `stage`, `implement`, `refine`, `refine_judge`, `alternatives`, `intake`, `fix_checks`, `fix_conflict`, `retitle`, `review`, `jev`, `code_review`, `grade_check`, `infra_apply`, `docs_audit`, `pages_health`.
 - **`success`**: `true` when `result` is in `SUCCESS_RESULTS[job]` (Intended result below).
 - **`class`**: failure class from `roadmap/failure.py`, or `none`.
 - **`infra`**: `true` when `class` is in `INFRA_CLASSES` (`ci_infra`, `limit_reached`, `oom`, `provider`, `spend_limit`).
@@ -39,6 +39,8 @@ roadmap job result: job=<job> repo=<owner/repo> item=#<n> result=<result> succes
 | `code_review` | Each non-dry-run `devops review` session on a PR, branch, or path. | `completed`, `partial`, `failed` | `completed` | `files`, `findings`, `chunk_retries`, `fallbacks` |
 | `grade_check` | Each repository run of `devops roadmap step grade-check`. | `checked`, `failed` | `checked` | none |
 | `infra_apply` | Each apply run of `devops infra apply`. | `applied`, `failed` | `applied` | `hosts`, `changed`, `retries`, `seconds`, `playbook` |
+| `docs_audit` | Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of its runner Job; a phase that an error stops writes `failed`, and mode `off` writes no line (#8889). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
+| `pages_health` | Each repository run of `devops roadmap step pages-health`; mode `off` writes no line (#8889). | `synced`, `planned`, `partial`, `failed` | `planned`, `synced` | `groups`, `filed`, `edited`, `closed` |
 
 <!-- JOB_RESULTS_END -->
 

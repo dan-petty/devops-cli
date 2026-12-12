@@ -83,7 +83,8 @@ class RoadmapJob(StrEnum):
     `REVIEW` is the step that gives a bot pull request its verdict (#5969). `CODE_REVIEW` is one
     session of
     `devops review` on a pull request, a branch or a path (#5170); its name is not `review`, which
-    the verdict step holds."""
+    the verdict step holds. `DOCS_AUDIT` and `PAGES_HEALTH` are the runs of the two finding steps
+    of the docs CronWorkflows, one line for each repository (#8889)."""
 
     STAGE = "stage"
     IMPLEMENT = "implement"
@@ -99,12 +100,26 @@ class RoadmapJob(StrEnum):
     CODE_REVIEW = "code_review"
     GRADE_CHECK = "grade_check"
     INFRA_APPLY = "infra_apply"
+    DOCS_AUDIT = "docs_audit"
+    PAGES_HEALTH = "pages_health"
 
 
 class InfraApplyResult(StrEnum):
     """Outcomes written on the `infra_apply` result line (#8500)."""
 
     APPLIED = "applied"
+    FAILED = "failed"
+
+
+class FindingStepResult(StrEnum):
+    """Outcomes written on the `docs_audit` and `pages_health` result lines (#8889): `planned` when
+    the run may not write (mode `plan`, or no `--confirm`), `synced` when it may write and intake
+    filed each issue that the run planned, `partial` when intake filed fewer, and `failed` when an
+    error stopped the run."""
+
+    SYNCED = "synced"
+    PLANNED = "planned"
+    PARTIAL = "partial"
     FAILED = "failed"
 
 
@@ -173,6 +188,12 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
         RoadmapJob.GRADE_CHECK: frozenset({GradeCheckResult.CHECKED.value}),
         RoadmapJob.INFRA_APPLY: frozenset({InfraApplyResult.APPLIED.value}),
+        RoadmapJob.DOCS_AUDIT: frozenset(
+            {FindingStepResult.SYNCED.value, FindingStepResult.PLANNED.value}
+        ),
+        RoadmapJob.PAGES_HEALTH: frozenset(
+            {FindingStepResult.SYNCED.value, FindingStepResult.PLANNED.value}
+        ),
     }
 )
 
@@ -778,6 +799,25 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         results="`applied`, `failed`",
         counts_and_names="`hosts`, `changed`, `retries`, `seconds`, `playbook`",
     ),
+    JobResultContract(
+        job=RoadmapJob.DOCS_AUDIT,
+        source=(
+            "Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of "
+            "its runner Job; a phase that an error stops writes `failed`, and mode `off` writes "
+            "no line (#8889)."
+        ),
+        results="`synced`, `planned`, `partial`, `failed`",
+        counts_and_names="`groups`, `filed`, `edited`, `closed`",
+    ),
+    JobResultContract(
+        job=RoadmapJob.PAGES_HEALTH,
+        source=(
+            "Each repository run of `devops roadmap step pages-health`; mode `off` writes no line "
+            "(#8889)."
+        ),
+        results="`synced`, `planned`, `partial`, `failed`",
+        counts_and_names="`groups`, `filed`, `edited`, `closed`",
+    ),
 )
 
 
@@ -845,6 +885,7 @@ __all__ = [
     "AttemptContext",
     "CodeReviewResult",
     "CountLimit",
+    "FindingStepResult",
     "GradeCheckResult",
     "InfraApplyResult",
     "JevResult",

@@ -408,7 +408,9 @@ def test_repo_markdown_config_precedence_and_fixed_globs(
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Repo config omits `--config`; missing config uses `#4899` config; fixed globs pick docs + root md (#5155)."""
+    """Repo config omits `--config`; missing config enables the `#4899` rules with `--no-config`,
+    which writes no config file, so rumdl names each page by its path in the repository; fixed
+    globs pick docs + root md (#5155, #9518)."""
     assert docs_audit_module is not None
     repo_with_cfg = tmp_path / "with_cfg"
     (repo_with_cfg / "docs").mkdir(parents=True)
@@ -429,13 +431,16 @@ def test_repo_markdown_config_precedence_and_fixed_globs(
     assert "README.md" in cfg_call.argv
     assert "notes/skip.md" not in cfg_call.argv
 
-    # Now a repo without any rumdl/markdownlint config: must pass `--config`.
+    # Now a repo without any rumdl/markdownlint config: the rules come from the options.
     repo_no_cfg = tmp_path / "no_cfg"
     (repo_no_cfg / "docs").mkdir(parents=True)
     (repo_no_cfg / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
     docs_audit_module.run_docs_audit(REPO, clone_dir=repo_no_cfg, mode="plan")
     no_cfg_call = [c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl"][1]
-    assert "--config" in no_cfg_call.argv
+    assert ("--config" in no_cfg_call.argv, no_cfg_call.argv[4:7]) == (
+        False,
+        ("--no-config", "--enable", "MD038,MD051,MD057"),
+    )
 
 
 def test_non_devops_cli_repo_and_conditional_drift(
@@ -502,12 +507,12 @@ def test_missing_rumdl_raises_dependency_error(
         docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
 
-def test_mode_off_pyproject_config_and_malformed_outputs(
+def test_mode_off_pyproject_config_and_clone_errors(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Cover mode=off, pyproject [tool.rumdl], invalid project.toml, malformed tool JSON, and clone errors (#5155)."""
+    """Cover mode=off, pyproject [tool.rumdl], invalid project.toml, a stale page, and clone errors (#5155)."""
     from devops_cli.exceptions import GitOperationError
 
     assert docs_audit_module is not None
@@ -524,44 +529,131 @@ def test_mode_off_pyproject_config_and_malformed_outputs(
     (repo_py / "README.md").write_text("# Doc\n", encoding="utf-8")
     (repo_py / "src" / "devops_cli").mkdir(parents=True)
 
-    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="{}"))
-    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout="not-json"))
-    process_fake.answer(
-        _match_bin("uv"),
-        ProcessAnswer(
-            side_effect=lambda call: (
-                subprocess.CompletedProcess(call.argv, 1, stdout="Broken output", stderr="")
-                if "check" in call.argv
-                else subprocess.CompletedProcess(call.argv, 0, stdout="[]", stderr="")
-            )
-        ),
-    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout="{}"))
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers()))
     _allow_open_search_empty(github_api)
 
     res = docs_audit_module.run_docs_audit(REPO, clone_dir=repo_py, mode="plan")
     rumdl_call = next(c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl")
     assert "--config" not in rumdl_call.argv
-    assert [g.check for g in res.groups] == ["stale-docs"]
-
-    # Exercise ValueError JSON parse paths cleanly too.
-    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="not-json"))
-    process_fake.answer(_match_bin("vale"), ProcessAnswer(returncode=0, stdout="[]"))
-    process_fake.answer(
-        _match_bin("uv"),
-        ProcessAnswer(
-            side_effect=lambda call: (
-                subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
-                if "check" in call.argv
-                else subprocess.CompletedProcess(call.argv, 0, stdout="{bad", stderr="")
-            )
-        ),
-    )
-    bad_res = docs_audit_module.run_docs_audit(REPO, clone_dir=repo_py, mode="plan")
-    assert bad_res.groups == ()
+    assert [(g.check, g.key) for g in res.groups] == [("stale-docs", "docs/CLI_REFERENCE.md")]
 
     process_fake.answer("git", ProcessAnswer(returncode=128, stderr="clone fatal"))
     with pytest.raises(GitOperationError, match="clone fatal"):
         docs_audit_module.run_docs_audit(REPO, mode="plan")
+
+
+def _uv_answers(
+    **overrides: subprocess.CompletedProcess[str],
+) -> Any:
+    """The answers of `uv run devops docs ...` in a clone of devops-cli: `check` finds one stale
+    page, `generate` prints an empty schema, and the clone has no `drift`. `overrides` replaces
+    the answer of one subcommand."""
+    answers = {
+        "check": subprocess.CompletedProcess(
+            [],
+            1,
+            stdout="",
+            stderr="Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated "
+            "content.\nDocumentation check failed.",
+        ),
+        "generate": subprocess.CompletedProcess([], 0, stdout=json.dumps({"groups": []})),
+        "drift": subprocess.CompletedProcess([], 2, stdout="", stderr="No such command 'drift'."),
+        **overrides,
+    }
+
+    def answer(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        found = answers[call.argv[4]]
+        return subprocess.CompletedProcess(call.argv, found.returncode, found.stdout, found.stderr)
+
+    return answer
+
+
+def _failed(
+    returncode: int, stdout: str = "", stderr: str = ""
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
+
+
+_VALE_ERROR = json.dumps({"Code": "E201", "Text": "The StylesPath doesn't exist.", "Line": 1})
+
+
+@pytest.mark.parametrize(
+    ("rumdl", "vale", "uv", "named"),
+    [
+        (ProcessAnswer(stdout="{}"), ProcessAnswer(stdout="{}"), {}, "rumdl"),
+        (ProcessAnswer(returncode=1, stdout="not-json"), ProcessAnswer(stdout="{}"), {}, "rumdl"),
+        (
+            ProcessAnswer(returncode=2, stderr="Error: Failed to find markdown files"),
+            ProcessAnswer(stdout="{}"),
+            {},
+            "Failed to find markdown files",
+        ),
+        (ProcessAnswer(stdout="[]"), ProcessAnswer(returncode=2, stdout=_VALE_ERROR), {}, "vale"),
+        (ProcessAnswer(stdout="[]"), ProcessAnswer(stdout="not-json"), {}, "vale"),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"check": _failed(2, stderr="  Caused by: Connection refused (os error 111)")},
+            "Connection refused",
+        ),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"generate": _failed(1, stderr="error: the build failed")},
+            "the build failed",
+        ),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"generate": _failed(0, stdout="{bad")},
+            "devops docs generate",
+        ),
+        (
+            ProcessAnswer(stdout="[]"),
+            ProcessAnswer(stdout="{}"),
+            {"drift": _failed(1, stderr="ModuleNotFoundError: No module named 'devops_cli'")},
+            "No module named",
+        ),
+    ],
+    ids=[
+        "rumdl-prints-no-list",
+        "rumdl-prints-no-json",
+        "rumdl-fails",
+        "vale-fails",
+        "vale-prints-no-json",
+        "docs-check-fails-with-no-stale-page",
+        "docs-generate-fails",
+        "docs-generate-prints-no-json",
+        "drift-probe-fails",
+    ],
+)
+def test_a_failed_check_tool_stops_the_audit_with_an_error_that_names_it(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+    rumdl: ProcessAnswer,
+    vale: ProcessAnswer,
+    uv: dict[str, subprocess.CompletedProcess[str]],
+    named: str,
+) -> None:
+    """A check tool that fails, or whose output does not parse, stops the run with an error that
+    names the tool or its last line. The run gives no finding of the error and no clean audit
+    (#9519)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert docs_audit_module is not None
+    (tmp_path / ".vale.ini").write_text("StylesPath = .vale/styles\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
+    process_fake.answer(_match_bin("rumdl"), rumdl)
+    process_fake.answer(_match_bin("vale"), vale)
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(**uv)))
+    _allow_open_search_empty(github_api)
+
+    with pytest.raises(ToolExecutionError, match=named):
+        docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
 
 def test_claims_spec_missing_and_existing_commands(
@@ -813,6 +905,17 @@ def test_publish_refuses_groups_that_are_not_docs_audit_groups_of_the_repository
         CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE in str(raised.value),
         github_api.requested,
     ) == ("ROADMAP_IMPLEMENT_REFUSED", True, [])
+
+
+def test_the_push_job_passes_confirm_and_leaves_the_writes_to_the_row_mode() -> None:
+    """The push Job of a docs push gives `--confirm` to the step, as the CronWorkflow does, so the
+    row mode alone decides whether a run writes. Mode `plan` writes nothing with `--confirm`
+    (`test_plan_mode_writes_nothing_and_on_mode_reconciles_and_updates`) (#8889)."""
+    assert docs_audit_module is not None
+
+    unit = docs_audit_module.docs_audit_unit(REPO)
+
+    assert unit.args == ("roadmap", "step", "docs-audit", "--repo", REPO, "--confirm")
 
 
 def test_the_phases_in_mode_off_clone_nothing_check_nothing_and_print_the_skip(

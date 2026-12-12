@@ -19,6 +19,7 @@ from devops_cli.config.constants import CONST_ROADMAP_FINDING_ISSUE_MARKER
 from devops_cli.github import rate_limiter
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+from tests.support.roadmap_job_result import stderr_result_fields
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -110,10 +111,27 @@ def test_docs_audit_cli_runs_on_clone_and_writes_json_line(
     result = cli("roadmap", "step", "docs-audit", "--repo", "example/project")
 
     assert result.exit_code == 0
-    payload = json.loads(result.output)
+    payload = json.loads(result.stdout)
     assert payload["repo"] == "example/project"
     assert isinstance(payload["groups"], list)
     assert [g["check"] for g in payload["groups"]] == ["links"]
+    assert [
+        {
+            name: line[name]
+            for name in ("job", "repo", "result", "groups", "filed", "edited", "closed")
+        }
+        for line in stderr_result_fields(result.stderr)
+    ] == [
+        {
+            "job": "docs_audit",
+            "repo": "example/project",
+            "result": "planned",
+            "groups": "1",
+            "filed": "0",
+            "edited": "0",
+            "closed": "0",
+        }
+    ]
 
 
 def test_docs_audit_cli_exits_1_on_clone_failure(cli: Cli, process_fake: ProcessFake) -> None:
@@ -124,6 +142,9 @@ def test_docs_audit_cli_exits_1_on_clone_failure(cli: Cli, process_fake: Process
 
     assert result.exit_code == 1
     assert "clone" in result.output.lower()
+    assert [(line["job"], line["result"]) for line in stderr_result_fields(result.stderr)] == [
+        ("docs_audit", "failed")
+    ]
 
 
 def _route_finding_search(github_api: GitHubApiFake) -> None:
@@ -217,7 +238,7 @@ def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
     files_after_agent = _files(run)
     published = cli(*step, "--phase", "publish", "--work", work)
 
-    expected = json.loads(one_run.output)
+    expected = json.loads(one_run.stdout)
     expected["requests"] = [r for r in expected["requests"] if r["method"] != "git"]
     assert (
         [one_run.exit_code, prepared.exit_code, collected.exit_code, published.exit_code],
@@ -227,8 +248,22 @@ def test_docs_audit_phases_on_one_run_folder_give_the_result_of_one_run(
         requests_after_agent == requests_before_agent,
         (dumpable_before_agent, dumpable_after_agent),
         _files(run) == files_after_agent,
-        json.loads(published.output),
-    ) == ([0, 0, 0, 0], "", [("git", "clone")], "", True, (1, 0), True, expected)
+        json.loads(published.stdout),
+        [
+            [line["result"] for line in stderr_result_fields(each.stderr)]
+            for each in (one_run, prepared, collected, published)
+        ],
+    ) == (
+        [0, 0, 0, 0],
+        "",
+        [("git", "clone")],
+        "",
+        True,
+        (1, 0),
+        True,
+        expected,
+        [["planned"], [], [], ["planned"]],
+    )
     assert "out/groups.json" in files_after_agent
     assert [g["check"] for g in expected["groups"]] == ["links", "markdown-lint"]
 
