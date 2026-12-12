@@ -5,15 +5,15 @@ The tool metrics SHALL take the outcome of a call of the persistent `shell` tool
 
 #### Scenario: A shell command exits with status 2
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k 'shell and exit'` runs a Coder run whose `shell` call runs `exit 2`
-- **THEN** the counter holds one sample of the tool `shell` for the row with `outcome="error"` and `error_class="exit_nonzero"`, and no sample of that call with `outcome="ok"`
+- **THEN** the values of the samples of the tool `shell` for the row add up to 1, and the one sample of value 1 holds `outcome="error"` and `error_class="exit_nonzero"`, so no call counts as `ok`
 
 #### Scenario: A foreground shell command runs past its wait
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k 'shell and exit'` runs a Coder run whose `shell` call runs `sleep 5` with `timeout=1` in the foreground
-- **THEN** the counter holds one sample of the tool `shell` for the row with `outcome="error"` and `error_class="timeout"`
+- **THEN** the values of the samples of the tool `shell` for the row add up to 1, and the one sample of value 1 holds `outcome="error"` and `error_class="timeout"`
 
 #### Scenario: A background shell command returns before it ends
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k 'shell and exit'` runs a Coder run whose `shell` call runs `sleep 3` with `mode="background"`
-- **THEN** the counter holds one sample of the tool `shell` for the row with `outcome="ok"` and `error_class="none"`
+- **THEN** the values of the samples of the tool `shell` for the row add up to 1, and the one sample of value 1 holds `outcome="ok"` and `error_class="none"`
 
 ### Requirement: The text parse of an exit status stays for run_command
 The metrics SHALL read the exit status of a `run_command` result from its `[exit code: N]` and timeout trailers, and SHALL keep the outcome of the text of `start_command`, `check_command` and `stop_command`. A shell call that raises SHALL keep the outcome and the error class of its exception.
@@ -31,7 +31,7 @@ A run of a roadmap row that gives tools to a Coder model SHALL add 0 to `devops_
 
 #### Scenario: A Coder run with one cut answer
 - **WHEN** `uv run pytest tests/roadmap/test_roadmap_tool_error_classes.py -k 'coder and run_accounting'` runs a Coder run with one `shell` call and one call whose answer is longer than the band of `ToolOutputLimits`
-- **THEN** the counter holds one sample of value 0 for each tool that the run offers and one sample of value 1 for each call, the answer-size histogram holds one sample of each call at the size that the model read, and the cut counter holds one sample with `cap="output_limits"`
+- **THEN** the counter holds one sample of value 0 for each offered tool that no call used and one sample of value 1 with `outcome="ok"` and `error_class="none"` for each tool that one call used (the 0 of the run and the call share one label set, so they fold into one sample of value 1), the answer-size histogram holds one sample of each call at the size that the model read, and the cut counter holds one sample with `cap="output_limits"`
 
 ### Requirement: A Coder run sends its calls per run and its limit hit
 At the end of a run that gave a reply, a Coder run SHALL add one `devops_cli_roadmap_tool_calls_per_run` with the number of its calls, and one `devops_cli_roadmap_tool_limit_hits_total` with `calls` for `tool_calls_limit` and `requests` for `request_limit`. It SHALL add no hit for the token, cost and timeout limits, which no roadmap job sets.
