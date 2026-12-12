@@ -29,15 +29,17 @@ None.
 
 ### Modified Capabilities
 
-- `infra-plan`: ADDED requirements for the phase options and for the split of the clone, the plan and the comment.
+- `infra-plan`: ADDED requirements for the phase options and for the split of the clone, the plan and the comment. MODIFIED requirement "The plan runs the playbook in check mode", with scenarios for the key of `ANSIBLE_SSH_PRIVATE_KEY_FILE` and the key of `ssh.key_dir`.
+- `infra-status`: MODIFIED requirement "The SSH check", for the same key source.
+- `infra-drift`: MODIFIED requirement "Drift egress is SSH to node CIDRs only", so `infra-ssh-egress` names the drift pods and `runner-infra-ssh-egress` names the runner pods of the infra rows.
 - `infra-apply`: ADDED requirements for the phase options and for the split of the clone, the plan, the apply, the comment and the `infra_apply` result line. MODIFIED requirements "Origin holds the commit of the plan", "Each apply writes an audit record" and "Emit one infra_apply result line per apply", so each says which phase does the check, the record and the line in the phased form, and that `apply_saved_plan` keeps them in the CLI form and the one-run form.
 - `roadmap-stage/job`: MODIFIED requirement "The grades and the counter read the stage Jobs", so its scenario names the `infra_apply` line from `publish`.
-- `roadmap-implement-runner`: ADDED and MODIFIED requirements for the runner Job volumes, the policy secrets and volumes, the policy three-container mounts, and the policy phase and environment, so the infra SSH key Secret is admitted in `agent` only. An ADDED requirement gives the pod of an infra row the SSH egress.
+- `roadmap-implement-runner`: MODIFIED requirements "The policy pins the secrets, the volumes and the host of a Job of the Service" and "The policy keeps the three containers of a runner Job apart", so the infra SSH key Secret is admitted in `agent` only. ADDED requirements for the Secret mount, the policy rules for the volume and the key path, and the SSH egress of the pod of an infra row. The live requirements "The runner Job knows it is a runner and holds a home volume" and "The policy pins the phase and the environment of the three containers" stay true and have no delta (design decision 12).
 
 ## Impact
 
 - Code: `src/devops_cli/commands/roadmap_step_infra_plan.py`, `src/devops_cli/commands/roadmap_step_infra_apply.py`, `src/devops_cli/roadmap/steps/infra_plan.py`, `src/devops_cli/roadmap/steps/infra_apply.py`, `src/devops_cli/infra/plan.py`, `src/devops_cli/infra/apply.py`, `src/devops_cli/infra/repo_tree.py`, `src/devops_cli/crypto/ssh_keys.py` or a new infra key helper, `src/devops_cli/roadmap/phases/names.py`, `src/devops_cli/k8s/cluster_job.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/lang/en/help.py`, `src/devops_cli/lang/en/messages.py`, and the comment in `src/devops_cli/roadmap/job_grade_report.py`.
-- Manifests: `k8s/devops/cronjob-runner.yaml`, `k8s/devops/networkpolicy-infra.yaml` and `k8s/devops/roadmap-service/admissionpolicy.yaml`.
+- Manifests: `k8s/devops/cronjob-runner.yaml`, `k8s/devops/networkpolicy-infra.yaml` (with its header comment) and `k8s/devops/roadmap-service/admissionpolicy.yaml`.
 - Documents: `docs/roadmap/job-success.md`, `docs/ROUTINE_TASKS.md`, `SECURITY.md`, `docs/CLUSTER.md`, `k8s/README.md`, and the generated `docs/commands/roadmap.md`.
 - Tests: `tests/roadmap/test_runner_unit_args.py`, new `tests/commands/test_roadmap_step_infra_plan.py` and `tests/commands/test_roadmap_step_infra_apply.py`, `tests/roadmap/steps/test_roadmap_step_infra_plan.py`, `tests/roadmap/steps/test_roadmap_step_infra_apply.py`, `tests/infra/test_plan.py`, `tests/infra/test_apply.py`, `tests/infra/test_repo_tree.py`, new `tests/infra/test_keys.py` and `tests/k8s/test_k8s_cluster_job.py`.
 - A person stores the infra SSH private key in the keyring when it is absent. An agent pushes Secret `devops/infra-ssh-key` with `devops k8s push-secrets`, as the infra-drift Workflow already requires.
