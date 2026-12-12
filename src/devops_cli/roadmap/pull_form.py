@@ -2,7 +2,9 @@
 
 commitizen checks each pull request title (#8045), so this module holds no rule of one. It builds
 the body of a delivery (`build_body`) and builds and checks the body of a plan
-(`build_plan_body`, `plan_body_problems`). It also holds the rules of the summary of an issue title
+(`build_plan_body`, `plan_body_problems`). It refuses a `Refs #` footer line of the final paragraph
+of a body (`refs_footer_problems`), because release-please writes it as a closing reference in the
+release pull request (#9517). It also holds the rules of the summary of an issue title
 (`summary_problems`, `summary_length`) and the placeholder rule of a model reply
 (`is_placeholder`, `ends_cut`, `ReplyText`).
 
@@ -72,6 +74,13 @@ _MARKER_LINES: Final[dict[MarkerLine, re.Pattern[str]]] = {
 _CLOSING_REFERENCE: Final[re.Pattern[str]] = re.compile(
     r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:[\w.-]+/[\w.-]+)?#\d+", re.IGNORECASE
 )
+# The footer line of the final paragraph that names an issue with no closing keyword, such as
+# `Refs #8889`: release-please writes it as a closing reference in the body of the release pull
+# request, and GitHub closes that issue when it merges (#9517). The issue has ASCII digits only,
+# as the marker lines do.
+_REFS_FOOTER: Final[re.Pattern[str]] = re.compile(r"refs\s+#[0-9]", re.IGNORECASE)
+# The blank line, with the whitespace of its two lines, that ends a paragraph of a body.
+_PARAGRAPH_BREAK: Final[re.Pattern[str]] = re.compile(r"\n[ \t]*\n")
 _CHANGE_LINES: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(rf"Change: `{CONST_OPENSPEC_CHANGE_DIR_RE}/`"),
     re.compile(rf"Change: `{CONST_OPENSPEC_ARCHIVED_DIR_RE}/`"),
@@ -247,6 +256,27 @@ def plan_body_problems(body: str, issue: int) -> list[str]:
     if _TEMPLATE_COMMENT in body:
         problems.append(texts.form_template_text)
     return problems
+
+
+def _final_paragraph(body: str) -> str:
+    """The last paragraph of `body`, the one that ends it: the block that `_PARAGRAPH_BREAK` gives
+    last, and the whole body when it holds no blank line (#9517)."""
+    return _PARAGRAPH_BREAK.split(body.strip())[-1]
+
+
+def refs_footer_problems(body: str) -> list[str]:
+    """What a `Refs #` footer line of the final paragraph of `body` closes (#9517), one text for
+    each such line, and none when that paragraph holds no such line.
+
+    release-please writes such a line as `closes [#<issue>]` in the body of the release pull
+    request, and GitHub closes that issue when the release pull request merges. A `Refs #` line
+    above the final paragraph gives no reference, and neither does a closing keyword there."""
+    texts = MESSAGES.pr
+    return [
+        texts.form_refs_footer.format(line=line.strip())
+        for line in _final_paragraph(body).splitlines()
+        if _REFS_FOOTER.match(line.strip())
+    ]
 
 
 def marker_issue(text: str, line: MarkerLine) -> int | None:
