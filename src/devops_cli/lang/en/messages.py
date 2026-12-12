@@ -3240,7 +3240,10 @@ class RoadmapMessages:
     )
     refine_failure_form: str = "The reply of the model failed the form check."
     refine_failure_form_parts: str = "The reply of the model failed the form check: {parts}."
-    refine_failure_unknown_path: str = "The tree at this commit holds no path: {parts}."
+    refine_failure_unknown_path: str = (
+        "The tree at this commit holds no path: {parts}. If the change creates this path, "
+        "write *(target)* right after it. If the path exists elsewhere, correct it."
+    )
     refine_command_hook_unknown: str = (
         "`pre-commit run {hook}`: the .pre-commit-config.yaml of this commit holds no hook {hook}."
     )

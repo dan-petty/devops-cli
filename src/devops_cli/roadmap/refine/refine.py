@@ -329,6 +329,7 @@ from devops_cli.roadmap.soft_cap_points import (
     rule_extends,
     settle,
 )
+from devops_cli.roadmap.stage.stage_eval_cases import DefectType
 from devops_cli.roadmap.status_sync import StatusFacts, owns_status, write_status
 from devops_cli.roadmap.step_files import section_text
 from devops_cli.roadmap.step_rules import (
@@ -2383,6 +2384,22 @@ def needs_investigation(proposal: RefinementProposal, open_questions: Sequence[s
     return len(open_questions) > persons or proposed
 
 
+# The types of a review finding that a fact of the repository settles: the plan claims a fact that
+# the tree contradicts, or builds what the tree holds (#9576). The other types of the review are
+# about the form of the plan, which a call with no tool can fix.
+_FACT_FINDING_TYPES: Final[tuple[DefectType, ...]] = (
+    DefectType.FALSE_PREMISE,
+    DefectType.IGNORES_EXISTING_CODE,
+)
+
+
+def judge_findings_need_facts(judge_findings: Sequence[str]) -> bool:
+    """Whether `judge_findings` holds a finding of a type that the tools of the investigation
+    settle: a finding line names its type in code marks (`finding_line`). The failure text of an
+    earlier try names no such type, so a retry after a form or path failure stays one call (#9576)."""
+    return any(f"`{kind.value}`" in line for line in judge_findings for kind in _FACT_FINDING_TYPES)
+
+
 def _suspected_block(proposal: RefinementProposal) -> str | None:
     """The proposal's suspected block, or None when it names none."""
     block = (proposal.suspected_block or "").strip()
@@ -2438,10 +2455,10 @@ def _unrunnable_command_errors(
     statement, and the name and the requirement of each criterion, state what the change requires,
     so a command that they name is a command to add or to reject."""
     errors: list[str] = []
-    required = " ".join(
+    required = "\n\n".join(
         [
             proposal.problem_statement,
-            *(f"{c.name} {c.requirement}" for c in proposal.acceptance_criteria),
+            *(f"{c.name}\n\n{c.requirement}" for c in proposal.acceptance_criteria),
         ]
     )
     for index, criterion in enumerate(proposal.acceptance_criteria):
@@ -4650,7 +4667,7 @@ def _old_section_unrunnable(item: Item) -> bool:
     _, section = extract_section_and_outside(item.body)
     if section is None:
         return False
-    required = "\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
+    required = "\n\n".join(line for line in section.splitlines() if _REQUIRES_RE.search(line))
     return bool(unrunnable_commands(section, exempt_text=required))
 
 
@@ -5439,7 +5456,9 @@ def _validate_and_investigate(
     stopped: InvestigationStopped | None = None
     traces: list[Any] = []
     revised_cannot_build: CannotBuild | None = None
-    if needs_investigation(proposal, open_questions):
+    if needs_investigation(proposal, open_questions) or judge_findings_need_facts(
+        request.get("judge_findings") or ()
+    ):
         revised = _investigate(
             item,
             repo,
@@ -7578,6 +7597,7 @@ __all__ = [
     "form_check_details",
     "form_checks",
     "inspect_checkout",
+    "judge_findings_need_facts",
     "needs_investigation",
     "next_step_of",
     "plan_refine",

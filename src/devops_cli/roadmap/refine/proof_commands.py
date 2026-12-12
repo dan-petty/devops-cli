@@ -19,6 +19,7 @@ from devops_cli.core.command_resolver import ArgvToken, cited_command_length, re
 from devops_cli.docs.markdown_argv_collector import collect_markdown_argv_references
 from devops_cli.docs.source_argv_collector import ArgvChoice
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.markdown import commonmark_parser
 
 # The stages of a hook by name, with the names that older configs wrote (pre-commit.com/#hooks-stages).
 _STAGE_ALIASES: Final[Mapping[str, str]] = {
@@ -102,16 +103,62 @@ def _words(rest: str) -> list[str]:
     return words
 
 
-def _is_exempt(tokens: Sequence[str], text: str, exempt_text: str) -> bool:
-    """Whether the command at `tokens` is no proof that must run: the text that states the
-    requirement names it, a negation stands before it, or a target mark follows it."""
-    needle = f"devops {tokens[0]}" if tokens else "devops"
-    if needle in exempt_text:
+def _whole(needle: str) -> str:
+    """A pattern for `needle` that no word character or hyphen touches, so `check` is not in
+    `checks` and `ruf` is not in `ruff`."""
+    return rf"(?<![\w-]){re.escape(needle)}(?![\w-])"
+
+
+def _code_spans(text: str) -> list[tuple[int, int, str]]:
+    """Each code span of `text` as the start and end of its content in `text`, and the content, as
+    CommonMark reads the spans: a run of backticks opens a span and the next run of the same length
+    closes it, so plain words between two spans are not in a span. The parser gives the content and
+    the marks of a span but no offset, so each span is found after the end of the span before it. A
+    span that this search cannot find has the offsets -1, so it holds no word of the text."""
+    spans: list[tuple[int, int, str]] = []
+    cursor = 0
+    for token in commonmark_parser().parse(text):
+        for child in token.children or ():
+            if child.type != "code_inline":
+                continue
+            body = re.escape(child.content).replace(r"\ ", r"[ \n]")
+            mark = re.escape(child.markup)
+            found = re.compile(rf"(?<!\\){mark}(?!`) ?({body}) ?{mark}(?!`)").search(text, cursor)
+            if found is None:
+                spans.append((-1, -1, child.content))
+                continue
+            spans.append((found.start(1), found.end(1), child.content))
+            cursor = found.end()
+    return spans
+
+
+def _is_exempt(needle: str, text: str, exempt_text: str, *, in_code: bool = False) -> bool:
+    """Whether the command that `needle` names (`devops <group>`, or the id of a hook) is no proof
+    that must run: the text that states the requirement names it, a negation stands before it, or
+    a target mark follows it. The needle is a whole word. With `in_code`, each of the three rules
+    reads the needle only inside a code span, as a hook id is often an ordinary word."""
+    named = re.compile(_whole(needle))
+    if in_code:
+        if any(named.search(content) for _, _, content in _code_spans(exempt_text)):
+            return True
+        spans = _code_spans(text)
+    elif named.search(exempt_text):
         return True
-    for match in re.finditer(re.escape(needle), text):
+    for match in named.finditer(text):
+        span_end = (
+            next((end for start, end, _ in spans if start <= match.start() < end), None)
+            if in_code
+            else None
+        )
+        if in_code and span_end is None:
+            continue
         before = text[: match.start()].rsplit("\n", 1)[-1]
-        after = text[match.end() :]
-        closed = after.split("`", 1)[1] if "`" in after else after
+        if span_end is not None:
+            # The closing run of backticks of the span, of any length, then the text after it.
+            closed = re.sub(r"^ ?`+", "", text[span_end:])
+        else:
+            after = text[match.end() :]
+            closed = after.split("`", 1)[1] if "`" in after else after
         if _NEGATION_RE.search(before) or _TARGET_MARK_RE.match(closed):
             return True
     return False
@@ -131,7 +178,8 @@ def _devops_findings(text: str, exempt_text: str) -> list[str]:
         spans.append(tuple(words[: cited_command_length(words)]))
     for tokens in spans:
         key = tuple(str(token) for token in tokens)
-        if key in seen or _is_exempt(key, text, exempt_text):
+        needle = f"devops {key[0]}" if key else "devops"
+        if key in seen or _is_exempt(needle, text, exempt_text):
             continue
         seen.add(key)
         finding = resolve_devops_argv(tokens)
@@ -161,9 +209,10 @@ def _precommit_hook(words: Sequence[str]) -> tuple[str | None, str]:
     return hook, stage
 
 
-def _precommit_findings(text: str, hook_stages: HookStages) -> list[str]:
+def _precommit_findings(text: str, hook_stages: HookStages, exempt_text: str) -> list[str]:
     """One line for each `pre-commit run` command of `text` that names a hook that the config does
-    not hold, or a hook in a stage that it does not run in."""
+    not hold, or a hook in a stage that it does not run in. A hook that the config does not hold is
+    a hook to add when `_is_exempt` covers it (#9580). A hook of the config keeps its stage check."""
     lines: list[str] = []
     seen: set[tuple[str | None, str]] = set()
     for match in _PRE_COMMIT_RE.finditer(text):
@@ -177,6 +226,8 @@ def _precommit_findings(text: str, hook_stages: HookStages) -> list[str]:
         seen.add((hook, stage))
         texts = MESSAGES.roadmap
         if hook not in hook_stages:
+            if _is_exempt(hook, text, exempt_text, in_code=True):
+                continue
             lines.append(texts.refine_command_hook_unknown.format(hook=hook))
             continue
         stages = hook_stages[hook]
@@ -194,10 +245,10 @@ def unrunnable_commands(
     A `devops` command, in a code span or as `uv run devops ...` in plain text, must resolve in the
     command tree. A `pre-commit run` command is checked when `hook_stages` is given: the hook must
     exist and run in the stage that the command names. `exempt_text` is the text of the same
-    criterion that states what it requires: a command that it names is a command to add, or to
-    reject, and so needs no resolution.
+    criterion that states what it requires: a `devops` command or a hook that it names is one to
+    add, or to reject, and so needs no resolution (#9580).
     """
     lines = _devops_findings(text, exempt_text)
     if hook_stages is not None:
-        lines.extend(_precommit_findings(text, hook_stages))
+        lines.extend(_precommit_findings(text, hook_stages, exempt_text))
     return lines

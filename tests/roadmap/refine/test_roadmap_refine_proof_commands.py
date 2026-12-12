@@ -136,6 +136,108 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
     assert form_checks(_proposal(when), hook_stages=_HOOKS) == expected
 
 
+@pytest.mark.parametrize(
+    ("when", "requirement", "fails"),
+    [
+        (
+            "`pre-commit run sloth-render` runs",
+            "The hook `sloth-render` SHALL render the SLOs.",
+            False,
+        ),
+        ("`pre-commit run sloth-render` runs", "The item SHALL pass its proof.", True),
+        (
+            "a page that holds no `pre-commit run sloth-render` is read",
+            "The item SHALL pass.",
+            False,
+        ),
+        ("`pre-commit run sloth-render` (target) runs", "The item SHALL pass.", False),
+        ("`pre-commit run kube-linter` runs", "The hook `kube-linter` SHALL run.", True),
+        ("`pre-commit run check` runs", "The check SHALL pass.", True),
+        ("`pre-commit run test` runs", "The test SHALL pass.", True),
+        ("`pre-commit run ruf` runs", "The hook ruff SHALL pass.", True),
+        ("`pre-commit run sloth` runs", "The hook sloth-render SHALL pass.", True),
+        ("`pre-commit run sloth-render` runs", "The hook sloth-render SHALL render.", True),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The command `pre-commit run sloth-render` SHALL pass.",
+            False,
+        ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `a` hook sloth-render and `b` SHALL pass.",
+            True,
+        ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `a` hook `x sloth-render y` and `b` SHALL pass.",
+            False,
+        ),
+        (
+            "`pre-commit run sloth-render` runs",
+            "The `` ` `` and sloth-render `b` SHALL pass.",
+            True,
+        ),
+        ("`pre-commit run check` runs and no check fails", "The item SHALL pass.", True),
+        ("`pre-commit run test` runs and not one test is red", "The item SHALL pass.", True),
+        (
+            "`pre-commit run check` runs; the check (target) is skipped",
+            "The item SHALL pass.",
+            True,
+        ),
+        ("`pre-commit run test` runs; test (example) is skipped", "The item SHALL pass.", True),
+        ("a page with no `pre-commit run check` is read", "The item SHALL pass.", False),
+        ("`pre-commit run check` (target) runs", "The item SHALL pass.", False),
+        ("a page with no ``pre-commit run check`` is read", "The item SHALL pass.", False),
+        ("run ``pre-commit run check`` (target)", "The item SHALL pass.", False),
+    ],
+    ids=[
+        "named-by-the-requirement",
+        "unnamed",
+        "negated",
+        "marked-target",
+        "stage-mismatch",
+        "id-inside-a-word-check",
+        "id-inside-a-word-test",
+        "id-prefix-of-a-word",
+        "id-prefix-of-a-hook",
+        "named-in-plain-words",
+        "named-in-a-command",
+        "plain-word-between-two-code-spans",
+        "id-inside-one-code-span-among-others",
+        "plain-word-after-a-code-span-of-backticks",
+        "plain-word-after-a-negation-check",
+        "plain-word-after-a-negation-test",
+        "plain-word-before-a-target-mark-check",
+        "plain-word-before-an-example-mark-test",
+        "code-span-after-a-negation",
+        "code-span-before-a-target-mark",
+        "code-span-of-double-backticks-after-a-negation",
+        "code-span-of-double-backticks-before-a-target-mark",
+    ],
+)
+def test_a_hook_that_the_requirement_names_needs_no_resolution(
+    when: str, requirement: str, fails: bool
+) -> None:
+    """A plan that adds a hook names it in its requirement, so the hook is not in the config of
+    the commit yet. An unnamed unknown hook, and a hook of the config that does not run in the
+    stage of the command, still fail (#9580)."""
+    expected = [JobCheck.UNRUNNABLE_COMMAND] if fails else []
+
+    assert form_checks(_proposal(when, requirement=requirement), hook_stages=_HOOKS) == expected
+
+
+def test_a_lone_backtick_of_the_name_does_not_pair_with_a_span_of_the_requirement() -> None:
+    """A code span ends at the end of its paragraph, so a backtick in the name of a criterion
+    cannot open a span that a backtick in the requirement closes."""
+    base = _proposal(
+        "`pre-commit run sloth-render` runs", requirement="The sloth-render `b` SHALL run."
+    )
+    criterion = base.acceptance_criteria[0].model_copy(update={"name": "A lone ` tick"})
+    proposal = base.model_copy(update={"acceptance_criteria": [criterion]})
+
+    assert form_checks(proposal, hook_stages=_HOOKS) == [JobCheck.UNRUNNABLE_COMMAND]
+
+
 def test_a_pre_commit_command_with_no_hook_table_is_not_checked() -> None:
     """The check reads the config of the commit. With no config, the round names no hook."""
     assert form_checks(_proposal("`pre-commit run kube-linter` runs")) == []

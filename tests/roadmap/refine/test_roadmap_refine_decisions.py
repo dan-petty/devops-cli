@@ -22,12 +22,14 @@ from devops_cli.roadmap.refine.refine import (
     render_proposal_section,
     validate_proposal,
 )
+from devops_cli.roadmap.stores.store import RefineRecordKey
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_refine import (
     READY,
     REPO,
     comment_bodies,
     refine_round,
+    require_item,
     seed_with_body,
 )
 
@@ -201,3 +203,61 @@ def test_a_question_for_a_person_waits_on_a_person_with_no_investigation(
         f"- {marked}" in lines[lines.index("### Open questions") :],
         ("Open questions" in comment, "repository secret" in comment),
     ) == ("person", (marked,), 1, True, (True, False))
+
+
+def _investigations(model_fake: ModelFake) -> int:
+    """The count of model calls that the investigation made: only its request holds `open_questions`
+    and the flags of its tools."""
+    return sum('"open_questions"' in call.prompt for call in model_fake.sent)
+
+
+def _refused_with(store: InMemoryRoadmapStore, number: int, finding: str) -> None:
+    """The record of a round whose review refused the proposal with `finding`."""
+    store.set_marks(
+        require_item(store, number),
+        {
+            RefineRecordKey.TRIES: "1",
+            RefineRecordKey.FAILED_CHECK: "judge_refused",
+            RefineRecordKey.FAILURE: finding,
+            RefineRecordKey.JUDGE_FINDINGS: finding,
+            RefineRecordKey.NEXT_STEP: "retry",
+        },
+    )
+
+
+_FALSE_PREMISE_FINDING = (
+    "major `false_premise` at proposal (key_questions): The plan says three templates lack the "
+    'label. Four lack it. Evidence: "three templates"'
+)
+
+
+@pytest.mark.parametrize(
+    ("finding", "runs"),
+    [
+        (_FALSE_PREMISE_FINDING, 1),
+        (_FALSE_PREMISE_FINDING.replace("false_premise", "ignores_existing_code"), 1),
+        (_FALSE_PREMISE_FINDING.replace("false_premise", "spec_delta_wrong"), 0),
+        (None, 0),
+    ],
+    ids=["false-premise", "ignores-existing-code", "other-type", "no-finding"],
+)
+def test_a_retry_with_a_fact_finding_runs_the_investigation_once(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+    finding: str | None,
+    runs: int,
+) -> None:
+    """A review that refuses a proposal for a wrong fact is right, and the one call of a retry has
+    no tool to check the fact. A retry with a finding of the type `false_premise` or
+    `ignores_existing_code` runs the investigation, whose tools read the tree, even when every
+    decision has its source. A first round with no finding, and a finding of another type, do not
+    (#9576)."""
+    number = seed_with_body(store, "Body")
+    if finding is not None:
+        _refused_with(store, number, finding)
+    model_fake.answer(_decision(["src/sample.py"]))
+
+    refine_round(store, git_repo)
+
+    assert _investigations(model_fake) == runs

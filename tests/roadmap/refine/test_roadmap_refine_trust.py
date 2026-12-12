@@ -147,6 +147,14 @@ class _Verifier:
         return Verification(findings=self.findings)
 
 
+@pytest.fixture(autouse=True)
+def investigation_model(model_fake: ModelFake) -> None:
+    """The model of the investigation, which the retry of a `false_premise` or an
+    `ignores_existing_code` finding runs with the tools that check the fact (#9576): it answers
+    with the ready proposal."""
+    model_fake.fallback_route(lambda prompt: '"open_questions"' in prompt, _READY)
+
+
 @pytest.fixture
 def store() -> InMemoryRoadmapStore:
     """A private roadmap, so that no web search runs."""
