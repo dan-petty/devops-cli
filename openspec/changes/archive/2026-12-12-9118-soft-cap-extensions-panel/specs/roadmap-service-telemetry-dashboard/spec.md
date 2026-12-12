@@ -10,3 +10,7 @@ The row `Roadmap job success` of `k8s/devops/dashboards/roadmap-service-telemetr
 #### Scenario: A point with outcome lines
 - **WHEN** a soft-cap point wrote 4 `decision outcome` lines in 7 days and 3 have the result `success`
 - **THEN** the first panel shows 4 for that point and the second shows 0.75
+
+#### Scenario: A point with no success
+- **WHEN** a soft-cap point wrote 2 `decision outcome` lines in 7 days and both have the result `failure`
+- **THEN** the first panel shows 2 for that point and the second shows 0, not a missing bar

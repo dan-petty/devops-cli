@@ -1661,7 +1661,12 @@ def test_the_job_success_row_charts_the_soft_cap_extensions_and_their_success_sh
         assert target["legendFormat"] == "{{point}}"
         for point in POINTS:
             assert point.name.replace(".", "\\.") in target["expr"]
-    assert 'result="success"' in share["targets"][0]["expr"]
+    # The share pads the success count with a zero for each point, so a point with only failed
+    # extensions shows 0 and not a missing bar.
+    padded, denominator = share["targets"][0]["expr"].rsplit(" / ", 1)
+    assert 'result="success"' in padded
+    assert 'result="success"' not in denominator
+    assert f"or on (point) ({denominator} * 0)" in padded
     assert (count["fieldConfig"]["defaults"]["unit"], share["fieldConfig"]["defaults"]["unit"]) == (
         "short",
         "percentunit",
