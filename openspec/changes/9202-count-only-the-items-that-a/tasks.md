@@ -15,9 +15,9 @@
 
 - [ ] 2.1 Add a failing test in `tests/telemetry/test_telemetry_instruments.py`: `INSTRUMENTS` holds `devops_cli_roadmap_parked_items` as a gauge with the unit `1`, and `docs/TELEMETRY.md` lists it.
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k parked`
-- [ ] 2.2 Add `ROADMAP_PARKED_ITEMS` to `src/devops_cli/telemetry/instruments.py` and to its `__all__`, with a description that names the labels `repo` and `phase` and says that a parked item is one that neither the stage row nor the implement row takes.
+- [ ] 2.2 Add `ROADMAP_PARKED_ITEMS` to `src/devops_cli/telemetry/instruments.py` and to its `__all__`, with a description that names the labels `repo` and `phase` and says that a parked item is one that neither the stage row nor the implement row takes. Then run `uv run devops docs generate`, so that `docs/TELEMETRY.md` holds the new row before the test of task 2.1 runs and before the `devops docs check` hook runs on the commit.
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k parked`
-- [ ] 2.3 In `src/devops_cli/telemetry/instruments.py`, append to the description of `ROADMAP_STALLED_ITEMS` that a Ready or Planned item that neither the stage row nor the implement row selects is parked and is not stalled. A test in `tests/telemetry/test_telemetry_instruments.py` reads the description and finds the word `parked`.
+- [ ] 2.3 In `src/devops_cli/telemetry/instruments.py`, append to the description of `ROADMAP_STALLED_ITEMS` that a Ready or Planned item that neither the stage row nor the implement row selects is parked and is not stalled. A test in `tests/telemetry/test_telemetry_instruments.py` reads the description and finds the word `parked`. Run `uv run devops docs generate` again, so that `docs/TELEMETRY.md` holds the same text.
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k stalled`
 - [ ] 2.4 Add a failing test in `tests/github/test_github_metrics.py`: `_emit_item_phases` sends `devops_cli_roadmap_parked_items{repo, phase}` for a phase with a parked item, and sends 0 once for a phase that empties.
   - Verification: `$ uv run pytest -n 4 tests/github/test_github_metrics.py -k parked`
@@ -28,7 +28,11 @@
 
 - [ ] 3.1 In `k8s/devops/monitoring/prometheus-rules-values.yaml`, change the `RoadmapServiceItemStuck` expression from `sum by (repo, phase)` to `max by (repo, phase)`, change the summary to `Count of stalled items of {{ $labels.repo }} in phase {{ $labels.phase }}: {{ printf "%.0f" $value }}`, and say in the description that a parked item does not count.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py`
-- [ ] 3.2 In `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`, add the case of two pod series of 28 for one repository and phase that must give 28, and update the expected summaries to the count form.
+- [ ] 3.2 In `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`, add the case of two pod series of 28 for one repository and phase that must give 28, and update the expected summaries to the count form. After task 3.1 the summary no longer reads `devops_cli_roadmap_oldest_item_number`, so also:
+  - rewrite the header comment (lines 3-4), which says that the alert names the item from the oldest item number series, so that it says that the alert names the count of stalled items;
+  - remove the `devops_cli_roadmap_oldest_item_number` input series from the cases of the group `RoadmapServiceItemStuck` (the cases that name an item number and the case of another job);
+  - rename the case `A stalled item with no number series is named without a number` and the case `A stalled item fires at 1 hour and names its item number, but not before`, so that each name says that the summary holds the count, and give the Planned case the count form of the summary;
+  - keep the cases of `RoadmapIssueTwoBranches` as they are.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py`
 
 ## 4. Update the documents (documents)
@@ -37,7 +41,7 @@
   - Verification: `$ uv run devops docs check`
 - [ ] 4.2 Update the `RoadmapServiceItemStuck` row of `k8s/README.md`: the row says that the phase holds a stalled item, and that a parked item does not count.
   - Verification: `$ uv run devops docs check`
-- [ ] 4.3 Regenerate `docs/TELEMETRY.md` with `uv run devops docs generate`, and commit the new row for `devops_cli_roadmap_parked_items`.
+- [ ] 4.3 Check that `docs/TELEMETRY.md` is up to date. Tasks 2.2 and 2.3 regenerate it, and the new row for `devops_cli_roadmap_parked_items` goes in the same commit as the instrument.
   - Verification: `$ uv run devops docs generate --check`
 
 ## 5. Run the integration checks (checks)
