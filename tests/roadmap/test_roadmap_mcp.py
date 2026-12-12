@@ -19,7 +19,7 @@ from pydantic_ai.models.test import TestModel
 from devops_cli.ai.mcp.remote import build_role_server
 from devops_cli.ai.mcp.roles import ROLE_PLANNING
 from devops_cli.config.settings import (
-    Settings,
+    RoadmapMcpConfig,
     get_mcp_stage_token,
 )
 from devops_cli.exceptions.roadmap import RoadmapMcpUnavailableError
@@ -33,9 +33,18 @@ from tests.support.fakes.mcp_dispatcher import DispatcherFake
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
-def test_default_mcp_settings() -> None:
-    settings = Settings()
-    assert settings.roadmap.mcp.url is None
+def test_mcp_settings_drop_the_url() -> None:
+    """The settings model drops the unread `url` field and keeps the timeout (#9218).
+
+    No code reads the URL setting, and the caller gives the remote URL. The model ignores
+    extra keys, so a user file or a ConfigMap that still holds `url` loads.
+    """
+    leftover = RoadmapMcpConfig.model_validate(
+        {"url": "http://mcp.example.com/mcp", "timeout_seconds": 5}
+    )
+
+    assert RoadmapMcpConfig().timeout_seconds > 0
+    assert ("url" in RoadmapMcpConfig.model_fields, leftover.timeout_seconds) == (False, 5.0)
 
 
 def test_roadmap_mcp_unavailable_error_attributes() -> None:
