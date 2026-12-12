@@ -52,7 +52,7 @@ except BaselineUnreadableError as exc:
     if exc.output:
         logger.warning(
             "The copier render of %s at %s failed: %s",
-            ctx.repo.display,
+            ctx.repo,
             template,
             exc.output,
             exc_info=True,

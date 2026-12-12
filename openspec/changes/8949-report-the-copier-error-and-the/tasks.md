@@ -16,7 +16,7 @@
 
 ## 3. Explain reason and messages
 
-- [ ] 3.1 Add failing tests in `tests/roadmap/test_roadmap_explain.py` for an open issue with a Priority label whose body starts with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`, and for an open issue with a Priority label whose author is in `roadmap.skip_authors`. Assert each job verdict, the title on the onboarding issue, and the onboarding close text.
+- [ ] 3.1 Add failing tests in `tests/roadmap/test_roadmap_explain.py` for an open issue with a Priority label whose body starts with `CONST_ROADMAP_ONBOARD_ISSUE_MARKER`, and for an open issue with a Priority label whose author is in `roadmap.skip_authors`. Assert each job verdict, the title on the onboarding issue, and the onboarding close text. Change the missing-issue case at `tests/roadmap/test_roadmap_explain.py:347` (issue 999) from `item_left_not_item` to `item_left_missing`.
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_explain.py -q`
 - [ ] 3.2 Add `no_item_reason` beside `roadmap_issues` in `src/devops_cli/roadmap/stores/store.py`, add the four messages to `src/devops_cli/lang/en/messages.py`, remove `item_left_not_item`, and use the reason function in `explain_item` with the issue title.
   - Verification: `$ uv run pytest tests/roadmap/test_roadmap_explain.py -q`
@@ -26,14 +26,14 @@
 
 ## 4. Stage selection reason
 
-- [ ] 4.1 Add a failing test in `tests/roadmap/stage/test_roadmap_stage_selection.py` that selects an onboarding issue by number and asserts the onboarding reason, and a test for an issue whose author is in `roadmap.skip_authors`.
+- [ ] 4.1 Add a failing test in `tests/roadmap/stage/test_roadmap_stage_selection.py` that selects an onboarding issue by number and asserts the onboarding reason, and a test for an issue whose author is in `roadmap.skip_authors`. Change the assertion at `tests/roadmap/stage/test_roadmap_stage_selection.py:692` (missing issue 99) from `item_left_not_item` to `item_left_missing`.
   - Verification: `$ uv run pytest tests/roadmap/stage/test_roadmap_stage_selection.py -q`
 - [ ] 4.2 Use `no_item_reason` with `store.issue(number)` in `_named_item` of `src/devops_cli/roadmap/stage/stage.py`.
   - Verification: `$ uv run pytest tests/roadmap/stage/test_roadmap_stage_selection.py -q`
 
 ## 5. Implement selection and re-read reasons
 
-- [ ] 5.1 Add a failing test in `tests/roadmap/implement/test_roadmap_implement_selection.py` that plans an onboarding issue by number and asserts the onboarding reason, a test for an issue whose author is in `roadmap.skip_authors`, and a re-read test in `tests/roadmap/implement/test_roadmap_implement_phases.py`.
+- [ ] 5.1 Add a failing test in `tests/roadmap/implement/test_roadmap_implement_selection.py` that plans an onboarding issue by number and asserts the onboarding reason, a test for an issue whose author is in `roadmap.skip_authors`, and a re-read test in `tests/roadmap/implement/test_roadmap_implement_phases.py`. Change the assertion at `tests/roadmap/implement/test_roadmap_implement_selection.py:764` (missing issue 99) from `item_left_not_item` to `item_left_missing`.
   - Verification: `$ uv run pytest tests/roadmap/implement/test_roadmap_implement_selection.py tests/roadmap/implement/test_roadmap_implement_phases.py -q`
 - [ ] 5.2 Use `no_item_reason` with `store.issue(...)` in `_named` of `src/devops_cli/roadmap/implement/implement.py`, in `RunReport.fresh` of `src/devops_cli/roadmap/implement/implement_report.py`, and in `_fresh` of `src/devops_cli/roadmap/implement/implement_phases.py`.
   - Verification: `$ uv run pytest tests/roadmap/implement/test_roadmap_implement_selection.py tests/roadmap/implement/test_roadmap_implement_phases.py -q`
