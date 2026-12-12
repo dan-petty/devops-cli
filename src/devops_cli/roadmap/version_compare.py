@@ -23,13 +23,13 @@ from devops_cli.roadmap.job_grade import (
     measure_grade,
     share,
 )
+from devops_cli.roadmap.job_grade_report import RESULT_LINE_SELECTOR
 from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, is_first_pass
 
 _ALPHA: Final[float] = 0.05
 _MIN_EFFICIENCY_SUCCESSES: Final[int] = 10
 _EPOCH_ZERO_CUTOFF: Final[int] = 1_000_000_000_000
 _WINDOW_SPAN: Final[timedelta] = timedelta(days=7)
-_SELECTOR: Final[str] = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 _PAIR_RE: Final[re.Pattern[str]] = re.compile(r"([a-z_]+)=([^\s]+)")
 
 
@@ -147,7 +147,7 @@ def read_result_lines(
     limit: int = CONST_LOKI_PAGE_LIMIT,
 ) -> list[VersionAttempt]:
     """Read all pages of result lines from Loki `/loki/api/v1/query_range` (#5175)."""
-    query = f'{_SELECTOR} |= "{LINE_PREFIX}"'
+    query = f'{RESULT_LINE_SELECTOR} |= "{LINE_PREFIX}"'
     if job:
         query += f" |~ `job={re.escape(job)} `"
     if repo is not None:

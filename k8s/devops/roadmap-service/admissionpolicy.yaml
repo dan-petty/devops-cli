@@ -13,8 +13,9 @@
 # only the plain env values of cronjob-stage.yaml and of `stage_job_env` with a token for the
 # repository of `--repo` on each container, 2 retries only after exit 75 (eviction or retryable
 # failure) or a disruption, exit 1 for non-retryable failures, the deadline of the template, the
-# stage resources and the component `roadmap-stage`. The one-container shape of a stage Job passes only on an UPDATE, so a Job of
-# the old template that the Service patches or deletes keeps working.
+# stage resources and the component `roadmap-stage`. The one-container shape of a stage Job
+# passes only on an UPDATE, so a Job of the old template that the Service patches or deletes
+# keeps working.
 # The pod keeps the label `app.kubernetes.io/name: devops-cli-job`, because the NetworkPolicies of
 # the stack select pods by that label: a Job pod with the label of the Service would take its
 # egress to the API server. A runner Job runs its pod once, sets `priorityClassName: batch`,
@@ -206,7 +207,7 @@ spec:
         e.valueFrom.secretKeyRef.key == "sweep")) &&
         (!variables.phases || (c.name == "agent") ==
         (e.name == "DEVOPS_CLI_AI_API_KEY")))))
-      message: An env entry must not use valueFrom, except that runner and stage Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and the Valkey password key.
+      message: An env entry must not use valueFrom, except that runner and stage Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD from Secret valkey-roadmap-auth (key sweep). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, the Valkey password key and DEVOPS_CLI_ROADMAP_STATE_PASSWORD.
       reason: Forbidden
     # A stage Job of the Service runs the stage job of one item and nothing else, with the keys of
     # the Secret. `devops k8s run-job` of a person is not evaluated, so this rule does not limit it.

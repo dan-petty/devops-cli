@@ -804,9 +804,9 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         source=(
             "Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of "
             "its runner Job; a phase that an error stops writes `failed`, and mode `off` writes "
-            "no line (#8889). The grade reads only the lines of the `prepare` and `publish` "
-            "phases: not the line of a scheduled run (container `main`) or of a failed `agent` "
-            "phase (#9542)."
+            "no line (#8889). The grade reads the line of a scheduled run (container `main`) and "
+            "of the `prepare` and `publish` phases, not the `failed` line of an `agent` phase "
+            "(#9542)."
         ),
         results="`synced`, `planned`, `partial`, `failed`",
         counts_and_names="`groups`, `filed`, `edited`, `closed`",
@@ -815,8 +815,7 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.PAGES_HEALTH,
         source=(
             "Each repository run of `devops roadmap step pages-health`; mode `off` writes no line "
-            "(#8889). The grade does not read the line yet, because the run is in the container "
-            "`main` (#9542)."
+            "(#8889). The grade reads the line from the container `main` (#9542)."
         ),
         results="`synced`, `planned`, `partial`, `failed`",
         counts_and_names="`groups`, `filed`, `edited`, `closed`",

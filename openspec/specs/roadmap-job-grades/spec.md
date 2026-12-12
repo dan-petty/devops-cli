@@ -67,7 +67,7 @@ For each workflow and repository the report SHALL give the counts, `p`, the inte
 - **THEN** `devops docs check` names the page as out of date
 
 ### Requirement: The report reads the result lines of the Service and the Job pods, in both forms
-Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `prepare` and `publish` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and an old plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant, and each query of the dashboard row `Roadmap Job Success` SHALL start with it.
+Each query of `devops roadmap eval grades` SHALL select the containers `service`, `stage`, `prepare`, `publish` and `main` of `devops`, SHALL count only a line that starts with `roadmap job result:` after the parse, and SHALL parse a JSON line by its `message` field and an old plain line as it is. A plain line SHALL NOT make Loki refuse a query. The base of the queries SHALL be one constant that the dashboard and the recording rules use.
 
 #### Scenario: A JSON line of the Service and a JSON line of a Job pod
 - **WHEN** Loki holds one JSON line of the Service with `job=implement`, and one JSON line on stderr of a stage Job pod with `job=stage`, both with the result line in `message`
@@ -78,12 +78,16 @@ Each query of `devops roadmap eval grades` SHALL select the containers `service`
 - **THEN** the report counts it as one more attempt of `stage`
 
 #### Scenario: A line in the log of a runner pod
-- **WHEN** Loki also holds a plain result line in the container `runner` of a Job pod
+- **WHEN** Loki also holds a plain result line in the container `runner` or `agent` of a Job pod
 - **THEN** the report does not count that line
+
+#### Scenario: A line of a scheduled step
+- **WHEN** Loki holds one `failed` line of `grade_check` and one of `pages_health` in the container `main` of an Argo workflow pod
+- **THEN** the report gives 1 attempt to each of `grade_check` and `pages_health`
 
 #### Scenario: The dashboard reads the same lines
 - **WHEN** a panel of the row `Roadmap Job Success` reads the result lines
-- **THEN** its query starts with the base of the report
+- **THEN** its query starts with the base of the report, and so does each Loki recording rule for the result lines
 
 ### Requirement: One workflow label records each verdict of a bot pull request
 The package SHALL declare the workflow labels `verdict/mergeable`, `verdict/fix-implementation`, `verdict/discard-plan`, `verdict/discard-implementation` and `verdict/issue-changed`. A plan pull request SHALL read `verdict/fix-implementation` and `verdict/discard-plan`, and a delivery pull request SHALL read `verdict/fix-implementation` and `verdict/discard-implementation`. Both kinds SHALL read `verdict/mergeable` and `verdict/issue-changed`.
