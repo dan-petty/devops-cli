@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.338.1](https://github.com/dan-petty/devops-cli/compare/v0.338.0...v0.338.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#9544](https://github.com/dan-petty/devops-cli/issues/9544)) ([ffe9611](https://github.com/dan-petty/devops-cli/commit/ffe9611ecfc0448cd63ca033301b511c032813a9))
+* **deps:** update @fission-ai/openspec to v2.4.0 ([#9543](https://github.com/dan-petty/devops-cli/issues/9543)) ([495b0ca](https://github.com/dan-petty/devops-cli/commit/495b0ca813907e2b40bd7ec93fbf52ddcc5858c6))
+* **deps:** update dan-petty/devtools Docker tag to v1.13.2 ([#9539](https://github.com/dan-petty/devops-cli/issues/9539)) ([8503c1d](https://github.com/dan-petty/devops-cli/commit/8503c1ddf9b4db76d698d309a661d885fc1a5731))
+
 ## [0.338.0](https://github.com/dan-petty/devops-cli/compare/v0.337.2...v0.338.0) (2026-12-12)
 
 
