@@ -13,13 +13,13 @@ import shlex
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from markdown_it import MarkdownIt
 from ruamel.yaml import YAML
 
 from devops_cli.core.command_resolver import ArgvToken, cited_command_length, resolve_devops_argv
 from devops_cli.docs.markdown_argv_collector import collect_markdown_argv_references
 from devops_cli.docs.source_argv_collector import ArgvChoice
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.markdown import commonmark_parser
 
 # The stages of a hook by name, with the names that older configs wrote (pre-commit.com/#hooks-stages).
 _STAGE_ALIASES: Final[Mapping[str, str]] = {
@@ -29,7 +29,6 @@ _STAGE_ALIASES: Final[Mapping[str, str]] = {
 }
 _DEFAULT_STAGE: Final[str] = "pre-commit"
 _CODE_SPAN_RE: Final[re.Pattern[str]] = re.compile(r"`[^`\n]*`")
-_MARKDOWN: Final[MarkdownIt] = MarkdownIt("commonmark")
 # A plain-text command starts with the explicit form, so a word of prose gives no command.
 _PLAIN_DEVOPS_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w./-])uv\s+run\s+devops\b([^\n`]*)")
 _PRE_COMMIT_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w./-])pre-commit\s+run\b([^\n`]*)")
@@ -110,28 +109,44 @@ def _whole(needle: str) -> str:
     return rf"(?<![\w-]){re.escape(needle)}(?![\w-])"
 
 
-def _code_spans(text: str) -> list[str]:
-    """The content of each code span of `text`, as CommonMark reads the spans: a run of backticks
-    opens a span and the next run of the same length closes it, so plain words between two spans
-    are not in a span."""
-    return [
-        child.content
-        for token in _MARKDOWN.parse(text)
-        for child in token.children or ()
-        if child.type == "code_inline"
-    ]
+def _code_spans(text: str) -> list[tuple[int, int, str]]:
+    """Each code span of `text` as the start and end of its content in `text`, and the content, as
+    CommonMark reads the spans: a run of backticks opens a span and the next run of the same length
+    closes it, so plain words between two spans are not in a span. The parser gives the content and
+    the marks of a span but no offset, so each span is found after the end of the span before it. A
+    span that this search cannot find has the offsets -1, so it holds no word of the text."""
+    spans: list[tuple[int, int, str]] = []
+    cursor = 0
+    for token in commonmark_parser().parse(text):
+        for child in token.children or ():
+            if child.type != "code_inline":
+                continue
+            body = re.escape(child.content).replace(r"\ ", r"[ \n]")
+            mark = re.escape(child.markup)
+            found = re.compile(rf"(?<!\\){mark}(?!`) ?({body}) ?{mark}(?!`)").search(text, cursor)
+            if found is None:
+                spans.append((-1, -1, child.content))
+                continue
+            spans.append((found.start(1), found.end(1), child.content))
+            cursor = found.end()
+    return spans
 
 
 def _is_exempt(needle: str, text: str, exempt_text: str, *, in_code: bool = False) -> bool:
     """Whether the command that `needle` names (`devops <group>`, or the id of a hook) is no proof
     that must run: the text that states the requirement names it, a negation stands before it, or
-    a target mark follows it. The needle is a whole word. With `in_code`, the requirement must
-    name it in code marks, as a hook id is often an ordinary word."""
+    a target mark follows it. The needle is a whole word. With `in_code`, each of the three rules
+    reads the needle only inside a code span, as a hook id is often an ordinary word."""
     named = re.compile(_whole(needle))
-    places = _code_spans(exempt_text) if in_code else [exempt_text]
-    if any(named.search(place) for place in places):
+    if in_code:
+        if any(named.search(content) for _, _, content in _code_spans(exempt_text)):
+            return True
+        spans = _code_spans(text)
+    elif named.search(exempt_text):
         return True
-    for match in re.finditer(_whole(needle), text):
+    for match in named.finditer(text):
+        if in_code and not any(start <= match.start() < end for start, end, _ in spans):
+            continue
         before = text[: match.start()].rsplit("\n", 1)[-1]
         after = text[match.end() :]
         closed = after.split("`", 1)[1] if "`" in after else after

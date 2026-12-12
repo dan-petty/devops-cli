@@ -177,6 +177,17 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
             "The `` ` `` and sloth-render `b` SHALL pass.",
             True,
         ),
+        ("`pre-commit run check` runs and no check fails", "The item SHALL pass.", True),
+        ("`pre-commit run test` runs and not one test is red", "The item SHALL pass.", True),
+        (
+            "`pre-commit run check` runs; the check (target) is skipped",
+            "The item SHALL pass.",
+            True,
+        ),
+        ("`pre-commit run test` runs; test (example) is skipped", "The item SHALL pass.", True),
+        ("a page with no `pre-commit run check` is read", "The item SHALL pass.", False),
+        ("`pre-commit run check` (target) runs", "The item SHALL pass.", False),
+        ("a page with no ``pre-commit run check`` is read", "The item SHALL pass.", False),
     ],
     ids=[
         "named-by-the-requirement",
@@ -193,6 +204,13 @@ def test_a_pre_commit_command_names_a_hook_that_runs_in_its_stage(when: str, fai
         "plain-word-between-two-code-spans",
         "id-inside-one-code-span-among-others",
         "plain-word-after-a-code-span-of-backticks",
+        "plain-word-after-a-negation-check",
+        "plain-word-after-a-negation-test",
+        "plain-word-before-a-target-mark-check",
+        "plain-word-before-an-example-mark-test",
+        "code-span-after-a-negation",
+        "code-span-before-a-target-mark",
+        "code-span-of-double-backticks-after-a-negation",
     ],
 )
 def test_a_hook_that_the_requirement_names_needs_no_resolution(
