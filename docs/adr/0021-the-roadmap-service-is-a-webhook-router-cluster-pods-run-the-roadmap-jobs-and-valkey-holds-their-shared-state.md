@@ -352,3 +352,7 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 
 2026-12-03: Superseded by ADR 0047, ADR 0048 and ADR 0049.
 2026-12-04: Fact out of date: the rows `fix-plan` and `plan_drift`, the label `verdict/fix-plan` and the job `Plan Check` are gone (#8039).
+
+2026-12-11: Living detail moved to docs/TELEMETRY.md (#8023).
+
+2026-12-11: Fact out of date: OTLP series keep the service.instance.id of each pod; no pod label is dropped (#8023).
