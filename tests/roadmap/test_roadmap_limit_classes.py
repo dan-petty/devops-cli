@@ -926,6 +926,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the window of the useful-share metric after an answer; cuts no run",
     ),
+    "CONST_ROADMAP_RESOLVE_ROTATION_SECONDS": (
+        "other",
+        "the period of the resolve schedule that moves the start of the row (#9456); cuts no run",
+    ),
     "DEFAULT_ROADMAP_RESOLVE_LIMIT": (
         "setting",
         "the items with open questions that one scheduled resolve run answers (#4809)",
