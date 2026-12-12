@@ -102,7 +102,7 @@ def run_incident_step(
 
 def dry_run_incident_step(repo: str) -> IncidentStepResult:
     """The requests that a run of the step sends, and the writes that `--confirm` adds in mode
-    `on`, with no request sent."""
+    `on`, with no request sent. In mode `plan`, `--confirm` adds no write."""
     config = load_settings().roadmap.incident
     if config.mode == "off":
         return IncidentStepResult(repo=repo, mode=config.mode)
@@ -110,7 +110,7 @@ def dry_run_incident_step(repo: str) -> IncidentStepResult:
         repo=repo,
         mode=config.mode,
         requests=_planned_reads(repo, config),
-        write_requests=_planned_writes(repo),
+        write_requests=_planned_writes(repo) if config.mode == "on" else (),
     )
 
 
@@ -139,7 +139,8 @@ def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedReq
                 ),
             )
         )
-    signal = "a trigger fires"
+    # A run without `--confirm`, or in mode `plan`, returns before these reads.
+    signal = "`--confirm` in mode `on`, and a trigger fires"
     reads.append(
         planned_session_read(
             f"/repos/{repo}/releases?per_page=5", f"releases of {repo}", condition=signal

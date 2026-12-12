@@ -9,7 +9,7 @@
 
 ## 2. The incident step runs with no shared state (behavior)
 
-- [x] 2.1 Write the failing tests in `tests/commands/test_roadmap_step_incident.py`: with `valkey-roadmap` that holds no sentinel and a firing critical alert, `devops roadmap step incident --confirm` opens the incident issue in the first repository of `service.repos`, sends no command to the store and leaves no request gate; a run with no signal sends no GitHub request; mode `on` without `--confirm` writes nothing; `--dry-run` sends no request; a refused Alertmanager read exits 1; the step evaluates no repository trigger.
+- [x] 2.1 Write the failing tests in `tests/commands/test_roadmap_step_incident.py`: with `valkey-roadmap` that holds no sentinel and a firing critical alert, `devops roadmap step incident --confirm` opens the incident issue in the first repository of `service.repos`, sends no command to the store and leaves no request gate; a run with no signal sends no GitHub request; mode `on` without `--confirm` writes nothing; `--dry-run` sends no request; a refused Alertmanager read, or one with no answer, exits 1; the step evaluates no repository trigger.
   - Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_step_incident.py`
 - [x] 2.2 Add `src/devops_cli/roadmap/steps/incident.py` and `src/devops_cli/commands/roadmap_step_incident.py`, register the step in `src/devops_cli/commands/roadmap_step.py`, add its help texts, and regenerate the documents.
   - Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_step_incident.py tests/commands/test_roadmap_step.py`
@@ -36,7 +36,8 @@
 ## Workflow follow-up
 
 - Pending an agent: merge the dan-petty/homelab pull request that adds the ingress peer of `app.kubernetes.io/name=roadmap-incident` from namespace `devops` on TCP 9093 before this pull request is pushed.
-- Pending an agent: after the release reaches the cluster, run `kubectl --context homelab-k3s -n devops get cronjob roadmap-incident -o jsonpath='{.status.lastSuccessfulTime}'` and `kubectl --context homelab-k3s -n devops logs job/<last job>`, and post the time and the JSON result line in one comment on the item: the time within the last 20 minutes and a result with `mode` `on`.
+- Pending an agent: after the release reaches the cluster, run `kubectl --context homelab-k3s -n devops get cronjob roadmap-incident -o jsonpath='{.status.lastSuccessfulTime}'` and `kubectl --context homelab-k3s -n devops logs job/<last job>`, and post the time, the JSON result line and the assignee of a new incident issue in one comment on the item: the time within the last 20 minutes, a result with `mode` `on`, and the login of `roadmap.incident.commander` as the assignee of the next incident issue that opens (#9532).
 - Pending an agent: after the release is live, file a dan-petty/homelab item that removes the Alertmanager ingress peer of `roadmap-service`.
+- Pending an agent: file a devops-cli item that proposes a `ROW_TOKEN_PERMISSIONS` set for the incident step (issues write, contents and metadata read); a new set needs an owner approval.
 - Pending a person: make sure that a GitHub "assigned" notification reaches a device (mail or GitHub Mobile).
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

@@ -15,10 +15,12 @@
 # policy of namespace monitoring in dan-petty/homelab admits the pod label
 # `app.kubernetes.io/name: roadmap-incident`.
 #
-# The timeouts nest: each HTTP request (DEFAULT_HTTP_TIMEOUT_SECONDS) < `activeDeadlineSeconds`
-# (480 s) < the schedule interval (600 s) < the token life (3600 s). A failed read exits 1, so the
-# Job ends Failed and KubeJobFailed fires; `kube_cronjob_status_last_successful_time` shows the
-# last run that ended well.
+# The timeouts nest: each Alertmanager read waits at most 60 s for an answer
+# (CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS), and each GitHub read at most 60 s
+# (DEFAULT_GH_SESSION_READ_TIMEOUT_SECONDS). Each read bound < `activeDeadlineSeconds`
+# (480 s) < the schedule interval (600 s) < the token life (3600 s). A read that fails or gets no
+# answer exits 1 with an error line, so the Job ends Failed and KubeJobFailed fires;
+# `kube_cronjob_status_last_successful_time` shows the last run that ended well.
 apiVersion: batch/v1
 kind: CronJob
 metadata:

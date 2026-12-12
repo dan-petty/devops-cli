@@ -12,7 +12,7 @@ The responder runs inside the component that failed. The rows `incident` and `in
 2. A plain CronJob `roadmap-incident` (`k8s/devops/cronjob-roadmap-incident.yaml`) runs the step every 10 minutes, outside the Service. It takes the App key through `secretKeyRef` only, and it has no model key, no `valkey-client` label and no ServiceAccount token.
 3. A NetworkPolicy `roadmap-incident-egress` lets the pods of the CronJob reach Alertmanager in namespace `monitoring` on TCP 9093, and nothing more. The perimeter policy already gives DNS, OTLP and public HTTPS.
 4. The Service loses the row `incident_cluster` and its adapter. The row `incident`, with the triggers of each repository, stays. No Service code reads Alertmanager after the change, so the egress rule of the Service to TCP 9093 goes away.
-5. A new setting, `roadmap.incident.commander`, holds a GitHub login, with no default. `raise_incident_alarm` assigns this login when it opens an incident issue, so GitHub notifies the owner on a path that is not the chat channel. `k8s/devops/configmap.yaml` sets it to the owner login.
+5. A new setting, `roadmap.incident.commander`, holds a GitHub login, with no default. `raise_incident_alarm` assigns this login when it opens an incident issue, so GitHub notifies the owner on a path that is not the chat channel. When GitHub cannot assign the login, the issue opens with no assignee, and the job logs a warning. `k8s/devops/configmap.yaml` sets it to the owner login.
 6. ADR 0069 amends ADR 0047: the step leaves the Service pod, and its requests do not count in the shared budget.
 
 ## Capabilities
@@ -56,7 +56,7 @@ Each premise holds in the tree of this plan (probes of 2026-12-12):
 - After the change, `fetch_alertmanager_state` has one caller path, `run_incident_job` with `include_global_triggers=True`, and only the step uses it. The row `incident` sets `include_global_triggers=False`. `rg -n -i alertmanager src` finds no other reader of the Alertmanager API.
 - The live overrides ConfigMap holds no key under `roadmap.incident` and no `service.lanes`, so no live key names the removed row and no settings key is removed.
 - `uv run python -c "from devops_cli.roadmap.run import NO_MODEL_ROWS, DEFAULT_DUE_TABLE; print(len(NO_MODEL_ROWS), len(DEFAULT_DUE_TABLE))"` prints `16 19`, so the change makes them 15 and 18.
-- GitHub's "Create an issue" API takes `assignees`, a list of logins, and drops an assignee that cannot take the issue with no error.
+- GitHub's "Create an issue" API takes `assignees`, a list of logins. It refuses the issue with HTTP 422 when it cannot assign a login, so the job first reads `GET /repos/{repo}/assignees/{login}`. It drops the assignees with no error only when the caller has no push access.
 
 ## Existing Tool Considered
 

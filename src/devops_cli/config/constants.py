@@ -4544,6 +4544,11 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+# The read bound of each Alertmanager read of the incident triggers (#9469): the longest wait for
+# each part of an answer. It is shorter than `activeDeadlineSeconds` of CronJob `roadmap-incident`,
+# with a margin, so a read that gets no answer fails the step with its error line, and the deadline
+# does not kill the pod with no diagnostic.
+CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

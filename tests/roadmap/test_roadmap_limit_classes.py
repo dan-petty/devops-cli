@@ -642,6 +642,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "open items that may cite one path before the citation shows no shared cause",
     ),
+    "CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS": (
+        "kept",
+        "an Alertmanager read with no answer fails the incident step before its Job deadline (#9469)",
+    ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",
         "ends a consolidate run before the 900 s MCP tool limit (#4856)",

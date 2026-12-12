@@ -77,12 +77,17 @@ The step SHALL write only when `roadmap.incident.mode` is `on` and `--confirm` i
 
 ### Requirement: A failed Alertmanager read fails the incident step
 
-The step SHALL print one error line and exit 1 when the Alertmanager read fails, so the Job of the CronJob ends `Failed`.
+The step SHALL print one error line and exit 1 when the Alertmanager read fails, so the Job of the CronJob ends `Failed`. Each Alertmanager read SHALL wait at most `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` for an answer, so a read with no answer fails the step before `activeDeadlineSeconds` of the Job stops the pod.
 
 #### Scenario: Alertmanager refuses the connection
 
 - **WHEN** the test `test_step_exits_1_when_alertmanager_refuses` runs the step while the Alertmanager read raises `httpx2.ConnectError`
 - **THEN** the step exits 1 and opens no issue
+
+#### Scenario: Alertmanager sends no answer
+
+- **WHEN** the test `test_step_exits_1_when_alertmanager_does_not_answer` runs the step with a short read bound against a loopback listener that takes the connection and sends no answer
+- **THEN** the step prints one error line that names the timeout and exits 1
 
 ### Requirement: The incident commander is the assignee of a new incident issue
 

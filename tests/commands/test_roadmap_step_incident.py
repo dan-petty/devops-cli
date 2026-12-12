@@ -4,10 +4,11 @@ outside the rounds of the Service (#9469, ADR 0069)."""
 from __future__ import annotations
 
 import json
+import socket
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
 import pytest
@@ -30,6 +31,8 @@ _SECOND_REPO = "octocat/Spoon-Knife"
 _AM_URL = "http://alertmanager.example.com:9093"
 _GH_API = "https://api.github.com"
 _ISSUE_NUMBER = 900
+# The read bound of the test of a silent Alertmanager, so that the test ends at once.
+_SHORT_READ_SECONDS: Final = 0.05
 
 
 @pytest.fixture(autouse=True)
@@ -237,6 +240,56 @@ def test_step_dry_run_names_the_assignee_check_of_the_commander(
     assert result.exit_code == 0, result.output
     assert web.sent == []
     assert f"/repos/{_REPO}/assignees/octocat" in result.output
+
+
+def test_step_dry_run_in_mode_plan_gives_the_confirm_condition_and_no_write(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """A run in mode `plan`, or a run without `--confirm`, returns before the GitHub reads of a
+    signal, and `--confirm` adds no write in mode `plan`. So `--dry-run` gives these reads the
+    condition `--confirm` in mode `on`, and lists no write (#9469)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "plan", "alertmanager_url": _AM_URL}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    releases = [line for line in result.output.splitlines() if f"/repos/{_REPO}/releases" in line]
+    assert len(releases) == 1, result.output
+    assert "`--confirm` in mode `on`" in releases[0]
+    assert f"new incident issue in {_REPO}" not in result.output
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_exits_1_when_alertmanager_does_not_answer(
+    cli: Cli, config: Callable[..., Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An Alertmanager that takes the connection and sends no answer stops the step at the read
+    bound of the step, here made short. The step prints one error line and exits 1, so the read
+    ends before `activeDeadlineSeconds` of the CronJob kills the pod with no diagnostic (#9469)."""
+    from devops_cli.roadmap import incident as incident_mod
+
+    monkeypatch.setattr(
+        incident_mod, "CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS", _SHORT_READ_SECONDS
+    )
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        config(
+            service={"repos": [_REPO]},
+            roadmap={"incident": {"mode": "on", "alertmanager_url": f"http://127.0.0.1:{port}"}},
+        )
+
+        result = cli("roadmap", "step", "incident", "--confirm")
+
+    assert result.exit_code == 1
+    assert "Could not evaluate the incident triggers" in result.output
+    assert "timed out" in result.output
+    assert "Traceback" not in result.output
 
 
 @pytest.mark.usefixtures("incident_on")
