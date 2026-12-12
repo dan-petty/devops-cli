@@ -7,7 +7,12 @@ The rule group `ai-spend` in `k8s/devops/monitoring/prometheus-rules-values.yaml
 #### Scenario: The group and the README
 
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs `promtool check rules` over the group `ai-spend`
-- **THEN** the three alerts validate with severity `warning`, each spend alert reads `litellm_spend_metric_total`, and `k8s/README.md` holds a row for each alert whose first step is to read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job
+- **THEN** the three alerts validate with severity `warning`, each spend alert reads `litellm_spend_metric_total`, and `k8s/README.md` holds a row for each alert. The rows of `ClaudeSpendDailyHigh` and `HostedSpendDailyHigh` have a first step to read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job
+
+#### Scenario: The runbook row of the coverage alert
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs `check_alerting_table` over the real tree
+- **THEN** `k8s/README.md` holds a row for `AiSpendTelemetryCoverageLow` whose first step names the counter `devops_cli_ai_spend_usd_total{provider="gateway"}`, the labels `provider` and `job`, and the path of #9034 that the stage Jobs needed, and the row does not tell the reader to find a caller by the `end_user` label
 
 ### Requirement: A high Claude spend warns
 
