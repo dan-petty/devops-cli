@@ -8,8 +8,11 @@ test of the selector and of the parse of the two forms of a line reads the lines
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -44,6 +47,8 @@ from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
 from tests.support.roadmap_job_grades import (
+    AGENT_STREAM,
+    ARGO_STEP_STREAM,
     GRADES_REPO,
     LOKI_URL,
     QUERY_PATH,
@@ -406,6 +411,63 @@ def test_a_runner_line_and_a_line_that_names_the_prefix_count_no_attempt(
     report = grade_report(GradeWindow.D7, None, LOKI_URL)
 
     assert [(row.job, row.all_attempts) for row in report.workflows if row.all_attempts] == []
+
+
+def test_the_report_counts_the_line_of_a_scheduled_step_in_the_container_main_once(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The scheduled steps run in an Argo `container:` template, which Argo names `main`. Their
+    failed lines count in their jobs (#9542). The lines of the containers `agent` and `runner`
+    stay out: they hold the output of tests."""
+    grade_check, pages_health = written_records(
+        caplog, (RoadmapJob.GRADE_CHECK, "failed"), (RoadmapJob.PAGES_HEALTH, "failed")
+    )
+    loki = LokiFake()
+    loki.push(ARGO_STEP_STREAM, grade_check.getMessage())
+    loki.push(ARGO_STEP_STREAM, pages_health.getMessage())
+    loki.push(AGENT_STREAM, pages_health.getMessage())
+    loki.push(RUNNER_STREAM, grade_check.getMessage())
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+
+    assert {(row.job, row.repo): row.all_attempts for row in report.workflows if row.repo} == {
+        ("grade_check", GRADES_REPO): 1,
+        ("pages_health", GRADES_REPO): 1,
+    }
+
+
+def test_the_recording_rules_and_the_dashboard_read_the_result_lines_with_the_report_selector() -> (
+    None
+):
+    """A selector that differs gives a recording rule or a panel that counts other lines than the
+    grade does (#9542). Each query of them for the result lines starts with the selector."""
+    from devops_cli.roadmap.job_grade_report import RESULT_LINE_SELECTOR
+
+    rules = Path("k8s/devops/monitoring/loki-rules-values.yaml").read_text(encoding="utf-8")
+    dashboard = json.loads(
+        Path("k8s/devops/dashboards/roadmap-service-telemetry.json").read_text(encoding="utf-8")
+    )
+    panel_queries = [
+        target["expr"]
+        for panel in _panels(dashboard)
+        for target in panel.get("targets", [])
+        if f'|= "{LINE_PREFIX}' in target.get("expr", "")
+    ]
+    rule_selectors = re.findall(r'(\{namespace="devops"[^}]*\}) \|= "' + LINE_PREFIX, rules)
+
+    assert (
+        len(rule_selectors) > 0,
+        len(panel_queries) > 0,
+        {*rule_selectors},
+        [query for query in panel_queries if RESULT_LINE_SELECTOR not in query],
+    ) == (True, True, {RESULT_LINE_SELECTOR}, [])
+
+
+def _panels(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each panel of `node`, also the panels that a collapsed row holds."""
+    panels = list(node.get("panels", []))
+    return [found for panel in panels for found in (panel, *_panels(panel))]
 
 
 def test_a_refused_query_raises_the_loki_error(web: WebFake) -> None:
@@ -1379,9 +1441,6 @@ def test_the_refine_row_counts_failed_checks_and_keeps_classes_and_fields(
 ) -> None:
     """`refine` failure lines with `failed_1` and `infra=false` populate `failed_checks` beside
     `top_classes` without hiding `none` or changing `_FIELDS` (#8197)."""
-    import json
-    from pathlib import Path
-
     from devops_cli.roadmap.job_grade_report import RESULT_LINES
 
     caplog.clear()

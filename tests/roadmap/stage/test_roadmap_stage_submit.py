@@ -494,6 +494,30 @@ def test_a_failed_create_releases_the_check_out_and_the_claim(
     ) == ([], None)
 
 
+def test_a_refused_create_writes_one_failed_line_with_a_class_that_is_no_infra_cut(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A policy refusal of the create (HTTP 403) is a fault of the configuration, not of the
+    infrastructure. The attempt writes its one `failed` line, so the grade counts it (#9575)."""
+    seed_stageable(store)
+    kube.custom_objects.fail("create_namespaced_custom_object", api_exception(403, "Forbidden"))
+
+    with (
+        caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"),
+        pytest.raises(ClusterJobError, match="HTTP 403"),
+    ):
+        _round(store, stage_repo)
+
+    assert [
+        (fields["job"], fields["item"], fields["result"], fields["class"], fields["infra"])
+        for fields in result_fields(caplog)
+    ] == [("stage", "#1", "failed", "refused_tool", "false")]
+    assert [fields["unit"] for fields in result_fields(caplog)] == [_name(store)]
+
+
 def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
 ) -> None:

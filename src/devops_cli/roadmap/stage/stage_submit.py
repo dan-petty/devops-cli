@@ -89,11 +89,12 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import service_claim, service_release
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.job_launcher import model_slots
-from devops_cli.roadmap.job_result import LINE_PREFIX
+from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.stage.stage import (
     StageFailure,
     StagePlan,
+    StageResult,
     StageTarget,
     StageWriter,
     emit_stage_results,
@@ -337,6 +338,17 @@ def _submit(
         return "existed"
     except ClusterJobError:
         service_release(store, item.number, dict.fromkeys(_CHECK_OUT))
+        # The API refused the create, as a policy does: a fault of the configuration, not a cut
+        # of the infrastructure. The attempt has no Job, so no check-in writes its line (#9575).
+        log_job_result(
+            RoadmapJob.STAGE,
+            repo,
+            item.number,
+            StageResult.FAILED.value,
+            failure=FailureClass.REFUSED_TOOL,
+            effort=item_effort(item),
+            unit=name,
+        )
         raise
     return "created"
 

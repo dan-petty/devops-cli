@@ -305,15 +305,18 @@ INFRA_SHARE: Final = 0.20
 
 # The streams of the result lines (`docs/roadmap/job-success.md`), by the container of each unit
 # that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
-# since #6814). The container `agent` of a phased Job, the container `runner` of a one-container
-# runner pod and the other pods that run a coding agent stay out, because their logs hold the
-# output of tests. Of the runner Jobs, only the docs-audit Job writes a result line, from
-# `prepare` and `publish` (#8889), which the selector reads; its `failed` line from `agent` when a
-# check tool fails stays out. The Service logs the result line of a fix-checks or implement
-# runner Job itself. The scheduled steps (`grade_check`, `docs_audit`, `pages_health`) write from
-# the Argo container `main`, which stays out too (#9542). A stream that OpenTelemetry exports has
-# no label `namespace`, so no line counts twice (#5556).
-RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
+# since #6814) and the step of an Argo `container:` template, which Argo names `main`: the
+# scheduled steps `grade_check`, `docs_audit` and `pages_health` (#9542). The container `agent` of
+# a phased Job, the container `runner` of a one-container runner pod and the other pods that run a
+# coding agent stay out, because their logs hold the output of tests, which can hold copies of
+# result lines. Of the runner Jobs, only the docs-audit Job writes a result line, from `prepare`
+# and `publish` (#8889), which the selector reads; its `failed` line from `agent` when a check
+# tool fails stays out. The Service logs the result line of a fix-checks or implement runner Job
+# itself. A stream that OpenTelemetry exports has no label `namespace`, so no line counts twice
+# (#5556).
+RESULT_LINE_SELECTOR: Final = (
+    '{namespace="devops", container=~"service|stage|prepare|publish|main"}'
+)
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
 # line as JSON with the line in `message`, and a Job pod does the same. `json` gives the
 # message. The fallback keeps an old plain line readable: it gets an error label, which `drop`
