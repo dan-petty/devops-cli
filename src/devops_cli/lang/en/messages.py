@@ -1967,6 +1967,11 @@ class PRMessages:
     form_template_text: str = (
         "The body keeps the comment of the template, `<!-- -->`. Delete it and write the real text."
     )
+    form_refs_footer: str = (
+        "The line `{line}` of the final paragraph starts with `Refs #`. release-please writes "
+        "such a line as a closing reference in the release pull request, so GitHub closes that "
+        "issue when it merges. Name the issue in a sentence of the body instead."
+    )
     form_issue_title_type: str = (
         "The title of the issue, `{title}`, has no Conventional Commit type, so the title of the "
         "pull request has none."

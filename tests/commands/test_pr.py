@@ -302,6 +302,18 @@ def _pre_merge(github: _GitHub) -> None:
             "GitHub lists at most 300 files of one comparison",
         ),
         (_pre_merge, (), 1, "Run the live move"),
+        (
+            lambda g: g.pull(_pr(body=f"{_BODY}\n\nRefs #8889")),
+            (),
+            1,
+            "Refs #8889",
+        ),
+        (
+            lambda g: g.pull(_pr(body=f"Refs #8889\n\n{_BODY}")),
+            (),
+            0,
+            "PR #335 satisfies merge readiness: 0 conflicts, 0 unresolved threads.",
+        ),
     ],
     ids=[
         "ready",
@@ -324,6 +336,8 @@ def _pre_merge(github: _GitHub) -> None:
         "not-grounded",
         "compare-at-the-file-limit",
         "step-before-the-merge",
+        "refs-footer",
+        "refs-line-above-the-final-paragraph",
     ],
 )
 def test_check_readiness_prints_the_verdict_and_exits_on_it(

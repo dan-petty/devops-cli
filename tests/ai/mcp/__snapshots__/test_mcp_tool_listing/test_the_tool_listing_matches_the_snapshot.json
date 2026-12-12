@@ -4555,7 +4555,7 @@
     }
   },
   "pr_check_readiness": {
-    "description": "Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding\nand draft readiness.\n\nGrounding applies where the base holds openspec/changes/. The PR targets the default branch.\nIt closes one or more open issues of its own repository that each hold a priority/*\nlabel: roadmap items. GitHub closes those issues when the PR merges. The PR\nadds openspec/changes/archive/\\<date\\>-\\<issue\\>-\\<slug\\>/, which uv run devops openspec archive\nwrites for each issue's change. Only those archives write openspec/specs/ and\nopenspec/changes/archive/. An implement pull request must have every task group ticked.",
+    "description": "Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding\nand draft readiness.\n\nGrounding applies where the base holds openspec/changes/. The PR targets the default branch.\nIt closes one or more open issues of its own repository that each hold a priority/*\nlabel: roadmap items. GitHub closes those issues when the PR merges. The PR\nadds openspec/changes/archive/\\<date\\>-\\<issue\\>-\\<slug\\>/, which uv run devops openspec archive\nwrites for each issue's change. Only those archives write openspec/specs/ and\nopenspec/changes/archive/. An implement pull request must have every task group ticked.\nThe final paragraph of the body has no line that starts with Refs #: release-please writes\nsuch a line as a closing reference in the release pull request, and GitHub then closes the\nissue that it names.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
