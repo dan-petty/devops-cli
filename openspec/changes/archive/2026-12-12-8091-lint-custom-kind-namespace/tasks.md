@@ -1,0 +1,5 @@
+- [x] Tests for the three cases (`-k custom_kind`)
+- [x] Read the CRD scope and set the namespace
+- [x] Update help, generated page and spec
+- [x] Manual run of `devops k8s lint` on a tree with both kinds
+- [x] Archive and pass the checks
