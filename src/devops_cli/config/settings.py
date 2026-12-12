@@ -2232,19 +2232,20 @@ class RoadmapIncidentJobTriggersConfig(BaseModel):
 
 
 class RoadmapIncidentConfig(RowCadenceConfig):
-    """Settings of the Service incident row (#5477)."""
+    """Settings of the incident triggers: the Service row `incident` (#5477) and the step
+    `devops roadmap step incident` of CronJob `roadmap-incident` (#9469)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     mode: Annotated[RowMode, Variable()] = Field(
-        description="Mode of the incident job (`off`, `plan`, or `on`); starts in `plan`",
+        description="Mode of the Service row `incident` and of `devops roadmap step incident` (`off`, `plan`, or `on`); starts in `plan`",
         default=DEFAULT_ROADMAP_INCIDENT_MODE,
     )
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_INCIDENT_INTERVAL_MINUTES
     )
     alertmanager_url: Annotated[ServiceUrlStr | None, Variable()] = Field(
-        description="Base URL of Alertmanager API v2 for active alert and silence polling",
+        description="Base URL of Alertmanager API v2, whose active alerts and silences `devops roadmap step incident` reads",
         default=None,
     )
     env_tree_repo: Annotated[str | None, Variable()] = Field(
@@ -2255,6 +2256,21 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         description="Incident trigger thresholds with SRE guideline defaults",
         default_factory=RoadmapIncidentJobTriggersConfig,
     )
+    commander: Annotated[str | None, Variable()] = Field(
+        description="The GitHub login of the incident commander (docs/guidelines/sre.md, Incident response). A new incident issue gets this login as its assignee, so GitHub notifies the commander. GitHub refuses a new issue with HTTP 422 when it cannot assign the login in the repository, so the job checks the login first: when GitHub cannot assign it, the issue opens with no assignee and the job logs a warning. Unset, a new incident issue has no assignee (#9469)",
+        default=None,
+    )
+
+    @field_validator("commander")
+    @classmethod
+    def _commander_is_a_login(cls, value: str | None) -> str | None:
+        """A GitHub login is one name segment with no dot, as an owner of
+        `service.github_app.installation_ids` is."""
+        from devops_cli.github.repo_ref import is_name_segment
+
+        if value is not None and (not is_name_segment(value) or "." in value):
+            raise ValueError(f"commander {value!r} is no GitHub login")
+        return value
 
 
 class RoadmapProjectReviewConfig(BaseModel):

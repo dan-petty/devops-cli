@@ -625,25 +625,75 @@ def _run_namespace_function(
     return _function_items(proc.stdout or "", command, len(documents))
 
 
+_CRD_API_GROUP = "apiextensions.k8s.io"
+
+
+def _kind_key(document: Mapping[str, Any]) -> tuple[str, str]:
+    """The API group and the kind of an object: `apps/v1` is group `apps`, `v1` has group ``."""
+    group = (
+        str(document["apiVersion"]).partition("/")[0] if "/" in str(document["apiVersion"]) else ""
+    )
+    return group, str(document["kind"])
+
+
+def _crd_scopes(stream: str) -> dict[tuple[str, str], str]:
+    """The scope, `Namespaced` or `Cluster`, of each custom kind that a CRD in the YAML `stream`
+    defines, by its API group and kind (#8091)."""
+    scopes: dict[tuple[str, str], str] = {}
+    for document in yaml.load_all(stream, Loader=YAML_SAFE_LOADER):
+        if not isinstance(document, dict) or document.get("kind") != "CustomResourceDefinition":
+            continue
+        if not str(document.get("apiVersion", "")).startswith(f"{_CRD_API_GROUP}/"):
+            continue
+        spec = document.get("spec")
+        if not isinstance(spec, dict) or not isinstance(spec.get("names"), dict):
+            continue
+        group, kind, scope = spec.get("group"), spec["names"].get("kind"), spec.get("scope")
+        if isinstance(group, str) and isinstance(kind, str) and scope in ("Namespaced", "Cluster"):
+            scopes[(group, kind)] = scope
+    return scopes
+
+
+def _namespaced_text(document: dict[str, Any], namespace: str, ends_with_newline: bool) -> str:
+    """The YAML text of `document` with `namespace` on it (#8091)."""
+    document.setdefault("metadata", {})["namespace"] = namespace
+    text = yaml.safe_dump(document, sort_keys=False)
+    return text if ends_with_newline else text.rstrip("\n")
+
+
 def _namespace_folder_stream(stream: str, namespace: str) -> str:
     """The YAML `stream` of a path folder with no kustomization, with `namespace` on each object
     that names none, as Argo CD applies the namespace of the destination of an Application. The
     `set-namespace` function of the KRM function catalog gives it, as a container, only the objects
     that name no namespace: it skips the cluster-scoped kinds, and it would overwrite one that
-    names a namespace. The step keeps every other document, and each answered object in its place,
-    as the files hold them (#7899)."""
+    names a namespace. It cannot read the scope of a custom kind, so the lint reads `spec.scope` of
+    each CRD in the folder: a custom resource of a `Namespaced` kind gets the namespace here, and
+    one of a `Cluster` kind keeps none; neither goes to the function (#8091). The step keeps every
+    other document, and each answered object in its place, as the files hold them (#7899)."""
     sent = _unnamed_objects(stream)
     if not sent:
         return stream
-    answered = _run_namespace_function([document for _, _, document in sent], namespace)
-    if answered is None:
-        return stream
+    scopes = _crd_scopes(stream)
+    scope_of = [scopes.get(_kind_key(document)) for _, _, document in sent]
+    for_function = [index for index, scope in enumerate(scope_of) if scope is None]
+    slot = {index: n for n, index in enumerate(for_function)}
+    answered: dict[int, dict[str, Any]] | None = {}
+    if for_function:
+        answered = _run_namespace_function([sent[index][2] for index in for_function], namespace)
     result = stream
     for index in reversed(range(len(sent))):
-        start, end, _ = sent[index]
-        text = yaml.safe_dump(answered[index], sort_keys=False)
-        if not stream[start:end].endswith("\n"):
-            text = text.rstrip("\n")
+        start, end, document = sent[index]
+        ends_with_newline = stream[start:end].endswith("\n")
+        if scope_of[index] == "Cluster":
+            continue
+        if scope_of[index] == "Namespaced":
+            text = _namespaced_text(document, namespace, ends_with_newline)
+        elif answered is None:
+            continue
+        else:
+            text = yaml.safe_dump(answered[slot[index]], sort_keys=False)
+            if not ends_with_newline:
+                text = text.rstrip("\n")
         result = result[:start] + text + result[end:]
     return result
 

@@ -176,6 +176,18 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "the most bytes of the docs-audit groups that publish reads as data (#9270)",
     ),
+    "CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS": (
+        "kept",
+        "the lychee default for one request; a Pages server answers in less than 1 s (#8889)",
+    ),
+    "CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES": (
+        "kept",
+        "retries of one lychee request after a network fault; a 404 is not retried (#8889)",
+    ),
+    "CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS": (
+        "guard",
+        "ends a lychee run that hangs with a named error before the Workflow deadline (#8889)",
+    ),
     "CONST_ROADMAP_REFINE_MAX_BODY_CHARS": (
         "kept",
         "GitHub: an issue body holds 65,536 characters",
@@ -629,6 +641,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_CONSOLIDATE_COMMON_CITATION": (
         "other",
         "open items that may cite one path before the citation shows no shared cause",
+    ),
+    "CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS": (
+        "kept",
+        "an Alertmanager read with no answer fails the incident step before its Job deadline (#9469)",
     ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",

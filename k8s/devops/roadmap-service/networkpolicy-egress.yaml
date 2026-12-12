@@ -10,8 +10,8 @@
 # store in this namespace and TCP 6379, and nothing wider, so it is no wider than the ingress
 # rule of the store: valkey-ingress-roadmap admits the pod by its label valkey-client: "true"
 # (docs/CLUSTER.md, valkey-roadmap).
-# The pod also reaches prometheus-alertmanager in namespace monitoring on TCP 9093 for the
-# incident_cluster row (#8897). The ingress policy in dan-petty/homelab admits that peer separately.
+# The pod reads no Alertmanager state: CronJob roadmap-incident reads it outside the rounds of the
+# Service, with its own policy (networkpolicy-roadmap-incident.yaml, #9469).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -41,13 +41,3 @@ spec:
       ports:
         - protocol: TCP
           port: 6379
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: alertmanager
-      ports:
-        - protocol: TCP
-          port: 9093

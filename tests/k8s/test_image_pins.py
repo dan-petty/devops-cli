@@ -1822,6 +1822,13 @@ def _folder_tree(root: Path, files: dict[str, str], *, destination: str | None =
     return root
 
 
+def _is_custom_group(api_version: str) -> bool:
+    """Whether `api_version` names the group of a custom resource (`example.com`): the real
+    function gave a custom resource no namespace (the run of #8353), because it cannot read the
+    scope of its kind."""
+    return api_version.partition("/")[0] == "example.com"
+
+
 def _function(process_fake: ProcessFake) -> list[dict[str, Any]]:
     """The `set-namespace` function as the real image answered it (#7899): it gives the namespace
     of the function config to each item, an explicit namespace included. It renames a Namespace,
@@ -1844,7 +1851,7 @@ def _function(process_fake: ProcessFake) -> list[dict[str, Any]]:
             elif item["kind"] == "ClusterRoleBinding":
                 for subject in item["subjects"]:
                     subject["namespace"] = namespace
-            elif item["kind"] != "ClusterRole":
+            elif item["kind"] != "ClusterRole" and not _is_custom_group(item["apiVersion"]):
                 item["metadata"]["namespace"] = namespace
         return ProcessAnswer(
             stdout=yaml.safe_dump({**resource_list, "items": items, "results": []})
@@ -2016,6 +2023,46 @@ def test_the_render_keeps_the_order_of_the_folder_files(
         {doc["metadata"]["namespace"] for doc in objects},
         [doc["metadata"].get("annotations") for doc in objects],
     ) == (3, ["Pod", "ConfigMap", "ConfigMap"], [None, "one", "two"], {"web"}, [None] * 3)
+
+
+def _crd(scope: str) -> str:
+    return (
+        "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\n"
+        "metadata:\n  name: foos.example.com\n"
+        f"spec:\n  group: example.com\n  scope: {scope}\n"
+        "  names:\n    kind: Foo\n    plural: foos\n"
+    )
+
+
+_FOO = "apiVersion: example.com/v1\nkind: Foo\nmetadata:\n  name: one\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "namespace"),
+    [
+        pytest.param(
+            {"a-crd.yaml": _crd("Namespaced"), "b-foo.yaml": _FOO}, "web", id="namespaced"
+        ),
+        pytest.param({"a-crd.yaml": _crd("Cluster"), "b-foo.yaml": _FOO}, None, id="cluster"),
+        pytest.param({"b-foo.yaml": _FOO}, None, id="no-crd"),
+    ],
+)
+def test_a_folder_custom_kind_gets_the_namespace_by_the_scope_of_its_crd(
+    tmp_path: Path, process_fake: ProcessFake, files: dict[str, str], namespace: str | None
+) -> None:
+    """The lint reads `spec.scope` of the CRD in the folder (#8091): a custom resource of a
+    `Namespaced` kind gets the destination namespace, one of a `Cluster` kind keeps none, and one
+    with no CRD keeps none, as the function leaves it. The lint sends the function no custom
+    resource whose CRD it read."""
+    root = _folder_tree(tmp_path, files)
+    sent = _function(process_fake)
+
+    objects = _folder_render(root, tmp_path / "work")
+
+    foo = next(doc for doc in objects if doc.get("kind") == "Foo")
+    sent_kinds = [item["kind"] for call in sent for item in call["items"]]
+    assert foo["metadata"].get("namespace") == namespace
+    assert ("Foo" in sent_kinds) == ("a-crd.yaml" not in files)
 
 
 @pytest.mark.parametrize(

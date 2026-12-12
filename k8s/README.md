@@ -655,6 +655,7 @@ k8s/
 │   ├── cronjob-repos-drift.yaml # Nightly drift check of the repository settings
 │   ├── cronjob-openrouter-reconcile.yaml # Daily OpenRouter vs gateway spend reconciliation
 │   ├── cronjob-research-sweep.yaml # Scheduled research sweep every 6 hours
+│   ├── cronjob-roadmap-incident.yaml # The incident responder: runs `devops roadmap step incident` every 10 minutes, outside the Service
 │   ├── cronworkflow-rag-ingest.yaml # CronWorkflow rag-ingest: runs WorkflowTemplate rag-ingest every 3 minutes
 │   ├── workflowtemplate-rag-ingest.yaml # WorkflowTemplate rag-ingest: keeps the RAG index current
 │   ├── cronworkflow-infra-drift.yaml # CronWorkflow infra-drift: runs WorkflowTemplate infra-drift each day
@@ -680,6 +681,7 @@ k8s/
 │   ├── networkpolicy-openrouter-reconcile.yaml # Lets openrouter-reconcile pods reach Prometheus on TCP 9090
 │   ├── networkpolicy-research.yaml # Lets the roadmap Service reach SearXNG and the browser server, lets browser-check Jobs and browser-relay reach the browser server in namespace research, and gives browser-relay CoreDNS egress
 │   ├── networkpolicy-roadmap-usage-errors.yaml # Lets roadmap-usage-errors pods reach Loki on TCP 3100
+│   ├── networkpolicy-roadmap-incident.yaml # Lets roadmap-incident pods reach Alertmanager on TCP 9093
 │   ├── dashboards/           # The product dashboards. The environment takes this folder as a remote base, so the kustomization above does not list it
 │   │   ├── kustomization.yaml # configMapGenerator: one ConfigMap grafana-devops-cli-<file stem> per dashboard in namespace monitoring
 │   │   ├── devops-cli.json   # devops-cli commands, reviews, RAG, spend and the roadmap Service

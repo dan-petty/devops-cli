@@ -1845,6 +1845,16 @@ class RoadmapCommandHelp:
     )
     step_usage_errors_confirm: str = "Reconcile finding issues when roadmap.usage_errors.mode is on. Without it, the step prints its plan and writes nothing."
     step_usage_errors_dry_run: str = "Make no network request and write nothing."
+    step_incident: str = (
+        "Evaluate the Alertmanager triggers of the cluster and open or comment on their incident "
+        "issues, outside the rounds of the Service (#9469)."
+    )
+    step_incident_repo: str = (
+        "Repository of the incident issues, as owner/name (default: the first repository of "
+        "service.repos)."
+    )
+    step_incident_confirm: str = "Open and comment on incident issues when roadmap.incident.mode is on. Without it, the step prints the signals and writes nothing."
+    step_incident_dry_run: str = "Make no network request and write nothing."
     step_grade_check: str = "Evaluate daily held grades and manage one issue per workflow (#5173)."
     step_grade_check_all: str = "Run grade-check for each repository listed in service.repos."
     step_grade_check_loki_url: str = "Override the Loki base URL used to query job result lines."

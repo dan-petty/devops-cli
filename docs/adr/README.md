@@ -223,7 +223,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0044](0044-the-decision-model-holds-rules-and-a-resolver-chain.md) | The decision model holds rules and a resolver chain | accepted | 2026-11-29 | supersedes 0019, 0020 |
 | [0045](0045-page-text-comes-from-a-playwright-browser-server.md) | Page text comes from a Playwright browser server | accepted | 2026-12-01 | amends 0028 |
 | [0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md) | An agent applies the GitHub settings root after the merge | accepted | 2026-12-03 | amends 0041; amended by 0063 |
-| [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023; amended by 0068 |
+| [0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md) | Valkey keys are coordination keys or cache keys | accepted | 2026-12-03 | supersedes 0021; amends 0023; amended by 0068, 0069 |
 | [0048](0048-job-limits-are-settings-with-soft-caps-and-hard-ceilings.md) | Job limits are settings with soft caps and hard ceilings | accepted | 2026-12-03 | supersedes 0021; amends 0023, 0025 |
 | [0049](0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md) | Roadmap jobs run in pods, and due_jobs names due work | accepted | 2026-12-03 | supersedes 0021; amends 0009; amended by 0057 |
 | [0050](0050-release-please-drafts-and-auto-merges-releases.md) | Release-please drafts releases and release-merge arms auto-merge | superseded | 2026-12-04 | supersedes 0013; superseded by 0067 |
@@ -245,5 +245,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
 | [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
 | [0068](0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md) | Releases of the roadmap Service wait for the store sentinel | accepted | 2026-12-12 | amends 0047 |
+| [0069](0069-the-incident-step-runs-outside-the-service-rounds.md) | The incident step runs outside the Service rounds | accepted | 2026-12-12 | amends 0047 |
 
 <!-- ADR_INDEX_END -->

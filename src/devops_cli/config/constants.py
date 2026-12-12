@@ -4008,7 +4008,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 43 ADRs in force keep newest ADR 0068 at 308 tokens of options; the cap keeps at least a 1000-token margin.
+# The 44 ADRs in force keep newest ADR 0069 at 143 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4172,6 +4172,14 @@ CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
 # checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+# The limits of the lychee run of `pages-health` (#8889). The run checks only the links of the site
+# host, and on 2026-12-12 lychee 0.24.2 checked the 165 sitemap pages of devops-cli in 17 s. A
+# request that gets no answer in the timeout is a lychee error, not a 404, so the retries only
+# catch a short network fault. The time limit of the run stops a run that hangs with a named error
+# before the deadline of the `roadmap-docs` Workflow (7200 s) stops the pod.
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS: Final[int] = 20
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES: Final[int] = 2
+CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS: Final[float] = 900.0
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
 CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The folder of the data folder that holds the run folders of `fix-checks --phase all` only
@@ -4536,6 +4544,11 @@ def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+# The read bound of each Alertmanager read of the incident triggers (#9469): the longest wait for
+# each part of an answer. It is shorter than `activeDeadlineSeconds` of CronJob `roadmap-incident`,
+# with a margin, so a read that gets no answer fails the step with its error line, and the deadline
+# does not kill the pod with no diagnostic.
+CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

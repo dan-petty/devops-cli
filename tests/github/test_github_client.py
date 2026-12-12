@@ -474,6 +474,28 @@ def test_an_issue_comment_is_posted_once_with_the_text_as_its_body(
     assert _carried(github_api) == {f"token {pin_github_session}"}
 
 
+@pytest.mark.parametrize(
+    ("answer", "assignable"),
+    [
+        pytest.param(httpx2.Response(204), True, id="204"),
+        pytest.param(github_json({"message": "Not Found"}, status=404), False, id="404"),
+    ],
+)
+def test_a_login_can_be_assigned_only_when_github_answers_204(
+    github_api: GitHubApiFake, pin_github_session: str, answer: Any, assignable: bool
+) -> None:
+    """`can_be_assigned` sends one `GET /repos/{repo}/assignees/{login}` ("Check if a user can be
+    assigned"): GitHub answers 204 for a login that it can assign, and 404 for one that it cannot
+    (#9469)."""
+    github_api.route("GET", "/repos/octocat/Hello-World/assignees/octocat", answer)
+
+    assert _client().can_be_assigned("octocat/Hello-World", "octocat") is assignable
+    assert [f"{request.method} {request.url.path}" for request in github_api.sent] == [
+        "GET /repos/octocat/Hello-World/assignees/octocat"
+    ]
+    assert _carried(github_api) == {f"token {pin_github_session}"}
+
+
 def test_get_pr_diff_normal_and_redirect(
     github_api: GitHubApiFake, pin_github_session: str
 ) -> None:

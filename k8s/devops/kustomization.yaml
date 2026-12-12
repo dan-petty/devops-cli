@@ -46,6 +46,7 @@ resources:
 - cronjob-repos-drift.yaml
 - cronjob-openrouter-reconcile.yaml
 - cronjob-research-sweep.yaml
+- cronjob-roadmap-incident.yaml
 - admissionpolicy-workflowtemplate.yaml
 - service-probe.yaml
 - networkpolicy.yaml
@@ -58,6 +59,7 @@ resources:
 - networkpolicy-project-review.yaml
 - networkpolicy-roadmap-usage-errors.yaml
 - networkpolicy-roadmap-brain.yaml
+- networkpolicy-roadmap-incident.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
