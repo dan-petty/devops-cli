@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.4](https://github.com/dan-petty/devops-cli/compare/v0.339.3...v0.339.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** hold a Renovate Python update until uv can lock it ([#9578](https://github.com/dan-petty/devops-cli/issues/9578)) ([52ec4ab](https://github.com/dan-petty/devops-cli/commit/52ec4ab2917f24c8629ca1afbdab90b4e9dd1ec9))
+* **deps:** update dan-petty/devtools Docker tag to v1.13.3 ([#9581](https://github.com/dan-petty/devops-cli/issues/9581)) ([a01a490](https://github.com/dan-petty/devops-cli/commit/a01a490866a0178d4d37f2a78aa28b4742f7e919))
+
 ## [0.339.3](https://github.com/dan-petty/devops-cli/compare/v0.339.2...v0.339.3) (2026-12-12)
 
 
