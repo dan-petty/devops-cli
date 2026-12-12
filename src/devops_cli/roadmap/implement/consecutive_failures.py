@@ -13,6 +13,7 @@ import json
 import logging
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import (
     CONST_SERVICE_CONSECUTIVE_FAILURES_FILENAME,
@@ -21,6 +22,9 @@ from devops_cli.config.constants import (
 from devops_cli.output.file_writer import write_json_file
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+
+if TYPE_CHECKING:
+    from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
 
@@ -37,14 +41,30 @@ def _parse_entry(item: object) -> tuple[str, str, int] | None:
 
 
 class ConsecutiveFailures:
-    """Tracks consecutive failures by class and repository across Service restarts."""
+    """Tracks consecutive failures by class and repository across Service restarts.
 
-    def __init__(self, record: Path | None = None) -> None:
+    When `valkey-roadmap` is configured (`client` or `roadmap.state.url`), reads and writes the
+    `consecutive` field of `roadmap:v1:failures:<owner>/<name>` and fails closed on Valkey errors
+    without writing a local file (#4565).
+    """
+
+    def __init__(
+        self,
+        record: Path | None = None,
+        *,
+        client: ValkeyClient | None = None,
+    ) -> None:
         self._record = record
+        self._client = client
         self._lock = threading.Lock()
         self._failures: dict[str, tuple[str, int]] = {}
-        if record is not None and record.exists():
+        if record is not None and record.exists() and self._active_client() is None:
             self._load(record)
+
+    def _active_client(self) -> ValkeyClient | None:
+        from devops_cli.roadmap.state_stores import active_state_client
+
+        return active_state_client(self._client)
 
     def _load(self, record: Path) -> None:
         try:
@@ -67,10 +87,20 @@ class ConsecutiveFailures:
 
     def failed(self, repo: str, failure_class: str) -> int:
         """Record a failure of class `failure_class` for `repo`."""
+        from devops_cli.roadmap.state_stores import (
+            read_consecutive_failure,
+            write_consecutive_failure,
+        )
+
         # Validates that failure_class belongs to FailureClass taxonomy.
         klass = FailureClass(failure_class)
+        client = self._active_client()
         with self._lock:
-            current = self._failures.get(repo)
+            current = (
+                read_consecutive_failure(client, repo)
+                if client is not None
+                else self._failures.get(repo)
+            )
             if current is not None and current[0] != klass.value:
                 GLOBAL_METRICS.set_gauge(
                     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
@@ -83,31 +113,55 @@ class ConsecutiveFailures:
             else:
                 count = 1
 
+            if client is not None:
+                write_consecutive_failure(client, repo, klass.value, count)
             self._failures[repo] = (klass.value, count)
             GLOBAL_METRICS.set_gauge(
                 CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
                 float(count),
                 labels={"repo": repo, "class": klass.value},
             )
-            self._keep_locked()
+            if client is None:
+                self._keep_locked()
             return count
 
     def delivered(self, repo: str) -> None:
         """Record a delivered item for `repo`, resetting any earlier consecutive failures gauge."""
+        from devops_cli.roadmap.state_stores import (
+            clear_consecutive_failure,
+            read_consecutive_failure,
+        )
+
+        client = self._active_client()
         with self._lock:
-            current = self._failures.pop(repo, None)
+            current = (
+                read_consecutive_failure(client, repo)
+                if client is not None
+                else self._failures.pop(repo, None)
+            )
+            if client is not None:
+                clear_consecutive_failure(client, repo)
+                self._failures.pop(repo, None)
             if current is not None:
                 GLOBAL_METRICS.set_gauge(
                     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
                     0.0,
                     labels={"repo": repo, "class": current[0]},
                 )
-                self._keep_locked()
+                if client is None:
+                    self._keep_locked()
 
     def count(self, repo: str, failure_class: str) -> int:
         """Return the current consecutive failures count for `repo` and `failure_class`."""
+        from devops_cli.roadmap.state_stores import read_consecutive_failure
+
+        client = self._active_client()
         with self._lock:
-            current = self._failures.get(repo)
+            current = (
+                read_consecutive_failure(client, repo)
+                if client is not None
+                else self._failures.get(repo)
+            )
             if current is not None and current[0] == failure_class:
                 return current[1]
             return 0

@@ -30,10 +30,10 @@ from devops_cli.roadmap.run import (
     WebhookDelivery,
     lane_clone_dirname,
     lane_of_row,
-    read_intake_record,
     run_scoped_update,
     service_state_dir,
 )
+from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.listing_snapshot import intake_listing
 from devops_cli.roadmap.stores.store import (

@@ -565,14 +565,49 @@ class CandidateOutcome:
     number: int | None
 
 
+class PendingPlacement(BaseModel):
+    """The placement computed for a decided candidate, kept until GitHub accepts its labels
+    (#4565)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    labels: tuple[str, ...] = ()
+    fields: tuple[tuple[ItemField, str], ...] = ()
+    priority: str | None = None
+    comment: str | None = None
+    parent: int | None = None
+    retitle_title: str | None = None
+
+
 class Waiting(BaseModel):
-    """A candidate a run decided that is still a candidate: the issue's `updated_at` then, and
-    when it was decided."""
+    """A candidate a run decided that is still a candidate: the issue's `updated_at` then, when it
+    was decided, whether GitHub accepted its placement (`placed`), and the pending placement to
+    replay without a model call when a run stopped before placing it (#4565)."""
 
     model_config = ConfigDict(frozen=True)
 
     updated_at: datetime | None
     decided_at: datetime
+    placed: bool = True
+    placement: PendingPlacement | None = None
+
+
+def _waiting_for_decision(decision: IntakeDecision, now: datetime) -> Waiting:
+    if decision.has_writes and decision.subject.number is not None:
+        return Waiting(
+            updated_at=decision.subject.updated_at,
+            decided_at=now,
+            placed=False,
+            placement=PendingPlacement(
+                labels=decision.labels,
+                fields=decision.fields,
+                priority=decision.priority,
+                comment=decision.comment,
+                parent=decision.parent,
+                retitle_title=decision.retitle_title,
+            ),
+        )
+    return Waiting(updated_at=decision.subject.updated_at, decided_at=now)
 
 
 class Failed(BaseModel):
@@ -603,7 +638,14 @@ class IntakeRecord(BaseModel):
     failed: dict[int, Failed] = Field(default_factory=dict)
     newest: int | None = None
 
-    def after(self, plan: IntakePlan, now: datetime, *, newest: int | None = None) -> IntakeRecord:
+    def after(
+        self,
+        plan: IntakePlan,
+        now: datetime,
+        *,
+        newest: int | None = None,
+        kept_placed: Collection[int] = (),
+    ) -> IntakeRecord:
         """The record once `plan`'s candidates are decided, at `now`: those it decided, placed
         or not, and those it left or held that waited before. A candidate that is one no more
         drops out at the next run, which no longer lists it; one whose placement raised is decided
@@ -612,11 +654,11 @@ class IntakeRecord(BaseModel):
         drop out. The record keeps the higher of its own newest issue and `newest`, the newest
         issue when the round started."""
         decided = {
-            decision.subject.number: Waiting(updated_at=decision.subject.updated_at, decided_at=now)
+            decision.subject.number: _waiting_for_decision(decision, now)
             for decision in plan.decisions
             if decision.subject.number is not None
         }
-        kept_waiting = (*plan.left, *plan.held)
+        kept_waiting = (*plan.left, *plan.held, *kept_placed)
         kept = {number: self.waiting[number] for number in kept_waiting if number in self.waiting}
         known = {*decided, *kept_waiting}
         failed = {number: entry for number, entry in self.failed.items() if number in known}
@@ -633,7 +675,7 @@ class IntakeRecord(BaseModel):
         so an issue that opened before the scoped one, and whose delivery was lost, still makes
         intake due (#4540)."""
         decided = {
-            decision.subject.number: Waiting(updated_at=decision.subject.updated_at, decided_at=now)
+            decision.subject.number: _waiting_for_decision(decision, now)
             for decision in plan.decisions
             if decision.subject.number is not None
         }
@@ -648,7 +690,21 @@ class IntakeRecord(BaseModel):
         """The record once `plan` is applied (#4061): a candidate that the plan decided has no
         failure any more, and each placement that failed adds one with the count of the failures
         in a row plus 1. A failure of an issue that has no number (a new candidate) has no entry."""
-        decided = {decision.subject.number for decision in plan.decisions}
+        decided = {
+            decision.subject.number
+            for decision in plan.decisions
+            if decision.subject.number is not None
+        }
+        waiting = dict(self.waiting)
+        for number in decided:
+            entry = waiting.get(number)
+            if entry is not None and not entry.placed:
+                waiting[number] = Waiting(
+                    updated_at=entry.updated_at,
+                    decided_at=entry.decided_at,
+                    placed=True,
+                    placement=None,
+                )
         failed = {number: entry for number, entry in self.failed.items() if number not in decided}
         for failure in applied.failed:
             if failure.number is None:
@@ -660,7 +716,21 @@ class IntakeRecord(BaseModel):
                 count=(before.count if before else 0) + 1,
                 failed_at=now,
             )
-        return self.model_copy(update={"failed": failed})
+        return self.model_copy(update={"waiting": waiting, "failed": failed})
+
+    def mark_placed(self, number: int) -> IntakeRecord:
+        """Return a copy with candidate `number` marked placed and its pending placement cleared."""
+        entry = self.waiting.get(number)
+        if entry is None or entry.placed:
+            return self
+        waiting = dict(self.waiting)
+        waiting[number] = Waiting(
+            updated_at=entry.updated_at,
+            decided_at=entry.decided_at,
+            placed=True,
+            placement=None,
+        )
+        return self.model_copy(update={"waiting": waiting})
 
 
 class _InvalidProposal(ValueError):
@@ -1875,6 +1945,68 @@ def _apply_placement(
         _record_failed_check_in(store, number, unit, exc)
         raise
     return number
+
+
+def apply_pending_placements(
+    store: RoadmapStore,
+    record: IntakeRecord,
+    *,
+    repo: str = "",
+) -> tuple[IntakeRecord, IntakeApplied]:
+    """Replay any decided entries in `record` whose `placed` flag is clear before calling the
+    intake model, so a retry after an interrupted run places them with no model call (#4565)."""
+    pending_entries = [
+        (number, entry)
+        for number, entry in sorted(record.waiting.items())
+        if not entry.placed and entry.placement is not None and number not in record.failed
+    ]
+    if not pending_entries:
+        return record, IntakeApplied()
+    open_issues = {
+        issue.number: issue for issue in store.issues() if issue.state is GitHubState.OPEN
+    }
+    decisions: list[IntakeDecision] = []
+    updated = record
+    for number, entry in pending_entries:
+        placement = entry.placement
+        issue = open_issues.get(number)
+        if placement is None or issue is None:
+            updated = updated.mark_placed(number)
+            continue
+        item = item_of(issue)
+        if item.priority is not None:
+            updated = updated.mark_placed(number)
+            continue
+        subject = Subject(
+            number=item.number,
+            title=item.title,
+            body=item.body,
+            labels=item.labels,
+            item=item,
+            updated_at=entry.updated_at,
+        )
+        decisions.append(
+            IntakeDecision(
+                subject=subject,
+                outcome=Outcome.PLACE,
+                labels=placement.labels,
+                fields=placement.fields,
+                priority=placement.priority,
+                comment=placement.comment,
+                parent=placement.parent,
+                retitle_title=placement.retitle_title,
+            )
+        )
+    if not decisions:
+        return updated, IntakeApplied()
+    plan = IntakePlan(decisions=tuple(decisions))
+    applied = apply_intake(store, plan, repo=repo)
+    failed_numbers = {f.number for f in applied.failed if f.number is not None}
+    for decision in decisions:
+        num = decision.subject.number
+        if num is not None and num not in failed_numbers:
+            updated = updated.mark_placed(num)
+    return updated, applied
 
 
 def _apply_decision(

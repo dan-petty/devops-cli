@@ -306,12 +306,11 @@ def test_intake_placing_p2_medium_issue_labelled_type_bug_does_not_make_refine_d
     ) == (("intake",), ["intake"], ("P2-Medium", PLANNED))
 
 
-def test_cross_lane_refine_becomes_due_at_next_model_lane_round_via_stamp(
+def test_cross_lane_intake_p0_writes_no_refine_due_stamp(
     tmp_path: Path,
 ) -> None:
-    """Intake placing a P0 item in the triage lane stamps refine_due in schedule.json, making
-    refine due in the next model-lane round, and refine succeeding updates its stamp so it is no
-    longer due (#1534)."""
+    """Intake placing a P0 item writes no `refine_due` due mark into `schedule.json` (#4565,
+    ADR 0049)."""
     clock = Clock()
     store = InMemoryRoadmapStore(clock=clock)
     store.seed_file(".github/labels.yml", Path(".github/labels.yml").read_text(encoding="utf-8"))
@@ -355,41 +354,8 @@ def test_cross_lane_refine_becomes_due_at_next_model_lane_round_via_stamp(
     )
     assert triage_ran == ("intake",)
     schedule = json.loads((tmp_path / REPO_DIR / "schedule.json").read_text(encoding="utf-8"))
-    assert CONST_ROADMAP_REFINE_DUE_STAMP in schedule
-    assert schedule[CONST_ROADMAP_REFINE_DUE_STAMP] == NOW.isoformat()
-
-    model_ran: list[str] = []
-    model_table = build_stub_table(
-        {
-            "refine": recorded(model_ran, "refine"),
-            "stage": recorded(model_ran, "stage"),
-            "alternatives": recorded(model_ran, "alternatives"),
-        }
-    )
-    ran_jobs = run_due_jobs(
-        REPO,
-        store,
-        batch={POLL_KEY: 1},
-        table=model_table,
-        data_dir=tmp_path,
-        now=NOW,
-    )
-    assert ran_jobs == ("refine",)
-    schedule_after = json.loads((tmp_path / REPO_DIR / "schedule.json").read_text(encoding="utf-8"))
-    assert schedule_after["refine"] == NOW.isoformat()
-
-    model_ran.clear()
-    next_now = NOW + timedelta(minutes=1)
-    ran_again = run_due_jobs(
-        REPO,
-        store,
-        batch={POLL_KEY: 1},
-        table=model_table,
-        data_dir=tmp_path,
-        now=next_now,
-    )
-    assert ran_again == ()
-    assert model_ran == []
+    assert CONST_ROADMAP_REFINE_DUE_STAMP not in schedule
+    assert schedule["intake"] == NOW.isoformat()
 
 
 def test_intake_row_restores_status_new_on_reopened_item_with_no_model_call(

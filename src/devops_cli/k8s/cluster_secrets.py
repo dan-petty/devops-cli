@@ -97,8 +97,10 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "+slowlog|len +slowlog|get +commandlog|len +command|info +client|setname\n"
     "user router on >{router} ~roadmap:v1:brain-* ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
     "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
+    "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
     "+@all -@dangerous\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
+    "~roadmap:v1:intake:* ~roadmap:v1:failures:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous\n"
 )
 # LiteLLM refuses a master key without this prefix.

@@ -30,8 +30,8 @@ from devops_cli.exceptions import RoadmapRunError
 from devops_cli.roadmap.run import (
     FailureLedger,
     build_stub_table,
-    read_intake_record,
 )
+from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.server.service import StateRecord
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.roadmap_run import (
