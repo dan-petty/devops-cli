@@ -4,11 +4,11 @@
 
 See `proposal.md` - Why for the problem and the evidence that the pause reaches no scheduled run.
 
-The pause key already has everything the gate needs: `devops roadmap pause --until` writes `roadmap:pause` with a TTL that ends at the named time, `devops roadmap resume` unlinks it, and `read_maintenance_pause()` (`src/devops_cli/roadmap/pause.py:83-104`) reads it softly for the Service poll round. What is missing is a read that a scheduled pod can make and trust, and a path from that pod to the store.
+The pause key already has everything the gate needs: `devops roadmap pause --until` writes `roadmap:pause` with a TTL that ends at the named time, `devops roadmap resume` unlinks it, and `read_maintenance_pause()` (`src/devops_cli/roadmap/pause.py:83-103`) reads it softly for the Service poll round. What is missing is a read that a scheduled pod can make and trust, and a path from that pod to the store.
 
 Three constraints shape the approach.
 
-- `read_maintenance_pause()` returns `None` for no tier, for a miss and for a failed read, so it cannot tell "no pause" from "the store does not answer". `ValkeyCacheTier.get_with_ttl()` (`src/devops_cli/valkey/cache.py:127-139`) gives `None` only for a failed read or an open breaker, and `(None, -2)` for a missing key.
+- `read_maintenance_pause()` returns `None` for no tier, for a miss and for a failed read, so it cannot tell "no pause" from "the store does not answer". `ValkeyCacheTier.get_with_ttl()` (`src/devops_cli/valkey/cache.py:127-138`) gives `None` only for a failed read or an open breaker, and `(None, -2)` for a missing key.
 - The six scheduled templates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review` carry no `valkey-client: "true"` label and no roadmap state user or password, so their pods reach no store. `roadmap-brain` has all three, but the user `brain` holds no pattern for `roadmap:pause` (`src/devops_cli/k8s/cluster_secrets.py:94-95`).
 - A pod whose user may not read the key gets `NOPERM`, which the tier reports as a failed read, so a pod that runs before the ACL push would exit 75 until the ACL is live.
 
@@ -48,7 +48,7 @@ Rejected: the existing `is_service_poll_paused()` as the gate. A scheduled pod i
 - returns `None` when the value is absent (`raw is None`, as for `(None, -2)`) and when the value parses to an end time that has passed, and the parsed end time otherwise;
 - shares the value parsing with `read_maintenance_pause()` through a small helper, so the two reads cannot drift.
 
-`SharedStateUnavailableError` carries `exit_code = CONST_EXIT_TEMPFAIL` (75) and `error_code = SHARED_STATE_UNAVAILABLE` (`src/devops_cli/exceptions/roadmap.py:61-62`), which is the fail-closed contract of ADR 0047 (`docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md:46`).
+`SharedStateUnavailableError` carries `exit_code = CONST_EXIT_TEMPFAIL` (75) and `error_code = SHARED_STATE_UNAVAILABLE` (`src/devops_cli/exceptions/roadmap.py:61-62`), which is the fail-closed contract of ADR 0047 (`docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md:47`).
 
 Rejected: `read_maintenance_pause()`. It fails soft, so a store outage would run the job with no check, which this item exists to prevent (`src/devops_cli/roadmap/pause.py:89-92`).
 
@@ -58,13 +58,13 @@ Rejected: `RoadmapRunError` from `_require_tier()`. It keeps the base exit code 
 
 The guard prints `MESSAGES.roadmap.scheduled_run_paused` with the end time formatted by `format_utc_iso()` and raises `typer.Exit(0)`. The step ends `Succeeded`, the Workflow ends `Succeeded`, and no new state records the skip. The TTL of the key and `devops roadmap resume` stay the only ways the pause ends.
 
-Rejected: exit 75 while a pause is in force. Argo would retry the step three times and end the Workflow `Failed`, which reports a pause as a defect (`k8s/devops/workflowtemplate-roadmap-resolve.yaml:58-60`).
+Rejected: exit 75 while a pause is in force. Argo would retry the step three times and end the Workflow `Failed`, which reports a pause as a defect (`k8s/devops/workflowtemplate-roadmap-resolve.yaml:59-63`).
 
 Rejected: CronWorkflow `spec.suspend`. It has no end time, and each window needs a live or a git config change; the repository sends live config changes through git (owner decision 2026-11-16) and `roadmap:pause` ends by its TTL. Rejected: `when`, whose expression sees only Argo variables (`https://argo-workflows.readthedocs.io/en/latest/cron-workflows/`).
 
 ### 4. The guard runs after the dry-run branch and before the work
 
-In `resolve_cmd`, `split_cmd`, `docs_audit_cmd`, `pages_health_cmd`, `usage_errors_cmd`, `grade_check_cmd` and `due_cmd` (`roadmap review due`, which reads GitHub in `collect_due_reviews()` and calls a model in `execute_due_review()`) the guard runs after the `--dry-run` branch and before the `try` block of the four step commands, whose `except DevOpsCLIError` reports the error and exits 1 (`src/devops_cli/commands/roadmap_step_docs_audit.py:71-80`), so the exit 75 reaches the CLI wrapper. In `brain_daily_cmd` the flag goes into `_execute_brain_task()` and the guard runs after its dry-run branch and before `open_brain_tiers()`.
+In `resolve_cmd`, `split_cmd`, `docs_audit_cmd`, `pages_health_cmd`, `usage_errors_cmd`, `grade_check_cmd` and `due_cmd` (`roadmap review due`, which reads GitHub in `collect_due_reviews()` and calls a model in `execute_due_review()`) the guard runs after the `--dry-run` branch and before the `try` block of the four step commands, whose `except DevOpsCLIError` reports the error and exits 1 (`src/devops_cli/commands/roadmap_step_docs_audit.py:71-79`), so the exit 75 reaches the CLI wrapper. In `brain_daily_cmd` the flag goes into `_execute_brain_task()` and the guard runs after its dry-run branch and before `open_brain_tiers()`.
 
 A `--dry-run` with the option therefore contacts no store: a dry run sends no GitHub request and calls no model, so it has no work for the pause to stop. The scheduled templates pass no `--dry-run`.
 
@@ -90,7 +90,7 @@ The side effect is intended and recorded: the six pods now send `agent` with the
 
 ### 7. Eight commands and seven templates, and the runs left out
 
-The issue body lists five CronWorkflows; the refine of the issue adds `roadmap-usage-errors` (`k8s/devops/cronworkflow-roadmap-usage-errors.yaml:13-14`, schedule `30 5 * * *`), and this change covers it. CronWorkflow `project-review` (schedule `7 * * * *`, #9412) came after the issue was written: its command `roadmap review due --run` calls a model (`src/devops_cli/roadmap/project_review/narrative.py:368`), so the change covers it. CronWorkflow `grade-check` (schedule `15 5 * * *`, #5173) writes to GitHub and calls the intake model for each issue it files (`src/devops_cli/roadmap/steps/grade_check.py:929-930` runs `_file_via_intake()`, `src/devops_cli/roadmap/finding_issues.py:689-690` builds `build_intake_model()`, and `src/devops_cli/roadmap/intake/intake.py:1489,1540` call `embed()` and `propose()`, which `src/devops_cli/roadmap/intake/intake_model.py:271-300` sends to the gateway), so the change covers it: a window that holds 05:15 UTC would otherwise get a model call and GitHub writes from a scheduled roadmap pod. The seven scheduled templates are `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-brain`, `roadmap-usage-errors`, `grade-check` and `project-review`. `roadmap-funnel` stays without the option and the label: no CronWorkflow starts it, and its command is `roadmap eval funnel`.
+The issue body lists five CronWorkflows; the refine of the issue adds `roadmap-usage-errors` (`k8s/devops/cronworkflow-roadmap-usage-errors.yaml:13-14`, schedule `30 5 * * *`), and this change covers it. CronWorkflow `project-review` (schedule `7 * * * *`, #9412) came after the issue was written: its command `roadmap review due --run` calls a model (`src/devops_cli/roadmap/project_review/narrative.py:368`), so the change covers it. CronWorkflow `grade-check` (schedule `15 5 * * *`, #5173) writes to GitHub and calls the intake model for each issue it files (`src/devops_cli/roadmap/steps/grade_check.py:929-930` runs `_file_via_intake()`, `src/devops_cli/roadmap/finding_issues.py:689-690` builds `build_intake_model()`, and `src/devops_cli/roadmap/intake/intake.py:1489,1540` call `embed()` and `propose()`, which `src/devops_cli/roadmap/intake/intake_model.py:272-300` sends to the gateway), so the change covers it: a window that holds 05:15 UTC would otherwise get a model call and GitHub writes from a scheduled roadmap pod. The seven scheduled templates are `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-brain`, `roadmap-usage-errors`, `grade-check` and `project-review`. `roadmap-funnel` stays without the option and the label: no CronWorkflow starts it, and its command is `roadmap eval funnel`.
 
 The change leaves out these scheduled runs, each for a reason that a command shows:
 
@@ -102,7 +102,7 @@ The change leaves out these scheduled runs, each for a reason that a command sho
 
 `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` gains `%R~roadmap:pause` in the `agent` and `brain` lines, and its comment says so. The record `tests/fixtures/valkey/recorded_acl_exchanges.json` holds the SHA-256 of the template, so it is recorded again from a new, empty `valkey-server` with the new aclfile (`tests/support/valkey_recording.py:43-53`). A new scenario `agent_reads_the_pause` reads the pause value and its TTL as `agent`, is refused a write of the key, and is replayed offline by `tests/valkey/test_roadmap_state_acl_contract.py`.
 
-Rejected: an assertion of the template text alone. The template is the source of a config file; the record proves that a real server applies the selector as intended, which is how the repository already proves `sweep` and `router` (`tests/valkey/test_roadmap_state_acl_contract.py:105-120`).
+Rejected: an assertion of the template text alone. The template is the source of a config file; the record proves that a real server applies the selector as intended, which is how the repository already proves `sweep` and `router` (`tests/valkey/test_roadmap_state_acl_contract.py:78-120`).
 
 ### 9. The ACL push before the merge, by an agent, with `--rotate`
 
