@@ -8,12 +8,18 @@
   "id": null,
   "links": [
     {
-      "icon": "dashboard",
+      "title": "devops-cli dashboards",
+      "type": "dashboards",
+      "icon": "",
+      "tooltip": "",
+      "tags": [
+        "devops-cli"
+      ],
+      "asDropdown": true,
+      "targetBlank": false,
       "includeVars": true,
       "keepTime": true,
-      "title": "Roadmap Pipeline",
-      "type": "link",
-      "url": "/d/devops-roadmap-pipeline"
+      "placement": "inControlsMenu"
     }
   ],
   "liveNow": false,
@@ -1210,6 +1216,7 @@
   "style": "dark",
   "tags": [
     "devops-cli",
+    "telemetry",
     "roadmap",
     "project-brain",
     "prometheus",
@@ -1366,8 +1373,9 @@
       "1h"
     ]
   },
-  "timezone": "browser",
+  "timezone": "utc",
   "title": "Roadmap / Project Brain",
   "uid": "devops-project-brain",
-  "version": 1
+  "version": 1,
+  "description": "Health of the project brain: entries that are not durable, sync lag, fallback to Valkey and the runs of its upkeep tasks."
 }

@@ -436,6 +436,40 @@ def test_the_devops_cli_dashboard_keeps_the_annotations_of_the_template() -> Non
     assert fields(shipped) == fields(template)
 
 
+def test_a_spec_with_a_repository_joins_the_structure_of_its_folder() -> None:
+    """The field `repo` puts the repository first in the tags and adds the link by that tag, so
+    the dashboard reaches the others of its folder (#9524). A spec without it is unchanged."""
+    plain = service_dashboard(_spec())
+    with_repo = service_dashboard(_spec(repo="shop"))
+
+    assert plain["tags"] == ["sre", "service", "generated"]
+    assert plain.get("links", []) == []
+    assert with_repo["tags"] == ["shop", "slo", "sre", "service", "generated"]
+    assert with_repo["links"] == [
+        {
+            "title": "shop dashboards",
+            "type": "dashboards",
+            "icon": "",
+            "tooltip": "",
+            "tags": ["shop"],
+            "asDropdown": True,
+            "targetBlank": False,
+            "includeVars": True,
+            "keepTime": True,
+            "placement": "inControlsMenu",
+        }
+    ]
+    assert {key: value for key, value in with_repo.items() if key not in {"tags", "links"}} == {
+        key: value for key, value in plain.items() if key not in {"tags", "links"}
+    }
+
+
+@pytest.mark.parametrize("repo", ["", "Shop", "a b", "-x"])
+def test_a_repository_that_is_no_tag_name_is_refused(repo: str) -> None:
+    with pytest.raises(ValidationError, match="repo"):
+        _spec(repo=repo)
+
+
 def test_a_service_without_logs_or_profiles_has_no_such_row() -> None:
     rows = [
         panel["title"]
