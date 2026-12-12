@@ -369,6 +369,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_STATE_URL",  # #7294
         "DEVOPS_CLI_ROADMAP_STATE_USER",  # #7294
         "DEVOPS_CLI_ROADMAP_STATE_PASSWORD",  # #7294
+        "DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD",  # #9468
+        "DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD",  # #9468
         "DEVOPS_CLI_INFRA_SSH_PRIVATE_KEY",  # #7428
         "DEVOPS_CLI_HEALTHCHECKS_PING_URL",  # #4999
         "DEVOPS_CLI_ROADMAP_PROJECT_REVIEW_INCIDENT_TRIGGERS_BURN_RATE",  # #4714
@@ -473,6 +475,8 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "store.secret_access_key": "store_secret_access_key",  # #4761
     "tf.github_reader.private_key": "tf_github_reader_private_key",  # #5320
     "roadmap.state.password": "roadmap_state_password",  # #7294
+    "roadmap.state.sweep_password": "roadmap_state_sweep_password",  # #9468
+    "roadmap.state.metrics_password": "roadmap_state_metrics_password",  # #9468
     "infra.ssh_private_key": "infra_ssh_private_key",  # #7428
 }
 
@@ -597,6 +601,34 @@ def test_the_roadmap_state_settings_are_declared_with_their_variables(
         ],
         ("valkey://example.com:6379/0", "brain"),
         (None, None),
+    )
+
+
+def test_the_sweep_and_metrics_passwords_of_the_check_are_declared_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops k8s valkey-roadmap-check` reads the passwords of the ACL users sweep and metrics
+    from their own variables, and the resolvers give them (#9468)."""
+    from devops_cli.config.settings import (
+        get_roadmap_state_metrics_password,
+        get_roadmap_state_sweep_password,
+        load_settings,
+    )
+
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD", "sweep-test-password")
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD", "metrics-test-password")
+    settings = load_settings()
+    variables = env.option_env_vars()
+    assert (
+        [variables.get(f"roadmap.state.{name}") for name in ("sweep_password", "metrics_password")],
+        {"roadmap.state.sweep_password", "roadmap.state.metrics_password"} <= env.secret_keys(),
+        get_roadmap_state_sweep_password(settings),
+        get_roadmap_state_metrics_password(settings),
+    ) == (
+        ["DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD", "DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD"],
+        True,
+        "sweep-test-password",
+        "metrics-test-password",
     )
 
 

@@ -1924,6 +1924,10 @@ CONST_SERVICE_METRIC_SENTINEL_MISSING: Final[str] = (
 # the slice between retries (#4563).
 CONST_SERVICE_SHARED_STATE_WAIT_SECONDS: Final[float] = 60.0
 CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS: Final[float] = 1.0
+# The seconds between two reads of `roadmap:v1:sentinel` by the start gate of a Service pod that
+# waits for the Lease of the rows: the pod reports ready only after a read that finds the sentinel,
+# or when it holds the Lease (#9468, ADR 0068).
+CONST_SERVICE_START_GATE_RETRY_SECONDS: Final[float] = 5.0
 # The lane that extends or ends running implement Jobs using only the Kubernetes API, so it still
 # runs while valkey-roadmap does not answer (#4563).
 CONST_SERVICE_LANE_IMPLEMENT_DEADLINE: Final[str] = "implement_deadline"
@@ -3991,7 +3995,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 42 ADRs in force keep newest ADR 0067 at 190 tokens of options; the cap keeps at least a 1000-token margin.
+# The 43 ADRs in force keep newest ADR 0068 at 308 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

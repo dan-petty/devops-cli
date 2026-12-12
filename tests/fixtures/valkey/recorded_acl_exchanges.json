@@ -1,0 +1,585 @@
+{
+ "valkey_py": "6.2.0",
+ "server": {
+  "valkey_version": "9.2.1"
+ },
+ "acl_template_sha256": "51eaf8ad72d0bdf829a6360466b25fe2c937e4d00597a35b02f0e1044601a7cc",
+ "scenarios": {
+  "router_writes_the_sentinel": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "2026-12-11T00:00:00+00:00",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "again",
+     "NX"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "TTL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "router_is_refused_keys_and_config_get": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "KEYS",
+     "roadmap:v1:limits:*"
+    ],
+    "reply": "-NOPERM User router has no permissions to run the 'keys' command\r\n"
+   },
+   {
+    "command": [
+     "CONFIG",
+     "GET",
+     "appendonly"
+    ],
+    "reply": "-NOPERM User router has no permissions to run the 'config|get' command\r\n"
+   }
+  ],
+  "router_runs_the_window_commands": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "TIME"
+    ],
+    "reply": "*2\r\n$10\r\n1797037112\r\n$5\r\n81293\r\n"
+   },
+   {
+    "command": [
+     "LPUSH",
+     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour",
+     "1"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "SCRIPT",
+     "LOAD",
+     "return redis.call('LLEN', KEYS[1])"
+    ],
+    "reply": "$40\r\n8c65b2bc1e1aa28b7e857a77051f1ccb4b611adb\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "8c65b2bc1e1aa28b7e857a77051f1ccb4b611adb",
+     "1",
+     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:limits:LIMITER/check-probe/all/1/1/hour"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "sweep_reads_the_sentinel": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "2026-12-11T00:00:00+00:00",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": "$25\r\n2026-12-11T00:00:00+00:00\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "sweep_is_refused_the_writes": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "2026-12-11T00:00:00+00:00",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "x"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "PERSIST",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:delivery:acl-probe",
+     "1",
+     "EX",
+     "5"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:delivery:acl-probe"
+    ],
+    "reply": ":0\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "agent_writes_no_key": [
+   {
+    "command": [
+     "AUTH",
+     "agent",
+     "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:brain-item:probe",
+     "f",
+     "v"
+    ],
+    "reply": "-NOPERM User agent has no permissions to run the 'hset' command\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:brain-item:probe",
+     "f"
+    ],
+    "reply": "$-1\r\n"
+   }
+  ],
+  "metrics_reads_appendonly": [
+   {
+    "command": [
+     "AUTH",
+     "metrics",
+     "metrics-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "-NOPERM User metrics has no permissions to run the 'client|setinfo' command\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "-NOPERM User metrics has no permissions to run the 'client|setinfo' command\r\n"
+   },
+   {
+    "command": [
+     "CONFIG",
+     "GET",
+     "appendonly"
+    ],
+    "reply": "*2\r\n$10\r\nappendonly\r\n$2\r\nno\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": "-NOPERM User metrics has no permissions to run the 'exists' command\r\n"
+   }
+  ],
+  "router_writes_and_sweep_requires_the_sentinel": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "2026-12-11T00:00:00+00:00",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:halt:4563"
+    ],
+    "reply": ":0\r\n"
+   },
+   {
+    "command": [
+     "EXPIRETIME",
+     "roadmap:v1:hold:graphql:4563"
+    ],
+    "reply": ":-2\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   }
+  ],
+  "check_writes_the_sentinel_as_router": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:sentinel",
+     "2026-12-11T00:00:00+00:00",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EXISTS",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:sentinel"
+    ],
+    "reply": ":1\r\n"
+   }
+  ]
+ }
+}

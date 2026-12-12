@@ -321,6 +321,13 @@ class RequestWindows:
             )
         return item.amount - stats.remaining
 
+    def clear(self) -> None:
+        """Delete each window of the installation. `limits` sends one DEL of the exact key of
+        each window, and no KEYS, which the ACL users of the store may not run (#9468)."""
+        with _fails_closed("the request windows"):
+            for item, scope in self._windows(content=True):
+                self._client.call(self._limiter.clear, item, self.installation, scope)
+
     def close(self) -> None:
         """End the waits of the requests that the windows have no room for, and refuse the ones
         that come after."""

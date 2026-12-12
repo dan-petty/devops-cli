@@ -1228,8 +1228,8 @@ serverFiles:
             labels:
               severity: critical
             annotations:
-              summary: "valkey-roadmap lost its sentinel key roadmap:v1:sentinel"
-              description: "The roadmap Service found roadmap:v1:sentinel absent in valkey-roadmap, so every coordination call fails closed with exit 75. Verify store persistence, check for a lost halt, and run devops k8s valkey-roadmap-check --init-sentinel (docs/CLUSTER.md, valkey-roadmap)."
+              summary: "valkey-roadmap holds no sentinel key roadmap:v1:sentinel"
+              description: "The roadmap Service found no roadmap:v1:sentinel in valkey-roadmap, so each round fails closed, and a surge release of the Service waits at the start gate of its new pod (ADR 0068). Find the case first. (1) The key never existed: nobody set up the store. A missing sentinel right after a rollout is this case. (2) The key existed and is gone: the store lost its data. To find the case, count sentinel and roadmap:v1:halt with grep -a -c in each file of appendonlydir (the base file and each incr file) in the valkey container, and read the manifest. A count of 0 shows that the key never existed only when the AOF was not rewritten or made again since the first write of the store. As a second signal, read redis_commands_total for del, unlink, flushdb and flushall, and the time of the first set. Write the sentinel only after the owner names the write: devops k8s valkey-roadmap-check --init-sentinel. The command starts a probe pod in namespace default and a Job in namespace devops, and the Job writes and deletes probe keys under roadmap:v1:limits:. A held rollout then completes by itself. (3) When the check says did not answer (exit 75), follow ValkeyRoadmapDown (k8s/README.md, ValkeyRoadmapSentinelMissing; docs/CLUSTER.md, valkey-roadmap)."
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

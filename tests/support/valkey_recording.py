@@ -34,11 +34,24 @@ when the namespace enforces one:
 
 Then record:
 
-    uv run pytest -m record tests/security/test_scanner_record.py -k valkey
+    uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and contract"
 
 Then stop the server. For the Pod, stop the port-forward and delete the Pod:
 
     kubectl -n <namespace> delete pod valkey-contract-record
+
+The ACL scenarios of `tests/support/valkey_acl_scenarios.py` need a second new server that loads
+the aclfile of `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with the test passwords (#9468). Write
+`acl_file()` to an empty scratch directory as `users.acl`, start the server with `--aclfile
+<dir>/users.acl` on a loopback port (for the image, mount the directory and bind the port on
+127.0.0.1 only), give the port in `DEVOPS_CLI_VALKEY_ACL_RECORD_PORT` (default 6391), and record:
+
+    uv run pytest -m record tests/security/test_scanner_record.py -k "valkey and acl"
+
+`record_acl_scenarios` reads the version and the keys of the server as the user `metrics`, and
+writes `tests/fixtures/valkey/recorded_acl_exchanges.json` with the SHA-256 of the template.
+Record again when the template or an ACL scenario changes. `-k valkey` records both, from both
+servers.
 
 Record again when the valkey-py pin in `uv.lock` changes, or when a scenario changes. A new
 record of the same scenarios is the same file: each scenario uses fixed keys, tokens and times,
@@ -57,7 +70,14 @@ from typing import Any
 
 import valkey
 
+from tests.support.valkey_acl_scenarios import (
+    ACL_SCENARIOS,
+    AclScenario,
+    client_as,
+    template_sha256,
+)
 from tests.support.valkey_replay import (
+    ACL_RECORD,
     LOOPBACK,
     RECORD,
     SHUTDOWN_POLL_SECONDS,
@@ -153,7 +173,7 @@ def _server_version(port: int) -> str:
     return version
 
 
-def record_scenarios(port: int) -> None:
+def record_scenarios(port: int) -> Path:
     """Record every scenario from the empty Valkey on a loopback port, and write the record."""
     server_version = _server_version(port)
     record = {
@@ -163,3 +183,35 @@ def record_scenarios(port: int) -> None:
     }
     Path(str(RECORD)).parent.mkdir(parents=True, exist_ok=True)
     Path(str(RECORD)).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    return Path(str(RECORD))
+
+
+def _record_acl_scenario(scenario: AclScenario, server_port: int) -> list[dict[str, Any]]:
+    """Run one ACL scenario through the proxy on a new client of its user."""
+    with _RecordingProxy(server_port) as proxy:
+        client = client_as(scenario.user, proxy.port)
+        try:
+            scenario.run(client)
+        finally:
+            client.close()
+        return list(proxy.exchanges)
+
+
+def record_acl_scenarios(port: int) -> Path:
+    """Record every ACL scenario from the empty Valkey with the test aclfile on a loopback port,
+    and write the record with the SHA-256 of the template."""
+    direct = client_as("metrics", port)
+    try:
+        if direct.info("keyspace"):
+            raise RuntimeError(f"the Valkey on port {port} holds keys; record from an empty one")
+        server_version: str = direct.info("server")["valkey_version"]
+    finally:
+        direct.close()
+    record = {
+        "valkey_py": valkey.__version__,
+        "server": {"valkey_version": server_version},
+        "acl_template_sha256": template_sha256(),
+        "scenarios": {s.name: _record_acl_scenario(s, port) for s in ACL_SCENARIOS},
+    }
+    Path(str(ACL_RECORD)).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    return Path(str(ACL_RECORD))

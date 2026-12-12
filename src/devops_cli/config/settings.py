@@ -3880,6 +3880,16 @@ def get_roadmap_state_password(settings: Settings) -> str | None:
     return _resolve("roadmap.state.password", settings)
 
 
+def get_roadmap_state_sweep_password(settings: Settings) -> str | None:
+    """Resolve the password of the ACL user sweep of the roadmap state Valkey (#9468)."""
+    return _resolve("roadmap.state.sweep_password", settings)
+
+
+def get_roadmap_state_metrics_password(settings: Settings) -> str | None:
+    """Resolve the password of the ACL user metrics of the roadmap state Valkey (#9468)."""
+    return _resolve("roadmap.state.metrics_password", settings)
+
+
 def get_gitea_admin_password(settings: Settings) -> str | None:
     """Resolve the password of Gitea's admin user."""
     return _resolve("gitea.admin_password", settings)

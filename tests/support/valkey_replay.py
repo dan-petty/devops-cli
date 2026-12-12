@@ -27,6 +27,8 @@ from typing import Any, BinaryIO
 
 # The record of the scenarios' exchanges.
 RECORD = files("tests").joinpath("fixtures", "valkey", "recorded_exchanges.json")
+# The record of the ACL scenarios of `valkey-roadmap` (#9468).
+ACL_RECORD = files("tests").joinpath("fixtures", "valkey", "recorded_acl_exchanges.json")
 # The address that the replay and the recording proxy bind.
 LOOPBACK = "127.0.0.1"
 # How often a server's loop looks for its shutdown; `serve_forever` waits half a second by default.
