@@ -97,8 +97,8 @@
       "groupName": "rumdl"
     },
     {
-      "description": "pydantic-ai, its slim and harness packages and fastmcp move in one pull request, because each release of pydantic-ai-slim caps the fastmcp-slim version and pydantic-ai-harness pins pydantic-ai-slim (#8173).",
-      "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim", "pydantic-ai-harness", "fastmcp"],
+      "description": "pydantic-ai, its slim and harness packages move in one pull request, because pydantic-ai-harness pins pydantic-ai-slim (#8173). fastmcp is not in the group: pydantic-ai-slim caps fastmcp-slim, a group is one branch, and the pull request of a branch that uv cannot lock does not open (#9574), so an unlockable fastmcp would hold pydantic-ai too (#9587). fastmcp has its own branch and opens when uv can lock it.",
+      "matchPackageNames": ["pydantic-ai", "pydantic-ai-slim", "pydantic-ai-harness"],
       "groupName": "pydantic-ai"
     },
     {
