@@ -10,6 +10,9 @@
     "automergeStrategy": "squash",
     "platformAutomerge": true
   },
+  "statusCheckWhen": {
+    "artifactError": "always"
+  },
   "kubernetes": {
     "managerFilePatterns": ["/^k8s/devops/.+\\.ya?ml$/"]
   },
@@ -126,32 +129,18 @@
       ]
     },
     {
-      "description": "pydantic-ai-slim 2.80.0 caps fastmcp-slim<4.2.6, so uv finds no solution with fastmcp 4.2.6, 4.2.7 or 4.2.8 (#8849, #9248). Skip each of them while keeping later releases eligible once pydantic-ai lifts the cap.",
-      "matchPackageNames": ["fastmcp", "fastmcp-slim"],
-      "allowedVersions": "!=4.2.6, !=4.2.7, !=4.2.8"
+      "description": "A Python update that uv cannot lock opens no pull request (#9574). Renovate makes the branch and runs uv lock, which sets the renovate/artifacts status red when a package caps another one, as pydantic-ai-slim caps fastmcp-slim or logfire-sdk caps opentelemetry. With prCreation status-success Renovate opens the pull request only when the status is green, so the update arrives when its dependency chain resolves, with no skip list to edit. The CI of the repository runs on pull_request only, so the branch holds no other status: statusCheckWhen.artifactError always sets a green renovate/artifacts status, and internalChecksAsSuccess counts it.",
+      "matchManagers": ["pep621"],
+      "prCreation": "status-success",
+      "internalChecksAsSuccess": true
     },
     {
-      "description": "google-genai <= 2.34.0 (via pydantic-ai[spec]) restricts tenacity to <9.2.0.",
-      "matchPackageNames": ["tenacity"],
-      "allowedVersions": "<9.2.0"
-    },
-    {
-      "description": "logfire-sdk 6.2.0 caps opentelemetry-api and opentelemetry-sdk below 1.46.0 (#8844). Skip 1.46.0 and 1.46.1 so later releases stay candidates when logfire lifts the cap.",
-      "matchPackageNames": [
-        "opentelemetry-api",
-        "opentelemetry-sdk",
-        "opentelemetry-exporter-otlp-proto-common"
-      ],
-      "allowedVersions": "!=1.46.0, !=1.46.1"
-    },
-    {
-      "description": "opentelemetry-semantic-conventions and opentelemetry-instrumentation-httpx publish 0.x beta releases alongside opentelemetry 1.x (#8844). Allow beta minor bumps so they move with 1.x releases, while skipping 0.67b0 and 0.67b1 that logfire-sdk 6.2.0 caps (<0.67b0).",
+      "description": "opentelemetry-semantic-conventions and opentelemetry-instrumentation-httpx publish 0.x beta releases alongside opentelemetry 1.x (#8844). Allow beta minor bumps so they move with 1.x releases.",
       "matchPackageNames": [
         "opentelemetry-semantic-conventions",
         "opentelemetry-instrumentation-httpx"
       ],
-      "ignoreUnstable": false,
-      "allowedVersions": "!=0.67b0, !=0.67b1"
+      "ignoreUnstable": false
     },
     {
       "description": "The requires-python specification in pyproject.toml defines the runtime lower bound, not a pinned dependency. Renovate must not update it.",
