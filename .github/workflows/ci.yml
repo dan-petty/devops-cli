@@ -140,7 +140,7 @@ jobs:
     name: OpenSpec
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.13.3@sha256:03273685cca56d43bc6a7f604360458d3794f141498a6e1d672302253d8fc877
+      image: ghcr.io/dan-petty/devtools:1.13.4@sha256:cc86d0fa1fbd9ca0566989b42c1ad543c48d916804e9d885b1c1a410c560b4a9
     timeout-minutes: 6
     permissions:
       contents: read

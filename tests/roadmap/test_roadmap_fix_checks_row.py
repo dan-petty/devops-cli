@@ -229,8 +229,8 @@ def test_a_second_create_of_the_same_unit_gets_409(kube: FakeCluster) -> None:
 def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_request(
     kube: FakeCluster,
 ) -> None:
-    """The gate check of the admission policy reads `runner_job`, so `launch` must create that
-    Job. The fix-checks Job has the large row, with each limit equal to its request (#7422)."""
+    """The probe of the Job creates sends `runner_job`, so `launch` must create that Job. The
+    fix-checks Job has the large row, with each limit equal to its request (#7422)."""
     unit = fix_unit(REPO, DUE, attempt=1, confirm=False, suspend=False, now=NOW)
 
     launch(ClusterJobs(), unit)

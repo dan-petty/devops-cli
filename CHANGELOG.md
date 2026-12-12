@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.0](https://github.com/dan-petty/devops-cli/compare/v0.339.7...v0.340.0) (2026-12-12)
+
+
+### Features
+
+* **roadmap:** probe the Service Job creates with a dry run ([#9598](https://github.com/dan-petty/devops-cli/issues/9598)) ([78a8be3](https://github.com/dan-petty/devops-cli/commit/78a8be3a784a9ed9bfbc79988bcf257bebbb6cc8)), closes [#9493](https://github.com/dan-petty/devops-cli/issues/9493)
+
+## [0.339.7](https://github.com/dan-petty/devops-cli/compare/v0.339.6...v0.339.7) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.4 ([#9601](https://github.com/dan-petty/devops-cli/issues/9601)) ([1bcd077](https://github.com/dan-petty/devops-cli/commit/1bcd07734b064211f286da51f560f51ee49d7e39))
+
 ## [0.339.6](https://github.com/dan-petty/devops-cli/compare/v0.339.5...v0.339.6) (2026-12-12)
 
 
