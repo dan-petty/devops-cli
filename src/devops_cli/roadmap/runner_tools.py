@@ -23,7 +23,9 @@ The smoke test of the runner image in `ci.yml` and `release-image.yml` runs
 `python -m devops_cli.roadmap.runner_tools` on the built image, which checks the tools of the
 image. A test in `tests/roadmap/test_roadmap_runner_tools.py` fails when a program that a
 `make` target, a hook of `.pre-commit-config.yaml`, a live-marked test or a required job of
-`ci.yml` needs is in neither table.
+`ci.yml` needs is in neither table. Another test fails when a module of `roadmap/steps` calls
+`require_binary` with a program that is not a tool of the image (#8889): a Service step runs in the
+runner image with no checkout setup, so the table must hold that program as an image tool.
 
 The module holds no tool version (#5585). The runner image builds FROM the devtools image, which
 names the source of each tool, and the `Dockerfile` pins that image by digest (#4361). `uv.lock`
@@ -126,7 +128,11 @@ RUNNER_TOOLS: tuple[RunnerTool, ...] = (
     _checkout("deptry", "hook:deptry"),
     _checkout("ast-grep", "hook:ast-grep-scan"),
     _checkout("zizmor", "hook:zizmor"),
-    _checkout("rumdl", "hook:rumdl-check"),
+    # The programs of the docs and Pages steps, which run in the image with no checkout setup
+    # (#8889).
+    _devtools("rumdl", "hook:rumdl-check", "job:docs-audit"),
+    _devtools("vale", "job:docs-audit"),
+    _devtools("lychee", "job:pages-health"),
     _devtools("pre-commit", "make:lint", "job"),
     _devtools("kilo", "job:stage"),
     _devtools("curl", "test:live"),
@@ -215,7 +221,6 @@ _SCANNER = (
 )
 _NO_GATE_STEP = "No step of a required job of `ci.yml` runs it."
 NOT_IN_RUNNER: dict[str, str] = {
-    "vale": "Only the live docs test runs it; no step of a required job of `ci.yml` runs it.",
     "copier": (
         "Only the live template onboard test runs it; no step of a required job of `ci.yml` runs it."
     ),

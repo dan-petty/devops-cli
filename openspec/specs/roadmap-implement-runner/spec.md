@@ -261,8 +261,8 @@ The runner CronJob MUST set `OTEL_SERVICE_NAME` to `roadmap-implement`, and the 
 - **THEN** a test fails and names the program
 
 #### Scenario: A Dockerfile pin bump changes no runner code
-- **WHEN** a pull request moves the tag and the digest of the devtools image in `Dockerfile`
-- **THEN** it changes no line of `src/devops_cli/roadmap/runner_tools.py`, because `RUNNER_TOOLS` holds no version
+- **WHEN** Renovate moves the tag and the digest of the devtools image in `Dockerfile`
+- **THEN** its pull request changes no line of `src/devops_cli/roadmap/runner_tools.py`, because `RUNNER_TOOLS` holds no version
 
 ### Requirement: The runner image builds FROM the devtools image
 The `runner` stage SHALL build from `runner-deps`, which builds FROM the devtools image, pinned by tag and digest. `runner-deps` SHALL add the user `devops` (uid and gid 1000) and install only the runtime requirements of the `lock` stage, with the `review` extra, into `/app/.venv`. The devtools image SHALL give each image tool of `RUNNER_TOOLS`. The image SHALL run as user 1000 with `ENTRYPOINT ["devops"]`, `/app/.venv/bin` first on `PATH` and `UV_COMPILE_BYTECODE=0`.
@@ -568,3 +568,14 @@ When the API server refuses a `ClusterJobs` call with a `Status` body, the error
 #### Scenario: The plan matches the run
 - **WHEN** a run whose pod ends at once is compared with its dry run
 - **THEN** the calls of the run equal the listed calls, in order
+
+### Requirement: Each program that a roadmap step requires is a tool of the image
+`RUNNER_TOOLS` SHALL hold each program that a module of `src/devops_cli/roadmap/steps/` passes to `require_binary` as an image tool, with source `base`, `devtools` or `project`. A Service step runs in the runner image with no setup of a checkout, so a program of source `checkout` or a program in `NOT_IN_RUNNER` does not meet this requirement. The docs-audit step needs `rumdl` and `vale`, and the pages-health step needs `lychee`.
+
+#### Scenario: A step requires a program that is not a tool of the image
+- **WHEN** `uv run pytest tests/roadmap/test_roadmap_runner_tools.py` runs, and a module of `roadmap/steps` calls `require_binary` with a program that is not in `IMAGE_TOOLS`
+- **THEN** the test `test_each_program_that_a_step_requires_is_a_tool_of_the_image` fails and names the program with the file and line of each call
+
+#### Scenario: The smoke stage checks the programs of the steps
+- **WHEN** the stage `runner-smoke` of `smoke.Dockerfile` runs `python -m devops_cli.roadmap.runner_tools` on the runner image
+- **THEN** the check runs `rumdl --version`, `vale --version` and `lychee --version`, and the build fails when one of them is missing or exits with a status other than 0
