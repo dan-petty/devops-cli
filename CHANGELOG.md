@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.5](https://github.com/dan-petty/devops-cli/compare/v0.339.4...v0.339.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** keep fastmcp out of the pydantic-ai Renovate group ([#9588](https://github.com/dan-petty/devops-cli/issues/9588)) ([1bccb3b](https://github.com/dan-petty/devops-cli/commit/1bccb3bddd67c2f3695a0602557f794a806e3bdb)), closes [#9587](https://github.com/dan-petty/devops-cli/issues/9587)
+
 ## [0.339.4](https://github.com/dan-petty/devops-cli/compare/v0.339.3...v0.339.4) (2026-12-12)
 
 
