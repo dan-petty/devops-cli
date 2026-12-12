@@ -241,7 +241,7 @@ A stop has a class (`roadmap/failure.py`, #3065). A stop site that knows its cau
 | `premise_false` | `return` | The premise of the Item is false. An agent leaves the return to `devops roadmap return`, after a second agent checks the evidence |
 | `oom` | `raise_limit` | A process was killed for memory |
 | `timeout` | `retry` | A command or a model call ran out of time |
-| `refused_tool` | `wait` | A tool refused the calls of the agent, or came back as a retry too often, or the process runner refused a command of the job before it started (`SecurityError`) |
+| `refused_tool` | `wait` | A tool refused the calls of the agent, or came back as a retry too often, or the process runner refused a command of the job before it started (`SecurityError`), or the API refused the create of a stage Job (#9575) |
 | `refused_reply` | `wait` | A pull request title or body broke a form rule two times, or held a placeholder |
 | `conflict` | `repair` | A rebase or the pull request has a merge conflict |
 | `ci_infra` | `retry` | The infrastructure failed, and every failure that no other class matches |

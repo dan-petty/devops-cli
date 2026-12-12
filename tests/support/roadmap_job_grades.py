@@ -71,6 +71,17 @@ RUNNER_STREAM: Final = {
     "job": "devops/runner",
     "stream": "stdout",
 }
+# A step of an Argo workflow template (`grade-check`, `docs-audit`, `pages-health`) runs in the
+# container `main`, and logs the plain line on stderr (#9542).
+ARGO_STEP_STREAM: Final = {
+    **_POD,
+    "app_kubernetes_io_name": "devops-cli-workflow",
+    "container": "main",
+    "job": "devops/main",
+    "stream": "stderr",
+}
+# The coding agent of a phased Job logs the output of its tests in the container `agent`.
+AGENT_STREAM: Final = {**RUNNER_STREAM, "container": "agent", "job": "devops/agent"}
 
 
 def written_records(

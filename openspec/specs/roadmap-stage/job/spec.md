@@ -384,3 +384,12 @@ The stage rule of the policy `roadmap-service-jobs` SHALL admit the plain env `D
 #### Scenario: Another user or another container
 - **WHEN** a stage Job of the Service sets `DEVOPS_CLI_ROADMAP_STATE_USER` to a value other than `sweep`, or sets it on `agent`
 - **THEN** `kubectl --as=system:serviceaccount:devops:roadmap-service create --dry-run=server -f <job>` of that Job gives the message of the stage rule, and the API server makes no Job
+
+### Requirement: A refused create of a stage Job writes a failed line
+
+When the API refuses the create of a stage Job, the row `stage` SHALL write one result line with `job=stage`, `result=failed`, `class=refused_tool` and `infra=false`, and the unit name of the Job, and SHALL then raise the error as before.
+
+#### Scenario: The API refuses the create with HTTP 403
+
+- **WHEN** a round of the row `stage` submits a Ready item and the API refuses the create of its Job with HTTP 403
+- **THEN** the round raises `ClusterJobError`, the check-out of the item is released, and exactly one line `job=stage result=failed class=refused_tool infra=false` with the unit name of the Job is logged
