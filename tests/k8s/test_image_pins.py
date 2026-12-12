@@ -1823,10 +1823,10 @@ def _folder_tree(root: Path, files: dict[str, str], *, destination: str | None =
 
 
 def _is_custom_group(api_version: str) -> bool:
-    """Whether `api_version` names a group of a custom resource: the real function gave a custom
-    resource no namespace (the run of #8353), because it cannot read the scope of its kind."""
-    group = api_version.partition("/")[0] if "/" in api_version else ""
-    return "." in group and not group.endswith("k8s.io")
+    """Whether `api_version` names the group of a custom resource (`example.com`): the real
+    function gave a custom resource no namespace (the run of #8353), because it cannot read the
+    scope of its kind."""
+    return api_version.partition("/")[0] == "example.com"
 
 
 def _function(process_fake: ProcessFake) -> list[dict[str, Any]]:

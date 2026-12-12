@@ -676,6 +676,7 @@ def _namespace_folder_stream(stream: str, namespace: str) -> str:
     scopes = _crd_scopes(stream)
     scope_of = [scopes.get(_kind_key(document)) for _, _, document in sent]
     for_function = [index for index, scope in enumerate(scope_of) if scope is None]
+    slot = {index: n for n, index in enumerate(for_function)}
     answered: dict[int, dict[str, Any]] | None = {}
     if for_function:
         answered = _run_namespace_function([sent[index][2] for index in for_function], namespace)
@@ -690,7 +691,7 @@ def _namespace_folder_stream(stream: str, namespace: str) -> str:
         elif answered is None:
             continue
         else:
-            text = yaml.safe_dump(answered[for_function.index(index)], sort_keys=False)
+            text = yaml.safe_dump(answered[slot[index]], sort_keys=False)
             if not ends_with_newline:
                 text = text.rstrip("\n")
         result = result[:start] + text + result[end:]
