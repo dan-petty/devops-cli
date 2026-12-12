@@ -23,9 +23,10 @@ that exists gets 409 and no admission decision, so it is no refusal. A request t
 another reason (a missing CronJob, a 500, no answer) fails its kind only: the probe logs it at
 ERROR, sends the other kinds, and raises at the end. A kind has a probe only when
 a repository serves it: the first repository of `service.repos` for the five repository rows, and
-the first of `infra.repos` for `infra-plan` and `infra-apply`. The round reads each CronJob once (`_RoundCronJobs`): 2 reads and 7 creates, and a failed read
-fails the kinds of that CronJob only. The stage rules pin the repository
-of the token to the repository of `--repo` only, so one repository for each kind is enough.
+the first of `infra.repos` for `infra-plan` and `infra-apply`. The round reads each CronJob once
+(`_RoundCronJobs`): 2 reads and 7 creates, and a failed read fails the kinds of that CronJob only.
+The stage rules pin the repository of the token to the repository of `--repo` only, so one
+repository for each kind is enough.
 """
 
 from __future__ import annotations
