@@ -2257,7 +2257,7 @@ class RoadmapIncidentConfig(RowCadenceConfig):
         default_factory=RoadmapIncidentJobTriggersConfig,
     )
     commander: Annotated[str | None, Variable()] = Field(
-        description="The GitHub login of the incident commander (docs/guidelines/sre.md, Incident response). A new incident issue gets this login as its assignee, so GitHub notifies the commander. Unset, a new incident issue has no assignee (#9469)",
+        description="The GitHub login of the incident commander (docs/guidelines/sre.md, Incident response). A new incident issue gets this login as its assignee, so GitHub notifies the commander. GitHub refuses a new issue with HTTP 422 when it cannot assign the login in the repository, so the job checks the login first: when GitHub cannot assign it, the issue opens with no assignee and the job logs a warning. Unset, a new incident issue has no assignee (#9469)",
         default=None,
     )
 

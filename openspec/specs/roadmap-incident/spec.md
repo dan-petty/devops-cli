@@ -138,14 +138,23 @@ The step SHALL print one error line and exit 1 when the Alertmanager read fails,
 
 ### Requirement: The incident commander is the assignee of a new incident issue
 
-`raise_incident_alarm` SHALL send the login of `roadmap.incident.commander` as the only entry of `assignees` when it opens an incident issue, and SHALL send no `assignees` when the setting is empty. A repeat comment SHALL assign nobody.
+`raise_incident_alarm` SHALL send the login of `roadmap.incident.commander` as the only entry of `assignees` when it opens an incident issue and GitHub can assign that login in the repository, and SHALL send no `assignees` when the setting is empty. A repeat comment SHALL assign nobody and SHALL send no assignee check.
 
 #### Scenario: A new incident issue with a commander
 
-- **WHEN** the test `test_new_incident_issue_assigns_the_commander` runs `run_incident_job` in mode `on` with `commander` set while a trigger fires
-- **THEN** the issue POST holds `assignees` with the one login of the commander
+- **WHEN** the test `test_new_incident_issue_assigns_the_commander` runs `run_incident_job` in mode `on` with `commander` set while a trigger fires, and the assignee check answers 204
+- **THEN** the issue POST holds `assignees` with the one login of the commander, and the repeat run sends no assignee check
 
 #### Scenario: No commander
 
 - **WHEN** the test `test_incident_issue_without_commander_sends_no_assignees` runs `run_incident_job` in mode `on` with no `commander`
 - **THEN** the issue POST holds no key `assignees`
+
+### Requirement: The incident issue opens when GitHub cannot assign the commander
+
+GitHub refuses a new issue with HTTP 422 when it cannot assign a login of `assignees`. Thus, before the issue POST, `raise_incident_alarm` SHALL read `GET /repos/{repo}/assignees/{login}` ("Check if a user can be assigned") for each login. On a 404 it SHALL open the issue without that login and log a warning that names the login and the repository.
+
+#### Scenario: GitHub cannot assign the commander
+
+- **WHEN** the test `test_incident_issue_opens_when_github_cannot_assign_the_commander` runs `run_incident_job` in mode `on` with `commander` set while a trigger fires, and the assignee check answers 404
+- **THEN** the issue opens, its POST holds no key `assignees`, and one warning names the login and the repository

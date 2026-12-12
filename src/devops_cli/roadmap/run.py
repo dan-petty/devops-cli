@@ -1412,9 +1412,8 @@ the one that submits the stage Jobs, which talks to the Kubernetes API and GitHu
 the one that deletes the orphan, rejected and App-only branches (#5026),
 the one that opens the pull request of a pushed delivery branch that has none (#5974),
 the one that comments a release on its issues, which talks to GitHub, the registry and the Kubernetes API,
-the one that evaluates the required-check and revert-commit triggers of a repository (#9192),
-the one that evaluates the cluster-wide incident triggers of the Alertmanager alerts and the SLO
-budgets, which fails its own row when the read fails (#9192, #4052),
+the one that evaluates the required-check, revert-commit and SLO-budget triggers of a repository and
+reads no Alertmanager state (#9192, #9469),
 and the two that read the GitHub and the Cloudflare status page, one row each, so a failed read fails its own row (#4052).
 The model runs in the Job, so a slow model row never delays these rows (#2757, #2865).
 `watch` follows `implement`, `stage` follows `watch`, `cleanup` follows `stage`, and `open` follows `cleanup`. `release_comments` and the two status reads come last."""

@@ -4,7 +4,7 @@ date: 2026-12-12
 decision-makers: [owner]
 issue: 9469
 amends: ["0047"]
-body-hash: 3d48eb327c761f27e5c6f90e2aa1c0c35f5bdf3f8a23e225ce082211a3a367ad
+body-hash: 3533ac8e7f966a40a8af358d1b8baa9496e77178d84ad58b07f260143edfb410
 ---
 
 # The incident step runs outside the Service rounds
@@ -35,8 +35,8 @@ ADR 0047, section Request budget and replicas, says: "A job leaves the Service p
 Chosen option: "A CronJob that runs the step with no shared state", because the standard scheduler runs the responder apart from the components that it watches.
 
 - CronJob `roadmap-incident` runs `devops roadmap step incident --confirm` every 10 minutes. The step reads the Alertmanager alerts. It opens or comments on the incident issue of each signal in the first repository of `service.repos`.
-- The step reads no key of `valkey-roadmap` and installs no shared request window. Its GitHub session paces its requests with its own limiter. This is the one exception to the rule of ADR 0047 that a job leaves the Service pod only when its requests count in the shared budget.
-- The load that the shared budget does not count: 0 GitHub requests in a run with no signal. A run with signals sends 1 token exchange and 2 timeline reads. Each new signal adds 1 search and 1 write. Each repeat adds 1 search, 1 read of the comments and at most 1 comment. One run each 10 minutes.
+- The step reads no key of `valkey-roadmap` and installs no shared request window. Its GitHub session paces its requests with its own limiter. This is an exception to the rule of ADR 0047 that a job leaves the Service pod only when its requests count in the shared budget.
+- The load that the shared budget does not count: 0 GitHub requests in a run with no signal. A run with signals sends 1 token exchange and 2 timeline reads. Each new signal adds 1 search, 1 assignee check while `roadmap.incident.commander` is set, and 1 write. Each repeat adds 1 search, 1 read of the comments and at most 1 comment. One run each 10 minutes.
 - The Service loses the row `incident_cluster`. The row `incident`, with the triggers of each repository, stays in the rounds.
 - The pod has no `valkey-client` label, no model key and no ServiceAccount token. It takes the App key through `secretKeyRef`. Its NetworkPolicy adds one egress rule, to Alertmanager in namespace `monitoring` on TCP 9093.
 - A new incident issue gets the login of `roadmap.incident.commander` as its assignee.
@@ -55,7 +55,7 @@ Chosen option: "A CronJob that runs the step with no shared state", because the 
 
 ## More Information
 
-- [ADR 0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md), section Request budget and replicas, stays in force for each other job.
+- [ADR 0047](0047-valkey-keys-are-coordination-keys-or-cache-keys.md), section Request budget and replicas, holds the rule that this record amends.
 - [docs/CLUSTER.md](../CLUSTER.md#incident-responder) gives the pod, its access and the steps of a run now.
 - Issues `#9469`, `#9468`, `#5471`, `#5477`.
 

@@ -115,7 +115,8 @@ def dry_run_incident_step(repo: str) -> IncidentStepResult:
 
 
 def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRequest, ...]:
-    """The two Alertmanager reads of each run, then the GitHub reads of a run with a signal."""
+    """The two Alertmanager reads of each run, then the GitHub reads of a run with a signal, and
+    the assignee check of `roadmap.incident.commander` before each new incident issue."""
     texts = MESSAGES.roadmap
     read = f"HTTP {texts.intake_request_read}"
     reads: list[PlannedRequest] = []
@@ -168,6 +169,15 @@ def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedReq
             repeat="for each signal",
         )
     )
+    if config.commander:
+        reads.append(
+            planned_session_read(
+                f"/repos/{repo}/assignees/{config.commander}",
+                "whether GitHub can assign the incident commander",
+                condition="`--confirm` in mode `on`, and no open issue holds the class marker",
+                repeat="for each signal",
+            )
+        )
     return tuple(reads)
 
 

@@ -222,6 +222,23 @@ def test_step_dry_run_sends_no_request(cli: Cli, web: WebFake) -> None:
     assert f"/repos/{_REPO}/issues" in result.output
 
 
+def test_step_dry_run_names_the_assignee_check_of_the_commander(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """With `roadmap.incident.commander` set, `--dry-run` also names the assignee check that a new
+    incident issue sends first, and sends no request (#9469)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL, "commander": "octocat"}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert f"/repos/{_REPO}/assignees/octocat" in result.output
+
+
 @pytest.mark.usefixtures("incident_on")
 def test_step_refuses_dry_run_and_confirm(cli: Cli, web: WebFake) -> None:
     """`--dry-run` and `--confirm` together exit 1 with no request (#9469)."""

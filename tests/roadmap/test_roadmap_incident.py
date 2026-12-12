@@ -1111,15 +1111,26 @@ def test_incident_row_keeps_per_repo_triggers_for_second_repo(
     assert slo_only.opened == []
 
 
-def _commander_run(web: WebFake, commander: str | None) -> tuple[Any, Any]:
+def _commander_run(
+    web: WebFake, commander: str | None, *, assignable: bool = True
+) -> tuple[Any, Any]:
     """Run the incident job two times, 15 minutes apart, while one SLO burn alert fires: the first
-    run opens the issue, and the second comments on it."""
+    run opens the issue, and the second comments on it. `GET /repos/<repo>/assignees/<login>`
+    answers 204 for an `assignable` commander, else 404, as GitHub does ("Check if a user can be
+    assigned")."""
     from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap.incident import run_incident_job
 
     settings: dict[str, Any] = {"mode": "on", "alertmanager_url": _AM_URL}
     if commander is not None:
         settings["commander"] = commander
+        _gh_answer(
+            web,
+            "GET",
+            f"/repos/{_REPO}/assignees/{commander}",
+            None,
+            status=204 if assignable else 404,
+        )
     cfg = RoadmapIncidentConfig.model_validate(settings)
     _setup_alertmanager(web, [_alert(burn_rate="16.2", events="28", minutes_ago=75)])
     opened_store: list[dict[str, Any]] = []
@@ -1151,7 +1162,31 @@ def test_new_incident_issue_assigns_the_commander(web: WebFake) -> None:
     assert (first.opened, second.commented) == ([510], [510])
     assert [issue["assignees"] for issue in _created_issues(web)] == [["octocat"]]
     assert [sorted(comment) for comment in _posted_comments(web)] == [["body"]]
-    assert not [req for req in web.recorded if "/assignees" in str(req.url)]
+    assert [(req.method, req.url) for req in web.recorded if "/assignees" in req.url] == [
+        ("GET", f"{_GH_API}/repos/{_REPO}/assignees/octocat")
+    ]
+
+
+def test_incident_issue_opens_when_github_cannot_assign_the_commander(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """GitHub refuses a new issue whose assignee cannot be assigned in the repository with HTTP
+    422. So the job checks the commander first, and on a 404 it opens the issue with no assignee
+    and logs a warning that names the login and the repository: the incident issue opens also
+    when the commander lost access, was renamed or was suspended (#9469)."""
+    with caplog.at_level("WARNING", logger="devops_cli.roadmap.incident"):
+        first, _ = _commander_run(web, "octocat", assignable=False)
+
+    assert first.opened == [510]
+    assert ["assignees" in issue for issue in _created_issues(web)] == [False]
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.roadmap.incident" and record.levelname == "WARNING"
+    ] == [
+        f"GitHub cannot assign octocat in {_REPO}: the new incident issue opens without this"
+        " assignee."
+    ]
 
 
 def test_incident_issue_without_commander_sends_no_assignees(web: WebFake) -> None:

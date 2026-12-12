@@ -93,7 +93,10 @@ def raise_incident_alarm(
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
     same facts adds no second comment while the alarm stays active (#6193). A new issue gets
-    `assignees`, and a repeat comment assigns nobody (#9469)."""
+    each login of `assignees` that GitHub can assign in `repo`. GitHub refuses the whole issue
+    when it cannot assign a login, so the job checks each login first, opens the issue without
+    a login that GitHub cannot assign, and logs a warning. A repeat comment assigns nobody
+    (#9469)."""
     held = sorted(
         hit.number
         for hit in client.search_issue_bodies(repo, search_marker)
@@ -113,7 +116,17 @@ def raise_incident_alarm(
             client=client,
         )
         return Alarm(number=held[0], filed=False)
-    number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignees)
+    assignable: list[str] = []
+    for login in assignees:
+        if client.can_be_assigned(repo, login):
+            assignable.append(login)
+        else:
+            logger.warning(
+                "GitHub cannot assign %s in %s: the new incident issue opens without this assignee.",
+                login,
+                repo,
+            )
+    number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
     return Alarm(number=number, filed=True)
 
 

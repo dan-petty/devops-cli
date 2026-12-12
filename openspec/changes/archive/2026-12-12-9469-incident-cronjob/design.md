@@ -14,7 +14,7 @@ There is still one writer of incident issues for the cluster triggers, as the ow
 
 The step calls `run_incident_job` with `include_repo_triggers=False` and `include_slo_triggers=False`, as the row `incident_cluster` did in effect: that row gave no SLO-budget states, so it evaluated the Alertmanager triggers only. The step never calls `roadmap_state_tier`, `SharedState` or `install_shared_windows`, so a missing sentinel, a store that is down or a Service that crash-loops cannot stop it. The GitHub session of the pod paces its requests with its own limiter in memory.
 
-The load on the shared GitHub budget, which the step does not count in (ADR 0069): 0 GitHub requests in a run with no signal. In a run with signals, 1 token exchange and 2 timeline reads, and for each signal 1 search and 1 write, or on a repeat 1 search, 1 list of the comments and at most 1 comment. One run each 10 minutes.
+The load on the shared GitHub budget, which the step does not count in (ADR 0069): 0 GitHub requests in a run with no signal. In a run with signals, 1 token exchange and 2 timeline reads, and for each new signal 1 search, 1 assignee check while `roadmap.incident.commander` is set, and 1 write, or on a repeat 1 search, 1 list of the comments and at most 1 comment. One run each 10 minutes.
 
 ### 3. The step writes only in mode `on` with `--confirm`
 
@@ -30,7 +30,7 @@ The step prints one error line and exits 1 when the Alertmanager read fails, so 
 
 ### 6. The commander is the assignee of a new incident issue
 
-`roadmap.incident.commander` holds a GitHub login, with no default. The login follows the rule of `service.github_app.installation_ids`: one name segment with no dot. `run_incident_job` gives it to `raise_incident_alarm`, which gives it to `GitHubClient.create_issue` as `assignees`. A repeat comment assigns nobody. `docs/guidelines/sre.md` names the owner as the incident commander.
+`roadmap.incident.commander` holds a GitHub login, with no default. The login follows the rule of `service.github_app.installation_ids`: one name segment with no dot. `run_incident_job` gives it to `raise_incident_alarm`, which gives it to `GitHubClient.create_issue` as `assignees`. A repeat comment assigns nobody. GitHub refuses a new issue with HTTP 422 when it cannot assign a login of `assignees`, for example a login with no access to the repository, or a login that is suspended or renamed. Then no incident issue opens. Thus `raise_incident_alarm` first reads `GET /repos/{repo}/assignees/{login}` (`GitHubClient.can_be_assigned`). A 204 adds the login to `assignees`. A 404 opens the issue with no assignee and logs a warning. `docs/guidelines/sre.md` names the owner as the incident commander.
 
 ### 7. The Service loses the row `incident_cluster`
 

@@ -13,7 +13,7 @@ The responder runs inside the component that failed. The rows `incident` and `in
 3. A NetworkPolicy `roadmap-incident-egress` lets the pods of the CronJob reach Alertmanager in namespace `monitoring` on TCP 9093, and nothing more. The perimeter policy already gives DNS, OTLP and public HTTPS.
 4. The Service loses the row `incident_cluster` and its adapter. The row `incident`, with the triggers of each repository, stays. No Service code reads Alertmanager after the change, so the egress rule of the Service to TCP 9093 goes away.
 5. A new setting, `roadmap.incident.commander`, holds a GitHub login, with no default. `raise_incident_alarm` assigns this login when it opens an incident issue, so GitHub notifies the owner on a path that is not the chat channel. `k8s/devops/configmap.yaml` sets it to the owner login.
-6. ADR 0069 amends ADR 0047: the step is the one job that leaves the Service pod with no request in the shared budget.
+6. ADR 0069 amends ADR 0047: the step leaves the Service pod, and its requests do not count in the shared budget.
 
 ## Capabilities
 
@@ -25,12 +25,14 @@ None.
 
 - `roadmap-incident`: the step and the CronJob replace the row `incident_cluster`, and a new incident issue gets the commander as its assignee.
 - `roadmap-service-lanes`: the due table holds no row `incident_cluster`.
+- `metric-instruments`: the due table has 18 rows, so one repository adds at most 54 series of `devops_cli_roadmap_row_seconds`.
 
 ## Impact
 
 - `src/devops_cli/roadmap/steps/incident.py` (new), `src/devops_cli/commands/roadmap_step_incident.py` (new), `src/devops_cli/commands/roadmap_step.py` and `src/devops_cli/lang/en/help.py`: the step and its command.
 - `src/devops_cli/roadmap/incident.py` and `src/devops_cli/github/client.py`: the assignee of a new incident issue.
 - `src/devops_cli/config/settings.py`: the setting `roadmap.incident.commander`.
+- `src/devops_cli/telemetry/instruments.py`: the count of rows and series of `devops_cli_roadmap_row_seconds`.
 - `src/devops_cli/roadmap/run.py`: the row `incident_cluster`, its adapter, its entry in `build_stub_table` and the docstrings go away.
 - `k8s/devops/cronjob-roadmap-incident.yaml` (new), `k8s/devops/networkpolicy-roadmap-incident.yaml` (new), `k8s/devops/kustomization.yaml`, `k8s/devops/configmap.yaml`, `k8s/devops/configmap-sandbox.yaml` and `k8s/devops/roadmap-service/networkpolicy-egress.yaml`.
 - `docs/adr/0069-the-incident-step-runs-outside-the-service-rounds.md` (new) and the Status History of ADR 0047.

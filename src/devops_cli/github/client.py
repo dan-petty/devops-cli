@@ -1124,6 +1124,16 @@ class GitHubClient:
         path = f"/search/issues?{urlencode({'q': query, 'per_page': limit})}"
         return _read_as(_OpenItemPage, self._session.rest("GET", path), path=path).items
 
+    def can_be_assigned(self, repo: str, login: str) -> bool:
+        """Whether GitHub can assign `login` to an issue in `repo` ("Check if a user can be
+        assigned"): a 204 reads as True, and only a 404 reads as False."""
+        path = _repo_path(repo, f"assignees/{quote(login, safe='')}")
+        try:
+            self._session.rest("GET", path)
+        except GitHubNotFoundError:
+            return False
+        return True
+
     def create_issue(
         self,
         repo: str,
@@ -1134,8 +1144,11 @@ class GitHubClient:
         assignees: Sequence[str] = (),
     ) -> int:
         """File an issue with `title`, `body`, `labels` and `assignees` in `repo`; return its
-        number. An issue with no assignee sends no `assignees` key. GitHub drops an assignee that
-        cannot take the issue, with no error ("Create an issue")."""
+        number. An issue with no assignee sends no `assignees` key. GitHub refuses the request
+        with HTTP 422 (`Validation Failed`, field `assignees`) when it cannot assign a login in
+        `repo`, so a caller that must open the issue checks each login with `can_be_assigned`
+        first. GitHub drops the assignees with no error only when the caller has no push access
+        ("Create an issue")."""
         path = _repo_path(repo, "issues")
         payload: dict[str, Any] = {"title": title, "body": body, "labels": list(labels)}
         if assignees:
