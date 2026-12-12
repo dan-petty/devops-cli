@@ -1119,6 +1119,17 @@ class K8sMessages:
     volume_move_no_target_for_class: str = (
         "No worker node is Ready and schedulable and can attach a volume of class {storage_class}."
     )
+    volume_move_placement_no_driver: str = (
+        "The pod template of {workload} can start on {nodes}, whose CSINode does not list the "
+        "driver {driver} of StorageClass {storage_class}. Only these nodes list the driver: "
+        "{driver_nodes}. Add a required node affinity or a nodeSelector to the pod template of "
+        "{workload} in git that only these nodes match, and run the move again."
+    )
+    volume_move_placement_operator: str = (
+        "The required node affinity of the pod template of {workload} uses {operator}, which the "
+        "plan cannot evaluate. Use the operators In, NotIn, Exists and DoesNotExist, or a "
+        "nodeSelector, so that the plan can check where the pods of {workload} can start."
+    )
     volume_move_no_pv_migrate: str = (
         "pv-migrate is not on PATH. The move copies the data with pv-migrate, which the devtools "
         "image installs."
