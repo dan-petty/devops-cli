@@ -1480,7 +1480,7 @@ class DocGenerator:
             "",
             "---",
             "",
-            "## Distributed Tracing & W3C Context Propagation",
+            "## Distributed Tracing and W3C Context Propagation",
             "",
             "- **Root Trace Context**: CLI delegate sets up root spans (`cli.<subcommand>`) with execution metadata.",
             "- **Resource Values**: A value that is the same for each span of the process is on "

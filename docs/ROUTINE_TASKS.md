@@ -321,7 +321,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 
 ---
 
-## 4. Failure Recovery & Troubleshooting Matrix
+## 4. Failure Recovery and Troubleshooting Matrix
 
 | Failure Scenario | Root Cause | Remediation Procedure |
 | :--- | :--- | :--- |

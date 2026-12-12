@@ -633,6 +633,16 @@ def test_doc_generator_telemetry_docs(generator: DocGenerator) -> None:
     assert ("## LLM Span Attributes" in content, f"`{pinned}`" in content) == (True, True)
 
 
+def test_telemetry_docs_name_the_linked_tracing_heading_without_an_ampersand(
+    generator: DocGenerator,
+) -> None:
+    """The heading that docs/ROADMAP_WORKFLOW.md links is the same anchor on GitHub and on the
+    docs site, so it has no ampersand: GitHub gives `--` for it and the site gives `-` (#9502)."""
+    content = generator.generate_telemetry_docs()
+    assert "\n## Distributed Tracing and W3C Context Propagation\n" in content
+    assert "Tracing & W3C" not in content
+
+
 def test_telemetry_docs_keep_instance_id_rule_without_stale_job_list(
     generator: DocGenerator,
 ) -> None:
