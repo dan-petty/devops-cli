@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.0](https://github.com/dan-petty/devops-cli/compare/v0.339.7...v0.340.0) (2026-12-12)
+
+
+### Features
+
+* **roadmap:** probe the Service Job creates with a dry run ([#9598](https://github.com/dan-petty/devops-cli/issues/9598)) ([78a8be3](https://github.com/dan-petty/devops-cli/commit/78a8be3a784a9ed9bfbc79988bcf257bebbb6cc8)), closes [#9493](https://github.com/dan-petty/devops-cli/issues/9493)
+
 ## [0.339.7](https://github.com/dan-petty/devops-cli/compare/v0.339.6...v0.339.7) (2026-12-12)
 
 
