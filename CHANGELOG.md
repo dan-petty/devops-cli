@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.2](https://github.com/dan-petty/devops-cli/compare/v0.340.1...v0.340.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **release:** keep a Refs footer out of the release closing ([#9573](https://github.com/dan-petty/devops-cli/issues/9573)) ([68b172e](https://github.com/dan-petty/devops-cli/commit/68b172e606169fafa64e62aaeedaca36af84f665))
+* **repos:** report the copier error and the onboarding reason ([#9585](https://github.com/dan-petty/devops-cli/issues/9585)) ([14e4116](https://github.com/dan-petty/devops-cli/commit/14e4116cebe9a34d2762e5ea5119202c9604d460))
+
+## [0.340.1](https://github.com/dan-petty/devops-cli/compare/v0.340.0...v0.340.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.5 ([#9609](https://github.com/dan-petty/devops-cli/issues/9609)) ([fb3ab0a](https://github.com/dan-petty/devops-cli/commit/fb3ab0acc259c9af6f73cf9c56baa77b178f61af))
+
 ## [0.340.0](https://github.com/dan-petty/devops-cli/compare/v0.339.7...v0.340.0) (2026-12-12)
 
 

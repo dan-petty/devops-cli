@@ -53,7 +53,7 @@ The live lint SHALL send one `GET /api/v1/labels` request for each distinct `dev
 
 #### Scenario: A missing Prometheus URL stops the live lint
 
-- **WHEN** `uv run pytest tests/grafana/test_dashboards_live_label.py -k url_not_configured` runs the lint with `--live` and no `prometheus.url` in the settings
+- **WHEN** `uv run pytest tests/grafana/test_dashboards_live_label.py -k url_is_not_set` runs the lint with `--live` and no `prometheus.url` in the settings
 - **THEN** the command exits 1, prints `Prometheus URL not configured. Run: devops config set prometheus.url <url>`, and sends no request
 
 ### Requirement: The selector gives the positive label names
@@ -82,5 +82,5 @@ The dashboard section of `k8s/README.md` SHALL name each lint rule, including th
 
 #### Scenario: Rules in the k8s README
 
-- **WHEN** `uv run pytest tests/grafana/test_grafana_dashboards.py -k rules_documented` runs
+- **WHEN** `uv run pytest tests/grafana/test_grafana_dashboards.py -k dashboard_lint_rules` runs
 - **THEN** the test passes and the dashboard section of `k8s/README.md` names each lint rule, including the live label rule, and the ten labels

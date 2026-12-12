@@ -3,6 +3,7 @@ on a clone with an `origin`, and GitHub is faked."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -344,7 +345,105 @@ def test_a_closed_issue_and_a_missing_issue_give_the_shared_reasons(job_world: J
 
     assert reasons == [
         (TEXTS.item_left_closed, TEXTS.item_left_closed),
-        (TEXTS.item_left_not_item, TEXTS.item_left_not_item),
+        (TEXTS.item_left_missing, TEXTS.item_left_missing),
+    ]
+
+
+def test_an_onboarding_issue_names_the_onboarding_reason_and_its_title(
+    job_world: JobWorld,
+) -> None:
+    """The onboarding issue is the status record of the Service, which no job takes, so the
+    explanation names that reason and keeps the title of the issue (#8949)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+
+    title = "chore(repo): onboard repository dependencies"
+    number = job_world.store.seed_issue(
+        title,
+        body=f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\nMissing: `openspec/config.yaml`.\n",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        author_association="OWNER",
+    )
+
+    explained = _explain(job_world, number)
+
+    onboarding = JobVerdict(False, TEXTS.item_left_onboarding)
+    assert (explained.refine, explained.stage, explained.implement) == (
+        onboarding,
+        onboarding,
+        onboarding,
+    )
+    assert explained.title == title
+    assert f"# {STAGE_REPO} #{number}: {title}" in render_explanation(explained).splitlines()
+    assert "onboarding status record of the Service" in TEXTS.item_left_onboarding
+    assert "no row needs an action" in TEXTS.item_left_onboarding
+    assert "no person step or agent step is open" in TEXTS.item_left_onboarding
+
+
+def test_an_issue_of_a_skipped_author_names_the_bot_author_reason(
+    job_world: JobWorld, config: Callable[..., Path]
+) -> None:
+    """A bot of `roadmap.skip_authors` owns its issue and writes it again each run, so no job
+    takes it, and the explanation names that filter (#6038, #8949)."""
+    config(roadmap={"skip_authors": ["another-tool[bot]"]})
+    title = "Dependency Dashboard"
+    number = job_world.store.seed_issue(
+        title,
+        body="The tool writes this issue again each run.",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        author_login="another-tool[bot]",
+    )
+
+    explained = _explain(job_world, number)
+
+    skipped = JobVerdict(False, TEXTS.item_left_skipped_author)
+    assert (explained.refine, explained.stage, explained.implement) == (skipped, skipped, skipped)
+    assert explained.title == title
+
+
+def test_an_issue_with_no_priority_names_the_missing_label(job_world: JobWorld) -> None:
+    """The last filter of the listing is the Priority label, and the reason names it (#8949)."""
+    number = job_world.store.seed_issue(
+        "fix(roadmap): a candidate that no job takes",
+        body="The body.",
+        labels=("type/bug",),
+        author_association="OWNER",
+    )
+
+    explained = _explain(job_world, number)
+
+    missing = JobVerdict(False, TEXTS.item_left_no_priority)
+    assert (explained.refine, explained.stage, explained.implement) == (missing, missing, missing)
+
+
+def test_each_reason_has_its_message_and_the_docstrings_name_each_filter() -> None:
+    """The one generic text is gone, and the docstrings of the two `item` reads and of
+    `Explanation` name the onboarding issue and the skipped author (#8949)."""
+    from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
+    from devops_cli.roadmap.stores.store import RoadmapStore
+
+    source = Path(__file__).resolve().parents[2] / "src" / "devops_cli"
+    texts = "".join(path.read_text(encoding="utf-8") for path in sorted(source.rglob("*.py")))
+    docstrings = (
+        RoadmapStore.item.__doc__ or "",
+        GitHubRoadmapStore.item.__doc__ or "",
+        Explanation.__doc__ or "",
+    )
+
+    assert "item_left_not_item" not in texts
+    assert [
+        TEXTS.item_left_missing,
+        TEXTS.item_left_skipped_author,
+        TEXTS.item_left_no_priority,
+    ] == [
+        "It is not an item of the roadmap: the issue does not exist or is a pull request.",
+        "It is not an item of the roadmap: its author is in `roadmap.skip_authors`.",
+        "It is not an item of the roadmap: it has no Priority label.",
+    ]
+    assert "onboarding status record of the Service" in TEXTS.item_left_onboarding
+    assert [("onboarding" in text, "skip_authors" in text) for text in docstrings] == [
+        (True, True),
+        (True, True),
+        (True, True),
     ]
 
 

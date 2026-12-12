@@ -98,7 +98,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_validate`](#k8s_validate) | `true` | Validate Kubernetes YAML manifests against OpenAPI schemas using Kubeconform. |
 | [`openspec_list`](#openspec_list) | `true` | List OpenSpec changes or specifications under the isolated configuration. |
 | [`openspec_validate`](#openspec_validate) | `true` | Validate OpenSpec changes and specs under the isolated configuration. |
-| [`pr_check_readiness`](#pr_check_readiness) | `false` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding and draft readiness.  Grounding applies where the base holds openspec/changes/. The PR targets the default branch. It closes one or more open issues of its own repository that each hold a priority/* label: roadmap items. GitHub closes those issues when the PR merges. The PR adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive writes for each issue's change. Only those archives write openspec/specs/ and openspec/changes/archive/. An implement pull request must have every task group ticked. |
+| [`pr_check_readiness`](#pr_check_readiness) | `false` | Validate PR merge readiness: conflicts, draft state, checks, review threads, grounding and draft readiness.  Grounding applies where the base holds openspec/changes/. The PR targets the default branch. It closes one or more open issues of its own repository that each hold a priority/* label: roadmap items. GitHub closes those issues when the PR merges. The PR adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive writes for each issue's change. Only those archives write openspec/specs/ and openspec/changes/archive/. An implement pull request must have every task group ticked. The final paragraph of the body has no line that starts with Refs #: release-please writes such a line as a closing reference in the release pull request, and GitHub then closes the issue that it names. |
 | [`pr_checks`](#pr_checks) | `true` | Check remote CI quality gate status on a pull request. |
 | [`pr_close`](#pr_close) | `false` | Close a pull request. Extra `gh pr close` arguments pass through to `gh pr close`. |
 | [`pr_comment`](#pr_comment) | `false` | Post a comment on a pull request. |
@@ -1640,6 +1640,9 @@ label: roadmap items. GitHub closes those issues when the PR merges. The PR
 adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive
 writes for each issue's change. Only those archives write openspec/specs/ and
 openspec/changes/archive/. An implement pull request must have every task group ticked.
+The final paragraph of the body has no line that starts with Refs #: release-please writes
+such a line as a closing reference in the release pull request, and GitHub then closes the
+issue that it names.
 
 **Annotations:** `readOnlyHint: false`
 

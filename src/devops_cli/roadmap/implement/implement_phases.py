@@ -149,6 +149,7 @@ from devops_cli.roadmap.stores.store import (
     Item,
     RoadmapStore,
     StageRecordKey,
+    no_item_reason,
 )
 from devops_cli.roadmap.title_labels import declared_label_names, title_labels
 from devops_cli.security.sanitizer import mask_secrets
@@ -338,7 +339,7 @@ def _runs() -> Path:
 def _fresh(store: RoadmapStore, number: int) -> Item:
     held = store.item(number)
     if held is None:
-        raise RoadmapImplementError(MESSAGES.roadmap.item_left_not_item)
+        raise RoadmapImplementError(no_item_reason(store.issue(number)))
     return held
 
 
