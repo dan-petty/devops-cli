@@ -706,6 +706,35 @@ def test_a_failed_tool_error_masks_a_secret_that_crosses_the_cut_of_its_output(
     assert _URL_PASSWORD not in str(caught.value)
 
 
+_KEY_BODY = "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA"
+
+
+@pytest.mark.parametrize("keyword", ["secret", "token", "password:"])
+def test_a_failed_tool_error_masks_a_private_key_on_the_lines_after_a_keyword(
+    github_api: GitHubApiFake, process_fake: ProcessFake, tmp_path: Path, keyword: str
+) -> None:
+    """The masker reads a keyword and its value on one line. The error puts the output of a failed
+    tool on one line only after the mask, so a keyword at the end of a line does not take the
+    marker of the next private key as its value and leave the key body unmasked (#8889)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert docs_audit_module is not None
+    stderr = (
+        f"error: could not read the {keyword}\n"
+        "-----BEGIN " + "OPENSSH PRIVATE KEY-----\n"
+        f"{_KEY_BODY}\n"
+        "-----END " + "OPENSSH PRIVATE KEY-----\n"
+    )
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=2, stderr=stderr))
+    _allow_open_search_empty(github_api)
+
+    with pytest.raises(ToolExecutionError, match="rumdl failed") as caught:
+        docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert _KEY_BODY not in str(caught.value)
+
+
 def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,

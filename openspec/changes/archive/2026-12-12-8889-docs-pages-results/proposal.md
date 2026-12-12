@@ -32,7 +32,7 @@ The command output, the manifest and the token of the step change, so the change
 ## Impact
 
 - The pages-health token of a run asks for 6 permissions in place of the 9 of the roadmap jobs and the metrics row, and it can read the Pages site of a private repository. It no longer has `contents`, `pull_requests` or `workflows` write, or `checks`, `administration` or `repository_hooks` read.
-- Loki gets one `docs_audit` or `pages_health` result line for each repository run, so the job grade report has two more rows.
+- Loki gets one `docs_audit` or `pages_health` result line for each repository run. The job grade report reads only the `docs_audit` lines of the `prepare` and `publish` phases of a push Job. Its selector does not read the phase `agent` or the Argo container `main` of a scheduled run. So the other lines are not in a grade until #9542.
 - A run in mode `on` can write. Both rows stay in mode `plan` until #5161.
 
 The change fits one pull request.

@@ -307,8 +307,11 @@ INFRA_SHARE: Final = 0.20
 # that writes them: the Service, a stage Job (#4559, on the containers `prepare` and `publish`
 # since #6814). The container `agent` of a stage Job, a runner pod and
 # the other pods that run a coding agent stay out, because their logs hold the output of tests;
-# the Service logs the result line of a runner Job itself, and a runner Job writes none. A stream
-# that OpenTelemetry exports has no label `namespace`, so no line counts twice (#5556).
+# the Service logs the result line of a fix-checks or implement runner Job itself. The docs-audit
+# runner Job writes its own line: from `prepare` and `publish`, and from `agent` when a check tool
+# fails, which stays out. The scheduled steps (`grade_check`, `docs_audit`, `pages_health`) write
+# from the Argo container `main`, which stays out too (#9542). A stream that OpenTelemetry exports
+# has no label `namespace`, so no line counts twice (#5556).
 RESULT_LINE_SELECTOR: Final = '{namespace="devops", container=~"service|stage|prepare|publish"}'
 # The base of each query that reads the result lines, also on the dashboard: the Service logs a
 # line as JSON with the line in `message`, and a Job pod does the same. `json` gives the

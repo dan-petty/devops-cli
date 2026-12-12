@@ -38,4 +38,5 @@
 - #9517: a `Refs #N` footer closes issue N when the release pull request merges.
 - #9522: the claims check of docs-audit runs for about 15 minutes on devops-cli.
 - #9523: each docs push starts one docs-audit Job of 4 CPU and 16Gi, with no limit.
+- #9542: the selector of the job grades does not read the Argo container `main` or the phase `agent`. So no grade counts a `pages_health` line or the `docs_audit` line of a scheduled run.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).
