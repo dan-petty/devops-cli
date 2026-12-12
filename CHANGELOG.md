@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.338.3](https://github.com/dan-petty/devops-cli/compare/v0.338.2...v0.338.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **roadmap:** scope the pages-health lychee check to the site host ([#9549](https://github.com/dan-petty/devops-cli/issues/9549)) ([fa2e8a7](https://github.com/dan-petty/devops-cli/commit/fa2e8a78b05f2e5b95d809af02b7c74a7cb0754f)), closes [#8889](https://github.com/dan-petty/devops-cli/issues/8889)
+
 ## [0.338.2](https://github.com/dan-petty/devops-cli/compare/v0.338.1...v0.338.2) (2026-12-12)
 
 
