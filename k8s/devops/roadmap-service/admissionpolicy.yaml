@@ -6,13 +6,14 @@
 # controller are never evaluated. It uses only standard CEL, so any CEL runner can evaluate
 # the same expressions against the Jobs that CronJobs `devops-cli-runner` and `roadmap-stage` make.
 # Every Job runs the runner image (#6417). A Job whose name starts with `devops-cli-stage-` is a
-# stage Job (#5483, `variables.stage`): keys of Secret devops-cli through `secretKeyRef` and no
-# `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n> --confirm` and, on each of
-# the three containers (#6814), `--phase <name> --work /run/roadmap`, only the plain env values of
-# cronjob-stage.yaml and of `stage_job_env` with a token for the repository of `--repo` on each
-# container, 2 retries only after exit 75 (eviction or retryable failure) or a disruption, exit 1
-# for non-retryable failures, the deadline of the template, the stage resources and the component
-# `roadmap-stage`. The one-container shape of a stage Job passes only on an UPDATE, so a Job of
+# stage Job (#5483, `variables.stage`): through `secretKeyRef` only the listed keys of Secret
+# devops-cli, key `sweep` of Secret valkey-roadmap-auth and key `api-key` of Secret
+# devops-jobs-llm-key, no `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n>
+# --confirm` and, on each of the three containers (#6814), `--phase <name> --work /run/roadmap`,
+# only the plain env values of cronjob-stage.yaml and of `stage_job_env` with a token for the
+# repository of `--repo` on each container, 2 retries only after exit 75 (eviction or retryable
+# failure) or a disruption, exit 1 for non-retryable failures, the deadline of the template, the
+# stage resources and the component `roadmap-stage`. The one-container shape of a stage Job passes only on an UPDATE, so a Job of
 # the old template that the Service patches or deletes keeps working.
 # The pod keeps the label `app.kubernetes.io/name: devops-cli-job`, because the NetworkPolicies of
 # the stack select pods by that label: a Job pod with the label of the Service would take its
@@ -28,10 +29,13 @@
 # (`RUNNER_SIZES` in src/devops_cli/roadmap/implement/implement_size.py, #3193, #8213), each limit
 # equal to its request (#7422); keep the two equal. `prepare` and `publish` have one small
 # fixed row.
-# Not pinned: the tag or digest of the image, the args and the plain `env` values of a runner Job
-# but its worker count, the values of the plain `env` of a stage Job but its token repository,
-# its overrides path and its roadmap state user, `nodeSelector`, `tolerations`, `hostUsers` and
-# the number of Jobs (docs/CLUSTER.md, Runner Jobs and Stage Jobs).
+# Not pinned: the tag or digest of the image, the args of a runner Job but the phase and the run
+# folder of the three containers, and the plain `env` values but the values that the rules pin.
+# On the three containers, the runner rule pins the config, overrides and data paths, and the
+# resources rule pins the worker count of `agent`. On a stage Job, the stage rule also pins the
+# token repository, the overrides path and the roadmap state user. Also not pinned:
+# `nodeSelector`, `tolerations`, `hostUsers` and the number of Jobs (docs/CLUSTER.md, Runner Jobs
+# and Stage Jobs).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -174,11 +178,13 @@ spec:
       message: A Job must not use envFrom.
       reason: Forbidden
     # `valueFrom` reads one key of any Secret, which `envFrom` does not allow. A stage Job and a
-    # runner Job (#6518, #7075) read the GitHub App key and Valkey passwords from Secret devops-cli
-    # and the scoped virtual gateway key DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key
-    # api-key). On the three containers, only `agent` reads the model key, and only `prepare` and
-    # `publish` read the App key (#3700) and the password of the cache Valkey (#7293, owner
-    # decision of 2026-11-26). A planner run Job reads no key.
+    # runner Job (#6518, #7075) read the GitHub App key and Valkey passwords from Secret devops-cli,
+    # the scoped virtual gateway key DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key
+    # api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD, for the ACL user sweep of the roadmap
+    # state Valkey, from Secret valkey-roadmap-auth (key sweep, #9397). On the three
+    # containers, only `agent` reads the model key, and only `prepare` and `publish` read the App
+    # key (#3700), the password of the cache Valkey (#7293, owner decision of 2026-11-26) and the
+    # password of the roadmap state Valkey. A planner run Job reads no key.
     - expression: >-
         variables.containers.all(c, !has(c.env) ||
         c.env.all(e, !has(e.valueFrom) || (!variables.planner &&
