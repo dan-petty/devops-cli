@@ -16,6 +16,7 @@ default branch and checks it against the same schema (#7423).
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from collections.abc import Iterable, Mapping
@@ -49,8 +50,11 @@ _COPIER: Final[str] = "copier"
 _COPIER_INSTALL: Final[str] = "uv tool install copier"
 # A clone of the template and a render took a few seconds on 2026-11-22; the bound stops a hang.
 _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
-# The indent that plumbum writes before the text of the child process of a failed command.
-_PLUMBUM_INDENT: Final[str] = "| "
+# The start of a line of a plumbum error: the indent, an optional label and the `| ` marker that
+# comes before the text of the child process. Only this start goes, never a `| ` in the text.
+_PLUMBUM_PREFIX: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(?P<command>Command line:)?(?:Stdout:|Stderr:)?\s*(?:\| )?"
+)
 
 
 class BaselineUnreadableError(DevOpsCLIError):
@@ -312,15 +316,10 @@ def _read_tree(root: Path) -> dict[str, str]:
 def _detail_line(line: str) -> str:
     """`line` without the indent of plumbum: the leading whitespace, an optional `Stdout:` or
     `Stderr:` label, and the `| ` that comes before the text of the child process. A
-    `Command line:` label stays, and its `| ` goes."""
-    text = line.strip()
-    for label in ("Stdout:", "Stderr:"):
-        if text.startswith(label):
-            text = text[len(label) :].strip()
-    head, marker, rest = text.partition(_PLUMBUM_INDENT)
-    if not marker:
-        return text
-    return f"{head}{rest}".strip() if head.strip().endswith(":") else rest.strip()
+    `Command line:` label stays, and its `| ` goes. A `| ` inside the text stays."""
+    return _PLUMBUM_PREFIX.sub(
+        lambda match: "Command line: " if match["command"] else "", line, count=1
+    ).strip()
 
 
 def _error_detail(masked: str) -> str:

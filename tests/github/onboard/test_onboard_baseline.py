@@ -262,6 +262,22 @@ def test_render_keeps_the_last_line_when_no_line_names_the_error(
     assert raised.value.message.endswith("the template is not found")
 
 
+def test_render_keeps_a_pipe_inside_the_text_of_an_error_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Only the marker of plumbum at the start of a line goes: a `| ` inside the text of an
+    `error:` line, or inside the last line, stays (#8949)."""
+    _answer_render(monkeypatch, "error: pathspec 'a | b' did not match\n")
+    with pytest.raises(BaselineUnreadableError) as raised:
+        baseline._render("copier", TEMPLATE, "v0.7.0", {}, tmp_path / "render")
+    assert raised.value.message.endswith("error: pathspec 'a | b' did not match")
+
+    _answer_render(monkeypatch, "Unexpected exit code: 1\nthe a | b template is not found\n")
+    with pytest.raises(BaselineUnreadableError) as raised:
+        baseline._render("copier", TEMPLATE, "v0.7.0", {}, tmp_path / "render")
+    assert raised.value.message.endswith("the a | b template is not found")
+
+
 def _copier_answer(output: str, *, returncode: int = 128) -> ProcessAnswer:
     """The answer of the `copier copy` child: `output` on stderr and `returncode`."""
     return ProcessAnswer(
