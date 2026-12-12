@@ -2,8 +2,9 @@
 
 devops-cli makes its own spans in `tracer.py`. A library makes its spans through the OpenTelemetry
 API, which records nothing until the process sets an SDK tracer provider. `install_library_spans`
-sets one, once for each process, when the process builds its first pydantic-ai model: a command
-that builds no model loads no SDK (#858).
+sets one, once for each process, when the process first builds a pydantic-ai model, or at the start
+of `devops mcp serve`, which builds no model: a command that builds no model starts no SDK (#858,
+#9218).
 
 The provider exports through `SeamSpanExporter`. It holds the tracer that built the provider. It
 encodes the spans with the official OTLP encoder and gives the protobuf body to that tracer's

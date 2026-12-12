@@ -41,6 +41,7 @@ from devops_cli.config.defaults import (
 from devops_cli.exceptions import SecurityError, ValidationError
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.ai import MCPToolInfo
+from devops_cli.telemetry.library_spans import install_library_spans
 
 # The rules of each session's hydrated domains. The store is ours so that a test can empty it.
 _SESSION_STATE = MemoryStore()
@@ -423,6 +424,9 @@ def run_mcp_server(
     """Launch the FastMCP server using the stdio, sse or streamable-http transport."""
     check_bind(transport, host, allow_remote=allow_remote)
     token = transport_token(transport)
+    # FastMCP opens its `tools/call <tool>` span through the OpenTelemetry API, which records
+    # nothing until the process sets an SDK provider. One install covers every transport (#9218).
+    install_library_spans()
     if token is not None:
         from devops_cli.ai.mcp.remote import serve_streamable_http
 

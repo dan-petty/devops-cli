@@ -5,18 +5,11 @@ Client integration connecting roadmap stage and implement jobs to role-scoped re
 
 ## Requirements
 
-### Requirement: MCP settings
-The settings SHALL define `roadmap.mcp.url`, with no value by default.
-
-#### Scenario: Default MCP settings
-- **WHEN** no configuration sets the MCP URL
-- **THEN** the URL loads as unset
-
 ### Requirement: Remote tools join the toolset
-When `roadmap.mcp.url` is set and a job opens the MCP client, the job MUST add its role's remote tools through the pydantic-ai MCP client.
+When a job opens the MCP client with the remote URL, the job MUST add its role's remote tools through the pydantic-ai MCP client.
 
 #### Scenario: A job with the MCP client
-- **WHEN** the MCP URL is set, a job opens the MCP client and the fake MCP server offers a tool.
+- **WHEN** a job opens the MCP client with the URL and the fake MCP server offers a tool.
 - **THEN** The agent of the job can call that remote tool beside its local tools.
 
 ### Requirement: Local tools win

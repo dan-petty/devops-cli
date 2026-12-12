@@ -2332,10 +2332,6 @@ class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 class RoadmapMcpConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
-    url: Annotated[str | None, Variable()] = Field(
-        description="The base URL of the remote role-scoped MCP server",
-        default=None,
-    )
     timeout_seconds: Annotated[float, Variable()] = Field(
         description="The timeout in seconds for a remote MCP tool call",
         default=DEFAULT_ROADMAP_MCP_TIMEOUT_SECONDS,
