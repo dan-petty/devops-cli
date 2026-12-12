@@ -3,7 +3,7 @@
   "private": true,
   "devDependencies": {
     "@conventional-commits/parser": "0.4.1",
-    "@fission-ai/openspec": "2.4.0",
+    "@fission-ai/openspec": "2.4.1",
     "style-dictionary": "5.8.0"
   },
   "overrides": {
@@ -11,7 +11,7 @@
     "tar": "8.1.8",
     "style-dictionary": {
       "glob": "15.0.3",
-      "minimatch": "11.0.12"
+      "minimatch": "11.0.13"
     }
   }
 }
