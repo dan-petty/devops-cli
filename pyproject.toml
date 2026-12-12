@@ -128,7 +128,7 @@ dev = [
     "pytest-asyncio==1.5.0",
     "pytest-mock==3.17.0",
     "ruff==0.17.7",
-    "rumdl==0.3.11",
+    "rumdl==0.4.2",
     "mypy==2.4.1",
     "ty==1.4.0",
     "types-PyYAML==6.0.12.20261206",
