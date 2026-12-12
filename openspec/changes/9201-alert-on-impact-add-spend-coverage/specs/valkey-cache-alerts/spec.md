@@ -1,0 +1,46 @@
+## Purpose
+
+The alert rule that tells an operator when the Valkey cache tier of the roadmap Service gets refused commands: the server answers the tier with an error, or the open breaker of the tier sends nothing. Without it a stale ACL refused 278,000 commands of the Service in 4 days and no alert fired.
+
+## ADDED Requirements
+
+### Requirement: The Valkey cache errors have their own alert group
+
+The rule group `valkey-cache` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alert `ValkeyCacheCommandsRefused` and no other alert, apart from the groups `valkey-roadmap` and `project-brain` that watch other Valkey series. promtool SHALL accept the group. The Alerting table of `k8s/README.md` SHALL hold a row for the alert, and the row SHALL give the first step of the runbook.
+
+#### Scenario: The group and its row
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, `promtool check rules` accepts the group `valkey-cache` with its warning alert, and `k8s/README.md` holds a row that names `ValkeyCacheCommandsRefused` and renders every cell of the header
+
+### Requirement: Refused cache commands warn
+
+`ValkeyCacheCommandsRefused` SHALL fire, by `job` and `error`, when `sum by (job, error) (increase(devops_cli_valkey_cache_errors_total{error=~"reply|auth"}[30m]))` is above 100, after 15 minutes. It SHALL count the errors `reply` and `auth` and no other error, and its summary SHALL name the job and the count.
+
+#### Scenario: 1,000 reply errors in 30 minutes
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of a reply error counter of the Service that grows by 1,000 in 30 minutes
+- **THEN** the alert fires with the job and the error `reply`, and it is quiet at the 18th minute, before the 15-minute wait ends
+
+#### Scenario: A normal hour of 20 reply errors and another error class
+
+- **WHEN** the promtool case holds a reply error counter that grows by 20 in 30 minutes, and a counter of the error `budget` that grows by 1,000 in 30 minutes
+- **THEN** the alert stays quiet for both
+
+### Requirement: The refused-command alert names the secret check
+
+The description of `ValkeyCacheCommandsRefused` SHALL name `devops k8s push-secrets --plan` as the first check, and SHALL end with `(k8s/README.md, Alerting)`.
+
+#### Scenario: The text of the alert
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of 1,000 reply errors in 30 minutes
+- **THEN** the description of the alert holds `devops k8s push-secrets --plan` and ends with `(k8s/README.md, Alerting)`
+
+### Requirement: The cache error cases have their own file
+
+`tests/fixtures/prometheus_rules/valkey_cache_tests.yaml` SHALL hold the promtool cases of the group, and `tests/prometheus/test_k8s_monitoring_alerting.py` SHALL list it in `RULE_GROUP_TESTS` under the group `valkey-cache`. `SERVED_SERIES` SHALL hold `devops_cli_valkey_cache_errors_total`.
+
+#### Scenario: The suite runs the case file
+
+- **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs with promtool on `PATH`
+- **THEN** the suite collects `valkey_cache_tests.yaml`, its cases pass, and each case ends within `MAX_PROMTOOL_ROUNDS` rounds of its group
