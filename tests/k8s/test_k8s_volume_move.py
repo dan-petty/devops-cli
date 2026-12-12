@@ -64,6 +64,8 @@ TRACKING = "argocd.argoproj.io/tracking-id"
 PAUSE = ("bootstrap", "cluster", "grafana")
 LONGHORN = "longhorn"
 LONGHORN_DRIVER = "driver.longhorn.io"
+# The label of the nodes where the Longhorn CSI plugin runs on the homelab.
+LONGHORN_LABEL = "node.longhorn.io/create-default-disk"
 
 
 def _claim_object() -> dict[str, Any]:
@@ -104,14 +106,27 @@ def _claim_object() -> dict[str, Any]:
     }
 
 
-def _node(name: str, *, control_plane: bool = False) -> dict[str, Any]:
-    labels = {"kubernetes.io/hostname": name}
+def _node(
+    name: str,
+    *,
+    control_plane: bool = False,
+    ready: bool = True,
+    unschedulable: bool = False,
+    labels: dict[str, str] | None = None,
+    taints: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    node_labels = {"kubernetes.io/hostname": name, **(labels or {})}
     if control_plane:
-        labels["node-role.kubernetes.io/control-plane"] = "true"
+        node_labels["node-role.kubernetes.io/control-plane"] = "true"
+    spec: dict[str, Any] = {}
+    if unschedulable:
+        spec["unschedulable"] = True
+    if taints:
+        spec["taints"] = taints
     return {
-        "metadata": {"name": name, "labels": labels},
-        "spec": {},
-        "status": {"conditions": [{"type": "Ready", "status": "True"}]},
+        "metadata": {"name": name, "labels": node_labels},
+        "spec": spec,
+        "status": {"conditions": [{"type": "Ready", "status": "True" if ready else "False"}]},
     }
 
 
@@ -177,6 +192,25 @@ class Cluster:
     csi_nodes: dict[str, tuple[str, ...]] = field(
         default_factory=lambda: {CONTROL_PLANE: (), WORKER_A: (LONGHORN_DRIVER,), WORKER_B: ()}
     )
+    # The CSIDrivers that keep a pod with a volume off a node without the driver.
+    csi_driver_prevents_scheduling: frozenset[str] = frozenset()
+    # The extra labels and the taints of each node, and the nodes that are not Ready or cordoned.
+    # Only worker-a has the Longhorn label, as only the storage nodes of the homelab have it.
+    node_labels: dict[str, dict[str, str]] = field(
+        default_factory=lambda: {WORKER_A: {LONGHORN_LABEL: "true"}}
+    )
+    node_taints: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    nodes_not_ready: frozenset[str] = frozenset()
+    nodes_cordoned: frozenset[str] = frozenset()
+    # The placement rule of the pod template: the nodeSelector, the terms of the required node
+    # affinity and the tolerations. The default affinity admits only the nodes of the driver.
+    node_selector: dict[str, str] | None = None
+    node_affinity_terms: list[dict[str, Any]] | None = field(
+        default_factory=lambda: [
+            {"matchExpressions": [{"key": LONGHORN_LABEL, "operator": "In", "values": ["true"]}]}
+        ]
+    )
+    tolerations: list[dict[str, Any]] = field(default_factory=list)
     changes: list[str] = field(default_factory=list)
     created: list[dict[str, Any]] = field(default_factory=list)
     # The argv and the Helm values of each pv-migrate copy.
@@ -257,7 +291,10 @@ class Cluster:
         policy = self.csi_drivers.get(args[2])
         if policy is None:
             return ""
-        return json.dumps({"metadata": {"name": args[2]}, "spec": {"fsGroupPolicy": policy}})
+        spec: dict[str, Any] = {"fsGroupPolicy": policy}
+        if args[2] in self.csi_driver_prevents_scheduling:
+            spec["preventPodSchedulingIfMissing"] = True
+        return json.dumps({"metadata": {"name": args[2]}, "spec": spec})
 
     def _get_claim(self, args: list[str]) -> str:
         if args[-1] == "name":
@@ -312,7 +349,17 @@ class Cluster:
         )
 
     def _nodes(self) -> list[dict[str, Any]]:
-        return [_node(CONTROL_PLANE, control_plane=True), _node(WORKER_A), _node(WORKER_B)]
+        return [
+            _node(
+                name,
+                control_plane=name == CONTROL_PLANE,
+                ready=name not in self.nodes_not_ready,
+                unschedulable=name in self.nodes_cordoned,
+                labels=self.node_labels.get(name),
+                taints=self.node_taints.get(name),
+            )
+            for name in (CONTROL_PLANE, WORKER_A, WORKER_B)
+        ]
 
     def _pod_node(self) -> str:
         if self.claim_volume != NEW_VOLUME:
@@ -377,6 +424,18 @@ class Cluster:
         pod_spec: dict[str, Any] = {"securityContext": {"runAsUser": 472, **security}}
         if self.termination_grace_seconds is not None:
             pod_spec["terminationGracePeriodSeconds"] = self.termination_grace_seconds
+        if self.node_selector is not None:
+            pod_spec["nodeSelector"] = self.node_selector
+        if self.node_affinity_terms is not None:
+            pod_spec["affinity"] = {
+                "nodeAffinity": {
+                    "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "nodeSelectorTerms": self.node_affinity_terms
+                    }
+                }
+            }
+        if self.tolerations:
+            pod_spec["tolerations"] = self.tolerations
         spec: dict[str, Any] = {
             "replicas": 1,
             "template": {"spec": pod_spec},
@@ -695,9 +754,15 @@ def test_a_class_change_makes_the_move_claim_and_the_claim_again_with_the_new_cl
 
 def test_a_pod_of_a_class_change_can_run_on_another_node(cluster: Cluster, tmp_path: Path) -> None:
     """The scheduler places the pod of a replicated volume: the run only needs it Running."""
+    cluster.csi_nodes = {
+        CONTROL_PLANE: (LONGHORN_DRIVER,),
+        WORKER_A: (LONGHORN_DRIVER,),
+        WORKER_B: (LONGHORN_DRIVER,),
+    }
+    cluster.node_labels = {WORKER_A: {LONGHORN_LABEL: "true"}, WORKER_B: {LONGHORN_LABEL: "true"}}
     cluster.restarted_on = WORKER_B
 
-    result = _move(tmp_path, storage_class=LONGHORN)
+    result = _move(tmp_path, storage_class=LONGHORN, to_node=WORKER_A)
 
     assert (result.plan.target_node, result.new_volume) == (WORKER_A, NEW_VOLUME)
     assert cluster.changes[-3:] == _pause(True, ("grafana", "cluster", "bootstrap"))
@@ -729,6 +794,352 @@ def test_an_ended_pod_of_the_claim_is_deleted_before_the_old_claim(
     deleted = cluster.changes.index(f"delete pod {ENDED_POD}")
     assert deleted < cluster.changes.index("delete pvc grafana")
     assert deleted > cluster.changes.index("patch pv pvc-old reclaim=Retain")
+
+
+# ── The placement check of a class change ─────────────────────────────────
+
+
+def _worker_b_without_the_driver(cluster: Cluster) -> None:
+    """Only worker-b lacks the driver of the class, as 2 of the 5 homelab nodes do (#9352)."""
+    cluster.csi_nodes = {
+        CONTROL_PLANE: (LONGHORN_DRIVER,),
+        WORKER_A: (LONGHORN_DRIVER,),
+        WORKER_B: (),
+    }
+
+
+def _no_driver_problem(nodes: str = WORKER_B) -> str:
+    return MESSAGES.k8s.volume_move_placement_no_driver.format(
+        workload="deployment/grafana",
+        nodes=nodes,
+        driver=LONGHORN_DRIVER,
+        storage_class=LONGHORN,
+        driver_nodes=f"{CONTROL_PLANE}, {WORKER_A}",
+    )
+
+
+def _placement_refusal(cluster: Cluster) -> tuple[str, ...]:
+    with pytest.raises(VolumeMoveRefusedError) as refused:
+        _plan(storage_class=LONGHORN)
+    assert cluster.changes == []
+    return refused.value.problems
+
+
+def test_a_pod_template_with_no_placement_rule_can_start_on_a_node_without_the_driver(
+    cluster: Cluster,
+) -> None:
+    """A local-path volume holds its pod on its node, so a template often has no rule of its own."""
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+def test_a_node_selector_that_a_node_without_the_driver_matches_is_refused(
+    cluster: Cluster,
+) -> None:
+    """Many charts set `kubernetes.io/os: linux`, and a node without the driver has that label."""
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.node_selector = {"kubernetes.io/os": "linux"}
+    cluster.node_labels[WORKER_B] = {"kubernetes.io/os": "linux"}
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        {"key": LONGHORN_LABEL, "operator": "In", "values": ["true"]},
+        {"key": "example.com/zone", "operator": "NotIn", "values": ["b"]},
+        {"key": "example.com/longhorn", "operator": "Exists"},
+        {"key": "example.com/zone", "operator": "DoesNotExist"},
+    ],
+)
+def test_a_required_node_affinity_that_only_the_driver_nodes_match_is_accepted(
+    cluster: Cluster, expression: dict[str, Any]
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_labels[WORKER_B] = {"example.com/zone": "b"}
+    cluster.node_affinity_terms = [{"matchExpressions": [expression]}]
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_a_not_in_expression_that_a_node_without_the_label_matches_is_refused(
+    cluster: Cluster,
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = [
+        {"matchExpressions": [{"key": "example.com/zone", "operator": "NotIn", "values": ["b"]}]}
+    ]
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        {"key": "example.com/zone", "operator": "In", "values": ["b"]},
+        {"key": "example.com/zone", "operator": "NotIn", "values": ["a"]},
+        {"key": "example.com/zone", "operator": "Exists"},
+        {"key": "example.com/longhorn", "operator": "DoesNotExist"},
+    ],
+)
+def test_a_required_node_affinity_that_a_node_without_the_driver_matches_is_refused(
+    cluster: Cluster, expression: dict[str, Any]
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_labels[WORKER_B] = {"example.com/zone": "b"}
+    cluster.node_affinity_terms = [{"matchExpressions": [expression]}]
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+def test_a_node_selector_that_only_the_driver_nodes_match_is_accepted(cluster: Cluster) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.node_selector = {LONGHORN_LABEL: "true"}
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_a_required_node_affinity_term_with_no_expression_matches_no_node(
+    cluster: Cluster,
+) -> None:
+    """Kubernetes matches no node with a null or empty term, so the plan keeps the move."""
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = [{}]
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+@pytest.mark.parametrize(
+    "toleration",
+    [
+        # Another key.
+        {"key": "example.com/other", "operator": "Exists"},
+        # Another value.
+        {"key": "example.com/dedicated", "operator": "Equal", "value": "cache"},
+        # Another effect.
+        {"key": "example.com/dedicated", "operator": "Exists", "effect": "NoExecute"},
+    ],
+)
+def test_a_toleration_that_does_not_match_the_taint_keeps_the_node_out_of_the_check(
+    cluster: Cluster, toleration: dict[str, Any]
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.node_taints = {
+        WORKER_B: [{"key": "example.com/dedicated", "value": "db", "effect": "NoSchedule"}]
+    }
+    cluster.tolerations = [toleration]
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_a_class_whose_driver_no_node_lists_reports_only_the_target_problem(
+    cluster: Cluster,
+) -> None:
+    """The no-driver problem names the nodes that list the driver, and no node does (#9352)."""
+    cluster.csi_nodes = {CONTROL_PLANE: (), WORKER_A: (), WORKER_B: ()}
+    cluster.node_affinity_terms = None
+
+    assert _placement_refusal(cluster) == (
+        MESSAGES.k8s.volume_move_no_target_for_class.format(storage_class=LONGHORN),
+    )
+
+
+@pytest.mark.parametrize("effect", ["NoSchedule", "NoExecute"])
+def test_a_taint_that_the_pod_does_not_tolerate_keeps_the_node_out_of_the_check(
+    cluster: Cluster, effect: str
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.node_taints = {
+        WORKER_B: [{"key": "example.com/dedicated", "value": "db", "effect": effect}]
+    }
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+@pytest.mark.parametrize(
+    "toleration",
+    [
+        {
+            "key": "example.com/dedicated",
+            "operator": "Equal",
+            "value": "db",
+            "effect": "NoSchedule",
+        },
+        {"key": "example.com/dedicated", "operator": "Exists", "effect": "NoSchedule"},
+        # Kubernetes reads only Equal and Exists, so the plan cannot read this one. It keeps the
+        # node in the check.
+        {"key": "example.com/dedicated", "operator": "Gt", "value": "db"},
+    ],
+)
+def test_a_taint_that_the_pod_tolerates_keeps_the_node_in_the_check(
+    cluster: Cluster, toleration: dict[str, Any]
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.node_taints = {
+        WORKER_B: [{"key": "example.com/dedicated", "value": "db", "effect": "NoSchedule"}]
+    }
+    cluster.tolerations = [toleration]
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+def test_a_node_without_the_driver_that_is_not_ready_is_accepted(cluster: Cluster) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.nodes_not_ready = frozenset({WORKER_B})
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_a_cordoned_node_without_the_driver_is_accepted(cluster: Cluster) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.nodes_cordoned = frozenset({WORKER_B})
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_a_cordoned_node_without_the_driver_whose_cordon_the_pod_tolerates_is_refused(
+    cluster: Cluster,
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.nodes_cordoned = frozenset({WORKER_B})
+    cluster.tolerations = [{"key": "node.kubernetes.io/unschedulable", "operator": "Exists"}]
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+def test_a_class_without_a_csi_driver_runs_no_placement_check(cluster: Cluster) -> None:
+    """The provisioner of the class is no CSIDriver, so it limits no node."""
+    cluster.node_affinity_terms = None
+    cluster.node_labels = {}
+
+    assert _plan(storage_class="nfs").target_node == WORKER_B
+
+
+@pytest.mark.parametrize(
+    ("term", "operator"),
+    [
+        (
+            {"matchExpressions": [{"key": "example.com/zone", "operator": "Gt", "values": ["1"]}]},
+            "Gt",
+        ),
+        (
+            {"matchExpressions": [{"key": "example.com/zone", "operator": "Lt", "values": ["1"]}]},
+            "Lt",
+        ),
+        (
+            {"matchFields": [{"key": "metadata.name", "operator": "In", "values": [WORKER_B]}]},
+            "matchFields",
+        ),
+    ],
+)
+def test_a_required_node_affinity_that_the_plan_cannot_evaluate_is_refused(
+    cluster: Cluster, term: dict[str, Any], operator: str
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = [term]
+
+    assert _placement_refusal(cluster) == (
+        MESSAGES.k8s.volume_move_placement_operator.format(
+            workload="deployment/grafana", operator=operator
+        ),
+    )
+
+
+def test_a_required_node_affinity_that_the_plan_cannot_evaluate_with_no_such_node_is_accepted(
+    cluster: Cluster,
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = [
+        {"matchExpressions": [{"key": "example.com/zone", "operator": "Gt", "values": ["1"]}]}
+    ]
+    cluster.node_taints = {
+        WORKER_B: [{"key": "example.com/dedicated", "value": "db", "effect": "NoSchedule"}]
+    }
+
+    assert _plan(storage_class=LONGHORN).target_node == WORKER_A
+
+
+def test_prevent_pod_scheduling_if_missing_does_not_let_the_move_go_on(
+    cluster: Cluster,
+) -> None:
+    """The plan cannot read the scheduler feature gate, so it runs the check for each driver."""
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+    cluster.csi_driver_prevents_scheduling = frozenset({LONGHORN_DRIVER})
+
+    assert _placement_refusal(cluster) == (_no_driver_problem(),)
+
+
+def test_the_move_refuses_a_template_of_a_node_without_the_driver_before_step_1(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+
+    with pytest.raises(VolumeMoveRefusedError) as refused:
+        _move(tmp_path, storage_class=LONGHORN)
+
+    assert refused.value.problems == (_no_driver_problem(),)
+    assert cluster.changes == []
+
+
+def test_move_plan_of_a_template_of_a_node_without_the_driver_prints_the_problem(
+    cli: Any, cluster: Cluster
+) -> None:
+    _worker_b_without_the_driver(cluster)
+    cluster.node_affinity_terms = None
+
+    result = cli(
+        "k8s",
+        "volume",
+        "move",
+        "monitoring/grafana",
+        "--storage-class",
+        LONGHORN,
+        "--plan",
+        "--context",
+        CONTEXT,
+    )
+
+    assert result.exit_code == 1
+    assert _no_driver_problem() in " ".join(result.output.split())
+    assert cluster.changes == []
+
+
+def test_the_plan_of_a_class_change_makes_the_same_reads(
+    cluster: Cluster, process_fake: ProcessFake
+) -> None:
+    """The check adds no read: it uses the nodes, the workloads and the CSI objects of the plan."""
+    _worker_b_without_the_driver(cluster)
+
+    _plan(storage_class=LONGHORN)
+
+    assert [call.argv[4] for call in process_fake.calls] == [
+        "pvc",
+        "pv",
+        "nodes",
+        "pods",
+        "replicaset",
+        "deployment",
+        "pvc",
+        "namespace",
+        "storageclass",
+        "csidriver",
+        "csinodes",
+        "--raw",
+        "applications",
+    ]
 
 
 def test_the_dry_run_deletes_the_ended_pods_before_the_old_claim(
@@ -1026,7 +1437,10 @@ def _target_without_the_driver(cluster: Cluster) -> tuple[dict[str, Any], str]:
 
 
 def _no_worker_has_the_driver(cluster: Cluster) -> tuple[dict[str, Any], str]:
+    """No worker node lists the driver, and no node has its label, so the plan stops at the
+    target and adds no placement problem of a template that a node without the driver matches."""
     cluster.csi_nodes = {CONTROL_PLANE: (LONGHORN_DRIVER,), WORKER_A: (), WORKER_B: ()}
+    cluster.node_labels = {}
     return {"storage_class": LONGHORN}, MESSAGES.k8s.volume_move_no_target_for_class.format(
         storage_class=LONGHORN
     )
@@ -1528,6 +1942,128 @@ def test_the_dry_run_shows_the_copy_as_root_and_with_non_root(process_fake: Proc
         if request.argv[0] == "kubectl" and request.stdin
     )
     assert process_fake.calls == []
+
+
+# The requests of a class change, in order, as the dry run lists them (#9352). The placement check
+# adds none: it reads the nodes, the workloads and the CSI objects that the plan reads already.
+_COPY_ARGS = (
+    "--source",
+    CLAIM,
+    "--dest-namespace",
+    NAMESPACE,
+    "--dest",
+    f"{CLAIM}-move",
+    "--strategies",
+    "clusterip",
+    "--id",
+    "<operation>",
+    "--helm-timeout",
+    "300s",
+    "--helm-values",
+    "-",
+    "--show-progress-bar=false",
+    "--source-context",
+    CONTEXT,
+    "--dest-context",
+    CONTEXT,
+)
+_CLAIM_REF = (
+    '{"spec": {"claimRef": {"name": "grafana", "namespace": "monitoring", "uid": null, '
+    '"resourceVersion": null}}}'
+)
+_PAUSE_OFF = '{"spec": {"syncPolicy": {"automated": {"enabled": false}}}}'
+_PAUSE_ON = '{"spec": {"syncPolicy": {"automated": {"enabled": true}}}}'
+_TERMINATE = '{"status": {"operationState": {"phase": "Terminating"}}}'
+_RETAIN = '{"spec": {"persistentVolumeReclaimPolicy": "Retain"}}'
+_OPERATION_PHASE = "jsonpath={.status.operationState.phase}"
+_OPERATION_ENDS = "--for=jsonpath={.status.operationState.phase}=Failed"
+CLASS_CHANGE_REQUESTS = (
+    ("get", "pvc", CLAIM, "-n", NAMESPACE, "--ignore-not-found", "-o", "json"),
+    ("get", "pv", "<old-volume>", "-o", "json"),
+    ("get", "nodes", "-o", "json"),
+    ("get", "pods", "-n", NAMESPACE, "-o", "json"),
+    ("get", "replicaset", "<replicaset>", "-n", NAMESPACE, "-o", "json"),
+    ("get", "<kind>", "<workload>", "-n", NAMESPACE, "-o", "json"),
+    ("get", "pvc", f"{CLAIM}-move", "-n", NAMESPACE, "--ignore-not-found", "-o", "name"),
+    ("get", "namespace", NAMESPACE, "-o", "json"),
+    ("get", "storageclass", LONGHORN, "--ignore-not-found", "-o", "json"),
+    ("get", "csidriver", "<provisioner>", "--ignore-not-found", "-o", "json"),
+    ("get", "csinodes", "-o", "json"),
+    ("get", "--raw", "/api/v1/nodes/<worker-node>/proxy/stats/summary"),
+    ("get", "applications", "-n", "argocd", "-o", "json"),
+    ("get", "applicationset", "<applicationset>", "-n", "argocd", "-o", "json"),
+    ("patch", "application", "<application>", "-n", "argocd", "--type", "merge", "-p", _PAUSE_OFF),
+    ("get", "application", "<application>", "-n", "argocd", "-o", _OPERATION_PHASE),
+    ("patch", "application", "<application>", "-n", "argocd", "--type", "merge", "-p", _TERMINATE),
+    ("wait", "application/<application>", "-n", "argocd", _OPERATION_ENDS, "--timeout=600s"),
+    ("create", "-f", "-", "-o", "name"),
+    ("scale", "<kind>/<workload>", "-n", NAMESPACE, "--replicas=0"),
+    ("wait", "pod/<pod>", "-n", NAMESPACE, "--for=delete", "--timeout=300s"),
+    _COPY_ARGS,
+    (*_COPY_ARGS, "--non-root", "--rsync-extra-args=--no-perms"),
+    ("get", "pvc", f"{CLAIM}-move", "-n", NAMESPACE, "-o", "jsonpath={.spec.volumeName}"),
+    ("get", "pv", "<new-volume>", "-o", "jsonpath={.spec.persistentVolumeReclaimPolicy}"),
+    ("patch", "pv", "<new-volume>", "--type", "merge", "-p", _RETAIN),
+    ("patch", "pv", "<old-volume>", "--type", "merge", "-p", _RETAIN),
+    ("get", "application", "<application>", "-n", "argocd", "-o", _OPERATION_PHASE),
+    ("patch", "application", "<application>", "-n", "argocd", "--type", "merge", "-p", _TERMINATE),
+    ("wait", "application/<application>", "-n", "argocd", _OPERATION_ENDS, "--timeout=600s"),
+    ("get", "pvc", CLAIM, "-n", NAMESPACE, "-o", "json"),
+    ("get", "pods", "-n", NAMESPACE, "-o", "json"),
+    (
+        "delete",
+        "pod",
+        "<ended pod>",
+        "-n",
+        NAMESPACE,
+        "--wait=true",
+        "--timeout=300s",
+        "--ignore-not-found",
+    ),
+    ("delete", "pvc", CLAIM, "-n", NAMESPACE, "--wait=true", "--timeout=300s"),
+    ("delete", "pvc", f"{CLAIM}-move", "-n", NAMESPACE, "--wait=true", "--timeout=300s"),
+    ("patch", "pv", "<new-volume>", "--type", "merge", "-p", _CLAIM_REF),
+    ("create", "-f", "-", "-o", "name"),
+    (
+        "annotate",
+        "pvc",
+        CLAIM,
+        "-n",
+        NAMESPACE,
+        "--overwrite",
+        "kubectl.kubernetes.io/last-applied-configuration=<saved last-applied configuration>",
+    ),
+    (
+        "wait",
+        f"pvc/{CLAIM}",
+        "-n",
+        NAMESPACE,
+        "--for=jsonpath={.status.phase}=Bound",
+        "--timeout=300s",
+    ),
+    ("scale", "<kind>/<workload>", "-n", NAMESPACE, "--replicas=<replicas>"),
+    (
+        "wait",
+        "<kind>/<workload>",
+        "-n",
+        NAMESPACE,
+        "--for=jsonpath={.status.readyReplicas}=<replicas>",
+        "--timeout=600s",
+    ),
+    ("get", "pods", "-n", NAMESPACE, "-o", "json"),
+    ("patch", "application", "<application>", "-n", "argocd", "--type", "merge", "-p", _PAUSE_ON),
+)
+
+
+def test_the_dry_run_of_a_class_change_makes_the_same_requests(
+    process_fake: ProcessFake,
+) -> None:
+    requests = dry_run_volume_move(
+        NAMESPACE, CLAIM, parents=PARENTS, storage_class=LONGHORN, context=CONTEXT
+    )
+
+    assert process_fake.calls == []
+    assert [request.argv[3:] for request in requests] == list(CLASS_CHANGE_REQUESTS)
 
 
 def test_the_dry_run_of_a_class_change_reads_the_class_and_its_nodes_first(

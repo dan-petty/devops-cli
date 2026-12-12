@@ -7,11 +7,13 @@ whose CSINode lists that driver.
 `plan_volume_move` only reads: the claim, its volume, the nodes, the pods that mount the claim and
 their workloads, the Pod Security level of the namespace, the leftovers of an earlier move and the
 Argo CD Applications. It refuses a move that cannot run safely, and returns the plan with the real
-names. `run_volume_move` runs the steps that `describe_volume_move` names, the procedure of
-`k8s/README.md` (Local-Path Volume Placement): it pauses Argo CD from the top down, copies the data
-with pv-migrate (#7498), and binds the claim to the new volume. pv-migrate copies with rsync over
-SSH from a pod with the old claim to a pod with the new claim, and rsync checks each file that it
-sends.
+names. With a class change it also compares the pod template of each workload with the nodes whose
+CSINode does not list the driver of the class: a template that lets the scheduler start a pod on
+such a node is a refusal, before step 1 (#9352). `run_volume_move` runs the steps that
+`describe_volume_move` names, the procedure of `k8s/README.md` (Local-Path Volume Placement): it
+pauses Argo CD from the top down, copies the data with pv-migrate (#7498), and binds the claim to
+the new volume. pv-migrate copies with rsync over SSH from a pod with the old claim to a pod with
+the new claim, and rsync checks each file that it sends.
 
 Until the run sends the delete of the old claim, a failure undoes each change the run made, in
 reverse order. From that request on, a failure leaves Argo CD paused and raises
@@ -204,6 +206,11 @@ class _Node:
     hostname: str
     control_plane: bool
     available: bool
+    # `available` is `ready` without a cordon; the placement check reads the two apart.
+    ready: bool = False
+    labels: tuple[tuple[str, str], ...] = ()
+    # The key, the value and the effect of each taint of the node.
+    taints: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -212,6 +219,10 @@ class _WorkloadState:
     when_scaled: str
     application: str | None
     fs_group: int | None = None
+    # The placement rule of the pod template: where the scheduler can start its pods.
+    node_selector: tuple[tuple[str, str], ...] = ()
+    required_terms: tuple[dict[str, Any], ...] = ()
+    tolerations: tuple[dict[str, Any], ...] = ()
 
 
 # ── kubectl ──────────────────────────────────────────────────────────────────
@@ -548,6 +559,12 @@ def _node_of(item: dict[str, Any]) -> _Node:
         hostname=labels.get(CONST_K8S_HOSTNAME_LABEL, name),
         control_plane=CONST_K8S_CONTROL_PLANE_LABEL in labels,
         available=ready and not (item.get("spec") or {}).get("unschedulable", False),
+        ready=ready,
+        labels=tuple(sorted(labels.items())),
+        taints=tuple(
+            (taint.get("key", ""), taint.get("value", ""), taint.get("effect", ""))
+            for taint in (item.get("spec") or {}).get("taints") or []
+        ),
     )
 
 
@@ -649,6 +666,9 @@ def _read_workload(kind: str, name: str, namespace: str, context: str | None) ->
     fs_group = pod_security.get("fsGroup")
     raw_grace = pod_spec.get("terminationGracePeriodSeconds")
     grace = int(raw_grace) if raw_grace is not None else DEFAULT_K8S_VOLUME_MOVE_POD_GRACE_SECONDS
+    required = ((pod_spec.get("affinity") or {}).get("nodeAffinity") or {}).get(
+        "requiredDuringSchedulingIgnoredDuringExecution"
+    ) or {}
     return _WorkloadState(
         workload=Workload(
             kind=kind,
@@ -659,6 +679,9 @@ def _read_workload(kind: str, name: str, namespace: str, context: str | None) ->
         when_scaled=retention.get("whenScaled", ""),
         application=_tracked_application(found),
         fs_group=int(fs_group) if fs_group is not None else None,
+        node_selector=tuple(sorted((pod_spec.get("nodeSelector") or {}).items())),
+        required_terms=tuple(required.get("nodeSelectorTerms") or ()),
+        tolerations=tuple(pod_spec.get("tolerations") or ()),
     )
 
 
@@ -745,6 +768,153 @@ def _target_class(storage_class: str, context: str | None) -> _TargetClass | str
     return _TargetClass(
         name=storage_class, driver=driver, nodes=nodes, fs_group=policy != _FS_GROUP_POLICY_NONE
     )
+
+
+# The operators of a node selector term that the plan can evaluate, with the test of each one
+# against the value of the label of the node. Kubernetes also has Gt and Lt, and a term can hold
+# matchFields; the plan refuses a template that uses one of them.
+_NODE_SELECTOR_OPERATORS: dict[str, Callable[[str | None, Sequence[str]], bool]] = {
+    "In": lambda value, values: value is not None and value in values,
+    "NotIn": lambda value, values: value is None or value not in values,
+    "Exists": lambda value, values: value is not None,
+    "DoesNotExist": lambda value, values: value is None,
+}
+# The taint effects that keep a pod off a node. PreferNoSchedule only prefers another node.
+_BLOCKING_TAINT_EFFECTS = ("NoSchedule", "NoExecute")
+
+
+def _expression_matches(expression: dict[str, Any], labels: dict[str, str]) -> bool:
+    """True when one expression of a node selector term matches the labels of a node."""
+    matches = _NODE_SELECTOR_OPERATORS[str(expression.get("operator"))]
+    return matches(labels.get(expression.get("key", "")), expression.get("values") or [])
+
+
+def _term_matches(term: dict[str, Any], labels: dict[str, str]) -> bool:
+    """True when each expression of a node selector term matches the labels of a node.
+
+    A term with no expression matches no node, as in Kubernetes. A term with `matchFields` never
+    reaches this helper: the plan refuses such a template before it matches a term.
+    """
+    expressions = term.get("matchExpressions") or []
+    return bool(expressions) and all(
+        _expression_matches(expression, labels) for expression in expressions
+    )
+
+
+def _selector_matches(state: _WorkloadState, node: _Node) -> bool:
+    """True when the labels of the node hold each key and value of the nodeSelector."""
+    labels = dict(node.labels)
+    return all(labels.get(key) == value for key, value in state.node_selector)
+
+
+def _template_matches(state: _WorkloadState, node: _Node) -> bool:
+    """True when the pod template lets the scheduler start its pod on the node.
+
+    The nodeSelector must match, and at least 1 term of the required node affinity must match
+    when the template has one.
+    """
+    if not _selector_matches(state, node):
+        return False
+    labels = dict(node.labels)
+    return not state.required_terms or any(
+        _term_matches(term, labels) for term in state.required_terms
+    )
+
+
+def _tolerates(toleration: dict[str, Any], taint: tuple[str, str, str]) -> bool:
+    """True when a toleration of the pod template tolerates one taint of a node.
+
+    Kubernetes reads the operators `Equal` and `Exists`. A toleration with another operator keeps
+    the node in the check: the plan cannot read it, and the node then counts as one that the pod
+    can use, which is a refusal and not a pass.
+    """
+    key, value, effect = taint
+    operator = str(toleration.get("operator") or "Equal")
+    toleration_key = toleration.get("key") or ""
+    if toleration_key != key and not (operator == "Exists" and not toleration_key):
+        return False
+    if operator == "Equal" and (toleration.get("value") or "") != value:
+        return False
+    toleration_effect = toleration.get("effect") or ""
+    return not toleration_effect or toleration_effect == effect
+
+
+def _blocks(state: _WorkloadState, node: _Node) -> bool:
+    """True when a taint of the node keeps the pod of the template off it."""
+    return any(
+        taint[2] in _BLOCKING_TAINT_EFFECTS
+        and not any(_tolerates(toleration, taint) for toleration in state.tolerations)
+        for taint in node.taints
+    )
+
+
+def _can_use(state: _WorkloadState, node: _Node) -> bool:
+    """True when the scheduler can start the pod of the template on the node.
+
+    A cordon keeps a pod off a node, unless the pod tolerates the taint that it adds.
+    """
+    if node.available:
+        return True
+    cordon = (CONST_K8S_UNSCHEDULABLE_TAINT, "", "NoSchedule")
+    return node.ready and any(_tolerates(toleration, cordon) for toleration in state.tolerations)
+
+
+def _unsupported_operator(state: _WorkloadState) -> str | None:
+    """The first operator or field of the required node affinity that the plan cannot evaluate."""
+    for term in state.required_terms:
+        if term.get("matchFields"):
+            return "matchFields"
+        for expression in term.get("matchExpressions") or []:
+            operator = expression.get("operator")
+            if operator not in _NODE_SELECTOR_OPERATORS:
+                return str(operator)
+    return None
+
+
+def _placement_problems(
+    states: Sequence[_WorkloadState], nodes: Sequence[_Node], target_class: _TargetClass
+) -> list[str]:
+    """One problem for each pod template that a node without the driver of the class can match.
+
+    The plan reads the nodes, the pod templates, the CSIDriver and the CSINodes for the move
+    already, so the check makes no new request. A node counts when it is Ready and the pod can
+    start on it, its labels hold the nodeSelector, at least 1 term of the required node affinity
+    matches, and the pod tolerates each `NoSchedule` and `NoExecute` taint of the node.
+    """
+    if target_class.nodes is None:
+        return []
+    m = MESSAGES.k8s
+    problems: list[str] = []
+    for state in states:
+        usable = [
+            node
+            for node in nodes
+            if not target_class.attaches(node)
+            and _can_use(state, node)
+            and not _blocks(state, node)
+        ]
+        selected = [node for node in usable if _selector_matches(state, node)]
+        operator = _unsupported_operator(state)
+        if operator is not None:
+            if selected:
+                problems.append(
+                    m.volume_move_placement_operator.format(
+                        workload=state.workload.ref, operator=operator
+                    )
+                )
+            continue
+        offending = sorted(node.name for node in usable if _template_matches(state, node))
+        if offending and target_class.nodes:
+            problems.append(
+                m.volume_move_placement_no_driver.format(
+                    workload=state.workload.ref,
+                    nodes=", ".join(offending),
+                    driver=target_class.driver,
+                    storage_class=target_class.name,
+                    driver_nodes=", ".join(sorted(target_class.nodes)),
+                )
+            )
+    return problems
 
 
 def _non_root_problems(
@@ -1004,6 +1174,8 @@ def plan_volume_move(
     )
     if isinstance(target, str):
         problems.append(target)
+    if isinstance(new_class, _TargetClass):
+        problems += _placement_problems(states, tuple(nodes.values()), new_class)
     if non_root and not isinstance(new_class, str):
         name = change or old_class
         problems += _non_root_problems(
@@ -1478,7 +1650,8 @@ class _MoveRun:
             for pod in pods
         ]
         # A volume of another class does not hold its pod on the target node: the scheduler
-        # selects the node, so the pods must only run.
+        # selects the node, and the plan refused each template that a node without the driver of
+        # the class can match, so the pods must only run (#9352).
         if placed and all(
             phase == CONST_K8S_POD_PHASE_RUNNING
             and (plan.changes_class or node == plan.target_node)
