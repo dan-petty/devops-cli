@@ -49,5 +49,5 @@ When the run stops pv-migrate, by an interrupt or by the time bound, the undo SH
 
 #### Scenario: A failed copy
 
-- **WHEN** pv-migrate exits 23 after many lines of log
+- **WHEN** pv-migrate exits 23 after many lines of log and a `Why the clusterip strategy failed:` block
 - **THEN** the undo runs no `pv-migrate cleanup`, and the error holds the reason block of the output, its last line, and the name of the file that holds the full output
