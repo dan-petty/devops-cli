@@ -172,8 +172,8 @@ def test_an_exit_from_an_error_gives_the_command_spans_its_class_and_masked_mess
     cli: Callable[..., Any], otlp: FakeCollector
 ) -> None:
     """An exit raised from an error gives the span of the command the class of that error and its
-    masked message, in `error.message` and `cli.error`. The span of the group gets the class.
-    No exported span holds the token of the message (#9281)."""
+    masked message in `error.message`, and no `cli.error`. The span of the group gets the class.
+    No exported span holds the token of the message (#9324)."""
     result = cli("stub", "leak")
 
     leaf, group = _command_spans(otlp, "leak")
@@ -185,11 +185,21 @@ def test_an_exit_from_an_error_gives_the_command_spans_its_class_and_masked_mess
         result.exit_code,
         leaf.attributes.get("error.type"),
         leaf.attributes.get("error.message"),
-        leaf.attributes.get("cli.error"),
+        "cli.error" in leaf.attributes,
+        [name for name, value in leaf.attributes.items() if value == masked],
         leaf.status_message,
         group.attributes.get("error.type"),
         GITHUB_TOKEN in exported,
-    ) == (1, "ValueError", masked, masked, masked, "ValueError", False)
+    ) == (
+        1,
+        "ValueError",
+        masked,
+        False,
+        ["error.message", "otel.status_description"],
+        masked,
+        "ValueError",
+        False,
+    )
 
 
 @pytest.mark.usefixtures("stub_commands")
