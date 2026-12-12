@@ -1,0 +1,8 @@
+# The registries that the Kubernetes check KSV-0125 trusts, `data.ksv0125.trusted_registries`.
+# A list that is not empty replaces the default list of the check, the cloud registries of Azure,
+# AWS and Google. The check takes the part of an image name before the first `/` and trusts it
+# when it ends with an entry of this list. The project images come from ghcr.io. The owner
+# approved this value on 2026-12-12 (#9386).
+ksv0125:
+  trusted_registries:
+    - ghcr.io
