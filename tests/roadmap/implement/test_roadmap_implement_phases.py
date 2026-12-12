@@ -844,3 +844,35 @@ def test_marked_run_publish_records_stage_text_hash_for_review(
     assert edited is not None
     edited_facts = review_facts.read_facts(job_world.store, STAGE_REPO, PULL, pull_status, edited)
     assert edited_facts.text_changed is True
+
+
+# ── A re-read of an issue that is no item (#8949) ────────────────────────────────────────
+
+
+def test_a_re_read_of_an_onboarding_issue_names_the_onboarding_reason(
+    job_world: JobWorld,
+) -> None:
+    """The run re-reads the item before a write, and an onboarding issue is no item, so the
+    re-read raises the onboarding reason (#8469, #8949)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+    from devops_cli.exceptions import RoadmapImplementError
+    from devops_cli.lang import MESSAGES
+    from devops_cli.roadmap.stores.store import ItemField, item_of
+
+    number = job_world.store.seed_issue(
+        "chore(repo): onboard repository dependencies",
+        body=f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\nMissing: `openspec/config.yaml`.\n",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        author_association="OWNER",
+    )
+    issue = job_world.store.issue(number)
+    assert issue is not None
+    target = ImplementTarget(item=item_of(issue), branch=BRANCH, pull=PULL)
+
+    with pytest.raises(RoadmapImplementError) as reported:
+        RunReport(job_world.store, STAGE_REPO, target, PULL).fresh()
+    with pytest.raises(RoadmapImplementError) as phased:
+        phases._fresh(job_world.store, number)
+
+    expected = MESSAGES.roadmap.item_left_onboarding
+    assert (reported.value.message, phased.value.message) == (expected, expected)

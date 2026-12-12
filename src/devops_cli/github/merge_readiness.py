@@ -66,6 +66,7 @@ from devops_cli.roadmap.grounding import (
     plan_issue,
 )
 from devops_cli.roadmap.pre_merge import read_pre_merge
+from devops_cli.roadmap.pull_form import refs_footer_problems
 
 
 @dataclass(frozen=True)
@@ -562,6 +563,9 @@ def _judge_grounding(
     the file list judges it: one blocker names the limit, and the rules of a plan body and of the
     issues the PR closes still apply (#2530).
 
+    A `Refs #` line of the final paragraph of the body blocks, for a plan and for a delivery: the
+    release pull request closes the issue that the line names (#9517).
+
     It returns whether the rules apply, which the gate over the steps before the merge reads: a
     repository that keeps no change folder has no such step.
     """
@@ -588,6 +592,9 @@ def _judge_grounding(
             )
         return applies
     repo = f"{owner}/{repo_name}"
+    body = str(pr_data.get("body") or "")
+    for text in refs_footer_problems(body):
+        verdict.block(BlockerKind.GROUNDING, text)
     grounding = Grounding(
         pr_num, owner, repo, _branch_ref(pr_data, "base"), _default_branch(pr_data), changed
     )
@@ -597,9 +604,7 @@ def _judge_grounding(
         texts = (
             [MESSAGES.pr.grounding_files_unread.format(number=pr_num, error=changed.error)]
             if changed.error
-            else plan_blockers(
-                pr_num, planned, str(pr_data.get("body") or ""), changed, grounding.base
-            )
+            else plan_blockers(pr_num, planned, body, changed, grounding.base)
         )
         for text in texts:
             verdict.block(BlockerKind.GROUNDING, text)
