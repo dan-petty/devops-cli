@@ -21,18 +21,20 @@
 - [ ] 3.2 Add the `identity` keyword to `prime_service_counters` in `src/devops_cli/server/counter_series.py`, prime `CONST_SERVICE_METRIC_IDENTITY_REFUSED` for it, and pass `config.github_app.bot_login or "unknown"` at the call in `src/devops_cli/server/service.py`
   - Verification: `$ uv run pytest -n 4 tests/server/test_counter_series.py tests/server/test_service_metrics_server.py`
 
-## 4. Text: the BrainTaskLate text and the gauge description name the last start or success
+## 4. Text: the BrainTaskLate text, the gauge description and the panel name the last start or success
 
 - [ ] 4.1 Change the summary and the description of `BrainTaskLate` in `k8s/devops/monitoring/prometheus-rules-values.yaml` and the expected annotations of its cases in `tests/fixtures/prometheus_rules/project_brain_tests.yaml` to say that the task has not started or succeeded within 26 hours
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py`
 - [ ] 4.2 Change the description of `BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS` in `src/devops_cli/telemetry/instruments.py` to say that the gauge holds the process start time until the first successful run
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
-- [ ] 4.3 Run the manual pint hook over the product rule file
+- [ ] 4.3 Change the title and the description of the panel `Task time since last success` in `k8s/devops/dashboards/project-brain.json` to say that the value is the time since the last start or success, and keep its expression
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/prometheus/test_dashboard_queries.py`
+- [ ] 4.4 Run the manual pint hook over the product rule file
   - Verification: `$ uv run pre-commit run pint --hook-stage manual --files k8s/devops/monitoring/prometheus-rules-values.yaml`
 
 ## 5. Documents: the zero series and the new alert text
 
-- [ ] 5.1 Remove the identity-refusal exception from `src/devops_cli/docs/generator.py` and `docs/CLUSTER.md`, update the `BrainTaskLate` row of the Alerting table in `k8s/README.md`, and run `uv run devops docs generate` to refresh `docs/TELEMETRY.md`
+- [ ] 5.1 Remove the identity-refusal exception from `src/devops_cli/docs/generator.py` and `docs/CLUSTER.md`, update the `BrainTaskLate` row of the Alerting table in `k8s/README.md`, reword the comment above `SERVICE_SERIES` in `tests/telemetry/test_telemetry_instruments.py` so that it says the panel and the alert of the identity counter read its value, and run `uv run devops docs generate` to refresh `docs/TELEMETRY.md`
   - Verification: `$ uv run devops docs check`
 - [ ] 5.2 Check the Alerting table of `k8s/README.md` against the product rule file after the text change
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py`

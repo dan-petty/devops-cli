@@ -10,7 +10,8 @@
 - The premise step (in mode `on` only) and the watch row start `devops_cli_roadmap_person_cause_inflow_total` at 0 for the one cause that each can emit.
 - The Service starts `devops_cli_service_identity_refused_total` at 0 for the identity of its configured GitHub App.
 - The summary and the description of `BrainTaskLate`, and the instrument description of `devops_cli_brain_task_last_success_timestamp_seconds`, say that the gauge holds the process start time until the first successful run, because the gauge now holds the process start time when no success exists.
-- The documents that state that the identity refusal counter has no zero series say that it starts at zero.
+- The title and the description of the panel `Task time since last success` in `k8s/devops/dashboards/project-brain.json` say that the value is the time since the last start or success, because the gauge holds the process start time when no task has succeeded.
+- The documents and the comment in `tests/telemetry/test_telemetry_instruments.py` that state that the identity refusal counter has no zero series say that it starts at zero.
 - The change uses the existing `prime_counter` helper for OTLP counters and `GLOBAL_METRICS.prime_counter` for the Service `/metrics` counters. It adds no dependency.
 - The five `ignoreMetrics` entries of `k8s/monitoring/pint-watch-config.yaml` in dan-petty/homelab stay with dan-petty/homelab#1369, because this repository does not hold that file.
 
@@ -24,13 +25,13 @@ None.
 
 - `metric-instruments`: the brain task series and the person cause inflow series start at zero, and the description of the last success gauge names the process start time.
 - `roadmap-service-counters`: the identity refusal counter starts at zero for the known identity.
-- `product-monitoring-content`: the `BrainTaskLate` text names the last start or success.
+- `product-monitoring-content`: the `BrainTaskLate` text and the project brain dashboard panel name the last start or success.
 
 ## Impact
 
 - Code: `src/devops_cli/roadmap/brain_audit.py`, `src/devops_cli/commands/roadmap_brain.py`, `src/devops_cli/roadmap/steps/premise.py`, `src/devops_cli/roadmap/watch_row.py`, `src/devops_cli/server/counter_series.py`, `src/devops_cli/server/service.py`, `src/devops_cli/telemetry/instruments.py` (the description of the last success gauge only), `src/devops_cli/docs/generator.py`.
-- Manifest: `k8s/devops/monitoring/prometheus-rules-values.yaml`.
-- Tests: `tests/roadmap/test_roadmap_brain_daily.py`, `tests/roadmap/steps/test_roadmap_step_premise.py`, `tests/roadmap/test_roadmap_run_scoped_update.py`, `tests/server/test_counter_series.py`, `tests/prometheus/test_k8s_monitoring_alerting.py`, `tests/fixtures/prometheus_rules/project_brain_tests.yaml`.
+- Manifest: `k8s/devops/monitoring/prometheus-rules-values.yaml`, `k8s/devops/dashboards/project-brain.json` (the title and the description of one panel).
+- Tests: `tests/roadmap/test_roadmap_brain_daily.py`, `tests/roadmap/steps/test_roadmap_step_premise.py`, `tests/roadmap/test_roadmap_run_scoped_update.py`, `tests/server/test_counter_series.py`, `tests/prometheus/test_k8s_monitoring_alerting.py`, `tests/fixtures/prometheus_rules/project_brain_tests.yaml`, `tests/telemetry/test_telemetry_instruments.py` (one comment).
 - Documents: `docs/TELEMETRY.md`, `docs/CLUSTER.md`, `k8s/README.md`.
 - No new dependency, no new service, no schema change.
 
