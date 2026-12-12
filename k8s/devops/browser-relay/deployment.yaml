@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: browser-relay
-          image: docker.io/library/nginx:1.28.3-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+          image: docker.io/library/nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
           imagePullPolicy: IfNotPresent
           command:
             - nginx
