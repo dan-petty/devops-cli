@@ -2924,11 +2924,18 @@ class RoadmapMessages:
         "{branches}"
     )
     item_left_claimed: str = "It is claimed by {owner}."
-    # The reasons that both jobs and `devops roadmap explain` give (#2911).
-    item_left_not_item: str = (
-        "It is not an item of the roadmap: the issue does not exist, is a pull request, or has "
-        "no Priority label."
+    # The reasons that both jobs and `devops roadmap explain` give (#2911, #8949).
+    item_left_missing: str = (
+        "It is not an item of the roadmap: the issue does not exist or is a pull request."
     )
+    item_left_skipped_author: str = (
+        "It is not an item of the roadmap: its author is in `roadmap.skip_authors`."
+    )
+    item_left_onboarding: str = (
+        "It is the onboarding status record of the Service. The onboard row closes it when no row "
+        "needs an action and no person step or agent step is open."
+    )
+    item_left_no_priority: str = "It is not an item of the roadmap: it has no Priority label."
     item_left_closed: str = "It is closed."
     implement_round_no_repo: str = (
         "The implement round has no repository. Each counter of the round needs a repository in "

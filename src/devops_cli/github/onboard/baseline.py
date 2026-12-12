@@ -49,11 +49,15 @@ _COPIER: Final[str] = "copier"
 _COPIER_INSTALL: Final[str] = "uv tool install copier"
 # A clone of the template and a render took a few seconds on 2026-11-22; the bound stops a hang.
 _COPIER_TIMEOUT_SECONDS: Final[float] = 300.0
+# The indent that plumbum writes before the text of the child process of a failed command.
+_PLUMBUM_INDENT: Final[str] = "| "
 
 
 class BaselineUnreadableError(DevOpsCLIError):
     """The baseline cannot be read: no ref, no `copier` program, a failed render, or a settings
-    file that the schema refuses. `step` is the person step that makes it readable, if any."""
+    file that the schema refuses. `step` is the person step that makes it readable, if any.
+    `output` is the full masked output of a failed render, which the layer that handles the error
+    logs, so the cause of the failure survives."""
 
     error_code = "ONBOARD_BASELINE_UNREADABLE"
 
@@ -63,9 +67,11 @@ class BaselineUnreadableError(DevOpsCLIError):
         *,
         step: PersonStep | None = None,
         agent_step: AgentStep | None = None,
+        output: str = "",
     ) -> None:
         self.step = step
         self.agent_step = agent_step
+        self.output = output
         super().__init__(message)
 
 
@@ -303,10 +309,41 @@ def _read_tree(root: Path) -> dict[str, str]:
     return files
 
 
+def _detail_line(line: str) -> str:
+    """`line` without the indent of plumbum: the leading whitespace, an optional `Stdout:` or
+    `Stderr:` label, and the `| ` that comes before the text of the child process. A
+    `Command line:` label stays, and its `| ` goes."""
+    text = line.strip()
+    for label in ("Stdout:", "Stderr:"):
+        if text.startswith(label):
+            text = text[len(label) :].strip()
+    head, marker, rest = text.partition(_PLUMBUM_INDENT)
+    if not marker:
+        return text
+    return f"{head}{rest}".strip() if head.strip().endswith(":") else rest.strip()
+
+
+def _error_detail(masked: str) -> str:
+    """The detail of a failed render, taken from the masked output.
+
+    Each line that starts with `error:` or `fatal:` comes first, then each `Command line:` line,
+    because copier does not catch a failed git call and the last line of its plumbum text can be
+    a fetched ref. The error line comes before the cut, so the cut keeps the cause. When the
+    output holds no such line, the last line stays, which names the error of a program that
+    writes no `error:` line.
+    """
+    lines = [_detail_line(line) for line in masked.splitlines()]
+    errors = [line for line in lines if line.startswith(("error:", "fatal:"))]
+    command = [line for line in lines if line.startswith("Command line:")]
+    said = " ".join([*errors, *command]) or (lines[-1] if lines else "")
+    return mask_secrets(said)[:CONST_MAX_ERROR_DETAIL_LENGTH]
+
+
 def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest: Path) -> None:
     """Render `template` at `ref` into `dest`.
 
-    Raises `BaselineUnreadableError` when the render fails.
+    Raises `BaselineUnreadableError` when the render fails. The error keeps the full masked
+    output, which the layer that handles the error logs.
     """
     result = run_subprocess(
         _copier_argv(program, template, ref, answers, dest),
@@ -314,12 +351,11 @@ def _render(program: str, template: str, ref: str, answers: dict[str, Any], dest
         quiet=True,
     )
     if result.returncode != 0:
-        # The last line of a failed run names the error; the lines above it are a traceback.
-        lines = mask_secrets((result.stderr or result.stdout or "").strip()).splitlines()
-        said = lines[-1] if lines else ""
+        masked = mask_secrets((result.stderr or result.stdout or "").strip())
         raise BaselineUnreadableError(
             f"copier could not render {template} at {ref} (exit {result.returncode}): "
-            f"{said[:CONST_MAX_ERROR_DETAIL_LENGTH]}"
+            f"{_error_detail(masked)}",
+            output=masked,
         )
 
 

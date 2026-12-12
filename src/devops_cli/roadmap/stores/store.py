@@ -1525,6 +1525,21 @@ def roadmap_issues(issues: Iterable[IssueRecord]) -> list[IssueRecord]:
     ]
 
 
+def no_item_reason(issue: IssueRecord | None) -> str:
+    """The reason that `issue` is no item of the roadmap, in the order of the filters of
+    `roadmap_issues`: the issue does not exist or is a pull request, its author is in
+    `roadmap.skip_authors`, it is the onboarding issue of the Service, or it holds no Priority.
+    The first reason that applies is the reason that the selection gives."""
+    texts = MESSAGES.roadmap
+    if issue is None or issue.pull_request:
+        return texts.item_left_missing
+    if issue.author_login in frozenset(load_settings().roadmap.skip_authors):
+        return texts.item_left_skipped_author
+    if is_onboarding_issue(issue):
+        return texts.item_left_onboarding
+    return texts.item_left_no_priority
+
+
 def select_items(issues: Iterable[IssueRecord]) -> list[Item]:
     """The Items among `issues`: the issues of `roadmap_issues` that hold a Priority."""
     items = (item_of(issue) for issue in roadmap_issues(issues))
@@ -1642,8 +1657,9 @@ class RoadmapStore(Protocol):
 
     def item(self, number: int, *, fresh: bool = False) -> Item | None:
         """The Item numbered `number`, or None when that issue is no Item: it holds no
-        Priority, is a pull request or does not exist. When `fresh` is true, read live state
-        from GitHub rather than trusting a cached brain entry."""
+        Priority, is a pull request or does not exist, its author is in `roadmap.skip_authors`,
+        or it is the onboarding issue of the Service (`no_item_reason`). When `fresh` is true,
+        read live state from GitHub rather than trusting a cached brain entry."""
 
     def issue(self, number: int, *, fresh: bool = False) -> IssueRecord | None:
         """The issue numbered `number`, Item or not, from one read, or None when it is a pull

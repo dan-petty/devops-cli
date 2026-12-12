@@ -191,3 +191,12 @@ When a run with `plan_older=True` publishes a commit, `_publish_done` SHALL writ
 #### Scenario: Marked run publish refreshes stage.text_hash
 - **WHEN** `_publish_done` publishes a marked run with `text_hash` and `review_facts.read_facts` later evaluates the item
 - **THEN** `stage.text_hash` holds `text_hash`, giving `text_changed=False` for that body and `text_changed=True` after another edit
+
+### Requirement: A re-read of an issue that is no item names the reason
+
+When the implement run re-reads an issue that is no item, it SHALL raise `RoadmapImplementError` with the first reason that the issue is no item: the issue does not exist or is a pull request; its author is in `roadmap.skip_authors`; it is the onboarding issue; it has no Priority label.
+
+#### Scenario: The run re-reads an onboarding issue
+
+- **WHEN** a test in `tests/roadmap/implement/test_roadmap_implement_phases.py` re-reads an onboarding issue
+- **THEN** the raised error gives the onboarding reason, and `uv run pytest tests/roadmap/implement/test_roadmap_implement_phases.py -q` passes
