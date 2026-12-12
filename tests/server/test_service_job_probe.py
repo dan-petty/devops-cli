@@ -123,6 +123,24 @@ def test_a_probe_that_fails_is_logged_at_error_and_the_next_hour_runs_it_again(
     assert len(errors) == 1
 
 
+def test_an_unexpected_error_in_a_round_is_logged_with_its_trace_and_the_next_round_runs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def fail_first(count: int) -> None:
+        if count == 1:
+            raise KeyError("activeDeadlineSeconds")
+
+    run = _Run(fail_first, runs=2)
+
+    with caplog.at_level(logging.ERROR, logger="devops_cli.server.service"):
+        asyncio.run(run.go())
+
+    errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert (run.calls, len(errors), "KeyError" in errors[0].getMessage()) == ([1, 2], 1, True)
+    assert errors[0].exc_info is not None
+    assert run.manager.job_probe_task is not None
+
+
 def test_a_service_with_no_probe_starts_no_task() -> None:
     manager = ServiceManager(config=_config(), jobs={})
 

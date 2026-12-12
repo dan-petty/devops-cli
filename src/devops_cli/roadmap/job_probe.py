@@ -23,7 +23,8 @@ that exists gets 409 and no admission decision, so it is no refusal. A request t
 another reason (a missing CronJob, a 500, no answer) fails its kind only: the probe logs it at
 ERROR, sends the other kinds, and raises at the end. A kind has a probe only when
 a repository serves it: the first repository of `service.repos` for the five repository rows, and
-the first of `infra.repos` for `infra-plan` and `infra-apply`. The stage rules pin the repository
+the first of `infra.repos` for `infra-plan` and `infra-apply`. The round reads each CronJob once (`_RoundCronJobs`): 2 reads and 7 creates, and a failed read
+fails the kinds of that CronJob only. The stage rules pin the repository
 of the token to the repository of `--repo` only, so one repository for each kind is enough.
 """
 
@@ -35,7 +36,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
-from typing import Final
+from typing import Any, Final
 
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions.k8s import (
@@ -44,7 +45,12 @@ from devops_cli.exceptions.k8s import (
     ClusterJobRefusedError,
 )
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, STAGE_TEMPLATE, repository_label
+from devops_cli.k8s.cluster_job import (
+    RUNNER_TEMPLATE,
+    STAGE_TEMPLATE,
+    JobTemplate,
+    repository_label,
+)
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.fix_checks_row import FixConflictDue, FixDue, fix_conflict_unit, fix_unit
@@ -62,6 +68,7 @@ logger = logging.getLogger(__name__)
 PROBE_KEY: Final[str] = "probe"
 PROBE_NUMBER: Final[int] = 1
 _PROBE_BASE: Final[str] = "main"
+_POD_SPEC_PATH: Final[str] = "spec.jobTemplate.spec.template.spec"
 
 
 class ProbeResult(StrEnum):
@@ -117,10 +124,48 @@ def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUni
     return units
 
 
-def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> str:
+class _RoundCronJobs:
+    """The CronJobs that one round of the probe reads, each one read at most once. The read is
+    lazy and happens at the first kind that needs it, so a missing CronJob fails the kinds that
+    use it and no other kind. The result of a read, a CronJob or its error, is kept for the
+    round only: the next round makes a new object and reads again, so a change of a template
+    shows in the next round. A CronJob without a pod template is no Job to create, so it fails
+    its kinds with ClusterJobError, as a missing CronJob does."""
+
+    def __init__(self, api: ClusterJobs) -> None:
+        self._api = api
+        self._read: dict[str, dict[str, Any] | ClusterJobError] = {}
+
+    def get(self, template: JobTemplate) -> dict[str, Any]:
+        """The CronJob of `template`. Raises ClusterJobError, the same error at each call of the
+        round, when the read fails or the CronJob has no pod template."""
+        if template.cronjob not in self._read:
+            self._read[template.cronjob] = self._fetch(template)
+        found = self._read[template.cronjob]
+        if isinstance(found, ClusterJobError):
+            raise found
+        return found
+
+    def _fetch(self, template: JobTemplate) -> dict[str, Any] | ClusterJobError:
+        try:
+            cronjob = self._api.cronjob(template)
+        except ClusterJobError as error:
+            return error
+        try:
+            cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        except KeyError, TypeError:
+            return ClusterJobError(
+                MESSAGES.k8s.job_cronjob_field_missing.format(
+                    cronjob=template.cronjob, path=_POD_SPEC_PATH
+                )
+            )
+        return cronjob
+
+
+def _send_stage(api: ClusterJobs, cronjobs: _RoundCronJobs, repo: str, now: datetime) -> str:
     """The dry-run create of the stage Job of the probe of `repo`, from CronJob `roadmap-stage`.
     The read of the CronJob is part of this send, so a missing CronJob fails the stage kind only."""
-    cronjob = api.cronjob(STAGE_TEMPLATE)
+    cronjob = cronjobs.get(STAGE_TEMPLATE)
     ref = RepoRef(repo)
     name = ref.unit_name(ServiceRow.STAGE, PROBE_KEY, PROBE_NUMBER)
     args, options = stage_job_call(
@@ -135,10 +180,10 @@ def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> str:
         return api.create(args, cronjob=cronjob, dry_run=True, **options)
 
 
-def _send_runner(api: ClusterJobs, unit: RunnerUnit) -> str:
-    """The dry-run create of the Job of `unit`, from CronJob `devops-cli-runner`. The read of the
-    CronJob is part of this send, so a missing CronJob fails the runner kinds only."""
-    return dry_run(api, unit, cronjob=api.cronjob(RUNNER_TEMPLATE))
+def _send_runner(api: ClusterJobs, cronjobs: _RoundCronJobs, unit: RunnerUnit) -> str:
+    """The dry-run create of the Job of `unit`, from CronJob `devops-cli-runner`, which the round
+    reads once for its six runner kinds. A missing CronJob fails the runner kinds only."""
+    return dry_run(api, unit, cronjob=cronjobs.get(RUNNER_TEMPLATE))
 
 
 def run_job_probe(
@@ -160,12 +205,16 @@ def run_job_probe(
     active = settings or load_settings()
     moment = now or datetime.now(UTC)
     units = probe_units(active, moment)
+    cronjobs = _RoundCronJobs(api)
     sends: list[tuple[ServiceRow, str, Callable[[], str]]] = []
     if active.service.repos:
         stage_repo = active.service.repos[0]
-        sends.append((ServiceRow.STAGE, stage_repo, partial(_send_stage, api, stage_repo, moment)))
+        sends.append(
+            (ServiceRow.STAGE, stage_repo, partial(_send_stage, api, cronjobs, stage_repo, moment))
+        )
     sends.extend(
-        (row, unit.repo.key, partial(_send_runner, api, unit)) for row, unit in units.items()
+        (row, unit.repo.key, partial(_send_runner, api, cronjobs, unit))
+        for row, unit in units.items()
     )
     lines: list[ProbeLine] = []
     failures: list[str] = []

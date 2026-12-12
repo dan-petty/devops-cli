@@ -1044,12 +1044,13 @@ class ServiceManager:
         """Run the probe of the Job creates when the rows start, before a worker starts, and then
         every `CONST_SERVICE_JOB_PROBE_SECONDS` until the stop (#9493). It runs in a thread, so a
         slow API server delays no row and no renewal of the Lease. It reads no round hold, so a
-        round that fails closed does not stop it. A probe that cannot send its requests logs the
-        error and runs again an hour later."""
+        round that fails closed does not stop it. A probe that cannot send its requests, or that
+        raises any other error, logs the error with its trace and runs again an hour later: the
+        task does not end for an error of one round."""
         while not self._stop_event.is_set():
             try:
                 await asyncio.to_thread(probe)
-            except DevOpsCLIError as error:
+            except Exception as error:
                 logger.error(
                     MESSAGES.serve.job_probe_failed.format(
                         kind=type(error).__name__,

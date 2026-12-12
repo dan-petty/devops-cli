@@ -1031,6 +1031,8 @@ class K8sMessages:
         "CronJob devops/{cronjob} not found. Deploy it first: "
         "devops k8s deploy-stack --stack devops"
     )
+    # The CronJob lacks a field that a Job needs. `{path}` is the field (#9493).
+    job_cronjob_field_missing: str = "CronJob devops/{cronjob} has no {path}. Fix its manifest: devops k8s deploy-stack --stack devops"
     job_api_refused: str = (
         "The Kubernetes API refused to {action} in namespace devops: HTTP {status} {reason}"
     )

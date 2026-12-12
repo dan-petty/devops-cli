@@ -36,7 +36,7 @@ The Service SHALL set the gauge `devops_cli_service_job_create_refused{row, repo
 - **THEN** the gauge of the row is 1 after the 403 and still 1 after the 409
 
 ### Requirement: The probe runs at the start, outside the round hold
-The Service SHALL start the probe when it starts its rows, before it starts a worker, and then run it every hour. The probe SHALL NOT read the round hold, so a round that fails closed does not stop it. A probe that fails to reach the API SHALL log the error at ERROR and SHALL NOT stop the Service.
+The Service SHALL start the probe when it starts its rows, before it starts a worker, and then run it every hour. The probe SHALL NOT read the round hold, so a round that fails closed does not stop it. A probe round that fails for any reason SHALL log the error at ERROR with its trace and SHALL NOT stop the Service or end the hourly task. A round SHALL read each CronJob once: 1 read of the stage CronJob, 1 read of the runner CronJob and 7 creates.
 
 #### Scenario: The round hold fails closed
 - **WHEN** the Service starts its rows and the read of the round hold fails
@@ -45,6 +45,14 @@ The Service SHALL start the probe when it starts its rows, before it starts a wo
 #### Scenario: One kind fails and the others go on
 - **WHEN** the request of one Job kind fails for a reason that is no refusal, such as a missing CronJob or an HTTP 500
 - **THEN** the probe logs the failure at ERROR with the row and the repository, sends the other kinds, and then raises one error that names the failed kinds
+
+#### Scenario: A CronJob has no deadline
+- **WHEN** the stage CronJob has no `activeDeadlineSeconds`
+- **THEN** the probe fails the stage kind with an error, sends the 6 runner kinds, and runs again in one hour
+
+#### Scenario: An unexpected error
+- **WHEN** a round raises an error that is no `DevOpsCLIError`
+- **THEN** the Service logs it at ERROR with its trace and runs the next round after one hour
 
 #### Scenario: The hourly run
 - **WHEN** one hour passes after a probe

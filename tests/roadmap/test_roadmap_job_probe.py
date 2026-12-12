@@ -282,6 +282,55 @@ def test_a_missing_runner_cronjob_leaves_the_stage_kind_probed(kube: FakeCluster
     assert [_row(call["body"]) for call in _sent(kube)] == ["stage"]
 
 
+def test_a_stage_cronjob_with_no_deadline_leaves_the_six_runner_kinds_probed(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    stage = cronjob_template(STAGE_TEMPLATE)
+    del stage["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
+    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE), stage]
+
+    with caplog.at_level(logging.ERROR), pytest.raises(ClusterJobError, match="activeDeadline"):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    assert sorted(_row(call["body"]) for call in _sent(kube)) == sorted(
+        row.value for row in KINDS if row is not ServiceRow.STAGE
+    )
+    assert [r for r in caplog.records if r.levelno == logging.ERROR and "stage" in r.message]
+
+
+def test_a_runner_cronjob_with_no_pod_template_fails_the_runner_kinds_only(
+    kube: FakeCluster,
+) -> None:
+    runner = cronjob_template(RUNNER_TEMPLATE)
+    del runner["spec"]["jobTemplate"]["spec"]["template"]
+    kube.custom_objects.objects[CRONJOBS] = [runner, cronjob_template(STAGE_TEMPLATE)]
+
+    with pytest.raises(ClusterJobError, match=r"spec\.jobTemplate\.spec\.template"):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    assert [_row(call["body"]) for call in _sent(kube)] == ["stage"]
+
+
+def test_a_round_reads_each_cronjob_once_and_sends_seven_creates(kube: FakeCluster) -> None:
+    run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    calls = kube.custom_objects.calls
+    reads = [kwargs for method, kwargs in calls if method == "get_namespaced_custom_object"]
+    assert (len(reads), len(_sent(kube))) == (2, 7)
+
+
+def test_a_failed_read_of_the_runner_cronjob_is_made_once_and_fails_the_six_runner_kinds(
+    kube: FakeCluster,
+) -> None:
+    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(STAGE_TEMPLATE)]
+
+    with pytest.raises(ClusterJobError, match=RUNNER_TEMPLATE.cronjob):
+        run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
+
+    reads = [m for m, _ in kube.custom_objects.calls if m == "get_namespaced_custom_object"]
+    assert len(reads) == 2
+
+
 def test_a_repository_row_with_no_repository_is_not_probed(kube: FakeCluster) -> None:
     run_job_probe(ClusterJobs(), settings=_settings(repos=()), now=NOW)
 

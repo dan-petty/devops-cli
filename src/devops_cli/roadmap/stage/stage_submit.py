@@ -301,8 +301,16 @@ def _busy(running: Iterable[ClusterJob]) -> dict[int, str]:
 
 def stage_deadline(cronjob: dict[str, Any], now: datetime) -> datetime:
     """The time at which a stage Job that starts at `now` ends: the `activeDeadlineSeconds` of
-    CronJob `roadmap-stage` after `now`, in UTC."""
-    seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
+    CronJob `roadmap-stage` after `now`, in UTC. Raises ClusterJobError when the CronJob has no
+    valid `activeDeadlineSeconds`, so a template change that drops it is an error that the caller
+    handles, not a KeyError (#9493)."""
+    path = "spec.jobTemplate.spec.activeDeadlineSeconds"
+    try:
+        seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ClusterJobError(
+            MESSAGES.k8s.job_cronjob_field_missing.format(cronjob=STAGE_TEMPLATE.cronjob, path=path)
+        ) from error
     return (now + timedelta(seconds=seconds)).astimezone(UTC)
 
 
