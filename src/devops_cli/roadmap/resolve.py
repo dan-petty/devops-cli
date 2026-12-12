@@ -26,6 +26,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
     CONST_ROADMAP_P3_PRIORITY,
+    CONST_ROADMAP_RESOLVE_ROTATION_SECONDS,
     CONST_ROADMAP_STATUS_BLOCKED,
     CONST_ROADMAP_STATUS_IN_PROGRESS,
 )
@@ -305,6 +306,22 @@ def select_resolve_candidates(
     blocked_counts = _blocked_counts_by_item(store)
     candidates.sort(key=lambda entry: _candidate_sort_key(entry, blocked_counts, current))
     return candidates[:limit] if limit is not None else candidates
+
+
+def repo_share(remaining: int, repos_left: int) -> int:
+    """The items that the next repository can take: its part of `remaining`, rounded up, so a
+    repository with many eligible items leaves room for the repositories after it (#9456)."""
+    return -(-remaining // max(repos_left, 1))
+
+
+def rotated_targets(targets: Sequence[str], now: datetime) -> list[str]:
+    """`targets` from a start that moves one place for each period of the schedule, so a limit that
+    stops a run before its last repository does not starve the same repositories each run (#9456).
+    The start comes from the clock and not from a stored cursor: a plan run writes no state."""
+    if not targets:
+        return []
+    start = int(now.timestamp()) // CONST_ROADMAP_RESOLVE_ROTATION_SECONDS % len(targets)
+    return [*targets[start:], *targets[:start]]
 
 
 def _extract_pending_person_questions(body: str) -> list[str]:

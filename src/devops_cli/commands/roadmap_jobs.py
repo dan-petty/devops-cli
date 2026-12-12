@@ -370,10 +370,16 @@ def resolve_cmd(
     cap = SpendCap(limit_usd=limits.run_cap_usd)
     with _exit_on_failure("Could not resolve open questions"):
         model = get_task_model("refine")
+        # The start of the row moves for each run, and a repository takes its share of the limit,
+        # so a plan run reaches each repository though it writes no mark (#9456).
+        targets = job.rotated_targets(targets, now)
         for index, target in enumerate(targets):
             _, store = _open_store(target)
             candidates = job.select_resolve_candidates(
-                store, item_number=item, limit=remaining, now=now
+                store,
+                item_number=item,
+                limit=job.repo_share(remaining, len(targets) - index),
+                now=now,
             )
             if not candidates:
                 # No clone: the run only measures the answered items of the repository, as

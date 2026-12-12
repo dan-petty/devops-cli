@@ -4465,6 +4465,10 @@ CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
 CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
 # An answered item is useful when its status changes or it closes within 7 days of the answer.
 CONST_ROADMAP_RESOLVE_USEFUL_DAYS: Final[int] = 7
+# The period of the schedule of `WorkflowTemplate/roadmap-resolve` (#9456): 4 hours. A run reads the
+# repositories of `service.repos` from a start that moves one place for each period, so each
+# repository is first in turn when the limit of a run stops before the last one.
+CONST_ROADMAP_RESOLVE_ROTATION_SECONDS: Final[int] = 4 * 3600
 
 # The marker and title of the single onboarding issue that the `onboard` Service row maintains in
 # a repository that lacks a project dependency (#4664).
