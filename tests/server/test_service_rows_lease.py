@@ -246,3 +246,37 @@ def test_sigterm_fails_readyz_renews_the_lease_through_the_drain_and_then_gives_
         False,
     )
     assert _holder(cluster) is None
+
+
+def test_a_state_read_that_blocks_keeps_the_probes_answering_and_the_rows_waiting(
+    cluster: FakeCluster, tmp_path: Path
+) -> None:
+    """The read of the state, with the removal of the clones of retired lanes, runs when the pod
+    takes the Lease. On a volume of NFS it can take 38 s, so it runs in a worker thread: /healthz
+    answers while it blocks, no row runs before it returns, and the rows run after it (#9422)."""
+    release = threading.Event()
+    finished = threading.Event()
+    seen: dict[str, bool] = {}
+
+    def read_row_state() -> None:
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        # The bound keeps a read on the loop from hanging the test: that read ends by the bound,
+        # and `finished` is set before the probe can answer.
+        release.wait(timeout=5)
+        finished.set()
+
+    app = _app(lambda batch: None, _lease("pod-a"), tmp_path, read_row_state=read_row_state)
+    worker = app.state.service_manager.workers[(REPO, LANE)]
+
+    with TestClient(app) as client:
+        assert wait_until(lambda: "on_loop" in seen and _holder(cluster) == "pod-a")
+        answered = client.get("/healthz").status_code
+        blocked = (finished.is_set(), worker.is_alive())
+        release.set()
+        started = wait_until(worker.is_alive)
+
+    assert (answered, blocked, seen["on_loop"], started) == (200, (False, False), False, True)
