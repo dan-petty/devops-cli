@@ -224,7 +224,7 @@ SLO 2 counts only the runner Jobs that end. kube-state-metrics shows a Job only 
 - The sweep and its Valkey keep state on `local-path` volumes, which stop with their node ([ADR 0047](../docs/adr/0047-valkey-keys-are-coordination-keys-or-cache-keys.md)). The off-node backup of owned state limits the loss.
 - The roadmap Service runs one replica with no PodDisruptionBudget. A release rolls with a surge (`maxSurge: 1`, `maxUnavailable: 0`) and has no gap, but a drain of its node still stops the webhooks for a time ([Roadmap service](../docs/CLUSTER.md#roadmap-service), #4575).
 
-**Runbooks for the whole system:** the [stop switch](../docs/CLUSTER.md#stop-switch), the planned maintenance (`k8s/README.md` of dan-petty/homelab), the [recovery of Argo CD](#recovery) and the [failure recovery matrix](../docs/ROUTINE_TASKS.md#4-failure-recovery--troubleshooting-matrix).
+**Runbooks for the whole system:** the [stop switch](../docs/CLUSTER.md#stop-switch), the planned maintenance (`k8s/README.md` of dan-petty/homelab), the [recovery of Argo CD](#recovery) and the [failure recovery matrix](../docs/ROUTINE_TASKS.md#4-failure-recovery-and-troubleshooting-matrix).
 
 ## Alerting
 

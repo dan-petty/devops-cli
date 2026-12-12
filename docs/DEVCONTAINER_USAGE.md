@@ -28,7 +28,7 @@ docker pull ghcr.io/dan-petty/devops-cli/devcontainer:v<version>
 
 ---
 
-## 2. Pre-Installed Tooling & Capabilities
+## 2. Pre-Installed Tooling and Capabilities
 
 The published Dev Container image is built FROM the devtools image ([dan-petty/devtools](https://github.com/dan-petty/devtools)), which is `debian:sid` (Debian Unstable) with Python 3.15 and the cloud-native, DevOps and AI developer tools. The README of the devtools image names the source and the version file of each tool. The image adds the venv of `devops-cli` in `/opt/devops-cli/.venv`, the last directory of `PATH`, and two Dev Container Features:
 

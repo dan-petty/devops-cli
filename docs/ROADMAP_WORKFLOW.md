@@ -411,7 +411,7 @@ A rule with no row applies as the guideline says.
 | AW-G1 | [CONTEXT.md](../CONTEXT.md) (Runner) and [Runner Jobs](CLUSTER.md#runner-jobs) |
 | AW-G2 | [SECURITY.md](../SECURITY.md#zero-trust-security--egress-safety-principles), item 15 |
 | AW-G3 | [ADR 0049](adr/0049-roadmap-jobs-run-in-pods-and-due-jobs-names-due-work.md#steps-and-verdicts) |
-| AW-O1 | [docs/TELEMETRY.md](TELEMETRY.md#distributed-tracing--w3c-context-propagation) (LLM Content Gating) and `k8s/README.md` of dan-petty/homelab (Gateway spans) |
+| AW-O1 | [docs/TELEMETRY.md](TELEMETRY.md#distributed-tracing-and-w3c-context-propagation) (LLM Content Gating) and `k8s/README.md` of dan-petty/homelab (Gateway spans) |
 | AW-O2 | The result lines ([job success](roadmap/job-success.md)). #5168 adds the model calls and the cost to each line. |
 | AW-O3 | #4724: read the AI spend from the gateway counter |
 | Spans | The traces of the jobs are in Tempo. No command prints the trace of a job. |

@@ -297,7 +297,7 @@ A runner Job and a command line send one row, so their series count does not cha
 
 ---
 
-## Distributed Tracing & W3C Context Propagation
+## Distributed Tracing and W3C Context Propagation
 
 - **Root Trace Context**: CLI delegate sets up root spans (`cli.<subcommand>`) with execution metadata.
 - **Resource Values**: A value that is the same for each span of the process is on the Resource only: `process.pid`, `vcs.ref.name`, `vcs.revision_id` and `k8s.cluster.name`. A span holds each of its values under one name, the OpenTelemetry semantic convention name. The tracer moves a legacy name in the attributes that a span starts with, such as `git.branch` or `k8s.namespace`, to that name. Code that calls `set_attribute` on a span that started must give the semantic convention name, because the tracer cannot remove a name from the span. The one exception is `cli.error`, which #9324 removes (#9266).
