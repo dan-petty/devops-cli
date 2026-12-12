@@ -13,5 +13,5 @@ When a command ends with an exit (`typer.Exit` or `SystemExit`) that it raised f
 #### Scenario: An exit from an error whose message holds a token
 - **WHEN** a command of the group `stub` raises `typer.Exit(1)` from a `ValueError` whose message holds a GitHub token
 - **THEN** the span `cli.leak` holds the `error.type` `ValueError`, and the message with the masked token in `error.message` and the status description
-- **AND** the span `cli.leak` holds no `cli.error`, so it holds the message one time
+- **AND** the attributes of the span `cli.leak` hold no `cli.error`
 - **AND** the span `cli.stub` holds the `error.type` `ValueError`, and no exported span holds the token
