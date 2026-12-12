@@ -264,9 +264,9 @@ def test_a_state_read_that_blocks_keeps_the_probes_answering_and_the_rows_waitin
             seen["on_loop"] = True
         except RuntimeError:
             seen["on_loop"] = False
-        # The bound keeps a read on the loop from hanging the test: that read ends by the bound,
-        # and `finished` is set before the probe can answer.
-        release.wait(timeout=5)
+        # The bound is the longest wait of a thread handoff of the suite, so a slow host does not
+        # end the hold before the test reads it. A read on the loop ends by this bound too.
+        seen["released"] = release.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
         finished.set()
 
     app = _app(lambda batch: None, _lease("pod-a"), tmp_path, read_row_state=read_row_state)
@@ -279,4 +279,10 @@ def test_a_state_read_that_blocks_keeps_the_probes_answering_and_the_rows_waitin
         release.set()
         started = wait_until(worker.is_alive)
 
-    assert (answered, blocked, seen["on_loop"], started) == (200, (False, False), False, True)
+    assert (answered, blocked, seen["on_loop"], seen["released"], started) == (
+        200,
+        (False, False),
+        False,
+        True,
+        True,
+    )
