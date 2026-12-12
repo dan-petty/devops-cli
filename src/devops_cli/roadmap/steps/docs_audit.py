@@ -258,9 +258,11 @@ def _tool_failed(
 ) -> ToolExecutionError:
     """The error of a check tool that failed (#9519): the tool, what went wrong, its exit code and
     the end of its output on one line, masked. Vale writes an error as indented JSON, so one line
-    of it holds no cause."""
+    of it holds no cause. The full output is masked before the cut, because the cut can remove the
+    text that lets the masker find a secret."""
     output = " ".join((proc.stderr or "").split()) or " ".join((proc.stdout or "").split())
-    tail = mask_secrets(output[-_TOOL_OUTPUT_TAIL_CHARS:]) if output else "no output"
+    masked = mask_secrets(output)
+    tail = masked[-_TOOL_OUTPUT_TAIL_CHARS:] if masked else "no output"
     return ToolExecutionError(
         f"{tool} {what} (exit code {proc.returncode}): {tail}", tool_name=tool
     )

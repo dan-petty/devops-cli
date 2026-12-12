@@ -36,7 +36,6 @@
 - Pending an agent: after the release of this change reaches the runner tag of the cluster, run `argo submit -n devops --from cronwf/roadmap-docs-audit` and `argo submit -n devops --from cronwf/roadmap-pages-health`. Post in one comment on #8889 that both Workflows end `Succeeded`, and that Loki holds one result line with `job=docs_audit` or `job=pages_health` for each repository of `service.repos`, with no `result=failed`.
 - Pending a person: the owner approves the new token set `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS` (`pages: read` and `pull_requests: read`), a token-scope change (SECURITY.md, "Agent Steps").
 - #9517: a `Refs #N` footer closes issue N when the release pull request merges.
-- #9514 and #9521: the duplicate env entries and the stale texts of the Job admission policy.
 - #9522: the claims check of docs-audit runs for about 15 minutes on devops-cli.
 - #9523: each docs push starts one docs-audit Job of 4 CPU and 16Gi, with no limit.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

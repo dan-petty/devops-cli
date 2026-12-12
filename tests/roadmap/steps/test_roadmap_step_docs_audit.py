@@ -682,6 +682,30 @@ def test_a_failed_check_tool_stops_the_audit_with_an_error_that_names_it(
         docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
 
+_URL_PASSWORD = "Zq7xLm2Pv9Rt4Kw8"
+
+
+def test_a_failed_tool_error_masks_a_secret_that_crosses_the_cut_of_its_output(
+    github_api: GitHubApiFake, process_fake: ProcessFake, tmp_path: Path
+) -> None:
+    """The error of a failed check tool holds the end of its output. A URL password that the cut
+    of that end separates from its `https://user` prefix is masked all the same (#8889)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert docs_audit_module is not None
+    tail = f":{_URL_PASSWORD}@example.com/repo failed"
+    tail += " " + "b" * (docs_audit_module._TOOL_OUTPUT_TAIL_CHARS - len(tail) - 1)
+    stderr = "error: " + "a" * 400 + " https://user" + tail
+    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=2, stderr=stderr))
+    _allow_open_search_empty(github_api)
+
+    with pytest.raises(ToolExecutionError, match="rumdl failed") as caught:
+        docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert _URL_PASSWORD not in str(caught.value)
+
+
 def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
