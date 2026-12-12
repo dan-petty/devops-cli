@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.339.2](https://github.com/dan-petty/devops-cli/compare/v0.339.1...v0.339.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **security:** trust ghcr.io in the KSV-0125 check ([#9569](https://github.com/dan-petty/devops-cli/issues/9569)) ([8742086](https://github.com/dan-petty/devops-cli/commit/8742086c15f9e5dfab0d40c52eadd5962f421abf)), closes [#9566](https://github.com/dan-petty/devops-cli/issues/9566)
+
 ## [0.339.1](https://github.com/dan-petty/devops-cli/compare/v0.339.0...v0.339.1) (2026-12-12)
 
 
