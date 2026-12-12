@@ -437,6 +437,28 @@ def test_the_report_counts_the_line_of_a_scheduled_step_in_the_container_main_on
     }
 
 
+def test_the_report_counts_the_line_of_a_model_step_in_the_container_main_once(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The selector reads every result line of the container `main`, not only the three scheduled
+    steps. The steps of the templates project-review, roadmap-brain and roadmap-resolve run
+    `review` and `jev` calls there, and their lines count once (#9542)."""
+    review, jev = written_records(
+        caplog, (RoadmapJob.REVIEW, "failed"), (RoadmapJob.JEV, "failed_open")
+    )
+    loki = LokiFake()
+    loki.push(ARGO_STEP_STREAM, review.getMessage())
+    loki.push(ARGO_STEP_STREAM, jev.getMessage())
+    loki.serve(web)
+
+    report = grade_report(GradeWindow.D7, None, LOKI_URL)
+
+    assert {(row.job, row.repo): row.all_attempts for row in report.workflows if row.repo} == {
+        ("review", GRADES_REPO): 1,
+        ("jev", GRADES_REPO): 1,
+    }
+
+
 def test_the_recording_rules_and_the_dashboard_read_the_result_lines_with_the_report_selector() -> (
     None
 ):
