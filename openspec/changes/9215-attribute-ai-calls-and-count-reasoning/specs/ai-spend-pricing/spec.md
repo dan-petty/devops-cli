@@ -27,6 +27,32 @@ the gateway names in `x-litellm-model-name`, else the reply group. `asked`, `ans
 - **WHEN** the spend hook of `build_agent` and `record_run_spend` count a reply of `deepseek-v4.1-flash-1017` whose gateway named no deployment
 - **THEN** each count holds `served="deepseek-v4.1-flash-1017"`
 
+### Requirement: A run records and counts the model that answered
+`record_run_spend` SHALL store the model name of the replies of a run in `served_model` of the spend record, and SHALL add 1 for each reply to `devops_cli_ai_model_answers_total` with the labels `asked`, `answered`, `served`, `fallback` and `row`. `served` is the deployment of the requirement "Answer counter keeps the group". A reply with no model name SHALL add no count.
+
+#### Scenario: Another model answers
+- **WHEN** a run of `claude-sonnet-5-5` ends with a reply that names `deepseek-v4.1-flash-1017`
+- **THEN** the record has `model` `claude-sonnet-5-5` and `served_model` `deepseek-v4.1-flash-1017`, and the count has `fallback` `true`
+
+#### Scenario: The asked model answers under a provider prefix
+- **WHEN** a run of `qwen3-coder:30b` ends with a reply that names `ollama_chat/qwen3-coder:30b`
+- **THEN** the count has `fallback` `false`, because `fallback` is `true` only when the answered model is neither the asked model nor the asked model under a provider prefix
+
+#### Scenario: A reply names no model
+- **WHEN** a run ends with a reply that has no model name
+- **THEN** the run adds no answer count
+
+### Requirement: An agent of build_agent records and counts each model request
+The spend hook of `build_agent` SHALL write one spend record for each model request, with the cached prompt tokens of the reply, and SHALL add 1 to `devops_cli_ai_model_answers_total` for a reply that names its model, with the labels of `record_run_spend`. A request SHALL add one count only.
+
+#### Scenario: A stage, refine or alternatives run with two model requests
+- **WHEN** the run of `investigate` sends two model requests in the row `refine`
+- **THEN** the ledger has two records, and the answer count adds 2 with `row` `refine`
+
+#### Scenario: A request with cached prompt tokens through the hook
+- **WHEN** a request of an agent on the DeepSeek group reads 900,000 of its 1,000,000 prompt tokens from the cache of the provider
+- **THEN** the record costs the cached input rate for the 900,000 tokens
+
 ## ADDED Requirements
 
 ### Requirement: The AI counters name the request type

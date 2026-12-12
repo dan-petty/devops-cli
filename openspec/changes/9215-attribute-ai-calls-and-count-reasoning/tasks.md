@@ -37,6 +37,8 @@ Kind: behavior. Reads: `src/devops_cli/ai/spend/ledger.py:1123-1134`, `src/devop
   - Verification: `$ uv run pytest -n 4 tests/ai/client/test_roadmap_agent_run.py tests/ai/client/test_agent_factory.py tests/roadmap/refine/test_roadmap_refine_investigation.py tests/telemetry/test_telemetry_instruments.py`
 - [ ] 4.2 Add the keyword argument `served` to `model_answer_labels` and the key `served` to its dict, pass the deployment of the request from the hook of `factory.py`, pass the deployment that the gateway named last from `record_run_spend` (else the reply name), and name `served` in the text of `AI_MODEL_ANSWERS_TOTAL` (design.md, Decision 5)
   - Verification: `$ uv run pytest -n 4 tests/ai/client/test_roadmap_agent_run.py tests/ai/client/test_agent_factory.py tests/roadmap/refine/test_roadmap_refine_investigation.py tests/telemetry/test_telemetry_instruments.py`
+- [ ] 4.3 Name `served` in the label lists of the live requirements "A run records and counts the model that answered" and "An agent of build_agent records and counts each model request" of `openspec/specs/ai-spend-pricing/spec.md` (the change holds both as MODIFIED requirements), so no requirement lists the labels of `devops_cli_ai_model_answers_total` without `served`
+  - Verification: `$ git grep -n 'asked.*answered.*fallback' -- openspec/specs` finds `served` on each line that it prints
 
 ## 5. Documents
 

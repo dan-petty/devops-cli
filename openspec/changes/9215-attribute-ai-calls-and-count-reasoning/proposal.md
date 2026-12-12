@@ -44,7 +44,9 @@ None.
 ### Modified Capabilities
 
 - `ai-spend-pricing`: two new requirements hold the `request_type` label and the token
-  arithmetic, and the requirement "Answer counter keeps the group" adds the `served` label.
+  arithmetic. Three existing requirements add the `served` label: "Answer counter keeps the
+  group", "A run records and counts the model that answered" and "An agent of build_agent
+  records and counts each model request".
 - `library-spans`: two new requirements hold the agent name of each run span and the fixed name
   of each agent call in the source.
 - `metric-instruments`: one new requirement holds the text of the four AI instruments and the
