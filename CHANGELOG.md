@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.337.2](https://github.com/dan-petty/devops-cli/compare/v0.337.1...v0.337.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **roadmap:** let resolve runs reach each repository ([#9515](https://github.com/dan-petty/devops-cli/issues/9515)) ([cdaa35f](https://github.com/dan-petty/devops-cli/commit/cdaa35f6e50a58e5a91fbd4047adf64567a55239))
+
 ## [0.337.1](https://github.com/dan-petty/devops-cli/compare/v0.337.0...v0.337.1) (2026-12-12)
 
 
