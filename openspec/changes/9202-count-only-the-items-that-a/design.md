@@ -2,7 +2,7 @@
 
 ## Context
 
-The metrics row derives one phase for each open item and sends the item and stalled counts of each phase (`src/devops_cli/github/metrics.py:748-825`). `is_stalled` decides the stalled flag from the phase age, the running units, an owner claim and a person cause (`src/devops_cli/roadmap/phase.py:283-315`); it reads no row filter. The stage and implement rows select items with `StageFilter.matches` from `parse_filters` (`src/devops_cli/roadmap/stage/stage.py:216-268`), and the cluster sets both filters to bug and security items (`k8s/devops/configmap.yaml:215-218`, `308-312`). The alert sums the stalled gauge by `repo` and `phase` (`k8s/devops/monitoring/prometheus-rules-values.yaml:445-452`).
+The metrics row derives one phase for each open item and sends the item and stalled counts of each phase (`src/devops_cli/github/metrics.py:739-834`). `is_stalled` decides the stalled flag from the phase age, the running units, an owner claim and a person cause (`src/devops_cli/roadmap/phase.py:283-315`); it reads no row filter. The stage and implement rows select items with `StageFilter.matches` from `parse_filters` (`src/devops_cli/roadmap/stage/stage.py:216-268`), and the cluster sets both filters to bug and security items (`k8s/devops/configmap.yaml:215-218`, `308-312`). The alert sums the stalled gauge by `repo` and `phase` (`k8s/devops/monitoring/prometheus-rules-values.yaml:457-464`).
 
 ## Goals / Non-Goals
 
@@ -32,7 +32,7 @@ A parked item is an open Ready or Planned item where neither `StageFilter.matche
 
 ### Add `parked_count` and the parked gauge
 
-`ItemPhaseMetric` gets `parked_count: int = 0` (`src/devops_cli/github/metrics.py:221-226`). `_emit_item_phases` sends `ROADMAP_PARKED_ITEMS` for each phase that holds items, and 0 once for a phase that emptied, beside the existing item and stalled sends (`src/devops_cli/github/metrics.py:1256-1266`). `ROADMAP_PARKED_ITEMS` is a gauge of unit `1` in `INSTRUMENTS` with the description of the parked item. `docs/TELEMETRY.md` is generated from the instruments.
+`ItemPhaseMetric` gets `parked_count: int = 0` (`src/devops_cli/github/metrics.py:221-226`). `_emit_item_phases` sends `ROADMAP_PARKED_ITEMS` for each phase that holds items, and 0 once for a phase that emptied, beside the existing item and stalled sends (`src/devops_cli/github/metrics.py:1256-1266`). `ROADMAP_PARKED_ITEMS` is a gauge of unit `1` in `INSTRUMENTS` with the description of the parked item. The description of `ROADMAP_STALLED_ITEMS` says that a Ready or Planned item that neither row selects is parked and is not stalled, so the text stays true. `docs/TELEMETRY.md` is generated from the instruments.
 
 ### Aggregate the alert with `max by`
 

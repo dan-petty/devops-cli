@@ -17,9 +17,11 @@
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k parked`
 - [ ] 2.2 Add `ROADMAP_PARKED_ITEMS` to `src/devops_cli/telemetry/instruments.py` and to its `__all__`, with a description that names the labels `repo` and `phase` and says that a parked item is one that neither the stage row nor the implement row takes.
   - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k parked`
-- [ ] 2.3 Add a failing test in `tests/github/test_github_metrics.py`: `_emit_item_phases` sends `devops_cli_roadmap_parked_items{repo, phase}` for a phase with a parked item, and sends 0 once for a phase that empties.
+- [ ] 2.3 In `src/devops_cli/telemetry/instruments.py`, append to the description of `ROADMAP_STALLED_ITEMS` that a Ready or Planned item that neither the stage row nor the implement row selects is parked and is not stalled. A test in `tests/telemetry/test_telemetry_instruments.py` reads the description and finds the word `parked`.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_telemetry_instruments.py -k stalled`
+- [ ] 2.4 Add a failing test in `tests/github/test_github_metrics.py`: `_emit_item_phases` sends `devops_cli_roadmap_parked_items{repo, phase}` for a phase with a parked item, and sends 0 once for a phase that empties.
   - Verification: `$ uv run pytest -n 4 tests/github/test_github_metrics.py -k parked`
-- [ ] 2.4 Emit `ROADMAP_PARKED_ITEMS` in `_emit_item_phases` in `src/devops_cli/github/metrics.py` for each phase that holds items, and 0 once for a phase that emptied.
+- [ ] 2.5 Emit `ROADMAP_PARKED_ITEMS` in `_emit_item_phases` in `src/devops_cli/github/metrics.py` for each phase that holds items, and 0 once for a phase that emptied.
   - Verification: `$ uv run pytest -n 4 tests/github/test_github_metrics.py -k parked`
 
 ## 3. Change the alert rule (manifest)
@@ -33,7 +35,9 @@
 
 - [ ] 4.1 Update the `RoadmapServiceItemStuck` row of `docs/CLUSTER.md`: the summary names the count of stalled items, and a parked item does not count.
   - Verification: `$ uv run devops docs check`
-- [ ] 4.2 Regenerate `docs/TELEMETRY.md` with `uv run devops docs generate`, and commit the new row for `devops_cli_roadmap_parked_items`.
+- [ ] 4.2 Update the `RoadmapServiceItemStuck` row of `k8s/README.md`: the row says that the phase holds a stalled item, and that a parked item does not count.
+  - Verification: `$ uv run devops docs check`
+- [ ] 4.3 Regenerate `docs/TELEMETRY.md` with `uv run devops docs generate`, and commit the new row for `devops_cli_roadmap_parked_items`.
   - Verification: `$ uv run devops docs generate --check`
 
 ## 5. Run the integration checks (checks)
@@ -45,6 +49,6 @@
 
 ## Workflow follow-up
 
-- Pending an agent: after the release, run `promtool query instant <prometheus-url> 'count(max by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service", phase="ready"}[30m])) > 0)'` no earlier than 30 minutes after the release and no later than 7 days after the release, and post the result in one comment on the item; the result is at most 1.
+- Pending an agent: after the release, run `uv run devops prometheus query 'count(max by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service", phase="ready"}[30m])) > 0)'` no earlier than 30 minutes after the release and no later than 7 days after the release, and post the result in one comment on the item; the result is at most 1.
 - Archive the change with `uv run devops openspec archive 9202-count-only-the-items-that-a` after every task is ticked.
 - Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).

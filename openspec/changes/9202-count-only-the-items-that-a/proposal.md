@@ -11,7 +11,8 @@
 - Declare the new gauge in `INSTRUMENTS`, and regenerate `docs/TELEMETRY.md`.
 - Change the `RoadmapServiceItemStuck` rule from `sum by (repo, phase)` to `max by (repo, phase)`, so two pod series during a roll do not double the value.
 - Change the rule summary to name the count of stalled items, because the oldest item of a phase can be a parked item. The description says that a parked item does not count.
-- Update the alerting row of `docs/CLUSTER.md` that says the summary names the item number.
+- Append to the description of `devops_cli_roadmap_stalled_items` that a Ready or Planned item that neither row selects is parked and is not stalled. The old text says only that the phase age, the units, the cause and the claim decide, and it would be false after the change.
+- Update the alerting rows of `docs/CLUSTER.md` and `k8s/README.md` for `RoadmapServiceItemStuck`: the summary names the count, and a parked item does not count.
 
 The alert rule and the metrics row are observable behavior, so this change carries a spec delta. The change does not alter `is_stalled`.
 
@@ -30,15 +31,15 @@ None.
 ## Impact
 
 - `src/devops_cli/github/metrics.py`: `ItemPhaseMetric`, `get_item_age_metrics`, `_emit_item_phases`.
-- `src/devops_cli/telemetry/instruments.py`: `ROADMAP_PARKED_ITEMS`.
+- `src/devops_cli/telemetry/instruments.py`: `ROADMAP_PARKED_ITEMS`, and the description of `ROADMAP_STALLED_ITEMS`.
 - `docs/TELEMETRY.md`: generated entry for the new gauge.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`: the `RoadmapServiceItemStuck` rule.
-- `docs/CLUSTER.md`: the alerting row for `RoadmapServiceItemStuck`.
+- `docs/CLUSTER.md` and `k8s/README.md`: the alerting rows for `RoadmapServiceItemStuck`.
 - `tests/github/test_github_metrics.py`, `tests/telemetry/test_telemetry_instruments.py`, `tests/fixtures/prometheus_rules/roadmap_service_items_tests.yaml`: the proof.
 
 ## Feasibility
 
-Confirmed against the source at the branch base. `StageFilter` and `parse_filters` are at `src/devops_cli/roadmap/stage/stage.py:216-268`; the settings `roadmap.stage.filter` and `roadmap.implement.filter` are at `src/devops_cli/config/settings.py:1579-1585` and `1637-1643`; the cluster sets them to `type=bug` and `type=security` at `k8s/devops/configmap.yaml:215-218` and `308-312`; `is_stalled` at `src/devops_cli/roadmap/phase.py:283-315` reads no row filter; `ItemPhaseMetric` at `src/devops_cli/github/metrics.py:221-226` has no parked count; `_emit_item_phases` at `src/devops_cli/github/metrics.py:1256-1266` sends only the item and stalled gauges; and the rule at `k8s/devops/monitoring/prometheus-rules-values.yaml:445-452` uses `sum by` and names the oldest item number. The cluster measurements in the issue (about 1,790 alert-hours, 14 series and 8 Ready series) come from the issue data and are not re-run in this plan run; they are unverified here.
+Confirmed against the source of origin/main at the head `5a0ef0990`. `StageFilter` and `parse_filters` are at `src/devops_cli/roadmap/stage/stage.py:216-268`; the settings `roadmap.stage.filter` and `roadmap.implement.filter` are at `src/devops_cli/config/settings.py:1579-1585` and `1637-1643`; the cluster sets them to `type=bug` and `type=security` at `k8s/devops/configmap.yaml:215-218` and `308-312`; `is_stalled` at `src/devops_cli/roadmap/phase.py:283-315` reads no row filter; `ItemPhaseMetric` at `src/devops_cli/github/metrics.py:221-226` has no parked count; `_emit_item_phases` at `src/devops_cli/github/metrics.py:1256-1266` sends only the item and stalled gauges; and the rule at `k8s/devops/monitoring/prometheus-rules-values.yaml:457-464` uses `sum by` and names the oldest item number. The cluster measurements in the issue (about 1,790 alert-hours, 14 series and 8 Ready series) come from the issue data and are not re-run in this plan run; they are unverified here.
 
 ## Existing Tool Considered
 
