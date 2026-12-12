@@ -62,4 +62,4 @@ The description of `ValkeyCacheCommandsRefused` SHALL name `devops k8s push-secr
 #### Scenario: Each series of the 4 groups is served
 
 - **WHEN** the same command runs on the tree of the change
-- **THEN** the test passes, and each selector of the 4 groups names a series of `SERVED_SERIES`
+- **THEN** the test passes, and each selector of the 4 groups names a series of `SERVED_SERIES`, which holds the 6 names that the set lacked on main: `devops_cli_valkey_cache_errors_total`, `litellm_spend_metric_total`, `devops_cli_github_rate_limit_remaining`, `devops_cli_github_rate_limit_limit`, `devops_cli_service_job_create_refused` and `devops_cli_service_round_failures_total`
