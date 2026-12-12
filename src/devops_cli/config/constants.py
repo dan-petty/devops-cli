@@ -1106,6 +1106,10 @@ CONST_URL_GITHUB_API_BASE = "https://api.github.com"
 CONST_GITHUB_USER_AGENT: Final[str] = CONST_APP_NAME
 # The items on a page of a GitHub REST listing that sets no `per_page`.
 CONST_GITHUB_DEFAULT_PAGE_SIZE: Final[int] = 30
+# The entries that one Loki `/loki/api/v1/query_range` request asks for (#8977). It equals the Loki
+# default of `max_entries_limit_per_query` (https://grafana.com/docs/loki/latest/configure/), so
+# Loki refuses no request for its size, and a window of more entries is read in pages.
+CONST_LOKI_PAGE_LIMIT: Final[int] = 5000
 CONST_GITHUB_API_VERSION: Final[str] = "2022-11-28"
 CONST_GITHUB_HEADER_API_VERSION: Final[str] = "x-github-api-version"
 # The media type GitHub serves the unified diff of a pull request or of a comparison as.

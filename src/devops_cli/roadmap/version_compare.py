@@ -14,8 +14,9 @@ from scipy import stats
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.proportion import test_proportions_2indep
 
+from devops_cli.config.constants import CONST_LOKI_PAGE_LIMIT
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
+from devops_cli.k8s.logql import parse_logql_query, read_loki_window
 from devops_cli.roadmap.job_grade import (
     MIN_ATTEMPTS,
     GradeMeasure,
@@ -26,7 +27,6 @@ from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, is_first_pass
 
 _ALPHA: Final[float] = 0.05
 _MIN_EFFICIENCY_SUCCESSES: Final[int] = 10
-_LOKI_PAGE_LIMIT: Final[int] = 5000
 _EPOCH_ZERO_CUTOFF: Final[int] = 1_000_000_000_000
 _WINDOW_SPAN: Final[timedelta] = timedelta(days=7)
 _SELECTOR: Final[str] = '{namespace="devops", container=~"service|stage|prepare|publish"}'
@@ -87,10 +87,6 @@ def _parse_loki_timestamp(raw: str) -> datetime:
     return datetime.fromtimestamp(seconds, tz=UTC)
 
 
-def _to_ns(moment: datetime) -> int:
-    return int(moment.astimezone(UTC).timestamp() * 1_000_000_000)
-
-
 def _extract_pairs(raw_line: str) -> dict[str, str]:
     line = raw_line
     try:
@@ -148,7 +144,7 @@ def read_result_lines(
     end: datetime,
     repo: RepoRef | None = None,
     job: str | None = None,
-    limit: int = _LOKI_PAGE_LIMIT,
+    limit: int = CONST_LOKI_PAGE_LIMIT,
 ) -> list[VersionAttempt]:
     """Read all pages of result lines from Loki `/loki/api/v1/query_range` (#5175)."""
     query = f'{_SELECTOR} |= "{LINE_PREFIX}"'
@@ -156,36 +152,17 @@ def read_result_lines(
         query += f" |~ `job={re.escape(job)} `"
     if repo is not None:
         query += f" |~ `repo={re.escape(repo.display)} `"
-    logql = parse_logql_query(query)
 
-    start_ns = _to_ns(start)
-    cursor_end_ns = _to_ns(end)
-    seen: set[tuple[str, str]] = set()
     attempts: list[VersionAttempt] = []
-    prev_oldest_ns: int | None = None
-
-    while cursor_end_ns >= start_ns:
-        page = execute_loki_query(
-            logql,
-            loki_url=loki_url,
-            limit=limit,
-            start=str(start_ns),
-            end=str(cursor_end_ns),
-        )
-        if not page.entries:
-            break
-        oldest_ns = min(int(entry.timestamp) for entry in page.entries)
-        for entry in page.entries:
-            key = (entry.timestamp, entry.line)
-            if key in seen:
-                continue
-            seen.add(key)
-            if parsed := _parse_attempt(entry.timestamp, entry.line):
-                attempts.append(parsed)
-        if len(page.entries) < limit or prev_oldest_ns == oldest_ns:
-            break
-        prev_oldest_ns = oldest_ns
-        cursor_end_ns = oldest_ns - 1
+    for entry in read_loki_window(
+        parse_logql_query(query),
+        loki_url,
+        start=start,
+        end=end,
+        page_limit=limit,
+    ):
+        if parsed := _parse_attempt(entry.timestamp, entry.line):
+            attempts.append(parsed)
 
     attempts.sort(key=lambda item: item.at)
     return attempts

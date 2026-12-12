@@ -27,6 +27,8 @@ CliRunnerFn = Callable[..., Any]
 
 _WINDOW_SINCE = "2026-11-20T00:00:00Z"
 _WINDOW_UNTIL = "2026-11-28T00:00:00Z"
+_WINDOW_SINCE_NS = "1795132800000000000"
+_WINDOW_UNTIL_NS_PLUS_ONE = "1795824000000000001"
 
 
 def _entry(
@@ -484,6 +486,168 @@ def test_loki_source_queries_once_filters_locally_and_dry_run_sends_zero(
     assert rows[0]["name"] == "--comments"
     assert rows[0]["callers"] == ["agent"]
     assert rows[0]["proposal_class"] == ProposalClass.HINTED.value
+    params = web.sent[0].url.params
+    assert (params["start"], params["end"], "since" in params) == (
+        _WINDOW_SINCE_NS,
+        _WINDOW_UNTIL_NS_PLUS_ONE,
+        False,
+    )
+
+
+def _serve_loki_window(web: WebFake, values: list[tuple[int, str]]) -> None:
+    """Answer each `query_range` request with the newest `limit` entries inside its bounds."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path != "/loki/api/v1/query_range":
+            return None
+        params = request.url.params
+        start, end, limit = int(params["start"]), int(params["end"]), int(params["limit"])
+        inside = sorted(
+            ((ts, line) for ts, line in values if start <= ts < end), key=lambda item: item[0]
+        )
+        page = inside[::-1][:limit]
+        return httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "streams",
+                    "result": [
+                        {
+                            "stream": {"service_name": "devops-cli"},
+                            "values": [[str(ts), line] for ts, line in page],
+                        }
+                    ],
+                },
+            },
+        )
+
+    web.serve(handler)
+
+
+def _usage_line(name: str) -> str:
+    return json.dumps(
+        {
+            "body": LOG_BODY,
+            "attributes": {
+                "usage.kind": "unknown_command",
+                "usage.command_path": "pr",
+                "usage.name": name,
+                "usage.suggestion": None,
+                "usage.hinted": False,
+                "usage.caller": "agent",
+                "usage.agent_tool": "claude_code",
+                "usage.version": __version__,
+            },
+        }
+    )
+
+
+def test_duration_since_counts_back_from_a_past_until(cli: CliRunnerFn, web: WebFake) -> None:
+    """`--since 7d --until 2026-11-20T00:00:00Z` asks Loki for 2026-11-13 .. 2026-11-20."""
+    _serve_loki_window(web, [])
+
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--since",
+        "7d",
+        "--until",
+        "2026-11-20T00:00:00Z",
+        "--format",
+        "json",
+    )
+
+    assert res.exit_code == 0
+    params = web.sent[0].url.params
+    assert params["start"] == "1794528000000000000"
+    assert params["end"] == "1795132800000000001"
+    assert "since" not in params
+
+
+def test_a_full_first_page_and_a_short_second_page_count_each_entry_once(
+    cli: CliRunnerFn, web: WebFake
+) -> None:
+    """A window of 5,001 entries takes two requests, and the count holds each entry one time."""
+    line = _usage_line("prr")
+    base = int(datetime(2026, 11, 27, tzinfo=UTC).timestamp()) * 1_000_000_000
+    values = [(base + idx * 1_000_000_000, line) for idx in range(5001)]
+    _serve_loki_window(web, values)
+
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--since",
+        _WINDOW_SINCE,
+        "--until",
+        _WINDOW_UNTIL,
+        "--format",
+        "json",
+    )
+
+    assert res.exit_code == 0
+    assert len(web.sent) == 2
+    assert web.sent[1].url.params["end"] == str(base + 1_000_000_000 + 1)
+    assert [row["count"] for row in json.loads(res.output)] == [5001]
+
+
+def test_a_row_limit_over_the_page_size_still_asks_for_5000_lines(
+    cli: CliRunnerFn, web: WebFake
+) -> None:
+    """`--limit` sets the printed rows, and every request stays at the page size."""
+    base = int(datetime(2026, 11, 27, tzinfo=UTC).timestamp()) * 1_000_000_000
+    _serve_loki_window(web, [(base, _usage_line("prr")), (base - 1, _usage_line("stts"))])
+
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--since",
+        _WINDOW_SINCE,
+        "--until",
+        _WINDOW_UNTIL,
+        "--limit",
+        "6000",
+        "--format",
+        "json",
+    )
+
+    assert res.exit_code == 0
+    assert [request.url.params["limit"] for request in web.sent] == ["5000"]
+
+
+def test_dry_run_plan_shows_the_past_window(cli: CliRunnerFn, web: WebFake) -> None:
+    """The plan shows the window that the request sends, and no `since` text."""
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--loki-url",
+        "http://192.0.2.10:3100",
+        "--since",
+        "7d",
+        "--until",
+        "2026-11-20T00:00:00Z",
+        "--dry-run",
+    )
+
+    assert res.exit_code == 0
+    assert "2026-11-13T00:00:00" in res.output
+    assert "2026-11-20T00:00:00" in res.output
+    assert "since=7d" not in res.output
+    assert web.sent == []
 
 
 def test_no_model_call_on_ledger_report(
