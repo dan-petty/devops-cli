@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
@@ -27,7 +26,6 @@ from devops_cli.telemetry.usage_errors import (
 
 DEFAULT_USAGE_ERRORS_SINCE: Final = "7d"
 DEFAULT_USAGE_ERRORS_LIMIT: Final = 30
-DEFAULT_USAGE_ERRORS_LOKI_LIMIT: Final = 5000
 USAGE_ERRORS_LOGQL: Final = f'{{service_name="devops-cli"}} |= "{LOG_BODY}"'
 
 _DURATION_RE: Final = re.compile(r"^([1-9]\d*)([smhdw])$", re.IGNORECASE)
@@ -142,8 +140,11 @@ def parse_usage_window(
     until: str | datetime | None = None,
     *,
     now: datetime | None = None,
-) -> tuple[datetime, datetime, str]:
-    """Resolve `(--since, --until)` into aware UTC `(since_dt, until_dt, loki_since)`."""
+) -> tuple[datetime, datetime]:
+    """Resolve `(--since, --until)` into aware UTC `(since_dt, until_dt)`.
+
+    A duration `since` counts back from `until`, so a past `until` gives a past window.
+    """
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     if until is None:
         until_dt = ref_now
@@ -154,8 +155,6 @@ def parse_usage_window(
 
     if isinstance(since, datetime):
         since_dt = since.replace(tzinfo=UTC) if since.tzinfo is None else since.astimezone(UTC)
-        hours = max(1, math.ceil((until_dt - since_dt).total_seconds() / 3600))
-        loki_since = f"{hours}h"
     else:
         raw = since.strip()
         match = _DURATION_RE.fullmatch(raw)
@@ -163,15 +162,12 @@ def parse_usage_window(
             amount = int(match.group(1))
             unit = match.group(2).lower()
             since_dt = until_dt - timedelta(seconds=amount * _DURATION_SECONDS[unit])
-            loki_since = f"{amount}{unit}"
         else:
             since_dt = _parse_iso_timestamp(raw)
-            hours = max(1, math.ceil((until_dt - since_dt).total_seconds() / 3600))
-            loki_since = f"{hours}h"
 
     if since_dt > until_dt:
         raise ValidationError("The --since bound must not be later than --until.")
-    return since_dt, until_dt, loki_since
+    return since_dt, until_dt
 
 
 def _rotated_ledger_paths(base: Path) -> list[Path]:
@@ -278,17 +274,17 @@ def _field(fields: dict[str, Any], name: str) -> Any:
 
 
 def _stream_loki_entries(
-    *, loki_url: str, loki_since: str, loki_limit: int
+    *, loki_url: str, since_dt: datetime, until_dt: datetime
 ) -> Iterator[tuple[datetime, UsageErrorKind, str, str | None, str | None, bool, UsageCaller]]:
-    from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
+    from devops_cli.k8s.logql import parse_logql_query, read_loki_window
 
-    result = execute_loki_query(
+    for entry in read_loki_window(
         parse_logql_query(USAGE_ERRORS_LOGQL),
         loki_url=loki_url,
-        limit=loki_limit,
-        since=loki_since,
-    )
-    for entry in result.entries:
+        start=since_dt,
+        end=until_dt,
+        end_inclusive=True,
+    ):
         fields = _extract_loki_fields(entry.line, entry.fields, entry.stream_labels)
         body = fields.get("body")
         if body is not None and body != LOG_BODY:
@@ -526,18 +522,17 @@ def build_usage_error_report(
     source: UsageSource = UsageSource.LEDGER,
     limit: int = DEFAULT_USAGE_ERRORS_LIMIT,
     loki_url: str | None = None,
-    loki_limit: int = DEFAULT_USAGE_ERRORS_LOKI_LIMIT,
     min_count: int | None = None,
     min_days: int | None = None,
     now: datetime | None = None,
     base_ledger_path: Path | None = None,
     passthrough_paths: Mapping[str, Iterable[str]] | None = None,
 ) -> UsageErrorReport:
-    """Stream ledger backups or query Loki once, filter the window, and rank usage-error groups."""
+    """Stream ledger backups or read the Loki window, filter it, and rank usage-error groups."""
     if limit < 0:
         raise ValidationError("--limit must be zero or greater.")
 
-    since_dt, until_dt, loki_since = parse_usage_window(since, until, now=now)
+    since_dt, until_dt = parse_usage_window(since, until, now=now)
     cfg_min_count, cfg_min_days = _thresholds_from_settings()
     threshold_count = cfg_min_count if min_count is None else min_count
     threshold_days = cfg_min_days if min_days is None else min_days
@@ -549,8 +544,8 @@ def build_usage_error_report(
 
         records = _stream_loki_entries(
             loki_url=resolve_loki_url(loki_url),
-            loki_since=loki_since,
-            loki_limit=loki_limit,
+            since_dt=since_dt,
+            until_dt=until_dt,
         )
 
     groups, total_records = _aggregate_groups(
@@ -633,7 +628,6 @@ def row_to_table_cells(row: UsageErrorRow) -> list[str]:
 
 __all__ = [
     "DEFAULT_USAGE_ERRORS_LIMIT",
-    "DEFAULT_USAGE_ERRORS_LOKI_LIMIT",
     "DEFAULT_USAGE_ERRORS_SINCE",
     "USAGE_ERRORS_LOGQL",
     "CallerFilter",

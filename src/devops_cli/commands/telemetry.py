@@ -570,20 +570,19 @@ def telemetry_usage_errors_cmd(
 ) -> None:
     """Rank recorded CLI usage errors over a window and assign proposal classes."""
     from devops_cli.telemetry.usage_error_report import (
-        DEFAULT_USAGE_ERRORS_LOKI_LIMIT,
         build_usage_error_report,
         parse_usage_window,
         row_to_table_cells,
     )
 
     if dry_run or is_dry_run():
-        _, _, loki_since = parse_usage_window(since, until)
+        since_dt, until_dt = parse_usage_window(since, until)
         render_request_plan(
             "devops telemetry usage-errors",
             plan_telemetry_usage_errors(
                 source=source.value,
-                since=loki_since,
-                limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
+                start=since_dt,
+                end=until_dt,
                 loki_url=loki_url,
             ),
         )
@@ -597,7 +596,6 @@ def telemetry_usage_errors_cmd(
         source=source,
         limit=limit,
         loki_url=loki_url,
-        loki_limit=max(limit, DEFAULT_USAGE_ERRORS_LOKI_LIMIT),
     )
 
     if resolved != CONST_OUTPUT_FORMAT_TABLE:

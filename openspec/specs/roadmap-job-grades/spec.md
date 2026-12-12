@@ -491,7 +491,7 @@ The dashboard row `Roadmap Job Success` in `k8s/devops/dashboards/roadmap-servic
 - **THEN** its query starts with `RESULT_LINES` and groups by `failed_1`
 
 ### Requirement: Release compare version window and paged result-line read
-`version_compare` SHALL split attempts into an after window from the first result line of version `V` to `now` (capped at 7 days) and a before window covering the 7 days before `V`'s first merge, excluding the gap between merge and first line, and the result-line reader SHALL read all pages from Loki `/loki/api/v1/query_range`.
+`version_compare` SHALL split attempts into an after window from the first result line of version `V` to `now` (capped at 7 days) and a before window covering the 7 days before `V`'s first merge, excluding the gap between merge and first line, and the result-line reader SHALL read all pages from Loki `/loki/api/v1/query_range` through `read_loki_window`, so that an entry whose timestamp is the oldest timestamp of a page is returned.
 
 #### Scenario: Window bounds exclude gap and out-of-window lines
 - **WHEN** a fixture places result lines inside the after window, inside the before window, in the gap between merge and first result line, and outside both windows
@@ -500,6 +500,10 @@ The dashboard row `Roadmap Job Success` in `k8s/devops/dashboards/roadmap-servic
 #### Scenario: Paged reader collects all pages
 - **WHEN** a fake Loki endpoint returns two pages of result lines
 - **THEN** the reader returns the result lines from both pages
+
+#### Scenario: An entry at the oldest timestamp of the first page
+- **WHEN** the fake Loki returns only the entries with `start` not later than the timestamp and the timestamp below `end`, a full first page, and a second page that holds one more entry with the oldest timestamp of the first page
+- **THEN** `read_result_lines` returns that entry
 
 ### Requirement: Release compare statistical signals and multiple-comparison control
 The version compare SHALL run `statsmodels.stats.proportion.test_proportions_2indep(..., method="score")` (minimum `MIN_ATTEMPTS` per side, `p < 0.05`, ratio fell) for success, SHALL run `scipy.stats.mannwhitneyu` on successful attempts' tokens and seconds (minimum 10 successes per side, `p < 0.05`, median rose) plus failure-loaded per-success cost, and SHALL apply Benjamini-Hochberg FDR control across comparisons before emitting a verdict.
