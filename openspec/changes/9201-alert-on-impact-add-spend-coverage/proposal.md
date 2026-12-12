@@ -12,7 +12,7 @@ Two product alerts fire on events that need no action, and two failures fire no 
 - `HostedSpendDailyHigh` reads `(sum(increase(litellm_spend_metric_total[24h])) or vector(0)) + (sum(increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[24h])) or vector(0)) > 25`, the sum that the panel "Cloud spend in range" of `k8s/devops/dashboards/ai-spend.json` uses.
 - `ClaudeSpendDailyHigh` reads `sum(increase(litellm_spend_metric_total{model="claude-sonnet-5-5"}[24h])) > 15`, so a day whose devops-cli series is missing still alerts.
 - A new group `valkey-cache` holds `ValkeyCacheCommandsRefused`: `sum by (job, error) (increase(devops_cli_valkey_cache_errors_total{error=~"reply|auth"}[30m])) > 100`, `for: 15m`, `severity: warning`, and its description names `devops k8s push-secrets --plan` as the first check.
-- The promtool case files of `roadmap-service-tools`, `roadmap-service` and `ai-spend` change, a new `tests/fixtures/prometheus_rules/valkey_cache_tests.yaml` joins `RULE_GROUP_TESTS` of `tests/prometheus/test_k8s_monitoring_alerting.py`, `SERVED_SERIES` gains the four metric names that the rules select, and the Alerting table of `k8s/README.md` and the Alerts section of `docs/CLUSTER.md` follow the rules.
+- The promtool case files of `roadmap-service-tools`, `roadmap-service` and `ai-spend` change, a new `tests/fixtures/prometheus_rules/valkey_cache_tests.yaml` joins `RULE_GROUP_TESTS` of `tests/prometheus/test_k8s_monitoring_alerting.py`, `SERVED_SERIES` gains the four metric names that the rules select, a test runs the real expressions of the four changed groups against it, and the Alerting table of `k8s/README.md` and the Alerts section of `docs/CLUSTER.md` follow the rules.
 - The change carries a spec delta: a page, its severity and its runbook row are behavior that a consumer observes.
 
 ## Capabilities
@@ -31,7 +31,8 @@ Two product alerts fire on events that need no action, and two failures fire no 
 
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 - `tests/fixtures/prometheus_rules/roadmap_service_tools_tests.yaml`, `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml`, `tests/fixtures/prometheus_rules/ai_spend_tests.yaml`, and the new `tests/fixtures/prometheus_rules/valkey_cache_tests.yaml`.
-- `tests/prometheus/test_k8s_monitoring_alerting.py`: `SERVED_SERIES`, the group constant and its case file.
+- `tests/prometheus/test_k8s_monitoring_alerting.py`: `SERVED_SERIES`, the test of the served series of the four groups, the group constant and its case file.
+- Follow-up in dan-petty/homelab: #1382 (the comment and the `ignoreLabelsValue` entry of `devops_cli_ai_spend_usd_total` in `k8s/monitoring/pint-watch-config.yaml`).
 - `k8s/README.md` and `docs/CLUSTER.md`.
 - No dependency, no manifest, no workflow, no dashboard and no code under `src/` changes. The change fits one pull request.
 
