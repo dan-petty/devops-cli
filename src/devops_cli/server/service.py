@@ -56,6 +56,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_SHARED_STATE_WAIT_SLICE_SECONDS,
     CONST_SERVICE_SOURCE_POLL,
     CONST_SERVICE_SOURCE_WEBHOOK,
+    CONST_SERVICE_START_GATE_RETRY_SECONDS,
     CONST_SERVICE_STOP_CUT_SECONDS,
     CONST_SERVICE_STOP_DRAIN_SECONDS,
     CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS,
@@ -837,8 +838,9 @@ class ServiceManager:
 
     The rows are the state files, the workers and the poll. With a `rows_lease`, the manager runs
     the rows only while it holds that Kubernetes Lease, so two pods of a surge release do not run
-    a row at the same time (#6058). It reports ready at once, and the queue of each lane keeps the
-    deliveries until it takes the Lease. Then it reads the state files, runs `read_row_state`
+    a row at the same time (#6058). It reports ready before it takes the Lease, when its start gate
+    opens (`start`, #9468), and the queue of each lane keeps the deliveries until it takes the
+    Lease. Then it reads the state files, runs `read_row_state`
     for the state that the jobs keep, and starts the workers and the poll. When it cannot renew
     the Lease, it stops the rows and reports unhealthy. At the end of the stop, it gives the
     Lease back. With no `rows_lease`, the manager is the one process, and it reads the state files
@@ -866,6 +868,7 @@ class ServiceManager:
         valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
         shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
         shared_state_sleep: Callable[[float], None] | None = None,
+        start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     ) -> None:
         self.config = config
         self.idle = idle or IdleRepos()
@@ -935,6 +938,8 @@ class ServiceManager:
         self._read_row_state = read_row_state
         self._rows_task: asyncio.Task[None] | None = None
         self._rows_started = False
+        self._start_gate_seconds = start_gate_seconds
+        self._gate_task: asyncio.Task[None] | None = None
         if rows_lease is None:
             self._read_state()
 
@@ -970,16 +975,52 @@ class ServiceManager:
             self._read_row_state()
 
     async def start(self) -> None:
-        """Report ready, and start the rows: at once with no Lease, else when this pod takes the
-        Lease. Readiness does not wait for the Lease, so the new pod of a release gets the
-        webhooks and the old pod can stop (#6058)."""
-        self._ready = True
+        """Start the rows, and report ready when the start gate opens. With no Lease, start the
+        rows and report ready at once. With a Lease, start the rows when this pod takes the Lease
+        (#6058). Readiness does not wait for the Lease, so the new pod of a surge release gets the
+        webhooks and the old pod can stop. With a Lease and a store, report ready only after
+        `EXISTS roadmap:v1:sentinel` gives 1 or this pod holds the Lease (#9468, ADR 0068). So a
+        new pod that reads no sentinel keeps the old pod, which holds the Lease and its rounds.
+        The gate opens one time only, so a later loss of the store does not make the pod unready
+        (ADR 0047). With a Lease and no store, report ready at once."""
         if self.rows_lease is None:
+            self._ready = True
             self._start_rows()
             return
         self._rows_task = asyncio.create_task(
             self._hold_rows(self.rows_lease), name="service-rows-lease"
         )
+        if self.shared_state is None:
+            self._ready = True
+            return
+        self._gate_task = asyncio.create_task(
+            self._open_start_gate(self.shared_state, self.rows_lease), name="service-start-gate"
+        )
+
+    async def _open_start_gate(self, state: SharedState, lease: LeaseHolder) -> None:
+        """Report ready when this pod holds the Lease or the store holds the sentinel. Until then,
+        read the sentinel again each `start_gate_seconds`, and log each new reason to wait."""
+        reason = ""
+        while not self._stop_event.is_set():
+            if lease.held:
+                break
+            try:
+                await asyncio.to_thread(state.require_sentinel)
+                break
+            except SharedStateUnavailableError as error:
+                if str(error) != reason:
+                    reason = str(error)
+                    logger.warning(
+                        MESSAGES.serve.start_gate_waits.format(lease=lease.name, error=error)
+                    )
+            except Exception:
+                logger.exception(MESSAGES.serve.start_gate_failed)
+                raise
+            await self.sleep_func(self._start_gate_seconds)
+        else:
+            return
+        self._ready = True
+        logger.info(MESSAGES.serve.start_gate_opened.format(lease=lease.name))
 
     def _start_rows(self) -> None:
         """Start the worker threads and the polling loop."""
@@ -1144,10 +1185,13 @@ class ServiceManager:
     def is_healthy(self) -> bool:
         """Return True when all worker threads and the polling loop are operating normally, or
         while the pod waits for the Lease of the rows. The task of the Lease ends only when the
-        rows cannot start or the Lease is lost."""
+        rows cannot start or the Lease is lost. The start gate ends with the pod unready only
+        after an error that is not a refusal of the store (#9468)."""
         if self._stop_event.is_set():
             return False
         if self._rows_task is not None and self._rows_task.done():
+            return False
+        if self._gate_task is not None and self._gate_task.done() and not self._ready:
             return False
         if not self._rows_started:
             return True
@@ -1197,8 +1241,16 @@ class ServiceManager:
         # A round that still runs keeps the cut gate, so it sends no request until the exit.
         if stopped:
             set_request_gate(None)
+        await self._end_start_gate()
         await self._end_rows_lease(stopped)
         return stopped
+
+    async def _end_start_gate(self) -> None:
+        """Stop the reads of the start gate."""
+        if self._gate_task is None:
+            return
+        self._gate_task.cancel()
+        await asyncio.gather(self._gate_task, return_exceptions=True)
 
     async def _end_rows_lease(self, stopped: bool) -> None:
         """Stop the wait for the Lease or its renewal, and give the Lease back when `stopped`."""
@@ -1345,6 +1397,7 @@ def create_service_app(
     valkey_free_lanes: Collection[str] = (CONST_SERVICE_LANE_IMPLEMENT_DEADLINE,),
     shared_state_wait_seconds: float = CONST_SERVICE_SHARED_STATE_WAIT_SECONDS,
     shared_state_sleep: Callable[[float], None] | None = None,
+    start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1354,10 +1407,11 @@ def create_service_app(
     the Service's identity, which stops every round for good; `consumers` take the webhook
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
-    `rows_lease` and `read_row_state` go to `ServiceManager` (#6058). With a `metrics_port`, the
-    start calls `start_metrics` to serve `GLOBAL_METRICS` on `metrics_host` and that port until
-    the process exits, and the stop waits `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the
-    drain, so a scrape reads the counts of the drain after uvicorn closed its socket (#4876)."""
+    `rows_lease`, `read_row_state` and `start_gate_seconds` go to `ServiceManager` (#6058, #9468).
+    With a `metrics_port`, the start calls `start_metrics` to serve `GLOBAL_METRICS` on
+    `metrics_host` and that port until the process exits, and the stop waits
+    `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain, so a scrape reads the counts of the
+    drain after uvicorn closed its socket (#4876)."""
     active_settings = settings or load_settings()
     resolved_secret = _resolve_webhook_secret(active_settings, webhook_secret)
     service_clock = clock or (lambda: datetime.now(UTC))
@@ -1385,6 +1439,7 @@ def create_service_app(
         valkey_free_lanes=valkey_free_lanes,
         shared_state_wait_seconds=shared_state_wait_seconds,
         shared_state_sleep=shared_state_sleep,
+        start_gate_seconds=start_gate_seconds,
     )
 
     @asynccontextmanager

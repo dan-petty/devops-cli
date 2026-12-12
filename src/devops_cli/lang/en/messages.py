@@ -883,6 +883,29 @@ class K8sMessages:
         "The browser-check Job {name} passed, and a pod with no browser-client label got no "
         "connection on TCP 3000 of the browser Service."
     )
+    table_title_valkey_roadmap_check: str = "valkey-roadmap check"
+    valkey_roadmap_check_passed: str = "valkey-roadmap check passed ({count}/{count})."
+    valkey_roadmap_check_failed: str = "valkey-roadmap check failed ({count}): {summary}"
+    valkey_roadmap_check_no_credential: str = (
+        "{variable} is not set, so the row cannot connect as the ACL user {user}. The Job of "
+        "CronJob valkey-roadmap-check gets it from Secret devops/valkey-roadmap-auth."
+    )
+    valkey_roadmap_check_in_cluster_perimeter: str = (
+        "--in-cluster runs only the rows of the store. The perimeter row starts a pod in "
+        "namespace default, so only the run on a workstation does it."
+    )
+    valkey_roadmap_check_init_needs_sentinel: str = (
+        "--init-sentinel writes in the sentinel row, so --only must name the row sentinel."
+    )
+    valkey_roadmap_check_job_failed: str = (
+        "The check Job {name} exited with code {code}. Read the rows of its log above. Exit 75 "
+        "means that valkey-roadmap did not answer."
+    )
+    valkey_roadmap_check_dry_run: str = (
+        "A dry run connects to nothing and starts no pod and no Job. The calls above run in this "
+        "order. The Job gets each password from Secret devops/valkey-roadmap-auth, and no "
+        "password is in this plan."
+    )
     searxng_check_passed: str = (
         "All {rows} search rows of SearXNG passed, and the pods open no connection to the "
         "{destinations} destinations."
@@ -2647,6 +2670,23 @@ class ServeMessages:
     rows_lease_lost: str = (
         "No renewal of the Lease {lease} worked for {seconds} s, so another pod can take it. The "
         "rows stop now, and /healthz reports unhealthy until the container starts again."
+    )
+    # Logged at the warning level for each new reason that the start gate holds the pod (#9468).
+    start_gate_waits: str = (
+        "The start gate of the Service waits: the pod reports ready after it reads "
+        "roadmap:v1:sentinel or takes the Lease {lease}, so a surge release keeps the old pod. "
+        "{error}"
+    )
+    # Logged at the error level when a read of the start gate raises an error that is not a refusal
+    # of the store (#9468).
+    start_gate_failed: str = (
+        "The start gate of the Service stopped with an error, so the pod stays unready, and "
+        "/healthz reports unhealthy until the container starts again."
+    )
+    # Logged at the info level when the start gate of the pod opens (#9468).
+    start_gate_opened: str = (
+        "The start gate of the Service opened, and the pod reports ready: it read "
+        "roadmap:v1:sentinel, or it holds the Lease {lease}."
     )
     # Logged at the error level when the pod holds the Lease and cannot start its rows (#6058).
     rows_start_failed: str = (

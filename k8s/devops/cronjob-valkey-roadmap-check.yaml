@@ -1,0 +1,120 @@
+# The template of the Job of `devops k8s valkey-roadmap-check` (#9468). It never runs on a
+# schedule: the command on a workstation creates a Job from it with only the args of the container
+# `check`, the name and the labels changed, and the Job runs the rows of the store with
+# `--in-cluster`. The Job reads valkey-roadmap as the ACL users router, sweep and metrics, each
+# password from Secret valkey-roadmap-auth, so the workstation needs no password and prints none.
+# The shared-window row writes probe keys under roadmap:v1:limits:LIMITER/check-* and deletes
+# them. Only `--init-sentinel` writes the sentinel, after the owner names the write.
+# A person can run the check while the start gate of the Service holds a release (ADR 0068). The
+# admission policy roadmap-service-jobs refuses a Job that the Service makes from it, because its
+# image is not the runner image.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: valkey-roadmap-check
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: valkey-roadmap-check
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
+      A suspended template. The Job made from it keeps the TTL that
+      docs/guidelines/kubernetes.md (Bounded) asks for each Job (#6068).
+    ignore-check.kube-linter.io/no-liveness-probe: >-
+      A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
+    ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      # A check that failed runs again only when a person starts it.
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: valkey-roadmap-check
+            app.kubernetes.io/part-of: devops-cli-stack
+            # The policy valkey-ingress-roadmap admits only a pod with this label to valkey-roadmap.
+            valkey-client: "true"
+        spec:
+          restartPolicy: Never
+          priorityClassName: batch
+          serviceAccountName: devops-cli
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args: ["k8s", "valkey-roadmap-check", "--in-cluster"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_ROADMAP_STATE_USER
+                  value: router
+                - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: router
+                - name: DEVOPS_CLI_ROADMAP_STATE_SWEEP_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: sweep
+                - name: DEVOPS_CLI_ROADMAP_STATE_METRICS_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: valkey-roadmap-auth
+                      key: metrics
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: OTEL_SERVICE_NAME
+                  value: valkey-roadmap-check
+                - name: DO_NOT_TRACK
+                  value: "1"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: home
+              emptyDir: {}
+            - name: config
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                  - configMap:
+                      name: devops-cli-config-overrides

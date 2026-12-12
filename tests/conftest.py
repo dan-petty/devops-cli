@@ -247,6 +247,9 @@ _UNREACHABLE_TARGETS: set[str] = set()
 _BWRAP_TEST: list[bool] = [False]
 # Whether the running test carries the `openspec_contract` mark, so it may start openspec (#5250).
 _OPENSPEC_CONTRACT_TEST: list[bool] = [False]
+# Whether the running test carries the `record` mark, so it may reach a loopback port that another
+# process binds: the live server that a recorder of a fixture reads (#9468).
+_RECORD_TEST: list[bool] = [False]
 # Whether the running test carries the `process_table` mark, so psutil may read the process table
 # of the host for the stop of a child tree (#8401).
 _PROCESS_TABLE_TEST: list[bool] = [False]
@@ -308,7 +311,7 @@ def _refuses_connect(
         if not _matches_unreachable(host, port, _UNREACHABLE_TARGETS):
             _UNEXPECTED_LOOPBACK_CONNECTS.append(f"{msg} ({threading.current_thread().name})")
         raise RuntimeError(msg)
-    if port in owned_ports:
+    if port in owned_ports or _RECORD_TEST[0]:
         return False
     if not _matches_unreachable(host, port, _UNREACHABLE_TARGETS):
         _UNEXPECTED_LOOPBACK_CONNECTS.append(f"{host}:{port} ({threading.current_thread().name})")
@@ -556,7 +559,9 @@ def prevent_external_network_calls() -> Iterator[None]:
     that socket is open: a server the test started, or `refusing_port`. Any other loopback port
     refuses, as if nothing listened there, so a `kubectl port-forward` or a daemon on the
     workstation is never reached and every machine takes CI's offline path, and the connect fails
-    the test (`unexpected_loopback_connects`). Once a test closes its socket, the port refuses
+    the test (`unexpected_loopback_connects`). Only a test with the `record` mark, which a default
+    run deselects, reaches each loopback port: it records the replies of a live server that a
+    person started for it (#9468). Once a test closes its socket, the port refuses
     again, so whatever binds it next, such as another xdist worker or a port-forward, is not reached
     either. The refusal is the `ConnectionRefusedError` that clients already handle: a
     `RuntimeError` would escape them and send the test down a path no user reaches. Non-loopback
@@ -786,6 +791,7 @@ def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
     _UNREACHABLE_TARGETS.clear()
     _BWRAP_TEST[0] = request.node.get_closest_marker("bwrap") is not None
     _OPENSPEC_CONTRACT_TEST[0] = request.node.get_closest_marker("openspec_contract") is not None
+    _RECORD_TEST[0] = request.node.get_closest_marker("record") is not None
     for marker in request.node.iter_markers("live"):
         for binary in marker.args:
             _register_live_binary(binary)
@@ -797,6 +803,7 @@ def configure_edge_markers(request: pytest.FixtureRequest) -> Iterator[None]:
     _UNREACHABLE_TARGETS.clear()
     _BWRAP_TEST[0] = False
     _OPENSPEC_CONTRACT_TEST[0] = False
+    _RECORD_TEST[0] = False
 
 
 @pytest.fixture(autouse=True)

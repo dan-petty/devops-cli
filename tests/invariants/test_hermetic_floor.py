@@ -322,6 +322,53 @@ def test_uncaught_and_caught_network_reaches_fail_with_edge_name(
     assert "dns:example.com" in output
 
 
+def test_a_record_test_reaches_a_loopback_port_that_no_socket_of_the_run_binds(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorder of a live fixture reads a server of another process on a loopback port (#9468).
+    A test with the `record` mark reaches the port, so the operating system gives its refusal and
+    the floor records no reach. A test without the mark is refused by the floor, and a host that
+    is not loopback stays refused for both."""
+    result = _run_with_floor(
+        pytester,
+        monkeypatch,
+        """
+        import socket
+        import pytest
+
+        def _free_port():
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                return probe.getsockname()[1]
+
+        def _connect(address):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.connect(address)
+
+        @pytest.mark.record
+        def test_record_reaches_loopback():
+            with pytest.raises(ConnectionRefusedError):
+                _connect(("127.0.0.1", _free_port()))
+
+        @pytest.mark.record
+        def test_record_external_caught():
+            with pytest.raises(RuntimeError):
+                _connect(("93.184.215.14", 443))
+
+        def test_unmarked_loopback_caught():
+            with pytest.raises(ConnectionRefusedError):
+                _connect(("127.0.0.1", _free_port()))
+        """,
+        extra_args=("-m", "record or not record"),
+    )
+    result.assert_outcomes(passed=3, errors=2)
+    errors = [line for line in result.stdout.lines if line.startswith("ERROR ")]
+    assert sorted(line.split("::")[1].split(" ")[0] for line in errors) == [
+        "test_record_external_caught",
+        "test_unmarked_loopback_caught",
+    ]
+
+
 def test_unreachable_marker_refuses_endpoint_without_failing_teardown(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:

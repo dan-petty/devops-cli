@@ -6,6 +6,7 @@ issue: 5245
 tracker: 5233
 supersedes: ["0021"]
 amends: ["0023"]
+amended-by: ["0068"]
 body-hash: 8a1ce1505dd6ac8d5f326cf610dcc0ee8aa527f2eb03af4b7670fe097e71230a
 ---
 
@@ -91,3 +92,5 @@ The patterns ST1 to ST3, CL4 and BG1 of [the service patterns](../SERVICE_PATTER
 2026-12-04: Fact out of date: section Key classes, the stage plan record is gone, so no plan record is a cache key (#8332).
 
 2026-12-08: Fact out of date: section Derived insights, no brain task is due by `due_jobs`; `brain-daily` runs on its schedule at 02:30 UTC each day, and one run a day keeps the weekly spend bound (#6596).
+
+2026-12-12: Amended by ADR 0068, sections Rules of the shared state and Consequences.

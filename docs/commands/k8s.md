@@ -704,8 +704,12 @@ devops k8s searxng-check [OPTIONS]
 
 ## `devops k8s valkey-roadmap-check`
 
-**Verify `valkey-roadmap` perimeter, ACL users, `appendonly`, clock skew, shared windows and
-sentinel. Pass `--init-sentinel` to write `roadmap:v1:sentinel` on a new store.**
+**Verify the perimeter, the ACL users, `appendonly`, the clock skew, the shared windows and
+the sentinel of `valkey-roadmap`. On a workstation, the command probes the perimeter from a
+pod of namespace default, and runs the rows of the store in a Job of CronJob
+valkey-roadmap-check, which writes probe keys of the request windows and deletes them. Pass
+`--init-sentinel` to write `roadmap:v1:sentinel` on a new store, only after the owner names
+the write. Exits 0 when each row passes, 75 when the store did not answer, and 1 otherwise.**
 
 ```bash
 devops k8s valkey-roadmap-check [OPTIONS]
@@ -716,7 +720,9 @@ devops k8s valkey-roadmap-check [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--installation` | `string` | `check` | GitHub App installation id used for the shared window and sentinel check. |
-| `--init-sentinel` | `boolean` | - | Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store. |
+| `--init-sentinel` | `boolean` | - | Write roadmap:v1:sentinel with SET NX on a new valkey-roadmap store, then read it again. Use it only after the owner names the write (docs/CLUSTER.md, valkey-roadmap). |
+| `--in-cluster` | `boolean` | - | Run the rows of the store here, with the user and the password of roadmap.state, in place of the perimeter probe and the check Job. The Job of CronJob valkey-roadmap-check sets this option, and a person does not. |
+| `--only` | `choice (perimeter|sentinel|acl|appendonly|clock-skew|shared-window)` | - | Run only this row: perimeter, sentinel, acl, appendonly, clock-skew or shared-window. Repeat the option for more rows. With no option, each row runs. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 

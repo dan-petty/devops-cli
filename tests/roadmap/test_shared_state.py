@@ -19,6 +19,7 @@ from fakeredis import FakeServer
 from devops_cli.exceptions import SharedStateUnavailableError
 from devops_cli.roadmap.shared_state import (
     SENTINEL_KEY,
+    WINDOW_KEY_PREFIX,
     DeliveryMarks,
     RequestLimits,
     RequestWindows,
@@ -171,6 +172,32 @@ def test_a_delivery_mark_falls_back_to_the_process_when_the_store_does_not_answe
         True,
         False,
     )
+
+
+def test_clear_deletes_each_window_of_the_installation_and_no_other(server: FakeServer) -> None:
+    """`clear` sends DEL of the exact key of each window of its installation and sends no KEYS, so
+    the ACL user router, which may not run KEYS, removes the windows of a probe (#9468)."""
+    sent: list[tuple[str, ...]] = []
+    probe = RequestWindows(
+        valkey_client_on(server, after_command=lambda args: sent.append(tuple(map(str, args)))),
+        "check-probe",
+        _LIMITS,
+    )
+    other = _windows(server)
+    probe.admit(content=True)
+    other.admit(content=True)
+
+    probe.clear()
+
+    reader = valkey_client_on(server)
+    left = sorted(str(key) for key in reader.execute("KEYS", f"{WINDOW_KEY_PREFIX}*"))
+    assert (
+        [key for key in left if "check-probe" in key],
+        len(left),
+        [args for args in sent if args[0].upper() == "KEYS"],
+        probe.spent(content=True),
+        other.spent(content=True),
+    ) == ([], 3, [], 0, 1)
 
 
 def test_shared_state_helpers_cover_limit_installation_resolution_and_install_paths(
