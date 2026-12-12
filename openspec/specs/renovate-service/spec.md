@@ -42,8 +42,8 @@ The shared preset `github>dan-petty/infra//renovate/base` SHALL set `automerge: 
 - **WHEN** Renovate opens a pull request for a major update that is not a security fix
 - **THEN** the body of the pull request says that automerge is off
 
-### Requirement: The Renovate config moves pydantic-ai and fastmcp together and skips a release that no lock can hold
-The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic-ai-slim`, `pydantic-ai-harness` and `fastmcp` in one group, so one pull request moves a pydantic-ai cap on `fastmcp-slim` and the `fastmcp` pin together. A rule that skips releases SHALL name each skipped release with `!=<version>` clauses in `allowedVersions` and SHALL NOT block each later release. The file SHALL hold no rule for a package that no file of the repository names.
+### Requirement: The Renovate config moves pydantic-ai and fastmcp together
+The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic-ai-slim`, `pydantic-ai-harness` and `fastmcp` in one group, so one pull request moves a pydantic-ai cap on `fastmcp-slim` and the `fastmcp` pin together. The file SHALL hold no rule for a package that no file of the repository names.
 
 #### Scenario: The config validates
 - **WHEN** a person runs `npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json`
@@ -54,7 +54,7 @@ The `packageRules` of `.github/renovate.json` SHALL put `pydantic-ai`, `pydantic
 - **THEN** the command exits 0, with pydantic-ai and fastmcp at the versions that `pyproject.toml` pins
 
 ### Requirement: The Renovate config groups logfire with opentelemetry and allows coupled beta releases
-The `packageRules` of `.github/renovate.json` SHALL group `logfire`, `logfire-sdk`, and `/^opentelemetry-/`, set `ignoreUnstable: false` on the `0.x` beta packages so they move with `1.x` updates, and skip incompatible releases with `!=<version>` clauses in `allowedVersions`.
+The `packageRules` of `.github/renovate.json` SHALL group `logfire`, `logfire-sdk`, and `/^opentelemetry-/`, and set `ignoreUnstable: false` on the `0.x` beta packages so they move with `1.x` updates.
 
 #### Scenario: The opentelemetry config validates
 - **WHEN** a person runs `npx --yes --package renovate@44.239.2 -- renovate-config-validator --strict --no-global .github/renovate.json`
@@ -70,3 +70,14 @@ The `packageRules` of `.github/renovate.json` SHALL group `logfire`, `logfire-sd
 #### Scenario: Invariant test verifies Renovate auto-merge rules
 - **WHEN** `tests/invariants/test_workflow_contracts.py::test_renovate_config_enables_automerge_without_approval_gates` runs
 - **THEN** the test passes and confirms no rule disables auto-merge or requires Dependency Dashboard approval
+
+### Requirement: A Python update that uv cannot lock opens no pull request
+A rule of `.github/renovate.json` for the `pep621` manager SHALL set `prCreation` to `status-success` and `internalChecksAsSuccess` to `true`, and the file SHALL set `statusCheckWhen.artifactError` to `always`. The file SHALL hold no `allowedVersions` rule that skips a release, or caps a package, because of a cap of another package.
+
+#### Scenario: A release that a cap of another package forbids opens no pull request
+- **WHEN** `pydantic-ai-slim` caps `fastmcp-slim` and Renovate makes the branch for a newer `fastmcp`
+- **THEN** `renovate/artifacts` is red and Renovate opens no pull request for that branch
+
+#### Scenario: The update opens when the chain resolves
+- **WHEN** a release of `pydantic-ai-slim` lifts the cap and the branch locks
+- **THEN** `renovate/artifacts` is green and Renovate opens the pull request on its next run
