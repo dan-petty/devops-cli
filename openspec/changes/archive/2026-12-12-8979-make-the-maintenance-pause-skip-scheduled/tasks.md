@@ -58,15 +58,15 @@
 
 ## 5. Data: the ACL push before the merge
 
-- [ ] 5.1 Plan the push with the same `--rotate` option and read the state of each key; `users.acl` reads `would rotate`, and no line holds a value.
+- [x] 5.1 Plan the push with the same `--rotate` option and read the state of each key; `users.acl` reads `would rotate`, and no line holds a value.
   Verification: `$ uv run devops k8s push-secrets --only devops/valkey-roadmap-auth --plan --rotate`
-- [ ] 5.2 Push the changed ACL with `--rotate`, because `users.acl` is a derived row whose live value differs and no typed value is involved.
+- [x] 5.2 Push the changed ACL with `--rotate`, because `users.acl` is a derived row whose live value differs and no typed value is involved.
   Verification: `$ uv run devops k8s push-secrets --only devops/valkey-roadmap-auth --rotate`
-- [ ] 5.3 Confirm that a new plan reads `unchanged` for each key.
+- [x] 5.3 Confirm that a new plan reads `unchanged` for each key.
   Verification: `$ uv run devops k8s push-secrets --only devops/valkey-roadmap-auth --plan`
-- [ ] 5.4 Wait for the rollout of the store, which reads the aclfile only at its start.
+- [x] 5.4 Wait for the rollout of the store, which reads the aclfile only at its start.
   Verification: `$ kubectl -n devops rollout status deployment/valkey-roadmap`
-- [ ] 5.5 Wait for the rollout of the Service pod, which reads its password at its start.
+- [x] 5.5 Wait for the rollout of the Service pod, which reads its password at its start.
   Verification: `$ kubectl -n devops rollout status deployment/roadmap-service`
 
 ## 6. Documents
