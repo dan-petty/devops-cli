@@ -11,6 +11,23 @@ from devops_cli.ai.mcp.server import (
 )
 
 
+def test_run_installs_spans_before_the_transport() -> None:
+    """The SDK provider is installed before the stdio transport starts, so a FastMCP span
+    exports instead of being dropped."""
+    order: list[str] = []
+    with (
+        patch(
+            "devops_cli.ai.mcp.server.install_library_spans",
+            side_effect=lambda: order.append("install"),
+        ) as install,
+        patch("devops_cli.ai.mcp.server.mcp") as mock_mcp,
+    ):
+        mock_mcp.run.side_effect = lambda **_options: order.append("transport")
+        run_mcp_server(transport="stdio")
+
+    assert (install.call_count, order) == (1, ["install", "transport"])
+
+
 def test_run_stdio() -> None:
     """run_mcp_server stdio must call mcp.run(transport='stdio', show_banner=False)."""
     with patch("devops_cli.ai.mcp.server.mcp") as mock_mcp:

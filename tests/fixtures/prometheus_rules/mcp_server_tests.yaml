@@ -30,7 +30,7 @@ tests:
               deployment: mcp-server
             exp_annotations:
               summary: "The MCP server has no available replica"
-              description: "Deployment devops/mcp-server wants a replica and has had none available for 10 minutes, so the roadmap jobs cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
+              description: "Deployment devops/mcp-server wants a replica and has had none available for 10 minutes, so the planning-role connection of Open WebUI cannot reach the MCP server. Read the events with kubectl -n devops describe deployment/mcp-server, and the log with kubectl -n devops logs deployment/mcp-server (docs/CLUSTER.md, MCP server)."
 
   - name: A Deployment set to 0 replicas stays quiet
     interval: 1m
