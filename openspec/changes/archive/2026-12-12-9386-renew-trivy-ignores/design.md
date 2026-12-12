@@ -1,7 +1,7 @@
 # Design
 
 ## Decisions
-- Renew the 4 entries to 2027-03-12, the date that the owner named on 2026-12-12 in #9386. This is 90 days, one quarterly review. None of the 4 findings has a planned fix.
+- Renew the 4 entries to 2027-03-12, the date of the owner decision that an agent recorded on 2026-12-12 in #9386. The owner can name another date in #9386. This is 90 days, one quarterly review. None of the 4 findings has a planned fix.
 - Keep the `id` and the `paths` of each entry. An entry hides the finding only for its own files, so a new manifest with the same finding still fails.
 - Add `owner decision 2026-12-12 on #9386: renew to 2027-03-12` at the end of each `statement`. `SECURITY.md` says that the `statement` names the decision of the owner for a date past the agent limit. The first `#<number>` of each statement stays the old tracking issue, so `devops scan report` names the same issue as before.
 - Put each `statement` in single quotes. A plain YAML scalar stops at ` #`, and ` #9386` is in the new text. No statement holds a single quote, so the quotes need no escape.
