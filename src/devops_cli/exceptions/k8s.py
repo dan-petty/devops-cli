@@ -203,6 +203,17 @@ class ClusterJobExistsError(ClusterJobError):
     error_code = "K8S_CLUSTER_JOB_EXISTS"
 
 
+class ClusterJobRefusedError(ClusterJobError):
+    """Raised when the API server refuses the create of a Job with HTTP 403 or 422, such as an
+    admission policy, a Role or a schema does (#9493). `status` is the HTTP status."""
+
+    error_code = "K8S_CLUSTER_JOB_REFUSED"
+
+    def __init__(self, message: str, *, status: int) -> None:
+        super().__init__(message, details={"status": status})
+        self.status = status
+
+
 class VolumeReclaimError(KubernetesError, RuntimeError):
     """Raised when volume reclaim fails or is refused due to active claims or mounts."""
 

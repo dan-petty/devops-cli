@@ -134,6 +134,7 @@ def serve(
         from devops_cli.config.constants import CONST_SERVICE_FAILURES_FILENAME
         from devops_cli.config.settings import load_settings
         from devops_cli.github.app_installation import check_installation_grant
+        from devops_cli.roadmap.job_probe import run_job_probe
         from devops_cli.roadmap.run import (
             FailureLedger,
             identity_refused,
@@ -188,6 +189,7 @@ def serve(
             metrics_host=host,
             metrics_port=CONST_SERVICE_METRICS_PORT,
             check_grant=check_installation_grant,
+            job_probe=run_job_probe,
         )
         starter.start(
             service_app,
