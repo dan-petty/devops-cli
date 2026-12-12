@@ -309,6 +309,40 @@ def _item_lines(output: str) -> list[str]:
     return [line for line in output.splitlines() if line.startswith("#")]
 
 
+def _set_the_clock_of_the_command(monkeypatch: pytest.MonkeyPatch, moment: datetime) -> None:
+    """Make `datetime.now` of the resolve command return `moment`."""
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:  # type: ignore[override]
+            return moment
+
+    monkeypatch.setattr("devops_cli.commands.roadmap_jobs.datetime", _Clock)
+
+
+def _freeze_the_row_start(monkeypatch: pytest.MonkeyPatch, run: int) -> None:
+    """Make the clock of the command show the `run`-th period of the schedule, so the run takes the
+    start of the row that this period gives."""
+    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+
+    _set_the_clock_of_the_command(
+        monkeypatch, NOW + timedelta(seconds=CONST_ROADMAP_RESOLVE_ROTATION_SECONDS * run)
+    )
+
+
+@pytest.fixture(autouse=True)
+def _the_row_starts_at_the_first_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start of the row comes from the clock (#9456). Move the clock back to the period whose
+    number is a multiple of 60, so each row of 1 to 6 repositories starts at its first repository
+    at any hour, and a test that names the order of the repositories does not depend on the hour."""
+    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+
+    now = datetime.now(UTC)
+    period = int(now.timestamp()) // CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+    back = timedelta(seconds=period % 60 * CONST_ROADMAP_RESOLVE_ROTATION_SECONDS)
+    _set_the_clock_of_the_command(monkeypatch, now - back)
+
+
 def test_resolve_without_repo_reads_each_repo_of_service_repos_with_one_limit(
     cli: Callable[..., Any],
     config: Callable[..., Path],
@@ -1154,3 +1188,120 @@ def test_spend_approvals_paid_runs_and_cost_rises_classify_as_owner(question: st
         QuestionClass.OWNER,
         "spend caps",
     )
+
+
+def test_a_share_of_the_limit_is_left_for_each_repository_that_the_run_has_not_read() -> None:
+    """The share of a repository is its part of what remains, rounded up, so a repository with
+    many eligible items cannot take the whole limit of the run (#9456)."""
+    from devops_cli.roadmap.resolve import repo_share
+
+    assert [repo_share(5, left) for left in (1, 2, 3, 9)] == [5, 3, 2, 1]
+    assert repo_share(0, 3) == 0
+
+
+def test_the_start_of_the_row_moves_by_one_repository_for_each_run_of_the_schedule() -> None:
+    """The run reads the repositories from a start that moves one place for each period of the
+    schedule, so any number of repositories is first in turn (#9456)."""
+    from devops_cli.config.constants import CONST_ROADMAP_RESOLVE_ROTATION_SECONDS
+    from devops_cli.roadmap.resolve import rotated_targets
+
+    repos = ["a", "b", "c", "d"]
+    base = datetime(2026, 12, 11, 4, 15, tzinfo=UTC)
+    firsts = [
+        rotated_targets(
+            repos, base + timedelta(seconds=CONST_ROADMAP_RESOLVE_ROTATION_SECONDS * n)
+        )[0]
+        for n in range(4)
+    ]
+    assert sorted(firsts) == repos
+    # Two runs in one period read in the same order, and no repository is lost or doubled.
+    assert rotated_targets(repos, base) == rotated_targets(repos, base + timedelta(minutes=30))
+    assert sorted(rotated_targets(repos, base)) == repos
+    assert rotated_targets([], base) == []
+
+
+def test_resolve_with_a_large_first_repo_still_reads_the_second_repo_in_one_run(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first repository has 5 eligible items and the limit is 5: it takes a share, and the
+    second repository takes the rest, in the same run (#9456)."""
+    config(service={"repos": [_ONE, _TWO]})
+    _freeze_the_row_start(monkeypatch, 0)
+    opened = _install_repo_stores(_repo_stores(5, 5))
+    _fake_clones(git_fake)
+    for _ in range(5):
+        model_fake.answer(AnswerReply())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli("roadmap", "resolve", "--plan", "--limit", "5")
+
+    assert result.exit_code == 0, result.output
+    assert sorted(opened) == [_ONE, _TWO]
+    lines = _item_lines(result.output)
+    assert len(lines) == 5
+    first, second = opened
+    assert sum(first in line for line in lines) == 3
+    assert sum(second in line for line in lines) == 2
+
+
+def test_resolve_plan_runs_in_turn_reach_each_repository_of_the_service(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With 3 repositories, 3 eligible items each and a limit of 1, a plan run writes no mark, so
+    the queue does not move. Over 3 runs of the schedule, each repository is still read (#9456)."""
+    config(service={"repos": [_ONE, _TWO, _THREE]})
+    _fake_clones(git_fake)
+    for _ in range(3):
+        model_fake.answer(AnswerReply())
+    monkeypatch.chdir(tmp_path)
+    read: list[str] = []
+    for run in range(3):
+        _freeze_the_row_start(monkeypatch, run)
+        opened = _install_repo_stores(_repo_stores(3, 3, 3))
+        assert cli("roadmap", "resolve", "--plan", "--limit", "1").exit_code == 0
+        read.append(opened[0])
+
+    assert sorted(read) == sorted([_ONE, _TWO, _THREE])
+
+
+def test_two_plan_runs_over_an_unchanged_item_send_it_to_the_model_twice(
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    git_repo: Path,  # noqa: F811
+    git_fake: GitFake,
+    known_hosts: Path,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plan run writes no mark, so a later run sends the same item to the model again. The spec
+    says so, and the input hash of a live run stops it (#9456)."""
+    config(service={"repos": [_ONE]})
+    stores = _repo_stores(1)
+    _install_repo_stores(stores)
+    _fake_clones(git_fake)
+    for _ in range(2):
+        model_fake.answer(AnswerReply())
+    monkeypatch.chdir(tmp_path)
+
+    seeded = list(stores[_ONE].writes)
+
+    for _ in range(2):
+        assert cli("roadmap", "resolve", "--plan", "--limit", "1").exit_code == 0
+
+    assert stores[_ONE].writes == seeded
+    assert model_fake.call_count == 2

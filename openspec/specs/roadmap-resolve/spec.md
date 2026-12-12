@@ -278,3 +278,21 @@ One cap SHALL bound the spend of all the repositories of a run. After a reposito
 #### Scenario: The cap stops no more work
 - **WHEN** the answer of the last item spends the cap, and the run has no more items to take or no next repository
 - **THEN** the plan names no stop
+
+### Requirement: Resolve divides the limit over the repositories
+A run over the repositories of `service.repos` SHALL read them from a start that moves one place for each period of 4 hours, and each repository SHALL take at most its share of what remains of the limit: the remainder divided by the number of repositories left, rounded up. A repository that takes fewer items than its share SHALL leave the rest to the repositories after it.
+
+#### Scenario: A repository with many eligible items leaves room
+- **WHEN** `devops roadmap resolve --plan --limit 5` runs with two repositories in `service.repos` that hold 5 eligible items each
+- **THEN** the first repository of the run takes 3 items, the second takes 2, and the run prints both under their own headings
+
+#### Scenario: Plan runs in turn reach each repository
+- **WHEN** `devops roadmap resolve --plan --limit 1` runs 3 times, one period of 4 hours apart, with 3 repositories in `service.repos` that hold 3 eligible items each
+- **THEN** each of the 3 repositories is the first one that a run reads
+
+### Requirement: A plan run sends an unchanged item again
+A plan run SHALL write no mark, so it SHALL send an item whose inputs did not change to the model again when a later run reaches that item. The input hash of a run in mode `on` SHALL stop that repeat.
+
+#### Scenario: Two plan runs over unchanged items
+- **WHEN** `devops roadmap resolve --plan --limit 1` runs twice with one repository that holds one eligible item whose inputs do not change
+- **THEN** the store records no write, and both runs send that item to the model
