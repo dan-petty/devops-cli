@@ -96,7 +96,7 @@ dependencies = [
     "playwright==1.66.0",
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
-    "filelock==4.5.1",
+    "filelock==4.5.2",
     "feedparser==6.0.14",
     "pyjwt==2.15.1",
     "durationpy==0.12",
