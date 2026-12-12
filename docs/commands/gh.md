@@ -1261,6 +1261,9 @@ label: roadmap items. GitHub closes those issues when the PR merges. The PR
 adds openspec/changes/archive/\<date\>-\<issue\>-\<slug\>/, which uv run devops openspec archive
 writes for each issue's change. Only those archives write openspec/specs/ and
 openspec/changes/archive/. An implement pull request must have every task group ticked.
+The final paragraph of the body has no line that starts with Refs #: release-please writes
+such a line as a closing reference in the release pull request, and GitHub then closes the
+issue that it names.
 
 ```bash
 devops gh pr check-readiness [OPTIONS] <number>

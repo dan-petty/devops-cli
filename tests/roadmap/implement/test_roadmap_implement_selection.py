@@ -761,7 +761,47 @@ def test_a_named_issue_that_is_no_item_is_left_out(
 ) -> None:
     plan = _plan(store, staged_repo, item=99)
 
-    assert _reasons(plan) == {99: MESSAGES.roadmap.item_left_not_item}
+    assert _reasons(plan) == {99: MESSAGES.roadmap.item_left_missing}
+
+
+def test_a_named_onboarding_issue_is_left_out_with_the_onboarding_reason(
+    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake
+) -> None:
+    """The onboarding issue of the Service is a status record, so the implement selection names
+    that reason (#8469, #8949)."""
+    from devops_cli.config.constants import CONST_ROADMAP_ONBOARD_ISSUE_MARKER
+
+    number = store.seed_issue(
+        "chore(repo): onboard repository dependencies",
+        body=f"{CONST_ROADMAP_ONBOARD_ISSUE_MARKER}\n\nMissing: `openspec/config.yaml`.\n",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        author_association="OWNER",
+    )
+
+    plan = _plan(store, staged_repo, item=number)
+
+    assert _reasons(plan) == {number: MESSAGES.roadmap.item_left_onboarding}
+
+
+def test_a_named_issue_of_a_skipped_author_is_left_out_with_the_bot_author_reason(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    config: Callable[..., Path],
+) -> None:
+    """A bot of `roadmap.skip_authors` owns its issue, so the implement selection names that
+    filter (#6038, #8949)."""
+    config(roadmap={"skip_authors": ["another-tool[bot]"]})
+    number = store.seed_issue(
+        "Dependency Dashboard",
+        body="The tool writes this issue again each run.",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        author_login="another-tool[bot]",
+    )
+
+    plan = _plan(store, staged_repo, item=number)
+
+    assert _reasons(plan) == {number: MESSAGES.roadmap.item_left_skipped_author}
 
 
 def test_the_job_leaves_every_item_out_when_no_app_slug_is_set(
