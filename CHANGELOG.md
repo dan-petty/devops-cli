@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.336.1](https://github.com/dan-petty/devops-cli/compare/v0.336.0...v0.336.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **service:** read the row state off the event loop ([#9500](https://github.com/dan-petty/devops-cli/issues/9500)) ([27572c8](https://github.com/dan-petty/devops-cli/commit/27572c8be676c80ee7a686c177343a787dd83c89))
+
 ## [0.336.0](https://github.com/dan-petty/devops-cli/compare/v0.335.0...v0.336.0) (2026-12-12)
 
 
