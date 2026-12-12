@@ -18,6 +18,7 @@ from devops_cli.roadmap.decision_point import Registry
 from devops_cli.roadmap.intake.intake_proposal import INTAKE_PROPOSAL
 from devops_cli.roadmap.references.relevance import REFERENCE_RELEVANCE
 from devops_cli.roadmap.resolve_question_class import QUESTION_CLASS_POINT
+from devops_cli.roadmap.soft_cap_points import POINTS as SOFT_CAP_POINTS
 from devops_cli.roadmap.steps.premise import PREMISE_VERDICT
 
 REGISTRY: Final[Registry] = Registry(
@@ -29,6 +30,7 @@ REGISTRY: Final[Registry] = Registry(
         PREMISE_VERDICT,
         QUESTION_CLASS_POINT,
         INTAKE_PROPOSAL,
+        *SOFT_CAP_POINTS,
     )
 )
 

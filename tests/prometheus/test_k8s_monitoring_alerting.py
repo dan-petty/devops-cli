@@ -79,6 +79,9 @@ K8S_README = K8S / "README.md"
 CLUSTER_DOC = REPO_ROOT / "docs" / "CLUSTER.md"
 PRODUCT_RULES_VALUES = K8S / "devops" / "monitoring" / "prometheus-rules-values.yaml"
 ROADMAP_SERVICE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_service_tests.yaml"
+DEVOPS_CLI_METRIC_SERIES_RULE_TESTS = (
+    FIXTURES / "prometheus_rules" / "devops_cli_metric_series_over_budget.yaml"
+)
 ROADMAP_SERVICE_RECORDING_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_recording_tests.yaml"
 )
@@ -152,6 +155,7 @@ ROADMAP_JOB_GRADES_GROUP = "roadmap-job-grades"
 # whose cases need two evaluation intervals has one file for each interval.
 ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_RULE_TESTS),
+    (ROADMAP_SERVICE_GROUP, DEVOPS_CLI_METRIC_SERIES_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
     (ROADMAP_SERVICE_WEBHOOKS_GROUP, ROADMAP_SERVICE_WEBHOOKS_RULE_TESTS),
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_RULE_TESTS),
@@ -253,6 +257,7 @@ SERVED_SERIES = frozenset(
     {
         # Recorded by Prometheus for every scrape.
         "up",
+        "scrape_samples_scraped",
         # kube-state-metrics, deployed and scraped by k8s-monitoring.
         "kube_node_status_condition",
         "kube_persistentvolumeclaim_info",

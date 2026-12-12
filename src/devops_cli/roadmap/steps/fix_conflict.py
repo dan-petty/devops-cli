@@ -59,6 +59,14 @@ from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import claim_labels, claimed_by
+from devops_cli.roadmap.soft_cap_defaults import soft_cap_value
+from devops_cli.roadmap.soft_cap_points import (
+    CONFLICT_ROUNDS_POINT,
+    SoftCapCase,
+    close_extensions,
+    extension,
+    keep_extension,
+)
 from devops_cli.roadmap.stores.store import (
     FixConflictRecordKey,
     Item,
@@ -333,14 +341,44 @@ def check_conflict_caps(
     conflicts: Sequence[str],
     prev_files: Sequence[str],
     settings: RoadmapFixConflictConfig,
+    *,
+    store: RoadmapStore | None = None,
+    item: Item | None = None,
+    confirm: bool = False,
 ) -> str | None:
-    if current_rounds >= settings.hard_cap_rounds:
-        return f"Hard cap reached ({settings.hard_cap_rounds} rounds)"
-    if current_rounds >= settings.soft_cap_rounds:
-        if not (prev_files and len(conflicts) < len(prev_files)):
-            return (
-                f"Soft cap reached ({settings.soft_cap_rounds} rounds) without conflict reduction"
+    """The reason that a cap stops the round, or None. At the soft cap the decision point
+    `fix_conflict.soft_cap_rounds` says whether the round extends: the conflicted files fell. An
+    extension keeps the id of its decision in the job record, and a stop settles the ids as a
+    failure (#9116). A plan (no `confirm`) writes nothing."""
+    writes = confirm and store is not None and item is not None
+
+    def stopped(reason: str) -> str:
+        if writes:
+            close_extensions(
+                store, item, FixConflictRecordKey.DECISION_ID, CONFLICT_ROUNDS_POINT, success=False
             )
+        return reason
+
+    if current_rounds >= settings.hard_cap_rounds:
+        return stopped(f"Hard cap reached ({settings.hard_cap_rounds} rounds)")
+    soft_cap = soft_cap_value("fix_conflict.soft_cap_rounds", settings.hard_cap_rounds)
+    if current_rounds < soft_cap:
+        return None
+    case = SoftCapCase(
+        rounds=current_rounds,
+        current=len(conflicts),
+        previous=len(prev_files) if prev_files else None,
+    )
+    answer = extension(
+        CONFLICT_ROUNDS_POINT,
+        case,
+        subject=item.number if item is not None else "none",
+        record=writes,
+    )
+    if not answer.extends:
+        return stopped(f"Soft cap reached ({soft_cap} rounds) without conflict reduction")
+    if writes:
+        keep_extension(store, item, FixConflictRecordKey.DECISION_ID, answer.decision_id)
     return None
 
 
@@ -382,7 +420,13 @@ class ConflictRound:
 
 
 def admit_round(
-    store: RoadmapStore, client: Any, repo: str, pull: int, *, head: str | None
+    store: RoadmapStore,
+    client: Any,
+    repo: str,
+    pull: int,
+    *,
+    head: str | None,
+    confirm: bool = False,
 ) -> ConflictRound | FixConflictReport:
     """The admission of a round on pull request `pull`, with no clone: the bounds of the step
     (`admission_bounds`) and the hard cap of the rounds. The report of a round that ends here."""
@@ -403,6 +447,10 @@ def admit_round(
     rounds, prev_files = read_item_conflict_state(item)
     judged = ConflictRound(repo, pull, status, item_num, item, settings, rounds, prev_files)
     if rounds >= settings.hard_cap_rounds:
+        if confirm:
+            close_extensions(
+                store, item, FixConflictRecordKey.DECISION_ID, CONFLICT_ROUNDS_POINT, success=False
+            )
         return judged.report(
             FixConflictResult.STOPPED, f"Hard cap reached ({settings.hard_cap_rounds} rounds)"
         )
@@ -453,7 +501,7 @@ def run_fix_conflict(
     from devops_cli.roadmap.steps.fix_conflict_phases import repair_round
 
     client = get_github_session().client
-    judged = admit_round(store, client, repo, pull, head=head)
+    judged = admit_round(store, client, repo, pull, head=head, confirm=confirm)
     if isinstance(judged, FixConflictReport):
         return judged
     return repair_round(

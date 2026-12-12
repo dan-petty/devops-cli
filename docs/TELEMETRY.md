@@ -18,6 +18,8 @@ A command that runs longer, such as the command of a Job pod, also flushes every
 SIGTERM flushes once more before the process stops as it did with no handler (#5916).
 A command that SIGTERM ends with the default action counts once with the status
 `terminated`, and its command span ends with `cli.status` set to `terminated` (#9219).
+A command that counted its own exit before the signal keeps that one count, and its
+span still ends with `cli.status` set to `terminated` (#9470).
 A CLI usage error also flushes active tracer metrics before exiting with code 2 (#5220).
 `devops serve --service` is one long process, so it also flushes when each lane batch
 ends. One flush runs at a time, so the deltas reach the collector in the order they
@@ -73,12 +75,14 @@ zero-value sample at the start
 time of each new stream, so `increase()` counts its first value. A zero sample older than
 the last sample of its series is refused. The `/metrics` scrape gets no such sample.
 
-The Service starts each label set of its counters at zero (#3495). So the first count
-of a label set is in its series. The exception is
+The Service starts each label set of its counters at zero (#3495), and disables
+`_created` series at start through `prometheus_client.disable_created_metrics()`
+(#8023). So the first count of a label set is in its series, and `/metrics` exports
+no `_created` line. The exception is
 `devops_cli_service_identity_refused_total`: its label set starts with the
 first refusal. A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
-`devops_cli_service_implement_failures_total` are `class`, `repo`, `size_bucket` and `item_class`. The labels of
+`devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row` and `result`.
 The labels of `devops_cli_service_round_failures_total` are `repo` and `lane` (#3666).
 The labels of `devops_cli_service_implement_jobs_total` are `repo`, `item_class`, `size_bucket` and `result`.
@@ -86,6 +90,17 @@ The labels of `devops_cli_service_stage_jobs_total` are `repo`, `result` and `cl
 (#4559). A stage Job sends its own series with the job `roadmap-stage`.
 The labels of `devops_cli_service_implement_repair_rounds_total` and
 `devops_cli_service_implement_tokens_total` are `repo` and `item_class`.
+
+### Metric Series Budget
+
+The read-only cluster measurement of `2026-12-06` (#8023) is the source of these
+metric series limits:
+
+- One short pod (Workflow or Job) adds at most 100 cluster-monitoring series and at most 150 OTLP series.
+- At the 1,000 to 1,200 short pods a day of ADR 0049, the short pods add at most 300,000 new series a day.
+- One CLI process adds at most 10 OTLP series at the median.
+- One `roadmap-service` pod exports at most 8,000 series on `/metrics`. Alert `DevopsCliMetricSeriesOverBudget` fires when `max(scrape_samples_scraped{job="roadmap-service"}) > 8000` holds for 30 minutes.
+- One primed counter of the Service holds at most 2,000 label sets for 9 repositories.
 
 The repository has one value in the three signals (#4576). The `repo` label of a Service
 metric is the casefolded `owner/name` of a repository of `service.repos`, and `other` for a
@@ -174,7 +189,7 @@ writes by name.
 | `devops_cli_roadmap_conflicted_pulls` | Gauge | `1` | Open ready delivery pull requests that GitHub reports with merge conflicts against the default branch, by repo. The Service sends it at the end of each round of the row watch. A pull request whose mergeable state GitHub has not computed does not count. |
 | `devops_cli_roadmap_page_fetches_total` | Counter | `1` | Calls of the tool fetch_page in refine's investigation, in the alternatives check, and in stage research, by toolset (refine, alternatives or stage) and result: ok for a page whose text the tool returned, refused for a URL that the tool refused before any request (not https, not returned by a search or a trusted tool, not named by the item text, or not on a public host), limit for a call over the limit of fetches for one item, and error for a fetch that failed. A refused call also has the label source: comment for a URL that a trusted comment of the item names, else other. The fetches that reach the browser server also count in devops_cli_page_text_fetches_total. |
 | `devops_cli_project_review_narrative_total` | Counter | `1` | Project review narrative runs, by result (`model` when validated prose is kept, `fallback` when data-only prose is used).. |
-| `devops_cli_decision_point_total` | Counter | `1` | Decisions of a registered decision point (ADR 0044, #4847), by point, resolver (rule, model or fallback), band (continue, review or flag, or none for a fallback) and mode (shadow, rule or on). A point in the mode off, and a point with no rule while ai.decision_model is empty, count nothing. A point writes only the resolvers that it has: one resolver besides the fallback gives 8 series, a rule and a model give 14 across shadow and on, and a point that supports rule mode adds 4 series (18 total). The registry refuses a catalogue of more than 92 series, from ADR 0044 section 7 (60 for the first catalogue, 24 for the three brain.* points and 8 for resolve.question_class). The registry holds The registry holds alternatives.reply_fixable (8 series), brain.reference_relevance (8 series) and intake.proposal (14 series). The decision record and the outcome record of each decision are log lines that share an identifier, and their join gives the false-clear rate of a point. |
+| `devops_cli_decision_point_total` | Counter | `1` | Decisions of a registered decision point (ADR 0044, #4847), by point, resolver (rule, model or fallback), band (continue, review or flag, or none for a fallback) and mode (shadow, rule or on). A point in the mode off, and a point with no rule while ai.decision_model is empty, count nothing. A point writes only the resolvers that it has: one resolver besides the fallback gives 8 series, a rule and a model give 14 across shadow and on, and a point that supports rule mode adds 4 series (18 total). The registry refuses a catalogue of more than 128 series, from ADR 0044 section 7 (60 for the first catalogue, 24 for the three brain.* points and 8 for resolve.question_class) and 36 for the three soft-cap points implement.repair_rounds, fix_conflict.soft_cap_rounds and refine.max_tries (12 series each, #9116). The registry holds alternatives.reply_fixable (8 series), brain.reference_relevance (8 series) and intake.proposal (14 series). The decision record and the outcome record of each decision are log lines that share an identifier, and their join gives the false-clear rate of a point. |
 | `devops_cli_decision_point_duration_seconds` | Histogram | `s` | Seconds from the request of a decision to its answer, by point and resolver (rule, model or fallback). One observation for each decision of a point in the modes shadow and on. A point adds at most 3 series, one for each resolver of its chain. |
 | `devops_cli_decision_point_failed_total` | Counter | `1` | Requests of a decision point that failed, by point and error: timeout, model_error, parse, secret, no_cuts, model_mismatch or other. One count for each failed request. A point adds at most 7 series. |
 | `devops_cli_roadmap_stage_total` | Counter | `1` | Items that a stage round handled, one count for each item, by repository, result, size_bucket (s, m, l, xl, or none), and item_class (CONST_BRANCH_TYPES, default chore): staged for an item written as a branch and a draft pull request, failed for an item that failed in the plan or in the writes, degenerate for an item whose plan reply was a placeholder in every text (the job sent no second request), and skipped for an item the job left out with a reason. The label reason names the rule of a skipped item, such as title_type, held, failed_lately, queue_full, returned or rejected, and is none for the other results. A plan with no write counts nothing. |
@@ -282,7 +297,7 @@ A runner Job and a command line send one row, so their series count does not cha
 
 ---
 
-## Distributed Tracing & W3C Context Propagation
+## Distributed Tracing and W3C Context Propagation
 
 - **Root Trace Context**: CLI delegate sets up root spans (`cli.<subcommand>`) with execution metadata.
 - **Resource Values**: A value that is the same for each span of the process is on the Resource only: `process.pid`, `vcs.ref.name`, `vcs.revision_id` and `k8s.cluster.name`. A span holds each of its values under one name, the OpenTelemetry semantic convention name. The tracer moves a legacy name in the attributes that a span starts with, such as `git.branch` or `k8s.namespace`, to that name. Code that calls `set_attribute` on a span that started must give the semantic convention name, because the tracer cannot remove a name from the span. The one exception is `cli.error`, which #9324 removes (#9266).

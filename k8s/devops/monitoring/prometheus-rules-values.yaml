@@ -307,6 +307,17 @@ serverFiles:
             annotations:
               summary: "The provider key or a gateway budget for {{ $labels.repo }} reached its spend limit, so model calls fail"
               description: "A model call of the roadmap Service or of a stage or implement Job of {{ $labels.repo }} hit a provider key spend limit (HTTP 401/402/403) or a spent gateway budget (`budget_exceeded`). A gateway budget resets at the end of its period; otherwise a person raises the key limit or changes the key in the gateway (docs/CLUSTER.md, Roadmap service)."
+          # One roadmap-service pod must stay within its exported metric series budget of 8,000
+          # series (#8023). Each scrape records `scrape_samples_scraped`. Waiting 30 minutes avoids
+          # short spikes during rollouts and fires before excess series pressure Alloy or Prometheus.
+          - alert: DevopsCliMetricSeriesOverBudget
+            expr: max(scrape_samples_scraped{job="roadmap-service"}) > 8000
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'A roadmap Service pod exports {{ printf "%.0f" $value }} metric series, above the 8,000 series budget'
+              description: 'One roadmap-service pod exported more than 8,000 series on /metrics for 30 minutes (docs/TELEMETRY.md, Metric Series Budget). Inspect cardinality with topk(10, count by (__name__) ({job="roadmap-service"})) and reduce unused or unbounded counter label sets.'
       # The webhook route of the roadmap Service (#2476), in a group apart from roadmap-service.
       # The route counts each delivery that it refuses under outcome="rejected": unsigned, signed
       # with no secret of a managed repository, too large, not JSON, or without its event name or

@@ -18,14 +18,14 @@
       "source": "default",
       "value": 3.0
     },
-    "stage.ask_seconds": {
-      "ceiling": 1800.0,
-      "default": 728.0,
-      "job": "stage",
+    "refine.max_tries": {
+      "ceiling": 5.0,
+      "default": 3.0,
+      "job": "refine",
       "pinned": false,
-      "signal": "stage.ask_seconds",
+      "signal": "refine.max_tries",
       "source": "default",
-      "value": 728.0
+      "value": 3.0
     }
   }
 }

@@ -1243,6 +1243,13 @@ DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET: int = 16_000_000
 DEFAULT_ROADMAP_REVIEW_INFRA_WAIT_HOURS: int = 6
 # The mode of a decision point in `roadmap.decisions` (ADR 0044, #4847).
 DecisionMode = Literal["off", "shadow", "rule", "on"]
+# The decision points that run in mode `rule` with no setting (#9116): the 3 soft caps of the roadmap
+# jobs, whose rule is the rule that the jobs had before they became points. Any other point is off.
+DEFAULT_ROADMAP_DECISIONS: dict[str, DecisionMode] = {
+    "implement.repair_rounds": "rule",
+    "fix_conflict.soft_cap_rounds": "rule",
+    "refine.max_tries": "rule",
+}
 
 
 class EvaluateMode(StrEnum):

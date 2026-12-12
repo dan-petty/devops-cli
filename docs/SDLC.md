@@ -82,7 +82,7 @@ Every significant feature, structural refactoring, or tooling upgrade begins wit
    - The labels of each item hold its Status, Priority, Value, Effort and Owner (ADR 0042). No roadmap job reads or writes the project board. A change folder holds no status, milestone, priority or pull request number.
 5. **Topic Branch Creation**:
    - Create an isolated worktree on a topic branch from the fetched upstream: `devops repos worktrees add <issue> --type <type> --slug <slug>`. The command fetches `origin/main` and refuses an issue that a worktree or a pushed branch already holds. When the App staged the branch of the issue (every commit past `origin/main` has the App as author), the command takes that branch over instead, and `--type` and `--slug` come from the branch. The command then claims the issue for an agent with the label `owner/agent` and sets `status/in-progress` when the Status moves forward, and it only warns if the claim or the Status write fails. [CONTRIBUTING.md](../CONTRIBUTING.md#5-naming) gives the form of the branch name.
-   - Before each push, rebase the branch onto the latest `origin/main`, and update an open pull request only for the causes that Phase 6 gives ([Branch Governance & Hierarchy](#branch-governance--hierarchy)). The pre-push hook `branch-current` fetches `main` and refuses a push of a branch that does not hold it.
+   - Before each push, rebase the branch onto the latest `origin/main`, and update an open pull request only for the causes that Phase 6 gives ([Branch Governance and Hierarchy](#branch-governance-and-hierarchy)). The pre-push hook `branch-current` fetches `main` and refuses a push of a branch that does not hold it.
 
 ---
 
@@ -320,7 +320,7 @@ gitGraph
     merge release-please--branches--main id: "release pull request merge" tag: "v<version>"
 ```
 
-#### Branch Governance & Hierarchy
+#### Branch Governance and Hierarchy
 - **Zero Direct Commits to `main`**: All work occurs on dedicated topic branches, named as [`CONTRIBUTING.md`](../CONTRIBUTING.md#5-naming) says.
 - **Current Branch at Every Push**:
   - Immediately before each push to GitHub, the first push included, fetch `origin` and rebase the branch onto `origin/main`.

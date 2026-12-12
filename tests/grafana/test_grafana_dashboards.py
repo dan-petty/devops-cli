@@ -1640,3 +1640,34 @@ def test_product_dashboards_have_sentence_case_titles_and_descriptions() -> None
         f"{report.source_file}: {issue.message}" for report in reports for issue in report.warnings
     ]
     assert findings == []
+
+
+def test_the_job_success_row_charts_the_soft_cap_extensions_and_their_success_share() -> None:
+    """The row `Roadmap job success` holds a panel of the extensions of each soft-cap decision
+    point and a panel of their success share over 7 days. Both read the `decision outcome` lines of
+    the 3 points of #9116, group by point, and use one unit each (#9118)."""
+    from devops_cli.roadmap.soft_cap_points import POINTS
+
+    panels = {p["title"]: p for p in _cli_dashboard_row("Roadmap job success")}
+    count = panels["Outcomes: soft-cap extensions (7 d)"]
+    share = panels["Outcomes: soft-cap extension success share (7 d)"]
+
+    for panel in (count, share):
+        (target,) = panel["targets"]
+        assert panel["datasource"]["type"] == "loki"
+        assert "decision outcome " in target["expr"]
+        assert "sum by (point)" in target["expr"]
+        assert "[7d]" in target["expr"]
+        assert target["legendFormat"] == "{{point}}"
+        for point in POINTS:
+            assert point.name.replace(".", "\\.") in target["expr"]
+    # The share pads the success count with a zero for each point, so a point with only failed
+    # extensions shows 0 and not a missing bar.
+    padded, denominator = share["targets"][0]["expr"].rsplit(" / ", 1)
+    assert 'result="success"' in padded
+    assert 'result="success"' not in denominator
+    assert f"or on (point) ({denominator} * 0)" in padded
+    assert (count["fieldConfig"]["defaults"]["unit"], share["fieldConfig"]["defaults"]["unit"]) == (
+        "short",
+        "percentunit",
+    )

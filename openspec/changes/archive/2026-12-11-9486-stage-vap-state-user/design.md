@@ -1,0 +1,13 @@
+# Design
+
+## Decisions
+- **Pin the value and the containers.** The stage rule admits `DEVOPS_CLI_ROADMAP_STATE_USER` only when its value is `sweep` and the container is `prepare` or `publish`: `(e.name != "DEVOPS_CLI_ROADMAP_STATE_USER" || (has(e.value) && e.value == "sweep" && c.name in ["prepare", "publish"]))`. This is the value and the containers of `cronjob-stage.yaml:124` and `:267`. The `valueFrom` rule admits the password of key `sweep` of Secret `valkey-roadmap-auth` only on these two containers, so the user and its password stay together. The rule uses the same form as the pin of `DEVOPS_CLI_CONFIG_OVERRIDE` in the same list.
+- **Change only the policy.** The template and the code stay as #9397 merged them. The list of the stage rule is again equal to the plain env of `cronjob-stage.yaml` and of `stage_job_env`, as the rule comment says.
+- **No new test.** `docs/TESTING.md` (a new test does not read a committed manifest) and `openspec/config.yaml` (a scenario of a manifest names a validator command or a live check) forbid a test that reads the policy and the CronJob. The proof is `uv run devops k8s lint k8s/devops` for the form and a live check after the sync.
+
+## Rejected alternatives
+- **Add only the name, with no pin.** This is the form of the runner rule (`admissionpolicy.yaml:145`), which admits the name with any value on each container. Rejected: it admits a user on `agent` and a user other than the one of the `sweep` password. The pin costs two lines.
+- **Remove the env from the stage template.** Rejected: the Job then sends `roadmap.state.username: router` of `devops-cli-config` (`k8s/devops/configmap.yaml:206`) with the password of user `sweep`. AUTH fails, and `require_sentinel` stops the Job with `SharedStateUnavailableError` (exit 75).
+- **Set `username: sweep` in `devops-cli-config` and remove the env.** Rejected: the comment at `k8s/devops/configmap.yaml:200-203` and `docs/CLUSTER.md:349` say that a Job sets its user in its template and never from this ConfigMap. The change also goes around the check and does not fix the cause (AGENTS.md rule 11).
+- **Revert the stage part of #9397.** Rejected: the stage Job then loses the shared GitHub windows of `valkey-roadmap` (#4563), against the merged design.
+- **Add a test that applies the policy to the Jobs of the templates.** Rejected: #8041 deleted `tests/gate/k8s_checks/job_admission_policy.py` for this reason (`openspec/changes/archive/2026-12-02-8041-checks-in-pre-commit-and-make/design.md:36`), and `docs/CLUSTER.md:91` says that no check runs the expressions since #8041. A CEL runner is also not available: #9139 removed `cel-expr-python`, and no CEL tool is on the PATH or in the devtools image.

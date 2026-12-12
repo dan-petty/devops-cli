@@ -37,7 +37,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 | [`devops telemetry`](commands/telemetry.md) | OpenTelemetry tracing, metrics, and Tempo observability. |
 | [`devops cloudflare`](commands/cloudflare.md) | Cloudflare Zero Trust tunnels and DNS management. |
 | [`devops serve`](commands/serve.md) | FastAPI REST & OpenAPI Service Engine for remote automation, health probes, and metrics. |
-| [`devops test`](commands/test.md) | Test suite orchestration, git-diff aware test selector, and load testing. |
+| [`devops test`](commands/test.md) | Test suite orchestration, pytest-testmon changed-test runs, and load testing. |
 | [`devops pipeline`](commands/pipeline.md) | Programmable containerized pipeline execution (Dagger). |
 | [`devops vault`](commands/vault.md) | Enterprise HashiCorp Vault secret broker |
 | [`devops valkey`](commands/valkey.md) | Valkey workstation caching and in-memory data store |
@@ -412,7 +412,7 @@ and draft readiness. |
 |  | `devops cloudflare tunnel COMMAND [ARGS]...` | Manage Cloudflare Zero Trust tunnels. |
 |  | `devops cloudflare access COMMAND [ARGS]...` | Manage Cloudflare Zero Trust Access resources. |
 | [**serve**](commands/serve.md) | `devops serve [OPTIONS]` | FastAPI REST & OpenAPI Service Engine for remote automation, health probes, and metrics. |
-| [**test**](commands/test.md) | `devops test run [OPTIONS] <target>` | Execute pytest test suite with optional git-diff aware test selection. |
+| [**test**](commands/test.md) | `devops test run [OPTIONS] <target>` | Execute pytest test suite, optionally narrowing with pytest-testmon (`--changed`). |
 |  | `devops test load [OPTIONS] <script_path>` | Execute developer-centric load, spike, and latency tests against services using k6. |
 |  | `devops test sandbox [OPTIONS] <command>` | Execute test command inside an isolated, disposable Docker container sandbox. |
 |  | `devops test profile-memory [OPTIONS] <target>` | Deterministic async memory and connection pool profiler using tracemalloc. |

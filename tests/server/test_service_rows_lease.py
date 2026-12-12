@@ -246,3 +246,67 @@ def test_sigterm_fails_readyz_renews_the_lease_through_the_drain_and_then_gives_
         False,
     )
     assert _holder(cluster) is None
+
+
+def test_a_state_read_that_blocks_keeps_the_probes_answering_and_the_rows_waiting(
+    cluster: FakeCluster, tmp_path: Path
+) -> None:
+    """The read of the state, with the removal of the clones of retired lanes, runs when the pod
+    takes the Lease. On a volume of NFS it can take 38 s, so it runs in a worker thread: /healthz
+    answers while it blocks, no row runs before it returns, and the rows run after it (#9422)."""
+    release = threading.Event()
+    finished = threading.Event()
+    seen: dict[str, bool] = {}
+
+    def read_row_state() -> None:
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        # The bound is the longest wait of a thread handoff of the suite, so a slow host does not
+        # end the hold before the test reads it. A read on the loop ends by this bound too.
+        seen["released"] = release.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+        finished.set()
+
+    app = _app(lambda batch: None, _lease("pod-a"), tmp_path, read_row_state=read_row_state)
+    worker = app.state.service_manager.workers[(REPO, LANE)]
+
+    with TestClient(app) as client:
+        assert wait_until(lambda: "on_loop" in seen and _holder(cluster) == "pod-a")
+        answered = client.get("/healthz").status_code
+        blocked = (finished.is_set(), worker.is_alive())
+        release.set()
+        started = wait_until(worker.is_alive)
+
+    assert (answered, blocked, seen["on_loop"], seen["released"], started) == (
+        200,
+        (False, False),
+        False,
+        True,
+        True,
+    )
+
+
+def test_a_stop_that_comes_while_the_state_reads_starts_no_row(
+    cluster: FakeCluster, tmp_path: Path
+) -> None:
+    """The read of the state runs in a thread, so the stop of the Service can come before it
+    returns. A pod that drains must not start its workers then (#9422)."""
+    ended = threading.Event()
+    app = _app(lambda batch: None, _lease("pod-a"), tmp_path)
+    manager = app.state.service_manager
+    worker = manager.workers[(REPO, LANE)]
+
+    def read_row_state() -> None:
+        manager._stop_event.set()
+        ended.set()
+
+    manager._read_row_state = read_row_state
+
+    with TestClient(app):
+        assert wait_until(ended.is_set)
+        assert wait_until(lambda: manager._rows_task.done())
+        started = (worker.is_alive(), manager._rows_started)
+
+    assert started == (False, False)

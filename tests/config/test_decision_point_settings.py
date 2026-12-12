@@ -28,10 +28,17 @@ if TYPE_CHECKING:
     from tests.support.fakes.jev import JevFake
 
 
-def test_no_decision_model_and_no_mode_are_the_defaults() -> None:
+def test_no_decision_model_and_the_3_soft_caps_in_rule_mode_are_the_defaults() -> None:
     settings = Settings()
 
-    assert (settings.ai.decision_model, settings.roadmap.decisions) == ("", {})
+    assert (settings.ai.decision_model, settings.roadmap.decisions) == (
+        "",
+        {
+            "implement.repair_rounds": "rule",
+            "fix_conflict.soft_cap_rounds": "rule",
+            "refine.max_tries": "rule",
+        },
+    )
 
 
 @pytest.mark.parametrize(
@@ -145,7 +152,11 @@ def test_a_config_that_still_holds_the_old_screen_key_loads_and_the_point_is_off
     settings = load_settings()
 
     assert "jev_screen" not in RoadmapStageConfig.model_fields
-    assert settings.roadmap.decisions == {}
+    assert set(settings.roadmap.decisions) == {
+        "implement.repair_rounds",
+        "fix_conflict.soft_cap_rounds",
+        "refine.max_tries",
+    }
     assert chain_of(REPLY_FIXABLE, settings) is None
 
 
@@ -170,6 +181,9 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "premise.verdict",
         "resolve.question_class",
         "intake.proposal",
+        "implement.repair_rounds",
+        "fix_conflict.soft_cap_rounds",
+        "refine.max_tries",
     }
     for name in REGISTRY.names:
         point = REGISTRY.point(name)
@@ -183,11 +197,14 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "brain.entry_quality",
         "brain.merge_same_need",
         "brain.reference_relevance",
+        "fix_conflict.soft_cap_rounds",
+        "implement.repair_rounds",
         "intake.proposal",
         "premise.verdict",
+        "refine.max_tries",
         "resolve.question_class",
     )
-    assert REGISTRY.series_count == 68
+    assert REGISTRY.series_count == 104
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(

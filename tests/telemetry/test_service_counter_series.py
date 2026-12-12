@@ -99,21 +99,12 @@ def test_each_failure_class_exists_at_zero_for_each_repository() -> None:
 
     series = _series(CONST_SERVICE_METRIC_IMPLEMENT_FAILURES)
     expected = {
-        frozenset(
-            {
-                ("class", klass.value),
-                ("repo", repo),
-                ("size_bucket", size_bucket),
-                ("item_class", item_class),
-            }
-        ): 0.0
+        frozenset({("class", klass.value), ("repo", repo)}): 0.0
         for klass in FailureClass
         for repo in REPOS
-        for size_bucket in SIZE_BUCKETS
-        for item_class in CONST_BRANCH_TYPES
     }
 
-    assert {key: series.get(key) for key in expected} == expected
+    assert series == expected
 
 
 def test_round_failures_counter_exists_at_zero_for_each_repository_and_lane() -> None:

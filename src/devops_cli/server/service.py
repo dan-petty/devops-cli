@@ -26,6 +26,7 @@ from prometheus_client import (
     GCCollector,
     PlatformCollector,
     ProcessCollector,
+    disable_created_metrics,
     generate_latest,
     start_http_server,
 )
@@ -997,7 +998,10 @@ class ServiceManager:
         if self._stop_event.is_set():
             return
         try:
-            self._read_state()
+            # The read removes the clone of each retired lane. On the volume of a cluster, which
+            # is NFS, that is one call for each file, and it takes tens of seconds: on the loop it
+            # would fail the probes and the kubelet would restart the pod (#9422).
+            await asyncio.to_thread(self._read_state)
         except DevOpsCLIError as error:
             logger.error(
                 MESSAGES.serve.rows_start_failed.format(
@@ -1005,6 +1009,8 @@ class ServiceManager:
                 ),
                 exc_info=True,
             )
+            return
+        if self._stop_event.is_set():
             return
         self._start_rows()
         await lease.keep()
@@ -1304,7 +1310,9 @@ def _prepare_service_startup(
     resolved_secret: str,
     check_grant: Callable[[], object] | None,
 ) -> None:
-    """Emit startup warnings, verify optional grant callback, and silence HTTP client info logs."""
+    """Disable `_created` counter series, emit startup warnings, verify optional grant callback,
+    and silence HTTP client info logs."""
+    disable_created_metrics()  # type: ignore[no-untyped-call]
     _warn_missing_webhook_secret(resolved_secret)
     if check_grant is not None:
         check_grant()

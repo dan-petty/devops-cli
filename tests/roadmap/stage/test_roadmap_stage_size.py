@@ -298,12 +298,21 @@ def test_stage_and_implement_counters_emit_size_bucket_and_item_class(
             labels={
                 "class": FailureClass.TEST.value,
                 "repo": STAGE_REPO,
-                "size_bucket": "xl",
-                "item_class": "fix",
             },
         )
         == 1.0
     )
+    failures_family = next(
+        family
+        for family in GLOBAL_METRICS.registry.collect()
+        if family.name == CONST_SERVICE_METRIC_IMPLEMENT_FAILURES.removesuffix("_total")
+    )
+    failure_label_keys = {
+        frozenset(sample.labels.keys())
+        for sample in failures_family.samples
+        if sample.name == CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+    }
+    assert failure_label_keys == {frozenset({"class", "repo"})}
     assert (
         GLOBAL_METRICS.get_counter(
             CONST_SERVICE_METRIC_IMPLEMENT_JOBS,

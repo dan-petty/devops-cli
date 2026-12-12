@@ -87,13 +87,14 @@ from devops_cli.roadmap.phases.rebase import (
     rebase_onto,
     resolve_stop_with_model,
 )
+from devops_cli.roadmap.soft_cap_points import CONFLICT_ROUNDS_POINT, close_extensions
 from devops_cli.roadmap.steps import fix_conflict
 from devops_cli.roadmap.steps.fix_conflict import (
     ConflictRound,
     FixConflictReport,
     FixConflictResult,
 )
-from devops_cli.roadmap.stores.store import RoadmapStore
+from devops_cli.roadmap.stores.store import FixConflictRecordKey, RoadmapStore
 from devops_cli.security.sanitizer import mask_secrets
 
 # The operation that a failed git call of the phases names.
@@ -194,11 +195,25 @@ def prepare_round(
             clone.path, clone.base, clone.lease
         )
         if not has_conflict:
+            if confirm:
+                close_extensions(
+                    store,
+                    judged.item,
+                    FixConflictRecordKey.DECISION_ID,
+                    CONFLICT_ROUNDS_POINT,
+                    success=True,
+                )
             report = judged.report(FixConflictResult.NO_CONFLICT, "No merge conflict detected")
             return _end(folders, judged, report)
         settings = judged.settings
         if cap := fix_conflict.check_conflict_caps(
-            judged.rounds, files, judged.prev_files, settings
+            judged.rounds,
+            files,
+            judged.prev_files,
+            settings,
+            store=store,
+            item=judged.item,
+            confirm=confirm,
         ):
             report = judged.report(FixConflictResult.STOPPED, cap, files=files)
             return _end(folders, judged, report)
@@ -252,7 +267,7 @@ def prepare_phase(
         from devops_cli.roadmap.shared_state import install_shared_windows
 
         install_shared_windows(repo, optional=not acts_as_github_app())
-        judged = fix_conflict.admit_round(store, client, repo, pull, head=head)
+        judged = fix_conflict.admit_round(store, client, repo, pull, head=head, confirm=True)
         if isinstance(judged, FixConflictReport):
             folders.make()
             write_json(
@@ -548,6 +563,9 @@ def publish_round(
                 FixConflictResult.FAILED, reason, rounds=rounds, files=prepared.files
             )
         record(FixConflictResult.RESOLVED)
+        close_extensions(
+            store, item, FixConflictRecordKey.DECISION_ID, CONFLICT_ROUNDS_POINT, success=True
+        )
         return judged.report(FixConflictResult.RESOLVED, "", head=published.commit, rounds=rounds)
 
 

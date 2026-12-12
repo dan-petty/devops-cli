@@ -2,6 +2,48 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.336.3](https://github.com/dan-petty/devops-cli/compare/v0.336.2...v0.336.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **docs:** drop the ampersand from four linked headings ([#9503](https://github.com/dan-petty/devops-cli/issues/9503)) ([17fd552](https://github.com/dan-petty/devops-cli/commit/17fd55267ce0f83841321efa5255bc29f30d0378)), closes [#9502](https://github.com/dan-petty/devops-cli/issues/9502)
+* **roadmap:** put the docs and Pages step programs in the runner image ([#9499](https://github.com/dan-petty/devops-cli/issues/9499)) ([10efab8](https://github.com/dan-petty/devops-cli/commit/10efab8b88c72181b09f81f1e783e789b345457f)), closes [#8889](https://github.com/dan-petty/devops-cli/issues/8889)
+
+## [0.336.2](https://github.com/dan-petty/devops-cli/compare/v0.336.1...v0.336.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **k8s:** admit the roadmap state user in stage Job env ([#9491](https://github.com/dan-petty/devops-cli/issues/9491)) ([29e205f](https://github.com/dan-petty/devops-cli/commit/29e205fecbe3da90beeb4b7fb1c01a61570b8bb5)), closes [#9486](https://github.com/dan-petty/devops-cli/issues/9486)
+
+## [0.336.1](https://github.com/dan-petty/devops-cli/compare/v0.336.0...v0.336.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **service:** read the row state off the event loop ([#9500](https://github.com/dan-petty/devops-cli/issues/9500)) ([27572c8](https://github.com/dan-petty/devops-cli/commit/27572c8be676c80ee7a686c177343a787dd83c89))
+
+## [0.336.0](https://github.com/dan-petty/devops-cli/compare/v0.335.0...v0.336.0) (2026-12-12)
+
+
+### Features
+
+* **roadmap:** keep schedules, intake and ledgers in Valkey ([#9494](https://github.com/dan-petty/devops-cli/issues/9494)) ([1104189](https://github.com/dan-petty/devops-cli/commit/11041896aefb0fe3526348cd02c32ce6945fe74d))
+* **roadmap:** make the 3 soft caps decision points ([#9489](https://github.com/dan-petty/devops-cli/issues/9489)) ([5723fdf](https://github.com/dan-petty/devops-cli/commit/5723fdf1c9cb48e9e521ce3e17d745c313f322cc))
+* **telemetry:** hold metric series to a measured budget ([#9488](https://github.com/dan-petty/devops-cli/issues/9488)) ([fcead53](https://github.com/dan-petty/devops-cli/commit/fcead53c7894511a9f94bbf79dc007d9a7850640))
+
+
+### Bug Fixes
+
+* **ai:** key the reply cache on the effort sent to gateway models ([#9473](https://github.com/dan-petty/devops-cli/issues/9473)) ([3120c83](https://github.com/dan-petty/devops-cli/commit/3120c833ba56af7591d1d40871d69166c7f0e246))
+* **telemetry:** count a command once when SIGTERM follows its exit count ([#9477](https://github.com/dan-petty/devops-cli/issues/9477)) ([402300d](https://github.com/dan-petty/devops-cli/commit/402300d8485b5b6500266797f819b5e56c5afe7a))
+
+
+### Code Refactoring
+
+* **ci:** delete the import-graph test selection ([#9490](https://github.com/dan-petty/devops-cli/issues/9490)) ([4f1c93b](https://github.com/dan-petty/devops-cli/commit/4f1c93b9365a155e3625c8b58932189a51d5331c))
+
 ## [0.335.0](https://github.com/dan-petty/devops-cli/compare/v0.334.0...v0.335.0) (2026-12-11)
 
 

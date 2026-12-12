@@ -46,6 +46,8 @@ from devops_cli.config.constants import (
     CONST_K8S_LABEL_RE,
     CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS,
     CONST_ROADMAP_LIMIT_CEILING_FACTOR,
+    CONST_ROADMAP_REFINE_MAX_TRIES,
+    CONST_ROADMAP_REFINE_MAX_TRIES_CEILING,
     CONST_ROADMAP_SIZE_OPTIONS,
     CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
     CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
@@ -142,6 +144,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     DEFAULT_ROADMAP_BRAIN_DIGEST,
     DEFAULT_ROADMAP_BRAIN_MODE,
+    DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     DEFAULT_ROADMAP_ERROR_BUDGET_MODE,
     DEFAULT_ROADMAP_EVALUATE,
@@ -2302,6 +2305,12 @@ class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     interval_minutes: Annotated[int, Variable()] = _interval_minutes(
         DEFAULT_ROADMAP_REFINE_INTERVAL_MINUTES
     )
+    max_tries: Annotated[int, Variable()] = Field(
+        default=CONST_ROADMAP_REFINE_MAX_TRIES,
+        description="The most rounds that try an item whose job fails on the same body before refine extends the tries while the open findings of the review fall (#9116). A set value pins the soft cap above `soft_cap_defaults.json`. No value passes the hard ceiling of 5 tries",
+        ge=1,
+        le=CONST_ROADMAP_REFINE_MAX_TRIES_CEILING,
+    )
 
 
 class RoadmapMcpConfig(BaseModel):
@@ -2660,8 +2669,8 @@ class RoadmapConfig(BaseModel):
         description="The score of the verdict needs fix in the verdict score of stage and implement that `devops roadmap eval grades` gives. Mergeable scores 1, and a discard of the work of the job scores 0",
     )
     decisions: Annotated[dict[str, DecisionMode], Variable()] = Field(
-        default_factory=dict,
-        description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
+        default_factory=lambda: dict(DEFAULT_ROADMAP_DECISIONS),
+        description='The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. With no value set, the 3 soft caps `implement.repair_rounds`, `fix_conflict.soft_cap_rounds` and `refine.max_tries` run in `rule` (#9116), and a value that you set replaces this whole mapping. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent',
     )
     model_trials: Annotated[list[ModelTrialConfig], Variable()] = Field(
         default_factory=list,

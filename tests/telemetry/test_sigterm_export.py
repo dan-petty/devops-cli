@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import FrameType
@@ -32,9 +33,21 @@ import pytest
 
 from devops_cli.core.process import run_subprocess
 from devops_cli.entry import main
+from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.exporter import OtlpSignal
-from devops_cli.telemetry.instruments import AI_TOKENS_TOTAL, COMMAND_TOTAL, emit
-from tests.support.fakes.otlp import FakeCollector, decode_export, metric_points
+from devops_cli.telemetry.instruments import (
+    AI_TOKENS_TOTAL,
+    COMMAND_DURATION,
+    COMMAND_TOTAL,
+    emit,
+)
+from tests.support.fakes.otlp import (
+    FakeCollector,
+    decode_export,
+    exported_metrics,
+    metric_points,
+    plain_attributes,
+)
 from tests.support.fakes.process import FakeChild, ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
 from tests.support.waits import wait_while_running
@@ -279,19 +292,35 @@ def test_an_ignored_or_handled_sigterm_keeps_the_children(
 
 
 _STUB = "tests.support.sigterm_commands:app"
+_FAILING_STUB = "tests.support.failing_commands:app"
+
+
+@contextmanager
+def _registered_as_stub(module_app: str) -> Iterator[None]:
+    """Register the command module `module_app` on the root app as `stub` while the block runs."""
+    from devops_cli.main import app
+
+    app.add_typer(module_app, name="stub")
+    try:
+        yield
+    finally:
+        app.registered_commands = [c for c in app.registered_commands if c.name != "stub"]
 
 
 @pytest.fixture
 def stub_commands() -> Iterator[None]:
     """Register the stub command module (`tests/support/sigterm_commands.py`) on the root app as
     `stub`."""
-    from devops_cli.main import app
-
-    app.add_typer(_STUB, name="stub")
-    try:
+    with _registered_as_stub(_STUB):
         yield
-    finally:
-        app.registered_commands = [c for c in app.registered_commands if c.name != "stub"]
+
+
+@pytest.fixture
+def failing_stub_commands() -> Iterator[None]:
+    """Register the stub command module (`tests/support/failing_commands.py`) on the root app as
+    `stub`."""
+    with _registered_as_stub(_FAILING_STUB):
+        yield
 
 
 def test_sigterm_with_no_command_in_flight_records_no_command_total(
@@ -360,6 +389,43 @@ def test_sigterm_of_a_command_in_flight_ends_its_span_terminated(
     ] == [("cli.stub", "terminated")]
 
 
+class _SpanThatFails:
+    """An open command span whose end raises, as a fault of the span work would."""
+
+    def set_attribute(self, key: str, value: object) -> None:
+        """Take the attribute and keep nothing."""
+
+    def end(self) -> None:
+        raise RuntimeError("the span cannot end")
+
+
+def test_a_fault_while_the_handler_ends_the_span_still_exports_the_telemetry(
+    otlp: FakeCollector, signal_recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault while the export thread ends the span or counts the command does not stop the
+    export of #5916: the tokens that the process counted still reach the collector, and the fault
+    still reaches the exception hook of the thread (#9470)."""
+    from devops_cli.telemetry.sigterm_export import (
+        SigtermExport,
+        clear_command_in_flight,
+        record_command_in_flight,
+    )
+
+    faults: list[type[BaseException]] = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: faults.append(args.exc_type))
+    emit(AI_TOKENS_TOTAL, 120.0, _TOKENS)
+    record_command_in_flight("stub", time.perf_counter(), _SpanThatFails())
+
+    SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+
+    clear_command_in_flight()
+    assert (
+        metric_points(otlp.received(OtlpSignal.METRICS), AI_TOKENS_TOTAL.name),
+        faults,
+        signal_recorder.kinds(),
+    ) == ([(_TOKENS, 120.0)], [RuntimeError], ["signal", "raise"])
+
+
 @pytest.mark.usefixtures("stub_commands")
 def test_the_handler_takes_the_command_in_flight_once_so_the_exit_counts_one_terminated_command_total(
     cli: Callable[..., Any], otlp: FakeCollector, signal_recorder: _Recorder
@@ -379,6 +445,59 @@ def test_the_handler_takes_the_command_in_flight_once_so_the_exit_counts_one_ter
         command_exit_recorded(),
         metric_points(otlp.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name),
     ) == (0, [False, True], False, [({"command": "stub", "status": "terminated"}, 1.0)])
+
+
+def _duration_observations(payloads: list[dict[str, Any]]) -> list[tuple[dict[str, Any], int]]:
+    """Each `devops_cli_command_duration_seconds` point, as (labels, number of observations)."""
+    return [
+        (plain_attributes(point.get("attributes", [])), int(point["count"]))
+        for metric in exported_metrics(payloads)
+        if metric["name"] == COMMAND_DURATION.name
+        for point in metric["exponentialHistogram"]["dataPoints"]
+    ]
+
+
+@pytest.mark.usefixtures("failing_stub_commands")
+def test_a_sigterm_after_the_command_counted_its_exit_adds_no_second_count(
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A SIGTERM after the command counted its own exit and before the command clears its record
+    adds no `terminated` count and no second duration. The handler still ends the open span with
+    the status `terminated` (#9470). Here the signal comes as the failure record starts."""
+    import devops_cli.main as main_module
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    log_failed_command = main_module._log_failed_command
+
+    def sigterm_then_log(*args: Any, **kwargs: Any) -> None:
+        SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+        log_failed_command(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "_log_failed_command", sigterm_then_log)
+
+    result = cli("stub", "crash")
+
+    metrics = otlp.payloads(OtlpSignal.METRICS)
+    assert (
+        result.exit_code,
+        metric_points(metrics, COMMAND_TOTAL.name),
+        _duration_observations(metrics),
+        [
+            (span.name, span.attributes.get("cli.status"))
+            for span in otlp.spans
+            if span.name == "cli.stub"
+        ],
+        signal_recorder.kinds(),
+    ) == (
+        1,
+        [({"command": "stub", "status": "error"}, 1.0)],
+        [({"command": "stub"}, 1)],
+        [("cli.stub", "terminated")],
+        ["signal", "raise"],
+    )
 
 
 class _Collector(BaseHTTPRequestHandler):
@@ -424,6 +543,16 @@ class _CollectorServer(ThreadingHTTPServer):
     def command_total_points(self) -> list[tuple[dict[str, Any], float]]:
         """Each `devops_cli_command_total` point that the collector received."""
         return metric_points(self.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name)
+
+    def command_duration_labels(self) -> list[dict[str, Any]]:
+        """The labels of each `devops_cli_command_duration_seconds` point that the collector
+        received. The value of a point is a wall time, so a case compares only its labels."""
+        return [
+            labels
+            for labels, _seconds in metric_points(
+                self.payloads(OtlpSignal.METRICS), COMMAND_DURATION.name
+            )
+        ]
 
 
 @pytest.fixture
@@ -511,7 +640,8 @@ def test_sigterm_of_the_streamable_http_mcp_server_records_a_terminated_command_
     otlp_collector: _CollectorServer, served_port: int, tmp_path: Path
 ) -> None:
     """A `devops mcp serve --transport streamable-http` process that is not PID 1 and answered
-    `/healthz` exports a terminated count for `mcp` when SIGTERM ends it (#9219)."""
+    `/healthz` exports a terminated count and one duration point for `mcp` when SIGTERM ends it
+    (#9219)."""
     child = _start_devops(
         ["mcp", "serve", "--transport", "streamable-http", "--port", str(served_port)],
         otlp_collector,
@@ -524,9 +654,14 @@ def test_sigterm_of_the_streamable_http_mcp_server_records_a_terminated_command_
 
     returncode = _sigterm_child(child)
 
-    assert (returncode, otlp_collector.command_total_points()) == (
+    assert (
+        returncode,
+        otlp_collector.command_total_points(),
+        otlp_collector.command_duration_labels(),
+    ) == (
         -signal.SIGTERM,
         [({"command": "mcp", "status": "terminated"}, 1.0)],
+        [{"command": "mcp"}],
     )
 
 
@@ -536,7 +671,8 @@ def test_sigterm_of_the_service_serve_path_records_a_terminated_command_total(
     otlp_collector: _CollectorServer, served_port: int, tmp_path: Path
 ) -> None:
     """The `UvicornStarter` path of `devops serve` in a process that is not PID 1 and answered
-    `/healthz` exports a terminated count for `serve` when SIGTERM ends it (#9219)."""
+    `/healthz` exports a terminated count and one duration point for `serve` when SIGTERM ends it
+    (#9219)."""
     child = _start_devops(
         ["serve", "--port", str(served_port)],
         otlp_collector,
@@ -549,9 +685,14 @@ def test_sigterm_of_the_service_serve_path_records_a_terminated_command_total(
 
     returncode = _sigterm_child(child)
 
-    assert (returncode, otlp_collector.command_total_points()) == (
+    assert (
+        returncode,
+        otlp_collector.command_total_points(),
+        otlp_collector.command_duration_labels(),
+    ) == (
         -signal.SIGTERM,
         [({"command": "serve", "status": "terminated"}, 1.0)],
+        [{"command": "serve"}],
     )
 
 
@@ -561,7 +702,9 @@ def test_sigterm_of_the_stdio_mcp_server_records_one_terminated_command_total(
     otlp_collector: _CollectorServer, tmp_path: Path
 ) -> None:
     """A `devops mcp serve --transport stdio` process, which uvicorn does not run, exports exactly
-    one terminated count for `mcp` when SIGTERM ends it (#9219)."""
+    one terminated count and one duration point for `mcp` when SIGTERM ends it (#9219). SIGTERM
+    goes after the start line of the server, which the command writes while it is in flight: an
+    earlier line on stderr, such as a warning, comes before the record."""
     started = tmp_path / "stdio-stderr.txt"
     with started.open("w", encoding="utf-8") as stderr:
         child = _start_devops(
@@ -572,11 +715,16 @@ def test_sigterm_of_the_stdio_mcp_server_records_one_terminated_command_total(
             stdout=subprocess.DEVNULL,
             stderr=stderr,
         )
-    assert wait_while_running(lambda: _read(started) != "", child)
+    assert wait_while_running(lambda: MESSAGES.mcp.starting_stdio in _read(started), child)
 
     returncode = _sigterm_child(child)
 
-    assert (returncode, otlp_collector.command_total_points()) == (
+    assert (
+        returncode,
+        otlp_collector.command_total_points(),
+        otlp_collector.command_duration_labels(),
+    ) == (
         -signal.SIGTERM,
         [({"command": "mcp", "status": "terminated"}, 1.0)],
+        [{"command": "mcp"}],
     )

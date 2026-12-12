@@ -2,9 +2,11 @@
 
 The first tests read the sources of the checks offline: the `make` targets, the hooks of
 `.pre-commit-config.yaml`, the required jobs of `ci.yml` and the live-marked tests. They fail when a
-program that one of them needs is in neither `RUNNER_TOOLS` nor `NOT_IN_RUNNER`. The last tests run
-the check of a tool over the process fake. No test compares a tool version with the `Dockerfile`:
-the devtools image gives the version of each tool (#5585, #4361).
+program that one of them needs is in neither `RUNNER_TOOLS` nor `NOT_IN_RUNNER`. A test reads the
+`require_binary` calls of the roadmap steps and fails when a step needs a program that is not a
+tool of the image (#8889). The last tests run the check of a tool over the process fake. No test
+compares a tool version with the `Dockerfile`: the devtools image gives the version of each tool
+(#5585, #4361).
 """
 
 from __future__ import annotations
@@ -14,11 +16,14 @@ import importlib.metadata
 import re
 import shlex
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from devops_cli.core.binaries import require_binary
+from devops_cli.roadmap import steps
 from devops_cli.roadmap.runner_tools import (
     IMAGE_TOOLS,
     NOT_IN_RUNNER,
@@ -135,6 +140,51 @@ def test_each_binary_of_a_live_marked_test_is_held_or_left_out_with_a_reason() -
     needed = set(_live_binaries())
 
     assert (sorted(needed - DECIDED), "jq" in needed) == ([], True)
+
+
+def _step_required_programs() -> dict[str, set[str]]:
+    """The program of each `require_binary` call in the modules of the roadmap steps, with the
+    file and line of each call. A first argument that is not a string literal stays in the result
+    as its source text, so the test cannot pass on a call that it cannot read."""
+    found: dict[str, set[str]] = {}
+    for path in sorted(Path(steps.__file__).parent.rglob("*.py")):
+        for node in ast.walk(parse_python_file(path)):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            called = (
+                func.id
+                if isinstance(func, ast.Name)
+                else func.attr
+                if isinstance(func, ast.Attribute)
+                else ""
+            )
+            if called != require_binary.__name__:
+                continue
+            first = node.args[0] if node.args else None
+            program = (
+                first.value
+                if isinstance(first, ast.Constant) and isinstance(first.value, str)
+                else ast.unparse(first)
+                if first is not None
+                else "<no argument>"
+            )
+            found.setdefault(program, set()).add(f"{path.name}:{node.lineno}")
+    return found
+
+
+def test_each_program_that_a_step_requires_is_a_tool_of_the_image() -> None:
+    """A step of a Service Job stops when `require_binary` finds no program on PATH. The smoke
+    test of the runner image checks only the image tools of `RUNNER_TOOLS`. So a program that a
+    step requires, and that the table does not hold as an image tool, fails only in the cluster:
+    each docs-audit Job stopped on a program that the image did not hold (#8889)."""
+    required = _step_required_programs()
+    image = {tool.name for tool in IMAGE_TOOLS}
+
+    assert (
+        bool(required),
+        {program: sorted(calls) for program, calls in required.items() if program not in image},
+    ) == (True, {})
 
 
 # ── The two tables agree with each other and with the sources ───────────────────────────────

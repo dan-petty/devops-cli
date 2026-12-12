@@ -184,18 +184,74 @@ def _is_plain_helper(name: str, package: str, defines: Callable[[Path], bool]) -
     )
 
 
+def _parse_module(path: Path) -> ast.Module | None:
+    """The module at `path`, or None when it cannot be read or parsed."""
+    try:
+        return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    except OSError, SyntaxError, ValueError:
+        return None
+
+
+def _bound_names(tree: ast.Module) -> list[str]:
+    """Every name the module binds by a definition, an import or an assignment, at any depth,
+    `*` for a star import, whose names cannot be known; a superset of its module-level names."""
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.append(node.name)
+        elif isinstance(node, ast.alias):
+            names.append(node.asname or node.name.split(".")[0])
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.append(node.id)
+    return names
+
+
+def _binds_pytest_name(tree: ast.Module) -> bool:
+    """Whether the module binds a name pytest reads as a hook, defined or imported, or imports
+    `*`, whose names cannot be known."""
+    from devops_cli.config.constants import CONST_PYTEST_HOOK_PREFIX
+
+    return any(
+        name == "*" or name.startswith(CONST_PYTEST_HOOK_PREFIX) for name in _bound_names(tree)
+    )
+
+
+def _names_the_fixture_decorator(node: ast.AST, fixture_name: str) -> bool:
+    """Whether a node names pytest's fixture decorator: `pytest.fixture`, or the name imported by
+    `from pytest import fixture`; a docstring or a variable that holds a fixture file does not."""
+    match node:
+        case ast.Attribute(attr=name) | ast.alias(name=name):
+            return name == fixture_name
+    return False
+
+
+def _names_a_fixture_or_hook(tree: ast.Module) -> bool:
+    """Whether the module names pytest's fixture decorator or binds a `pytest_*` name."""
+    from devops_cli.config.constants import CONST_PYTEST_FIXTURE_NAME
+
+    return _binds_pytest_name(tree) or any(
+        _names_the_fixture_decorator(node, CONST_PYTEST_FIXTURE_NAME) for node in ast.walk(tree)
+    )
+
+
+def defines_fixture_or_hook(path: Path) -> bool:
+    """Whether the module at `path` names pytest's fixture decorator or binds a `pytest_*` name;
+    true when it cannot be read or parsed. Support registration holds every module it registers
+    to this check (#1312, #7577)."""
+    tree = _parse_module(path)
+    return tree is None or _names_a_fixture_or_hook(tree)
+
+
 def register_support_plugins(
     pluginmanager: pytest.PytestPluginManager, package: ModuleType
 ) -> None:
     """Register each submodule and subpackage of `package` that could give pytest a fixture or
     hook as a pytest plugin, so a fixture or hook one defines reaches every test. A plain helper,
-    which defines none the test selector sees and imports neither pytest nor another support
+    which defines none `defines_fixture_or_hook` sees and imports neither pytest nor another support
     module, is left for its importers to load (#1735). One registration imports and that fails to
     import fails the registration, named by `import_plugin`, and so do a test module or conftest
-    under the package, and a module in which pytest finds a fixture or hook that the test
-    selector's `defines_fixture_or_hook` does not, in a narrowed run as in the full one."""
-    from devops_cli.core.test_selection import defines_fixture_or_hook
-
+    under the package, and a module in which pytest finds a fixture or hook that
+    `defines_fixture_or_hook` does not."""
     prefix = f"{package.__name__}."
     for info in pkgutil.walk_packages(package.__path__, prefix):
         _refuse_a_test_file(info.name)

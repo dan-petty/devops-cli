@@ -186,7 +186,7 @@ repos:
         require_serial: true
         stages: [manual]
 
-      # Each push holds the latest `origin/main` (docs/SDLC.md, Branch Governance & Hierarchy;
+      # Each push holds the latest `origin/main` (docs/SDLC.md, Branch Governance and Hierarchy;
       # #4670). `check-merge-conflict` finds conflict markers in the files of a commit; this hook
       # finds a branch behind `main`, which has none. A branch that holds `main` merges into it
       # with no conflict. Only a `git push` of a branch sets `PRE_COMMIT_REMOTE_BRANCH` to
