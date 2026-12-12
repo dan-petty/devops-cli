@@ -28,7 +28,7 @@ The command output, the manifest and the token of the step change, so the change
 - `docs-audit-schedule`: the step args hold `--confirm`, and each run writes one result line.
 - `github-app-identity`: the pages-health step asks for its own token set, and the start check covers it.
 - `roadmap-implement-runner`: the hook scenario names a program in neither table.
-- `roadmap-stage/job`: the grades read the `prepare` and `publish` containers of a docs-audit runner Job, and no other container of a runner pod.
+- `roadmap-stage/job`: the grades name the containers that the selector leaves out, and the docs-audit Job as the only runner Job that writes a result line.
 
 ## Impact
 

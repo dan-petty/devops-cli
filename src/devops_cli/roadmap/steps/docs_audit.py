@@ -10,7 +10,8 @@ GitHub request.
 A check tool that fails, or whose output does not parse, stops the run with a `ToolExecutionError`
 that names the tool and the end of its output on one line (#9519). It never gives a finding or a
 clean audit. `devops docs check` exits 1 with its summary line for each kind of defect that it
-finds, so each defect line gives a finding of the page that it names.
+finds. A defect line gives a finding of the page that it names only when that page is in the clone
+and git does not ignore it.
 """
 
 from __future__ import annotations

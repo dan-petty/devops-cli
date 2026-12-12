@@ -788,9 +788,10 @@ def test_a_python_warning_line_of_the_docs_check_gives_no_finding(
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """A Python warning line on stderr names a file and a line, as a defect line does. A path out
-    of the clone, or in a folder that git ignores, such as the `.venv` that uv makes, is no page
-    of the repository: it gives no finding, and no host path goes into an issue (#8889)."""
+    """A Python warning line on stderr names a file and a line, as a defect line does. A warning
+    about a file out of the clone, or in a folder that git ignores, such as the `.venv` that uv
+    makes, names no page of the repository, so it gives no finding (#8889). A warning about a
+    file in the clone still gives one: a later item reads a structured docs check output."""
     assert docs_audit_module is not None
     (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
     (tmp_path / "src" / "devops_cli").mkdir(parents=True)
