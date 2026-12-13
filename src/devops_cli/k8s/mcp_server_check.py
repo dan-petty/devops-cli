@@ -25,7 +25,14 @@ CHECKED_TOOLS: Final[tuple[str, ...]] = (
     "k8s_pods",
     "argo_cd_applications_list",
     "grafana_dashboards_list",
+    "prometheus_query",
 )
+# The arguments of each checked tool that needs one. `vector(1)` reads no series, so its answer is
+# the same on each cluster (#9732).
+TOOL_ARGUMENTS: Final[dict[str, dict[str, Any]]] = {
+    "k8s_pods": {"namespace": DEFAULT_K8S_NAMESPACE},
+    "prometheus_query": {"expr": "vector(1)"},
+}
 
 _FORBIDDEN_RE: Final = re.compile(r'cannot\s+([a-z]+)\s+resource\s+"([^"]+)"', re.IGNORECASE)
 _ERROR_MARKERS: Final[tuple[str, ...]] = (
@@ -105,6 +112,12 @@ def plan_check(local_port: int, *, context: str | None = None) -> list[PlannedRe
             target=f"SubjectAccessReview (system:serviceaccount:{NAMESPACE}:{SERVICE_ACCOUNT} delete pods in {NAMESPACE})",
         )
     )
+    requests.append(
+        PlannedRequest(
+            method="POST",
+            target=f"SubjectAccessReview (system:serviceaccount:{NAMESPACE}:{SERVICE_ACCOUNT} get pods/log in {NAMESPACE})",
+        )
+    )
     return requests
 
 
@@ -129,9 +142,7 @@ def open_planning_tool_caller(
     from fastmcp.exceptions import FastMCPError
 
     def call_tool(tool_name: str) -> str:
-        args: dict[str, Any] = (
-            {"namespace": DEFAULT_K8S_NAMESPACE} if tool_name == "k8s_pods" else {}
-        )
+        args = dict(TOOL_ARGUMENTS.get(tool_name, {}))
         with forward_service(
             service=SERVICE,
             namespace=NAMESPACE,
@@ -161,13 +172,15 @@ def open_planning_tool_caller(
     return call_tool
 
 
-def check_service_account_readonly(
+def _allowed(
     auth_client: Any,
     *,
-    namespace: str = NAMESPACE,
-    service_account: str = SERVICE_ACCOUNT,
-) -> list[str]:
-    """Verify the ServiceAccount cannot `delete` `pods` in `namespace`."""
+    namespace: str,
+    service_account: str,
+    verb: str,
+    subresource: str | None = None,
+) -> bool:
+    """Whether a SubjectAccessReview allows `verb` on `pods` (or one of its subresources)."""
     from kubernetes import client as k8s_client
 
     review = k8s_client.V1SubjectAccessReview(
@@ -177,19 +190,55 @@ def check_service_account_readonly(
             user=f"system:serviceaccount:{namespace}:{service_account}",
             resource_attributes=k8s_client.V1ResourceAttributes(
                 namespace=namespace,
-                verb="delete",
+                verb=verb,
                 resource="pods",
+                subresource=subresource,
             ),
         ),
     )
     response = auth_client.create_subject_access_review(body=review)
     status = getattr(response, "status", None)
-    if bool(getattr(status, "allowed", False)):
+    return bool(getattr(status, "allowed", False))
+
+
+def check_service_account_readonly(
+    auth_client: Any,
+    *,
+    namespace: str = NAMESPACE,
+    service_account: str = SERVICE_ACCOUNT,
+) -> list[str]:
+    """Verify the ServiceAccount cannot `delete` `pods` in `namespace`."""
+    if _allowed(auth_client, namespace=namespace, service_account=service_account, verb="delete"):
         return [
             f"ServiceAccount system:serviceaccount:{namespace}:{service_account} "
             f"is allowed to delete pods in namespace '{namespace}'."
         ]
     return []
+
+
+def check_service_account_reads_pod_logs(
+    auth_client: Any,
+    *,
+    namespace: str = NAMESPACE,
+    service_account: str = SERVICE_ACCOUNT,
+) -> list[str]:
+    """Verify the ServiceAccount can `get` `pods/log`, which the tool `k8s_logs` reads (#9732).
+
+    The check asks the API server and does not call the tool: a line of a pod log is free text,
+    and a line that holds `error:` would fail the tool row with no fault of the server.
+    """
+    if _allowed(
+        auth_client,
+        namespace=namespace,
+        service_account=service_account,
+        verb="get",
+        subresource="log",
+    ):
+        return []
+    return [
+        f"ServiceAccount system:serviceaccount:{namespace}:{service_account} "
+        f"cannot get pods/log in namespace '{namespace}', so the tool k8s_logs gets HTTP 403."
+    ]
 
 
 def run_mcp_server_check(
@@ -218,19 +267,24 @@ def run_mcp_server_check(
             )
         )
 
-    rbac_problems = tuple(
-        check_service_account_readonly(
+    rbac_problems = (
+        *check_service_account_readonly(
             auth_client, namespace=namespace, service_account=service_account
-        )
+        ),
+        *check_service_account_reads_pod_logs(
+            auth_client, namespace=namespace, service_account=service_account
+        ),
     )
     return McpServerCheckReport(tool_rows=tuple(rows), rbac_problems=rbac_problems)
 
 
 __all__ = [
     "CHECKED_TOOLS",
+    "TOOL_ARGUMENTS",
     "McpServerCheckReport",
     "ToolCheckRow",
     "check_service_account_readonly",
+    "check_service_account_reads_pod_logs",
     "is_tool_error",
     "open_planning_tool_caller",
     "parse_forbidden_permission",

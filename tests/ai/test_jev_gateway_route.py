@@ -53,6 +53,7 @@ def _ask_jev_once(web: WebFake, monkeypatch: pytest.MonkeyPatch) -> Any:
         output_type=_IsBug,
         settings=settings,
         request_type="decision",
+        name="test_agent",
     )
     result = agent.run_sync(prompt_for_state({"report": "The page is blank after Pay."}))
     assert result.output.is_bug == pytest.approx(0.96)
@@ -92,6 +93,7 @@ def test_the_client_reads_the_answer_that_openrouter_adds_fields_to(
         output_type=_IsBug,
         settings=settings,
         request_type="decision",
+        name="test_agent",
     )
     result = agent.run_sync("The page is blank after Pay.")
 

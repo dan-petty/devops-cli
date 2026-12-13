@@ -79,7 +79,11 @@ def test_agent_run_sync_answers_twice_with_one_model(loopback_gateway: Settings)
     """Two `Agent.run_sync` runs reuse one `SystemOneModel` against a loopback keep-alive server."""
     model = create_jev_model(settings=loopback_gateway)
     agent = build_agent(
-        model, output_type=_BugOut, settings=loopback_gateway, request_type="decision"
+        model,
+        output_type=_BugOut,
+        settings=loopback_gateway,
+        request_type="decision",
+        name="test_agent",
     )
 
     try:
@@ -100,6 +104,7 @@ def test_fresh_models_from_settings_answer_across_runs(loopback_gateway: Setting
                 output_type=_BugOut,
                 settings=loopback_gateway,
                 request_type="decision",
+                name="test_agent",
             ).run_sync(PASSAGES[0])
             for model in models
         ]
@@ -117,7 +122,9 @@ def test_a_failing_request_raises_and_next_call_succeeds(loopback_gateway: Setti
     def broken(_messages: Any, _info: Any) -> Any:
         raise ValueError("no answer")
 
-    failing_agent = build_agent(FunctionModel(broken), output_type=_BugOut, request_type="decision")
+    failing_agent = build_agent(
+        FunctionModel(broken), output_type=_BugOut, request_type="decision", name="test_agent"
+    )
     with pytest.raises(ValueError, match="no answer"):
         failing_agent.run_sync("x")
 
@@ -128,6 +135,7 @@ def test_a_failing_request_raises_and_next_call_succeeds(loopback_gateway: Setti
             output_type=_BugOut,
             settings=loopback_gateway,
             request_type="decision",
+            name="test_agent",
         ).run_sync("x")
     finally:
         close_model_http_client(model)

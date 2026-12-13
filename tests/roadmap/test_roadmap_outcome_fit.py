@@ -477,16 +477,16 @@ def test_window_widening_to_28d_and_line_join(caplog: pytest.LogCaptureFixture) 
 def test_soft_cap_defaults_file_matches_repository_defaults() -> None:
     """Repository soft_cap_defaults.json parses and matches reviewed defaults."""
     from devops_cli.config.defaults import (
+        DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS,
         DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
         DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP,
-        DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS,
     )
     from devops_cli.roadmap.outcome_fit import SOFT_CAP_DEFAULTS_FILE, SoftCapDefaults
 
     data = json.loads(SOFT_CAP_DEFAULTS_FILE.read_text(encoding="utf-8"))
     parsed = SoftCapDefaults.model_validate(data)
     assert parsed.signals["implement.repair_rounds"].default == float(
-        DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS
+        DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS
     )
     assert parsed.signals["fix_conflict.soft_cap_rounds"].default == float(
         DEFAULT_ROADMAP_FIX_CONFLICT_SOFT_CAP

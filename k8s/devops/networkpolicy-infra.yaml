@@ -1,5 +1,8 @@
-# Pods with component infra (infra-drift and infra-plan) connect to cluster nodes via SSH on TCP 22.
-# This policy adds to devops-default-perimeter-egress.
+# Pods that connect to cluster nodes via SSH on TCP 22. This policy adds to
+# devops-default-perimeter-egress. `infra-ssh-egress` names the drift pods, which carry the component
+# `infra`. `runner-infra-ssh-egress` names the runner pods of the infra rows, which carry the pod
+# label `roadmap.devops-cli/egress: infra-ssh` (#9286): their component is `roadmap-infra-plan` or
+# `roadmap-infra-apply`, so the first policy does not select them.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,6 +14,27 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/component: infra
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 192.168.1.0/24
+      ports:
+        - protocol: TCP
+          port: 22
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: runner-infra-ssh-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      roadmap.devops-cli/egress: infra-ssh
   policyTypes:
     - Egress
   egress:

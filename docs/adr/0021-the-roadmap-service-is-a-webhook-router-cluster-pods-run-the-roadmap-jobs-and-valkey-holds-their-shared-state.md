@@ -356,3 +356,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-11: Living detail moved to docs/TELEMETRY.md (#8023).
 
 2026-12-11: Fact out of date: OTLP series keep the service.instance.id of each pod; no pod label is dropped (#8023).
+
+2026-12-13: Fact out of date: section 8, row `fix-checks`, Rounds. The soft cap setting is `roadmap.fix_checks.soft_cap_rounds`, not `roadmap.implement.repair_rounds` (#9492).

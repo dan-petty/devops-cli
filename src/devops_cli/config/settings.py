@@ -152,6 +152,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
+    DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES,
@@ -1647,7 +1648,7 @@ class RoadmapImplementConfig(_EvaluateSettingsMixin):
         default=False,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
-        description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round. It is also the soft cap of the rounds of the step fix-checks",
+        description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round",
         default=DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS,
         ge=0,
     )
@@ -2114,6 +2115,12 @@ class RoadmapFixChecksConfig(_EvaluateSettingsMixin):
     max_wait_minutes: Annotated[int, Variable()] = Field(
         description="The longest time that a fix-checks Job waits suspended for a place of `roadmap.model_jobs` (#6018). The watch row of each repository deletes a waiting fix Job that is older, also the Job of a repository that left `service.repos`, and writes a log line. Such a Job holds no place. Keep it above 240, the cap of the deadline of a running model Job, so that a working watch row resumes each fix Job first",
         default=DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
+        ge=1,
+    )
+
+    soft_cap_rounds: Annotated[int, Variable()] = Field(
+        description="The soft cap of the rounds of the step fix-checks (#9492). The decision point `implement.repair_rounds` extends a round while the errors of the failed check fall. No value passes the hard cap of 5 rounds",
+        default=DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS,
         ge=1,
     )
 

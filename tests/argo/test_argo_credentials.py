@@ -90,18 +90,24 @@ def test_a_refused_token_is_replaced_and_the_request_is_sent_again(
 def test_a_refused_token_with_no_password_names_the_setting_and_the_command(
     settings: Settings, web: WebFake
 ) -> None:
-    """With no admin password, a 401 is one ArgoError that tells how to set the token."""
+    """With no admin password, a 401 is one ArgoError that tells how to set the token.
+
+    The MCP server pod reads the token of the account `mcp-server` (#9750), so the error also
+    names that credential and the README section that makes it.
+    """
     log = _argocd(web, data=_only_fresh)
 
     with pytest.raises(ArgoError) as caught:
         _request(settings)
 
     message = str(caught.value)
-    assert ("401" in message, "argocd.token" in message, "devops k8s sync-secrets" in message) == (
-        True,
-        True,
-        True,
-    )
+    assert (
+        "401" in message,
+        "argocd.token" in message,
+        "devops k8s sync-secrets" in message,
+        "argocd.mcp_token" in message,
+        "k8s/README.md" in message,
+    ) == (True, True, True, True, True)
     assert log == [("/api/v1/applications", "stale")]
 
 

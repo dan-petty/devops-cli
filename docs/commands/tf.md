@@ -304,14 +304,20 @@ devops tf graph [OPTIONS] <directory>
 
 ## `devops tf drift`
 
-**Detect live infrastructure drift from OpenTofu state and refresh plan.**
+**Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github.**
 
-Detect live infrastructure drift from OpenTofu state and refresh plan.
+Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github.
+
+The command reads the OpenTofu state and runs `tofu plan -refresh-only`. The report names the
+changed top-level attributes of each resource_drift entry, never their values. An entry of the
+provider integrations/github whose only changed attribute is etag is no drift. The report lists
+it as ignored (integrations/terraform-provider-github#3694).
 
 Exit codes:
     0: No drift detected and all checks passed.
-    1: State read error, plan error, failed check, or unknown check result.
-    2: Drift detected.
+    1: No state read, state read error, plan error, failed check, or unknown check result.
+    2: Drift detected: a counted resource_drift entry or an output change. The exit code 2 of
+       tofu plan alone is no drift.
 
 ```bash
 devops tf drift [OPTIONS] <directory>

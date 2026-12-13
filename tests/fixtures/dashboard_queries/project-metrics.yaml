@@ -11,13 +11,13 @@ tests:
     shape: snapshot_gauge
     interval: 15m
     input_series:
-      - series: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="github", indicator="major"}'
+      - series: 'devops_cli_upstream_service_status{job="roadmap-service", service="github", indicator="major"}'
         values: '2x8'
-      - series: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="github"}'
+      - series: 'devops_cli_upstream_service_status{job="roadmap-service", service="github"}'
         values: '_x8 2x40 0x48'
-      - series: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="cloudflare", indicator="major"}'
+      - series: 'devops_cli_upstream_service_status{job="roadmap-service", service="cloudflare", indicator="major"}'
         values: '2x8'
-      - series: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="cloudflare"}'
+      - series: 'devops_cli_upstream_service_status{job="roadmap-service", service="cloudflare"}'
         values: '_x8 2x40 1x48'
     promql_expr_test:
       # The last value of the last hour, not the worst value of an older series.
@@ -25,29 +25,26 @@ tests:
         ref_id: A
         variables:
           job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",repo="$repo",service="github"}[1h])'
+        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",service="github"}[1h])'
         eval_time: 24h
         exp_samples:
-          - labels: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="github"}'
+          - labels: 'devops_cli_upstream_service_status{job="roadmap-service", service="github"}'
             value: 0
       - panel: Cloudflare published service status
         ref_id: A
         variables:
           job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",repo="$repo",service="cloudflare"}[1h])'
+        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",service="cloudflare"}[1h])'
         eval_time: 24h
         exp_samples:
-          - labels: 'devops_cli_upstream_service_status{job="roadmap-service", repo="dan-petty/devops-cli", service="cloudflare"}'
+          - labels: 'devops_cli_upstream_service_status{job="roadmap-service", service="cloudflare"}'
             value: 1
       # A status sent more than 1 h before is not shown as the current status.
       - panel: GitHub published service status
         ref_id: A
         variables:
           job: roadmap-service
-          repo: dan-petty/devops-cli
-        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",repo="$repo",service="github"}[1h])'
+        expr: 'last_over_time(devops_cli_upstream_service_status{job="$job",service="github"}[1h])'
         eval_time: 26h
         exp_samples: []
 

@@ -911,6 +911,7 @@ def test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels() -> Non
         assert label in readme, f"Unbounded label {label!r} missing from k8s/README.md"
     for term in ("$__range", "$__rate_interval", "vector(0)", "histogram", "byFrameRefID"):
         assert term in readme, f"Rule term {term!r} missing from k8s/README.md"
+    assert "live label" in readme, "The live label rule is missing from k8s/README.md"
 
 
 def test_field_defaults_use_text_and_no_unit_fallback() -> None:

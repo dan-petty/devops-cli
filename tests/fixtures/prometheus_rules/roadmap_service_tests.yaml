@@ -66,42 +66,108 @@ tests:
         alertname: RoadmapServiceJobCreateRefused
         exp_alerts: []
 
-  - name: One throttle fires for 15 minutes; a workstation's throttle does not count
+  - name: A throttle wait of 2 s at a remaining ratio of 0.5 stays quiet
     interval: 1m
     input_series:
-      - series: 'devops_cli_github_throttle_wait_seconds{job="roadmap-service", resource="graphql"}'
-        values: '{{schema:0 sum:30 count:1 buckets:[1] offset:5}}'
-      - series: 'devops_cli_github_throttle_wait_seconds{job="devops-cli", resource="core"}'
-        values: '{{schema:0 sum:30 count:1 buckets:[1] offset:5}}'
+      # The rule reads the budget, not the wait: one wait of 2 s at a healthy budget needs no action.
+      - series: 'devops_cli_github_throttle_wait_seconds{job="roadmap-service", resource="core"}'
+        values: '{{schema:0 sum:2 count:1 buckets:[1] offset:5}}'
+      - series: 'devops_cli_github_rate_limit_remaining{job="roadmap-service", resource="core"}'
+        values: '2500x25'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="core"}'
+        values: '5000x25'
     alert_rule_test:
       - eval_time: 5m
         alertname: RoadmapServiceGitHubThrottled
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              resource: graphql
-            exp_annotations:
-              summary: "GitHub throttled graphql requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a graphql request of the roadmap Service or a stage Job with a rate limit, gave a 5xx for a read or a safe write, or ended the reply of a safe write early and did not apply the write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+        exp_alerts: []
       - eval_time: 20m
         alertname: RoadmapServiceGitHubThrottled
         exp_alerts: []
 
-  - name: A throttle of a stage Job fires
+  - name: A core budget of 0.05 fires at the 10th minute; code_search and a workstation stay out
     interval: 1m
     input_series:
-      - series: 'devops_cli_github_throttle_wait_seconds{job="roadmap-stage", instance="roadmap-stage", resource="core"}'
-        values: '{{schema:0 sum:30 count:1 buckets:[1] offset:5}}'
+      - series: 'devops_cli_github_rate_limit_remaining{job="roadmap-service", resource="core"}'
+        values: '250x25'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="core"}'
+        values: '5000x25'
+      # The normal low of code_search is 0.1, so the rule does not read it.
+      - series: 'devops_cli_github_rate_limit_remaining{job="roadmap-service", resource="code_search"}'
+        values: '500x25'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="code_search"}'
+        values: '5000x25'
+      # A workstation's budget counts for nothing.
+      - series: 'devops_cli_github_rate_limit_remaining{job="devops-cli", resource="core"}'
+        values: '10x25'
+      - series: 'devops_cli_github_rate_limit_limit{job="devops-cli", resource="core"}'
+        values: '5000x25'
     alert_rule_test:
-      - eval_time: 5m
+      - eval_time: 9m
+        alertname: RoadmapServiceGitHubThrottled
+        exp_alerts: []
+      - eval_time: 10m
         alertname: RoadmapServiceGitHubThrottled
         exp_alerts:
           - exp_labels:
-              severity: critical
+              severity: warning
+              job: roadmap-service
               resource: core
             exp_annotations:
-              summary: "GitHub throttled core requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a core request of the roadmap Service or a stage Job with a rate limit, gave a 5xx for a read or a safe write, or ended the reply of a safe write early and did not apply the write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+              summary: "Less than 10% of the GitHub core budget remains for roadmap-service"
+              description: "The remaining GitHub budget of the resource core for roadmap-service stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A low budget of a stage Job fires
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_github_rate_limit_remaining{job="roadmap-stage", instance="roadmap-stage", resource="graphql"}'
+        values: '100x25'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-stage", instance="roadmap-stage", resource="graphql"}'
+        values: '5000x25'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RoadmapServiceGitHubThrottled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-stage
+              resource: graphql
+            exp_annotations:
+              summary: "Less than 10% of the GitHub graphql budget remains for roadmap-stage"
+              description: "The remaining GitHub budget of the resource graphql for roadmap-stage stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A core budget with a sample each 15 minutes fires at the 10th minute
+    interval: 15m
+    input_series:
+      # The Service sends its series each 15 minutes, so a plain selector has no value for 10 of
+      # each 15 minutes. last_over_time over 30 minutes holds the condition through the gap.
+      - series: 'devops_cli_github_rate_limit_remaining{job="roadmap-service", resource="core"}'
+        values: '250x6'
+      - series: 'devops_cli_github_rate_limit_limit{job="roadmap-service", resource="core"}'
+        values: '5000x6'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: RoadmapServiceGitHubThrottled
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: RoadmapServiceGitHubThrottled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-service
+              resource: core
+            exp_annotations:
+              summary: "Less than 10% of the GitHub core budget remains for roadmap-service"
+              description: "The remaining GitHub budget of the resource core for roadmap-service stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
+      - eval_time: 40m
+        alertname: RoadmapServiceGitHubThrottled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: roadmap-service
+              resource: core
+            exp_annotations:
+              summary: "Less than 10% of the GitHub core budget remains for roadmap-service"
+              description: "The remaining GitHub budget of the resource core for roadmap-service stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
 
   - name: A row whose new error series reaches 3 fires; one more error of an older series does not
     interval: 1m

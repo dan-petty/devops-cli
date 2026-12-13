@@ -1468,6 +1468,11 @@ class DocGenerator:
             "stage and alternatives send model requests. The runner Job of an item sends",
             "implement. A request outside a row, such as one of a command line, sends other.",
             "The scoped update of an `issues` webhook delivery sends intake, the row of its job.",
+            "The three counters of a request also carry `request_type`: the kind of call, such as",
+            "`chat_structured`, `agent_run` or `judge`, so a row splits the tokens of its writer, its",
+            "investigation and its judge. The answer count carries `served`: the deployment model",
+            "that the gateway names in the reply header, else the reply group, so a deployment",
+            "change inside a group shows while `fallback` stays false.",
             "A reply that names its model adds 1 to the answer count, one time: an agent that",
             "`build_agent` makes, such as the run of a stage, refine or alternatives row, counts",
             "each request, and an implement step counts the replies of its run. A chat call of",
@@ -1475,6 +1480,8 @@ class DocGenerator:
             "splits into at most one series for each row that uses its model and other: 6 of",
             "them. In the 7 days to 2026-11-11, roadmap-service sent 53 series of the four",
             "(tokens 32, spend 8, requests 11, answers 2), so it sends at most 318 with the row.",
+            "That count held with the row label only, so it is a lower bound: each request type of",
+            "the 11 and each served deployment splits its series further.",
             "A runner Job and a command line send one row, so their series count does not change.",
             "",
             "---",
@@ -1492,11 +1499,12 @@ class DocGenerator:
             "(#9266).",
             "- **Service Spans**: Each row of a round of the roadmap Service runs in a "
             "`service.row <name>` span, and each item of the refine row in a "
-            "`service.item refine` span. Each of these spans is the root of a trace of its own. "
-            "It has one span link to the span that started it: the `service.job <repo>` span of "
-            "the round, or the row span. Tempo refuses the spans of a trace past its size limit, "
-            "and a root span ends last. Thus a trace of a whole round lost its root span (#9266). "
-            "Follow the link in Grafana to go from a row to its round. A refine run of the "
+            "`service.item refine` span. Each item of the alternatives row runs in a "
+            "`service.item alternatives` span. Each of these spans is the root of a trace of its "
+            "own. It has one span link to the span that started it: the `service.job <repo>` span "
+            "of the round, or the row span. Tempo refuses the spans of a trace past its size "
+            "limit, and a root span ends last. Thus a trace of a whole round lost its root span "
+            "(#9266). Follow the link in Grafana to go from a row to its round. A run of the "
             "command line starts no item span. A row or an item that ends because the Service "
             "stops has `service.result` `stopped` and no error status, as the round span "
             "(#9282).",

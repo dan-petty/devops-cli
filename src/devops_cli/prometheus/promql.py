@@ -203,6 +203,7 @@ class SeriesSelector:
 
     metric: str | None
     labels: frozenset[str] = frozenset()
+    positive_labels: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -265,20 +266,31 @@ def _read_matcher(matcher: list[_Token]) -> tuple[str | None, str | None]:
     return (_unquoted(matcher[2]) if is_equality else None), None
 
 
+def _constrains_its_label(matcher: list[_Token]) -> bool:
+    """Whether a matcher keeps the series of a label value, with `=` or `=~`."""
+    return len(matcher) == 3 and matcher[1].kind == "matcher" and matcher[1].text in {"=", "=~"}
+
+
 def _record_selector(
     tokens: list[_Token], open_index: int, metric: str | None, scan: _SelectorScan
 ) -> int:
     """Record the selector whose matchers open at `open_index`; return the index past them."""
     close_index = _index_after(tokens, open_index, "}")
     inside = [token for token in tokens[open_index + 1 : close_index] if token.text != "}"]
-    matchers = [
-        _read_matcher(list(matcher))
+    groups = [
+        list(matcher)
         for is_separator, matcher in itertools.groupby(inside, lambda token: token.text == ",")
         if not is_separator
     ]
+    matchers = [_read_matcher(group) for group in groups]
     named = [name for name, _ in matchers if name]
     labels = frozenset(label for _, label in matchers if label)
-    scan.selectors.append(SeriesSelector(metric or next(iter(named), None), labels))
+    positive = frozenset(
+        label
+        for group, (_, label) in zip(groups, matchers, strict=True)
+        if label is not None and _constrains_its_label(group)
+    )
+    scan.selectors.append(SeriesSelector(metric or next(iter(named), None), labels, positive))
     return close_index
 
 

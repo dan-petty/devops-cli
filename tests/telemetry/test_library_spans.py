@@ -91,6 +91,19 @@ def test_agent_spans_nest_under_the_row_span_with_token_usage(otlp: FakeCollecto
     ] == [("1200", "40", "1000"), ("1200", "40", "1000")]
 
 
+def test_an_agent_span_is_named_after_the_agent(otlp: FakeCollector) -> None:
+    """Verify an agent that `build_agent` builds with a name runs in a span of that name, so a
+    span query splits the runs of the rows (#9215)."""
+    model = resolve_pydantic_ai_model(FunctionModel(_call_the_tool_then_answer))
+    agent = build_agent(model, tools=[_lookup_item], name="stage")
+
+    with trace_span("service.job"):
+        agent.run_sync(PROMPT)
+
+    spans = {span.name: span for span in otlp.spans}
+    assert spans["invoke_agent stage"].parent_span_id == spans["service.job"].span_id
+
+
 def test_agent_spans_hold_no_prompt_or_tool_text_by_default(otlp: FakeCollector) -> None:
     """Verify the agent spans keep no prompt, tool argument or tool reply text by default."""
     _run_stage_agent()

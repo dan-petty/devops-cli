@@ -97,7 +97,7 @@ COMMANDS_TO_CLASSIFY = [
     (grafana_alert_rules_list, "request-plan"),
     (grafana_dashboards_get, "request-plan"),
     (grafana_dashboards_update, "request-plan"),
-    (grafana_dashboards_lint, "no-external-request"),
+    (grafana_dashboards_lint, "request-plan"),
     (grafana_dashboards_list, "request-plan"),
     (grafana_dashboards_sync, "request-plan"),
     (grafana_datasources_list, "request-plan"),
@@ -252,11 +252,11 @@ def test_dry_run_cli_executions(refuse_requests: list[str], tmp_path: Path) -> N
     assert res.exit_code == 0, f"grafana dashboards update --dry-run failed: {res.output}"
     assert "api/dashboards/db" in res.output
 
-    # 5. grafana dashboards lint (no-external-request: should run normally and find no json)
+    # 5. grafana dashboards lint (request-plan: plans its reads, finds no json)
     empty_dir = tmp_path / "dashboards"
     empty_dir.mkdir()
-    res = runner.invoke(app, ["grafana", "dashboards", "lint", str(empty_dir)])
-    assert res.exit_code == 0, f"grafana dashboards lint failed: {res.output}"
+    res = runner.invoke(app, ["grafana", "dashboards", "lint", str(empty_dir), "--dry-run"])
+    assert res.exit_code == 0, f"grafana dashboards lint --dry-run failed: {res.output}"
 
     # 6. grafana dashboards list
     res = runner.invoke(app, ["grafana", "dashboards", "list", "--dry-run"])

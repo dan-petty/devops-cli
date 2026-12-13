@@ -682,6 +682,12 @@ def test_refine_rules_since_is_later_than_2026_11_21() -> None:
     assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 11, 21, 13, 2, 6, tzinfo=UTC)
 
 
+def test_refine_rules_since_is_later_than_2026_12_09() -> None:
+    """A suspected block that names an open issue of another `service.repos` repository records a
+    blocker, so each item that waits under the older rules gets one new round (#9123)."""
+    assert constants.CONST_ROADMAP_REFINE_RULES_SINCE > datetime(2026, 12, 9, 13, 0, tzinfo=UTC)
+
+
 def test_wait_refs_ignores_cross_repo_pr_link_and_resolves_qualified_repo_refs() -> None:
     """Cross-repo PR/issue/discussion links and foreign `owner/name#n` do not watch the own repo (#7379)."""
     cross_pr = _wait_refs(
