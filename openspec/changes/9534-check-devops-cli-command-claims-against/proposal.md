@@ -27,7 +27,7 @@ None.
 
 - Code: `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `src/devops_cli/roadmap/steps/docs_audit.py`.
 - Tests: `tests/roadmap/steps/test_roadmap_step_docs_audit.py`.
-- No dependency, API, manifest, service or generated document changes. Each other repository keeps the runner resolver. The unclassified guides of devops-cli lose the command check, which #9534 accepts.
+- No dependency, API, manifest, service or generated document changes. Each other repository keeps the runner resolver. The unclassified guides of devops-cli lose the command check, which #9534 accepts. The summary-text comparison of `_check_stale_docs` is out of scope; issue #9546 covers it.
 
 ## Feasibility
 

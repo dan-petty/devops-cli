@@ -19,7 +19,7 @@ See `proposal.md` for the motivation. `_audit_span` sends each span that matches
 - No whole claims check in a subprocess of the clone.
 - No change to `command_resolver.py` or `docs/generator.py`.
 - No new coverage of the unclassified guides of devops-cli.
-- No change to the summary-text comparison of `_check_stale_docs` (`docs_audit.py:438`).
+- No change to the summary-text comparison of `_check_stale_docs` (`docs_audit.py:438`). Issue #9546 replaces the text parse and covers this site.
 
 ## Decisions
 
@@ -46,7 +46,7 @@ The tests go in `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, which hol
 
 - **The unclassified guides of devops-cli lose the command check.** `check_documented_argv` covers the prompt docs, the hand-written docs and `openspec/specs`, but not the unclassified guides, which only the claims call at `docs_audit.py:677` reads. The issue accepts the narrower coverage. Mitigation: the doc classes that `devops docs check` covers stay checked, and the claims check keeps the path and identifier checks of the guides.
 - **A repository that holds `src/devops_cli` but is not devops-cli also loses the command check.** The predicate is the one the step already uses for the other checks. The docs-audit set comes from the Service rows and is not countable from the tree; the count is unverified. Mitigation: a repository that holds the package runs its own `devops docs check`, which resolves the command lines in the clone.
-- **The summary-text comparison of `_check_stale_docs` stays.** `_check_stale_docs` compares the clone's output with `MESSAGES.docs.check_failed` of the runner (`docs_audit.py:438`). A runner older than the clone can fail on a changed message. The issue's comment names this second site; this change does not alter it. A follow-up item is needed.
+- **The summary-text comparison of `_check_stale_docs` stays.** `_check_stale_docs` compares the clone's output with `MESSAGES.docs.check_failed` of the runner (`docs_audit.py:438`). A runner older than the clone can fail on a changed message. The issue's comment names this second site; this change does not alter it. Issue #9546 replaces the text parse and covers this site.
 
 ## Migration Plan
 
@@ -54,4 +54,4 @@ No data migration. The release that holds the change makes the next docs-audit o
 
 ## Open Questions
 
-- The second site: should a follow-up item compare the summary line of `devops docs check` with the clone's own message, or drop the text comparison and read the exit code and the defect lines? This change does not alter the comparison, and the issue's proposed design does not cover it.
+- None. The second site, the summary-text comparison of `_check_stale_docs`, belongs to issue #9546, which replaces the text parse.
