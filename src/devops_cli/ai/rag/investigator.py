@@ -24,8 +24,9 @@ from pybreaker import (
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import resolve_rag_components
 from devops_cli.ai.rag.models import RAGContext
-from devops_cli.ai.rag.qdrant import qdrant_server_label
+from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError, qdrant_server_label
 from devops_cli.ai.rag.retriever import SemanticRetriever
+from devops_cli.ai.rag.scope import task_repository
 from devops_cli.config import settings as settings_mod
 from devops_cli.config.constants import (
     CONST_RAG_CIRCUIT_BREAKER_FAILURES,
@@ -53,13 +54,26 @@ _STOP_LOCK = threading.Lock()
 _RETRIEVER_LOCK = threading.Lock()
 # Set by the first lookup the embedding model answers.
 _RAG_SERVED = threading.Event()
-# Set by the first lookup that fails for any non-embedding reason.
+# Set by the first lookup that fails for a reason other than a missing index.
 _FAILURE_REPORTED = threading.Event()
+# Set by the first lookup that finds the index missing. A separate event keeps the warning of a
+# missing index from using up the warning of another failure, and the other way round.
+_MISSING_INDEX_REPORTED = threading.Event()
+# The most characters of an error text in a log line. A missing index is the one exception.
+_LOG_ERROR_CHARS = 256
+# The time at which the lookups may try a missing index again; None while no lookup found it missing.
+_INDEX_RETRY_AT: datetime | None = None
 
 
 def _is_permanent_embeddings_error(exc: BaseException) -> bool:
     """Whether `exc` turns RAG off for the run, so that it does not count toward a pause."""
     return isinstance(exc, EmbeddingsError) and not exc.is_transient
+
+
+def _does_not_count_toward_pause(exc: BaseException) -> bool:
+    """Whether `exc` does not count toward a pause. A permanent embeddings error turns RAG off for
+    the run, and a missing index is remembered for one pause (`_remember_missing_index`)."""
+    return _is_permanent_embeddings_error(exc) or isinstance(exc, QdrantCollectionNotFoundError)
 
 
 class _PauseWarning(CircuitBreakerListener):
@@ -92,7 +106,7 @@ _LOOKUP_STATE = CircuitMemoryStorage(STATE_CLOSED)
 _LOOKUP_BREAKER = CircuitBreaker(
     fail_max=CONST_RAG_CIRCUIT_BREAKER_FAILURES,
     reset_timeout=CONST_RAG_CIRCUIT_BREAKER_PAUSE_SECONDS,
-    exclude=[_is_permanent_embeddings_error],
+    exclude=[_does_not_count_toward_pause],
     listeners=[_PauseWarning()],
     state_storage=_LOOKUP_STATE,
 )
@@ -148,17 +162,28 @@ _PROBE_COORDINATOR = _ProbeCoordinator()
 
 
 def _lookups_paused() -> bool:
-    """Whether the breaker is open and its cooldown runs, so that a lookup sends no request.
+    """Whether lookups send no request: the breaker is open and its cooldown runs, or a lookup
+    found the index missing less than one pause ago.
 
     pybreaker moves an open breaker to half-open only at the first call after the cooldown, so the
     check reads the time at which the breaker opened.
     """
+    now = datetime.now(UTC)
+    if _INDEX_RETRY_AT is not None and now < _INDEX_RETRY_AT:
+        return True
     opened_at = _LOOKUP_STATE.opened_at
     return (
         _LOOKUP_STATE.state == STATE_OPEN
         and opened_at is not None
-        and datetime.now(UTC) < opened_at + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
+        and now < opened_at + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
     )
+
+
+def _remember_missing_index() -> None:
+    """Send no request for one pause: a missing index does not come back by trying again, and a
+    lookup that tries sends an embedding request before the store answers."""
+    global _INDEX_RETRY_AT
+    _INDEX_RETRY_AT = datetime.now(UTC) + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
 
 
 def _probe_required() -> bool:
@@ -169,12 +194,14 @@ def _probe_required() -> bool:
 
 def clear_investigation_cache() -> None:
     """Clear in-memory RAG investigation and retriever caches, and lift a run-wide RAG stop."""
-    global _RETRIEVER_CACHE
+    global _RETRIEVER_CACHE, _INDEX_RETRY_AT
     _RETRIEVER_CACHE = None
+    _INDEX_RETRY_AT = None
     _INVESTIGATION_CACHE.clear()
     _RAG_STOPPED.clear()
     _RAG_SERVED.clear()
     _FAILURE_REPORTED.clear()
+    _MISSING_INDEX_REPORTED.clear()
     _LOOKUP_BREAKER.close()
     _PROBE_COORDINATOR.clear()
 
@@ -189,15 +216,28 @@ def _stop_rag_for_run(model: str, exc: EmbeddingsError) -> None:
     logger.warning(MESSAGES.rag.stopped_for_run.format(model=model, error=exc.message))
 
 
+def _log_error_text(exc: Exception) -> str:
+    """The masked text of `exc` for a log line, cut to `_LOG_ERROR_CHARS`. The text of a missing
+    index is fixed, holds no secret and ends with the fix, so it stays whole."""
+    text = redact_text(str(exc))
+    return text if isinstance(exc, QdrantCollectionNotFoundError) else text[:_LOG_ERROR_CHARS]
+
+
 def _report_lookup_failure(exc: Exception) -> None:
-    """Warn of the run's first failed lookup with its masked cause; log later ones at debug."""
+    """Warn of the first missing index and of the first other failed lookup of the run, each with
+    its masked cause. Log later ones of the same kind at debug level."""
+    reported = (
+        _MISSING_INDEX_REPORTED
+        if isinstance(exc, QdrantCollectionNotFoundError)
+        else _FAILURE_REPORTED
+    )
     with _STOP_LOCK:
-        first = not _FAILURE_REPORTED.is_set()
-        _FAILURE_REPORTED.set()
+        first = not reported.is_set()
+        reported.set()
     if first:
-        logger.warning(MESSAGES.rag.lookup_failed.format(error=redact_text(str(exc))[:256]))
+        logger.warning(MESSAGES.rag.lookup_failed.format(error=_log_error_text(exc)))
     else:
-        logger.debug("RAG investigation skipped due to error: %s", redact_text(str(exc))[:256])
+        logger.debug("RAG investigation skipped due to error: %s", _log_error_text(exc))
 
 
 def _cached_retriever_if_valid(now: float) -> SemanticRetriever | None:
@@ -209,10 +249,13 @@ def _cached_retriever_if_valid(now: float) -> SemanticRetriever | None:
     return None
 
 
-def _get_or_create_retriever(
-    st: Settings, top_k: int | None, score_threshold: float | None
-) -> SemanticRetriever | None:
-    """Get or create cached SemanticRetriever instance."""
+def _get_or_create_retriever(st: Settings) -> SemanticRetriever | None:
+    """Get or create the cached retriever of the one RAG collection.
+
+    The retriever holds the collection and the settings default only. Each lookup gives its own
+    `top_k` and reads the scope of its run, so a lookup never takes a value of the lookup that built
+    the retriever.
+    """
     global _RETRIEVER_CACHE
     now = time.monotonic()
     valid = _cached_retriever_if_valid(now)
@@ -236,18 +279,11 @@ def _get_or_create_retriever(
             )
             return None
 
-        eff_top_k = top_k if top_k is not None else st.ai.rag.top_k
-        eff_threshold = (
-            score_threshold if score_threshold is not None else st.ai.rag.score_threshold
-        )
-
         retriever = SemanticRetriever(
             qdrant=components.qdrant,
             embedder=components.embedder,
-            code_collection=components.code_collection,
-            docs_collection=components.docs_collection,
-            default_top_k=eff_top_k,
-            default_score_threshold=eff_threshold,
+            collection=components.collection,
+            default_top_k=st.ai.rag.top_k,
         )
         _RETRIEVER_CACHE = (now, retriever)
         return retriever
@@ -259,7 +295,6 @@ def _retrieve(
     *,
     persona: str | None,
     top_k: int | None,
-    score_threshold: float | None,
     project: str | None,
     language: str | None,
     category: str | None,
@@ -270,7 +305,7 @@ def _retrieve(
     if _RAG_STOPPED.is_set() or _lookups_paused():
         return None
 
-    retriever = _get_or_create_retriever(st, top_k, score_threshold)
+    retriever = _get_or_create_retriever(st)
     if retriever is None:
         return None
     search = functools.partial(
@@ -279,7 +314,6 @@ def _retrieve(
         search_query,
         persona=persona,
         top_k=top_k,
-        score_threshold=score_threshold,
         project=project,
         language=language,
         category=category,
@@ -297,7 +331,6 @@ def _search(
     *,
     persona: str | None,
     top_k: int | None,
-    score_threshold: float | None,
     project: str | None,
     language: str | None,
     category: str | None,
@@ -315,7 +348,6 @@ def _search(
                     search_query,
                     persona=persona,
                     top_k=top_k,
-                    score_threshold=score_threshold,
                     project=project,
                     language=language,
                 )
@@ -323,7 +355,6 @@ def _search(
                 ctx = retriever.retrieve_context(
                     search_query,
                     top_k=top_k,
-                    score_threshold=score_threshold,
                     project=project,
                     language=language,
                     category=category,
@@ -332,11 +363,13 @@ def _search(
                 )
     except CircuitBreakerError:
         return None
+    except QdrantCollectionNotFoundError as exc:
+        _remember_missing_index()
+        _report_lookup_failure(exc)
+        return None
     except EmbeddingsError as exc:
         if not exc.is_transient:
             _stop_rag_for_run(retriever.embedder.model, exc)
-        return None
-    except Exception:  # noqa: BLE001
         return None
     _RAG_SERVED.set()
     return ctx
@@ -381,7 +414,6 @@ def investigate_rag_context(
     persona: str | None = None,
     settings: Settings | None = None,
     top_k: int | None = None,
-    score_threshold: float | None = None,
     project: str | None = None,
     language: str | None = None,
     category: str | None = None,
@@ -396,7 +428,9 @@ def investigate_rag_context(
     transient failures, a circuit breaker pauses RAG lookups for 60 seconds; afterwards, a single
     lookup probes to resume lookups once healthy, and a probe that fails pauses them for 60 seconds
     more. Lookups that arrive concurrently while no lookup has succeeded wait for the probe's
-    outcome, running concurrently on success and skipping on failure.
+    outcome, running concurrently on success and skipping on failure. A store with no RAG
+    collection counts toward no pause: the lookups send no request for 60 seconds, then one
+    lookup tries again. The process warns once with the fix, and later reports go to debug.
 
     Returns:
         RAGContext if the vector store is available and matching chunks are retrieved;
@@ -410,9 +444,11 @@ def investigate_rag_context(
     if not st.ai.rag.enabled:
         return None
 
+    # The task repository decides which private chunks a lookup reads, so a result of one scope is
+    # never the cached result of another.
     cache_key = (
-        f"{clean_query}|{persona}|{top_k}|{score_threshold}|{project}|"
-        f"{language}|{category}|{file_filter}|{max_chars}"
+        f"{clean_query}|{persona}|{top_k}|{project}|"
+        f"{language}|{category}|{file_filter}|{max_chars}|{task_repository()}"
     )
     now = time.monotonic()
     cached = _INVESTIGATION_CACHE.get(cache_key)
@@ -429,7 +465,6 @@ def investigate_rag_context(
                 clean_query[:DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS],
                 persona=persona,
                 top_k=top_k,
-                score_threshold=score_threshold,
                 project=project,
                 language=language,
                 category=category,

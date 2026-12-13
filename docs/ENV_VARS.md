@@ -20,7 +20,6 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_OLLAMA_URLS` | `ai.ollama_urls` | No | Ollama service URLs (comma-separated) |
 | `DEVOPS_CLI_AI_PROVIDER` | `ai.provider` | No | AI provider (ollama \| claude \| copilot \| openai) |
 | `DEVOPS_CLI_AI_RAG_ENABLED` | `ai.rag.enabled` | No | Retrieve related code and documents from the Qdrant index for AI tasks |
-| `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` | `ai.rag.score_threshold` | No | Lowest score, from 0 to 1, of a result that a RAG retrieval keeps |
 | `DEVOPS_CLI_AI_RAG_TOP_K` | `ai.rag.top_k` | No | Number of results that a RAG retrieval returns |
 | `DEVOPS_CLI_AI_REASONING_EFFORT` | `ai.reasoning_effort` | No | AI reasoning effort level (none, minimal, low, medium, high, xhigh or max) |
 | `DEVOPS_CLI_AI_REFERENCE_EMBEDDING_MODEL` | `ai.reference_embedding_model` | No | Hosted embedding model whose genai-prices price values the local embedding tokens in the AI spend reports |
@@ -347,7 +346,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS` | `service.github_app.installation_ids` | No | Map from GitHub owner login (case-insensitive) to the App's installation ID on that account |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` | `service.github_app.private_key` | 🔒 Yes | PEM private key of the GitHub App (stored in OS keyring). A process whose environment holds it acts as the App |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | `service.github_app.slug` | No | Slug of the GitHub App; its bot's login is `<slug>[bot]` |
-| `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | `service.github_app.token_repository` | No | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation |
+| `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | `service.github_app.token_repository` | No | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation. It also names the task repository of the RAG search of the process |
 | `DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET` | `service.github_app.webhook_secret` | 🔒 Yes | HMAC-SHA256 webhook secret for incoming GitHub App webhooks |
 | `DEVOPS_CLI_SERVICE_GITHUB_CONTENT_REQUESTS_PER_HOUR` | `service.github_content_requests_per_hour` | No | The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one hour in `valkey-roadmap`, under GitHub's secondary limit of 500 an hour |
 | `DEVOPS_CLI_SERVICE_GITHUB_CONTENT_REQUESTS_PER_MINUTE` | `service.github_content_requests_per_minute` | No | The most content-generating GitHub requests the Service and cluster Jobs of one GitHub App installation send together in any one minute in `valkey-roadmap`, under GitHub's secondary limit of 80 a minute |

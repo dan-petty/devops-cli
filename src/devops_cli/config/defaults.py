@@ -256,8 +256,6 @@ DEFAULT_HOMELAB_IPS: tuple[IPv4Address | IPv6Address, ...] = (
 
 # ── RAG & Vector Store Defaults ───────────────────────────────────────────────
 DEFAULT_QDRANT_URL = "http://localhost:6333"
-DEFAULT_RAG_COLLECTION = "devops_rag"
-DEFAULT_RAG_DOCS_COLLECTION = "devops_rag"
 DEFAULT_RAG_LIBRARIES_COLLECTION = "devops_libraries"
 DEFAULT_RAG_RESEARCH_COLLECTION = "devops_research"
 DEFAULT_RESEARCH_EXPIRY_DAYS = 30
@@ -301,7 +299,6 @@ DEFAULT_RAG_EMBEDDING_INCREASE_LATENCY_RATIO: float = 0.5
 DEFAULT_RAG_EMBEDDING_INCREASE_COOLDOWN_SECONDS: float = DEFAULT_RAG_EMBEDDING_TIMEOUT
 DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS: int = 604800  # 7 days TTL for cached chunk embeddings
 DEFAULT_RAG_TOP_K: int = 5
-DEFAULT_RAG_SCORE_THRESHOLD: float = 0.35
 DEFAULT_RAG_CHUNK_SIZE: int = 2400
 DEFAULT_RAG_CHUNK_OVERLAP: int = 240
 DEFAULT_RAG_CACHE_DIR = DEFAULT_RAG_DATA_DIR
@@ -470,9 +467,6 @@ DEFAULT_TRUNCATION_SUFFIX: str = "\n...[truncated due to context budget]"
 DEFAULT_RAG_MAX_CHARS: int = 32000
 DEFAULT_RAG_INVESTIGATION_MAX_CHARS: int = 24000
 DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS: int = 2048  # Longer lookup queries are cut
-DEFAULT_RAG_KB_SYNC_FAILURE_COOLDOWN_SECONDS: Final[float] = (
-    1800.0  # 30-minute cooldown on KB rebuild failure
-)
 # `qdrant.timeout`: how long each Qdrant request, a search or an indexing upsert or delete, waits
 # per attempt. 60 s is too short for a homelab Qdrant search; 300 to 600 s suits one (#975).
 DEFAULT_QDRANT_TIMEOUT_SECONDS: float = 300.0

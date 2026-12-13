@@ -15,14 +15,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from devops_cli.ai.rag.chunker import SemanticChunker
-from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name
+from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name, rag_collection_name
+from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.defaults import (
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
     DEFAULT_RAG_CACHE_DIR,
 )
 from devops_cli.core.process import run_subprocess
-from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import RAG_DRIFT_DETECTED, RAG_DRIFT_SCORE, emit
 
@@ -193,40 +193,12 @@ def _scan_all_files(
 
 
 def _count_collection_project_points(qdrant: Any, coll: str, project: str) -> int:
-    """Count points for a specific project in a single collection."""
-    if hasattr(qdrant, "count_points"):
-        try:
-            cnt = qdrant.count_points(coll, filter_payload={"project_name": project})
-            if isinstance(cnt, int):
-                return cnt
-        except (
-            DevOpsCLIError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            KeyError,
-            AttributeError,
-            TypeError,
-        ) as exc:
-            logger.debug("Failed counting points for %s in %s: %s", project, coll, exc)
-            return 0
-    if hasattr(qdrant, "get_collection_info"):
-        try:
-            info = qdrant.get_collection_info(coll)
-            if isinstance(info, dict):
-                pts = info.get("points_count", 0)
-                return int(pts) if isinstance(pts, (int, float)) else 0
-        except (
-            DevOpsCLIError,
-            OSError,
-            RuntimeError,
-            ValueError,
-            KeyError,
-            AttributeError,
-            TypeError,
-        ) as exc:
-            logger.debug("Failed fetching collection info for %s: %s", coll, exc)
-    return 0
+    """Count the points of `project` in the collection `coll`.
+
+    Raises:
+        QdrantClientError: Qdrant failed the count. A failed count is no count of zero.
+    """
+    return int(qdrant.count_points(coll, filter_payload={"project_name": project}))
 
 
 def _inspect_qdrant_drift(
@@ -244,8 +216,7 @@ def _inspect_qdrant_drift(
         return stale_files
 
     updated_stale = list(stale_files)
-    collections = tuple(dict.fromkeys((indexer.code_collection, indexer.docs_collection)))
-    qdrant_points = sum(_count_collection_project_points(qdrant, c, project) for c in collections)
+    qdrant_points = _count_collection_project_points(qdrant, indexer.collection, project)
 
     if qdrant_points == 0 and active_paths:
         updated_stale = sorted(set(updated_stale) | active_paths)
@@ -265,7 +236,9 @@ class RAGDriftDetector:
     ) -> None:
         self.root_dir = Path(root_dir).resolve()
         self.cache_dir = cache_dir
-        self.indexer = indexer or WorkspaceIndexer(cache_dir=cache_dir)
+        self.indexer = indexer or WorkspaceIndexer(
+            collection=rag_collection_name(), cache_dir=cache_dir
+        )
         self.project = project or detect_project_name(self.root_dir, self.root_dir)
 
     def detect_drift(
@@ -327,8 +300,19 @@ class RAGDriftDetector:
             logger.info(
                 "Auto-syncing RAG index for %s (drift: %s)", self.project, report.drift_score
             )
-            stored = self.indexer.read_project_state(self.project)
-            vis = stored.get("visibility") or "public"
+            # A project with no stored visibility is private until an ingest pass reads its
+            # visibility: a public point is visible to every task. A read that fails leaves the
+            # visibility unknown, so it gives the same outcome and a warning.
+            try:
+                stored = self.indexer.read_project_state(self.project)
+            except QdrantClientError as exc:
+                logger.warning(
+                    "Stored visibility of %s is unknown, so the sync indexes it as private: %s",
+                    self.project,
+                    exc,
+                )
+                stored = {}
+            vis = stored.get("visibility") or "private"
             index_res = self.indexer.index_workspace(
                 self.root_dir,
                 project=self.project,
