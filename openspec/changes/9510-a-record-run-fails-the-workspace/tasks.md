@@ -32,11 +32,15 @@ Kind: behavior. Reads: `tests/support/workspace_tripwire.py`,
     process carries the mark across to the controller. Register the mark with
     `pytester.makeini`, write a test with the `record` mark that rewrites a committed
     `tests/fixtures/recorded.json`, and start the run with `-m record` and `-n 1`. Assert that the
-    run exits 0 and that its output holds no `TRIPWIRE FAILURE` line.
+    run exits 0 and that its output holds no `TRIPWIRE FAILURE` line. Mark the test
+    `@pytest.mark.live("python")`, as `test_tripwire_fails_when_test_writes_under_const_config_dir`
+    is marked, because `runpytest_subprocess` starts a real python child and the hermetic floor
+    refuses that child without the mark.
   - `test_a_normal_test_that_writes_a_tracked_fixture_fails_the_tripwire`: the same run without the
     `record` mark and without `-m record`, and assert that it exits
     `pytest.ExitCode.TESTS_FAILED` with `tests/fixtures/recorded.json (modified by tests)` in its
-    output.
+    output. Mark this test `@pytest.mark.live("python")` too, for the same reason. Each of the two
+    subprocess tests takes about 1 minute under load.
   - Verification: `$ uv run pytest -n 4 tests/config/test_isolation_tripwire.py`
 - [ ] 1.2 Implement the two decisions of `design.md` in `tests/support/workspace_tripwire.py`. Add
   `_RECORD_FIXTURE_PARTS`, `_RECORD_RUN_MARKER` and `_is_record_fixture_path`, take

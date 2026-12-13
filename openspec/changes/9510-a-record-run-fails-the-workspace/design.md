@@ -168,9 +168,11 @@ states the rule of this change (AGENTS.md rule 8).
   wanted result. A recorder that needs another directory asks for a decision in its own change.
 - **The marker stays for the run.** pytest makes a new basetemp for each run, so no later run reads
   it.
-- **The xdist `pytester` test costs time.** The probe took 10.7 s for `-n 1`. The test is the only
-  proof of the worker path, and it stays in `tests/config/test_isolation_tripwire.py` beside the
-  snapshot test of #8352.
+- **The xdist `pytester` test costs time.** The probe took 10.7 s for `-n 1`, and each of the two
+  subprocess tests takes about 1 minute under load. Each carries `@pytest.mark.live("python")`,
+  because the hermetic floor refuses a real python child without it. The test is the only proof of
+  the worker path, and it stays in `tests/config/test_isolation_tripwire.py` beside the snapshot
+  test of #8352.
 
 ## Migration Plan
 
