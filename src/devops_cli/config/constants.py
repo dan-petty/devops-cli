@@ -2801,6 +2801,24 @@ CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
 )
 # Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
 CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
+# The refresh drift that `devops tf drift` and the drift check of `devops tf converge` do not count:
+# for each provider, the attributes that can change alone. A `resource_drift` entry of the provider
+# is ignored when it has at least one changed top-level attribute and the set holds each one. An
+# entry with no changed attribute counts. The provider integrations/github (v6.13.0, legacy client)
+# keeps the HTTP ETag in the computed attribute `etag` of `github_repository_ruleset`. GitHub gives
+# each installation token its own ETag, so each new token refreshes `etag` with no change on GitHub
+# (integrations/terraform-provider-github#3694). #9771 removes this rule in this sequence (#9748):
+# 1. A provider release of integrations/github holds integrations/terraform-provider-github#3693.
+# 2. In dan-petty/homelab, the Renovate update to that release also sets `legacy_client = false` in
+#    the provider block of each `tf/github` root (dan-petty/homelab#1436).
+# 3. A `github-settings-drift` run with a new token exits 0 and lists no ignored entry. Then delete
+#    this constant and its rule, and keep the changed-attribute names.
+CONST_TF_DRIFT_IGNORED_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "registry.opentofu.org/integrations/github": frozenset({"etag"}),
+        "registry.terraform.io/integrations/github": frozenset({"etag"}),
+    }
+)
 
 # ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
 # Default roots that `devops tf converge` runs on, each with the repository that holds it.

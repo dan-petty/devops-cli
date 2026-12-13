@@ -177,12 +177,36 @@ class IaCState(BaseModel):
     outputs: dict[str, Any] = Field(default_factory=dict, description="Recorded output values")
 
 
+class IgnoredDrift(BaseModel):
+    """A `resource_drift` entry that drift detection does not count. It holds the names of the
+    changed attributes, never their values."""
+
+    address: str = Field(..., description="Resource address of the entry")
+    provider: str = Field(default="", description="Provider source of the entry")
+    attributes: list[str] = Field(
+        default_factory=list, description="Names of the changed top-level attributes"
+    )
+    reason: str = Field(default="", description="Why the entry does not count as drift")
+
+
 class PlanDriftResult(BaseModel):
     """Results from `tofu plan -refresh-only` and saved-plan `checks` inspection."""
 
     drifted: list[str] = Field(
         default_factory=list,
         description="Resource addresses with live attribute drift",
+    )
+    changed_attributes: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Names of the changed top-level attributes of each drifted address, no values",
+    )
+    ignored: list[IgnoredDrift] = Field(
+        default_factory=list,
+        description="`resource_drift` entries that do not count as drift",
+    )
+    output_changes: list[str] = Field(
+        default_factory=list,
+        description="Root output names whose refresh-only change is not no-op",
     )
     failed_checks: list[str] = Field(
         default_factory=list,
@@ -210,6 +234,18 @@ class IaCDriftReport(BaseModel):
     drifted: list[str] = Field(
         default_factory=list,
         description="Resources with attribute drift against live infrastructure",
+    )
+    changed_attributes: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Names of the changed top-level attributes of each drifted address, no values",
+    )
+    ignored: list[IgnoredDrift] = Field(
+        default_factory=list,
+        description="`resource_drift` entries that do not count as drift",
+    )
+    output_changes: list[str] = Field(
+        default_factory=list,
+        description="Root output names whose refresh-only change is not no-op",
     )
     failed_checks: list[str] = Field(
         default_factory=list,

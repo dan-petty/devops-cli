@@ -648,6 +648,9 @@ class TfErrorMessages:
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
     child_failed: str = "{command} stopped with exit code {code}: {detail}"
     child_no_output: str = "it wrote no output"
+    drift_plan_not_json: str = (
+        "{command} wrote no JSON object, so the drift of the saved plan cannot be read"
+    )
     converge_counts_refused: str = (
         "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
         "allows 0 to destroy, 0 replaces, and create/update changes only on resource types: "

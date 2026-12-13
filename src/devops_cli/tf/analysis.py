@@ -8,24 +8,26 @@ import re
 import subprocess
 import tempfile
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from devops_cli.config.constants import (
     CONST_TF_BACKEND_CACHE_KEY,
+    CONST_TF_DRIFT_IGNORED_ATTRIBUTES,
     CONST_TF_GRAPH_META_NODES,
     CONST_TF_NON_RESOURCE_NAMESPACES,
     CONST_TF_STATE_FILE_NAMES,
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.tools import SubprocessError
-from devops_cli.lang import ERRORS
+from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.tf import (
     IaCBlastRadius,
     IaCDriftReport,
     IaCState,
     IaCStateResource,
+    IgnoredDrift,
     PlanDriftResult,
 )
 
@@ -491,16 +493,86 @@ def _extract_drift_addr(item: dict[str, Any]) -> str:
     return str(item.get("address", "") or "")
 
 
-def _extract_drift_from_dict(data: dict[str, Any]) -> list[str]:
-    """Collect addresses from a static plan JSON structure."""
-    drifted: list[str] = []
-    for entry in data.get("resource_drift", []):
+def changed_attributes(before: Any, after: Any) -> list[str]:
+    """The names of the top-level attributes whose values differ between the `before` and the
+    `after` of a change. A side that is no object, such as the `null` after of a delete, counts as
+    an object with no attributes."""
+    old = before if isinstance(before, dict) else {}
+    new = after if isinstance(after, dict) else {}
+    return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
+
+
+def _ignored_reason(provider: str, attributes: list[str]) -> str:
+    """Why a `resource_drift` entry does not count as drift, or "" when it counts. An entry counts
+    unless it has at least one changed attribute and `CONST_TF_DRIFT_IGNORED_ATTRIBUTES` lets each
+    of them change alone for its provider."""
+    allowed = CONST_TF_DRIFT_IGNORED_ATTRIBUTES.get(provider, frozenset())
+    if not attributes or not allowed.issuperset(attributes):
+        return ""
+    return MESSAGES.tf.drift_ignored_reason.format(
+        attributes=", ".join(attributes), provider=provider
+    )
+
+
+def _resource_drift(data: dict[str, Any]) -> tuple[dict[str, list[str]], list[IgnoredDrift]]:
+    """Split the `resource_drift` entries of a saved plan into the counted addresses and the ignored
+    entries. Each counted address comes with the names of its changed attributes."""
+    counted: dict[str, list[str]] = {}
+    ignored: dict[str, IgnoredDrift] = {}
+    for entry in data.get("resource_drift") or []:
         if not isinstance(entry, dict):
             continue
-        addr = str(entry.get("address", "") or _extract_drift_addr(entry))
-        if addr:
-            drifted.append(addr)
-    return sorted(set(drifted))
+        address = str(entry.get("address", "") or _extract_drift_addr(entry))
+        if not address:
+            continue
+        change = entry.get("change")
+        change = change if isinstance(change, dict) else {}
+        attributes = changed_attributes(change.get("before"), change.get("after"))
+        provider = str(entry.get("provider_name", "") or "")
+        reason = _ignored_reason(provider, attributes)
+        if reason:
+            ignored[address] = IgnoredDrift(
+                address=address, provider=provider, attributes=attributes, reason=reason
+            )
+        else:
+            counted[address] = attributes
+    return dict(sorted(counted.items())), [ignored[address] for address in sorted(ignored)]
+
+
+def _extract_drift_from_dict(data: dict[str, Any]) -> list[str]:
+    """Collect the counted addresses from a static plan JSON structure."""
+    counted, _ignored = _resource_drift(data)
+    return list(counted)
+
+
+def parse_output_changes(raw_output: str | dict[str, Any]) -> list[str]:
+    """The names of the root outputs of saved `tofu show -json` data whose change is not `no-op`."""
+    data = _decode_json_dict(raw_output)
+    changes = data.get("output_changes") if data is not None else None
+    if not isinstance(changes, dict):
+        return []
+    return sorted(
+        str(name)
+        for name, change in changes.items()
+        if isinstance(change, dict) and (change.get("actions") or ["no-op"]) != ["no-op"]
+    )
+
+
+def drift_exit_code(result: PlanDriftResult) -> int:
+    """The exit code of a refresh-only drift plan: 1 for a plan error or a failed or unknown check,
+    2 for drift, else 0. Drift is a counted `resource_drift` entry or an output change that is not
+    `no-op`. The exit code 2 of `tofu plan` alone is no drift, because a change of an ignored
+    attribute also makes `tofu plan -detailed-exitcode` exit 2 (#9748)."""
+    if (
+        result.plan_error
+        or result.plan_returncode not in (0, 2)
+        or result.failed_checks
+        or result.unknown_checks
+    ):
+        return 1
+    if result.drifted or result.output_changes:
+        return 2
+    return 0
 
 
 def _drift_from_record(item: Any) -> list[str]:
@@ -625,11 +697,20 @@ def read_plan_drift(
                 ),
             )
 
-        stdout = show_res.stdout or ""
-        drifted = parse_plan_drift(stdout)
-        failed_checks, unknown_checks = parse_plan_checks(stdout)
+        # The exit code comes from the saved plan, so a plan that cannot be read is an error.
+        data = _decode_json_dict(show_res.stdout or "")
+        if data is None:
+            return PlanDriftResult(
+                plan_returncode=1,
+                plan_error=ERRORS.tf.drift_plan_not_json.format(command=" ".join(show_cmd[:3])),
+            )
+        counted, ignored = _resource_drift(data)
+        failed_checks, unknown_checks = parse_plan_checks(data)
         return PlanDriftResult(
-            drifted=drifted,
+            drifted=list(counted),
+            changed_attributes=counted,
+            ignored=ignored,
+            output_changes=parse_output_changes(data),
             failed_checks=failed_checks,
             unknown_checks=unknown_checks,
             plan_returncode=plan_res.returncode,
@@ -641,17 +722,24 @@ def detect_drift(
     *,
     directory: str = "",
     drifted_addresses: Sequence[str] | None = None,
+    changed: Mapping[str, list[str]] | None = None,
+    ignored: Sequence[IgnoredDrift] | None = None,
+    output_changes: Sequence[str] | None = None,
     failed_checks: Sequence[str] | None = None,
     unknown_checks: Sequence[str] | None = None,
     plan_error: str = "",
 ) -> IaCDriftReport:
     """Build a drift report from OpenTofu `resource_drift` and recorded state.
 
-    Accepts either an `IaCState` paired with `drifted_addresses`, a raw `tofu show -json`
-    mapping/string containing `resource_drift` (and optional `values`/`checks`), or `None` when
-    state is unavailable.
+    Accepts one of 3 inputs. An `IaCState` comes with the drift of `read_plan_drift`:
+    `drifted_addresses`, `changed`, `ignored` and `output_changes`. A raw `tofu show -json` mapping
+    or string holds `resource_drift`, and can hold `values`, `checks` and `output_changes`. `None`
+    means that the state is not available. An ignored entry is neither drifted nor in sync.
     """
     drifted_set = set(drifted_addresses or ())
+    changed_map = dict(changed or {})
+    ignored_map = {item.address: item for item in ignored or ()}
+    output_set = set(output_changes or ())
     failed_set = set(failed_checks or ())
     unknown_set = set(unknown_checks or ())
 
@@ -659,54 +747,53 @@ def detect_drift(
     if isinstance(state, (dict, str)):
         resolved_state = parse_show_state(state)
         drifted_set.update(parse_plan_drift(state))
+        data = _decode_json_dict(state)
+        if data is not None:
+            counted, found = _resource_drift(data)
+            changed_map.update(counted)
+            ignored_map.update((item.address, item) for item in found)
+        output_set.update(parse_output_changes(state))
         parsed_failed, parsed_unknown = parse_plan_checks(state)
         failed_set.update(parsed_failed)
         unknown_set.update(parsed_unknown)
     else:
         resolved_state = state
 
-    failed_list = sorted(failed_set)
-    unknown_list = sorted(unknown_set)
-
-    if resolved_state is None:
-        return IaCDriftReport(
-            directory=directory,
-            state_count=0,
-            drifted=sorted(drifted_set),
-            failed_checks=failed_list,
-            unknown_checks=unknown_list,
-            in_sync=[],
-            drift_detected=bool(drifted_set),
-            state_present=False,
-            plan_error=plan_error,
-        )
-
-    recorded_addresses = {
-        resource.address for resource in resolved_state.resources if resource.mode == "managed"
-    }
-    in_sync = sorted(recorded_addresses - drifted_set)
     drifted = sorted(drifted_set)
+    recorded_addresses = (
+        set()
+        if resolved_state is None
+        else {
+            resource.address for resource in resolved_state.resources if resource.mode == "managed"
+        }
+    )
 
     return IaCDriftReport(
         directory=directory,
         state_count=len(recorded_addresses),
         drifted=drifted,
-        failed_checks=failed_list,
-        unknown_checks=unknown_list,
-        in_sync=in_sync,
-        drift_detected=bool(drifted),
-        state_present=True,
+        changed_attributes={address: changed_map.get(address, []) for address in drifted},
+        ignored=[ignored_map[address] for address in sorted(ignored_map)],
+        output_changes=sorted(output_set),
+        failed_checks=sorted(failed_set),
+        unknown_checks=sorted(unknown_set),
+        in_sync=sorted(recorded_addresses - drifted_set - ignored_map.keys()),
+        drift_detected=bool(drifted or output_set),
+        state_present=resolved_state is not None,
         plan_error=plan_error,
     )
 
 
 __all__ = [
     "blast_radius_from_plan",
+    "changed_attributes",
     "compute_blast_radius",
     "detect_drift",
+    "drift_exit_code",
     "holds_local_resource_state",
     "is_directory_initialized",
     "parse_dot_graph",
+    "parse_output_changes",
     "parse_plan_checks",
     "parse_plan_drift",
     "parse_plan_graph",

@@ -1814,8 +1814,14 @@ class TfMessages:
     blast_radius_summary: str = "{address} impacts {impact} address(es); depends on {depends}."
     state_unavailable: str = "State unavailable (run tofu init)."
     drift_in_sync: str = "✓ Configuration and state agree on all {count} resource(s)."
-    drift_summary: str = "{drifted} drifted, {synced} in sync."
-    drift_plan_changes: str = "OpenTofu refresh-only plan reported changes."
+    drift_summary: str = "{drifted} drifted, {ignored} ignored, {synced} in sync."
+    drift_plan_changes: str = "The refresh-only plan changes these outputs: {outputs}."
+    drift_ignored_reason: str = (
+        "only {attributes} changed. The provider {provider} keeps a different value for each "
+        "token (integrations/terraform-provider-github#3694)."
+    )
+    drift_ignored: str = "Ignored: {reason}"
+    converge_drift_ignored: str = "  ignored drift: {address}: {reason}"
     drift_failed_checks: str = "Failed checks ({count}): {checks}"
     drift_unknown_checks: str = "Unknown checks ({count}): {checks}"
     init_success: str = "✓ OpenTofu initialization successful."
