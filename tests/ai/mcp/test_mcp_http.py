@@ -181,8 +181,9 @@ def test_the_token_comes_from_the_mcp_token_setting(monkeypatch: pytest.MonkeyPa
 def test_the_stop_grace_outlasts_each_tool_of_a_role_endpoint() -> None:
     """Deployment `mcp-server` waits `CONST_MCP_SERVER_STOP_GRACE_SECONDS` for the calls in
     flight before Kubernetes kills the pod, so each tool that a role endpoint serves must stop at
-    its own timeout first (#9765). A tool with no row of the exposure table is a tool of the
-    server module, whose longest timeout is `DEFAULT_MCP_TOOL_TIMEOUT_SECONDS`."""
+    its own timeout first (#9765). The wait for a command slot counts against that timeout. A
+    tool with no row of the exposure table is a tool of the server module; the test gives it
+    `DEFAULT_MCP_TOOL_TIMEOUT_SECONDS`, the longest timeout that a tool of that module may use."""
     from devops_cli.ai.mcp.roles import named_job_tools
     from devops_cli.config.constants import (
         CONST_MCP_EXPOSURE_TABLE,

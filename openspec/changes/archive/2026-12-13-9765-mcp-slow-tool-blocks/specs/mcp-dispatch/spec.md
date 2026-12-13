@@ -1,17 +1,27 @@
-## RENAMED Requirements
+## ADDED Requirements
 
-- FROM: `### Requirement: One command runs at a time by default`
-- TO: `### Requirement: Two commands run at the same time by default`
+### Requirement: The HTTP server runs two commands at the same time
+`devops mcp serve --transport streamable-http` SHALL run its tools on a dispatcher with `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` slots, and that value SHALL be 2, so one slow call does not hold back the calls of other clients. The stdio server SHALL keep `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` slots.
 
-## MODIFIED Requirements
-
-### Requirement: Two commands run at the same time by default
-The dispatcher SHALL run at most `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` commands at once, and that value SHALL be 2, so one slow call does not hold back the calls of other clients.
-
-#### Scenario: The default concurrency
-- **WHEN** a reader reads `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` in `src/devops_cli/config/defaults.py`
-- **THEN** the value is 2.
+#### Scenario: The HTTP server slots
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k http_slots` starts the streamable-http server with a stub transport
+- **THEN** the server installs a dispatcher with `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` slots before it serves, and a new dispatcher has `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` slots.
 
 #### Scenario: Two calls run at the same time
-- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k same_time` dispatches two commands whose children wait on one barrier for two parties
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k same_time` dispatches two commands on a dispatcher with `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` slots, and the children wait on one barrier for two parties
 - **THEN** both calls return their output, and the barrier does not break.
+
+#### Scenario: Two calls next to each other
+- **WHEN** after the release, an agent sends a JSON-RPC `tools/call` request for `gh_issue_view` to `/planning/mcp` with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`, 3 times alone and 3 times while a `gh_issue_triage` request runs
+- **THEN** each response is HTTP 200 with `isError` false, and the median time of the requests next to `gh_issue_triage` is less than 1.5 times the median time of the requests alone.
+
+### Requirement: The wait for a slot counts against the timeout of the call
+The dispatcher SHALL wait for a free slot for at most the timeout of the call, and SHALL give the child only the part of the timeout that the wait left. When no slot is free within the timeout, the call SHALL start no child and SHALL return exit code 124 and a message that names the command.
+
+#### Scenario: No free slot
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k no_free_slot` holds both slots and dispatches a third command with a timeout of 0.2 s
+- **THEN** the third call returns exit code 124 and `No command slot was free within 0.2 seconds: devops gh issue view 1`, and 2 children start.
+
+#### Scenario: The child gets the rest of the timeout
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k part_of_the_timeout` dispatches two commands with a timeout of 5 s on one slot
+- **THEN** the first child gets 5 s, and the second child gets more than 0 s and at most 4.6 s.

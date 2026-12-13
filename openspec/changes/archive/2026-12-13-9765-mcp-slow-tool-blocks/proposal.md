@@ -7,7 +7,8 @@ The MCP server runs one tool command at a time (`DEFAULT_MCP_MAX_CONCURRENT_COMM
 ## What Changes
 
 - `devops gh issue triage` reads the audit and the counts from one roadmap store.
-- `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` becomes 2.
+- New default `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` (2): `devops mcp serve --transport streamable-http` runs two tool commands at the same time. The stdio server keeps one slot (`DEFAULT_MCP_MAX_CONCURRENT_COMMANDS`).
+- A call waits for a slot for at most its timeout, and its child gets the part of the timeout that the wait left. When no slot is free within the timeout, the call returns exit code 124.
 - New constant `CONST_MCP_SERVER_STOP_GRACE_SECONDS` (330). Deployment `mcp-server` sets `terminationGracePeriodSeconds: 330`, and a test keeps the constant longer than the timeout of each role tool.
 - Deployment `mcp-server` requests 512Mi of memory, more than the server holds when it waits (about 355 MiB), and its memory limit becomes 1536Mi, which holds the server and two tool children.
 - docs/CLUSTER.md (MCP server) tells the slot count, the memory and the stop.
@@ -20,14 +21,14 @@ None.
 
 ### Modified Capabilities
 
-- `mcp-dispatch`: two commands run at the same time by default.
+- `mcp-dispatch`: the HTTP server runs two commands at the same time, and the wait for a slot counts against the timeout of the call.
 - `mcp-role-server`: the pod stops after the calls in flight.
 - `gh-issues-view`: triage reads one roadmap store.
 
 ## Impact
 
-- `src/devops_cli/commands/gh.py`, `src/devops_cli/config/defaults.py`, `src/devops_cli/config/constants.py`, `k8s/devops/mcp-server/deployment.yaml`, docs/CLUSTER.md, and the tests of the dispatcher, the HTTP server and the gh command. The change fits one pull request.
-- The stdio server on a workstation also runs two calls at once. Two calls in one git work tree can race on `.git/index.lock`; the role tools are read-only and run no git write.
+- `src/devops_cli/commands/gh.py`, `src/devops_cli/ai/mcp/dispatcher.py`, `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/config/defaults.py`, `src/devops_cli/config/constants.py`, `k8s/devops/mcp-server/deployment.yaml`, docs/CLUSTER.md, and the tests of the dispatcher, the HTTP server and the gh command. The change fits one pull request.
+- The stdio server on a workstation keeps one slot: there, two tool commands can race on `.git/index.lock` and on the config file (#8518).
 - After the release, the pod takes up to 330 s to stop when a call is in flight. A pod with no call in flight stops at once, because each endpoint is stateless and answers in JSON, so no stream stays open.
 
 ## Feasibility
