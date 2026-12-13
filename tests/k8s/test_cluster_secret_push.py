@@ -10,8 +10,9 @@ import base64
 import json
 import logging
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote, urlsplit
 
 import pytest
@@ -55,6 +56,9 @@ from tests.support.cluster_secret_fakes import (
 )
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
+
+if TYPE_CHECKING:
+    from tests.support.fakes.otlp import FakeCollector
 
 # The Secret table and the push command read the environment tree.
 pytestmark = pytest.mark.usefixtures("environment_repo")
@@ -797,14 +801,77 @@ def test_only_applies_one_secret_and_reads_only_its_source(
 
 
 def test_an_unknown_only_name_exits_2_listing_the_table(
-    cluster: FakeCluster, stub_keyring: FakeKeyring
+    cluster: FakeCluster, stub_keyring: FakeKeyring, cli: Callable[..., Any]
 ) -> None:
-    result = _push("--only", "llm/nope")
+    result = cli("k8s", "push-secrets", "--context", "test-ctx", "--only", "llm/nope")
     assert (result.exit_code, "llm/qdrant-api-key" in result.output, cluster.calls) == (2, True, [])
 
 
-def test_an_unknown_stack_exits_2(cluster: FakeCluster, stub_keyring: FakeKeyring) -> None:
-    assert _push("--stack", "nope").exit_code == 2
+def test_an_unknown_stack_exits_2(
+    cluster: FakeCluster, stub_keyring: FakeKeyring, cli: Callable[..., Any]
+) -> None:
+    assert cli("k8s", "push-secrets", "--context", "test-ctx", "--stack", "nope").exit_code == 2
+
+
+_PUSH_SPANS = ("cli.push-secrets", "cli.k8s")
+
+
+@pytest.mark.parametrize(
+    ("args", "values", "error", "exit_code", "line", "message"),
+    [
+        (
+            ["--stack", "devops"],
+            {},
+            "ClusterSecretPushError",
+            1,
+            "Cluster Secrets not pushed; nothing was written.",
+            "Missing or invalid sources:",
+        ),
+        (
+            ["--only", "llm/nope"],
+            None,
+            "ValidationError",
+            2,
+            "Unknown Secret: llm/nope.",
+            "Unknown Secret: llm/nope.",
+        ),
+        (
+            ["--stack", "nope"],
+            None,
+            "ValidationError",
+            2,
+            "Unknown stack 'nope'.",
+            "Unknown stack 'nope'.",
+        ),
+    ],
+    ids=["plan-reports-a-problem", "unknown-only-name", "unknown-stack"],
+)
+def test_the_span_of_each_push_refusal_names_the_error(
+    args: list[str],
+    values: dict[str, str] | None,
+    error: str,
+    exit_code: int,
+    line: str,
+    message: str,
+    cli: Callable[..., Any],
+    cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+    otlp: FakeCollector,
+) -> None:
+    """A refusal that the command printed and exited with no cause gave the spans of the command
+    and of its group the `error.type` `_OTHER` and no `error.message` (#9474). The command raises
+    the error, and the exit seam records its class and its masked message."""
+    _install(monkeypatch, cluster, keyring_store, values=FULL_KEYRING if values is None else values)
+
+    result = cli("k8s", "push-secrets", "--context", "test-ctx", *args)
+
+    spans = {span.name: span.attributes for span in otlp.spans}
+    assert (result.exit_code, line in " ".join(result.output.split())) == (exit_code, True)
+    assert [(name, spans[name].get("error.type")) for name in _PUSH_SPANS] == [
+        (name, error) for name in _PUSH_SPANS
+    ]
+    assert message in spans["cli.push-secrets"].get("error.message", "")
 
 
 def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
