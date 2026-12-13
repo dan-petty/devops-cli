@@ -15,6 +15,14 @@ The workstation keyring starts locked in each container session, and only a pers
 
    Enter the personal access token at the hidden prompt so `devops` stores it in the keyring under `gitea_token` rather than any config file.
 
+3. Make sure the token has these scopes. Gitea shows the scopes when you create the token under the user settings, in the section Applications.
+
+   | Scope | Why `devops repos remotes` needs it |
+   | :--- | :--- |
+   | `write:repository` | Create a repository, set its default branch and create branch protections. |
+   | `write:organization` | Create the organization of a clone when it does not exist yet. |
+   | `write:user` | Create a repository under the user login. This is the case when the owner of the clone has the same name as the Gitea login. The call is `POST /user/repos`. A token without this scope fails with HTTP 403. |
+
 ## Nine live checks
 
 Run checks 1 through 9 in sequence from the devcontainer after the pull request merges and record every output verbatim on issue #5000.
@@ -22,8 +30,8 @@ Run checks 1 through 9 in sequence from the devcontainer after the pull request 
 | # | Check | Command | Pass result | Failure note |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | Connect and verify credentials | `devops repos gitea connect --context <context>` | Exits 0 and prints the discovered `https://` URL, Gitea login, and server version; saves `gitea.url` and `gitea.username` without storing `gitea.token`. | If keyring is locked or missing `gitea.token`, stop and ask the owner to unlock the keyring and run `devops config set gitea.token`. If HTTP 302 or `cf-mitigated: challenge` occurs, check the `homelab-public-ip-bypass` Cloudflare Access policy. |
-| 2 | Configure remotes and protections | `devops repos remotes` | Exits 0 and reports every clone under `repos/` with both `origin` and `gitea` remotes, missing organizations/repos created, and branch protections applied. | Check Kubernetes context reachability, Gitea API scopes on the token, or remote URL mismatch if a clone skips `gitea`. |
-| 3 | Idempotent second run | `devops repos remotes` | Exits 0 and prints no created org, repo, or remote rows. | Inspect Gitea repository ownership or casing mismatch if the second run attempts creation again. |
+| 2 | Configure remotes and protections | `devops repos remotes` | Exits 0 and reports every clone under `repos/` with both `origin` and `gitea` remotes, missing organizations/repos created, branch protections applied, and `yes` in the `seeded` column. | Check Kubernetes context reachability, Gitea API scopes on the token (HTTP 403), or remote URL mismatch if a clone skips `gitea`. When the `seeded` column shows `failed`, the command exits 1 and prints the last lines of git stderr. A message that says a git hook of the clone failed means that a hook of the clone, such as `pre-push`, stopped the seed push. Fix the cause that the hook names, then run the command again. |
+| 3 | Idempotent second run | `devops repos remotes` | Exits 0, prints no created org, repo, or remote rows, shows `current` in the `seeded` column, starts no push, and leaves one pair of `credential.<url>.helper` entries in each clone (`git config --get-all credential.<url>.helper` prints two lines). | Inspect Gitea repository ownership or casing mismatch if the second run attempts creation again. |
 | 4 | Push and delete topic branch via HTTP | `GIT_TERMINAL_PROMPT=0 git push -u gitea HEAD:refs/heads/try/remote-check && GIT_TERMINAL_PROMPT=0 git push gitea :refs/heads/try/remote-check` | Both push and delete exit 0 without prompting for credentials (`GIT_TERMINAL_PROMPT=0`). | Failure indicates credential helper misconfiguration, missing write permission on the Gitea repository, or tunnel auth challenge. |
 | 5 | Largest clone push through tunnel | `devops repos remotes` (seed step on largest repository) | Largest repository seeds `main` to `gitea` cleanly through the tunnel without HTTP 413/504 or proxy timeout. | If large pack upload fails, check Cloudflare tunnel or Ingress client body / proxy timeout limits. |
 | 6 | Sync remotes without force | `devops repos sync` | Exits 0 and makes `origin/main` and `gitea/main` point to the identical commit SHA across clones. | Inspect non-fast-forward rejection if `gitea/main` diverged from `origin/main`; never force-push `main`. |

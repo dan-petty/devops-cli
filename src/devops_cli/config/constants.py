@@ -834,6 +834,8 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/node_modules/**",
 )
 CONST_GIT_REMOTE_ORIGIN: Final[str] = "origin"
+# The number of lines of git stderr that `devops repos remotes` prints when the seed push fails.
+CONST_GITEA_SEED_STDERR_TAIL_LINES: Final[int] = 12
 CONST_LLM_CACHE_DIR_NAME = "llm"
 # The prefix of an LLM response cache key.
 CONST_LLM_CACHE_KEY_PREFIX: Final[str] = "llm_"

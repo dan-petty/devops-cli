@@ -14,6 +14,7 @@ from devops_cli.http.entry import install_transport, remove_transport
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer
+from tests.support.gitea_clone import ScriptedClone
 
 
 @pytest.fixture(autouse=True)
@@ -358,69 +359,65 @@ def test_repos_clone_runs_gitea_ensure_step(
         ["git", "clone", "--", "https://github.com/myorg/newrepo.git", str(dest_dir)],
         ProcessAnswer(),
     )
-    # Ensure clone remotes git commands
-    git_fake.answer(
-        ["git", "-C", str(dest_dir), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-        ProcessAnswer(stdout="origin/main\n"),
-    )
-    git_fake.answer(
-        ["git", "-C", str(dest_dir), "remote", "-v"],
-        ProcessAnswer(stdout="origin https://github.com/myorg/newrepo.git (fetch)\n"),
-    )
-    git_fake.answer(
-        [
-            "git",
-            "-C",
-            str(dest_dir),
-            "remote",
-            "add",
-            "gitea",
-            "https://git.example.com/myorg/newrepo.git",
-        ],
-        ProcessAnswer(),
-    )
-    git_fake.answer(
-        [
-            "git",
-            "-C",
-            str(dest_dir),
-            "config",
-            "--add",
-            "credential.https://git.example.com.helper",
-            "",
-        ],
-        ProcessAnswer(),
-    )
-    git_fake.answer(
-        [
-            "git",
-            "-C",
-            str(dest_dir),
-            "config",
-            "--add",
-            "credential.https://git.example.com.helper",
-            "!devops repos gitea credential",
-        ],
-        ProcessAnswer(),
-    )
-    git_fake.answer(
-        ["git", "-C", str(dest_dir), "config", "checkout.defaultRemote", "origin"],
-        ProcessAnswer(),
-    )
-    git_fake.answer(
-        ["git", "-C", str(dest_dir), "config", "remote.gitea.tagOpt", "--no-tags"],
-        ProcessAnswer(),
-    )
-    git_fake.answer(
-        ["git", "-C", str(dest_dir), "push", "gitea", "refs/remotes/origin/main:refs/heads/main"],
-        ProcessAnswer(),
-    )
+    ScriptedClone(git_fake, dest_dir, origin_url="https://github.com/myorg/newrepo.git").install()
 
     result = cli(
         "repos", "clone", "https://github.com/myorg/newrepo.git", "--base-dir", str(repos_dir)
     )
     assert result.exit_code == 0
     assert any("/api/v1/orgs/myorg/repos" in call for call in gitea_calls)
+
+
+def test_repos_clone_failed_seed_warns_and_keeps_clone(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+    known_hosts: Path,
+) -> None:
+    """A seed push that a hook stops gives a warning with the cause, and the clone stays."""
+    _setup_config(keyring_store)
+
+    repos_dir = tmp_path / "repos"
+    dest_dir = repos_dir / "myorg" / "hookrepo"
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        url_str = str(request.url)
+        if "/api/v1/user" in url_str:
+            return httpx2.Response(200, json={"id": 1, "login": "alice", "username": "alice"})
+        if request.method == "POST" and "/branch_protections" in url_str:
+            return httpx2.Response(201, json={"rule_name": "main"})
+        if "/branch_protections" in url_str:
+            return httpx2.Response(200, json=[{"rule_name": "main"}])
+        if "/api/v1/orgs/myorg" in url_str or "/api/v1/repos/myorg/hookrepo" in url_str:
+            return httpx2.Response(
+                200, json={"id": 10, "name": "myorg", "private": True, "default_branch": "main"}
+            )
+        return httpx2.Response(404)
+
+    install_transport(lambda level: httpx2.MockTransport(handler))
+
+    git_fake.answer(
+        ["git", "clone", "--", "https://github.com/myorg/hookrepo.git", str(dest_dir)],
+        ProcessAnswer(),
+    )
+    ScriptedClone(
+        git_fake,
+        dest_dir,
+        origin_url="https://github.com/myorg/hookrepo.git",
+        push_failure=ProcessAnswer(
+            returncode=1,
+            stderr="ansible-lint....Failed\n- exit code: 2\nerror: failed to push some refs\n",
+        ),
+    ).install()
+
+    result = cli(
+        "repos", "clone", "https://github.com/myorg/hookrepo.git", "--base-dir", str(repos_dir)
+    )
+    assert result.exit_code == 0
+    assert "seed failed, a git hook of the clone failed" in result.output
+    assert "- exit code: 2" in result.output
 
 
 def test_repos_clone_gitea_failure_warns_and_keeps_clone(

@@ -143,7 +143,7 @@ def _ensure_gitea_remote_for_clone(repo_dir: Path, base_dir: Path, settings: Any
     from devops_cli.config.settings import get_gitea_token
     from devops_cli.gitea.client import GiteaClient
     from devops_cli.gitea.exceptions import GiteaAccessBlocked, GiteaError
-    from devops_cli.gitea.remotes import ensure_clone_remotes
+    from devops_cli.gitea.remotes import ensure_clone_remotes, seed_failure_message
 
     token = get_gitea_token(settings)
     if not token:
@@ -154,7 +154,9 @@ def _ensure_gitea_remote_for_clone(repo_dir: Path, base_dir: Path, settings: Any
         return
     try:
         with GiteaClient(settings.gitea.url, token) as client:
-            ensure_clone_remotes(repo_dir, base_dir, client, settings, dry_run=False)
+            result = ensure_clone_remotes(repo_dir, base_dir, client, settings, dry_run=False)
+        if result.seed.state == "failed":
+            print_warning(seed_failure_message(repo_dir.name, result.seed), prefix=False)
     except (GiteaError, GiteaAccessBlocked, subprocess.SubprocessError, OSError) as exc:
         print_warning(
             f"Gitea remote setup for {repo_dir.name} failed: {exc}",
@@ -466,8 +468,13 @@ def remotes(
 
     Setup:
     1. Set the keyring token: devops config set gitea.token
+       The token needs the scopes write:repository, write:organization and write:user.
     2. Connect to Gitea: devops repos gitea connect
     3. Configure remotes: devops repos remotes
+
+    You can run the command again: a second run changes nothing. When a seed push fails, the
+    table shows "failed", the command prints the last lines of git stderr and exits 1. The hooks
+    of the clone run on that push, as on any push.
 
     Traffic passes Cloudflare Access through the homelab-public-ip-bypass policy.
     Push iteration branches to Gitea with: git push -u gitea <topic>
