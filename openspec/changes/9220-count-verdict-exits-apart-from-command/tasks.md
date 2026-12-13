@@ -1,0 +1,57 @@
+# Tasks
+
+## 1. Verdict and usage status
+
+Kind: behavior.
+
+- [ ] 1.1 Add `tests/telemetry/test_command_status.py` with the cases of a verdict exit on both instruments, a Typer usage error, and a plain exit 1 with no verdict and no usage error. The verdict case uses `VerdictExit(2)`.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage"`
+- [ ] 1.2 Add `VerdictExit(typer.Exit)` and `COMMAND_STATUS` to `src/devops_cli/core/cli.py`. In `_record_cli_success` and `_record_cli_failure`, set the status to `ok`, `verdict`, `usage` or `error`, emit it on `devops_cli_subcommand_duration_seconds`, and set the same value on the span. In `src/devops_cli/main.py`, reset the variable before the command and read it for `cli.status` and `devops_cli_command_total`; record `usage` in the `typer.TyperException` branch. Keep `terminated` in `src/devops_cli/telemetry/sigterm_export.py`.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage"`
+- [ ] 1.3 Raise `VerdictExit` in `src/devops_cli/commands/pr.py` for the verdict codes of `pr monitor` (1, 2 and 3 in `_report_terminal_monitor_result` and `_handle_monitor_exit`) and `pr checks` (1 and 8 from `verdict.exit_code`). Leave the `gh` pass-through exits and the other `pr` commands as they are.
+  - Verification: `$ uv run pytest -n 4 tests/commands/test_pr.py`
+
+## 2. Caller and version labels
+
+Kind: behavior.
+
+- [ ] 2.1 Add the cases to `tests/telemetry/test_command_status.py` for two processes that share one `service.instance.id` and name two callers, and for a command total with the `version` label and a metric Resource with no `service.version`. The caller case clears `caller_label.cache_clear()` between the two reads.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "caller or version or resource"`
+- [ ] 2.2 Add the cached `caller_label()` to `src/devops_cli/telemetry/instruments.py`. Add `caller` to `_subcommand_labels` in `src/devops_cli/core/cli.py`, and add `caller` and `version` to `command_labels` in `src/devops_cli/telemetry/sigterm_export.py`. Keep `_METRIC_RESOURCE_KEYS` in `src/devops_cli/telemetry/tracer.py` unchanged. Update the `COMMAND_TOTAL` and `SUBCOMMAND_DURATION` descriptions.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "caller or version or resource"`
+- [ ] 2.3 Update the exact label sets in `tests/telemetry/test_sigterm_export.py` and `tests/telemetry/test_telemetry_instruments.py` for the `caller` and `version` labels.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry/test_sigterm_export.py tests/telemetry/test_telemetry_instruments.py`
+
+## 3. `--allow-draft` for `devops pr monitor`
+
+Kind: behavior.
+
+- [ ] 3.1 Add the failing tests: a unit case in `tests/github/test_merge_readiness.py` that a green draft is not a blocker with `allow_draft=True` and is one with `allow_draft=False`, and command cases in `tests/commands/test_pr.py` that a green draft exits 0 with `--allow-draft` and 2 without it.
+  - Verification: `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/commands/test_pr.py -k allow_draft`
+- [ ] 3.2 Add the `--allow-draft` option to `monitor_pr_command` in `src/devops_cli/commands/pr.py` with the existing `HELP.pr.readiness_allow_draft` text. Pass it through `monitor_pr` and `get_pr_monitoring_status` in `src/devops_cli/github/pr_monitor.py` to `assess_merge_readiness` as `ReadinessOptions(allow_draft=...)`.
+  - Verification: `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/commands/test_pr.py -k allow_draft`
+
+## 4. Documents and generated reference
+
+Kind: documents.
+
+- [ ] 4.1 Change `CONTRIBUTING.md:194` to run `devops pr monitor --allow-draft <pr_number>` while the pull request is a draft.
+  - Verification: `$ git grep -n "devops pr monitor --allow-draft" CONTRIBUTING.md`
+- [ ] 4.2 Update the telemetry prose in `src/devops_cli/docs/generator.py` for the statuses `ok`, `verdict`, `usage`, `error` and `terminated`, and for the `caller` and `version` labels. Run `uv run devops docs generate`, and commit the changed `docs/TELEMETRY.md` and `docs/CLI_REFERENCE.md`.
+  - Verification: `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
+- [ ] 4.3 Update the comment of `DevopsCommandFailuresHigh` in `k8s/devops/monitoring/prometheus-rules-values.yaml` and its row in `k8s/README.md` to say that a verdict exit and a usage exit are not command errors, and that the rule reads only `status="error"`.
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` and `$ git grep -n "verdict" k8s/devops/monitoring/prometheus-rules-values.yaml`
+
+## 5. Integration checks
+
+Kind: behavior.
+
+- [ ] 5.1 Run the acceptance checks on the final tree: the telemetry cases, the `allow_draft` cases, the Prometheus alerting test, and the generated documentation.
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage or caller"` and `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` and `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
+
+## Workflow follow-up
+
+- Pending an agent: at least 2 days and at most 3 days after the release, run `sum(histogram_count(last_over_time(devops_cli_subcommand_duration_seconds{job="devops-cli",sub_command="pr monitor",status="error"}[2d]))) / sum(histogram_count(last_over_time(devops_cli_subcommand_duration_seconds{job="devops-cli",sub_command="pr monitor"}[2d])))` and post the value in one comment; the value must be below 0.2.
+- Pending an agent: at least 1 day and at most 2 days after the release, run `count by (caller)(last_over_time(devops_cli_command_total{job="devops-cli"}[1d]))` and post the result in one comment; it must name at least `agent` and `person`.
+- Pending an agent: at least 1 day and at most 2 days after the release, run `count(last_over_time(devops_cli_command_total{job="devops-cli",version!=""}[1d])) > 0` and post the result in one comment; the value must be greater than 0.
+- Pending a person: review the diff in tuicr (tuicr -r origin/main..HEAD).
