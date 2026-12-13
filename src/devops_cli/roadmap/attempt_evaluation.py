@@ -269,6 +269,7 @@ def ask_decision_model(
         output_type=structured_output_type(output_model),
         settings=settings,
         request_type="decision",
+        name="attempt_evaluation",
     )
     job_name = job.value if hasattr(job, "value") else str(job)
     state = {

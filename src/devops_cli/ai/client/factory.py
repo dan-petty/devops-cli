@@ -251,7 +251,11 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
         served_model = getattr(m, "served_model", None) or answered
         backend = getattr(m, "served_backend", None) or gateway
         if answered:
-            emit(AI_MODEL_ANSWERS_TOTAL, 1, model_answer_labels(asked, answered))
+            emit(
+                AI_MODEL_ANSWERS_TOTAL,
+                1,
+                model_answer_labels(asked, answered, served=served_model or answered),
+            )
         server_netloc = urlsplit(str(endpoint)).netloc if endpoint else "unknown"
         effective_served_by = None if backend and is_gateway_server(backend) else backend
         try:
@@ -332,13 +336,15 @@ def build_agent(
     settings: Settings | None = None,
     request_type: str = "chat",
     stage: str | None = None,
-    name: str | None = None,
+    name: str,
     **kwargs: Any,
 ) -> Any:
     """Build a configured pydantic-ai Agent with per-request spend tracking (#2489). Each model
     request writes one spend record, with the seconds of the request (#4504) and the prompt tokens
     that the provider read from its cache, and a reply that names its model adds one count to
-    `devops_cli_ai_model_answers_total`, as the run of an implement step does (#4475)."""
+    `devops_cli_ai_model_answers_total`, as the run of an implement step does (#4475). `name`
+    identifies the agent: pydantic-ai names each run span `invoke_agent <name>`, so a span query
+    splits the runs of the rows (#9215)."""
     from pydantic_ai import Agent
     from pydantic_ai.models import Model
 
@@ -355,6 +361,7 @@ def build_agent(
     all_capabilities = [spend_capability(request_type, stage), *(capabilities or ())]
 
     agent_kwargs: dict[str, Any] = {
+        "name": name,
         "output_type": output_type,
         "instructions": instructions
         if _is_decision_model(model)
@@ -363,8 +370,6 @@ def build_agent(
         "capabilities": all_capabilities,
         **kwargs,
     }
-    if name is not None:
-        agent_kwargs["name"] = name
     if system_prompt:
         agent_kwargs["system_prompt"] = system_prompt
     if toolsets is not None:

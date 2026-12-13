@@ -446,6 +446,7 @@ def _build_agent(
     deadline = load_settings().roadmap.implement.request_timeout_seconds
     return Agent(
         model,
+        name="implement_coder",
         output_type=str,
         model_settings=ModelSettings(
             max_tokens=window // CONST_ROADMAP_IMPLEMENT_OUTPUT_WINDOW_SHARE,

@@ -104,6 +104,7 @@ def build_stage_agent(
     tuned = cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window)))
     return Agent(
         model,
+        name="stage_plan",
         output_type=str,
         capabilities=[
             LocalWorkspace(clone, env=env),
