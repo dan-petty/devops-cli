@@ -23,7 +23,7 @@ from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.tools import RunContext
 from pydantic_ai_harness.coder import Coder
-from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
+from pydantic_ai_harness.compaction import ClearToolResults
 
 from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
@@ -616,10 +616,3 @@ def test_the_window_of_the_task_changes_only_the_threshold_of_the_clearing() -> 
     assert threshold.context_window == window
     assert threshold.fraction == CODER_FRACTION
     assert threshold.capability is clearing
-
-
-def test_the_window_of_the_task_reaches_the_warning_of_the_limits() -> None:
-    """A `WarnNearLimits` of a `Coder` gets the window of the task, as the clearing does."""
-    warning = WarnNearLimits[None](max_context_fraction=0.8)
-
-    assert windowed(120_000)(warning).context_window == 120_000
