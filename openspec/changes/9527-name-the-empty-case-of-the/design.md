@@ -83,6 +83,9 @@ That is 28 `0`, 7 texts, 6 tables and 7 time series, 48 panels in all. Panel 3 `
 
 `_BLOCKED_PANEL_ISSUES` in `src/devops_cli/grafana/linter.py` maps a metric name to the issue text: `dan-petty/homelab#293` for `devops_cli:job_point_grade:grade7d`, `devops_cli:job_success_ratio:ratio7d`, `devops_cli:job_attempts:sum7d`, `devops_cli:job_first_pass_ratio:ratio7d`, `devops_cli:job_infra_share:ratio7d` and `devops_cli:job_tokens_per_success:ratio7d`; `#9228` for `devops_cli_upstream_service_status`. The rule reads the metric of each selector with `selectors()`, which reads a recording-rule name as one metric.
 
+The two blocks differ. The six recording rules have no series at all, so each selector of them is blocked. #9228 is about a matcher on the label `repo`, which the series of `devops_cli_upstream_service_status` does not have; the series exists. So a second constant, `_BLOCKED_PANEL_LABELS: Final[dict[str, str]]`, maps `devops_cli_upstream_service_status` to `repo`, and the rule warns for a metric of that table only when the selector holds a matcher on that label (`SeriesSelector.labels`). A panel that reads the metric with no `repo` matcher shows data and gets no warning. Evidence: panel 16 `RAG Knowledge Drift & Upstream Status History` of `system-topology.json` in `dan-petty/homelab` reads `last_over_time(devops_cli_upstream_service_status[5m])` with no matcher, and a key on the metric name alone would warn on it and ask it to name #9228 with a false claim. When #9228 removes the `repo` matcher of panels 22 and 23 of `project-metrics.json`, the warning ends by itself.
+
+- Rejected: key the rule on the metric name alone. It warns on a panel that has data.
 - Rejected: a separate JSON file. It adds a second file to keep in step with the rule, and the list is a closed set of 7 names.
 - Rejected: a panel tag. A tag is not visible in the panel, and the description is where a reader looks.
 

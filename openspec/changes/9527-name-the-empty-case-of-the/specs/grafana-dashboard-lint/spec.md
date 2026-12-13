@@ -36,7 +36,7 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 
 ### Requirement: The lint reports a blocked panel that does not name its issue
 
-`src/devops_cli/grafana/linter.py` SHALL hold the table `_BLOCKED_PANEL_ISSUES` that maps a metric name to the open issue that blocks it. For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL report a warning when a panel has a target whose selector names a metric of that table and the description of the panel does not hold the issue text of that metric. The warning SHALL name the panel and the issue text.
+`src/devops_cli/grafana/linter.py` SHALL hold the table `_BLOCKED_PANEL_ISSUES` that maps a metric name to the open issue that blocks it. For a dashboard that is not an upstream copy, the lint SHALL warn when a target selects a metric of that table and the panel description lacks the issue text. The warning SHALL name the panel and the issue. `_BLOCKED_PANEL_LABELS` SHALL limit a metric to selectors that match on one label.
 
 #### Scenario: The table names the issue of each blocked metric
 
@@ -47,6 +47,11 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_without_issue` runs the command `devops grafana dashboards lint tests/fixtures/dashboards/blocked_panel_without_issue/`
 - **THEN** the command exits 0 and prints a warning that names the panel `GitHub published service status` and `#9228`
+
+#### Scenario: A panel that reads the status metric with no repo matcher
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k upstream_status_without_repo_matcher` lints the payload of that fixture with the matcher `repo="example"` removed from the query
+- **THEN** the lint gives no warning, because the series exists and #9228 does not block the panel (`_BLOCKED_PANEL_LABELS` maps `devops_cli_upstream_service_status` to `repo`)
 
 ### Requirement: Each counter panel states its empty case
 
