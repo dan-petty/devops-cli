@@ -110,7 +110,7 @@ it.
   the check of the implementing pull request.
 - **The container of the step reads another `/dev/null`** → `/dev/null` is a device file of each
   Linux container, and no Docker engine reaches this plan run (`docker` is not on `PATH`). The
-  post-merge check reads the log of a live scan for `Loaded file_path="/dev/null"`, so a container
+  post-merge check reads the log of the image rescan of `main` for `Loaded file_path="/dev/null"`, so a container
   that reads another file fails that check.
 - **A later image scan needs a repository-wide setting of `trivy.yaml`** → the setting goes into the
   `args` of the action, where a reader of the action sees it, and not into a file that belongs to

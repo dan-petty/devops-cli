@@ -96,7 +96,7 @@ The premise holds against the repository of 2026-12-13, with Trivy 0.77.0 (`triv
 One proof cannot run in this plan run: no Docker engine reaches it (`docker` is not on `PATH`), so
 no container of the action runs here. The log of the `DevContainer Image Scan` job of the pull
 request proves the flag in the container (task 3.4 of `tasks.md`), and the post-merge check reads
-the same line in the scans of `main`.
+the same line in the image rescan of `main` (`image-rescan.yml`).
 
 ## Existing Tool Considered
 
