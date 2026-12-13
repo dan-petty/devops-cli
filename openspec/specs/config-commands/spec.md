@@ -273,7 +273,11 @@ A variable SHALL set each declared setting. Its name SHALL be `DEVOPS_CLI_` and 
 
 #### Scenario: The variables that the list missed
 - **WHEN** `devops config env` lists its variables
-- **THEN** the list holds `DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT`, `DEVOPS_CLI_AI_RAG_TOP_K` and `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD`, and no listed variable has an empty description
+- **THEN** the list holds `DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT` and `DEVOPS_CLI_AI_RAG_TOP_K`, and no listed variable has an empty description
+
+#### Scenario: A RAG search has no score setting
+- **WHEN** `devops config env` lists its variables
+- **THEN** the list holds no `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD`, and the settings hold no `ai.rag.score_threshold`
 
 ### Requirement: devops config show lists every setting and every credential
 `devops config show` SHALL print each declared setting and each credential once, sorted by key. It SHALL print a credential that has a value as `****`, never its value. `--json` SHALL print the rows as a list of objects with `key` and `value`.
@@ -351,12 +355,12 @@ A module outside `config/` SHALL read a setting from the loaded settings. Where 
 - **THEN** it splits files by 900 and 90
 
 #### Scenario: The defaults of a RAG search
-- **WHEN** `DEVOPS_CLI_AI_RAG_TOP_K` is `9` and `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` is `0.6`, and `devops --dry-run ai rag query` runs with no `--top-k` and no `--min-score`
-- **THEN** the dry run shows `top_k` 9 and `min_score` 0.6
+- **WHEN** `DEVOPS_CLI_AI_RAG_TOP_K` is `9`, and `devops --dry-run ai rag query` runs with no `--top-k`
+- **THEN** the dry run shows `"limit": 9`
 
 #### Scenario: A retriever with no defaults
-- **WHEN** `DEVOPS_CLI_AI_RAG_TOP_K` is `7` and `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` is `0.55`, and a `SemanticRetriever` is built with no defaults
-- **THEN** its default top-k is 7 and its default score threshold is 0.55
+- **WHEN** `DEVOPS_CLI_AI_RAG_TOP_K` is `7`, and a `SemanticRetriever` is built with no `default_top_k`
+- **THEN** its default top-k is 7
 
 #### Scenario: The sampling that group analysis records
 - **WHEN** the project config file sets `ai.tasks.analysis.temperature: 0.7` and `ai.tasks.analysis.top_p: 0.8`, and group analysis runs with no sampling given
@@ -648,3 +652,31 @@ The generate option of the set command SHALL store a new value from the generato
 #### Scenario: Generate, rotate, suppress output, dry-run, and reject unknown key
 - **WHEN** `devops config set searxng_secret_key --generate`, `devops config set grafana_renderer_token --generate --rotate`, `devops config set searxng_secret_key --generate --rotate --dry-run`, and `devops config set no_such_key --generate --rotate` run against the Secret table and a fake keyring
 - **THEN** generated keys are written on apply without leaking any 8-character substring of the value, dry-run preserves the existing keyring value without writes, and `no_such_key` exits non-zero reporting `Unknown config key: 'no_such_key'`
+
+### Requirement: A reasoning effort setting accepts only a declared level
+
+The `ai.reasoning_effort` setting and each `ai.tasks.<task>.reasoning_effort` setting SHALL accept
+only a member of `openai.types.shared.ReasoningEffort` or `None`. A value outside that set SHALL
+fail validation, and the error SHALL name the dotted key and list the accepted members.
+
+#### Scenario: Unknown global reasoning effort
+
+- **WHEN** a test builds `Settings` with `ai.reasoning_effort` set to `lwo`
+- **THEN** validation fails with an error that names `ai.reasoning_effort` and lists `none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh` and `max`
+
+#### Scenario: Unknown task reasoning effort
+
+- **WHEN** a test builds `Settings` with `ai.tasks.refine.reasoning_effort` set to `lwo`
+- **THEN** validation fails with an error that names `ai.tasks.refine.reasoning_effort` and lists
+  `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`
+
+### Requirement: Generated configuration pages name each accepted reasoning effort
+
+The generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md` SHALL name each member of
+`openai.types.shared.ReasoningEffort`.
+
+#### Scenario: Generated pages name each accepted level
+
+- **WHEN** a test renders `CONFIGURATION.md` and `ENV_VARS.md` with the docs generator
+- **THEN** each page names `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`

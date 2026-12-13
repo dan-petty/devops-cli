@@ -115,7 +115,7 @@ The step runs in a thread of its own. After the bound it sends no new request, a
 
 The counter `devops_cli_brain_references_total` counts each search by `provider` and `result` (`hit`, `empty` or `failed`). A verified link adds 1 with `verified` in mode `plan`, or with `linked` when mode `on` writes it. Under the provider `step`, a refused query adds 1 with `refused`, a passed time bound adds 1 with `timeout`, and a step that ended with an error adds 1 with `failed`. The result line of the job gives the number of verified links in `references`.
 
-The decision point `brain.reference_relevance` (ADR 0023, section 7) asks the decision model one question about each permalink that the step keeps: is the candidate file off the need of the item? The point runs in `shadow` only. Its record and its count go to the log and to `devops_cli_decision_point_total`, and no band changes a link. Its cuts file holds start cuts with no labelled case, so the settings refuse the mode `on` until a fit. The point asks nothing for a private repository.
+The decision point `brain.reference_relevance` (ADR 0071, item 7) asks the decision model one question about each permalink that the step keeps: is the candidate file off the need of the item? The point runs in `shadow` only. Its record and its count go to the log and to `devops_cli_decision_point_total`, and no band changes a link. Its cuts file holds start cuts with no labelled case, so the settings refuse the mode `on` until a fit. The point asks nothing for a private repository.
 
 ## What a check writes
 
@@ -156,7 +156,7 @@ The same write records the brain entries that the digest of the check used in `a
 
 ## The brain index
 
-After its checks, the alternatives row of the Service runs `brain-sync` (#4676, [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md), section 3). The step copies the result of each check into the brain index of `valkey-roadmap` ([docs/CLUSTER.md](../CLUSTER.md#valkey-roadmap)), so a reader finds the verdicts, the tools and the references of a repository in one place. `devops roadmap alternatives` on a workstation writes no index: the next round of the row copies its checks.
+After its checks, the alternatives row of the Service runs `brain-sync` (#4676, [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 1). The step copies the result of each check into the brain index of `valkey-roadmap` ([docs/CLUSTER.md](../CLUSTER.md#valkey-roadmap)), so a reader finds the verdicts, the tools and the references of a repository in one place. `devops roadmap alternatives` on a workstation writes no index: the next round of the row copies its checks.
 
 - **The source.** The step reads the issues that the round already holds: the listing snapshot and the writes of the round. It sends no GitHub request and makes no model call. The block and the keys `alternatives.*` of the job record are the durable copy, so a lost index is built again from them.
 - **The keys.** `RepoRef` builds each key, and each name holds the schema version `v1`.
@@ -181,7 +181,7 @@ After its checks, the alternatives row of the Service runs `brain-sync` (#4676, 
 
 ## The brain digest
 
-Before its one model call, the check of an item of no skip class reads the brain digest of the item (#4682, [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md), section 1). The digest shows the model the decisions of the items that named the same tool, so the check of one item can agree with them. The module `src/devops_cli/roadmap/brain_digest.py` builds it.
+Before its one model call, the check of an item of no skip class reads the brain digest of the item (#4682, [ADR 0071](../adr/0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md), item 1). The digest shows the model the decisions of the items that named the same tool, so the check of one item can agree with them. The module `src/devops_cli/roadmap/brain_digest.py` builds it.
 
 - **The near items.** The digest reads the entry of the item, and then the entry of each of its near items, at most 5, the newest check first. The item itself, a repeated number and a near item with no entry are left out. A near number that is not an issue number of at most 10 ASCII digits is left out too.
 - **One digest entry for each near item.** `item` gives the number of the item, and `checked` the date of its check. `verdict` gives its verdict, and `tool` the canonical id of its tool. `tool_name` gives the name of the tool entry. The date of the check is the date of the verdict and of the tool.

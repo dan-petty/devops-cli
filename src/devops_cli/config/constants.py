@@ -986,6 +986,12 @@ CONST_BINARY_EXTENSIONS: frozenset[str] = frozenset(
 )
 # ── Network & Remote Services ─────────────────────────────────────────────────
 CONST_GITHUB_HOST = "github.com"
+# The host names of GitHub in a git remote: the web host, its `www` form and the SSH-over-443 host.
+CONST_GITHUB_HOSTS: Final[frozenset[str]] = frozenset(
+    {CONST_GITHUB_HOST, f"www.{CONST_GITHUB_HOST}", f"ssh.{CONST_GITHUB_HOST}"}
+)
+# The time that `ssh -G` has to print the settings of a host. The command uses no network.
+CONST_SSH_RESOLVE_TIMEOUT_SECONDS: Final[float] = 5.0
 CONST_URL_SCHEME_HTTP = "http://"
 CONST_URL_SCHEME_HTTPS = "https://"
 CONST_GITHUB_SSH_PREFIX = "git@github.com:"
@@ -3038,14 +3044,14 @@ CONST_VALKEY_TLS_SCHEME: Final[str] = "valkeys"
 # The one query key that a Valkey URL can hold: the database, as in `valkey://example.com/?db=2`
 CONST_VALKEY_URL_QUERY_KEYS: Final[frozenset[str]] = frozenset({"db"})
 
-# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0023 section 6): the tool
-# facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is part of
-# the prefix, so a reader of a new version never reads a key of an older one.
+# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0071 items 3 and 6): the
+# tool facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is
+# part of the prefix, so a reader of a new version never reads a key of an older one.
 CONST_VALKEY_BRAIN_PREFIX: Final[str] = "valkey:brain:v1"
 CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
 
-# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0023 section 3).
+# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0072 item 1).
 # Each item, tool and reference entry and the audit stream expire 45 days after their last write.
 # One sync copies at most 500 changed issues, and the stream keeps about 10,000 entries. An item
 # entry holds at most 3 references, 5 near items and 10 used entries.
@@ -3056,7 +3062,7 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
 CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
-# (#4682, ADR 0023 section 1). The cut takes whole entries.
+# (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 # Hidden marker placed on the per-repository project brain tracker issue (#4687).
 CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
@@ -3206,6 +3212,41 @@ CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "adr_status", "field_schema": "keyword"},
     {"field_name": "default_excluded", "field_schema": "bool"},
 )
+
+# The payload fields that a RAG search asks Qdrant to return: each field that
+# `ai/rag/retriever.py` reads from a hit, and no other, so a hit does not carry the file hash, the
+# embedding model or the time of indexing across the network.
+CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "file_path",
+    "start_line",
+    "end_line",
+    "content",
+    "language",
+    "doc_type",
+    "category",
+    "project_name",
+    "commit",
+    "doc_class",
+    "generated_from",
+    "adr_status",
+    "default_excluded",
+    "section_path",
+    "symbol_names",
+    "metadata",
+    "content_hash",
+)
+
+# The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each
+# of the dense and the BM25 prefetch holds, the `k` of the reciprocal rank fusion, and the most
+# results that a search returns. The request plan of `devops ai rag query` shows the same values.
+CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
+CONST_RAG_RRF_K: Final[int] = 61
+CONST_RAG_MAX_TOP_K: Final[int] = 100
+
+# The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
+# of the request, so a facet that returns this many values may hold more. It is far above the
+# count of the projects that one collection holds.
+CONST_RAG_FACET_LIMIT: Final[int] = 10_000
 
 # Helm releases that deploy DaemonSets across all cluster nodes
 CONST_HELM_DAEMONSET_RELEASES: Final[frozenset[str]] = frozenset(
@@ -4020,7 +4061,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 44 ADRs in force keep newest ADR 0069 at 143 tokens of options; the cap keeps at least a 1000-token margin.
+# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,058 tokens in total; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

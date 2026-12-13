@@ -143,6 +143,7 @@ class ToolStats(BaseModel):
     models: int | None = None
     input_tokens_p50: int | None = None
     input_tokens_max: int | None = None
+    cost_usd_micros: int | None = None
 
 
 class AgentReport(BaseModel):
@@ -409,12 +410,15 @@ class _Conversation:
             output_tokens=self.usage.output_tokens,
         )
 
-    def with_model_stats(self, tools: ToolStats) -> ToolStats:
-        """Attach per-request model and input-token summary fields from the conversation (#5176)."""
+    def with_model_stats(self, tools: ToolStats, cost_usd_micros: int | None = None) -> ToolStats:
+        """Attach per-request model and input-token summary fields from the conversation (#5176),
+        and `cost_usd_micros`, the cost that the spend ledger tallied for the run, when the run
+        gave one (#9645)."""
         if not self._attempt.model_request_counts:
             return tools
         return tools.model_copy(
             update={
+                "cost_usd_micros": cost_usd_micros,
                 "model": self._attempt.primary_model(),
                 "route": self._attempt.primary_route(),
                 "models": len(self._attempt.model_request_counts),
@@ -510,6 +514,8 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
     """Run the agent on the task of `request` with `model`, whose context window is `window`, as
     the module says. Raises `AICredentialsError` when the model refuses the key, and
     `GitOperationError` when a git command of the run fails."""
+    from devops_cli.roadmap.job_result import attempt_context
+
     texts = MESSAGES.roadmap
     data = resolve_data_path(load_settings().data.dir)
     data.mkdir(parents=True, exist_ok=True)
@@ -539,16 +545,21 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
             usage_limits(load_settings().roadmap.implement),
         )
         task = "\n\n".join([request.task, *warnings])
-        try:
-            report = _checked(conversation, replace(request, task=task), env, config)
-        finally:
-            # The usage errors of `devops` commands that the agent ran reach job telemetry (#5453).
-            ImplementUsageLedger().drain(home)
+        # The spend ledger adds the cost of each request to the attempt context (#9645).
+        with attempt_context() as spend:
+            try:
+                report = _checked(conversation, replace(request, task=task), env, config)
+            finally:
+                # The usage errors of `devops` commands that the agent ran reach job telemetry
+                # (#5453).
+                ImplementUsageLedger().drain(home)
         return report.model_copy(
             update={
                 "warnings": warnings,
                 "spend": conversation.spend(),
-                "tools": conversation.with_model_stats(log.stats()),
+                "tools": conversation.with_model_stats(
+                    log.stats(), spend.cost_usd_micros if spend.model_calls else None
+                ),
             }
         )
 

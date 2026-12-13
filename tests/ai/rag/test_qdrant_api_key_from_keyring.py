@@ -54,7 +54,9 @@ def test_the_native_client_sends_the_keyring_key_to_the_server() -> None:
 def test_an_indexer_without_a_client_resolves_an_authenticated_one(
     tmp_path: Path, embedder: Any
 ) -> None:
-    indexer = WorkspaceIndexer(qdrant=None, embedder=embedder, cache_dir=tmp_path)
+    indexer = WorkspaceIndexer(
+        qdrant=None, embedder=embedder, collection="devops_rag", cache_dir=tmp_path
+    )
 
     assert indexer.qdrant.api_key == KEY
 
@@ -65,7 +67,9 @@ def test_an_indexer_gives_a_client_without_a_key_the_keyring_key(
 ) -> None:
     unauthenticated = QdrantClient("http://localhost:6333", api_key="", allow_private_network=True)
 
-    indexer = WorkspaceIndexer(qdrant=unauthenticated, embedder=embedder, cache_dir=tmp_path)
+    indexer = WorkspaceIndexer(
+        qdrant=unauthenticated, embedder=embedder, collection="devops_rag", cache_dir=tmp_path
+    )
 
     assert indexer.qdrant.api_key == KEY
 
@@ -108,6 +112,7 @@ def test_an_indexer_logs_at_debug_when_the_settings_cannot_be_read(
         indexer = WorkspaceIndexer(
             qdrant=unauthenticated,
             embedder=embedder,
+            collection="devops_rag",
             cache_dir=tmp_path,
             chunk_size=500,
             chunk_overlap=50,

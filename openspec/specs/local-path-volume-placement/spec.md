@@ -164,15 +164,18 @@ The run SHALL copy the old claim to `<claim>-move` with one `pv-migrate --strate
 - **THEN** pv-migrate gets the source `monitoring/grafana`, the destination `monitoring/grafana-move`, the strategy `clusterip` and the context, and its values put the rsync pod on `worker-b` and give the sshd pod the toleration of the workload pod and of a cordon
 
 ### Requirement: The undo of a stopped copy removes the objects of pv-migrate
+
 When the run stops pv-migrate, by an interrupt or by the time bound, the undo SHALL run `pv-migrate cleanup <operation> --namespace <namespace> --force` before the other undo steps. When pv-migrate ends by itself, it removes its objects, and the undo SHALL not run `pv-migrate cleanup`.
 
 #### Scenario: A stopped copy
+
 - **WHEN** an interrupt or the time bound stops pv-migrate
 - **THEN** the undo runs `pv-migrate cleanup` with the operation of the copy first, then the other undo steps
 
 #### Scenario: A failed copy
-- **WHEN** pv-migrate exits 23 after many lines of log
-- **THEN** the undo runs no `pv-migrate cleanup`, and the error names the end of the output of pv-migrate
+
+- **WHEN** pv-migrate exits 23 after many lines of log and a `Why the clusterip strategy failed:` block
+- **THEN** the undo runs no `pv-migrate cleanup`, and the error holds the reason block of the output, its last line, and the name of the file that holds the full output
 
 ### Requirement: A volume move in a namespace that enforces restricted copies without root
 The plan SHALL read the label `pod-security.kubernetes.io/enforce` of the namespace. When it is `restricted`, the copy SHALL add `--non-root` and `--rsync-extra-args=--no-perms`, and the plan SHALL refuse each workload whose pod template has no `fsGroup`, and a new class whose provisioner is not a CSIDriver or whose CSIDriver has `fsGroupPolicy: None`. A move that keeps the class SHALL read the class of the old claim. `--plan` SHALL print whether pv-migrate runs as root or with `--non-root`.
@@ -425,3 +428,39 @@ With a class change whose provisioner has a CSIDriver, when a node that the pod 
 #### Scenario: A required node affinity with `Gt` and no node without the driver that the pod can use
 - **WHEN** a node selector term of the required node affinity of the pod template uses the operator `Gt`, and each Ready, schedulable node whose CSINode does not list the driver has a `NoSchedule` taint that the pod does not tolerate
 - **THEN** the plan returns the plan of the move with no problem of the placement check
+
+### Requirement: A failed pv-migrate copy keeps the reason block
+
+When the pv-migrate copy of a volume move fails, the `VolumeMoveError` message SHALL hold the reason block of the output, from the `Why the <strategy> strategy <status>:` header to the line before `What the cluster reported:`, and SHALL hold the last non-empty line of the output. The message SHALL hold the block when it starts more than `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters before the end of the output.
+
+#### Scenario: The reason block starts before the 400-character tail
+
+- **WHEN** a failed pv-migrate output holds `Why the clusterip strategy failed:`, its reason lines and `What the cluster reported:` more than 400 characters before its end
+- **THEN** the `VolumeMoveError` message holds the header, each reason line and the last line of the output
+
+### Requirement: A failed pv-migrate copy saves its full output
+
+When the pv-migrate copy of a volume move exits with a non-zero code, the move SHALL write the full output to a file in the move save directory, and the `VolumeMoveError` message SHALL name that file.
+
+#### Scenario: The error names the saved output
+
+- **WHEN** the pv-migrate copy exits with a non-zero code
+- **THEN** a file in the move save directory holds the full pv-migrate output, and the `VolumeMoveError` message names that file
+
+### Requirement: A failed pv-migrate copy without a reason block keeps the output tail
+
+When a failed pv-migrate output has no reason block, the `VolumeMoveError` message SHALL hold the last `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters of the output.
+
+#### Scenario: No reason block
+
+- **WHEN** a failed pv-migrate output has no `Why the ... strategy ...:` block
+- **THEN** the `VolumeMoveError` message holds the last `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters of the output
+
+### Requirement: A failed kubectl request keeps the start of its output
+
+When a kubectl request fails with more than `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters, the `VolumeMoveError` message SHALL hold the first `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters of the output.
+
+#### Scenario: A kubectl failure with a long output
+
+- **WHEN** a kubectl request fails with more than `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters
+- **THEN** the `VolumeMoveError` message holds the first `DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS` characters of the output

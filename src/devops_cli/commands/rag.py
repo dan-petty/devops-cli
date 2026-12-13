@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import logging
+import re
+import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
+import dns.exception
+import dns.name
 import typer
 
-from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
+from devops_cli.config.constants import (
+    CONST_GIT_DIR_NAME,
+    CONST_GIT_REMOTE_ORIGIN,
+    CONST_GITHUB_HOSTS,
+    CONST_OUTPUT_FORMAT_TABLE,
+    CONST_SSH_RESOLVE_TIMEOUT_SECONDS,
+)
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_RAG_RESEARCH_COLLECTION,
@@ -16,8 +28,9 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
+from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import dry_run_class, is_dry_run
-from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions import DevOpsCLIError, GitOperationError
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
     print_error,
@@ -30,6 +43,7 @@ from devops_cli.output import (
     progress_context,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+from devops_cli.security.sanitizer import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +79,181 @@ def rag_main(
 # =============================================================================
 
 
+def _checkout_root(path: Path) -> Path | None:
+    """The nearest folder from `path` upward that holds a `.git` entry, a directory or a file,
+    or None when `path` is in no git checkout."""
+    start = path if path.is_dir() else path.parent
+    return next((p for p in (start, *start.parents) if (p / CONST_GIT_DIR_NAME).exists()), None)
+
+
+def _origin_url(root: Path) -> str | None:
+    """The URL that `origin` of the checkout at `root` fetches from, or None without an origin.
+
+    Raises:
+        GitOperationError: Git exits with a status other than 0.
+    """
+    from devops_cli.git.operations import git_argv
+
+    proc = run_subprocess(git_argv(root, "remote", "-v"), quiet=True, local_read=True)
+    if proc.returncode != 0:
+        raise GitOperationError(
+            proc.stderr.strip() or ERRORS.rag.git_remote_failed.format(status=proc.returncode),
+            operation="remote",
+        )
+    suffix = " (fetch)"
+    for line in proc.stdout.splitlines():
+        name, _, url = line.partition("\t")
+        if name == CONST_GIT_REMOTE_ORIGIN and url.endswith(suffix):
+            return url.removesuffix(suffix)
+    return None
+
+
+@dataclass(frozen=True)
+class _Origin:
+    """The parts of a remote URL that tell its host: `host` has no upper case and no trailing dot,
+    `path` follows the host, and `ssh` is true for a remote in SSH form."""
+
+    host: str
+    path: str
+    ssh: bool
+
+
+# A host name that is safe to give to `ssh -G` and to a `Match exec` line of the SSH configuration.
+_PLAIN_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def _bare_host(host: str | None) -> str:
+    """`host` in lower case, with no final dot: `GitHub.com.` and `github.com` name one host.
+
+    Raises:
+        GitOperationError: `host` is no valid DNS name, such as a name with an empty label.
+    """
+    if not host:
+        return ""
+    try:
+        name = dns.name.from_text(host)
+    except dns.exception.DNSException as exc:
+        raise GitOperationError(
+            ERRORS.rag.origin_host_not_plain.format(host=host), operation="remote"
+        ) from exc
+    return name.to_text(omit_final_dot=True).lower()
+
+
+def _parse_origin(url: str) -> _Origin:
+    """Split the remote `url` into host, path and form.
+
+    A remote is a URL (`https://host/owner/name`, `ssh://user@host:port/owner/name`), the scp-style
+    `user@host:owner/name`, or a path of the file system. Git reads a remote as scp-style when a
+    colon comes before the first slash and no `//` follows it. A remote is in SSH form when it is
+    an scp-style remote or its URL scheme holds `ssh`. A path has no host.
+
+    Raises:
+        ValueError: `url` is a URL that the standard library cannot parse.
+    """
+    authority, separator, path = url.partition(":")
+    if separator and "/" not in authority and not path.startswith("//"):
+        return _Origin(_bare_host(urlsplit("//" + authority).hostname), path, True)
+    parts = urlsplit(url)
+    return _Origin(_bare_host(parts.hostname), parts.path, "ssh" in parts.scheme.lower())
+
+
+def _ssh_hostname(host: str) -> str:
+    """The host that OpenSSH connects to for `host`, as `ssh -G` prints it. `host` can be an alias
+    of the SSH configuration of the user. The command reads the configuration and uses no network.
+
+    Raises:
+        GitOperationError: `host` is no plain host name, `ssh -G` exits with a status other
+            than 0, or its output has no `hostname` line.
+        subprocess.TimeoutExpired: `ssh -G` runs longer than the time limit.
+    """
+    if not _PLAIN_HOST.fullmatch(host):
+        raise GitOperationError(ERRORS.rag.origin_host_not_plain.format(host=host), operation="ssh")
+    proc = run_subprocess(
+        ["ssh", "-G", "--", host],
+        quiet=True,
+        local_read=True,
+        timeout=CONST_SSH_RESOLVE_TIMEOUT_SECONDS,
+    )
+    if proc.returncode != 0:
+        reason = proc.stderr.strip()[:200] or "no message"
+        raise GitOperationError(
+            ERRORS.rag.ssh_resolve_failed.format(host=host, status=proc.returncode, reason=reason),
+            operation="ssh",
+        )
+    for line in proc.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "hostname" and value.strip():
+            return _bare_host(value.strip())
+    raise GitOperationError(ERRORS.rag.ssh_resolve_no_hostname.format(host=host), operation="ssh")
+
+
+def _github_repository(url: str) -> str | None:
+    """The `owner/name` of the GitHub repository at the remote `url`, or None for another host.
+
+    The host is on GitHub when it is one of `CONST_GITHUB_HOSTS`. A remote in SSH form with
+    another host can use an alias of the SSH configuration, so `ssh -G` gives its real host. A web,
+    git or path remote with another host has no alias, and its repository is foreign.
+
+    Raises:
+        ValueError: `url` is a URL that the standard library cannot parse.
+        GitOperationError: `ssh -G` cannot name the host, or `url` is on GitHub and its path is
+            no `owner/name`.
+        subprocess.TimeoutExpired: `ssh -G` runs longer than the time limit.
+    """
+    origin = _parse_origin(url)
+    host = origin.host
+    if origin.ssh and host not in CONST_GITHUB_HOSTS:
+        host = _ssh_hostname(host)
+    if host not in CONST_GITHUB_HOSTS:
+        return None
+    segments = [segment for segment in origin.path.split("/") if segment]
+    if len(segments) != 2:
+        raise GitOperationError(
+            ERRORS.rag.origin_path_no_repository.format(path=origin.path), operation="remote"
+        )
+    return f"{segments[0]}/{segments[1].removesuffix('.git')}"
+
+
+def _index_visibility(target_path: Path) -> str:
+    """The visibility that `rag index` stamps on the points of `target_path`.
+
+    A git checkout with an origin on GitHub takes the visibility that GitHub reports for that
+    origin. An SSH origin can name GitHub through an alias, so `ssh -G` resolves its host. A
+    checkout that git cannot read, or an SSH host that `ssh -G` cannot resolve, gives `private`,
+    so a private repository never reads as public. A path in no checkout, a checkout with no
+    origin and an origin on another host keep `public`: they name no GitHub repository to ask.
+    """
+    root = _checkout_root(target_path)
+    if root is None:
+        return "public"
+    try:
+        url = _origin_url(root)
+        repository = None if url is None else _github_repository(url)
+    except (GitOperationError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        print_warning(
+            MESSAGES.rag.visibility_unread.format(path=root, reason=redact_text(str(exc))[:256]),
+            prefix=False,
+            safe=True,
+        )
+        return "private"
+    if repository is None:
+        return "public"
+    from devops_cli.ai.rag.ingest import read_repo_visibility
+    from devops_cli.github.rate_limiter import run_gh
+
+    return read_repo_visibility(repository, run_gh)
+
+
+def _warn_of_a_bare_private_name(visibility: str, project: str) -> None:
+    """Warn when private points carry a project name that is no `owner/name`: a search shows
+    private points only to a task whose repository equals the project name, so no task sees
+    them."""
+    if visibility == "private" and "/" not in project:
+        print_warning(
+            MESSAGES.rag.private_project_name.format(project=project), prefix=False, safe=True
+        )
+
+
 @app.command("index")
 @dry_run_class("request-plan")
 def index_cmd(
@@ -82,10 +271,6 @@ def index_cmd(
         bool,
         typer.Option("--force", "-f", help=HELP.options.force),
     ] = False,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     explain: Annotated[
         bool,
         typer.Option(
@@ -118,17 +303,13 @@ def index_cmd(
             path=target_path,
             project=project,
             force=force,
-            collection=collection,
         )
         render_request_plan(f"Plan for AI RAG index on '{target_path}'", plan)
         return
 
-    from devops_cli.ai.rag.indexer import resolve_rag_components
+    from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
-    if collection:
-        code_coll = collection
-        docs_coll = collection
+    qdrant, embedder, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
         print_error(
@@ -137,14 +318,10 @@ def index_cmd(
         )
         raise typer.Exit(1)
 
-    from devops_cli.ai.rag.indexer import WorkspaceIndexer
-
-    indexer = WorkspaceIndexer(
-        qdrant=qdrant,
-        embedder=embedder,
-        code_collection=code_coll,
-        docs_collection=docs_coll,
-    )
+    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, collection=collection)
+    visibility = _index_visibility(target_path)
+    # Without --project, the indexer names the points after the indexed folder.
+    _warn_of_a_bare_private_name(visibility, project or target_path.name or "default")
 
     print_section(
         f" [accent]RAG Workspace Indexer[/accent]  "
@@ -162,17 +339,15 @@ def index_cmd(
             target_path,
             project=project,
             force=force,
-            visibility="public",
+            visibility=visibility,
             progress_callback=_on_progress,
         )
 
-    removed_count = results.get("removed_files", results.get("pruned_chunks", 0))
-    removed_msg = f", pruned {removed_count} stale chunks" if removed_count > 0 else ""
-    indexed_files = results.get("indexed_files", results.get("files_indexed", 0))
-    chunks_count = results.get("total_chunks", results.get("chunks_indexed", 0))
+    removed_count = results["removed_files"]
+    removed_msg = f", pruned {removed_count} deleted file(s)" if removed_count else ""
     print_success(
-        f"Indexed {indexed_files} files ({chunks_count} chunks) "
-        f"into '{code_coll}' & '{docs_coll}'{removed_msg}"
+        f"Indexed {results['indexed_files']} files ({results['total_chunks']} chunks) "
+        f"into '{collection}'{removed_msg}"
     )
 
 
@@ -181,13 +356,43 @@ def index_cmd(
 # =============================================================================
 
 
+def _print_query_results(query: str, results: list[Any]) -> None:
+    """Print one panel for each search result, with its file, lines, language and score."""
+    print_section(
+        f" [accent]RAG Semantic Search[/accent]: '{query}' ({len(results)} matches) ",
+        style="accent",
+    )
+
+    for idx, r in enumerate(results, 1):
+        chunk = r.chunk
+        proj_tag = f"[{chunk.project_name}] " if chunk.project_name != "default" else ""
+        title = (
+            f"[bold][accent]#{idx}[/accent][/bold] {proj_tag}[status.ok]{chunk.file_path}[/status.ok]:"
+            f"[status.warn]{chunk.start_line}-{chunk.end_line}[/status.warn] "
+            f"([accent]{chunk.language}[/accent], Score: [accent]{r.score:.3f}[/accent])"
+        )
+        if chunk.section_path:
+            title += f" [muted]path: {' > '.join(chunk.section_path)}[/muted]"
+        elif chunk.symbol_names:
+            title += f" [muted]symbols: {', '.join(chunk.symbol_names)}[/muted]"
+
+        print_syntax_panel(
+            chunk.content,
+            language=chunk.language,
+            title=title,
+            border_style="accent",
+            line_numbers=True,
+            start_line=chunk.start_line,
+        )
+
+
 @app.command("query")
 @dry_run_class("request-plan")
 def query(
     query: Annotated[str, typer.Argument(help=HELP.rag.query)],
     project: Annotated[
         str | None,
-        typer.Option("--project", "-p", help=HELP.rag.project),
+        typer.Option("--project", "-p", help=HELP.rag.query_project),
     ] = None,
     language: Annotated[
         str | None,
@@ -200,14 +405,6 @@ def query(
     top_k: Annotated[
         int | None,
         typer.Option("--top-k", "-k", help=HELP.rag.top_k),
-    ] = None,
-    min_score: Annotated[
-        float | None,
-        typer.Option("--min-score", "-s", help=HELP.rag.min_score),
-    ] = None,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", help=HELP.rag.collection),
     ] = None,
     file_filter: Annotated[
         str | None,
@@ -230,7 +427,6 @@ def query(
         return
     rag_settings = load_settings().ai.rag
     top_k = rag_settings.top_k if top_k is None else top_k
-    min_score = rag_settings.score_threshold if min_score is None else min_score
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_rag_query
         from devops_cli.dry_run import render_request_plan
@@ -241,78 +437,45 @@ def query(
             language=language,
             category=category,
             top_k=top_k,
-            min_score=min_score,
-            collection=collection,
             file_filter=file_filter,
         )
         render_request_plan(f"Plan for AI RAG query '{query}'", plan)
         return
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
+    from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError
+    from devops_cli.ai.rag.retriever import SemanticRetriever
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
+    qdrant, embedder, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
-        print_error(f"Cannot connect to Qdrant vector store at {qdrant.base_url}", prefix=False)
+        print_error(ERRORS.rag.cannot_connect_store.format(url=qdrant.base_url), prefix=False)
         raise typer.Exit(1)
-
-    from devops_cli.ai.rag.kb_sync import ensure_knowledge_base_ready
-    from devops_cli.ai.rag.retriever import SemanticRetriever
 
     retriever = SemanticRetriever(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection=code_coll,
-        docs_collection=docs_coll,
-        default_top_k=top_k,
-        default_score_threshold=min_score,
-    )
-
-    ensure_knowledge_base_ready(qdrant, embedder, docs_coll, code_coll)
-    results = retriever.search(
-        query,
-        top_k=top_k,
-        score_threshold=min_score,
         collection=collection,
-        project=project,
-        language=language,
-        category=category,
-        file_filter=file_filter,
+        default_top_k=top_k,
     )
+    try:
+        results = retriever.search(
+            query,
+            top_k=top_k,
+            project=project,
+            language=language,
+            category=category,
+            file_filter=file_filter,
+        )
+    except QdrantCollectionNotFoundError as exc:
+        print_error(MESSAGES.rag.index_unavailable, prefix=False)
+        raise typer.Exit(1) from exc
 
     if not results:
-        print_warning(f"No matching code/documentation found for query: {query!r}", prefix=False)
+        print_warning(MESSAGES.rag.no_matching_query.format(query=query), prefix=False)
         return
 
-    print_section(
-        f" [accent]RAG Semantic Search[/accent]: '{query}' "
-        f"({len(results)} matches, min_score={min_score}) ",
-        style="accent",
-    )
-
-    for idx, r in enumerate(results, 1):
-        chunk = r.chunk
-        proj_tag = f"[{chunk.project_name}] " if chunk.project_name != "default" else ""
-        final_score = r.rerank_score if r.rerank_score is not None else r.score
-        title = (
-            f"[bold][accent]#{idx}[/accent][/bold] {proj_tag}[status.ok]{chunk.file_path}[/status.ok]:"
-            f"[status.warn]{chunk.start_line}-{chunk.end_line}[/status.warn] "
-            f"([accent]{chunk.language}[/accent], Score: [accent]{final_score:.3f}[/accent], "
-            f"Cosine: [accent]{r.vector_score:.3f}[/accent])"
-        )
-        if chunk.section_path:
-            title += f" [muted]path: {' > '.join(chunk.section_path)}[/muted]"
-        elif chunk.symbol_names:
-            title += f" [muted]symbols: {', '.join(chunk.symbol_names)}[/muted]"
-
-        print_syntax_panel(
-            chunk.content,
-            language=chunk.language,
-            title=title,
-            border_style="accent",
-            line_numbers=True,
-            start_line=chunk.start_line,
-        )
+    _print_query_results(query, results)
 
 
 # =============================================================================
@@ -433,7 +596,7 @@ def status_cmd(
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
+    qdrant, embedder, collection = resolve_rag_components()
     settings = load_settings()
 
     is_alive = qdrant.is_alive()
@@ -446,8 +609,7 @@ def status_cmd(
         ["Qdrant Status", status_str],
         ["Embedding Provider", settings.ai.provider],
         ["Embedding Model", embedder.model],
-        ["Code Collection", code_coll],
-        ["Docs Collection", docs_coll],
+        ["Collection", collection],
         ["Research Collection", _research_collection_label(qdrant, is_alive)],
         ["RAG Enabled", str(settings.ai.rag.enabled)],
     ]
@@ -464,7 +626,7 @@ def status_cmd(
             if collections:
                 _render_collections_table(qdrant, collections)
         except Exception as exc:  # noqa: BLE001
-            print_warning(f"Could not fetch collection details: {exc}", prefix=False)
+            print_warning(ERRORS.rag.fetch_details_failed.format(exc=exc), prefix=False)
 
 
 # =============================================================================
@@ -475,10 +637,6 @@ def status_cmd(
 @app.command("clear")
 @dry_run_class("request-plan")
 def clear_cmd(
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     force: Annotated[
         bool,
         typer.Option("--force", "-f", help=HELP.options.force),
@@ -488,39 +646,31 @@ def clear_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Clear vector index collections from Qdrant."""
+    """Clear the vector index collection from Qdrant."""
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_rag_clear
         from devops_cli.dry_run import render_request_plan
 
-        plan = plan_ai_rag_clear(
-            collection=collection,
-            force=force,
-        )
+        plan = plan_ai_rag_clear(force=force)
         render_request_plan("Plan for AI RAG clear", plan)
         return
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
 
-    qdrant, _, code_coll, docs_coll = resolve_rag_components()
+    qdrant, _, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
-        print_error(f"Cannot connect to Qdrant vector store at {qdrant.base_url}", prefix=False)
+        print_error(ERRORS.rag.cannot_connect_store.format(url=qdrant.base_url), prefix=False)
         raise typer.Exit(1)
 
-    targets = [collection] if collection else list(dict.fromkeys([code_coll, docs_coll]))
-
     if not force:
-        confirm = typer.confirm(
-            f"Are you sure you want to clear collections: {', '.join(targets)}?"
-        )
+        confirm = typer.confirm(f"Are you sure you want to clear collection: {collection}?")
         if not confirm:
             print_info(MESSAGES.rag.operation_cancelled, prefix=False)
             return
 
-    for coll in targets:
-        qdrant.delete_collection(coll)
-        print_success(f"Cleared collection: {coll}")
+    qdrant.delete_collection(collection)
+    print_success(MESSAGES.rag.cleared_collection.format(coll=collection))
 
     # Remove local cache
     from devops_cli.config.constants import (
@@ -716,10 +866,6 @@ def ingest_cmd(
             help=HELP.rag.repo,
         ),
     ] = None,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -752,10 +898,7 @@ def ingest_cmd(
         from devops_cli.ai.ai_plans import plan_ai_rag_ingest
         from devops_cli.dry_run import render_request_plan
 
-        plan = plan_ai_rag_ingest(
-            repo=repo,
-            collection=collection,
-        )
+        plan = plan_ai_rag_ingest(repo=repo)
         resolved = resolve_format(output_format, json_output=json_output)
         if resolved != CONST_OUTPUT_FORMAT_TABLE:
             emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in plan]}, resolved)
@@ -765,8 +908,5 @@ def ingest_cmd(
 
     from devops_cli.ai.rag.ingest import run_ingest_pass
 
-    results = run_ingest_pass(
-        repo_filter=repo,
-        code_collection=collection,
-    )
+    results = run_ingest_pass(repo_filter=repo)
     _render_ingest_results(results, output_format=output_format, json_output=json_output)

@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-11
 decision-makers: [owner]
 issue: 4625
 tracker: 4624
+superseded-by: ["0071", "0072"]
 amends: ["0020", "0021", "0022"]
 amended-by: ["0025", "0047", "0048"]
 body-hash: 5813f875663094d27ebdd5ee30e3cb8e6398a344852204fd325564628d8967cd
@@ -168,3 +169,7 @@ ADR 0001, ADR 0016 and the rules of ADR 0021 section 3 stay as they are. GitHub 
 2026-12-04: Fact out of date: the capability `openspec/specs/roadmap-alternatives/spec.md` is now nine nested capabilities, and the items of one nested capability merge one after the other (#6442).
 
 2026-12-04: Fact out of date: `openspec/specs/roadmap-stage/spec.md` is now nested capabilities under `openspec/specs/roadmap-stage/` (#4981).
+
+2026-12-13: Superseded by ADR 0071.
+
+2026-12-13: Superseded by ADR 0072.
