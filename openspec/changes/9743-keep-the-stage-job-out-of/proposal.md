@@ -28,10 +28,10 @@ None.
 ## Impact
 
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`: the two selectors of the ratio rule, one sentence of the group comment and the two comments of the alert rules that name a budget of the stage Job.
-- `k8s/devops/dashboards/devops-cli.json`: one sentence of one panel description.
+- `k8s/devops/dashboards/devops-cli.json`: one sentence in each of two panel descriptions (lines 360 and 1057).
 - `tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml`: one case and the comment of the file.
 - `k8s/README.md`: one sentence. `docs/CLUSTER.md`: one sentence added in the Alerts section and the last sentence of the row of `RoadmapServiceGitHubRequestsHigh` replaced.
-- Not in this change, for the issue #9798: four more live texts give the stage Job a budget of its own, the description of `roadmap.stage.jobs` in `src/devops_cli/config/settings.py` (and the generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`), `openspec/specs/roadmap-stage/job/spec.md` at 64 and 271, and the case name at `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml:634`.
+- Not in this change, for the issue #9798: more live texts give the stage Job a budget of its own, the description of `roadmap.stage.jobs` in `src/devops_cli/config/settings.py` (and the generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`), `openspec/specs/roadmap-stage/job/spec.md` at 64, 265, 268, 271, 272, 275 and 276 (the requirement text, the scenario "A stage Job near its own budget" and the scenario "Two concurrent stage Jobs below each Job budget", with the values of a stage budget of 1000), and `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml` at 614-619 (the comment of the case "The GitHub requests of the stage Jobs do not count in the budget of the Service"), 634-641 (the case "A stage Job over 90% of its own budget fires" and its limit value 1000) and 656-668 (the case "Two concurrent stage Jobs below each Job budget stay quiet while one over budget fires on its instance" and its limit value 1000).
 - No code under `src/`, no dependency, no workflow, no other dashboard text and no other manifest. The change fits one pull request.
 
 ## Feasibility
