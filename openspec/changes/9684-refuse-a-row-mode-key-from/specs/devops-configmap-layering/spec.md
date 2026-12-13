@@ -18,5 +18,5 @@ The settings load SHALL refuse a dotted key of a setting whose type is `RowMode`
 - **THEN** `load_settings()` returns and `settings.roadmap.brain.mode` is `on`
 
 #### Scenario: The override file keeps a key that is not a row mode
-- **WHEN** the override file sets `roadmap.implement.repair_rounds` and `service.poll_interval_seconds`, and the settings load
+- **WHEN** the override file sets `roadmap.implement.repair_rounds` and `service.github_app.installation_ids`, and the settings load
 - **THEN** `load_settings()` returns and both values are set
