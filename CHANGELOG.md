@@ -2,6 +2,66 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.341.0](https://github.com/dan-petty/devops-cli/compare/v0.340.11...v0.341.0) (2026-12-13)
+
+
+### Features
+
+* **rag:** scope RAG search by repository and drop legacy layers ([#9654](https://github.com/dan-petty/devops-cli/issues/9654)) ([87625f8](https://github.com/dan-petty/devops-cli/commit/87625f8d36004eb60a0494be41bd01f0fba09a64)), closes [#9636](https://github.com/dan-petty/devops-cli/issues/9636)
+
+## [0.340.11](https://github.com/dan-petty/devops-cli/compare/v0.340.10...v0.340.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* **github:** keep the comment page URL on the client IssueComment ([#9673](https://github.com/dan-petty/devops-cli/issues/9673)) ([ba6ceec](https://github.com/dan-petty/devops-cli/commit/ba6ceec28165d06d67d081014818e124925a6409)), closes [#9663](https://github.com/dan-petty/devops-cli/issues/9663)
+* **roadmap:** wait for the alternatives check before refine ([#9653](https://github.com/dan-petty/devops-cli/issues/9653)) ([feff159](https://github.com/dan-petty/devops-cli/commit/feff159fa770a041f261c5dd446d4e083d5edaad))
+
+
+### Code Refactoring
+
+* **roadmap:** record the hosted shared brain that agents keep ([#9704](https://github.com/dan-petty/devops-cli/issues/9704)) ([0a3d727](https://github.com/dan-petty/devops-cli/commit/0a3d727e15f8977ffc4407946bac9d994892bdcf)), closes [#9643](https://github.com/dan-petty/devops-cli/issues/9643)
+
+## [0.340.10](https://github.com/dan-petty/devops-cli/compare/v0.340.9...v0.340.10) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.9 ([#9706](https://github.com/dan-petty/devops-cli/issues/9706)) ([a1e00dd](https://github.com/dan-petty/devops-cli/commit/a1e00dd9b1b8232434ce7c1220f182252f353fba))
+
+## [0.340.9](https://github.com/dan-petty/devops-cli/compare/v0.340.8...v0.340.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.8 ([#9681](https://github.com/dan-petty/devops-cli/issues/9681)) ([f0ff254](https://github.com/dan-petty/devops-cli/commit/f0ff25467710d77f665cc895c495d1882b53d325))
+
+## [0.340.8](https://github.com/dan-petty/devops-cli/compare/v0.340.7...v0.340.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* **config:** refuse an unknown reasoning_effort at load ([#9638](https://github.com/dan-petty/devops-cli/issues/9638)) ([1c3f887](https://github.com/dan-petty/devops-cli/commit/1c3f8878c651f63dca40ad35f89629b20bcd7db3))
+* **k8s:** keep the pv-migrate failure reason in volume move ([#9633](https://github.com/dan-petty/devops-cli/issues/9633)) ([081f02c](https://github.com/dan-petty/devops-cli/commit/081f02ce5d1748c782565fdf2b2cfaad79fa83c8))
+* **monitoring:** give 5 product metrics a series at start ([#9647](https://github.com/dan-petty/devops-cli/issues/9647)) ([3f34d25](https://github.com/dan-petty/devops-cli/commit/3f34d2521977c43003b7f413a4285b107fd975eb))
+* **roadmap:** classify shell exits and size Coder tool answers ([#9652](https://github.com/dan-petty/devops-cli/issues/9652)) ([6410469](https://github.com/dan-petty/devops-cli/commit/6410469d26b177387300245a834dec8678aad696))
+
+## [0.340.7](https://github.com/dan-petty/devops-cli/compare/v0.340.6...v0.340.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **openspec:** name the proof of each claim in design.md ([#9648](https://github.com/dan-petty/devops-cli/issues/9648)) ([2d07f5a](https://github.com/dan-petty/devops-cli/commit/2d07f5a88767a28983318f156c08a2b7c22fcd75))
+* **roadmap:** put the model and cost on stage and implement lines ([#9650](https://github.com/dan-petty/devops-cli/issues/9650)) ([85eab43](https://github.com/dan-petty/devops-cli/commit/85eab43b44c37403faad80908054efaeef8121c2))
+
+## [0.340.6](https://github.com/dan-petty/devops-cli/compare/v0.340.5...v0.340.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.7 ([#9655](https://github.com/dan-petty/devops-cli/issues/9655)) ([ec12e37](https://github.com/dan-petty/devops-cli/commit/ec12e37f453806caa60a7f5d295e40cf913d45c1))
+* **roadmap:** assign the commander on an open incident issue ([#9651](https://github.com/dan-petty/devops-cli/issues/9651)) ([1dc2c12](https://github.com/dan-petty/devops-cli/commit/1dc2c125886cb7f4ba6c69bbe84a44c69a750389)), closes [#9613](https://github.com/dan-petty/devops-cli/issues/9613)
+
 ## [0.340.5](https://github.com/dan-petty/devops-cli/compare/v0.340.4...v0.340.5) (2026-12-13)
 
 

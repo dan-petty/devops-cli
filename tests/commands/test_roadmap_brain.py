@@ -28,6 +28,7 @@ from devops_cli.roadmap.consolidate_judge import (
 )
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.model import deterministic_embedding
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 runner = CliRunner()
@@ -165,6 +166,32 @@ def test_brain_repair_dry_run_sends_zero_requests(monkeypatch: pytest.MonkeyPatc
     assert "repair" in result.output.lower()
 
 
+def test_brain_command_starts_the_task_series_before_the_task(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """Test first for #9153: `devops roadmap brain repair` starts the zero run counter of each
+    (task, result) pair before its task runs."""
+    from devops_cli.roadmap import brain_audit
+    from devops_cli.telemetry.instruments import BRAIN_TASK_RUNS_TOTAL
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    seen: list[set[tuple[str, str]]] = []
+
+    def _stub(repo: str, **_kw: Any) -> brain_audit.BrainRunResult:
+        seen.append(
+            {
+                (attributes["task"], attributes["result"])
+                for attributes, _value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+            }
+        )
+        return brain_audit.BrainRunResult(task="repair", mode="plan", result="ok")
+
+    monkeypatch.setattr(brain_upkeep, "run_repair", _stub)
+    result = runner.invoke(roadmap_app, ["brain", "repair", "--repo", "acme/widgets", "--confirm"])
+
+    assert (result.exit_code, seen) == (0, [set(brain_audit.TASK_RESULT_PAIRS)])
+
+
 def test_brain_repair_valkey_refused_exits_75(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -179,6 +206,60 @@ def test_brain_repair_valkey_refused_exits_75(
     monkeypatch.setattr(brain_upkeep, "open_brain_tiers", fail_connect)
     result = runner.invoke(roadmap_app, ["brain", "repair", "--repo", "acme/widgets", "--confirm"])
     assert result.exit_code == CONST_EXIT_TEMPFAIL
+
+
+def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """Test first for #9153: a start with no Valkey exits 75, counts one `tempfail` run so that
+    `BrainTaskFailing` sees it, and does not set the last success gauge, so that `BrainTaskLate`
+    still counts the time since the last success."""
+    from valkey.exceptions import ConnectionError as ValkeyConnectionError
+
+    from devops_cli.telemetry.instruments import (
+        BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
+        BRAIN_TASK_RUNS_TOTAL,
+    )
+
+    def fail_connect(*_a: Any, **_kw: Any) -> Any:
+        raise ValkeyConnectionError("connection refused")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", fail_connect)
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--repo", "acme/widgets", "--confirm"])
+
+    tempfail = [
+        value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+        if attributes == {"task": "daily", "result": "tempfail"}
+    ]
+    assert (
+        result.exit_code,
+        tempfail[-1],
+        otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name),
+    ) == (CONST_EXIT_TEMPFAIL, 1.0, [])
+
+
+@pytest.mark.parametrize("task", ["repair", "consolidate", "evaluate", "daily"])
+def test_brain_task_that_raises_counts_a_tempfail_run_and_reraises(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector, task: str
+) -> None:
+    """Test first for #9153: a task that raises after the gauge start counts one `tempfail` run, so
+    that `BrainTaskFailing` sees the failure, and the error still ends the command."""
+    from devops_cli.telemetry.instruments import BRAIN_TASK_RUNS_TOTAL
+
+    def boom(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    monkeypatch.setattr(brain_upkeep, f"run_{task}", boom)
+    result = runner.invoke(roadmap_app, ["brain", task, "--repo", "acme/widgets"])
+
+    tempfail = [
+        value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+        if attributes == {"task": task, "result": "tempfail"}
+    ]
+    assert (type(result.exception), tempfail[-1]) == (RuntimeError, 1.0)
 
 
 def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.MonkeyPatch) -> None:

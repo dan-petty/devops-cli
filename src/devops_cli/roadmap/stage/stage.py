@@ -804,6 +804,15 @@ class StageAttempt:
     seconds: int = 0
     effort: str | None = None
     engine: str | None = None
+    # The usage that the spend ledger tallied for the agent run, with the names of the result line
+    # of refine. An attempt with no tallied request leaves each of them None, and the line then
+    # holds none of them (#9645).
+    cost_usd_micros: int | None = None
+    models: int | None = None
+    input_tokens_p50: int | None = None
+    input_tokens_max: int | None = None
+    model: str | None = None
+    route: str | None = None
     open_findings: int | None = field(default=None, compare=False, repr=False)
     phase_seconds: Mapping[str, float] = field(default_factory=dict, compare=False, repr=False)
     facts: RunFacts | None = field(default=None, compare=False, repr=False)
@@ -813,11 +822,23 @@ class StageAttempt:
         it is None."""
         plan_calls = {} if self.plan_calls is None else {"plan_calls": self.plan_calls}
         model_calls = {} if self.model_calls is None else {"model_calls": self.model_calls}
+        usage = {
+            key: value
+            for key in ("cost_usd_micros", "models", "input_tokens_p50", "input_tokens_max")
+            if (value := getattr(self, key)) is not None
+        }
         return {
             **plan_calls,
             **model_calls,
             "tokens": self.tokens,
             "seconds": self.seconds,
+            **usage,
+        }
+
+    def names(self) -> dict[str, str]:
+        """The `model` and `route` names of the result line, with none that the run did not give."""
+        return {
+            key: value for key in ("model", "route") if (value := getattr(self, key)) is not None
         }
 
 
@@ -2244,6 +2265,7 @@ def _log_attempts(
             result.value,
             failure=failure,
             counts=counts,
+            names=attempt.names() or None,
             effort=attempt.effort if attempt.effort is not None else efforts.get(number),
             engine=attempt.engine,
             unit=unit,

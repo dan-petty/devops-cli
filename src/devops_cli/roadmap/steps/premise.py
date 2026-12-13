@@ -47,7 +47,11 @@ from devops_cli.roadmap.stores.store import (
     Item,
     PremiseRecordKey,
 )
-from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, emit
+from devops_cli.telemetry.instruments import (
+    ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
+    emit,
+    prime_counter,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai.models.decision import DecisionModel
@@ -446,6 +450,18 @@ def _try_repair_once(
     return rechecked, initial.repaired_body, True
 
 
+def _prime_inflow_series(repo: str, active_mode: RowMode, dry_run: bool) -> None:
+    """Start the zero person cause inflow series of a round that can emit a cause (#9153).
+
+    A round in mode `plan`, `off` or dry run emits no cause, so it starts no series.
+    """
+    if active_mode == "on" and not dry_run:
+        prime_counter(
+            ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
+            [{"repo": repo, "cause": _PERSON_CAUSE_PREMISE_REJECT}],
+        )
+
+
 def run_premise(
     store: RoadmapStore,
     *,
@@ -464,6 +480,8 @@ def run_premise(
     active_mode: RowMode = mode or active_settings.roadmap.premise.mode
     if active_mode == "off":
         return PremiseRunSummary(repo=repo, mode=active_mode, dry_run=dry_run, lines=())
+
+    _prime_inflow_series(repo, active_mode, dry_run)
 
     timestamp = (now or datetime.now(UTC)).isoformat()
     due_items = [it for it in store.open_items() if is_premise_due(it)][: max(0, limit)]

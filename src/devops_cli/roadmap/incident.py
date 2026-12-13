@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Final
 
 from devops_cli.config.constants import (
@@ -95,20 +96,31 @@ def raise_incident_alarm(
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
-    same facts adds no second comment while the alarm stays active (#6193). A new issue gets
-    each login of `assignees` that GitHub can assign in `repo`. GitHub refuses the whole issue
-    when it cannot assign a login, so the job checks each login first, opens the issue without
-    a login that GitHub cannot assign, and logs a warning. A repeat comment assigns nobody
-    (#9469)."""
-    held = sorted(
-        hit.number
-        for hit in client.search_issue_bodies(repo, search_marker)
-        if hit.state == "open" and marker in (hit.body or "")
+    same facts adds no second comment while the alarm stays active (#6193).
+
+    A new issue gets each login of `assignees` that GitHub can assign in `repo` (#9469). An open
+    issue with no assignee gets them too, before the repeat comment and also when the comment is
+    a repeat that the store does not write, so GitHub sends an "assigned" notification for an
+    issue that opened before the setting or without the login (#9613). An open issue that has an
+    assignee keeps its assignees. GitHub refuses a new issue when it cannot assign a login, so
+    the job checks each login first and logs a warning for a login that GitHub cannot assign."""
+    hits = sorted(
+        (
+            hit
+            for hit in client.search_issue_bodies(repo, search_marker)
+            if hit.state == "open" and marker in (hit.body or "")
+        ),
+        key=attrgetter("number"),
     )
-    if held:
+    if hits:
+        held = hits[0]
+        if assignees and not held.assignees:
+            effect = f"the open incident issue #{held.number} stays without this assignee."
+            if assignable := _assignable_logins(client, repo, assignees, effect=effect):
+                client.add_assignees(repo, held.number, assignable)
         post_client_job_comment(
             repo,
-            held[0],
+            held.number,
             JobComment(
                 job=CommentJob.INCIDENT,
                 key=marker,
@@ -118,24 +130,37 @@ def raise_incident_alarm(
             ),
             client=client,
         )
-        return Alarm(number=held[0], filed=False)
-    assignable: list[str] = []
-    for login in assignees:
-        if client.can_be_assigned(repo, login):
-            assignable.append(login)
-        else:
-            logger.warning(
-                "GitHub cannot assign %s in %s: the new incident issue opens without this assignee.",
-                login,
-                repo,
-            )
+        return Alarm(number=held.number, filed=False)
+    assignable = _assignable_logins(
+        client, repo, assignees, effect="the new incident issue opens without this assignee."
+    )
     number = client.create_issue(repo, title=title, body=body, labels=labels, assignees=assignable)
     return Alarm(number=number, filed=True)
 
 
+def _assignable_logins(
+    client: GitHubClient, repo: str, logins: Sequence[str], *, effect: str
+) -> list[str]:
+    """The logins of `logins` that GitHub can assign in `repo` ("Check if a user can be
+    assigned"). Each other login logs one warning that names it, `repo` and `effect`."""
+    assignable: list[str] = []
+    for login in logins:
+        if client.can_be_assigned(repo, login):
+            assignable.append(login)
+        else:
+            logger.warning("GitHub cannot assign %s in %s: %s", login, repo, effect)
+    return assignable
+
+
 @dataclass(frozen=True)
 class IncidentSignal:
-    """One incident trigger crossing ready for reporting or dry-run planning."""
+    """One incident trigger crossing ready for reporting or dry-run planning.
+
+    `episode` is the key of one occurrence of the class: the Alertmanager `startsAt` of an alert,
+    or the head commit of `main` for a red required check (#9613). It is empty for a class that
+    has no start of its own, such as an SLO budget, so that class writes one event comment for
+    each open issue. `episode_text` is the sentence of the event comment that names the episode.
+    """
 
     incident_class: str
     class_key: str
@@ -144,6 +169,8 @@ class IncidentSignal:
     details: str
     occurred_at: str
     labels: tuple[str, ...] = _INCIDENT_LABELS
+    episode: str = ""
+    episode_text: str = ""
 
 
 @dataclass(frozen=True)
@@ -278,12 +305,21 @@ def _alert_duration_minutes(alert: Mapping[str, Any], now: datetime) -> float:
     return max(0.0, (now - started).total_seconds() / 60.0)
 
 
+def _alert_episode(alert: Mapping[str, Any]) -> tuple[str, str]:
+    """The episode and the episode text of a signal of `alert`: its `startsAt`, which
+    Alertmanager keeps while the alert fires and sets again when the alert fires after its end.
+    An alert with no `startsAt` has no episode."""
+    started = str(alert.get("startsAt") or "")
+    return (started, f"The alert started at {started}.") if started else ("", "")
+
+
 def _ci_job_time_signal(
     alert: Mapping[str, Any],
     safe_labels: Mapping[str, str],
     occurred: str,
 ) -> IncidentSignal:
     """Build the single CI job-time `IncidentSignal` for a `CIJobTimeOverBudget` alert (#7513)."""
+    episode, episode_text = _alert_episode(alert)
     ci_workflow = safe_labels.get("ci_workflow") or "unknown"
     ci_job = safe_labels.get("ci_job") or "unknown"
     ci_branch = safe_labels.get("ci_branch") or "unknown"
@@ -307,6 +343,8 @@ def _ci_job_time_signal(
         details=f"Labels: {dict(safe_labels)}",
         occurred_at=occurred,
         labels=_CI_INCIDENT_LABELS,
+        episode=episode,
+        episode_text=episode_text,
     )
 
 
@@ -328,6 +366,8 @@ def _evaluate_single_alert(
     if alertname == CI_JOB_TIME_ALERT_NAME:
         return _ci_job_time_signal(alert, safe_labels, occurred)
 
+    episode, episode_text = _alert_episode(alert)
+
     burn_rate = _parse_float(labels.get("burn_rate"))
     events = _parse_float(labels.get("events"))
     slo = safe_labels.get("slo") or str(labels.get("slo") or "")
@@ -348,6 +388,8 @@ def _evaluate_single_alert(
             ),
             details=f"Labels: {safe_labels}",
             occurred_at=occurred,
+            episode=episode,
+            episode_text=episode_text,
         )
 
     is_node_not_ready = alertname == "NodeNotReady"
@@ -364,6 +406,8 @@ def _evaluate_single_alert(
             ),
             details=f"Labels: {safe_labels}",
             occurred_at=occurred,
+            episode=episode,
+            episode_text=episode_text,
         )
     return None
 
@@ -438,10 +482,18 @@ def evaluate_required_check_triggers(
     except GitHubOperationError as exc:
         logger.debug("Skipping required-check evaluation for %s: %s", repo, exc)
         return []
-    head_sha = str(((branch_info or {}).get("commit") or {}).get("sha") or "")
+    head = (branch_info or {}).get("commit") or {}
+    head_sha = str(head.get("sha") or "")
     if not head_sha or not required:
         return []
     verdict = read_check_runs(owner, repo_name, head_sha, session=session)
+    # The head commit of `main` is the episode of a red check: the job reads the check at the run
+    # time, so the run time changes on each run of one episode (#9613). The episode text names
+    # the commit date too, because the repeat guard of the store leaves out a commit SHA (#6194).
+    committed = str(((head.get("commit") or {}).get("committer") or {}).get("date") or "")
+    episode_text = f"The check failed on commit `{head_sha[:7]}` of `{CONST_GIT_MAIN_BRANCH}`" + (
+        f", committed at {committed}." if committed else "."
+    )
     signals: list[IncidentSignal] = []
     for item in verdict.items:
         if item.name in required and item.bucket == CheckBucket.FAIL:
@@ -456,6 +508,8 @@ def evaluate_required_check_triggers(
                     ),
                     details=f"Check `{safe_name}` concluded `{item.state or 'failure'}`",
                     occurred_at=now.isoformat(),
+                    episode=head_sha,
+                    episode_text=episode_text,
                 )
             )
     return signals
@@ -583,6 +637,20 @@ def _render_incident_body(
     return sanitize_public_text(raw_body)
 
 
+def _newest_signal_of_each_class(signals: Sequence[IncidentSignal]) -> list[IncidentSignal]:
+    """One signal for each class key, in the order of the first signal of each class: the
+    signal that started last. Two alerts of one class, such as two critical alerts with no node
+    and no service, would else write their two episodes in turn on each run (#9613)."""
+    oldest = datetime.min.replace(tzinfo=UTC)
+    newest: dict[str, IncidentSignal] = {}
+    for signal in signals:
+        held = newest.get(signal.class_key)
+        started = _parse_iso_datetime(signal.occurred_at) or oldest
+        if held is None or started > (_parse_iso_datetime(held.occurred_at) or oldest):
+            newest[signal.class_key] = signal
+    return list(newest.values())
+
+
 def run_incident_job(
     repo: str,
     *,
@@ -599,8 +667,9 @@ def run_incident_job(
     `include_slo_triggers` (defaulting to `include_global_triggers`) evaluates SLO-budget triggers,
     and `include_repo_triggers` evaluates required-check and revert-commit triggers of `repo`
     (#9192, #7805). Each Alertmanager read waits at most
-    `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` for an answer, and a new issue gets
-    `config.commander` as its assignee (#9469)."""
+    `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` for an answer. A new issue, and an open
+    issue with no assignee, gets `config.commander` as its assignee (#9469, #9613). Each episode
+    of a class writes one event comment on its open issue (#9613)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -638,14 +707,19 @@ def run_incident_job(
     timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
     opened: list[int] = []
     commented: list[int] = []
-    for signal in signals:
+    for signal in _newest_signal_of_each_class(signals):
         class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
         body = _render_incident_body(signal, timeline)
         # The body of the issue holds the summary, and the comment holds no run time, so the
-        # shared writer posts it once for each open issue (#6193).
+        # shared writer posts it once for each episode of the class on the open issue (#6193,
+        # #9613). The comment names the episode, so the repeat guard of the store (#6194) reads
+        # a new episode as a new text.
         repeat_comment = sanitize_public_text(
-            f"Incident trigger `{signal.class_key}` remains active."
+            f"Incident trigger `{signal.class_key}` remains active. {signal.episode_text}".rstrip()
         )
+        facts = {"class_key": signal.class_key}
+        if signal.episode:
+            facts["episode"] = signal.episode
         alarm = raise_incident_alarm(
             gh_client,
             repo,
@@ -655,7 +729,7 @@ def run_incident_job(
             body=body,
             repeat_comment=repeat_comment,
             labels=signal.labels,
-            facts={"class_key": signal.class_key},
+            facts=facts,
             assignees=(config.commander,) if config.commander else (),
         )
         if alarm.filed:

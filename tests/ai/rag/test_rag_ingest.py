@@ -20,13 +20,17 @@ from devops_cli.ai.rag.ingest import (
     run_ingest_pass,
     update_points_visibility,
 )
-from devops_cli.ai.rag.qdrant import QdrantClientError
-from devops_cli.config.constants import CONST_EXIT_FAILURE, CONST_EXIT_TEMPFAIL
+from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError
+from devops_cli.config.constants import (
+    CONST_EXIT_FAILURE,
+    CONST_EXIT_TEMPFAIL,
+    CONST_RAG_FACET_LIMIT,
+)
 from devops_cli.config.settings import AIConfig, Settings
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.ai import RagIngestError
 from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
-from tests.support.fakes.qdrant import FakeQdrantClient
+from tests.support.fakes.qdrant import FakeQdrantClient, serving_qdrant
 
 if TYPE_CHECKING:
     from tests.support.fakes.otlp import FakeCollector
@@ -115,7 +119,7 @@ def _make_fake_gh_runner(visibility_map: dict[str, str]) -> Any:
 
 
 def _run_collection() -> str:
-    return f"devops_code_test_{uuid4().hex[:12]}"
+    return f"devops_rag_test_{uuid4().hex[:12]}"
 
 
 def _indexed_repository_counts(
@@ -150,7 +154,7 @@ def _run_coverage_pass(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, qdrant),
         embedder=FixedVectorEngine(),
-        code_collection=collection,
+        collection=collection,
         cache_dir=data_dir,
     )
     settings = Settings(
@@ -177,6 +181,7 @@ def test_first_run_indexes_and_records_head(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -219,6 +224,7 @@ def test_removed_repository_cleanup_leaves_workstation_projects(tmp_path: Path) 
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -286,6 +292,7 @@ def test_empty_service_repos_fails_before_requests_and_cleanup(tmp_path: Path) -
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -346,6 +353,7 @@ def test_visibility_change_rewrites_payload_and_updates_search(tmp_path: Path) -
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -385,6 +393,7 @@ def test_failed_repository_continues_and_reports_error(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -422,6 +431,7 @@ def test_push_edits_deletes_renames(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/repo": "public"})
@@ -472,6 +482,7 @@ def test_emptied_collection_causes_reindex(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/repo": "public"})
@@ -508,6 +519,7 @@ def test_renamed_default_branch(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/repo": "public"})
@@ -555,6 +567,7 @@ def test_pass_leaves_roadmap_clone_untouched(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/repo": "public"})
@@ -588,6 +601,7 @@ def test_embedding_failure_halfway_records_no_head_and_resumes(tmp_path: Path) -
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder_fail,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/repo": "public"})
@@ -607,6 +621,7 @@ def test_embedding_failure_halfway_records_no_head_and_resumes(tmp_path: Path) -
     indexer_ok = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=embedder_ok,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     res = ingest_repository(
@@ -640,7 +655,10 @@ def test_run_ingest_pass_exits_75_when_the_embedding_endpoint_is_down(tmp_path: 
         }
     )
     indexer = WorkspaceIndexer(
-        qdrant=cast(Any, FakeQdrantClient()), embedder=DownEngine(), cache_dir=rag_dir
+        qdrant=cast(Any, FakeQdrantClient()),
+        embedder=DownEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
     )
 
     with pytest.raises(RagIngestError) as raised:
@@ -720,6 +738,7 @@ def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
     # Should log warning and not raise
@@ -727,7 +746,10 @@ def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
     assert not repo_dir.exists()
 
 
-def test_update_points_visibility_qdrant_error(tmp_path: Path) -> None:
+def test_a_visibility_flip_that_fails_fails_the_repository_pass(tmp_path: Path) -> None:
+    """A repository that turned private keeps the label `public` on its points until the flip
+    lands, and a public point is visible to every task: the pass fails and the next pass retries
+    (#9636)."""
     called = []
 
     class FailingPayloadQdrant(FakeQdrantClient):
@@ -738,18 +760,74 @@ def test_update_points_visibility_qdrant_error(tmp_path: Path) -> None:
             filter_payload: dict[str, Any] | None = None,
             *,
             wait: bool = True,
-        ) -> bool:
+        ) -> None:
             called.append(name)
             raise QdrantClientError("set_payload failed")
 
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FailingPayloadQdrant()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
-    # Should log warning and not raise
-    update_points_visibility(indexer, "owner/repo", "public")
+
+    with pytest.raises(QdrantClientError, match="set_payload failed"):
+        update_points_visibility(indexer, "owner/repo", "private")
+
     assert called == ["devops_rag"]
+
+
+def test_a_repository_that_turned_private_and_whose_flip_fails_fails_the_pass(
+    tmp_path: Path,
+) -> None:
+    bare = _make_bare_remote(tmp_path / "remote.git", {"pub.py": "def foo(): pass\n"})
+    fake_qdrant = FakeQdrantClient()
+    rag_dir = tmp_path / "rag"
+    settings = Settings(
+        service={"repos": ["owner/repo"]},
+        qdrant={"url": "http://example.com:6333"},
+        data={"rag_dir": rag_dir},
+    )
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
+    )
+    ingest_repository(
+        "owner/repo",
+        data_dir=rag_dir,
+        remote_url=f"file://{bare}",
+        gh_runner=_make_fake_gh_runner({"owner/repo": "public"}),
+        indexer=indexer,
+    )
+    fake_qdrant.fail_operation("set_payload")
+
+    with pytest.raises(RagIngestError) as failed:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=rag_dir,
+            remote_urls={"owner/repo": f"file://{bare}"},
+            gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+            indexer=indexer,
+        )
+
+    labels = {p["payload"]["visibility"] for p in fake_qdrant.collections["devops_rag"]}
+    assert ("owner/repo: Simulated set_payload failure" in str(failed.value), labels) == (
+        True,
+        {"public"},
+    )
+    fake_qdrant.recover()
+    run_ingest_pass(
+        settings=settings,
+        data_dir=rag_dir,
+        remote_urls={"owner/repo": f"file://{bare}"},
+        gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+        indexer=indexer,
+    )
+    assert {p["payload"]["visibility"] for p in fake_qdrant.collections["devops_rag"]} == {
+        "private"
+    }
 
 
 def test_ingest_empty_repository(tmp_path: Path) -> None:
@@ -762,6 +840,7 @@ def test_ingest_empty_repository(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, fake_qdrant),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
     gh_runner = _make_fake_gh_runner({"owner/empty": "public"})
@@ -794,6 +873,7 @@ def test_run_ingest_pass_catches_repo_failure(tmp_path: Path) -> None:
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FakeQdrantClient()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
 
@@ -825,6 +905,7 @@ def test_run_ingest_pass_names_the_reason_of_each_failed_repo(tmp_path: Path) ->
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FakeQdrantClient()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
 
@@ -906,6 +987,7 @@ def test_run_ingest_pass_exits_75_only_when_each_failed_repo_failed_transiently(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FakeQdrantClient()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
 
@@ -922,6 +1004,81 @@ def test_run_ingest_pass_exits_75_only_when_each_failed_repo_failed_transiently(
 
     assert raised.value.exit_code == exit_code
     assert all(repo in str(raised.value) for repo in repos)
+
+
+def _qdrant_write_failure(*, status: int | None = None, drops: int = 0) -> QdrantClientError:
+    """The error that the real client raises for a visibility write that a server answers with
+    `status`, or that a cut connection breaks `drops` times, after its retries."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        served.error_statuses = [status] * 3 if status else []
+        served.drop_connections = drops
+        with pytest.raises(QdrantClientError) as raised:
+            client.set_payload("devops_rag", {"visibility": "private"}, {"project_name": "owner/x"})
+    return raised.value
+
+
+@pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection")
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(
+    ("failure", "exit_code"),
+    [
+        (lambda: _qdrant_write_failure(status=429), CONST_EXIT_TEMPFAIL),
+        (lambda: _qdrant_write_failure(status=502), CONST_EXIT_TEMPFAIL),
+        (lambda: _qdrant_write_failure(status=503), CONST_EXIT_TEMPFAIL),
+        (lambda: _qdrant_write_failure(status=504), CONST_EXIT_TEMPFAIL),
+        (lambda: _qdrant_write_failure(drops=3), CONST_EXIT_TEMPFAIL),
+        (lambda: _qdrant_write_failure(status=400), CONST_EXIT_FAILURE),
+        (lambda: _qdrant_write_failure(status=401), CONST_EXIT_FAILURE),
+        (lambda: _qdrant_write_failure(status=500), CONST_EXIT_FAILURE),
+        (lambda: QdrantClientError("Set payload failed"), CONST_EXIT_FAILURE),
+    ],
+    ids=[
+        "http-429",
+        "http-502",
+        "http-503",
+        "http-504",
+        "connection-cut",
+        "http-400",
+        "http-401",
+        "http-500",
+        "no-cause",
+    ],
+)
+def test_a_qdrant_failure_is_transient_when_the_client_retries_that_cause(
+    tmp_path: Path, failure: Any, exit_code: int
+) -> None:
+    """A failed write that a later run can get past, such as a gateway answer or a cut
+    connection, makes the pass exit 75. A refusal by Qdrant fails the pass (#9636)."""
+    error = failure()
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": ["owner/bad"]},
+            "data": {"rag_dir": str(tmp_path)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+
+    def failing_git_runner(cmd: list[str], **kwargs: Any) -> Any:
+        raise error
+
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, FakeQdrantClient()),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+
+    with pytest.raises(RagIngestError) as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=tmp_path,
+            indexer=indexer,
+            git_runner=failing_git_runner,
+            gh_runner=_make_fake_gh_runner({"owner/bad": "public"}),
+        )
+
+    assert raised.value.exit_code == exit_code
 
 
 def test_run_ingest_pass_scopes_each_repo_for_the_github_app(tmp_path: Path) -> None:
@@ -950,6 +1107,7 @@ def test_run_ingest_pass_scopes_each_repo_for_the_github_app(tmp_path: Path) -> 
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FakeQdrantClient()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
     run_ingest_pass(
@@ -987,6 +1145,7 @@ def test_run_ingest_pass_updates_last_success_timestamp(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, FakeQdrantClient()),
         embedder=FixedVectorEngine(),
+        collection="devops_rag",
         cache_dir=tmp_path,
     )
 
@@ -1079,7 +1238,10 @@ def test_every_written_point_carries_the_repository_project_name(tmp_path: Path)
     worktree.mkdir()
     fake_qdrant = FakeQdrantClient()
     indexer = WorkspaceIndexer(
-        qdrant=cast(Any, fake_qdrant), embedder=FixedVectorEngine(), cache_dir=worktree
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=worktree,
     )
 
     result = ingest_repository(
@@ -1105,7 +1267,10 @@ def test_second_pass_in_new_data_folder_skips_clone_and_embedding(tmp_path: Path
 
     rag_dir_1 = tmp_path / "pod1"
     indexer_1 = WorkspaceIndexer(
-        qdrant=cast(Any, fake_qdrant), embedder=embedder, cache_dir=rag_dir_1
+        qdrant=cast(Any, fake_qdrant),
+        embedder=embedder,
+        collection="devops_rag",
+        cache_dir=rag_dir_1,
     )
     first = ingest_repository(
         "owner/repo",
@@ -1128,7 +1293,10 @@ def test_second_pass_in_new_data_folder_skips_clone_and_embedding(tmp_path: Path
         )
 
     indexer_2 = WorkspaceIndexer(
-        qdrant=cast(Any, fake_qdrant), embedder=embedder, cache_dir=rag_dir_2
+        qdrant=cast(Any, fake_qdrant),
+        embedder=embedder,
+        collection="devops_rag",
+        cache_dir=rag_dir_2,
     )
     second = ingest_repository(
         "owner/repo",
@@ -1162,7 +1330,10 @@ def test_reindexes_with_force_when_points_not_intact_at_same_head(tmp_path: Path
         remote_url=f"file://{bare}",
         gh_runner=gh_runner,
         indexer=WorkspaceIndexer(
-            qdrant=cast(Any, fake_qdrant), embedder=embedder, cache_dir=rag_dir
+            qdrant=cast(Any, fake_qdrant),
+            embedder=embedder,
+            collection="devops_rag",
+            cache_dir=rag_dir,
         ),
     )
 
@@ -1184,7 +1355,10 @@ def test_reindexes_with_force_when_points_not_intact_at_same_head(tmp_path: Path
         git_runner=_recording_git,
         gh_runner=gh_runner,
         indexer=WorkspaceIndexer(
-            qdrant=cast(Any, fake_qdrant), embedder=embedder, cache_dir=rag_dir
+            qdrant=cast(Any, fake_qdrant),
+            embedder=embedder,
+            collection="devops_rag",
+            cache_dir=rag_dir,
         ),
     )
 
@@ -1212,6 +1386,7 @@ def test_failed_index_workspace_writes_no_head_payload(tmp_path: Path) -> None:
             indexer=WorkspaceIndexer(
                 qdrant=cast(Any, fake_qdrant),
                 embedder=FixedVectorEngine(fail_after=1),
+                collection="devops_rag",
                 cache_dir=tmp_path / "pod",
             ),
         )
@@ -1270,7 +1445,10 @@ def test_cleanup_in_new_data_folder_respects_repo_filter_and_keeps_others(tmp_pa
         data={"rag_dir": rag_dir},
     )
     indexer = WorkspaceIndexer(
-        qdrant=cast(Any, fake_qdrant), embedder=FixedVectorEngine(), cache_dir=rag_dir
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
     )
 
     run_ingest_pass(
@@ -1287,14 +1465,383 @@ def test_cleanup_in_new_data_folder_respects_repo_filter_and_keeps_others(tmp_pa
     assert fake_qdrant.count_points("devops_rag", {"project_name": "workstation-proj"}) == 1
 
 
-def test_project_state_store_methods_fail_soft_on_qdrant_error(tmp_path: Path) -> None:
-    """Qdrant errors in read/write/list project state fail soft and return empty defaults."""
+def test_a_failed_read_of_the_project_state_raises(tmp_path: Path) -> None:
+    """A read that fails says nothing about the stored state, so it is no empty state: a pass
+    that took it for one would skip the flip of the visibility of a repository that turned
+    private."""
     fake_qdrant = FakeQdrantClient()
-    fake_qdrant.fail_operation("scroll_points", "set_payload", "scroll_payloads")
+    fake_qdrant.fail_operation("scroll_points")
     indexer = WorkspaceIndexer(
-        qdrant=cast(Any, fake_qdrant), embedder=FixedVectorEngine(), cache_dir=tmp_path
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
     )
 
-    assert indexer.read_project_state("owner/repo") == {}
-    indexer.write_project_state("owner/repo", head="abc", branch="main", visibility="public")
-    assert indexer.list_project_names() == set()
+    with pytest.raises(QdrantClientError, match="Simulated scroll_points failure"):
+        indexer.read_project_state("owner/repo")
+
+
+def test_a_failed_listing_of_the_project_names_logs_a_warning_and_lists_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_qdrant = FakeQdrantClient()
+    fake_qdrant.fail_operation("facet")
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+
+    with caplog.at_level("WARNING"):
+        names = indexer.list_project_names()
+
+    assert (names, "Failed listing project names" in caplog.text) == (set(), True)
+
+
+def test_a_collection_that_is_not_there_or_a_project_with_no_point_has_no_stored_state(
+    tmp_path: Path,
+) -> None:
+    fake_qdrant = FakeQdrantClient()
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+    no_collection = indexer.read_project_state("owner/repo")
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [{"id": "1", "vector": [1.0, 0.0, 0.0, 0.0], "payload": {"project_name": "owner/other"}}],
+    )
+
+    assert (no_collection, indexer.read_project_state("owner/repo")) == ({}, {})
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_collection_that_qdrant_answers_404_for_has_no_stored_state(tmp_path: Path) -> None:
+    with serving_qdrant() as served:
+        served.error_statuses = [404]
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        assert indexer.read_project_state("owner/repo") == {}
+
+
+_STATE_READ_FAILURES = [
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Index required but not found for \\"project_name\\""}}',
+        id="400-text-not-found",
+    ),
+    pytest.param(
+        500, '{"status":{"error":"Service internal error: shard 1404 failed"}}', id="500-text-404"
+    ),
+    pytest.param(500, "", id="500"),
+]
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(("status", "body"), _STATE_READ_FAILURES)
+def test_a_read_of_the_project_state_that_fails_raises_whatever_the_answer_says(
+    tmp_path: Path, status: int, body: str
+) -> None:
+    """The status decides, not the words of the answer. A 400 that says "not found" and a 500 that
+    holds "404" are failed reads, so none of them reads as a project with no stored state."""
+    with serving_qdrant() as served:
+        served.error_statuses = [status]
+        served.error_body = body
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'devops_rag'"):
+            indexer.read_project_state("owner/repo")
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(("status", "body"), _STATE_READ_FAILURES)
+def test_a_repository_pass_whose_state_read_fails_with_a_text_of_not_found_fails(
+    tmp_path: Path, status: int, body: str
+) -> None:
+    """A pass that took the failed read for an empty state would skip the early flip of the
+    visibility of a repository that turned private, and end with no trace (#9636)."""
+    with serving_qdrant() as served:
+        served.error_statuses = [status]
+        served.error_body = body
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'devops_rag'"):
+            ingest_repository(
+                "owner/repo",
+                data_dir=tmp_path,
+                git_runner=_git_runner_with_no_head,
+                gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+                indexer=indexer,
+            )
+
+
+def test_a_pass_whose_read_of_the_stored_state_fails_fails_and_flips_no_label(
+    tmp_path: Path,
+) -> None:
+    """The read of the stored state decides whether the points of a repository change label. A
+    read that fails fails the pass, and the next pass retries, so the flip is never skipped
+    with no trace (#9636)."""
+    bare = _make_bare_remote(tmp_path / "remote.git", {"pub.py": "def foo(): pass\n"})
+    fake_qdrant = FakeQdrantClient()
+    rag_dir = tmp_path / "rag"
+    settings = Settings(
+        service={"repos": ["owner/repo"]},
+        qdrant={"url": "http://example.com:6333"},
+        data={"rag_dir": rag_dir},
+    )
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
+    )
+    ingest_repository(
+        "owner/repo",
+        data_dir=rag_dir,
+        remote_url=f"file://{bare}",
+        gh_runner=_make_fake_gh_runner({"owner/repo": "public"}),
+        indexer=indexer,
+    )
+    fake_qdrant.failing_project_reads = True
+
+    with pytest.raises(RagIngestError) as failed:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=rag_dir,
+            remote_urls={"owner/repo": f"file://{bare}"},
+            gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+            indexer=indexer,
+        )
+
+    labels = {p["payload"]["visibility"] for p in fake_qdrant.collections["devops_rag"]}
+    assert ("owner/repo: Simulated project read failure" in str(failed.value), labels) == (
+        True,
+        {"public"},
+    )
+    fake_qdrant.failing_project_reads = False
+    run_ingest_pass(
+        settings=settings,
+        data_dir=rag_dir,
+        remote_urls={"owner/repo": f"file://{bare}"},
+        gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+        indexer=indexer,
+    )
+    assert {p["payload"]["visibility"] for p in fake_qdrant.collections["devops_rag"]} == {
+        "private"
+    }
+
+
+def _git_runner_with_no_head(cmd: list[str], **kwargs: Any) -> Any:
+    """A remote with no commit: a pass that reaches it ends with no work, and it asks for no network."""
+    return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+
+@pytest.mark.usefixtures("clock")
+def test_a_pass_whose_read_of_the_stored_state_fails_with_a_gateway_answer_exits_75(
+    tmp_path: Path,
+) -> None:
+    with serving_qdrant() as served:
+        # The first 3 answers end the retries of the clean-up, which lists the project names and
+        # fails soft. The next 3 end the retries of the read of the stored state.
+        served.error_statuses = [503] * 6
+        settings = Settings(
+            service={"repos": ["owner/repo"]},
+            qdrant={"url": served.url},
+            data={"rag_dir": tmp_path},
+        )
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        with pytest.raises(RagIngestError) as failed:
+            run_ingest_pass(
+                settings=settings,
+                data_dir=tmp_path,
+                git_runner=_git_runner_with_no_head,
+                gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+                indexer=indexer,
+            )
+
+    assert failed.value.exit_code == CONST_EXIT_TEMPFAIL
+
+
+def test_a_failed_project_state_write_raises(tmp_path: Path) -> None:
+    """The write sets the visibility of every point of the repository. A failed write raises,
+    so a repository that became private does not keep points that carry the label `public`."""
+    fake_qdrant = FakeQdrantClient()
+    fake_qdrant.fail_operation("set_payload")
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+
+    with pytest.raises(QdrantClientError, match="Simulated set_payload failure"):
+        indexer.write_project_state("owner/repo", head="abc", branch="main", visibility="private")
+
+
+_WRITE_FAILURES = [
+    pytest.param(404, "", id="404"),
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Index required but not found for \\"project_name\\""}}',
+        id="400-text-not-found",
+    ),
+    pytest.param(
+        500, '{"status":{"error":"Service internal error: shard 1404 failed"}}', id="500-text-404"
+    ),
+    pytest.param(500, "", id="500"),
+]
+
+
+def _write_visibility(indexer: WorkspaceIndexer) -> None:
+    update_points_visibility(indexer, "owner/repo", "private")
+
+
+def _write_state(indexer: WorkspaceIndexer) -> None:
+    indexer.write_project_state("owner/repo", head="abc", branch="main", visibility="private")
+
+
+@pytest.mark.parametrize("write", [_write_visibility, _write_state], ids=["visibility", "state"])
+@pytest.mark.parametrize(("status", "body"), _WRITE_FAILURES)
+@pytest.mark.usefixtures("clock")
+def test_a_write_that_the_server_refuses_raises_whatever_the_answer_says(
+    tmp_path: Path, write: Any, status: int, body: str
+) -> None:
+    """A write of the visibility or of the state that fails raises `QdrantClientError`. The
+    status decides, so words such as "not found" or "404" in an answer hide no failure: a point
+    that keeps the label `public` stays visible to every task."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        indexer = WorkspaceIndexer(
+            qdrant=client,
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+        client.ensure_collection("devops_rag", 4)
+        served.error_statuses = [status]
+        served.error_body = body
+
+        with pytest.raises(
+            QdrantClientError,
+            match=r"Set payload failed in 'devops_rag'|Qdrant answered 404 for the collection devops_rag",
+        ):
+            write(indexer)
+
+
+@pytest.mark.parametrize("write", [_write_visibility, _write_state], ids=["visibility", "state"])
+def test_the_writes_of_the_visibility_and_the_state_wait_for_qdrant(
+    tmp_path: Path, write: Any
+) -> None:
+    """With `wait=True` Qdrant applies the write before it answers, so a failed apply is seen
+    and the pass cannot report success while a point still holds the label `public`."""
+    fake_qdrant = FakeQdrantClient()
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+
+    write(indexer)
+
+    waits = [kwargs["wait"] for name, _args, kwargs in fake_qdrant.calls if name == "set_payload"]
+    assert waits == [True]
+
+
+def test_the_project_names_come_from_one_facet_request(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A facet of `project_name` names each project of the collection with no scroll of points:
+    the scroll of 164,297 points took 14.9 s, the facet 0.05 s (#9636)."""
+    fake_qdrant = FakeQdrantClient()
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": f"{project}-{n}",
+                "vector": [1.0, 0.0, 0.0, 0.0],
+                "payload": {"project_name": project},
+            }
+            for project in ("owner/a", "owner/b", "workstation")
+            for n in range(3)
+        ],
+    )
+    fake_qdrant.calls.clear()
+
+    with caplog.at_level("WARNING"):
+        names = indexer.list_project_names()
+
+    assert names == {"owner/a", "owner/b", "workstation"}
+    assert [call[0] for call in fake_qdrant.calls] == ["facet"]
+    assert caplog.text == ""
+
+
+def test_a_facet_of_the_project_names_that_hits_its_limit_asks_for_that_limit_and_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A facet that returns as many names as its limit may hold more: the listing says so, and
+    asks for the limit of the constant, not for the default of 1,000 names of the server."""
+    fake_qdrant = FakeQdrantClient()
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": str(n),
+                "vector": [1.0, 0.0, 0.0, 0.0],
+                "payload": {"project_name": f"owner/repo-{n}"},
+            }
+            for n in range(CONST_RAG_FACET_LIMIT + 5)
+        ],
+    )
+    fake_qdrant.calls.clear()
+
+    with caplog.at_level("WARNING"):
+        names = indexer.list_project_names()
+
+    limits = [kwargs["limit"] for name, _args, kwargs in fake_qdrant.calls if name == "facet"]
+    assert (len(names), limits, "may hold more" in caplog.text) == (
+        CONST_RAG_FACET_LIMIT,
+        [CONST_RAG_FACET_LIMIT],
+        True,
+    )

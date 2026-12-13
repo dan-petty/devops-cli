@@ -932,7 +932,11 @@ class ServiceManager:
             for repo in config.repos
             for lane, job in self.jobs.items()
         }
-        prime_service_counters(sorted(ref.key for ref in self.configured_repos), config.lanes)
+        prime_service_counters(
+            sorted(ref.key for ref in self.configured_repos),
+            config.lanes,
+            identity=config.github_app.bot_login or "unknown",
+        )
         self._stop_event = threading.Event()
         self._ready = False
         self._draining = False

@@ -41,6 +41,7 @@ from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 if TYPE_CHECKING:
     from tests.support.fakes.jev import JevFake
+    from tests.support.fakes.otlp import FakeCollector
     from tests.support.fakes.process import ProcessFake
 
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=UTC)
@@ -475,3 +476,31 @@ def test_premise_cli_error_and_installed_store_and_helper_branches(
     assert cur_item is not None
     decided = _decide(store, REPO, tmp_path, None, None, StageTarget(cur_item, "fix", "s"))  # type: ignore[arg-type]
     assert isinstance(decided, FalsePremise)
+
+
+def test_a_premise_round_in_mode_on_starts_its_inflow_series(otlp: FakeCollector) -> None:
+    """Test first for #9153: a premise round in mode `on` starts a zero person cause inflow
+    series for its repository and the cause `premise_reject` before the first item."""
+    from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
+
+    store = InMemoryRoadmapStore()
+    _seed_triage_item(store)
+
+    run_premise(store, repo=REPO, mode="on", now=NOW)
+
+    assert otlp.points(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name) == [
+        ({"repo": REPO, "cause": "premise_reject"}, 0.0)
+    ]
+
+
+def test_a_premise_round_in_mode_plan_starts_no_inflow_series(otlp: FakeCollector) -> None:
+    """Test first for #9153: a premise round in mode `plan` can emit no cause, so it starts no
+    person cause inflow series."""
+    from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
+
+    store = InMemoryRoadmapStore()
+    _seed_triage_item(store, body="   ")
+
+    run_premise(store, repo=REPO, mode="plan", now=NOW)
+
+    assert otlp.points(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name) == []

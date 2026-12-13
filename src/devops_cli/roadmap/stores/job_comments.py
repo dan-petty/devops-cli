@@ -137,7 +137,7 @@ def write_job_comment(
         existing = _find_state_comment(existing_comments, spec, comment.key, actor=actor)
         if existing is not None:
             existing_body = getattr(existing, "body", "")
-            existing_url = getattr(existing, "url", None)
+            existing_url = existing.url
             if _body_without_trailing_key(existing_body) == _body_without_trailing_key(rendered):
                 return make_result(existing_url, False)
             cid = getattr(existing, "id", None)
@@ -157,7 +157,7 @@ def write_job_comment(
     facts_hash = _event_facts_hash(comment)
     last_event = _last_event_hash(existing_comments, comment.job, comment.key)
     if not comment.allow_repeat and last_event is not None and last_event[1] == facts_hash:
-        return make_result(getattr(last_event[0], "url", None), False)
+        return make_result(last_event[0].url, False)
 
     rendered = format_job_comment(comment, facts_hash=facts_hash)
     if not comment.allow_repeat:

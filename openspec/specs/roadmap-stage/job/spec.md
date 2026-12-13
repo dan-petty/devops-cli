@@ -262,7 +262,7 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service that reads model requests, GitHub writes, GitHub throttles, web searches, or tool calls SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone, and `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` against one stage Job budget.
+Each rule of the roadmap Service that reads model requests, GitHub writes, GitHub throttles, or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` SHALL select `job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone, and `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` against one stage Job budget.
 
 #### Scenario: A rule reads the series of a stage Job
 - **WHEN** the Service sends 300 GitHub requests and a stage Job 300 in an hour, with a Service budget of 500 and a stage budget of 1000
@@ -275,6 +275,10 @@ Each rule of the roadmap Service that reads model requests, GitHub writes, GitHu
 #### Scenario: Two concurrent stage Jobs below each Job budget
 - **WHEN** two stage Job instances each send 600 GitHub requests in an hour with a stage budget of 1000
 - **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
+
+#### Scenario: The unused-tool rule reads the Coder Jobs
+- **WHEN** a tool of the row `implement` has no call in 7 days and the Job `roadmap-implement` made runs in that time
+- **THEN** `RoadmapServiceToolUnused` fires for that tool
 
 ### Requirement: The grades and the counter read the stage Jobs
 The job grade report and the panels of the job grades SHALL read the result lines of the Service and of the containers `stage`, `prepare` and `publish` of the Job pods. They SHALL NOT read the container `agent` of a phased Job, the container `runner` of a one-container runner pod, or another pod that runs a coding agent. The Service SHALL count each stage Job in `devops_cli_service_stage_jobs_total` by `repo`, `result` and `class`.
