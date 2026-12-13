@@ -127,17 +127,30 @@ The intake system prompt and `docs/roadmap/intake.md` SHALL list four counterexa
 
 ### Requirement: The priority regression fixture
 
-The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 agent-filed cases of devops-cli and homelab. Each case SHALL hold the repository, number, title, full body as filed, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence. The `about` text SHALL say that the cases are agent-filed items of devops-cli and homelab, open or closed, and that the corrected priority is the priority after an agent check.
+The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 agent-filed cases of devops-cli and homelab. Each case SHALL hold the repository, number, title, full body as filed, model priority, model facts, model evidence (one evidence object or null), recorded priority, corrected priority, blocked priorities and confirmed evidence.
 
 #### Scenario: Load the priority fixture
 
 - **WHEN** a unit test loads the file with a Pydantic model that sets `extra="forbid"`
-- **THEN** 17 cases load, and each case holds the repository, number, title, body, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence
+- **THEN** 17 cases load, and each case holds the repository, number, title, body, model priority, model facts, model evidence, recorded priority, corrected priority, blocked priorities and confirmed evidence
+
+#### Scenario: Read the evidence cases
+
+- **WHEN** a test reads the cases #9486 and homelab#1318
+- **THEN** each case holds a `model_evidence` object that is in the confirmed evidence of the case, and the other 15 cases hold `model_evidence` null
+
+### Requirement: The fixture states what its cases are
+
+The `about` text of the fixture SHALL say that the cases are agent-filed items of devops-cli and homelab, open or closed, and that the corrected priority is the priority after an agent check.
 
 #### Scenario: Read the about text
 
 - **WHEN** a test reads the `about` text of the file
 - **THEN** it says that the cases are agent-filed items of devops-cli and homelab, open or closed, and that the corrected priority is the priority after an agent check
+
+### Requirement: The fixture holds the text as filed
+
+The title and body of each case SHALL be the text that intake saw: no job-record block, and each model fact quote a substring of the title or body.
 
 #### Scenario: Read the case text
 
@@ -161,6 +174,25 @@ The priority regression fixture SHALL hold no data of rule 10 of `AGENTS.md` (an
 
 - **WHEN** a test runs `devops roadmap eval intake --priority` with a stub model that returns each case's model priority and model facts
 - **THEN** the command prints one line for each of the 17 cases, prints the count of run priorities that equal the corrected priority, and sends no GitHub request
+
+### Requirement: The priority evaluation dry run and exit code
+
+`devops roadmap eval intake --priority --dry-run` SHALL make no model call and no request, and SHALL list each case with the one `intake` call that a run makes for it. `devops roadmap eval intake --priority` SHALL exit 1 when the pass bar fails or when the model call of a case fails.
+
+#### Scenario: Dry run of the priority evaluation
+
+- **WHEN** a user runs `devops roadmap eval intake --priority --dry-run`
+- **THEN** the command makes no model call and no request, prints one line for each of the 17 cases with its one `intake` call, and exits 0
+
+#### Scenario: The pass bar fails
+
+- **WHEN** a stub model leaves fewer than 13 cases at the corrected priority
+- **THEN** the command prints the report and exits 1
+
+#### Scenario: A model call fails
+
+- **WHEN** the model call of one case raises
+- **THEN** the report names that case as failed and the command exits 1
 
 ### Requirement: The priority evaluation pass bar
 
