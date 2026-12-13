@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -55,3 +56,23 @@ def test_a_refused_native_read_leaves_the_defaults_to_kubectl(
         0,
         [("kubectl", "logs", "web-0", "--tail=50")],
     )
+
+
+def test_a_refused_native_read_logs_its_status_and_no_response_text(
+    cli: Callable[..., Any],
+    cluster: FakeCluster,
+    process_fake: ProcessFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The response of the API server can echo request data, so the debug log keeps only the
+    exception class and the HTTP status."""
+    cluster.core.fail(
+        "read_namespaced_pod_log", api_exception(403, "Forbidden", message="token=" + "a" * 40)
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.commands.k8s.cluster_context"):
+        cli("k8s", "logs", "web-0")
+
+    assert [m for m in caplog.messages if "native log read" in m] == [
+        "The native log read of web-0 failed with ApiException 403, so kubectl reads it"
+    ]

@@ -10,7 +10,7 @@ The issue proposed to report the native error and run no kubectl. Reviews O and 
 
 - New constant `CONST_K8S_IN_CLUSTER_API_SERVER_ENV` holds `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`. `src/devops_cli/tf/env.py` uses it in place of its own tuple (#9323).
 - The runner of the `devops k8s` commands (`_run_cmd`), the `--follow` read and the kubectl fallback of a LogQL query pass both keys to their child, so kubectl reaches the API server of the pod and gives its own error.
-- `devops k8s logs <pod>` keeps the native read and the kubectl fallback, and writes the native error to the debug log.
+- `devops k8s logs <pod>` keeps the native read and the kubectl fallback, and writes the class and the HTTP status of the native error to the debug log.
 - ARCHITECTURE.md (Gh and kubectl child environment) names the two keys.
 
 ## Capabilities

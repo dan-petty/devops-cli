@@ -392,11 +392,14 @@ def _stream_native_pod_logs(
         )
     except Exception as exc:  # noqa: BLE001
         # kubectl applies its own defaults (the default container, the namespace of the context)
-        # and gives its own error, so the native error only goes to the debug log (#9740).
-        from devops_cli.security.sanitizer import mask_secrets
-
+        # and gives its own error. The debug log keeps the class and the HTTP status of the
+        # cause and no response text, which can echo request data (#9740).
+        cause = exc.__cause__ or exc
         logger.debug(
-            "The native log read of %s failed, so kubectl reads it: %s", pod, mask_secrets(str(exc))
+            "The native log read of %s failed with %s %s, so kubectl reads it",
+            pod,
+            type(cause).__name__,
+            getattr(cause, "status", "-"),
         )
         return False
 

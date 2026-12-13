@@ -2,9 +2,9 @@
 
 ## 1. Behavior
 
-- [x] 1.1 Write the tests: in a pod, each kubectl read of `devops k8s logs` (one pod, `--follow`, the LogQL fallback) gets `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`, and a refused native read leaves the defaults to kubectl.
+- [x] 1.1 Write the tests: in a pod, each kubectl read of `devops k8s logs` (one pod, `--follow`, the LogQL fallback) gets `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`, a refused native read leaves the defaults to kubectl, and its debug log holds the exception class and the HTTP status and no response text.
   - Verification: `$ uv run pytest -q tests/commands/k8s/test_k8s_logs_native.py`
-- [x] 1.2 Add `CONST_K8S_IN_CLUSTER_API_SERVER_ENV`, pass it from `_run_cmd`, the `--follow` read and the LogQL fallback, use it in `src/devops_cli/tf/env.py`, and write the native error to the debug log.
+- [x] 1.2 Add `CONST_K8S_IN_CLUSTER_API_SERVER_ENV`, pass it from `_run_cmd`, the `--follow` read and the LogQL fallback, use it in `src/devops_cli/tf/env.py`, and write the class and the HTTP status of the native error to the debug log.
   - Verification: `$ uv run pytest -q -n 4 tests/commands/k8s tests/k8s tests/tf tests/core`
 
 ## 2. Documents
