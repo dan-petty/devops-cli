@@ -9,7 +9,7 @@ The issue reports the sample counts and the 17 cases. This plan run did not re-r
 ## What Changes
 
 - The model returns `priority_facts`, a list of urgency facts, not a priority label alone. Each fact names one written P0 or P1 criterion and quotes the sentence of the title or body that supports it.
-- Code accepts a fact only when its criterion is known, its quote is a substring of the title or body, and, for a blocker fact, an issue that the item blocks, named under a Dependencies heading, has the same or a higher priority label. A new parser reads that direction (`body_blocks`), because `body_dependencies` reads the issues that block the item. The priority is the highest of the passing P0 fact, the confirmed evidence (P0) and the passing P1 fact, so a fact that adds support never lowers it.
+- Code accepts a fact only when its quote is a substring of the title or body, and, for a blocker fact, an issue that the item blocks, named under a Dependencies heading, has the same or a higher priority label. A new parser reads that direction (`body_blocks`), because `body_dependencies` reads the issues that block the item. The priority is the highest of the passing P0 fact, the confirmed evidence (P0) and the passing P1 fact, so a fact that adds support never lowers it.
 - With no passing fact and no confirmed evidence, the model's `P2-Medium` or `P3-Low` stands. A model `P1-High` falls to `P2-Medium`. A model `P0-Critical` caps at `P1-High`, unless GitHub confirms its evidence.
 - Confirmed evidence on an agent-filed item grants `P0-Critical` without a trust test, because the issue asks for parity on that item only. An item that no agent filed keeps the write-access test, so an outsider who quotes a real failed run still gets `P1-High`. `Subject.trusted` becomes `Subject.evidence_trusted`, and the message `intake_why_untrusted` stays. The text of `intake_p0_granted` no longer says "from a trusted source".
 - The reason comment names each checked fact and each refused fact with its refusal reason. It does not copy the model's wrong reason for a refused fact.
@@ -36,6 +36,7 @@ The change carries a spec delta. The priority, the reason comment, the model rep
 - `src/devops_cli/roadmap/refine/refine.py`: new `body_blocks`, the reader of the issues that the item blocks.
 - `src/devops_cli/roadmap/intake/intake_model.py`: `ModelPriorityFact`, `ModelProposal.priority_facts`, `proposal_schema`.
 - `src/devops_cli/roadmap/intake/priority.py`: new criterion table and checks.
+- `src/devops_cli/config/constants.py`: delete `CONST_ROADMAP_JEV_PRIORITY_CRITERIA`, an unread copy of the broad P0 and P1 criteria.
 - `src/devops_cli/roadmap/priority_eval.py`: new fixture model, seeded roadmap, evaluation and report.
 - `src/devops_cli/roadmap/intake_priority_cases.json`: new 17-case fixture.
 - `src/devops_cli/commands/roadmap_eval_intake.py`: the `--priority` option.
