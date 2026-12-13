@@ -40,12 +40,17 @@ A stale page, a missing page and a missing index link SHALL give a record with `
 
 ### Requirement: The text output keeps its wording
 
-`devops docs check` SHALL make its text output from the defect records, with the wording and line form that it has now, and SHALL name the path from the root.
+`devops docs check` and `devops docs generate --check` SHALL make their text output from the defect records, with the wording and line form that it has now, and SHALL name the path from the root.
 
 #### Scenario: The text output keeps its line
 
 - **WHEN** a test in `tests/docs/test_docs_check_json.py` runs `devops docs check` with no `--format` on a tree with a stale page
 - **THEN** stderr holds one `Out-of-date documentation file:` line for the stale page, and the exit code is 1
+
+#### Scenario: The generate check keeps its line
+
+- **WHEN** a test in `tests/docs/test_docs.py` runs `devops docs generate --check` on a tree with a stale page
+- **THEN** the output holds one `Out-of-date documentation file:` line for the stale page, holds no `DocDefect(` text, and the exit code is 1
 
 ### Requirement: The rule names are stable
 

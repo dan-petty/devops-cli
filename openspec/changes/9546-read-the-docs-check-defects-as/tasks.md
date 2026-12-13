@@ -10,9 +10,11 @@
   - Verification: `$ uv run pytest -n 4 tests/docs/test_docs_path_collector.py tests/docs/test_docs_stale_issue.py tests/docs/test_docs_source_argv_collector.py tests/docs/test_docs_knowledge_base_argv.py`
 - [ ] 1.4 Change `DocGenerator.check_docs` to return `tuple[bool, list[DocDefect]]` and to build the stale-page, missing-page and missing-index records with the path from the root and no line.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_docs.py tests/docs/test_docs_synced_blocks.py tests/docs/test_docs_job_result_bounds.py`
-- [ ] 1.5 Add `--format text|json` to `devops docs check` with `DocsCheckFormat`, write the JSON document to stdout, keep the text lines from the records, and add `HELP.docs.check_format`.
+- [ ] 1.5 Add `--format text|json` to `devops docs check` (`src/devops_cli/commands/docs.py:164`) with `DocsCheckFormat`, write the JSON document to stdout, keep the text lines from the records, and add `HELP.docs.check_format`.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_docs_check_json.py tests/docs/test_docs.py`
-- [ ] 1.6 Update the 7 test files under `tests/docs/` that call `check_docs` or a collector to read `DocDefect.message` or the record fields.
+- [ ] 1.5a Change `devops docs generate --check` (`src/devops_cli/commands/docs.py:124`, the second caller of `check_docs`) to print the `message` of each record with `print_error`, and keep its exit code. Add a test in `tests/docs/test_docs.py` (next to `test_docs_cli_generate_and_check`, line 352) that corrupts a generated page, runs `generate --check`, and checks exit code 1, an `Out-of-date documentation file:` line, and no `DocDefect(` text in the output.
+  - Verification: `$ uv run pytest -n 4 tests/docs/test_docs.py -k generate_and_check`
+- [ ] 1.6 Update the 7 test files under `tests/docs/` that call `check_docs` or a collector to read `DocDefect.message` or the record fields. `git grep -n check_docs -- src` must show only `docs.py:124` and `docs.py:164` as callers, and both read records.
   - Verification: `$ uv run pytest -n 4 tests/docs/`
 - [ ] 1.7 Run `uv run devops docs generate` and commit the generated `docs/commands/docs.md` for the new `--format` option.
   - Verification: `$ uv run devops docs check`
@@ -25,7 +27,8 @@
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/commands/test_roadmap_step_docs_audit.py`
 - [ ] 2.3 Delete `_STALE_PATTERNS`, `_DOCS_CHECK_DEFECT`, `_docs_check_defect`, `_DOCS_CHECK_RULE`, `_DOCS_CHECK_DEFECT_EXIT`, `_is_repository_page`, the comparison with `MESSAGES.docs.check_failed`, and the unused `re`, `is_ignored_by_git` and `MESSAGES` imports; update the module docstring.
   - Verification: `$ ! git grep -n -e _STALE_PATTERNS -e _DOCS_CHECK_DEFECT -e _docs_check_defect -e _is_repository_page -e _DOCS_CHECK_RULE src/devops_cli/roadmap/steps/docs_audit.py`
-- [ ] 2.4 Update the parameterized failure cases: remove `docs-check-names-no-defect`, change the summary-line case to exit code 1 with non-JSON output, and keep the other tool failures.
+- [ ] 2.4 Update the parameterized cases of `test_a_failed_check_tool_stops_the_audit_with_an_error_that_names_it`. Remove the case `docs-check-names-no-defect` (exit code 1 and only the summary line; the step no longer reads the summary line). Change the case `docs-check-crashes` (exit code 1, a traceback on stderr, no stdout): the step now gives `devops docs check printed no JSON (exit code 1): ... RuntimeError: boom`, so its expected pattern changes from `devops docs check failed .*RuntimeError: boom` to `devops docs check printed no JSON .*RuntimeError: boom`. Keep the case `docs-check-fails-with-no-summary` (exit code 2, "Connection refused") and rename its id to `docs-check-exits-2`. Keep the other tool cases as they are. Add the case `docs-check-prints-no-json` (exit code 1, stdout `not-json`, pattern `devops docs check printed no JSON`).
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k failed_check_tool`
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py`
 
 ## 3. Integration (checks)

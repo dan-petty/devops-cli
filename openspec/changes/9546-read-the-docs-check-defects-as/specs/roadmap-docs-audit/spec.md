@@ -54,6 +54,15 @@ The step SHALL read a version 1 document that holds keys it does not know and SH
 - **WHEN** the fake document of the test in `tests/roadmap/steps/test_roadmap_step_docs_audit.py` holds an extra key `severity` in each defect
 - **THEN** the step returns the same findings and raises no error
 
+### Requirement: The step has no text parse of the docs check
+
+The docs-audit step SHALL NOT parse a text line of `devops docs check`. It SHALL NOT read the summary line `MESSAGES.docs.check_failed`, SHALL NOT filter a line by the files of the clone, and SHALL NOT give the rule `docs-check`.
+
+#### Scenario: The text parse is gone
+
+- **WHEN** a test runs `git grep -n -e _STALE_PATTERNS -e _DOCS_CHECK_DEFECT -e _docs_check_defect -e _is_repository_page -e _DOCS_CHECK_RULE` on `src/devops_cli/roadmap/steps/docs_audit.py`
+- **THEN** the search finds no line
+
 ## REMOVED Requirements
 
 ### Requirement: A defect line of docs check names a page of the clone
