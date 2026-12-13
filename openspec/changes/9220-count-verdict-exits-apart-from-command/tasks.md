@@ -8,7 +8,7 @@ Kind: behavior.
   - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage"`
 - [ ] 1.2 Add `VerdictExit(typer.Exit)` and `COMMAND_STATUS` to `src/devops_cli/core/cli.py`. In `_record_cli_success` and `_record_cli_failure`, set the status to `ok`, `verdict`, `usage` or `error`, emit it on `devops_cli_subcommand_duration_seconds`, and set the same value on the span. In `src/devops_cli/main.py`, reset the variable before the command and read it for `cli.status` and `devops_cli_command_total`; record `usage` in the `typer.TyperException` branch. Keep `terminated` in `src/devops_cli/telemetry/sigterm_export.py`.
   - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage"`
-- [ ] 1.3 Raise `VerdictExit` in `src/devops_cli/commands/pr.py` for the verdict codes of `pr monitor` (1, 2 and 3 in `_report_terminal_monitor_result` and `_handle_monitor_exit`) and `pr checks` (1 and 8 from `verdict.exit_code`). Leave the `gh` pass-through exits and the other `pr` commands as they are.
+- [ ] 1.3 Raise `VerdictExit` in `src/devops_cli/commands/pr.py` for the verdict codes of `pr monitor` (1, 2 and 3 in `_report_terminal_monitor_result`, `_handle_monitor_exit` and `_emit_structured_monitor_result`) and `pr checks` (1 and 8 from `verdict.exit_code`). Add a test in `tests/commands/test_pr.py` of `pr monitor --format json` with a blocker that expects `status="verdict"` and exit 2. Leave the `gh` pass-through exits, `pr check-readiness` (issue #9658) and the other `pr` commands as they are.
   - Verification: `$ uv run pytest -n 4 tests/commands/test_pr.py`
 
 ## 2. Caller and version labels
@@ -26,28 +26,33 @@ Kind: behavior.
 
 Kind: behavior.
 
-- [ ] 3.1 Add the failing tests: a unit case in `tests/github/test_merge_readiness.py` that a green draft is not a blocker with `allow_draft=True` and is one with `allow_draft=False`, and command cases in `tests/commands/test_pr.py` that a green draft exits 0 with `--allow-draft` and 2 without it.
+- [ ] 3.1 Add the failing tests: a unit case in `tests/github/test_merge_readiness.py` that a green draft is not a blocker with `allow_draft=True` and is one with `allow_draft=False`, and command cases in `tests/commands/test_pr.py` that an approved green draft exits 0 with `--allow-draft` and 2 without it, that an unreviewed draft exits 2 with `--allow-draft` alone, and that it exits 0 with `--allow-draft --no-require-reviews`.
   - Verification: `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/commands/test_pr.py -k allow_draft`
 - [ ] 3.2 Add the `--allow-draft` option to `monitor_pr_command` in `src/devops_cli/commands/pr.py` with the existing `HELP.pr.readiness_allow_draft` text. Pass it through `monitor_pr` and `get_pr_monitoring_status` in `src/devops_cli/github/pr_monitor.py` to `assess_merge_readiness` as `ReadinessOptions(allow_draft=...)`.
   - Verification: `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/commands/test_pr.py -k allow_draft`
+- [ ] 3.3 Update the snapshot of the `pr_monitor` tool schema in `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json` for the new `allow_draft` property (`uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`), and check the diff names only `allow_draft`.
+  - Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_tool_listing.py`
 
 ## 4. Documents and generated reference
 
 Kind: documents.
 
-- [ ] 4.1 Change `CONTRIBUTING.md:194` to run `devops pr monitor --allow-draft <pr_number>` while the pull request is a draft.
-  - Verification: `$ git grep -n "devops pr monitor --allow-draft" CONTRIBUTING.md`
-- [ ] 4.2 Update the telemetry prose in `src/devops_cli/docs/generator.py` for the statuses `ok`, `verdict`, `usage`, `error` and `terminated`, and for the `caller` and `version` labels. Run `uv run devops docs generate`, and commit the changed `docs/TELEMETRY.md` and `docs/CLI_REFERENCE.md`.
+- [ ] 4.1 Change `CONTRIBUTING.md:194`, `docs/ROUTINE_TASKS.md:40` and step 3 of `devops-pr-ci/SKILL.md` in `.agents/skills`, `.claude/skills` and `.kilocode/skills` to run `devops pr monitor --allow-draft --no-require-reviews <pr_number>` while the pull request is a draft.
+  - Verification: `$ git grep -n "devops pr monitor --allow-draft --no-require-reviews" CONTRIBUTING.md docs/ROUTINE_TASKS.md .agents .claude .kilocode`
+- [ ] 4.2 Update the telemetry prose in `src/devops_cli/docs/generator.py` for the statuses `ok`, `verdict`, `usage`, `error` and `terminated`, and for the `caller` and `version` labels. Run `uv run devops docs generate`, and commit the changed `docs/TELEMETRY.md` and `docs/CLI_REFERENCE.md` and `docs/commands/pr.md`.
   - Verification: `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
 - [ ] 4.3 Update the comment of `DevopsCommandFailuresHigh` in `k8s/devops/monitoring/prometheus-rules-values.yaml` and its row in `k8s/README.md` to say that a verdict exit and a usage exit are not command errors, and that the rule reads only `status="error"`.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` and `$ git grep -n "verdict" k8s/devops/monitoring/prometheus-rules-values.yaml`
+
+- [ ] 4.4 Reword the description of the hourly calls panel in `k8s/devops/dashboards/devops-cli.json` from "ok and error together" to "all statuses together".
+  - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py`
 
 ## 5. Integration checks
 
 Kind: behavior.
 
 - [ ] 5.1 Run the acceptance checks on the final tree: the telemetry cases, the `allow_draft` cases, the Prometheus alerting test, and the generated documentation.
-  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage or caller"` and `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` and `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage or caller"` and `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py tests/prometheus/test_dashboard_queries.py tests/ai/mcp/test_mcp_tool_listing.py` and `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
 
 ## Workflow follow-up
 

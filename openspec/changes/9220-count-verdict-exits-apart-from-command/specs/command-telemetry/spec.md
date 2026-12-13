@@ -14,6 +14,24 @@
 - **WHEN** a person runs `devops config set <key> <value> <extra>`
 - **THEN** `devops_cli_command_total` has one point with the `command` `config` and the `status` `usage`
 
+### Requirement: A command that reports its own failure counts once and records its exit code
+
+When a delegated devops command reports its own failure and exits with a non-zero code, and the exit is no verdict exit and no usage error, `devops_cli_command_total` SHALL count the command one time with the status `error`. The command span SHALL record that code in `cli.exit_code` and the status `error` in `cli.status`. `devops` SHALL exit with that code and SHALL log one record of level INFO with no traceback for the exit.
+
+#### Scenario: A command prints its error and exits 2
+
+- **WHEN** a delegated command prints its error and exits with the code 2, with no verdict exit
+- **THEN** `devops_cli_command_total` has one point with the `command` of the command and the `status` `error`
+- **AND** the command span records the `cli.exit_code` `2` and the `cli.status` `error`
+- **AND** `devops` exits with the code 2, and logs one INFO record with no traceback for the exit
+
+#### Scenario: A command ends with a verdict exit
+
+- **WHEN** a delegated command ends with a verdict exit with the code 2
+- **THEN** `devops_cli_command_total` has one point with the `command` of the command and the `status` `verdict`
+- **AND** the command span records the `cli.exit_code` `2` and the `cli.status` `verdict`
+- **AND** `devops` exits with the code 2
+
 ### Requirement: The sub-command histogram names the command group and the sub-command
 
 `devops_cli_subcommand_duration_seconds` SHALL hold the command group in the label `command`, the command path below `devops` in the label `sub_command`, `ok`, `verdict`, `usage` or `error` in the label `status`, and the caller in the label `caller`. A command with no command group above it SHALL name itself in `command` and `sub_command`.
@@ -51,7 +69,7 @@ A command group that runs its own body with no sub-command SHALL send one point 
 
 ### Requirement: A verdict exit records the status verdict
 
-A command that ends with a verdict exit SHALL record `status="verdict"` on `devops_cli_command_total` and on `devops_cli_subcommand_duration_seconds`. A verdict exit is the exit of a command that reports a check result, such as a blocker, a pending check, a draft or a timeout, and it is not a command error.
+A command that ends with a verdict exit SHALL record `status="verdict"` on `devops_cli_command_total` and on `devops_cli_subcommand_duration_seconds`, and `verdict` in `cli.status` of the command span. A verdict exit is the exit of a command that reports a check result, such as a blocker, a pending check, a draft or a timeout, and it is not a command error.
 
 #### Scenario: A command raises a verdict exit
 
