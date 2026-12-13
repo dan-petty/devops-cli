@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.341.0](https://github.com/dan-petty/devops-cli/compare/v0.340.11...v0.341.0) (2026-12-13)
+
+
+### Features
+
+* **rag:** scope RAG search by repository and drop legacy layers ([#9654](https://github.com/dan-petty/devops-cli/issues/9654)) ([87625f8](https://github.com/dan-petty/devops-cli/commit/87625f8d36004eb60a0494be41bd01f0fba09a64)), closes [#9636](https://github.com/dan-petty/devops-cli/issues/9636)
+
 ## [0.340.11](https://github.com/dan-petty/devops-cli/compare/v0.340.10...v0.340.11) (2026-12-13)
 
 
