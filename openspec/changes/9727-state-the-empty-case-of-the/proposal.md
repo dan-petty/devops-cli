@@ -35,7 +35,7 @@ None.
 
 ## Feasibility
 
-Confirmed in this checkout of `devops-cli` 0.341.2 on 2026-12-13:
+Confirmed in this checkout of `devops-cli` 0.342.3 on 2026-12-13:
 
 - The seven dashboards hold 161 panels with a query target and 33 row panels, 194 panels in all. A probe of this plan run (`json.load` over the seven files, counting the `panels` that hold a non-empty `targets`) counts 19 in `ai-spend.json`, 12 in `devops-ai-rag.json`, 16 in `devops-cli.json`, 20 in `project-brain.json`, 18 in `project-metrics.json`, 22 in `roadmap-pipeline.json` and 54 in `roadmap-service-telemetry.json`. Seven of the 161 read `grafana-github-datasource` and hold no PromQL, which is why #9527 measured 154 queries.
 - `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).` The tree passes today, so a warning is a new finding.
