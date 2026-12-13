@@ -51,17 +51,22 @@ Intake SHALL accept an urgency fact only when its criterion is one of the writte
 
 ### Requirement: A blocker fact needs the blocked issue priority
 
-Intake SHALL accept a blocker fact only when the candidate names the blocked issue under a Dependencies heading and the priority label of that issue is the same as or higher than the fact's criterion. Otherwise intake SHALL refuse the fact.
+Intake SHALL accept a blocker fact only when the candidate names an issue that it blocks under a Dependencies heading and the priority label of that issue is the same as or higher than the fact's criterion. An issue that blocks the candidate SHALL NOT count as a blocked issue. Otherwise intake SHALL refuse the fact.
 
 #### Scenario: A P1 blocker fact names a P2 issue
 
-- **WHEN** a P1 blocker fact names #5161 under a Dependencies heading, and GitHub shows #5161 at `P2-Medium`
+- **WHEN** a P1 blocker fact names #5161 with `This item blocks #5161.` under a Dependencies heading, and GitHub shows #5161 at `P2-Medium`
 - **THEN** intake refuses the blocker fact and sets `P2-Medium` when no other fact passes
 
 #### Scenario: A P1 blocker fact names a P1 issue
 
-- **WHEN** a P1 blocker fact names #5161 under a Dependencies heading, and GitHub shows #5161 at `P1-High`
+- **WHEN** a P1 blocker fact names #5161 with `This item blocks #5161.` under a Dependencies heading, and GitHub shows #5161 at `P1-High`
 - **THEN** intake accepts the blocker fact and sets `P1-High`
+
+#### Scenario: The candidate depends on a P1 issue
+
+- **WHEN** a P1 blocker fact names #5161 with `Depends on #5161.` under a Dependencies heading, and GitHub shows #5161 at `P1-High`
+- **THEN** intake refuses the blocker fact and sets `P2-Medium` when no other fact passes
 
 #### Scenario: A blocker fact names no issue under a Dependencies heading
 
@@ -70,7 +75,7 @@ Intake SHALL accept a blocker fact only when the candidate names the blocked iss
 
 ### Requirement: P0 evidence parity
 
-On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence that GitHub confirms to `P0-Critical`, and a model `P0-Critical` with no evidence to `P1-High`. Intake SHALL NOT lower confirmed evidence because the author is untrusted.
+On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence that GitHub confirms to `P0-Critical`, and a model `P0-Critical` with no evidence to `P1-High`. Intake SHALL NOT lower confirmed evidence on an agent-filed item because its author has no write access. On an item that no agent filed, intake SHALL keep the write-access test for the author, and the reason text for a granted P0 SHALL NOT say that the source is trusted when the item is agent-filed.
 
 #### Scenario: Confirmed evidence and no evidence
 
@@ -81,6 +86,16 @@ On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence tha
 
 - **WHEN** an agent-filed proposal cites evidence that GitHub confirms but the value is not in the title or body
 - **THEN** intake refuses the evidence and sets `P1-High`
+
+#### Scenario: An outsider cites a real failed run
+
+- **WHEN** an item with no `source/agent` label, from an author with no write access, cites a failed run of this repository that GitHub confirms and that is in the text
+- **THEN** intake sets `P1-High` and the reason says that the author has no write access
+
+#### Scenario: The granted reason of an agent-filed item
+
+- **WHEN** a test reads the text of the granted-P0 message
+- **THEN** the text holds no `trusted source`
 
 ### Requirement: The prompt and page define the two broad criteria
 

@@ -13,13 +13,15 @@
 
 ## 2. The blocker check, P0 parity and the cap (behavior)
 
-- [ ] 2.1 Add a failing test in `tests/roadmap/intake/test_roadmap_intake_priority.py`: a P1 blocker fact names #5161 under a Dependencies heading, the seeded store shows #5161 at `P2-Medium`, intake refuses the fact, and the Priority is `P2-Medium`.
+- [ ] 2.0 Add a failing test in `tests/roadmap/refine/test_roadmap_refine_body_blocks.py`: `body_blocks` of a body with a Dependencies heading returns `[5161]` for `This item blocks #5161.`, `Blocks #5161.`, `#5161 needs this item.` and `#5161 is blocked by this item.`, and returns `[]` for `Depends on #5161.`, `Blocked by #5161.`, `None.`, a qualified reference of another repository, and a body with no Dependencies heading. Then add `body_blocks` to `src/devops_cli/roadmap/refine/refine.py` next to `body_dependencies`, with the shared section, sentence and reference helpers.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_body_blocks.py`
+- [ ] 2.1 Add failing tests in `tests/roadmap/intake/test_roadmap_intake_priority.py`: (a) a P1 blocker fact whose body says `This item blocks #5161.` under a Dependencies heading, with the seeded store showing #5161 at `P1-High`, passes and the Priority is `P1-High`; (b) the same body with #5161 at `P2-Medium` is refused and the Priority is `P2-Medium`; (c) a P1 blocker fact whose body says `Depends on #5161.` with #5161 at `P1-High` is refused and the Priority is `P2-Medium`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k blocker`
 - [ ] 2.2 Add a failing test in the same file: two agent-filed proposals both propose `P0-Critical`, one cites evidence that the store confirms and the other cites no evidence; the first gets `P0-Critical` and the second gets `P1-High`. Add a case where a model `P0-Critical` with no fact and no evidence gets `P1-High` with the cap reason.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k evidence`
-- [ ] 2.3 In `priority.py`, add the blocker check: read the blocked numbers with `body_dependencies` and `own_blockers` (import them inside the function, because `refine.py` imports `intake.py` at module load), read each priority with `field_values` from `store.issues()`, and accept the fact only when that priority is the same as or higher. In `_priority`, apply the order of `design.md`: P0 fact, P1 fact, confirmed evidence, model P0 cap, model P1 cap, model P2 or P3. In `_p0_refusal`, drop the `subject.trusted` test. Delete `Subject.trusted` and `MESSAGES.roadmap.intake_why_untrusted`.
+- [ ] 2.3 In `priority.py`, add the blocker check: read the blocked numbers with `body_blocks` and `own_blockers` (import them inside the function, because `refine.py` imports `intake.py` at module load), read each priority with `field_values` from `store.issues()`, and accept the fact only when that priority is the same as or higher. In `_priority`, apply the order of `design.md`: P0 fact, P1 fact, confirmed evidence, model P0 cap, model P1 cap, model P2 or P3. Rename `Subject.trusted` to `Subject.evidence_trusted`, true when `Subject.agent` is true or the author association is in `CONST_ROADMAP_TRUSTED_AUTHORS`, and use it in `_p0_refusal`. Keep `MESSAGES.roadmap.intake_why_untrusted`. Reword `MESSAGES.roadmap.intake_p0_granted` as `design.md` gives.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k "blocker or evidence"`
-- [ ] 2.4 Update `tests/roadmap/intake/test_roadmap_intake_evidence.py`: an outsider with a confirmed commit in the text gets `P0-Critical`, and a value that is not in the text still gets `P1-High`. Rename the test so that its name does not say that a trusted author is necessary.
+- [ ] 2.4 Update `tests/roadmap/intake/test_roadmap_intake_evidence.py`: keep the outsider case (an item with no `source/agent` label, author `NONE`, a confirmed commit in the text) at `P1-High` with the `no write access` reason. Add an agent case: an item with `source/agent` and a confirmed commit in the text gets `P0-Critical`, and a value that is not in the text still gets `P1-High`. Add a test that reads `MESSAGES.roadmap.intake_p0_granted` and finds no `trusted source`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_evidence.py`
 
 ## 3. The reason comment (behavior)
@@ -48,14 +50,14 @@
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_priority_eval.py`
 - [ ] 5.5 Add a failing test in `tests/commands/test_roadmap_eval_intake.py`: `devops roadmap eval intake --priority` with `model_fake` replies for the 17 cases prints one line for each case with the case name, recorded, corrected and run Priority, prints the count of run priorities that equal the corrected Priority, exits 0, and prints `0 GitHub request(s)`. Assert the summary reports at least 13 of 17 and `P0-Critical` for #9468, #9478 and #9502.
   - Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_eval_intake.py -k priority`
-- [ ] 5.6 Add the `--priority` option to `intake_cmd` in `src/devops_cli/commands/roadmap_eval_intake.py`, the help text `eval_intake_priority` to `src/devops_cli/lang/en/help.py`, and the evaluation messages to `src/devops_cli/lang/en/messages.py`. Run the generator, `uv run devops docs generate`, and commit `docs/CLI_REFERENCE.md`.
+- [ ] 5.6 Add the `--priority` option to `intake_cmd` in `src/devops_cli/commands/roadmap_eval_intake.py`, the help text `eval_intake_priority` to `src/devops_cli/lang/en/help.py`, and the evaluation messages to `src/devops_cli/lang/en/messages.py`. Edit the help text `eval_intake` in the same file so that it also says that `--priority` scores the Priority that intake sets for each case. Run the generator, `uv run devops docs generate`, and commit `docs/commands/roadmap.md`, the generated page that holds the section `devops roadmap eval intake`.
   - Verification: `$ uv run pytest -n 4 tests/commands/test_roadmap_eval_intake.py`
 
 ## 6. The documents and the module docstring (documents)
 
 - [ ] 6.1 Correct the module docstring at `src/devops_cli/roadmap/intake/intake.py:40-52`: the model returns urgency facts and a fallback Priority, code checks each fact, confirmed evidence grants P0, and a model P0 without a checked fact or confirmed evidence caps at P1.
   - Verification: `$ ! git grep -n -e "from P1 to P3" -e "P0 needs evidence" src/devops_cli/roadmap/intake/intake.py`
-- [ ] 6.2 Update the Priority criteria section of `docs/roadmap/intake.md`: the fact rule, the priority order, the two exact definitions and the four counterexamples. Say that the reason comment names the checked and refused facts. Update the Jev section for a proposal with no urgency facts. Add the `roadmap-intake-priority` row to the "Where the rules are" table.
+- [ ] 6.2 Update the Priority criteria section of `docs/roadmap/intake.md`: the fact rule, the priority order, the two exact definitions and the four counterexamples. Replace the sentence of the Priority criteria section that says that evidence "from a trusted author" can confirm P0 with the rule of `design.md` (an agent-filed item needs no trust test, any other item needs write access). Say that the reason comment names the checked and refused facts. Update the Jev section for a proposal with no urgency facts. Add the `roadmap-intake-priority` row to the "Where the rules are" table.
   - Verification: `$ uv run devops docs check`
 - [ ] 6.3 Add a test in `tests/roadmap/intake/test_roadmap_intake_priority.py` that reads `docs/roadmap/intake.md` and finds the two definitions and the four counterexamples.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k page`
@@ -65,7 +67,7 @@
 - [ ] 7.1 Run the lint target of the repository.
   - Verification: `$ make lint`
 - [ ] 7.2 Run the test files of the change together.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py tests/roadmap/intake/test_roadmap_intake_evidence.py tests/roadmap/intake/test_roadmap_intake_reason_comment.py tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_priority_eval.py tests/commands/test_roadmap_eval_intake.py`
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_body_blocks.py tests/roadmap/intake/test_roadmap_intake_priority.py tests/roadmap/intake/test_roadmap_intake_evidence.py tests/roadmap/intake/test_roadmap_intake_reason_comment.py tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_priority_eval.py tests/commands/test_roadmap_eval_intake.py`
 - [ ] 7.3 Check that the generated CLI reference is current.
   - Verification: `$ uv run devops docs generate --check`
 
