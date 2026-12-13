@@ -248,6 +248,9 @@ data:
       # starts none, `plan` runs the step without --confirm, so the Job logs the repair that it
       # would make and writes nothing, and `on` repairs the check and pushes. The code starts in
       # `plan`; by the owner direction of 2026-11-16 this cluster runs `on`, with no week in `plan`.
+      # The step extends a round while the errors of the failed check fall. The soft cap is
+      # `roadmap.fix_checks.soft_cap_rounds`, 3 rounds by default, and the hard cap is 5 rounds
+      # (#9492). This file sets no value for the setting, so the default of 3 applies.
       fix_checks:
         mode: "on"
       # The watch row starts a fix-conflict Job for a bot pull request with a conflict (#5028).

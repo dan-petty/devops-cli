@@ -6,7 +6,8 @@ Enforces safety bounds:
 - Stop on an owner/* label but the Service's own `owner/service` (`claim_labels`, #5027).
 - Skip when the head commit moved, also when the lease of the push finds that it moved (#5027).
 - Skip a head and check whose last round ended failed, stopped or wait (#5983).
-- Soft cap of 3 rounds (extendable when error count decreases).
+- Soft cap of `roadmap.fix_checks.soft_cap_rounds` rounds, 3 by default, extendable when the error
+  count decreases (#9492).
 - Hard cap of 5 rounds.
 - At most 3 distinct heads per pull request with a failed check. A head whose checks pass goes to
   the ready path first, so the head that the third repair pushes can be marked ready (#5983).

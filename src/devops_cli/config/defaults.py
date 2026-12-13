@@ -1213,6 +1213,9 @@ DEFAULT_ROADMAP_FIX_CHECKS_MODE: RowMode = "plan"
 # deletes it (#6018): 6 hours, above the cap of 4 hours on the deadline of a running model Job, so
 # a working watch row resumes each fix Job before the limit.
 DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
+# The soft cap of the rounds of the step fix-checks (#9492): the decision point extends a round
+# while the errors of the failed check fall, and the hard cap of 5 rounds of the code stops it.
+DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS: int = 3
 # The model Jobs that run at once in the cluster, for every repository together: implement, stage
 # and fix-checks Jobs (#5027). ADR 0049 gives the semaphore `agent` 2 pods.
 DEFAULT_ROADMAP_MODEL_JOBS: int = 2
@@ -1276,6 +1279,9 @@ DEFAULT_THREAT_INTEL_BATCH_SIZE: int = 25
 # ── Kubernetes Service Defaults ──────────────────────────────────────────────
 DEFAULT_K8S_CACHE_TTL_SECONDS: float = 5.0
 DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS: float = 5.0
+# How long a restarted workload may take to finish its rollout before the push that restarted it
+# fails (#9210).
+DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS: int = 180
 
 # ── Kubernetes Doctor Diagnostic Defaults ─────────────────────────────────────
 DEFAULT_K8S_DOCTOR_LOG_TAIL_LINES: int = 20

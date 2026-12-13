@@ -1090,9 +1090,14 @@ def _run_alternatives_adapter(
     a call that gives no clone reads the SBOM only. The outcome holds the unchecked items as the
     queue of the row, and no queue while the check is off (#5470). After the checks, `brain-sync`
     copies the checks of the listing that the round read into the brain index, with no GitHub
-    request; a store that is down or not configured does not fail the round (#4676)."""
+    request; a store that is down or not configured does not fail the round (#4676). Each item
+    runs in a trace of its own, linked to the row span (#9476)."""
     plan = plan_alternatives(
-        store, repo=repo, writer=AlternativesWriter(store, repo), source=clone_path
+        store,
+        repo=repo,
+        writer=AlternativesWriter(store, repo),
+        source=clone_path,
+        item_traces=True,
     )
     record_coverage(plan)
     if plan.off_reason:

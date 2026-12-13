@@ -214,6 +214,7 @@ def route_with_jev(
         output_type=structured_output_type(output_model),
         settings=settings,
         request_type="decision",
+        name="jev_route",
     )
     result = agent.run_sync(prompt_for_state(state))
     details = result.response.provider_details or {}

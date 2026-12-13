@@ -267,6 +267,17 @@ def _selected(expression: str) -> list[tuple[str | None, set[str]]]:
     return [(found.metric, set(found.labels)) for found in selectors(expression)]
 
 
+def test_a_selector_gives_its_positive_labels() -> None:
+    """A selector gives the labels of its `=` and `=~` matchers, and not the one of a `!=`
+    matcher, so a live check reads only the labels that keep a series (#9228)."""
+    (selector,) = selectors(
+        'devops_cli_service_jobs_total{job=~"$job",repo=~"$repo",result!="error"}'
+    )
+
+    assert selector.positive_labels == {"job", "repo"}
+    assert selector.labels == {"job", "repo", "result"}
+
+
 @pytest.mark.parametrize(
     ("expression", "expected_selectors", "expected_grouping"),
     [

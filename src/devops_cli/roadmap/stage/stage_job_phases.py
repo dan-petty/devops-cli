@@ -687,7 +687,9 @@ def _log_stop(end: StageEnd, error: AgentRunError | DevOpsCLIError) -> None:
 
 
 def _counts(messages: list[ModelMessage]) -> dict[str, int]:
-    """The counts of a run from its messages."""
+    """The counts of a run from its messages. `requests` counts the responses, as the spend ledger
+    does: a request that fails before any output leaves no response and no ledger row, so it is
+    not counted (#9762)."""
     responses = [message for message in messages if isinstance(message, ModelResponse)]
     return {
         "requests": len(responses),

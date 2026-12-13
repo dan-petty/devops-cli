@@ -884,6 +884,8 @@ devops roadmap step infra-apply [OPTIONS]
 | `--pull`, `-p` | `integer` | - | Number of the merged pull request to apply. |
 | `--commit` | `string` | - | Merge commit SHA of the pull request to apply. |
 | `--playbook` | `string` | `site.yaml` | Playbook to apply (default: site.yaml). |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone and the check of the commit, with no code of the clone), agent (the plan and the apply on the clone, with no GitHub call) or publish (the comment, the failure issue and the result line). Without it, one process runs the plan and the apply on the configured checkout. |
+| `--work` | `path` | - | The run folder of a phase: work/ for the clone and the commit, out/ for the plan and the apply report. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
 ### `devops roadmap step infra-plan`
@@ -902,6 +904,8 @@ devops roadmap step infra-plan [OPTIONS]
 | `--pull`, `-p` | `integer` | - | Number of the pull request to plan. |
 | `--head` | `string` | - | Commit SHA of the pull request head. |
 | `--playbook` | `string` | `site.yaml` | The playbook, as a path from the repo root, such as ansible/playbooks/site.yaml. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), agent (the plan on the clone, with no GitHub call) or publish (the marked comment). Without it, one process runs the plan on the configured checkout. |
+| `--work` | `path` | - | The run folder of a phase: work/ for the clone and the commit, out/ for the plan. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
 ### `devops roadmap step inherit`

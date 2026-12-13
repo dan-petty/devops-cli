@@ -175,6 +175,7 @@ def resolve_stop_with_model(
     )
     agent: Agent[None, ConflictResolution] = Agent(
         model,
+        name="rebase",
         output_type=structured_output_type(ConflictResolution),
         instructions=instructions,
         model_settings=settings,

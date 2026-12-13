@@ -602,15 +602,42 @@ def test_cli_drift_replays_recorded_show_and_plan_with_process_fake(
     result = cli("tf", "drift", str(tmp_path))
     assert result.exit_code == 2
     assert "module.db.aws_db_instance.primary" in result.output
-    assert "attribute changed" in result.output
-    assert "1 drifted, 1 in sync" in result.output
+    assert "1 drifted, 0 ignored, 1 in sync" in result.output
 
 
 def test_cli_drift_warns_when_state_absent(tmp_path: Path, cli: Callable[..., Any]) -> None:
-    """An uninitialized directory reports that state is unavailable and names `tofu init`."""
+    """An uninitialized directory reports that state is unavailable, names `tofu init`, and exits
+    1. The command did no drift check, so exit 0 would report no drift (#9738)."""
     result = cli("tf", "drift", str(tmp_path))
-    assert result.exit_code == 0
+    assert result.exit_code == 1
     assert "state unavailable (run tofu init)" in result.output.lower()
+
+
+def test_cli_drift_json_without_state_exits_one(tmp_path: Path, cli: Callable[..., Any]) -> None:
+    """With `--json`, an uninitialized directory writes a report with `state_present` false and
+    exits 1 (#9738)."""
+    result = cli("tf", "drift", str(tmp_path), "--json")
+    assert result.exit_code == 1
+    assert json.loads(result.output)["state_present"] is False
+
+
+def test_cli_drift_exits_one_when_tofu_show_writes_no_state(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """A `tofu show -json` that exits 0 and writes no output in an initialized directory reads no
+    state, so the command exits 1 (#9738)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        ProcessAnswer(stdout=""),
+    )
+
+    result = cli("tf", "drift", str(tf_dir))
+
+    assert result.exit_code == 1
+    assert "state unavailable (run tofu init)" in result.output.lower()
+    assert not any("plan" in c.argv for c in process_fake.calls)
 
 
 def test_cli_commands_support_dry_run(
@@ -622,7 +649,7 @@ def test_cli_commands_support_dry_run(
     graph_result = cli("tf", "graph", str(tf_dir), env={"DEVOPS_CLI_DRY_RUN": "true"})
     drift_result = cli("tf", "drift", str(uninit), env={"DEVOPS_CLI_DRY_RUN": "true"})
 
-    assert (graph_result.exit_code, drift_result.exit_code) == (0, 0)
+    assert (graph_result.exit_code, drift_result.exit_code) == (0, 1)
     assert "IaC Resource Dependency Graph" in graph_result.output
     assert "state unavailable" in drift_result.output.lower()
 
@@ -836,10 +863,36 @@ def test_read_plan_drift_show_error_captures_stderr(tmp_path: Path, process_fake
     assert result.plan_error == "corrupt plan file"
 
 
-def test_cli_drift_plan_returncode_two_without_resource_drift_exits_two(
+def test_cli_drift_show_exit_two_shows_the_plan_error_and_exits_one(
     tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
 ) -> None:
-    """Exit 2 from `tofu plan` still exits 2 with a warning even when `resource_drift` is empty."""
+    """A `tofu show -json <plan file>` that exits 2 gives `plan_returncode == 2` with a plan error.
+    The command exits 1 and shows the stderr text in the table and in `plan_error` of `--json`."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
+        ProcessAnswer(returncode=2),
+    )
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        ProcessAnswer(returncode=2, stderr="corrupt plan file\n"),
+    )
+
+    table = cli("tf", "drift", str(tf_dir))
+    serialized = cli("tf", "drift", str(tf_dir), "--json")
+
+    assert table.exit_code == 1, table.output
+    assert "corrupt plan file" in table.output
+    assert serialized.exit_code == 1, serialized.output
+    assert json.loads(serialized.output)["plan_error"] == "corrupt plan file"
+
+
+def test_cli_drift_plan_returncode_two_alone_is_no_drift(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """Exit 2 from `tofu plan` with no `resource_drift` entry and no output change is no drift.
+    The exit code comes from the saved plan, not from the plan exit code alone (#9748)."""
     from tests.support.fakes.process import ProcessAnswer
 
     process_fake.answer(
@@ -852,8 +905,8 @@ def test_cli_drift_plan_returncode_two_without_resource_drift_exits_two(
     )
 
     result = cli("tf", "drift", str(tf_dir))
-    assert result.exit_code == 2
-    assert "reported changes" in result.output
+    assert result.exit_code == 0, result.output
+    assert "agree on all 2 resource(s)" in result.output
 
 
 def test_cli_drift_json_preserves_exit_codes(
@@ -1071,3 +1124,247 @@ def test_cli_drift_state_read_error_shows_the_tofu_error_and_exits_one(
     assert result.exit_code == 1, result.output
     assert error in result.output
     assert "state unavailable" not in result.output.lower()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 6. Changed attributes and the ignored etag drift of integrations/github (#9748)
+# ─────────────────────────────────────────────────────────────────────────────
+
+_GITHUB_PROVIDER = "registry.opentofu.org/integrations/github"
+_AWS_PROVIDER = "registry.opentofu.org/hashicorp/aws"
+_RULESET_ETAG_ONLY = 'module.repository["dotfiles"].github_repository_ruleset.main'
+_RULESET_RULES = 'module.repository["infra"].github_repository_ruleset.main'
+_OBJECT_ETAG = "aws_s3_object.readme"
+
+
+def _drift_entry(address: str, provider: str, **after: Any) -> dict[str, Any]:
+    """A `resource_drift` entry of `tofu show -json` whose `after` differs from its `before` in the
+    fields of `after`. Each value starts with `VALUE-`, so a test can find a value in the output."""
+    before = {
+        "name": "VALUE-name",
+        "etag": "VALUE-etag-old",
+        "rules": [{"type": "VALUE-rule-old"}],
+    }
+    return {
+        "address": address,
+        "mode": "managed",
+        "type": address.rsplit(".", 2)[-2],
+        "provider_name": provider,
+        "change": {"actions": ["update"], "before": before, "after": {**before, **after}},
+    }
+
+
+def _drift_plan(*entries: dict[str, Any], outputs: str = "no-op") -> dict[str, Any]:
+    """The saved refresh-only plan of `tofu show -json` with `entries` and one output change."""
+    return {
+        "format_version": "1.2",
+        "resource_drift": list(entries),
+        "output_changes": {
+            "vpc_id": {"actions": [outputs], "before": "VALUE-out-old", "after": "VALUE-out-new"}
+        },
+        "checks": [],
+    }
+
+
+_ETAG_ONLY = _drift_entry(_RULESET_ETAG_ONLY, _GITHUB_PROVIDER, etag="VALUE-etag-new")
+_ETAG_AND_RULES = _drift_entry(
+    _RULESET_RULES, _GITHUB_PROVIDER, etag="VALUE-etag-new", rules=[{"type": "VALUE-rule-new"}]
+)
+_OTHER_PROVIDER_ETAG = _drift_entry(_OBJECT_ETAG, _AWS_PROVIDER, etag="VALUE-etag-new")
+
+_DRIFT_STATE = {
+    "format_version": "1.0",
+    "values": {
+        "root_module": {
+            "resources": [
+                {"address": address, "mode": "managed", "type": kind, "name": name}
+                for address, kind, name in (
+                    (_RULESET_ETAG_ONLY, "github_repository_ruleset", "main"),
+                    (_RULESET_RULES, "github_repository_ruleset", "main"),
+                    (_OBJECT_ETAG, "aws_s3_object", "readme"),
+                    ("aws_vpc.main", "aws_vpc", "main"),
+                )
+            ]
+        }
+    },
+}
+
+
+def _answer_drift_run(process_fake: Any, plan: dict[str, Any], *, plan_exit: int = 2) -> None:
+    """A fake `tofu` whose state holds the drift addresses, whose refresh-only plan exits
+    `plan_exit` and whose saved plan is `plan`."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) == 3,
+        ProcessAnswer(stdout=json.dumps(_DRIFT_STATE)),
+    )
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        ProcessAnswer(stdout=json.dumps(plan)),
+    )
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
+        ProcessAnswer(returncode=plan_exit),
+    )
+
+
+@pytest.mark.parametrize(
+    "provider",
+    ["registry.opentofu.org/integrations/github", "registry.terraform.io/integrations/github"],
+)
+def test_parse_plan_drift_skips_an_etag_only_github_entry(provider: str) -> None:
+    """A `resource_drift` entry of integrations/github whose only changed attribute is `etag` is
+    no drift (#9748)."""
+    entry = _drift_entry(_RULESET_ETAG_ONLY, provider, etag="VALUE-etag-new")
+    assert parse_plan_drift(_drift_plan(entry)) == []
+
+
+def test_a_github_entry_with_no_changed_attribute_counts_as_drift(
+    tf_dir: Path, process_fake: Any
+) -> None:
+    """An entry of integrations/github whose `before` and `after` are equal, such as a moved entry
+    with the action `no-op`, counts as drift. The ignore rule needs at least one changed
+    attribute (#9748)."""
+    entry = _drift_entry(_RULESET_ETAG_ONLY, _GITHUB_PROVIDER)
+    entry["change"]["actions"] = ["no-op"]
+    plan = _drift_plan(entry)
+    _answer_drift_run(process_fake, plan)
+
+    result = read_plan_drift(tf_dir)
+
+    assert parse_plan_drift(plan) == [_RULESET_ETAG_ONLY]
+    assert result.drifted == [_RULESET_ETAG_ONLY]
+    assert result.changed_attributes == {_RULESET_ETAG_ONLY: []}
+    assert result.ignored == []
+
+
+def test_read_plan_drift_names_changed_attributes_and_ignores_etag_only_github_drift(
+    tf_dir: Path, process_fake: Any
+) -> None:
+    """`read_plan_drift` names the changed top-level attributes of each counted entry. It counts an
+    entry with `etag` and `rules`, and an `etag`-only entry of another provider. It reports the
+    `etag`-only entry of integrations/github as ignored, with a reason (#9748)."""
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY, _ETAG_AND_RULES, _OTHER_PROVIDER_ETAG))
+
+    result = read_plan_drift(tf_dir)
+
+    assert result.drifted == [_OBJECT_ETAG, _RULESET_RULES]
+    assert result.changed_attributes == {
+        _OBJECT_ETAG: ["etag"],
+        _RULESET_RULES: ["etag", "rules"],
+    }
+    assert [(item.address, item.attributes) for item in result.ignored] == [
+        (_RULESET_ETAG_ONLY, ["etag"])
+    ]
+    assert result.ignored[0].reason
+    assert result.output_changes == []
+    assert result.plan_returncode == 2
+
+
+def test_cli_drift_json_names_attributes_and_ignored_entries_and_no_values(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """The JSON report names the changed attributes of each drifted entry and the ignored entry
+    with its reason, and holds no attribute value (#9748)."""
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY, _ETAG_AND_RULES, _OTHER_PROVIDER_ETAG))
+
+    result = cli("tf", "drift", str(tf_dir), "--json")
+    report = json.loads(result.output)
+
+    assert result.exit_code == 2
+    assert report["drifted"] == [_OBJECT_ETAG, _RULESET_RULES]
+    assert report["changed_attributes"] == {
+        _OBJECT_ETAG: ["etag"],
+        _RULESET_RULES: ["etag", "rules"],
+    }
+    assert [(item["address"], item["attributes"]) for item in report["ignored"]] == [
+        (_RULESET_ETAG_ONLY, ["etag"])
+    ]
+    assert "etag" in report["ignored"][0]["reason"]
+    assert report["in_sync"] == ["aws_vpc.main"]
+    assert "VALUE-" not in result.output
+
+
+def test_cli_drift_table_names_attributes_and_counts_ignored_entries(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """The table names the changed attributes of each row, with no attribute value. The summary
+    counts the ignored entries apart from the drifted ones (#9748)."""
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY, _ETAG_AND_RULES, _OTHER_PROVIDER_ETAG))
+
+    result = cli("tf", "drift", str(tf_dir))
+    normalized = " ".join(result.output.split())
+
+    assert result.exit_code == 2
+    assert "etag, rules" in normalized
+    assert _RULESET_ETAG_ONLY in normalized
+    assert "2 drifted, 1 ignored, 1 in sync" in normalized
+    assert "VALUE-" not in result.output
+
+
+def test_cli_drift_exits_zero_when_each_entry_is_ignored_and_the_plan_exits_two(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """An `etag`-only refresh makes `tofu plan` exit 2. With each entry ignored, no output change
+    and no failed check, the command exits 0 and still names the ignored entry (#9748)."""
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY), plan_exit=2)
+
+    table = cli("tf", "drift", str(tf_dir))
+    serialized = cli("tf", "drift", str(tf_dir), "--json")
+    report = json.loads(serialized.output)
+
+    assert (table.exit_code, serialized.exit_code) == (0, 0), table.output
+    assert "0 drifted, 1 ignored, 3 in sync" in " ".join(table.output.split())
+    assert _RULESET_ETAG_ONLY in " ".join(table.output.split())
+    assert [item["address"] for item in report["ignored"]] == [_RULESET_ETAG_ONLY]
+    assert (report["drifted"], report["drift_detected"]) == ([], False)
+
+
+def test_cli_drift_output_change_exits_two(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """An output change that is not `no-op` is drift, also when each resource entry is ignored."""
+    _answer_drift_run(process_fake, _drift_plan(_ETAG_ONLY, outputs="update"))
+
+    result = cli("tf", "drift", str(tf_dir))
+
+    assert result.exit_code == 2
+    assert "vpc_id" in result.output
+    assert "VALUE-" not in result.output
+
+
+def test_cli_drift_json_reports_output_changes(
+    tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """The JSON report names each output change that is not `no-op` and exits 2."""
+    _answer_drift_run(process_fake, _drift_plan(outputs="update"))
+
+    result = cli("tf", "drift", str(tf_dir), "--json")
+
+    assert result.exit_code == 2
+    assert json.loads(result.output)["output_changes"] == ["vpc_id"]
+
+
+@pytest.mark.parametrize("stdout", ["", "not json", "[]"])
+def test_read_plan_drift_refuses_a_saved_plan_that_is_no_json_object(
+    stdout: str, tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """The exit code comes from the saved plan. Thus a `tofu show -json` output that is no JSON
+    object is a plan error and not a clean stack (#9748)."""
+    from tests.support.fakes.process import ProcessAnswer
+
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv and len(call.argv) > 3,
+        ProcessAnswer(stdout=stdout),
+    )
+    process_fake.answer(
+        lambda call: "plan" in call.argv and "-refresh-only" in call.argv,
+        ProcessAnswer(returncode=2),
+    )
+
+    result = read_plan_drift(tf_dir)
+
+    assert result.plan_returncode == 1
+    assert "JSON" in result.plan_error
+    assert cli("tf", "drift", str(tf_dir)).exit_code == 1

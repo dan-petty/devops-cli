@@ -156,6 +156,7 @@ def build_judge_agent(model: Any, corpus: ReadOnlyCorpus) -> Any:
         output_type=structured_output_type(JudgeFinding),
         instructions=JUDGE_INSTRUCTIONS,
         toolsets=[build_judge_toolset(corpus)],
+        name="research_judge",
     )
 
 

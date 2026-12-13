@@ -171,6 +171,23 @@ def test_the_rules_and_the_targets_are_read_from_their_endpoints(web: WebFake) -
     assert answers == (rules, targets)
 
 
+def test_label_names_sends_the_selector_and_the_start_time(web: WebFake) -> None:
+    """The label names of one selector come from one read of the labels endpoint (#9228)."""
+    _serve(
+        web,
+        "/api/v1/labels",
+        httpx2.Response(200, json={"status": "success", "data": ["__name__", "job", "service"]}),
+    )
+
+    with _client() as prometheus:
+        names = prometheus.label_names("devops_cli_upstream_service_status", start="1700000000")
+
+    assert names == ["__name__", "job", "service"]
+    assert [dict(request.url.params) for request in web.sent] == [
+        {"match[]": "devops_cli_upstream_service_status", "start": "1700000000"}
+    ]
+
+
 def test_a_json_answer_that_is_not_an_object_is_an_empty_document(web: WebFake) -> None:
     """A list at the top level is not a Prometheus answer, so it reads as an empty document."""
     _serve(web, "/api/v1/targets", httpx2.Response(200, json=[1, 2]))

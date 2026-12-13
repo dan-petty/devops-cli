@@ -781,8 +781,10 @@ def record_run_spend(
 
     The record keeps the model asked for in `model` and the model of the last reply that names
     one in `served_model`. Each reply that names its model adds one count to
-    `devops_cli_ai_model_answers_total`, with the labels asked, answered, fallback and row, so a
-    slot that reads one model while a gateway fallback answers with another shows (#4205). The prompt
+    `devops_cli_ai_model_answers_total`, with the labels asked, answered, served, fallback and row,
+    so a slot that reads one model while a gateway fallback answers with another shows (#4205).
+    `served` names the deployment that the gateway named last, or the group of the reply when the
+    gateway named none, as the `served_model` of the record does (#9215). The prompt
     tokens that the provider read from its cache cost the cached input rate (#4403), and those that
     it wrote to its cache cost the cache write rate (#3658)."""
     from devops_cli.telemetry.instruments import AI_MODEL_ANSWERS_TOTAL, emit
@@ -792,15 +794,16 @@ def record_run_spend(
         return
     asked = str(getattr(model, "model_name", "unknown"))
     answered = [reply.model_name for reply in replies if reply.model_name]
+    served_last = getattr(model, "served_model", None)
     for name in answered:
         emit(
             AI_MODEL_ANSWERS_TOTAL,
             1,
-            model_answer_labels(asked, name),
+            model_answer_labels(asked, name, served=served_last or name),
         )
     gateway = getattr(model, "served_by", None)
     served_backend = getattr(model, "served_backend", None)
-    served_model = getattr(model, "served_model", None) or (answered[-1] if answered else None)
+    served_model = served_last or (answered[-1] if answered else None)
     samples = [
         (
             reply.model_name or getattr(model, "served_model", None) or asked,

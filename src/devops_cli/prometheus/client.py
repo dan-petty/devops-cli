@@ -160,6 +160,16 @@ class PrometheusClient:
             "/api/v1/query_range", {"query": expr, "start": start, "end": end, "step": step}
         )
 
+    def label_names(self, selector: str, *, start: str) -> list[str]:
+        """Return the label names of the series `selector` holds since `start`.
+
+        One read of the label names API answers for every series of the selector. A metric with
+        no series in the window gives an empty list.
+        """
+        answer = self._get_json("/api/v1/labels", {"match[]": selector, "start": start})
+        names = answer.get("data") or []
+        return [name for name in names if isinstance(name, str)]
+
     def rules(self) -> dict[str, Any]:
         """Return the recording and alerting rules. An empty answer is an empty document."""
         return self._get_json("/api/v1/rules", allow_empty=True)

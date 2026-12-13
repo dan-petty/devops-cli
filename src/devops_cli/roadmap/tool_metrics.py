@@ -47,7 +47,7 @@ from pydantic_ai.exceptions import (
     ToolRetryError,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.messages import ToolCallPart, ToolReturn
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai_harness.shell import SHELL_TOOL_NAMES, CommandFinishedEvent
 from pydantic_ai_harness.wrap_up_at_limits import LimitName, wrapped_up_by
@@ -158,7 +158,11 @@ def _shell_outcome(exit_code: int | None, mode: str | None) -> tuple[ToolOutcome
 
 
 def _answer_chars(result: object) -> int:
-    """The number of characters of the answer of a call, as the model reads it."""
+    """The number of characters of the answer of a call, as the model reads it. A `ToolReturn`
+    (the cut answer of `Spill`) counts its `return_value`: its `metadata` is for the application,
+    not for the model, so it is not counted."""
+    if isinstance(result, ToolReturn):
+        result = result.return_value
     return len(str(result)) if result is not None else 0
 
 

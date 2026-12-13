@@ -703,12 +703,14 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         restarts=(Workload("deployment", "mcp-server"),),
         labels={"app.kubernetes.io/name": "mcp-server"},
     ),
-    # The SSH key of the Ansible runs of WorkflowTemplate `infra-drift` (#5129, #7428). The pod
-    # mounts the Secret read-only at /secrets/ssh and reads key `id_ed25519`. A person stores the
-    # private key with `devops config set infra.ssh_private_key --from-file`, which keeps its last
-    # newline: OpenSSH refuses a key without it. Each Workflow pod mounts the Secret at its start,
-    # so no workload restarts. A push with no key skips it, and it writes the other Secrets of
-    # the stack.
+    # The SSH key of the Ansible runs of WorkflowTemplate `infra-drift` and of the `agent`
+    # container of the infra rows (#5129, #7428, #9286). The drift pod mounts the Secret read-only
+    # at /secrets/ssh, and `agent` of a runner Job of the rows infra-plan and infra-apply mounts it
+    # read-only at /home/devops/.ssh and reads key `id_ed25519` in
+    # ANSIBLE_SSH_PRIVATE_KEY_FILE. A person stores the private key with
+    # `devops config set infra.ssh_private_key --from-file`, which keeps its last newline: OpenSSH
+    # refuses a key without it. Each pod mounts the Secret at its start, so no workload restarts.
+    # A push with no key skips it, and it writes the other Secrets of the stack.
     ClusterSecret(
         namespace="devops",
         name="infra-ssh-key",

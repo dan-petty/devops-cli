@@ -520,3 +520,49 @@ tests:
             value: 2
           - labels: '{name="roadmap-split"}'
             value: 1
+
+  # The webhook delivery counter carries the labels provider, event and outcome, and no repo
+  # (#9228), so its panels filter on job and outcome only.
+  - name: the Service counts webhook deliveries by provider, event and outcome once each 15 min
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="pull_request", outcome="ok"}'
+        values: "0+400x8"
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="pull_request", outcome="rejected"}'
+        values: "0+100x8"
+      - series: 'devops_cli_service_webhook_deliveries_total{job="roadmap-service", provider="github", event="push", outcome="dropped"}'
+        values: "0+25x8"
+    promql_expr_test:
+      - panel: "Errors: share of failed rounds and rejected webhooks"
+        ref_id: B
+        variables: { __interval: 15m, job: roadmap-service }
+        expr: '(sum(rate(devops_cli_service_webhook_deliveries_total{job=~"$job",outcome="rejected"}[$__rate_interval])) or sum(rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 0) / sum(rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval]))'
+        eval_time: 2h
+        exp_samples:
+          - labels: "{}"
+            value: 0.1904761904761905
+      - panel: "Webhooks: webhook deliveries per hour by outcome"
+        ref_id: A
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600) and on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{outcome="ok"}'
+            value: 1600
+      - panel: "Webhooks: webhook deliveries per hour by outcome"
+        ref_id: B
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: '(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600) and on (outcome) (topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{outcome="rejected"}'
+            value: 400
+      - panel: "Webhooks: webhook deliveries per hour by outcome"
+        ref_id: C
+        variables: { __interval: 15m, job: roadmap-service, __range: 24h }
+        expr: 'sum((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600) unless on (outcome) topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~"$job"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{}'
+            value: 100
