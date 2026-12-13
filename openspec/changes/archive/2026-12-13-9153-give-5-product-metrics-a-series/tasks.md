@@ -7,7 +7,7 @@
 - [x] 1.2 Add `prime_brain_task_series` to `src/devops_cli/roadmap/brain_audit.py` with the closed table of the 17 (task, result) pairs that `brain_upkeep.py` records, and call it from `_execute_brain_task` in `src/devops_cli/commands/roadmap_brain.py` after the dry-run check and after `open_brain_tiers` succeeds
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_brain_daily.py tests/commands/test_roadmap_brain.py`
 
-- [x] 1.3 Add a failing test in `tests/commands/test_roadmap_brain.py` that a start with no Valkey exits 75, counts one `tempfail` run and sets no last success gauge. Then call `prime_brain_task_series` after `open_brain_tiers`, and on the `ValkeyError` path call it with `start_gauges=False` and call `record_task_metrics(task, "tempfail")`
+- [x] 1.3 Add a failing test in `tests/commands/test_roadmap_brain.py` that a start with no Valkey exits 75, counts one `tempfail` run and sets no last success gauge. Then call `prime_brain_task_series` after `open_brain_tiers`, and on the `ValkeyError` path call it with `start_gauges=False` and call `record_task_metrics(task, "tempfail")`. Add a failing test that a task which raises counts one `tempfail` run and re-raises, then wrap the task call in `_execute_brain_task` in `try`/`except Exception` that calls `record_task_metrics(task, "tempfail")` and re-raises
 
 ## 2. Behavior: the person cause inflow counter starts at zero
 

@@ -239,6 +239,29 @@ def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
     ) == (CONST_EXIT_TEMPFAIL, 1.0, [])
 
 
+@pytest.mark.parametrize("task", ["repair", "consolidate", "evaluate", "daily"])
+def test_brain_task_that_raises_counts_a_tempfail_run_and_reraises(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector, task: str
+) -> None:
+    """Test first for #9153: a task that raises after the gauge start counts one `tempfail` run, so
+    that `BrainTaskFailing` sees the failure, and the error still ends the command."""
+    from devops_cli.telemetry.instruments import BRAIN_TASK_RUNS_TOTAL
+
+    def boom(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError("scan failed")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    monkeypatch.setattr(brain_upkeep, f"run_{task}", boom)
+    result = runner.invoke(roadmap_app, ["brain", task, "--repo", "acme/widgets"])
+
+    tempfail = [
+        value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+        if attributes == {"task": task, "result": "tempfail"}
+    ]
+    assert (type(result.exception), tempfail[-1]) == (RuntimeError, 1.0)
+
+
 def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """`devops roadmap brain <task>` dispatches cleanly for JSON, table, and nonzero exit."""
     import json
