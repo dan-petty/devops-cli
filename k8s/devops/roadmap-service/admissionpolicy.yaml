@@ -239,6 +239,8 @@ spec:
         "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE", "DEVOPS_CLI_VALKEY_USER",
         "DEVOPS_CLI_ROADMAP_STATE_USER"] &&
         (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
+        (e.name != "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" ||
+        (has(e.value) && has(c.args) && size(c.args) > 3 && e.value == c.args[3])) &&
         (e.name != "DEVOPS_CLI_ROADMAP_STATE_USER" || (has(e.value) && e.value == "sweep" &&
         c.name in ["prepare", "publish"])))))
       message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, DEVOPS_CLI_ROADMAP_STATE_USER only as sweep on prepare and publish, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
@@ -436,7 +438,9 @@ spec:
         c.resources.limits.memory == ((variables.phases && c.name == "agent") ? "16Gi" : "2Gi") &&
         (!(variables.phases && c.name == "agent") || (has(c.env) &&
         c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" && has(e.value) &&
-        e.value == c.resources.limits.cpu)))) :
+        e.value == c.resources.limits.cpu) &&
+        c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
+        (has(e.value) && e.value == c.resources.limits.cpu))))) :
         (variables.planner ?
         (c.resources.requests.cpu == "1" && c.resources.limits.cpu == "1" &&
         c.resources.requests.memory == "2Gi" && c.resources.limits.memory == "2Gi") :
@@ -447,7 +451,9 @@ spec:
         c.resources.requests.memory == c.resources.limits.memory &&
         c.resources.limits.cpu == "4" && c.resources.requests.memory == "16Gi" &&
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
-        has(e.value) && e.value == c.resources.limits.cpu)))))
+        has(e.value) && e.value == c.resources.limits.cpu) &&
+        c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
+        (has(e.value) && e.value == c.resources.limits.cpu))))))
       message: The CPU and the memory request of a runner Job, of agent on the three containers, must be the row of the size table (4 CPU with 16Gi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit, on the agent of a stage Job too. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU with 12Gi on agent and 512Mi on prepare and publish, with limits of 1 CPU and 16Gi on agent and 2Gi on prepare and publish, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
       reason: Forbidden
 ---
