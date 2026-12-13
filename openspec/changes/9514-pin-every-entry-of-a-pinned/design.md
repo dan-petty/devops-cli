@@ -97,10 +97,15 @@ document changes.
 
 `kubeconform` and `kube-linter` validate the manifest shape. They do not evaluate the CEL
 expressions against a Job. `docs/CLUSTER.md` line 91 says that no pre-merge check runs the
-expressions against the Jobs of the templates. #9493 records that the devtools image has no CEL
-runner or Kyverno CLI, and it was closed with no tool. So the behavior proof is a server dry-run
-against the live policy after the release and the Argo CD sync. The check sends the duplicate and
-base Jobs of the issue and expects `Forbidden` for each duplicate and admission for each base.
+expressions against the Jobs of the templates. The devtools image has no CEL runner or Kyverno
+CLI. #9493 shipped the Service probe (#9598, `src/devops_cli/roadmap/job_probe.py`). It sends a
+server dry-run create for each of the 7 Job kinds each hour and sets the gauge
+`devops_cli_service_job_create_refused`, with the alert `RoadmapServiceJobCreateRefused`. It is a
+regression guard for the base Jobs after the new CEL syncs: a CEL type error or a refused base Job
+sets the gauge. It has no CEL evaluator and it sends no duplicate Job. So the behavior proof is a
+server dry-run against the live policy after the release and the Argo CD sync. The check sends the
+duplicate and base Jobs of the issue and expects `Forbidden` for each duplicate and admission for
+each base. The post-merge duplicate dry-run stays needed.
 
 ## Rejected alternatives
 
@@ -111,8 +116,8 @@ base Jobs of the issue and expects `Forbidden` for each duplicate and admission 
   optional.
 - Add a local CEL evaluator with cel-go. The alternatives check gives cel-go as `partly`: it
   evaluates the macros on fixture objects, but it has no runner for a Kubernetes
-  ValidatingAdmissionPolicy, and it needs a Go harness in a Python repository. #9493 was closed
-  with no tool, and the devtools image has no CEL runner or Kyverno CLI.
+  ValidatingAdmissionPolicy, and it needs a Go harness in a Python repository. The devtools image
+  has no CEL runner or Kyverno CLI, and the Service probe of #9493 (#9598) is not an evaluator.
 - Apply a scoped warn-only copy of the policy before the merge. That is a cluster change. It
   needs permission that this change does not have, and it does not prove the policy that the
   release applies.
@@ -124,7 +129,8 @@ base Jobs of the issue and expects `Forbidden` for each duplicate and admission 
 
 - A CEL syntax error refuses every Job of the Service, because `failurePolicy: Fail`. The
   pre-merge hooks catch a malformed manifest, but not a CEL type error. The post-merge dry-run
-  and the Service probe (#9493) find a refusal. The pull request stays a draft for the owner.
+  and the Service probe (#9493, #9598) find a refusal of a base Job. The pull request stays a
+  draft for the owner.
 - The `all()` clause for `PYTEST_XDIST_AUTO_NUM_WORKERS` also refuses a `valueFrom` entry of that
   name, because `has(e.value)` is false. The `valueFrom` rule at lines 191-212 already refuses
   that name, so the new refusal changes no admitted Job.
@@ -133,8 +139,9 @@ base Jobs of the issue and expects `Forbidden` for each duplicate and admission 
 
 ## Open Questions
 
-- No local CEL evaluator exists for a Kubernetes ValidatingAdmissionPolicy. A later change can add
-  one from #9493, but it does not change this policy edit or its proof.
+- No local CEL evaluator exists for a Kubernetes ValidatingAdmissionPolicy. #9493 did not add one: its probe
+  sends base Jobs only. A later change can add one, but it does not change this policy edit or its
+  proof.
 
 ## Migration Plan
 

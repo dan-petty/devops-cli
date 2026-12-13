@@ -91,6 +91,8 @@ conditions or the binding.
 This change uses the CEL engine of the Kubernetes API server, which is the engine that runs the
 policy. It builds no evaluator. A local cel-go harness would need a Go program in a Python
 repository, a fixture loader and a mapping from the policy to the harness, about 20,000 tokens to
-build and keep and about 8 hours of agent time. #9493 records that the devtools image has no CEL
-runner or Kyverno CLI, and it was closed with no tool. The post-merge server dry-run is the
-behavior proof. The change deletes no internal code.
+build and keep and about 8 hours of agent time. The devtools image has no CEL runner or Kyverno
+CLI. The Service probe (#9493, #9598) sends the base Jobs to the API server each hour, so it shows
+that a base Job stays admitted after the new CEL syncs. It has no CEL evaluator and it sends no
+duplicate Job. So the post-merge server dry-run of the duplicate Jobs is the behavior proof. The
+change deletes no internal code.

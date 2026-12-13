@@ -52,5 +52,8 @@ none.
   `.data/agent/scratch/job-dup-xdist.yaml`, `.data/agent/scratch/runner-dup-xdist.yaml` and the
   three base Jobs) and post in one comment on #9514 that each duplicate Job gets `Forbidden` from
   the stage or resources rule and each base Job is admitted.
+- Pending an agent: after the same sync, check that the gauge `devops_cli_service_job_create_refused`
+  of the Service probe (#9598) is 0 for each row. It is the check of the base Jobs, and it sends no
+  duplicate Job.
 - Pending a person: the owner reviews and merges the draft pull request, because the change
   alters a security check.
