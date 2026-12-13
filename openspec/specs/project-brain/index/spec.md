@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The brain index of the alternatives results in `valkey-roadmap` (ADR 0023 section 3): the entry that the block and the job record of an issue give, the keys of the index, the step `brain-sync` of the alternatives row that writes them from the listing snapshot, its instruments, and the roadmap Service pod as the first client of the store.
+The brain index of the alternatives results in `valkey-roadmap` (ADR 0072 item 1): the entry that the block and the job record of an issue give, the keys of the index, the step `brain-sync` of the alternatives row that writes them from the listing snapshot, its instruments, and the roadmap Service pod as the first client of the store.
 
 ## Requirements
 

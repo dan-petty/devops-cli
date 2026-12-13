@@ -20,7 +20,6 @@
 
 - **WHEN** a person runs `devops telemetry profile devops version` with `telemetry.enabled` false
 - **THEN** the command exits with status 1, prints one error line that names `telemetry.enabled`, and starts no child process
-- **AND** the span `cli.telemetry-profile-cmd` holds the `error.type` `ConfigurationError`
 
 #### Scenario: No Tempo URL is configured
 

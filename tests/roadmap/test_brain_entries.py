@@ -2,8 +2,8 @@
 (#4676).
 
 The alternatives check keeps its result in the block of the body and in the keys
-`alternatives.*` of the job record. They are the durable copy of the brain index (ADR 0023
-section 3), so the entry of an issue is read from them with no request and no model call. The
+`alternatives.*` of the job record. They are the durable copy of the brain index (ADR 0072
+item 1), so the entry of an issue is read from them with no request and no model call. The
 block has two forms: the one of the check alone, and the one with the links of the reference step
 (#4672), whose record also holds `alternatives.refs`. Each test writes its own body and record.
 """
@@ -421,7 +421,7 @@ def test_a_pull_request_gives_no_entry() -> None:
 
 def test_the_key_id_of_a_tool_and_of_a_reference_is_16_hex_of_its_sha256() -> None:
     """The key of a tool holds a hash of its canonical id, and the key of a reference a hash of
-    its repository URL (ADR 0023 section 6), so no key holds a `/` or a glob character."""
+    its repository URL (ADR 0071 item 6), so no key holds a `/` or a glob character."""
     url = "https://github.com/acme/frames"
 
     assert (tool_key_id(TOOL_ID), reference_key_id(url)) == (

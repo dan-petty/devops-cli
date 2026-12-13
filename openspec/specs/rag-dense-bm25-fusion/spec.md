@@ -2,16 +2,24 @@
 
 ## Purpose
 
-Define the unified `devops_rag` Qdrant schema, server-side dense plus `qdrant/bm25` RRF search query, mandatory point visibility, and eval-gated alias cutover.
+Define the unified `devops_rag` Qdrant schema, server-side dense plus `qdrant/bm25` RRF search query, and mandatory point visibility.
 
 ## Requirements
 
-### Requirement: Single devops_rag alias collection
-The RAG store and retriever SHALL target one collection named `devops_rag` (or `<prefix>_rag`) by default and SHALL NOT merge `devops_code` and `devops_docs` in the client.
+### Requirement: One devops_rag collection
+The RAG store and retriever SHALL target the one collection `<qdrant.collection_prefix>_rag`, which is `devops_rag` with the default prefix and which `rag_collection_name(settings)` names. A search SHALL read that collection only. No alias SHALL stand in front of it, and no code SHALL hold a second collection for documents.
+
+#### Scenario: The name follows the prefix
+- **WHEN** the settings hold the default `qdrant.collection_prefix`, then the prefix `team`, then an empty prefix
+- **THEN** `rag_collection_name` and the `collection` of `resolve_rag_components` are `devops_rag`, `team_rag` and `devops_rag`
 
 #### Scenario: Retriever resolves single collection
-- **WHEN** `SemanticRetriever` resolves the collection to search with default arguments
-- **THEN** only `devops_rag` is queried and no request targets `devops_code` or `devops_docs`
+- **WHEN** `devops ai rag query` searches after `devops ai rag index` ran
+- **THEN** each `search_points` call names `devops_rag`, and no request targets `devops_code` or `devops_docs`
+
+#### Scenario: Code and documents share the collection
+- **WHEN** `WorkspaceIndexer.index_workspace` indexes a folder with `app.py` and `guide.md`
+- **THEN** the store holds the one collection `devops_rag` with the points `("app.py", "code")` and `("guide.md", "docs")`, and a `WorkspaceIndexer` built with no `collection` raises `TypeError`
 
 ### Requirement: Collection schema and keyword payload indexes
 `QdrantClient.ensure_collection` SHALL configure named `dense` (`Cosine`, RAM `int8` scalar quantization when enabled, HNSW `m=16`, `ef_construct=100`) and sparse `bm25` (`Modifier.IDF`) vectors, and ensure `keyword` payload indexes for `category`, `language`, and `symbol_names`.
@@ -28,15 +36,12 @@ The RAG store and retriever SHALL target one collection named `devops_rag` (or `
 - **THEN** it raises `ValidationError` and no point is emitted
 
 ### Requirement: Single fused query with explicit RRF k
-`SemanticRetriever.search` SHALL issue one `query_points` request per search with `dense` and `bm25` prefetches of `limit=100`, identical filter, `Rrf(k=61)`, `limit=50`, and `score_threshold=None`, without importing `devops_cli.ai.lexical`.
+`SemanticRetriever.search` SHALL issue one `query_points` request per hybrid search, without importing `devops_cli.ai.lexical`. The request SHALL hold `dense` and `bm25` prefetches of `limit=100` with an identical filter, `Rrf(k=61)`, a `limit` that equals the `k` of the search, a `with_payload` include-list of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and `score_threshold=None`.
 
 #### Scenario: Fused query request body
-- **WHEN** `SemanticRetriever.search` queries `QdrantClient` over `serving_qdrant()`
-- **THEN** one `POST /collections/devops_rag/points/query` request is sent containing two prefetches of limit `100`, identical `filter`, `query={"rrf": {"k": 61}}`, `limit=50`, and no `score_threshold`
+- **WHEN** `SemanticRetriever.search` with a default `top_k` of 5 queries `QdrantClient` over `serving_qdrant()` for `_set_cached` with `language` `python` and `category` `code` in the run scope of `org/a`
+- **THEN** the search sends one `POST /collections/devops_rag/points/query` request with two prefetches of limit `100`, identical `filter`, `query={"rrf": {"k": 61}}`, `limit=5`, and no `score_threshold`
 
-### Requirement: Eval-gated alias switch
-`switch_rag_alias` SHALL refuse to move `devops_rag` unless `ndcg_at_10 >= 0.50` and `exact_identifier_ndcg_at_10 >= 0.65`.
-
-#### Scenario: Low eval score keeps existing alias
-- **WHEN** `switch_rag_alias` is called with `ndcg_at_10=0.49`
-- **THEN** it raises `QdrantClientError` and sends no alias update request
+#### Scenario: Result fields only
+- **WHEN** the same search runs with `project` `org/a`
+- **THEN** the request body holds `with_payload` `{"include": <CONST_RAG_RESULT_PAYLOAD_FIELDS>}`

@@ -34,8 +34,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from nacl.public import PrivateKey
 
 from devops_cli.ai.instruction_generator import scaffold_agent_instructions
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.config.constants import CONST_ROADMAP_WEBHOOK_EVENTS
-from devops_cli.config.defaults import DEFAULT_RAG_COLLECTION, DEFAULT_RAG_DOCS_COLLECTION
 from devops_cli.roadmap.workflow_labels import WORKFLOW_LABELS
 from tests.support.fakes.embeddings import FakeEmbedder
 from tests.support.fakes.github import GitHubApiFake, github_json
@@ -1045,17 +1045,14 @@ class OnboardHarness:
         return [call for call in self.processes.calls if word in call.argv]
 
     def seed_index(self, *, visibility: str = "public") -> None:
-        """Hold points of REPO in the RAG collection with code and docs categories."""
+        """Hold points of REPO in the one RAG collection, with code and docs categories."""
         embedder = FakeEmbedder()
-        for collection, path, category in (
-            (DEFAULT_RAG_COLLECTION, "src/main.py", "code"),
-            (DEFAULT_RAG_DOCS_COLLECTION, "docs/index.md", "docs"),
-        ):
+        for path, category in (("src/main.py", "code"), ("docs/index.md", "docs")):
             seed_chunk(
                 self.qdrant,
                 embedder,
                 f"text of {path}\n",
-                collection=collection,
+                collection=rag_collection_name(),
                 file_path=path,
                 category=category,
                 project_name=REPO,
