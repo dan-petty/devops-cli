@@ -30,7 +30,8 @@ None.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`: the two selectors of the ratio rule, one sentence of the group comment and the two comments of the alert rules that name a budget of the stage Job.
 - `k8s/devops/dashboards/devops-cli.json`: one sentence of one panel description.
 - `tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml`: one case and the comment of the file.
-- `k8s/README.md` and `docs/CLUSTER.md`: one sentence each.
+- `k8s/README.md`: one sentence. `docs/CLUSTER.md`: one sentence added in the Alerts section and the last sentence of the row of `RoadmapServiceGitHubRequestsHigh` replaced.
+- Not in this change, for the issue #9798: four more live texts give the stage Job a budget of its own, the description of `roadmap.stage.jobs` in `src/devops_cli/config/settings.py` (and the generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md`), `openspec/specs/roadmap-stage/job/spec.md` at 64 and 271, and the case name at `tests/fixtures/prometheus_rules/roadmap_service_tests.yaml:634`.
 - No code under `src/`, no dependency, no workflow, no other dashboard text and no other manifest. The change fits one pull request.
 
 ## Feasibility
@@ -38,7 +39,7 @@ None.
 Confirmed in this checkout at `018235303` on 2026-12-13, with no request to the cluster and no request to GitHub:
 
 - `promtool, version 3.17.0` runs the group `roadmap-service-recording` with the new case, on a scratch copy of the rule and the case (measured 2026-12-13): exit 1 and `got: {__name__="service:devops_cli_service_budget_requests_per_limit:ratio"} 7E-01` on the current rule, and exit 0 with the second matcher on both selectors. So the case fails before the change and passes after it.
-- `pint --offline lint k8s/devops/monitoring/prometheus-rules-values.yaml` exits 0 with 6 warnings and 38 information findings, and it exits 0 with the same counts on the file that holds the two changed selectors. The hook `pint` of `.pre-commit-config.yaml:329-336` runs the same command.
+- `pint --offline lint k8s/devops/monitoring/prometheus-rules-values.yaml` exits 0 with 7 warnings and 36 information findings, and it exits 0 with the same counts on the file that holds the two changed selectors. The hook `pint` of `.pre-commit-config.yaml:329-336` runs the same command.
 - `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` passes 78 tests in 56 s. `test_promtool_accepts_every_alert_rule` (`:572`) writes the group to the rule file that `rule_files` names, beside a copy of the case file, and runs `promtool test rules` on the copy, so the new case reaches the real group.
 - **The check that the issue names is not in this tree.** `git grep -n 'ROADMAP_SERVICE_RECORDING_JOB_MATCHER'` prints nothing (exit 1), and `git log --oneline -S 'ROADMAP_SERVICE_RECORDING_JOB_MATCHER' -- tests/prometheus/test_k8s_monitoring_alerting.py` names `f1bacfff8`, "refactor(tests): remove tests that force a version or a setting (#7234)". That commit removed `test_every_alert_rule_selects_only_series_the_stack_serves`, which held the literal matcher and failed a rule that did not match it. `git grep -n -F 'roadmap-service|roadmap-.+' -- src tests` prints one line, the comment of the case file, so no other module, test or command holds the matcher. The change therefore edits no check and adds no test that holds the literal of the manifest: the promtool case is the check that the stage Job's budget stays out, and it fails when the second matcher goes.
 - **The live texts that state the selector are 34 lines in 7 files**, by `git grep -n -F 'roadmap-service|roadmap-.+'` outside `openspec/changes/archive/` and this change folder. Each member:
@@ -48,7 +49,7 @@ Confirmed in this checkout at `018235303` on 2026-12-13, with no request to the 
   - `tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml`, 1 line: the comment at 5 changes with the case.
   - `openspec/specs/roadmap-service-telemetry-dashboard/spec.md`, 1 line: changes.
   - `k8s/README.md`, 1 line: changes. The issue does not name this file, but it states the selector of each rule of the group, so the acceptance criterion of the issue covers it.
-  - `docs/CLUSTER.md`, 1 line (144): changes. The row of `RoadmapServiceGitHubRequestsHigh` at 161 states no selector and already says that the requests of the stage Jobs do not count, so it stays, and the new rule makes that sentence true.
+  - `docs/CLUSTER.md`, 1 line (144): changes. The row of `RoadmapServiceGitHubRequestsHigh` at 161 states no selector, but its last sentence, "The requests of the stage Jobs do not count here.", is false after the change: the Service reports the shared window, which counts the requests of every Job. Task 2.1 changes that sentence too.
 - One more live text states the ratio without the literal: `openspec/specs/roadmap-service-alerts/spec.md:110` says that the alert reads the share of the hourly budget that the Service used. It gains a scenario and no sentence in its description, because the description is 478 characters and `openspec validate roadmap-service-alerts --type spec --strict` exits 1 when a description is above 500 characters (measured with a 618-character description).
 - The new case evaluates the group 60 times at 1 minute, under the cap of `MAX_PROMTOOL_ROUNDS` (1,000) of `tests/prometheus/test_k8s_monitoring_alerting.py:237`.
 
