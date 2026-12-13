@@ -1261,7 +1261,7 @@
     }
   },
   "argo_cd_applications_list": {
-    "description": "devops argo cd applications list: List all ArgoCD applications.\n\nThe Repo column shows the first source of an Application with several sources.",
+    "description": "devops argo cd applications list: List all ArgoCD applications.\n\nThe Repo column shows the first source of an Application with several sources. A failed read\nof Argo CD, such as a refused token, ends the command with the error and a non-zero exit\nstatus. With --watch, a failed refresh shows the error in place of the table, and the next\nrefresh reads again.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
