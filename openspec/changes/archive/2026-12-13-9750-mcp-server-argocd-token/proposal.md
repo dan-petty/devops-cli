@@ -6,7 +6,7 @@ The MCP server tool `argo_cd_applications_list` gets HTTP 401 from Argo CD, so O
 
 ## What Changes
 
-- A new credential `argocd.mcp_token` (keyring `argocd_mcp_token`): the token of the Argo CD account `mcp-server`, which dan-petty/homelab#1431 declares with API tokens only and a role that allows only `get` on applications.
+- A new credential `argocd.mcp_token` (keyring `argocd_mcp_token`): the token of the Argo CD account `mcp-server`, which dan-petty/homelab PR #1433 declares with API tokens only and a role that allows only `get` on applications.
 - A new credential `grafana.mcp_token` (keyring `grafana_mcp_token`): the token of a Grafana service account with role Viewer. While it is empty, the push writes no Grafana key and the server reads Grafana as the anonymous user, as it does today.
 - Secret `devops/mcp-server` takes `DEVOPS_CLI_ARGOCD_TOKEN` from `argocd.mcp_token`, never from `argocd.token`, and `DEVOPS_CLI_GRAFANA_TOKEN` from `grafana.mcp_token`, never from `grafana.token`.
 - The error of a refused Argo CD token with no admin password also names `argocd.mcp_token` and the README commands, which are the fix in the MCP server pod.
@@ -26,7 +26,7 @@ None.
 ## Impact
 
 - `src/devops_cli/config/env.py`, `src/devops_cli/k8s/cluster_secrets.py` and `src/devops_cli/lang/en/messages.py`, and their tests. The change fits one pull request: 2 credential rows, 2 sources, 1 message and their documents.
-- After the merge, an agent makes the token and runs `devops k8s push-secrets --only devops/mcp-server`, which restarts Deployment `mcp-server`. A push from an older checkout still writes `argocd.token` and `grafana.token` to the Secret, because the workstation keyring holds both. A later push with this change adopts a live value when its keyring entry is empty, so the agent runs each push with `--plan` first and stops when a key of `devops/mcp-server` shows `adopted`.
+- After the merge, an agent makes the token and runs `devops k8s push-secrets --only devops/mcp-server`, which restarts Deployment `mcp-server`. A push from an older checkout still writes `argocd.token` and `grafana.token` to the Secret, because the workstation keyring holds both. A later push with this change adopts a live value when its keyring entry is empty, so the README commands run the push with `--plan` first and stop when a key of `devops/mcp-server` shows `would adopt`, `differs` or `invalid`.
 - `argocd.token` keeps its use on the workstation (`devops argo`).
 
 ## Feasibility
@@ -35,7 +35,7 @@ Read on 2026-12-13:
 
 - `kubectl -n devops get secret mcp-server -o json | jq -r '.data | keys[]'` prints only `DEVOPS_CLI_MCP_TOKEN`.
 - `devops k8s mcp-server-check` passes `grafana_dashboards_list` with no Grafana token in the Secret, so the anonymous user can read the dashboards.
-- `argocd --core account get --account mcp-server -o json` gives `tokens[].id`, so the README commands can delete each token other than the new one.
+- `argocd --core account get --account mcp-server -o json` gives the account with no `tokens` key while it has no token, and the filter `.tokens[]?` of the README commands accepts that.
 - `devops k8s mcp-server-check` (v0.342.0): `argo_cd_applications_list` fails with `Argo CD refused the stored token (argocd.token) with HTTP 401`.
 - `argocd --core --kube-context argocd-core account list`, with the overlay context of the README commands, prints the accounts of Argo CD. The overlay file holds 0 credential fields.
 - `devops config set <credential> --from-file -` reads stdin with no line added or removed (`src/devops_cli/commands/config.py:243`), so the commands remove the newline of the argocd output with `tr -d '\n'`.
