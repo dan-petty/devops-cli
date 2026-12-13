@@ -5654,6 +5654,41 @@ def _adr_conflict_edit(item: Item, current_body: str) -> RefinedItem | None:
     )
 
 
+def _early_result(item: Item, current_body: str, *, on: bool) -> RefinedItem | None:
+    """The result of a round that needs no model call: the wait for a confirmed ADR conflict, or
+    else the wait for the alternatives check (#9646)."""
+    return _adr_conflict_edit(item, current_body) or alternatives_wait(item, current_body, on=on)
+
+
+def alternatives_wait(item: Item, current_body: str, *, on: bool) -> RefinedItem | None:
+    """The early result of a round that waits for the alternatives check, with no model call, or
+    None (#9646). The wait holds when the check is `on` for the repository and the item holds no
+    recorded check: `due_jobs` makes both jobs due in one pass, so a proposal made now ends in the
+    same wait. A repository with the check off never waits. A failed check leaves no verdict, so
+    the wait holds until the job's retry records one (`roadmap.alternatives.retry_days`). The
+    item's section and body stay as they are."""
+    if alternatives_gate(recorded_check(item, current_body), on=on):
+        return None
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    step = NextStep.ALTERNATIVES
+    repeated = not _result_changed(item, current_body, current_body, step, None)
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=None if repeated else step_comment(item, step, ()),
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=step,
+        repeated=repeated,
+        read_body_hash=hash_text(current_body),
+        read_at=datetime.now(UTC),
+    )
+
+
 def _frame_comments_for_check(
     store: RoadmapStore,
     item: Item,
@@ -5728,8 +5763,8 @@ def refine_one_item(
     web = web or WebSearch()
     reads = _blocker_reads() if reads is None else reads
     current_body = store.read_issue_body(item.number)
-    if (adr_edit := _adr_conflict_edit(item, current_body)) is not None:
-        return adr_edit
+    if (early := _early_result(item, current_body, on=web.on)) is not None:
+        return early
     repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
 
     # Step 1: Context minimization
