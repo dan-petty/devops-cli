@@ -13,7 +13,15 @@ from fastmcp import FastMCP
 from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.mcp import MCPToolset
-from pydantic_ai.messages import ToolReturn, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturn,
+    ToolReturnPart,
+)
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
 from devops_cli.ai.mcp.remote import build_role_server
@@ -111,6 +119,16 @@ def planning_role_server() -> FastMCP:
     return build_role_server(ROLE_PLANNING)
 
 
+def _search_the_brain_once(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+    """A model that calls `brain_search` once with an owner/name `repo`, then stops. `TestModel`
+    fills a string with a fixed value and ignores the `pattern` that a role endpoint sets on
+    `repo`, so its call would be refused."""
+    if any(isinstance(part, ToolReturnPart) for message in messages for part in message.parts):
+        return ModelResponse(parts=[TextPart("done")])
+    arguments = {"text": "token budget", "repo": "acme/widgets"}
+    return ModelResponse(parts=[ToolCallPart("brain_search", arguments)])
+
+
 async def _brain_search_through(
     server: FastMCP, dispatcher: DispatcherFake
 ) -> tuple[list[ToolReturnPart], list[Any]]:
@@ -120,7 +138,7 @@ async def _brain_search_through(
     dispatcher.answer(_BRAIN_ENTRY, command=("brain", "search"))
     toolset = RoadmapMcpToolset(server)
     trace = RunTrace()
-    agent = Agent(TestModel(call_tools=["brain_search"]), toolsets=[toolset])
+    agent = Agent(FunctionModel(_search_the_brain_once), toolsets=[toolset])
     result = await agent.run("Search the project brain for the token budget.")
     trace.absorb(result.all_messages(), tools=toolset.tool_names)
     returns = [

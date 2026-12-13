@@ -1236,6 +1236,8 @@ class MCPCommandHelp:
         "Comma-separated candidate model names (e.g. 'qwen2.5:0.5b,llama3.1:8b'). "
         "Each model runs on the servers that the configuration names."
     )
+    role_repo: str = "The GitHub repository as owner/name. The server has no default repository."
+    role_pod: str = "The name of one pod, such as web-0. The tool reads the logs of this pod only."
 
 
 @dataclass(frozen=True)
