@@ -225,6 +225,23 @@ def test_the_run_stops_when_the_repair_rounds_are_spent(
     assert "hook says no" in report.log
 
 
+def test_the_agent_allows_six_hook_repair_rounds(
+    repo: Path, process_fake: ProcessFake, config: Callable[..., Path]
+) -> None:
+    """The agent reads its hook-repair rounds from its own setting, and the soft cap of the step
+    fix-checks takes no round from it (#9492)."""
+    config({"roadmap": {"implement": {"repair_rounds": 6}, "fix_checks": {"soft_cap_rounds": 2}}})
+    Hooks(process_fake, failing=(1, 2, 3, 4, 5, 6, 7))
+    script = ModelScript(
+        say("Done."),
+        effects={turn: _commit(repo, name) for turn, name in enumerate("abcdefg", start=1)},
+    )
+
+    report = _run(script, repo)
+
+    assert (report.repair_rounds, len(script.seen), report.failure) == (6, 7, FailureClass.LINT)
+
+
 def test_a_run_with_no_commit_stops_with_the_last_message(
     repo: Path, process_fake: ProcessFake
 ) -> None:

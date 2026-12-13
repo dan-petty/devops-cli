@@ -26,7 +26,7 @@ SOFT_CAP_DEFAULTS_FILE: Final[Path] = Path(__file__).with_name("soft_cap_default
 # The setting that pins each signal: the section of `roadmap` and the field of the section.
 _SETTING_OF: Final[dict[str, tuple[str, str]]] = {
     "fix_conflict.soft_cap_rounds": ("fix_conflict", "soft_cap_rounds"),
-    "implement.repair_rounds": ("implement", "repair_rounds"),
+    "implement.repair_rounds": ("fix_checks", "soft_cap_rounds"),
     "refine.max_tries": ("refine", "max_tries"),
 }
 
