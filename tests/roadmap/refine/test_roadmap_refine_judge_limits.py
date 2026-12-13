@@ -113,17 +113,17 @@ def test_the_result_line_of_the_judge_counts_its_tool_calls(
 def test_the_spend_of_the_judge_keeps_its_type_and_stage(
     tmp_path: Path, store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The review runs through `investigate`, and its spend records keep the type `judge` and the
-    stage `refine` (#9194)."""
+    """The review runs through `investigate`, and its spend records keep the type `judge`, the
+    stage `refine` and the agent name `refine_judge` (#9194, #9215)."""
     built: list[dict[str, Any]] = []
     real = refine_investigation.build_agent
 
     def _spy(*args: Any, **kwargs: Any) -> Any:
-        built.append({key: kwargs.get(key) for key in ("request_type", "stage")})
+        built.append({key: kwargs.get(key) for key in ("request_type", "stage", "name")})
         return real(*args, **kwargs)
 
     monkeypatch.setattr(refine_investigation, "build_agent", _spy)
 
     _run_judge(store, _source(tmp_path), Script(Verification(findings=[])))
 
-    assert built == [{"request_type": "judge", "stage": "refine"}]
+    assert built == [{"request_type": "judge", "stage": "refine", "name": "refine_judge"}]

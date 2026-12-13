@@ -1898,6 +1898,7 @@ def _verdict_check(
             row="alternatives",
             toolset=TOOLSET_ALTERNATIVES,
             record_metrics=True,
+            name="alternatives_check",
         )
     except AICredentialsError:
         raise

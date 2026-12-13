@@ -414,6 +414,7 @@ def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCol
         _Answer,
         row="stage",
         toolset="base",
+        name="test_agent",
     )
 
     points = otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
@@ -559,6 +560,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_and_stage_agent(
         _Answer,
         row="refine",
         toolset="refine",
+        name="test_agent",
     )
     # 2. Stage agent (coder toolset)
     stage_agent = build_stage_agent(
@@ -580,6 +582,7 @@ def test_workflow_dispatchers_emit_counter_for_refine_and_stage_agent(
         _Answer,
         row="alternatives",
         toolset="alternatives",
+        name="test_agent",
     )
 
     # 4. Fix-checks row
@@ -676,6 +679,7 @@ def test_tool_error_classification_helpers_and_edge_cases(
         tools,
         _Answer,
         trace=trace,
+        name="test_agent",
     )
     assert trace.tool_calls[-1].outcome in (ToolOutcome.EMPTY, ToolOutcome.OK)
 

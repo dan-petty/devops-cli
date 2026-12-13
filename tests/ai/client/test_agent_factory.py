@@ -41,6 +41,7 @@ def test_build_agent_creates_pydantic_ai_agent(model_fake: ModelFake) -> None:
         task="chat",
         instructions="System instructions",
         tools=[sample_tool],
+        name="test_agent",
     )
     assert isinstance(agent, Agent)
     assert agent.model is model_fake
@@ -56,6 +57,7 @@ def test_build_agent_tracks_spend_for_each_model_request(
         task="chat",
         request_type="chat_test",
         stage="chat",
+        name="test_agent",
     )
     res = agent.run_sync("Hello")
     assert res.output == "First reply"
@@ -82,10 +84,19 @@ def test_each_model_request_of_an_agent_adds_one_answer_count(
     run of an implement step does, so a stage or refine run shows a gateway fallback (#4475)."""
     model_fake.answer("First reply")
 
-    build_agent(task="chat").run_sync("Hello")
+    build_agent(task="chat", name="test_agent").run_sync("Hello")
 
     assert otlp.points("devops_cli_ai_model_answers_total") == [
-        ({"asked": "fake-model", "answered": "fake-model", "fallback": "false", "row": "other"}, 1)
+        (
+            {
+                "asked": "fake-model",
+                "answered": "fake-model",
+                "served": "fake-model",
+                "fallback": "false",
+                "row": "other",
+            },
+            1,
+        )
     ]
 
 
@@ -97,7 +108,7 @@ def test_the_ai_series_of_a_request_carry_the_job_row_that_sent_it(
     model_fake.answer("First reply")
 
     with request_scope(row="stage"):
-        build_agent(task="chat").run_sync("Hello")
+        build_agent(task="chat", name="test_agent").run_sync("Hello")
 
     assert {
         name: sorted({attributes["row"] for attributes, _ in otlp.points(name)}) for name in _SERIES
@@ -125,7 +136,7 @@ def test_a_request_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_
 
     model = FunctionModel(reply, model_name=deepseek)
     setattr(model, "served_by", "https://api.openai.com")
-    build_agent(model).run_sync("Hi")
+    build_agent(model, name="test_agent").run_sync("Hi")
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         (cost,) = conn.execute("SELECT cost_usd FROM ai_spend_records").fetchone()
@@ -152,7 +163,7 @@ def test_a_request_on_a_claude_group_costs_its_cache_reads_and_writes_at_the_cac
 
     model = FunctionModel(reply, model_name=sonnet)
     setattr(model, "served_by", "https://api.openai.com")
-    build_agent(model).run_sync("Hi")
+    build_agent(model, name="test_agent").run_sync("Hi")
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         row = conn.execute(
@@ -181,7 +192,7 @@ def test_a_request_records_the_time_of_its_model_request(
     model_fake.answer("First reply")
     _clock(monkeypatch, 10.0, 10.25)
 
-    build_agent(task="chat").run_sync("Hello")
+    build_agent(task="chat", name="test_agent").run_sync("Hello")
 
     assert _durations(spend_ledger) == [0.25]
 
@@ -203,7 +214,7 @@ def test_each_request_of_a_run_records_its_own_duration(
     def lookup() -> str:
         return "found"
 
-    agent = build_agent(FunctionModel(reply), tools=[lookup])
+    agent = build_agent(FunctionModel(reply), tools=[lookup], name="test_agent")
     _clock(monkeypatch, 1.0, 1.2, 2.0, 2.5)
 
     agent.run_sync("Hello")
@@ -223,7 +234,7 @@ def test_a_failed_model_request_writes_no_record_and_the_next_request_is_timed_f
             raise RuntimeError("model down")
         return ModelResponse(parts=[TextPart("ok")])
 
-    agent = build_agent(FunctionModel(reply))
+    agent = build_agent(FunctionModel(reply), name="test_agent")
     _clock(monkeypatch, 5.0, 6.0, 7.5)
     with pytest.raises(RuntimeError, match="model down"):
         agent.run_sync("Hello")
@@ -249,7 +260,10 @@ def test_the_timed_record_keeps_the_fields_of_the_request(
 
     _clock(monkeypatch, 0.0, 0.5)
     build_agent(
-        FunctionModel(reply, model_name="timed-model"), request_type="chat_test", stage="analysis"
+        FunctionModel(reply, model_name="timed-model"),
+        request_type="chat_test",
+        stage="analysis",
+        name="test_agent",
     ).run_sync("Hi")
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
@@ -291,7 +305,9 @@ def test_the_backend_report_counts_a_build_agent_request_with_a_served_by(
         return ModelResponse(parts=[TextPart("ok")], usage=RequestUsage(input_tokens=100))
 
     _clock(monkeypatch, 0.0, 0.5)
-    build_agent(Served(reply, model_name="served-model"), request_type="chat_test").run_sync("Hi")
+    build_agent(
+        Served(reply, model_name="served-model"), request_type="chat_test", name="test_agent"
+    ).run_sync("Hi")
 
     report = spend_ledger.get_lifetime_report()
 
@@ -315,7 +331,9 @@ def test_build_agent_with_gateway_url_as_served_by_does_not_classify_as_local_sp
 
     _clock(monkeypatch, 0.0, 0.5)
     build_agent(
-        GatewayModel(reply, model_name="deepseek-v4.1-flash-1017"), request_type="chat_test"
+        GatewayModel(reply, model_name="deepseek-v4.1-flash-1017"),
+        request_type="chat_test",
+        name="test_agent",
     ).run_sync("Hi")
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
@@ -398,7 +416,7 @@ def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(
         async for _ in events:
             pass
 
-    agent = build_agent(group, settings=settings)
+    agent = build_agent(group, settings=settings, name="test_agent")
     if stream:
         agent.run_sync("Hi", event_stream_handler=_drain)
     else:
@@ -410,7 +428,16 @@ def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(
         ).fetchone()
     assert row == (group, expected_served, "builtin:hosted_group_prices", expected_cost)
     assert otlp.points("devops_cli_ai_model_answers_total") == [
-        ({"asked": group, "answered": group, "fallback": "false", "row": "other"}, 1)
+        (
+            {
+                "asked": group,
+                "answered": group,
+                "served": expected_served,
+                "fallback": "false",
+                "row": "other",
+            },
+            1,
+        )
     ]
 
 
@@ -466,7 +493,7 @@ async def _drain_events(_ctx: Any, events: Any) -> None:
 
 def _run_gateway_agent(group: str, *, stream: bool) -> None:
     """Run one agent turn on `group`, blocking or streamed."""
-    agent = build_agent(group)
+    agent = build_agent(group, name="test_agent")
     if stream:
         agent.run_sync("Hi", event_stream_handler=_drain_events)
     else:
@@ -583,11 +610,15 @@ def test_build_agent_carries_style_request_once() -> None:
         return ModelResponse(parts=[TextPart("ok")])
 
     model = FunctionModel(reply)
-    build_agent(model, instructions="Base instructions").run_sync("hi")
-    build_agent(model, system_prompt="System prompt only").run_sync("hi")
-    build_agent(model, instructions=with_style_request("Already styled")).run_sync("hi")
-    build_agent(model, instructions=["First part"]).run_sync("hi")
-    build_agent(model, instructions=[with_style_request("First part")]).run_sync("hi")
+    build_agent(model, instructions="Base instructions", name="test_agent").run_sync("hi")
+    build_agent(model, system_prompt="System prompt only", name="test_agent").run_sync("hi")
+    build_agent(
+        model, instructions=with_style_request("Already styled"), name="test_agent"
+    ).run_sync("hi")
+    build_agent(model, instructions=["First part"], name="test_agent").run_sync("hi")
+    build_agent(model, instructions=[with_style_request("First part")], name="test_agent").run_sync(
+        "hi"
+    )
 
     assert seen[0] == with_style_request("Base instructions")
     assert style in seen[1]

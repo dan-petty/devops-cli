@@ -143,6 +143,7 @@ def _run_review_with_tools(
         record_metrics=True,
         request_type="judge",
         stage="refine",
+        name="refine_judge",
     )
     if isinstance(outcome, InvestigationStopped):
         reason = outcome.stop_reason or MESSAGES.roadmap.run_stop_reason.format(

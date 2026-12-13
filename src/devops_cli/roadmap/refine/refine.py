@@ -6395,6 +6395,7 @@ def _investigate(
         row="refine",
         toolset=TOOLSET_REFINE,
         record_metrics=True,
+        name="refine_investigation",
     )
     if isinstance(revised, InvestigationStopped):
         logger.warning(
