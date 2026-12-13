@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from devops_cli.k8s.searxng_check import reply_problems
+from devops_cli.k8s.searxng_check import judge_search, reply_problems, search_specs
 
 _KEYS = (
     "answers",
@@ -25,7 +25,7 @@ _KEYS = (
     "suggestions",
     "unresponsive_engines",
 )
-_HIT = {"url": "https://example.com/a", "title": "A", "content": "B", "engine": "startpage"}
+_HIT = {"url": "https://example.com/a", "title": "A", "content": "B", "engine": "duckduckgo"}
 
 
 def _reply(**changes: Any) -> dict[str, Any]:
@@ -126,7 +126,7 @@ def test_an_engine_that_stays_off_and_is_listed_as_unresponsive_is_a_problem(eng
 
 
 def test_a_kept_engine_that_is_unresponsive_is_no_problem() -> None:
-    body = _body(_reply(unresponsive_engines=[["startpage", "timeout"]]))
+    body = _body(_reply(unresponsive_engines=[["yahoo", "timeout"]]))
 
     assert reply_problems(200, body) == []
 
@@ -138,3 +138,34 @@ def test_an_engine_that_the_caller_names_is_a_problem_in_the_hits() -> None:
         reply_problems(200, body),
         [("pypi" in problem) for problem in reply_problems(200, body, also_off=("pypi",))],
     ) == ([], [True])
+
+
+_ARTICLE = {**_HIT, "url": "https://en.wikipedia.org/wiki/Python", "engine": "wikipedia"}
+
+
+@pytest.mark.parametrize("engine", ["wikipedia", "wikidata"])
+def test_a_reply_whose_hits_are_all_articles_needs_a_web_engine_hit(engine: str) -> None:
+    # On 2026-12-13 the live pod loaded no general web engine (startpage was inactive), and the
+    # query `python` still got one hit: the article of `wikipedia` (dan-petty/homelab#1414).
+    body = _body(_reply(results=[{**_ARTICLE, "engine": engine}]))
+
+    assert (
+        [("web engine" in problem) for problem in reply_problems(200, body, need_web_hit=True)],
+        reply_problems(200, body),
+    ) == ([True], [])
+
+
+def test_a_reply_with_a_hit_of_a_web_engine_and_an_article_passes_the_web_rule() -> None:
+    body = _body(_reply(results=[_ARTICLE, _HIT]))
+
+    assert reply_problems(200, body, need_web_hit=True) == []
+
+
+def test_the_general_row_fails_on_an_article_alone_and_the_it_row_does_not() -> None:
+    specs = {spec.name: spec for spec in search_specs()}
+    body = _body(_reply(results=[_ARTICLE]))
+
+    assert (
+        bool(judge_search(specs["json-general"], 200, body).problems),
+        judge_search(specs["json-it"], 200, body).problems,
+    ) == (True, ())

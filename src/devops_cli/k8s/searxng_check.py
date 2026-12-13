@@ -5,7 +5,8 @@ image can change six points, and this module tests each one on a running cluster
 
 - The reply: `GET /search?format=json` answers HTTP 200 with a JSON object of seven keys. The
   format `json` must be in `search.formats`, or the service answers HTTP 403.
-- The categories: each category of the provider (`DEFAULT_SEARXNG_CATEGORIES`) returns a hit.
+- The categories: each category of the provider (`DEFAULT_SEARXNG_CATEGORIES`) returns a hit, and
+  `general` returns a hit of a web engine, not only an article of `ARTICLE_ENGINES`.
 - The engines: the scraping and keyed engines of `OFF_ENGINES` stay off. A hit of one of them, or
   one of them in `unresponsive_engines`, means that the settings keep an engine that must stay off.
 - The bang `!name`: a name of an engine that is off stays text and selects no engine.
@@ -72,9 +73,11 @@ REPLY_KEYS: Final = (
 # with no key in the request (the cause of the 400 is not proven). The sites refuse the cluster
 # egress address at any query rate (#6753: on 2026-11-26 one request from a second pod with a
 # browser User-Agent got a timeout from DuckDuckGo, 429 from Brave and the Wikipedia API, a
-# captcha page from Mojeek, and 200 from startpage.com). A name here is a name of the default
-# settings.yml, and a prefix: `brave` also covers `brave.news`. `startpage` is not here, because
-# the settings keep it for `general`, and `keep_only` keeps each engine that it does not name off.
+# captcha page from Mojeek, and 200 from startpage.com). On 2026-12-13 a pod of the same egress
+# address got URLs with no host from Google and Brave, and from Bing results that do not match the
+# query (dan-petty/homelab#1414). A name here is a name of the default settings.yml, and a prefix:
+# `brave` also covers `brave.news`. `duckduckgo` and `yahoo` are not here, because the settings keep
+# them for `general`, and `keep_only` keeps each engine that it does not name off.
 OFF_ENGINES: Final = (
     "brave",
     "braveapi",
@@ -86,6 +89,11 @@ OFF_ENGINES: Final = (
     "askubuntu",
     "superuser",
 )
+# The engines that give an article of an encyclopedia for a title that matches the query, and no web
+# result. A `general` reply with hits of these engines alone means that no web engine answered: on
+# 2026-12-13 the pod loaded no `general` web engine, and the query `python` got one hit, the article
+# of `wikipedia` (dan-petty/homelab#1414, #9728).
+ARTICLE_ENGINES: Final = ("wikipedia", "wikidata")
 
 ROLE_UNLABELED_POD = "<unlabeled-pod>"
 ROLE_SEARXNG_POD = "<searxng-pod>"
@@ -106,15 +114,16 @@ _GENERAL_CATEGORY = "general"
 _FAULT_STATUS = 500
 _FORMAT_REFUSED_STATUS = 403
 
-Judge = Literal["reply", "text", "recorded"]
+Judge = Literal["web", "reply", "text", "recorded"]
 
 
 @dataclass(frozen=True)
 class SearchSpec:
     """One search row: the query and the categories of the request, and how to judge the reply.
 
-    `reply`: a full reply with a hit. `text`: a full reply, with no hit needed, for a query that
-    must stay text. `recorded`: the status is recorded and only a fault or no answer fails.
+    `web`: a full reply with a hit of a web engine. `reply`: a full reply with a hit. `text`: a full
+    reply, with no hit needed, for a query that must stay text. `recorded`: the status is recorded
+    and only a fault or no answer fails.
     """
 
     name: str
@@ -145,10 +154,16 @@ class PodRow:
 
 
 def search_specs() -> tuple[SearchSpec, ...]:
-    """The six rows, in order. The categories of the first three are those of the provider."""
+    """The six rows, in order. The categories of the first three are those of the provider, and
+    the row of `general` needs a hit of a web engine."""
     return (
         *(
-            SearchSpec(f"json-{category}", _QUERY, category, "reply")
+            SearchSpec(
+                f"json-{category}",
+                _QUERY,
+                category,
+                "web" if category == _GENERAL_CATEGORY else "reply",
+            )
             for category in DEFAULT_SEARXNG_CATEGORIES.split(",")
         ),
         SearchSpec("bang-off-engine", _QUERY_OFF_ENGINE, _GENERAL_CATEGORY, "text"),
@@ -162,14 +177,38 @@ def _off_engines(engines: list[object], names: tuple[str, ...]) -> list[str]:
     return [e for e in engines if isinstance(e, str) and e.startswith(names)]
 
 
+def _hit_problems(
+    results: object, *, expect_hits: bool, need_web_hit: bool
+) -> tuple[list[str], list[object]]:
+    """The problems of `results` of a reply, and the engine of each hit."""
+    if not isinstance(results, list):
+        return ["results is not a list"], []
+    engines = [h.get("engine") for h in results if isinstance(h, dict)]
+    if expect_hits and not results:
+        return ["the reply holds no hit"], engines
+    if need_web_hit and all(e in ARTICLE_ENGINES for e in engines):
+        return [
+            "the reply holds no hit of a web engine, only articles of "
+            + " or ".join(ARTICLE_ENGINES)
+            + ": the settings keep no general web engine that the pod loads and that answers"
+        ], engines
+    return [], engines
+
+
 def reply_problems(
-    status: int, body: bytes, *, expect_hits: bool = True, also_off: tuple[str, ...] = ()
+    status: int,
+    body: bytes,
+    *,
+    expect_hits: bool = True,
+    need_web_hit: bool = False,
+    also_off: tuple[str, ...] = (),
 ) -> list[str]:
     """One text for each point of a `/search?format=json` reply that fails. An empty list is a pass.
 
     The points are the status, the seven keys, the type of `unresponsive_engines`, a hit (only when
-    `expect_hits`), and an engine of `OFF_ENGINES` or `also_off` in `results` or in
-    `unresponsive_engines`. An engine that is on and suspended shows only in the second list.
+    `expect_hits`), a hit of an engine that is not in `ARTICLE_ENGINES` (only when `need_web_hit`),
+    and an engine of `OFF_ENGINES` or `also_off` in `results` or in `unresponsive_engines`. An
+    engine that is on and suspended shows only in the second list.
     """
     if status == _FORMAT_REFUSED_STATUS:
         return ["HTTP 403: the format json is not in search.formats of the settings"]
@@ -184,14 +223,12 @@ def reply_problems(
     problems = [f"the reply lacks the key {key}" for key in REPLY_KEYS if key not in reply]
     names = (*OFF_ENGINES, *also_off)
     off: list[str] = []
-    results = reply.get("results")
     if "results" in reply:
-        if not isinstance(results, list):
-            problems.append("results is not a list")
-        else:
-            if expect_hits and not results:
-                problems.append("the reply holds no hit")
-            off += _off_engines([h.get("engine") for h in results if isinstance(h, dict)], names)
+        hit_problems, engines = _hit_problems(
+            reply["results"], expect_hits=expect_hits, need_web_hit=need_web_hit
+        )
+        problems += hit_problems
+        off += _off_engines(engines, names)
     unresponsive = reply.get("unresponsive_engines")
     if "unresponsive_engines" in reply:
         if not isinstance(unresponsive, list):
@@ -221,7 +258,12 @@ def judge_search(spec: SearchSpec, status: int | None, body: bytes) -> SearchRes
     if spec.judge == "recorded":
         problems = [f"HTTP {status}, a fault of the service"] if status >= _FAULT_STATUS else []
     else:
-        problems = reply_problems(status, body, expect_hits=spec.judge == "reply")
+        problems = reply_problems(
+            status,
+            body,
+            expect_hits=spec.judge in {"web", "reply"},
+            need_web_hit=spec.judge == "web",
+        )
     return SearchResult(spec.name, status, hits, tuple(problems))
 
 
@@ -333,6 +375,7 @@ def plan_check(local_port: int, context: str | None = None) -> list[PlannedReque
 
 
 __all__ = [
+    "ARTICLE_ENGINES",
     "HEALTH_PATH",
     "NAMESPACE",
     "OFF_ENGINES",
