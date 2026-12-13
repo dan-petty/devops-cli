@@ -36,7 +36,7 @@ None.
 
 ## Feasibility
 
-The premise holds against `origin/main` at ef3683233 and Typer 0.29.3:
+The premise holds against `origin/main` at 2d07f5a88 and Typer 0.29.3:
 
 - `src/devops_cli/main.py:294-299`, `:310-319`, `:326-331` and `src/devops_cli/core/cli.py:99-133` record each exit code other than 0 as `status="error"`.
 - `src/devops_cli/github/pr_monitor.py:616-622` returns exit 1, 2 or 3, `src/devops_cli/github/merge_readiness.py:250` blocks a draft, and `src/devops_cli/github/check_verdict.py:112-125` gives 8 for pending checks.
