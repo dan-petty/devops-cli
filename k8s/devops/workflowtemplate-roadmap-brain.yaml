@@ -1,4 +1,4 @@
-# Daily project brain upkeep WorkflowTemplate (#4687, ADR 0023, ADR 0048).
+# Daily project brain upkeep WorkflowTemplate (#4687, ADR 0072 item 6, ADR 0048).
 # Runs repair, signals, consolidate, and evaluate in a single pod (`row=brain`).
 #
 # The pod reaches its stores as the pod of the Service does (#6596). The label

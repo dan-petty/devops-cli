@@ -42,7 +42,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Elapsed seconds since each project brain upkeep task last completed with ok or partial on roadmap-brain.",
+      "description": "Elapsed seconds since each project brain upkeep task last started or completed with ok or partial on roadmap-brain. The gauge holds the process start time until the first successful run.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -91,7 +91,7 @@
           "refId": "A"
         }
       ],
-      "title": "Task time since last success",
+      "title": "Task time since last start or success",
       "type": "stat"
     },
     {

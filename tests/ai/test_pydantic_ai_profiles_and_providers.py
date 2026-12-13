@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, get_args
 
 import httpx2
 import pytest
+from openai.types.shared import ReasoningEffort
 from pydantic import BaseModel, Field
 
 from devops_cli.ai.client.structured import StructuredReply
@@ -923,6 +924,21 @@ def test_a_cached_chat_reply_answers_a_call_at_another_task_reasoning_effort(
         )
 
     assert ["reasoning_effort" in json.loads(request.content) for request in sent] == [False]
+
+
+@pytest.mark.parametrize("effort", get_args(get_args(ReasoningEffort)[0]))
+def test_each_accepted_task_reasoning_effort_reaches_a_gateway_model(
+    remote_bridge: Any, effort: str
+) -> None:
+    """Verify each level of `openai.types.shared.ReasoningEffort` reaches the settings of a
+    gateway chat model, so the settings refuse a value that the bridge cannot send (#9465)."""
+    settings = _remote_settings("gateway", gateway_url=_EXAMPLE_GATEWAY, model=_TASK_EFFORT_MODEL)
+    settings.ai.tasks.refine.reasoning_effort = effort
+    task_settings = settings.model_copy(update={"ai": settings.ai.for_task("refine")})
+
+    resolved = remote_bridge.resolve_pydantic_ai_model(_TASK_EFFORT_MODEL, settings=task_settings)
+
+    assert (resolved.settings or {}).get("openai_reasoning_effort") == effort
 
 
 def test_a_direct_provider_model_takes_no_task_reasoning_effort(remote_bridge: Any) -> None:

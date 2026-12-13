@@ -9,7 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from prometheus_client.parser import text_string_to_metric_families
 
-from devops_cli.config.constants import CONST_SERVICE_METRIC_IMPLEMENT_FAILURES
+from devops_cli.config.constants import (
+    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
+    CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+)
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.roadmap.failure import FailureClass
 from devops_cli.server.counter_series import prime_service_counters
@@ -31,7 +34,7 @@ def _reset_metrics() -> Iterator[None]:
 def test_prime_service_counters_holds_failures_and_counter_cardinality_within_budget() -> None:
     """For 9 repositories, `prime_service_counters` primes 216 label sets (`class` and `repo`
     only) on the failures counter and at most 2,000 label sets on every primed counter (#8023)."""
-    prime_service_counters(NINE_REPOS)
+    prime_service_counters(NINE_REPOS, identity="bot-account[bot]")
 
     families = {
         family.name: family
@@ -92,3 +95,43 @@ def test_service_metrics_endpoint_exports_no_created_series() -> None:
         if sample.name.endswith("_created")
     ]
     assert (created_lines, created_samples) == ([], [])
+
+
+def test_prime_service_counters_starts_the_identity_refusal_counter_at_zero() -> None:
+    """Test first for #9153: `prime_service_counters` creates the identity refusal counter at
+    zero for the identity that it is given."""
+    prime_service_counters(["example-org/repo-1"], identity="bot-account[bot]")
+
+    samples = [
+        (sample.labels, sample.value)
+        for family in GLOBAL_METRICS.registry.collect()
+        if family.name == CONST_SERVICE_METRIC_IDENTITY_REFUSED.removesuffix("_total")
+        for sample in family.samples
+        if sample.name == CONST_SERVICE_METRIC_IDENTITY_REFUSED
+    ]
+    assert samples == [({"identity": "bot-account[bot]"}, 0.0)]
+
+
+def test_service_metrics_endpoint_serves_the_identity_refusal_counter_at_zero() -> None:
+    """Test first for #9153: the Service with the App identity `bot-account[bot]` serves its
+    identity refusal counter at zero on `/metrics`."""
+    settings = Settings(
+        service=ServiceConfig(
+            repos=["example-org/repo-1"],
+            github_app=GitHubAppConfig(
+                app_id=1001, installation_ids={"example-org": 42}, slug="bot-account"
+            ),
+        )
+    )
+    app = create_service_app(settings=settings, webhook_secret="secret-1")
+
+    with TestClient(app) as client:
+        response = client.get("/metrics")
+
+    samples = [
+        (sample.labels, sample.value)
+        for family in text_string_to_metric_families(response.text)
+        for sample in family.samples
+        if sample.name == CONST_SERVICE_METRIC_IDENTITY_REFUSED
+    ]
+    assert samples == [({"identity": "bot-account[bot]"}, 0.0)]

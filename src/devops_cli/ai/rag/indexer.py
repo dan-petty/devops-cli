@@ -27,7 +27,7 @@ from devops_cli.ai.rag.embeddings import (
     is_input_refused_error,
     is_transient_embedding_error,
 )
-from devops_cli.ai.rag.models import CodeChunk, IndexStats
+from devops_cli.ai.rag.models import CodeChunk
 
 if TYPE_CHECKING:
     from devops_cli.ai.rag.qdrant import QdrantClient
@@ -40,6 +40,7 @@ from devops_cli.config.constants import (
     CONST_INDEX_CACHE_FILENAME,
     CONST_INDEX_COUNTS_FILENAME,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
+    CONST_RAG_FACET_LIMIT,
     CONST_RAG_INCOMPLETE_FILE_MARKER,
     CONST_RAG_SKIPPED_LOCKFILES,
     CONST_ROADMAP_ADR_DIRECTORY,
@@ -48,8 +49,6 @@ from devops_cli.config.defaults import (
     DEFAULT_DRY_RUN_EMBEDDING_DIMENSION,
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
     DEFAULT_RAG_CACHE_DIR,
-    DEFAULT_RAG_COLLECTION,
-    DEFAULT_RAG_DOCS_COLLECTION,
 )
 from devops_cli.core import clock
 from devops_cli.core.process import run_subprocess
@@ -90,10 +89,13 @@ _FILE_HASH_KEY: Final = "file_hash"
 _FILE_CHUNKS_KEY: Final = "file_chunks"
 _STORED_STATE_KEYS: Final = ("file_path", _FILE_HASH_KEY, _FILE_CHUNKS_KEY)
 
-# The points that one scroll request of the stored state reads: the payload of each holds three
-# short keys, so a page is some tens of KiB and the read of a project of 20,000 points takes 20
-# requests.
-_STORED_STATE_PAGE_SIZE: Final = 1000
+# The points that one scroll request of the stored state reads. The payload of each point holds
+# three short keys, so a page is about 2 MiB, and a project of 150,000 points takes 15 requests.
+_STORED_STATE_PAGE_SIZE: Final = 10_000
+
+
+# The title of the progress of the embedding stage, which a command prints with the counts.
+_EMBED_PROGRESS_TITLE: Final = "Embedding"
 
 
 class _SkippedBatch(NamedTuple):
@@ -119,9 +121,9 @@ def _batch_breaker() -> CircuitBreaker:
 
 @dataclass
 class _BatchRun:
-    """The batch results of one index run, across both collections: the skipped batches, the
-    count of batches that got vectors, the count of batches whose input the endpoint refused, and
-    the breaker that counts the failed batches in a row."""
+    """The batch results of one index run: the skipped batches, the count of batches that got
+    vectors, the count of batches whose input the endpoint refused, and the breaker that counts
+    the failed batches in a row."""
 
     skipped: list[_SkippedBatch] = field(default_factory=list)
     embedded: int = 0
@@ -348,31 +350,6 @@ def _is_retryable(exc: BaseException) -> bool:
     return is_transient_embedding_error(exc) and not is_input_refused_error(exc)
 
 
-def _get_single_collection_stat(
-    qdrant: Any, coll: str, cached_file_count: int
-) -> IndexStats | None:
-    """Query single Qdrant collection info and construct IndexStats."""
-    info = qdrant.get_collection_info(coll)
-    if not info:
-        return None
-    cnt = int(info.get("points_count", 0))
-    params = (
-        info.get("config", {}).get("params", {}) if isinstance(info.get("config"), dict) else {}
-    )
-    vec_params = params.get("vectors", {}) if isinstance(params, dict) else {}
-    v_size = info.get("vector_size") or (
-        vec_params.get("size", 0) if isinstance(vec_params, dict) else 0
-    )
-    size = int(v_size or 0)
-    return IndexStats(
-        collection_name=coll,
-        total_vectors=cnt,
-        vector_size=size,
-        indexed_files=cached_file_count,
-        last_indexed_at=datetime.now(UTC).isoformat(),
-    )
-
-
 def _collect_deleted_keys_by_project(
     cache: dict[str, str],
     file_hashes: dict[str, str],
@@ -390,16 +367,14 @@ def _collect_deleted_keys_by_project(
 
 def _purge_deleted_batch(
     qdrant: QdrantClient,
-    code_collection: str,
-    docs_collection: str,
+    collection: str,
     proj: str,
     chunk: list[str],
     cache: dict[str, str],
     save_cache_fn: Callable[[dict[str, str]], None],
 ) -> None:
     """Purge a batch of deleted files and update local cache."""
-    qdrant.delete_points_by_files(code_collection, chunk, project_name=proj, wait=True)
-    qdrant.delete_points_by_files(docs_collection, chunk, project_name=proj, wait=True)
+    qdrant.delete_points_by_files(collection, chunk, project_name=proj, wait=True)
     for r in chunk:
         cache.pop(f"{proj}:{r}", None)
     save_cache_fn(cache)
@@ -409,8 +384,7 @@ def _purge_deleted_vectors(
     qdrant: QdrantClient,
     cache: dict[str, str],
     file_hashes: dict[str, str],
-    code_collection: str,
-    docs_collection: str,
+    collection: str,
     save_cache_fn: Callable[[dict[str, str]], None],
     *,
     project: str | None = None,
@@ -437,9 +411,7 @@ def _purge_deleted_vectors(
     for proj, rel_paths in by_proj.items():
         for i in range(0, len(rel_paths), 100):
             chunk = rel_paths[i : i + 100]
-            _purge_deleted_batch(
-                qdrant, code_collection, docs_collection, proj, chunk, cache, save_cache_fn
-            )
+            _purge_deleted_batch(qdrant, collection, proj, chunk, cache, save_cache_fn)
             processed += len(chunk)
             if progress_callback:
                 progress_callback("Purging deleted files", processed, total_deleted)
@@ -450,8 +422,7 @@ def _purge_deleted_vectors(
 def _purge_obsolete_points(
     qdrant: QdrantClient,
     files_to_reindex: list[tuple[Path, str, str]],
-    code_collection: str,
-    docs_collection: str,
+    collection: str,
     cache: dict[str, str] | None = None,
     progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> None:
@@ -477,8 +448,7 @@ def _purge_obsolete_points(
         batch_size = 100
         for i in range(0, len(rel_paths), batch_size):
             chunk = rel_paths[i : i + batch_size]
-            qdrant.delete_points_by_files(code_collection, chunk, project_name=fproj, wait=True)
-            qdrant.delete_points_by_files(docs_collection, chunk, project_name=fproj, wait=True)
+            qdrant.delete_points_by_files(collection, chunk, project_name=fproj, wait=True)
             processed += len(chunk)
             if progress_callback:
                 progress_callback("Purging obsolete vectors", processed, total_files)
@@ -542,39 +512,36 @@ def _build_chunk_point(
 
 
 def _stored_file_versions(
-    qdrant: QdrantClient, collections: Sequence[str], project: str
+    qdrant: QdrantClient, collection: str, project: str
 ) -> tuple[Counter[str], dict[str, set[tuple[str, int]]]]:
     """The count of stored points of each file of `project`, by cache key, and the pairs of file
-    hash and chunk count that its points hold. One paged scroll of each collection reads three
-    payload keys of each point of the project."""
+    hash and chunk count that its points hold. One paged scroll reads three payload keys of each
+    point of the project."""
     counts: Counter[str] = Counter()
     versions: dict[str, set[tuple[str, int]]] = defaultdict(set)
-    for coll in collections:
-        for payload in qdrant.scroll_payloads(
-            coll,
-            {"project_name": project},
-            keys=_STORED_STATE_KEYS,
-            page_size=_STORED_STATE_PAGE_SIZE,
-        ):
-            path = payload.get("file_path")
-            if not isinstance(path, str) or not path:
-                continue
-            key = f"{project}:{path}"
-            file_hash = payload.get(_FILE_HASH_KEY)
-            chunks = payload.get(_FILE_CHUNKS_KEY)
-            counts[key] += 1
-            versions[key].add(
-                (
-                    file_hash if isinstance(file_hash, str) else "",
-                    chunks if isinstance(chunks, int) else 0,
-                )
+    for payload in qdrant.scroll_payloads(
+        collection,
+        {"project_name": project},
+        keys=_STORED_STATE_KEYS,
+        page_size=_STORED_STATE_PAGE_SIZE,
+    ):
+        path = payload.get("file_path")
+        if not isinstance(path, str) or not path:
+            continue
+        key = f"{project}:{path}"
+        file_hash = payload.get(_FILE_HASH_KEY)
+        chunks = payload.get(_FILE_CHUNKS_KEY)
+        counts[key] += 1
+        versions[key].add(
+            (
+                file_hash if isinstance(file_hash, str) else "",
+                chunks if isinstance(chunks, int) else 0,
             )
+        )
     return counts, versions
 
 
-def _read_stored_files(
-    qdrant: QdrantClient, collections: Sequence[str], project: str
-) -> dict[str, str]:
+def _read_stored_files(qdrant: QdrantClient, collection: str, project: str) -> dict[str, str]:
     """The skip state of each file of `project` that the store holds, by cache key.
 
     A file is stored whole when all its points hold one file hash and the store holds as many
@@ -583,7 +550,7 @@ def _read_stored_files(
     points: a file whose points hold no file hash, which a release before #7467 wrote, or a file
     whose chunks a skipped batch left out (#1296).
     """
-    counts, versions = _stored_file_versions(qdrant, collections, project)
+    counts, versions = _stored_file_versions(qdrant, collection, project)
     state: dict[str, str] = {}
     for key, count in counts.items():
         file_hash, chunks = next(iter(versions[key])) if len(versions[key]) == 1 else ("", 0)
@@ -597,11 +564,9 @@ class _StoredFiles:
     read once, at its first file whose content hash the cache does not hold, so a cache file that
     holds every file reads nothing (#7467)."""
 
-    def __init__(self, qdrant: QdrantClient, collections: Sequence[str]) -> None:
+    def __init__(self, qdrant: QdrantClient, collection: str) -> None:
         self._qdrant = qdrant
-        # The code and docs collections can have one name, as in a run of `devops ai rag ingest`
-        # with one collection.
-        self._collections = tuple(dict.fromkeys(collections))
+        self._collection = collection
         self._projects: dict[str, dict[str, str]] = {}
 
     def of(self, project: str) -> dict[str, str]:
@@ -610,7 +575,7 @@ class _StoredFiles:
             with trace_span(
                 "ai.rag.read_stored_files", attributes={"rag.project": project}
             ) as span:
-                state = _read_stored_files(self._qdrant, self._collections, project)
+                state = _read_stored_files(self._qdrant, self._collection, project)
                 span.set_attribute("rag.stored_files", len(state))
             self._projects[project] = state
         return self._projects[project]
@@ -752,18 +717,6 @@ def _scan_single_file_for_indexing(
     return (file_path, rel_path, proj_name), file_chunks
 
 
-def _partition_chunks(all_chunks: list[CodeChunk]) -> tuple[list[CodeChunk], list[CodeChunk]]:
-    """Split chunks into code and documentation sets."""
-    code_chunks: list[CodeChunk] = []
-    doc_chunks: list[CodeChunk] = []
-    for chunk in all_chunks:
-        if chunk.category == "docs" or chunk.doc_type == "doc":
-            doc_chunks.append(chunk)
-        else:
-            code_chunks.append(chunk)
-    return code_chunks, doc_chunks
-
-
 def _calc_effective_batch_size(embedder: Any, default_batch: int) -> int:
     """Calculate batch size from embedder config, Ollama nodes, or gateway concurrency."""
     ai_cfg = getattr(embedder, "ai_config", getattr(embedder, "config", None))
@@ -837,31 +790,29 @@ def resolve_qdrant_client(
 
 
 class RagComponents(NamedTuple):
-    """The Qdrant client, the embedder and the two collection names that settings configure."""
+    """The Qdrant client, the embedder and the collection name that settings configure."""
 
     qdrant: QdrantClient
     embedder: EmbeddingsEngine
-    code_collection: str
-    docs_collection: str
+    collection: str
 
 
-def rag_collection_names(settings: Settings | None = None) -> tuple[str, str]:
-    """The code and docs collection names that settings configure, as `(code, docs)`.
+def rag_collection_name(settings: Settings | None = None) -> str:
+    """The name of the one RAG collection that settings configure: `<prefix>_rag`.
 
-    The settings default to the loaded settings. One helper names the two collections, so a check
-    that counts a project's points reads the collections that the indexer writes.
+    The settings default to the loaded settings. One helper names the collection, so a check that
+    counts a project's points reads the collection that the indexer writes.
     """
     if settings is None:
         from devops_cli.config.settings import load_settings
 
         settings = load_settings()
     prefix = settings.qdrant.collection_prefix or "devops"
-    unified = f"{prefix}_rag"
-    return unified, unified
+    return f"{prefix}_rag"
 
 
 def resolve_rag_components(settings: Settings | None = None) -> RagComponents:
-    """Build the configured Qdrant client, embedder and collection names, once for every caller.
+    """Build the configured Qdrant client, embedder and collection name, once for every caller.
 
     The settings default to the loaded settings. The Qdrant client and the embedder come from
     their seams, so an installed override replaces each. Raises `ConfigurationError` when
@@ -875,13 +826,7 @@ def resolve_rag_components(settings: Settings | None = None) -> RagComponents:
     embedder = cast(
         "EmbeddingsEngine", create_embedder(settings.ai, api_key=get_ai_api_key(settings))
     )
-    code_collection, docs_collection = rag_collection_names(settings)
-    return RagComponents(
-        qdrant=qdrant,
-        embedder=embedder,
-        code_collection=code_collection,
-        docs_collection=docs_collection,
-    )
+    return RagComponents(qdrant=qdrant, embedder=embedder, collection=rag_collection_name(settings))
 
 
 def _extract_collection_vector_size(info: dict[str, Any]) -> int | None:
@@ -1014,8 +959,7 @@ class WorkspaceIndexer:
         qdrant: QdrantClient | None = None,
         embedder: EmbeddingsEngine | None = None,
         *,
-        code_collection: str = DEFAULT_RAG_COLLECTION,
-        docs_collection: str = DEFAULT_RAG_DOCS_COLLECTION,
+        collection: str,
         cache_dir: Path = DEFAULT_RAG_CACHE_DIR,
         chunk_size: int | None = None,
         chunk_overlap: int | None = None,
@@ -1045,8 +989,7 @@ class WorkspaceIndexer:
         else:
             self.embedder = embedder
 
-        self.code_collection = code_collection
-        self.docs_collection = docs_collection
+        self.collection = collection
         self.cache_dir = cache_dir
         self.cache_file = cache_dir / CONST_INDEX_CACHE_FILENAME
         self.counts_file = cache_dir / CONST_INDEX_COUNTS_FILENAME
@@ -1078,52 +1021,42 @@ class WorkspaceIndexer:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         write_json_file(self.counts_file, counts, indent=2, atomic=True)
 
-    def _check_project_points_intact(self, project: str) -> tuple[bool, str | None]:
+    def points_intact(self, project: str) -> bool:
+        """Check whether the points for a project remain intact in the Qdrant collection.
+
+        A project is not intact when a run recorded its points, in the counts file or in the
+        cache, and the collection holds none of them now.
+        """
         counts = self._load_counts()
         if project in counts:
-            proj_counts = counts[project]
-            for coll in (self.code_collection, self.docs_collection):
-                prev_count = proj_counts.get(coll, 0)
-                if prev_count > 0:
-                    current = self.qdrant.count_points(coll, {"project_name": project})
-                    if current == 0:
-                        return False, coll
-            return True, None
-
-        cache = self._load_cache()
-        if any(k.partition(":")[0] == project for k in cache):
-            code_count = self.qdrant.count_points(self.code_collection, {"project_name": project})
-            docs_count = self.qdrant.count_points(self.docs_collection, {"project_name": project})
-            if code_count == 0 and docs_count == 0:
-                return False, f"{self.code_collection}, {self.docs_collection}"
-
-        return True, None
-
-    def points_intact(self, project: str) -> bool:
-        """Check whether the points for a project remain intact in Qdrant collections."""
-        intact, _ = self._check_project_points_intact(project)
-        return intact
+            recorded = counts[project].get(self.collection, 0) > 0
+        else:
+            recorded = any(k.partition(":")[0] == project for k in self._load_cache())
+        return (
+            not recorded or self.qdrant.count_points(self.collection, {"project_name": project}) > 0
+        )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read stored ingest state (`head`, `branch`, `visibility`) for `project` from Qdrant."""
-        for coll in dict.fromkeys((self.code_collection, self.docs_collection)):
-            try:
-                points = self.qdrant.scroll_points(
-                    coll,
-                    {"project_name": project},
-                    limit=1,
-                    with_payload=True,
-                    with_vectors=False,
-                )
-            except DevOpsCLIError as exc:
-                logger.debug("Failed reading project state for %s in %s: %s", project, coll, exc)
-                return {}
-            if points:
-                payload = points[0].get("payload") or {}
-                return {
-                    key: payload[key] for key in ("head", "branch", "visibility") if key in payload
-                }
-        return {}
+        """Read stored ingest state (`head`, `branch`, `visibility`) for `project` from Qdrant.
+
+        A collection that Qdrant does not hold, and a project with no point, give `{}`.
+
+        Raises:
+            QdrantClientError: The read failed. A read that fails says nothing about the stored
+                state, so a caller that took it for an empty state would skip the rewrite of the
+                visibility of the points of a repository that turned private.
+        """
+        points = self.qdrant.scroll_points(
+            self.collection,
+            {"project_name": project},
+            limit=1,
+            with_payload=True,
+            with_vectors=False,
+        )
+        if not points:
+            return {}
+        payload = points[0].get("payload") or {}
+        return {key: payload[key] for key in ("head", "branch", "visibility") if key in payload}
 
     def write_project_state(
         self,
@@ -1133,38 +1066,39 @@ class WorkspaceIndexer:
         branch: str,
         visibility: str,
     ) -> None:
-        """Write `head`, `branch`, and `visibility` onto every stored point of `project`."""
-        payload = {"head": head, "branch": branch, "visibility": visibility}
-        for coll in dict.fromkeys((self.code_collection, self.docs_collection)):
-            try:
-                self.qdrant.set_payload(
-                    coll,
-                    payload,
-                    filter_payload={"project_name": project},
-                    wait=True,
-                )
-            except DevOpsCLIError as exc:
-                logger.warning("Failed writing project state for %s in %s: %s", project, coll, exc)
+        """Write `head`, `branch`, and `visibility` onto every stored point of `project`.
 
-    def _collect_collection_projects(self, collection: str, names: set[str]) -> None:
-        for payload in self.qdrant.scroll_payloads(
-            collection,
-            keys=["project_name"],
-            page_size=_STORED_STATE_PAGE_SIZE,
-        ):
-            proj = payload.get("project_name")
-            if isinstance(proj, str) and proj:
-                names.add(proj)
+        A failed write raises `QdrantClientError`. The write sets the visibility of the points
+        that the pass did not change, and a point that keeps the label `public` stays visible
+        to every task, so the pass of the repository fails and the next pass tries again.
+        """
+        payload = {"head": head, "branch": branch, "visibility": visibility}
+        self.qdrant.set_payload(
+            self.collection,
+            payload,
+            filter_payload={"project_name": project},
+            wait=True,
+        )
 
     def list_project_names(self) -> set[str]:
-        """Return distinct `project_name` values held in the code or docs collections."""
-        names: set[str] = set()
-        for coll in dict.fromkeys((self.code_collection, self.docs_collection)):
-            try:
-                self._collect_collection_projects(coll, names)
-            except DevOpsCLIError as exc:
-                logger.warning("Failed listing project names from %s: %s", coll, exc)
-        return names
+        """Return the distinct `project_name` values held in the collection.
+
+        One facet request reads them from the payload index, so the cost does not grow with the
+        count of points. A request that returns as many names as its limit may hold more, and the
+        listing logs a warning.
+        """
+        try:
+            counts = self.qdrant.facet(self.collection, "project_name", limit=CONST_RAG_FACET_LIMIT)
+        except DevOpsCLIError as exc:
+            logger.warning("Failed listing project names from %s: %s", self.collection, exc)
+            return set()
+        if len(counts) >= CONST_RAG_FACET_LIMIT:
+            logger.warning(
+                "The listing of project names in %s reached its limit of %d names and may hold more",
+                self.collection,
+                CONST_RAG_FACET_LIMIT,
+            )
+        return {name for name in counts if name}
 
     @staticmethod
     def collect_files(root_dir: Path) -> list[Path]:
@@ -1194,18 +1128,15 @@ class WorkspaceIndexer:
 
         return _without_marked_files(root, sorted(indexable_files))
 
-    def _ensure_collections(self) -> None:
-        """Ensure collections exist and have payload schema indexes."""
-        for coll_name in {self.code_collection, self.docs_collection}:
-            _verify_collection_compatibility_for_indexing(self.qdrant, self.embedder, coll_name)
+    def _ensure_collection(self) -> None:
+        """Ensure the collection exists and has its payload schema indexes."""
+        _verify_collection_compatibility_for_indexing(self.qdrant, self.embedder, self.collection)
 
         model_dim = (
             _extract_embedder_dimension(self.embedder) or DEFAULT_DRY_RUN_EMBEDDING_DIMENSION
         )
         if hasattr(self.qdrant, "ensure_collection"):
-            self.qdrant.ensure_collection(self.code_collection, vector_size=model_dim)
-            if self.docs_collection != self.code_collection:
-                self.qdrant.ensure_collection(self.docs_collection, vector_size=model_dim)
+            self.qdrant.ensure_collection(self.collection, vector_size=model_dim)
 
     def _resolve_scanned_projects(
         self,
@@ -1228,32 +1159,25 @@ class WorkspaceIndexer:
             force_projects.update(scanned_projects)
         else:
             for proj in sorted(scanned_projects):
-                intact, lost_coll = self._check_project_points_intact(proj)
-                if not intact:
+                if not self.points_intact(proj):
                     logger.info(
                         "Project '%s' lost points in collection '%s'; refilling index",
                         proj,
-                        lost_coll,
+                        self.collection,
                     )
                     force_projects.add(proj)
 
         for proj in sorted(force_projects):
-            self.qdrant.delete_points_by_project(self.code_collection, proj, wait=True)
-            self.qdrant.delete_points_by_project(self.docs_collection, proj, wait=True)
+            self.qdrant.delete_points_by_project(self.collection, proj, wait=True)
 
         return force_projects
 
     def _save_project_counts(self, scanned_projects: set[str]) -> None:
-        """Record point counts per project and collection to counts file."""
+        """Record the point count of each project in the collection to the counts file."""
         counts = self._load_counts()
         for p in sorted(scanned_projects):
             counts[p] = {
-                self.code_collection: self.qdrant.count_points(
-                    self.code_collection, {"project_name": p}
-                ),
-                self.docs_collection: self.qdrant.count_points(
-                    self.docs_collection, {"project_name": p}
-                ),
+                self.collection: self.qdrant.count_points(self.collection, {"project_name": p})
             }
         self._save_counts(counts)
 
@@ -1301,45 +1225,6 @@ class WorkspaceIndexer:
 
         return file_hashes, all_chunks, files_to_reindex
 
-    def _upsert_partitioned_chunks(
-        self,
-        all_chunks: list[CodeChunk],
-        cache: dict[str, str],
-        file_hashes: dict[str, str],
-        progress_callback: Callable[[str, int, int], None] | None,
-        run: _BatchRun,
-    ) -> tuple[list[CodeChunk], list[CodeChunk]]:
-        """Partition chunks into code and docs, then upsert to Qdrant; `run` records the result of
-        each batch."""
-        code_chunks, doc_chunks = _partition_chunks(all_chunks)
-        chunk_counts = Counter(f"{c.project_name}:{c.file_path}" for c in all_chunks)
-        pending = chunk_counts.copy()
-        if code_chunks:
-            self._upsert_chunks(
-                self.code_collection,
-                code_chunks,
-                cache,
-                file_hashes,
-                pending=pending,
-                chunk_counts=chunk_counts,
-                run=run,
-                progress_callback=progress_callback,
-                progress_title="Embedding code",
-            )
-        if doc_chunks:
-            self._upsert_chunks(
-                self.docs_collection,
-                doc_chunks,
-                cache,
-                file_hashes,
-                pending=pending,
-                chunk_counts=chunk_counts,
-                run=run,
-                progress_callback=progress_callback,
-                progress_title="Embedding docs",
-            )
-        return code_chunks, doc_chunks
-
     def index_workspace(
         self,
         root_dir: Path,
@@ -1351,7 +1236,7 @@ class WorkspaceIndexer:
         progress_callback: Callable[[str, int, int], None] | None = None,
     ) -> dict[str, Any]:
         """Incrementally index workspace files into Qdrant."""
-        self._ensure_collections()
+        self._ensure_collection()
 
         with trace_span(
             "ai.rag.index_workspace",
@@ -1373,7 +1258,7 @@ class WorkspaceIndexer:
                     k: v for k, v in cache.items() if k.partition(":")[0] not in force_projects
                 }
 
-            stored_files = _StoredFiles(self.qdrant, (self.code_collection, self.docs_collection))
+            stored_files = _StoredFiles(self.qdrant, self.collection)
             file_hashes, all_chunks, files_to_reindex = self._scan_workspace_files(
                 files,
                 root_dir,
@@ -1399,8 +1284,7 @@ class WorkspaceIndexer:
                     self.qdrant,
                     cache,
                     file_hashes,
-                    self.code_collection,
-                    self.docs_collection,
+                    self.collection,
                     self._save_cache,
                     projects=projects_to_purge,
                     progress_callback=progress_callback,
@@ -1414,58 +1298,49 @@ class WorkspaceIndexer:
                 root_span.set_attribute("rag.total_chunks", 0)
                 return {
                     "indexed_files": 0,
-                    "files_indexed": 0,
                     "total_chunks": 0,
-                    "chunks_indexed": 0,
-                    "code_chunks": 0,
-                    "doc_chunks": 0,
                     "removed_files": removed_files_count,
-                    "pruned_chunks": removed_files_count,
                     "skipped_files": len(files),
-                    "collections": [self.code_collection, self.docs_collection],
                 }
 
             # Purge obsolete vectors for files that are being re-indexed (scoped to project)
             _purge_obsolete_points(
                 self.qdrant,
                 files_to_reindex,
-                self.code_collection,
-                self.docs_collection,
+                self.collection,
                 cache=cache,
                 progress_callback=progress_callback,
             )
 
             run = _BatchRun()
-            code_chunks, doc_chunks = self._upsert_partitioned_chunks(
-                all_chunks, cache, file_hashes, progress_callback, run
+            chunk_counts = Counter(f"{c.project_name}:{c.file_path}" for c in all_chunks)
+            self._upsert_chunks(
+                all_chunks,
+                cache,
+                file_hashes,
+                pending=chunk_counts.copy(),
+                chunk_counts=chunk_counts,
+                run=run,
+                progress_callback=progress_callback,
             )
             self._save_cache(cache)
             self._save_project_counts(scanned_projects)
 
             root_span.set_attribute("rag.indexed_files", len(files_to_reindex))
             root_span.set_attribute("rag.total_chunks", len(all_chunks))
-            root_span.set_attribute("rag.code_chunks", len(code_chunks))
-            root_span.set_attribute("rag.doc_chunks", len(doc_chunks))
             root_span.set_attribute("rag.skipped_batches", len(run.skipped))
             if run.skipped:
                 raise _skipped_batches_error(run)
 
             return {
                 "indexed_files": len(files_to_reindex),
-                "files_indexed": len(files_to_reindex),
                 "total_chunks": len(all_chunks),
-                "chunks_indexed": len(all_chunks),
-                "code_chunks": len(code_chunks),
-                "doc_chunks": len(doc_chunks),
                 "removed_files": removed_files_count,
-                "pruned_chunks": removed_files_count,
                 "skipped_files": len(files) - len(files_to_reindex),
-                "collections": [self.code_collection, self.docs_collection],
             }
 
     def _upsert_chunks(
         self,
-        collection_name: str,
         chunks: list[CodeChunk],
         cache: dict[str, str],
         file_hashes: dict[str, str],
@@ -1474,20 +1349,16 @@ class WorkspaceIndexer:
         chunk_counts: Counter[str],
         run: _BatchRun,
         progress_callback: Callable[[str, int, int], None] | None = None,
-        progress_title: str = "Embedding",
     ) -> None:
         """Embed and upsert a list of chunks in batches.
 
         `pending` counts each file's chunks not yet stored, and `chunk_counts` all its chunks of
-        this run, across both collections. `run` records the result of each batch, and the loop
-        goes on after a skipped batch.
+        this run. `run` records the result of each batch, and the loop goes on after a skipped
+        batch.
         """
-        if not chunks:
-            return
-
         total = len(chunks)
         if progress_callback:
-            progress_callback(progress_title, 0, total)
+            progress_callback(_EMBED_PROGRESS_TITLE, 0, total)
         base_batch = getattr(self.embedder, "batch_size", 32)
         effective_batch_size = _calc_effective_batch_size(self.embedder, base_batch)
 
@@ -1498,7 +1369,7 @@ class WorkspaceIndexer:
             with trace_span(
                 "ai.rag.upsert_chunk_batch",
                 attributes={
-                    "rag.collection_name": collection_name,
+                    "rag.collection_name": self.collection,
                     "rag.batch_chunks_count": len(batch),
                     "rag.batch_index": i // effective_batch_size,
                     "rag.total_chunks": total,
@@ -1518,13 +1389,13 @@ class WorkspaceIndexer:
                         )
                         for chunk, vec in zip(batch, embeddings, strict=False)
                     ]
-                    self.qdrant.upsert_points(collection_name, points)
+                    self.qdrant.upsert_points(self.collection, points)
 
                     # Persist incremental progress to cache
                     _update_incremental_cache(cache, file_hashes, batch, self._save_cache, pending)
 
             if progress_callback:
-                progress_callback(progress_title, min(i + len(batch), total), total)
+                progress_callback(_EMBED_PROGRESS_TITLE, min(i + len(batch), total), total)
 
     def _embed_or_skip(
         self,
@@ -1618,17 +1489,6 @@ class WorkspaceIndexer:
         if not refused and (run.breaker.current_state == STATE_OPEN or run.embedded == 0):
             return _endpoint_down_error(run, exc)
         return None
-
-    def get_stats(self) -> list[IndexStats]:
-        """Fetch index stats from Qdrant and local cache."""
-        stats: list[IndexStats] = []
-        cache = self._load_cache()
-
-        for coll in (self.code_collection, self.docs_collection):
-            stat = _get_single_collection_stat(self.qdrant, coll, len(cache))
-            if stat:
-                stats.append(stat)
-        return stats
 
 
 def __getattr__(name: str) -> Any:

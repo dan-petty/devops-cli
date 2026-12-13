@@ -57,6 +57,7 @@ from devops_cli.telemetry import instruments as instruments_module
 from devops_cli.telemetry import tracer as tracer_module
 from devops_cli.telemetry.exporter import OtlpSignal
 from devops_cli.telemetry.instruments import (
+    BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     INSTRUMENTS,
     PROJECT_ITEM_LABELS,
     PROJECT_ITEMS,
@@ -80,9 +81,9 @@ REGISTRY_COUNTS: Final[tuple[tuple[str, str, str], ...]] = (
     ("table", "INSTRUMENTS", "src/devops_cli/telemetry/instruments.py"),
     ("prefix", "devops_cli_", "src/devops_cli/telemetry/instruments.py"),
 )
-# The series of the Service, which Prometheus scrapes from its /metrics route (#2479). The label set
-# of the identity counter starts with the first refusal, so increase() loses that count. Its panel
-# reads the value, as its alert does, so the test takes it as a gauge.
+# The series of the Service, which Prometheus scrapes from its /metrics route (#2479). The identity
+# counter starts at zero for the identity of the App (#9153). Its panel reads the value, as its
+# alert does, so the test takes it as a gauge.
 SERVICE_SERIES: dict[str, InstrumentKind] = {
     CONST_SERVICE_METRIC_BUDGET_HOLDS: InstrumentKind.COUNTER,
     CONST_SERVICE_METRIC_BUDGET_LIMIT: InstrumentKind.GAUGE,
@@ -1041,3 +1042,14 @@ def test_prime_counter_rejects_non_counter_instrument() -> None:
 
     with pytest.raises(ValueError, match="counter"):
         prime_counter(REVIEW_DURATION, [{"target": "branch"}])
+
+
+def test_the_last_success_gauge_description_names_the_process_start() -> None:
+    """Test first for #9153: the description of the last success gauge says that the gauge holds
+    the process start time until the first successful run of the task."""
+    description = BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.description
+
+    assert ("process start time" in description, "first successful run" in description) == (
+        True,
+        True,
+    )

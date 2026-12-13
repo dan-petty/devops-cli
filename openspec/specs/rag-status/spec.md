@@ -11,8 +11,8 @@ The "Last Indexed" column of `devops ai rag status` SHALL show the `indexed_at` 
 
 #### Scenario: An old first point and a newer later point
 
-- **WHEN** `devops ai rag status` runs, and the first point of the collection `devops_docs` holds `indexed_at` `2026-11-22T04:43:12.093718+00:00` and a later point holds `2026-11-22T14:31:05.512000+00:00`
-- **THEN** the row of `devops_docs` shows `2026-11-22 14:31:05` in "Last Indexed", and the output does not hold `04:43:12`
+- **WHEN** `devops ai rag status` runs, and the first point of the collection `devops_rag` holds `indexed_at` `2026-11-22T04:43:12.093718+00:00` and a later point holds `2026-11-22T14:31:05.512000+00:00`
+- **THEN** the row of `devops_rag` shows `2026-11-22 14:31:05` in "Last Indexed", and the output does not hold `04:43:12`
 
 #### Scenario: Qdrant refuses the order
 
@@ -25,5 +25,5 @@ The collections table of `devops ai rag status` SHALL hold the columns Collectio
 
 #### Scenario: The row of a collection with two points
 
-- **WHEN** `devops ai rag status` runs against a `FakeQdrantClient` whose collection `devops_docs` holds two points, the first at `indexed_at` `2026-11-22T04:43:12.093718+00:00` and the second at `2026-11-22T14:31:05.512000+00:00`
-- **THEN** the command exits 0 and the row of `devops_docs` reads `devops_docs 2 <embedding model> 4 2026-11-22 14:31:05 ok`, with no digest cell
+- **WHEN** `devops ai rag status` runs against a `FakeQdrantClient` whose collection `devops_rag` holds two points, the first at `indexed_at` `2026-11-22T04:43:12.093718+00:00` and the second at `2026-11-22T14:31:05.512000+00:00`
+- **THEN** the command exits 0 and the row of `devops_rag` reads `devops_rag 2 <embedding model> 4 2026-11-22 14:31:05 ok`, with no digest cell

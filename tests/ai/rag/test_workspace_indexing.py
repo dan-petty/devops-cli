@@ -16,7 +16,9 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 
 def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
-    return WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    return WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
 
 def _indexed_files(qdrant: Any) -> set[str]:
@@ -46,7 +48,7 @@ def test_indexing_stores_files_skips_unchanged_ones_and_purges_deleted_ones(
     assert (third["indexed_files"], third["skipped_files"], third["removed_files"]) == (0, 1, 1)
     assert [
         p
-        for p in qdrant.collections[indexer.docs_collection]
+        for p in qdrant.collections[indexer.collection]
         if p.get("payload", {}).get("category") == "docs"
     ] == []
 
@@ -55,7 +57,7 @@ def test_a_search_finds_what_was_indexed(tmp_path: Path, qdrant: Any, embedder: 
     (tmp_path / "app.py").write_text("def run_app():\n    print('app running')\n", encoding="utf-8")
     _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
-    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
     results = retriever.search("how to run app", top_k=5)
     context = retriever.retrieve_context("how to run app")
 
@@ -74,13 +76,13 @@ def test_indexing_the_workspace_and_reindexing_keep_existing_points(
     workspace_stats = indexer.index_workspace(
         workspace, project="my-workspace", visibility="public"
     )
-    code_points = len(qdrant.collections[indexer.code_collection])
+    code_points = len(qdrant.collections[indexer.collection])
     workspace_again = indexer.index_workspace(
         workspace, project="my-workspace", visibility="public"
     )
 
     assert workspace_stats["indexed_files"] == 1
-    assert len(qdrant.collections[indexer.code_collection]) == code_points
+    assert len(qdrant.collections[indexer.collection]) == code_points
     assert workspace_again["removed_files"] == 0
 
 
@@ -189,15 +191,55 @@ def test_collect_files_finds_nothing_under_a_missing_directory(tmp_path: Path) -
     assert WorkspaceIndexer.collect_files(tmp_path / "nonexistent") == []
 
 
-def test_the_stats_count_the_vectors_of_each_collection(
+def test_a_run_writes_code_and_documents_into_the_one_collection(
     tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
-    (tmp_path / "main.py").write_text("print('hi')", encoding="utf-8")
+    (tmp_path / "app.py").write_text("def run_app():\n    return 1\n", encoding="utf-8")
+    (tmp_path / "guide.md").write_text("# Guide\n\nRun the app.\n", encoding="utf-8")
     indexer = _indexer(tmp_path, qdrant, embedder)
+
     indexer.index_workspace(tmp_path, visibility="public")
 
-    stats = {stat.collection_name: stat for stat in indexer.get_stats()}
-
-    assert stats[indexer.code_collection].total_vectors == len(
-        qdrant.collections[indexer.code_collection]
+    stored = {
+        (p["payload"]["file_path"], p["payload"]["category"])
+        for p in qdrant.collections["devops_rag"]
+    }
+    assert (set(qdrant.collections), stored) == (
+        {"devops_rag"},
+        {("app.py", "code"), ("guide.md", "docs")},
     )
+
+
+def test_a_run_reports_one_name_for_each_count(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
+    (tmp_path / "app.py").write_text("def run_app():\n    return 1\n", encoding="utf-8")
+    indexer = _indexer(tmp_path, qdrant, embedder)
+
+    first = indexer.index_workspace(tmp_path, visibility="public")
+    second = indexer.index_workspace(tmp_path, visibility="public")
+
+    expected = {"indexed_files", "total_chunks", "removed_files", "skipped_files"}
+    assert (set(first), set(second)) == (expected, expected)
+
+
+def test_an_indexer_needs_the_name_of_its_collection(qdrant: Any, embedder: Any) -> None:
+    with pytest.raises(TypeError, match="collection"):
+        WorkspaceIndexer(qdrant=qdrant, embedder=embedder)  # type: ignore[call-arg]
+
+
+def test_a_point_records_its_project_the_model_and_the_index_time(
+    tmp_path: Path, qdrant: Any, embedder: Any
+) -> None:
+    (tmp_path / "sample.md").write_text("# Sample\nDevops instructions.\n", encoding="utf-8")
+
+    stats = _indexer(tmp_path, qdrant, embedder).index_workspace(
+        tmp_path, project="owner/sample-repo", force=True, visibility="public"
+    )
+
+    payload = qdrant.collections["devops_rag"][0]["payload"]
+    assert stats["total_chunks"] > 0
+    assert (
+        payload["project_name"],
+        payload["embedding_model"],
+        "kb_digest" in payload,
+        bool(payload["indexed_at"]),
+    ) == ("owner/sample-repo", embedder.model, False, True)

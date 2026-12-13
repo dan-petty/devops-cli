@@ -255,7 +255,8 @@ class CreatedPull(BaseModel):
 
 class IssueSearchHit(BaseModel):
     """One issue that an issue search found: its number, its state, why it was closed (None while
-    it is open), timestamps when returned, and its body, which GitHub gives as null when empty."""
+    it is open), timestamps when returned, its body, which GitHub gives as null when empty, and
+    the logins of its assignees (#9613)."""
 
     number: int
     state: str
@@ -263,6 +264,12 @@ class IssueSearchHit(BaseModel):
     body: str | None = None
     created_at: datetime | None = None
     closed_at: datetime | None = None
+    assignees: tuple[str, ...] = ()
+
+    @field_validator("assignees", mode="before")
+    @classmethod
+    def _turn_assignees(cls, value: Any) -> tuple[str, ...]:
+        return _extract_field_tuple(value, "login")
 
 
 class _IssueSearchPage(BaseModel):
@@ -360,7 +367,11 @@ class CommentView(BaseModel):
 
 class IssueComment(BaseModel):
     """One comment on an issue or pull request: its ID, its text and the login of its author, which
-    is empty when GitHub reports the author as null (a deleted account) (#3199)."""
+    is empty when GitHub reports the author as null (a deleted account) (#3199). `html_url` is the
+    page of the comment, None when GitHub gives none, as for a comment that a caller builds after
+    its own post. `url` gives that page, as the store `IssueComment` does. Thus the job-comment
+    writer reads a page from both records. The record does not keep the API address that GitHub
+    sends as `url` (#9663)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
@@ -368,6 +379,12 @@ class IssueComment(BaseModel):
     body: str = ""
     author: str = Field(default="", validation_alias=AliasPath("user", "login"))
     created_at: datetime | None = None
+    html_url: str | None = None
+
+    @property
+    def url(self) -> str | None:
+        """The page of the comment, or None when GitHub gave none."""
+        return self.html_url
 
 
 class PullReview(BaseModel):
@@ -1156,6 +1173,13 @@ class GitHubClient:
         return _read_as(
             _CreatedIssue, self._session.rest("POST", path, body=payload), path=path
         ).number
+
+    def add_assignees(self, repo: str, number: int, logins: Sequence[str]) -> None:
+        """Add `logins` to the assignees of the issue `number` in `repo` in one `POST` ("Add
+        assignees to an issue"). GitHub keeps the assignees that the issue has. A caller checks
+        each login with `can_be_assigned` first (#9613)."""
+        path = _repo_path(repo, f"issues/{number}/assignees")
+        self._session.rest("POST", path, body={"assignees": list(logins)})
 
     def update_issue_body(self, repo: str, number: int, body: str) -> None:
         """Replace the body of the issue `number` with `body` in one `PATCH` of the issue. The

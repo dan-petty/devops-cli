@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,13 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry
-from pydantic_ai.capabilities import Hooks
+from pydantic_ai.capabilities import Hooks, LocalWorkspace
+from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness.coder import Coder
+from pydantic_ai_harness.shell import CommandFinishedEvent
+from pydantic_ai_harness.wrap_up_at_limits import WrapUpAtLimits
 from typer._click.exceptions import NoSuchOption
 
 from devops_cli import __version__
@@ -28,9 +35,20 @@ from devops_cli.roadmap.job_result import (
 )
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, investigate
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
-from devops_cli.roadmap.tool_metrics import emit_tool_call, observe_tool_calls, start_run
+from devops_cli.roadmap.tool_metrics import (
+    _ToolMetrics,
+    emit_tool_call,
+    observe_tool_calls,
+    start_run,
+)
 from devops_cli.server.json_logs import JsonLogFormatter
-from devops_cli.telemetry.instruments import ROADMAP_TOOL_CALLS_TOTAL
+from devops_cli.telemetry.instruments import (
+    ROADMAP_TOOL_ANSWER_CHARS,
+    ROADMAP_TOOL_CALLS_PER_RUN,
+    ROADMAP_TOOL_CALLS_TOTAL,
+    ROADMAP_TOOL_CUTS_TOTAL,
+    ROADMAP_TOOL_LIMIT_HITS_TOTAL,
+)
 from devops_cli.telemetry.usage_errors import record_usage_error
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
@@ -155,6 +173,232 @@ def test_nonzero_exit_emits_exit_nonzero(otlp: FakeCollector) -> None:
         and val == 1.0
         for attrs, val in points
     )
+
+
+def _coder(
+    script: ModelScript,
+    workspace: Path,
+    *,
+    tools: list[Any] | None = None,
+    hooks_lead: bool = False,
+    limits: UsageLimits | None = None,
+) -> ModelScript:
+    """Run one Coder agent of the row `implement` over `workspace`, with the tool metrics of the
+    row. `hooks_lead` lists the hooks capability before `Coder`, which is not how a builder of the
+    Service lists them. `limits` also adds `WrapUpAtLimits`, as the builder of the Service does."""
+    hooks = observe_tool_calls(Hooks[None](), row="implement", toolset="coder")
+    coder = Coder[None](instructions="Go", repo_context=False, sub_agents=False)
+    order = [hooks, coder] if hooks_lead else [coder, hooks]
+    wrap_up = [WrapUpAtLimits[None]()] if limits is not None else []
+    Agent(
+        script.model(),
+        output_type=str,
+        tools=list(tools or []),
+        capabilities=[LocalWorkspace(workspace), *wrap_up, *order],
+    ).run_sync("go", usage_limits=limits)
+    return script
+
+
+def _one_shell_count(otlp: FakeCollector) -> tuple[str, str]:
+    """The outcome and the error class of the one count of the tool `shell` of the row, which adds
+    up to 1 with the 0 that `start_run` adds for the tool."""
+    samples = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+        if attrs["tool"] == "shell" and attrs["row"] == "implement"
+    ]
+    assert sum(val for _attrs, val in samples) == 1
+    ((attrs, _val),) = [(attrs, val) for attrs, val in samples if val == 1]
+    return attrs["outcome"], attrs["error_class"]
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_two_is_exit_nonzero(tmp_path: Path, otlp: FakeCollector) -> None:
+    """A Coder shell call of `exit 2` is one count of outcome error and error_class exit_nonzero."""
+    _coder(ModelScript(tool_call("shell", command="exit 2"), say("Done.")), tmp_path)
+
+    assert _one_shell_count(otlp) == ("error", "exit_nonzero")
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_none_in_foreground_is_timeout(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A foreground Coder shell call that ran past its wait is one count of error and timeout."""
+    _coder(ModelScript(tool_call("shell", command="sleep 5", timeout=1), say("Done.")), tmp_path)
+
+    assert _one_shell_count(otlp) == ("error", "timeout")
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_none_in_background_is_ok(tmp_path: Path, otlp: FakeCollector) -> None:
+    """A background Coder shell call returns before its command ends, so it is one count of ok."""
+    _coder(
+        ModelScript(tool_call("shell", command="sleep 3", mode="background"), say("Done.")),
+        tmp_path,
+    )
+
+    assert _one_shell_count(otlp) == ("ok", "none")
+
+
+def big() -> str:
+    """A tool whose answer is longer than the band of `ToolOutputLimits`."""
+    return "x" * 70_000
+
+
+def _run_accounting_calls(otlp: FakeCollector) -> dict[tuple[str, str, str], float]:
+    """The value of each sample of the call counter, by tool, outcome and error class."""
+    return {
+        (attrs["tool"], attrs["outcome"], attrs["error_class"]): val
+        for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    }
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_accounting_sends_zeros_cut_answer_size_and_calls_per_run(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A Coder run adds 0 for each tool that no call used, the size that the model reads, one cut
+    of `output_limits`, one `calls_per_run` sample and one count for each call."""
+    script = _coder(
+        ModelScript(tool_call("shell", command="true"), tool_call("big"), say("Done.")),
+        tmp_path,
+        tools=[big],
+    )
+
+    assert _run_accounting_calls(otlp) == {
+        ("big", "ok", "none"): 1.0,
+        ("shell", "ok", "none"): 1.0,
+        ("edit_file", "ok", "none"): 0.0,
+        ("grep", "ok", "none"): 0.0,
+        ("list_files", "ok", "none"): 0.0,
+        ("read_file", "ok", "none"): 0.0,
+        ("write_file", "ok", "none"): 0.0,
+    }
+    (big_answer,) = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
+        if attrs["tool"] == "big"
+    ]
+    assert big_answer[1] == len(script.tool_answers()[-1])
+    assert big_answer[1] < 70_000
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == [
+        ({"tool": "big", "row": "implement", "toolset": "coder", "cap": "output_limits"}, 1.0)
+    ]
+    assert otlp.points(ROADMAP_TOOL_CALLS_PER_RUN.name) == [
+        ({"row": "implement", "toolset": "coder"}, 2.0)
+    ]
+    assert otlp.points(ROADMAP_TOOL_LIMIT_HITS_TOTAL.name) == []
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_accounting_sends_zeros_cut_answer_size_and_calls_per_run_when_hooks_lead(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A hooks capability before `Coder` reads the answer after the cut, so it counts no cut: the
+    order of the capabilities is part of the contract."""
+    script = _coder(
+        ModelScript(tool_call("shell", command="true"), tool_call("big"), say("Done.")),
+        tmp_path,
+        tools=[big],
+        hooks_lead=True,
+    )
+
+    (big_answer,) = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
+        if attrs["tool"] == "big"
+    ]
+    assert big_answer[1] == len(script.tool_answers()[-1]) == 64_000
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == []
+    assert otlp.points(ROADMAP_TOOL_CALLS_PER_RUN.name) == [
+        ({"row": "implement", "toolset": "coder"}, 2.0)
+    ]
+
+
+def _limit_hits(otlp: FakeCollector) -> list[tuple[dict[str, str], float]]:
+    return otlp.points(ROADMAP_TOOL_LIMIT_HITS_TOTAL.name)
+
+
+@pytest.mark.live("sh", "test")
+@pytest.mark.parametrize(
+    ("limits", "limit"),
+    [
+        (UsageLimits(request_limit=4), "requests"),
+        (UsageLimits(tool_calls_limit=3), "calls"),
+    ],
+)
+def test_coder_run_that_wrapped_up_at_a_limit_sends_one_limit_hit(
+    tmp_path: Path, otlp: FakeCollector, limits: UsageLimits, limit: str
+) -> None:
+    """A Coder run that `WrapUpAtLimits` ended at a request or a tool call limit sends one limit hit
+    of that limit, and the calls of the run."""
+    shell = tool_call("shell", command="true")
+    _coder(ModelScript(shell, shell, shell, say("Done.")), tmp_path, limits=limits)
+
+    assert _limit_hits(otlp) == [({"row": "implement", "toolset": "coder", "limit": limit}, 1.0)]
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_under_a_limit_that_it_did_not_reach_sends_no_limit_hit(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A Coder run that ends before its limit sends no limit hit."""
+    _coder(
+        ModelScript(tool_call("shell", command="true"), say("Done.")),
+        tmp_path,
+        limits=UsageLimits(request_limit=10),
+    )
+
+    assert _limit_hits(otlp) == []
+
+
+_NO_CONTEXT: Any = None  # the listener of the finished event reads no run context
+
+
+def _finished(call_id: str) -> CommandFinishedEvent:
+    return CommandFinishedEvent(
+        tool_call_id=call_id,
+        pid=1,
+        output_path="out",
+        status_path="status",
+        exit_code=2,
+        truncated=False,
+    )
+
+
+def test_shell_call_that_raises_after_its_finished_event_counts_once(
+    otlp: FakeCollector,
+) -> None:
+    """The finished event counts a shell call. If the call raises after that event, the count of the
+    raise adds none, so the call is 1 count and not 2."""
+    seen: list[tuple[str, ToolOutcome, ToolErrorClass]] = []
+    metrics = _ToolMetrics(row="implement", toolset="coder", seen=lambda *args: seen.append(args))
+    metrics.reset()
+    asyncio.run(metrics.on_finished(_NO_CONTEXT, _finished("c1")))
+
+    metrics.count_raised(
+        ToolCallPart("shell", {}, tool_call_id="c1"), ToolFailed("failed"), usage_before=0
+    )
+    metrics.count_raised(
+        ToolCallPart("shell", {}, tool_call_id="c2"), ToolFailed("failed"), usage_before=0
+    )
+
+    assert [(tool, outcome) for tool, outcome, _cls in seen] == [
+        ("shell", ToolOutcome.ERROR),
+        ("shell", ToolOutcome.ERROR),
+    ]
+    assert metrics.calls == 2
+
+
+def test_call_without_an_answer_sends_no_answer_size(otlp: FakeCollector) -> None:
+    """A call with no answer adds no sample of the answer size and no cut."""
+    metrics = _ToolMetrics(row="implement", toolset="coder")
+
+    metrics.emit_answer("shell", "c1", None)
+
+    assert otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name) == []
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == []
 
 
 def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCollector) -> None:
@@ -448,7 +692,7 @@ def test_tool_error_classification_helpers_and_edge_cases(
     def value_tool() -> str:
         raise ValueError("bad value")
 
-    from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart
+    from pydantic_ai.messages import ModelRequest, ModelResponse
 
     toolset = RoadmapMcpToolset(server, timeout_seconds=5.0)
     cli_res = Agent(TestModel(call_tools=["cli_tool"]), toolsets=[toolset]).run_sync("go")

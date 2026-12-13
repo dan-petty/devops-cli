@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import inspect
 import ipaddress
 import json
 import os
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.ai.tools.builtin_tools import (
     argo_apps,
     check_threat_intel,
@@ -40,11 +43,12 @@ from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.review.rules_pack import RULE_PACK_DIR
 from devops_cli.security.tool_executor import KubeApiNetwork
 from devops_cli.security.vulnerability_lookup import OSVClient, ShodanInternetDBClient
+from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.embeddings import FakeEmbedder
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
-from tests.support.fakes.qdrant import FakeQdrantClient
+from tests.support.fakes.qdrant import FakeQdrantClient, seed_chunk
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 from tests.support.registry_cache import CACHED_RULESET_FILE_NAME
@@ -447,34 +451,37 @@ def test_scan_osv_reports_a_failed_lookup_instead_of_a_clean_package(web: WebFak
     )
 
 
-def _index_chunk(qdrant: FakeQdrantClient, embedder: FakeEmbedder, query: str) -> None:
-    """Hold one code chunk in the store whose vector is the embedding of `query`, so a search
-    for `query` finds it."""
-    qdrant.upsert_points(
-        "devops_code",
-        [
-            {
-                "id": "chunk-1",
-                "vector": embedder.embed_query(query),
-                "payload": {
-                    "file_path": "src/retry.py",
-                    "start_line": 3,
-                    "end_line": 9,
-                    "content": "def retry_policy():\n    return 3\n",
-                    "language": "python",
-                    "embedding_model": embedder.model,
-                },
-            }
-        ],
+def _hold_chunk(
+    qdrant: FakeQdrantClient,
+    embedder: FakeEmbedder,
+    text: str,
+    *,
+    file_path: str = "src/retry.py",
+    language: str = "python",
+    collection: str | None = None,
+    **payload: Any,
+) -> None:
+    """Hold one chunk of `text` in the RAG collection under its real name, as the indexer stores
+    it: with the named vectors, and with the public `visibility` that a search needs to see it.
+    A chunk that no search can see is not an index."""
+    seed_chunk(
+        qdrant,
+        embedder,
+        text,
+        collection=collection or rag_collection_name(),
+        file_path=file_path,
+        language=language,
+        point_id=file_path,
+        **payload,
     )
 
 
 def test_rag_search_replies_with_the_chunks_the_store_holds(
-    qdrant: FakeQdrantClient, embedder: FakeEmbedder, capsys: pytest.CaptureFixture[str]
+    qdrant: FakeQdrantClient, embedder: FakeEmbedder
 ) -> None:
     """The search embeds the query, finds the chunk whose vector is nearest, and names its file
-    and lines. The knowledge base is current, so the search prints no rebuild line."""
-    _index_chunk(qdrant, embedder, "where is the retry policy")
+    and lines. It reads the one RAG collection under its configured name."""
+    _hold_chunk(qdrant, embedder, "def retry_policy():\n    return 3\n")
     embedded_before = len(embedder.recorded_texts)
 
     reply = rag_search("where is the retry policy")
@@ -482,19 +489,32 @@ def test_rag_search_replies_with_the_chunks_the_store_holds(
     assert (
         "src/retry.py" in reply,
         "def retry_policy()" in reply,
-        "Rebuilding knowledge base" in capsys.readouterr().out,
         embedder.recorded_texts[embedded_before:],
-    ) == (True, True, False, [("where is the retry policy", True)])
+        {call[1][0] for call in qdrant.calls if call[0] == "search_points"},
+    ) == (True, True, [("where is the retry policy", True)], {rag_collection_name()})
 
 
-def test_rag_search_does_not_rebuild_a_bundled_knowledge_base(
-    qdrant: FakeQdrantClient, embedder: FakeEmbedder, capsys: pytest.CaptureFixture[str]
+def test_rag_search_names_a_missing_index_and_creates_none(
+    qdrant: FakeQdrantClient, embedder: FakeEmbedder
 ) -> None:
-    """Knowledge base articles come from the tree copy only (#4921), so search triggers no bundled rebuild."""
-    rag_search("where is the retry policy")
+    """A store with no RAG collection gives the reply that names the fix, which differs from the
+    reply for a search with no hit, and the search creates no collection."""
+    reply = rag_search("where is the retry policy")
 
-    assert "Rebuilding knowledge base" not in capsys.readouterr().out
-    assert qdrant.collections == {}
+    assert (reply, qdrant.collections) == (MESSAGES.rag.index_unavailable, {})
+
+
+@pytest.mark.parametrize("stale", ["devops_code", "devops_docs"])
+def test_rag_search_does_not_read_a_frozen_collection(
+    qdrant: FakeQdrantClient, embedder: FakeEmbedder, stale: str
+) -> None:
+    """The collections `devops_code` and `devops_docs` hold stale points since #8383. A store that
+    holds only one of them has no index, so the search finds none of its chunks."""
+    _hold_chunk(qdrant, embedder, "def retry_policy():\n", collection=stale)
+
+    reply = rag_search("where is the retry policy")
+
+    assert (reply, "src/retry.py" in reply) == (MESSAGES.rag.index_unavailable, False)
 
 
 def test_rag_search_passes_the_language_and_the_limit_to_the_store(
@@ -503,27 +523,17 @@ def test_rag_search_passes_the_language_and_the_limit_to_the_store(
     """Two chunks match the query equally. The `language` filter keeps the chunk in that language,
     and `top_k` caps the count of chunks."""
     query = "where is the retry policy"
-    for chunk_id, file_path, language in (
-        ("py", "src/retry.py", "python"),
-        ("go", "src/retry.go", "go"),
-        ("go2", "src/backoff.go", "go"),
+    for file_path, language in (
+        ("src/retry.py", "python"),
+        ("src/retry.go", "go"),
+        ("src/backoff.go", "go"),
     ):
-        qdrant.upsert_points(
-            "devops_code",
-            [
-                {
-                    "id": chunk_id,
-                    "vector": embedder.embed_query(query),
-                    "payload": {
-                        "file_path": file_path,
-                        "start_line": 1,
-                        "end_line": 2,
-                        "content": f"retry in {language}\n",
-                        "language": language,
-                        "embedding_model": embedder.model,
-                    },
-                }
-            ],
+        _hold_chunk(
+            qdrant,
+            embedder,
+            f"retry in {language} {file_path}\n",
+            file_path=file_path,
+            language=language,
         )
 
     by_language = rag_search(query, language="go")
@@ -536,10 +546,42 @@ def test_rag_search_passes_the_language_and_the_limit_to_the_store(
     ) == (False, True, 1)
 
 
+def test_rag_search_reads_the_scope_from_the_run_and_never_from_the_model(
+    qdrant: FakeQdrantClient, embedder: FakeEmbedder
+) -> None:
+    """The tool takes no project, so the model cannot name a private repository. A private chunk
+    shows only in a run whose task repository holds it (design decision 2 of #9636)."""
+    _hold_chunk(
+        qdrant, embedder, "public notes\n", file_path="docs/public.md", project_name="owner/open"
+    )
+    _hold_chunk(
+        qdrant,
+        embedder,
+        "private notes\n",
+        file_path="docs/private.md",
+        project_name="owner/closed",
+        visibility="private",
+    )
+
+    with repo_scope("owner/other"):
+        elsewhere = rag_search("notes")
+    with repo_scope("owner/closed"):
+        inside = rag_search("notes")
+
+    assert (
+        "docs/private.md" in elsewhere,
+        "docs/public.md" in elsewhere,
+        "docs/private.md" in inside,
+        "project" in inspect.signature(rag_search).parameters,
+    ) == (False, True, True, False)
+
+
 def test_rag_search_reports_an_empty_result(
     qdrant: FakeQdrantClient, embedder: FakeEmbedder
 ) -> None:
-    """A store with no chunk near the query gives the reply that names the query."""
+    """A collection with no chunk near the query gives the reply that names the query."""
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+
     assert rag_search("test query") == "No semantic matches found in vector store for: test query"
 
 

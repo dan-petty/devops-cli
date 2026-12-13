@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 from valkey.exceptions import ValkeyError
@@ -24,9 +24,11 @@ from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import brain_upkeep
+from devops_cli.roadmap.brain_audit import prime_brain_task_series, record_task_metrics
 from devops_cli.roadmap.request_plan import render_dry_run
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.brain_audit import BrainRunResult
     from devops_cli.roadmap.consolidate import Edges
     from devops_cli.roadmap.stores.store import RoadmapStore
 
@@ -67,27 +69,21 @@ def _execute_brain_task(
     try:
         brain_tier, devops_tier = brain_upkeep.open_brain_tiers()
     except ValkeyError as exc:
+        # No task runs, so count the failed start for `BrainTaskFailing` and keep the last
+        # success gauge as it is for `BrainTaskLate` (#9153).
+        prime_brain_task_series(target, task, start_gauges=False)
+        record_task_metrics(task, "tempfail")
         typer.echo(f"Valkey unavailable for brain {task}: {exc}", err=True)
         raise typer.Exit(code=CONST_EXIT_TEMPFAIL) from None
+    prime_brain_task_series(target, task)
 
-    consolidate_store, edges = _consolidate_inputs(task, target, mode)
-    if task == "repair":
-        res = brain_upkeep.run_repair(target, mode=mode, tier=brain_tier, devops_tier=devops_tier)
-    elif task == "consolidate":
-        res = brain_upkeep.run_consolidate(
-            target, mode=mode, tier=brain_tier, store=consolidate_store, edges=edges
-        )
-    elif task == "evaluate":
-        res = brain_upkeep.run_evaluate(target, mode=mode, tier=brain_tier)
-    else:
-        res = brain_upkeep.run_daily(
-            target,
-            mode=mode,
-            tier=brain_tier,
-            devops_tier=devops_tier,
-            consolidate_store=consolidate_store,
-            edges=edges,
-        )
+    try:
+        res = _run_brain_task(task, target, mode, brain_tier, devops_tier)
+    except Exception:
+        # The gauge is at the start time now, so `BrainTaskLate` stays quiet. Count the failed
+        # run so that `BrainTaskFailing` fires, then let the error end the command (#9153).
+        record_task_metrics(task, "tempfail")
+        raise
 
     if fmt is TableJsonFormat.JSON:
         write_stdout(json.dumps(res.__dict__))
@@ -95,6 +91,29 @@ def _execute_brain_task(
         print_success(f"brain {res.task}: mode={res.mode} result={res.result}")
     if res.exit_code != 0:
         raise typer.Exit(code=res.exit_code)
+
+
+def _run_brain_task(
+    task: str, target: str, mode: RowMode, brain_tier: Any, devops_tier: Any
+) -> BrainRunResult:
+    """Run the task of the command with the tiers that are open."""
+    consolidate_store, edges = _consolidate_inputs(task, target, mode)
+    if task == "repair":
+        return brain_upkeep.run_repair(target, mode=mode, tier=brain_tier, devops_tier=devops_tier)
+    if task == "consolidate":
+        return brain_upkeep.run_consolidate(
+            target, mode=mode, tier=brain_tier, store=consolidate_store, edges=edges
+        )
+    if task == "evaluate":
+        return brain_upkeep.run_evaluate(target, mode=mode, tier=brain_tier)
+    return brain_upkeep.run_daily(
+        target,
+        mode=mode,
+        tier=brain_tier,
+        devops_tier=devops_tier,
+        consolidate_store=consolidate_store,
+        edges=edges,
+    )
 
 
 def _consolidate_inputs(

@@ -169,7 +169,7 @@ def create_ollama_model(
         temperature: Model sampling temperature (0.0 - 2.0).
         max_tokens: Maximum output token budget.
         top_p: Nucleus sampling probability threshold.
-        reasoning_effort: Reasoning effort mode ('low', 'medium', 'high') for thinking models.
+        reasoning_effort: Reasoning effort mode (none, minimal, low, medium, high, xhigh or max) for thinking models.
         timeout: Network request timeout in seconds.
         openai_client: Optional custom AsyncOpenAI client.
         http_client: Optional custom HTTP client.

@@ -107,6 +107,7 @@ def test_fixture_ingest_writes_provenance_and_superseded_adr_and_skills(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=rag_dir,
     )
 
@@ -156,11 +157,14 @@ def test_default_search_excludes_changes_archive_and_fixtures(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=tmp_path / ".cache",
     )
     indexer.index_workspace(tmp_path, commit="deadbeef1234", visibility="public", force=True)
 
-    retriever = SemanticRetriever(qdrant=cast(Any, qdrant), embedder=embedder)
+    retriever = SemanticRetriever(
+        qdrant=cast(Any, qdrant), embedder=embedder, collection="devops_rag"
+    )
     results = retriever.search("deployment workflow", top_k=10, hybrid=False)
     returned_paths = {r.chunk.file_path for r in results}
 
@@ -188,6 +192,7 @@ def test_retriever_formats_provenance_fields_in_context(
                     "doc_type": "doc",
                     "category": "docs",
                     "project_name": "owner/repo",
+                    "visibility": "public",
                     "commit": "abc123def456",
                     "doc_class": "generated",
                     "generated_from": "src/devops_cli/main.py",
@@ -199,7 +204,9 @@ def test_retriever_formats_provenance_fields_in_context(
         ],
     )
 
-    retriever = SemanticRetriever(qdrant=cast(Any, qdrant), embedder=embedder)
+    retriever = SemanticRetriever(
+        qdrant=cast(Any, qdrant), embedder=embedder, collection="devops_rag"
+    )
     ctx = retriever.retrieve_context("adr generated status")
 
     assert ctx.has_results is True
@@ -224,6 +231,7 @@ def test_knowledge_base_indexed_only_from_tree_copy(
     indexer = WorkspaceIndexer(
         qdrant=cast(Any, qdrant),
         embedder=embedder,
+        collection="devops_rag",
         cache_dir=tmp_path / ".cache",
     )
     indexer.index_workspace(tree_dir, project="owner/tree-repo", visibility="public", force=True)

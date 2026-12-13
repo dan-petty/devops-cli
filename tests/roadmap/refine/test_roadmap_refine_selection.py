@@ -48,10 +48,12 @@ from tests.support.roadmap_refine import (
     REPO,
     SECOND,
     THIRD,
+    ApprovingVerifier,
     BodyReadCountingStore,
     MockLLMClient,
     comment_bodies,
     proposal_calls,
+    record_alternatives_check,
     refine_round,
     require_item,
     seed_item,
@@ -167,6 +169,7 @@ def test_a_ready_item_refine_finds_not_ready_goes_back_to_new_and_then_waits_on_
     one owner question asks a person about the suspected block, which the frame names in the
     section. The labels hold the Status, so the frame holds no Status sentence (#6196). The next
     round leaves the item waiting on that person (#1515, #1758, #3077)."""
+    store.seed_visibility(is_private=True)
     number = seed_item(store, CONST_ROADMAP_STATUS_READY, "P1-High", milestone=SECOND)
     blocked = RefinementProposal(
         existing_tool=NO_OPEN_TOOL,
@@ -248,9 +251,17 @@ def test_a_changed_section_under_item_takes_a_round(
     """`--item` refines an item whose section does not hash as the record: it makes one model call
     and plans a new section, in place of the edit step that it took before (#8478)."""
     number = _changed_section_item(store)
+    record_alternatives_check(store, number, "none")
     llm = MockLLMClient()
 
-    plan = plan_refine(store, repo=REPO, source=git_repo, item_number=number, model=llm)
+    plan = plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        item_number=number,
+        model=llm,
+        verifier=ApprovingVerifier(),
+    )
     refined = plan.refined_items[0]
     _, section = extract_section_and_outside(refined.new_body)
 

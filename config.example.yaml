@@ -97,7 +97,7 @@ ai:
   # Claude examples:  claude-opus-4-5, claude-sonnet-4-5
   # Copilot/OpenAI:   gpt-4o, gpt-4o-mini
   model: qwen3.8:27b
-  # reasoning_effort: low  # Reasoning effort level: low | medium | high
+  # reasoning_effort: low  # Reasoning effort level: none, minimal, low, medium, high, xhigh or max
   # supports_reasoning: false  # Set true if model natively supports reasoning / thinking parameters
 
   # `model` and `tasks.*.model` name generative models. They write plans, comments, code and
@@ -157,7 +157,6 @@ ai:
   rag:
     enabled: true
     top_k: 5
-    score_threshold: 0.35
 
   # Per-task model & server overrides (chat, metadata, analysis, compose, embedding, implement,
   # and one task for each model role of a roadmap job, such as refine)

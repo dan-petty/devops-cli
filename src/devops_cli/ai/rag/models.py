@@ -34,20 +34,13 @@ class CodeChunk(BaseModel):
 
 
 class SearchResult(BaseModel):
-    """A single vector search result with similarity score and chunk payload."""
+    """A single search result: the chunk and its score, which is a fused RRF score for a hybrid
+    search and a cosine similarity for a dense one."""
 
     model_config = ConfigDict(frozen=False)
 
     chunk: CodeChunk
     score: float
-    vector_score: float = 0.0
-    fused_score: float | None = None
-    rerank_score: float | None = None
-    rank_factors: dict[str, float] = Field(default_factory=dict)
-
-    def model_post_init(self, __context: Any) -> None:
-        if "vector_score" not in self.model_fields_set:
-            self.vector_score = self.score
 
 
 class RAGContext(BaseModel):
@@ -78,15 +71,3 @@ class RAGContext(BaseModel):
             bool(r.chunk.file_path and r.chunk.content and r.chunk.start_line <= r.chunk.end_line)
             for r in self.results
         )
-
-
-class IndexStats(BaseModel):
-    """Summary statistics for a vector collection."""
-
-    model_config = ConfigDict(frozen=False)
-
-    collection_name: str
-    total_vectors: int = 0
-    vector_size: int = 0
-    indexed_files: int = 0
-    last_indexed_at: str | None = None

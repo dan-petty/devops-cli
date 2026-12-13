@@ -547,6 +547,28 @@ def test_doc_generator_configuration_docs(generator: DocGenerator) -> None:
     assert "| Option | Type | Default | Environment Variable | Description |" in content
 
 
+def test_the_generated_pages_name_each_accepted_reasoning_effort(
+    generator: DocGenerator,
+) -> None:
+    """Verify `CONFIGURATION.md` and `ENV_VARS.md` name each level of
+    `openai.types.shared.ReasoningEffort`, so a user reads the accepted values of a reasoning
+    effort setting (#9465)."""
+    from typing import get_args
+
+    from openai.types.shared import ReasoningEffort
+
+    from devops_cli.config.env import get_all_env_var_specs
+
+    levels = get_args(get_args(ReasoningEffort)[0])
+    configuration = generator.generate_configuration_docs()
+    env_vars = generator.render_env_vars_markdown(get_all_env_var_specs())
+
+    assert (
+        all(level in configuration for level in levels),
+        all(level in env_vars for level in levels),
+    ) == (True, True)
+
+
 def test_the_configuration_page_names_the_generate_command(generator: DocGenerator) -> None:
     """The configuration page names the command that makes a credential which no person chooses,
     and the command that writes the cluster Secrets that read it (#3998)."""

@@ -49,27 +49,6 @@ def get_knowledge_base_dir() -> Path:
     return _KB_DIR
 
 
-def knowledge_base_digest(kb_dir: Path | None = None) -> str:
-    """Compute SHA-256 digest over sorted relative paths and contents of the bundled knowledge base."""
-    import hashlib
-
-    base = (kb_dir or get_knowledge_base_dir()).resolve()
-    if not base.is_dir():
-        return ""
-    hasher = hashlib.sha256()
-    files = sorted(p for p in base.rglob("*") if p.is_file() and not p.name.startswith("."))
-    for p in files:
-        rel_posix = p.relative_to(base).as_posix()
-        hasher.update(rel_posix.encode("utf-8"))
-        hasher.update(b"\0")
-        try:
-            hasher.update(p.read_bytes())
-        except OSError as exc:
-            logger.debug("Failed reading KB file %s for digest: %s", p, exc)
-        hasher.update(b"\0")
-    return hasher.hexdigest()
-
-
 def list_knowledge_base_articles(category: str | None = None) -> list[Path]:
     """Discover all markdown articles in the bundled knowledge base.
 
@@ -97,29 +76,6 @@ def list_knowledge_base_articles(category: str | None = None) -> list[Path]:
             articles.append(p)
 
     return sorted(articles)
-
-
-def load_kb_article(relative_path: str) -> str | None:
-    """Load the contents of a specific knowledge base markdown article.
-
-    Args:
-        relative_path: Relative path within knowledge_base.
-
-    Returns:
-        Article text content, or None if the article is not found or path escapes KB root.
-    """
-    kb_dir = get_knowledge_base_dir()
-    kb_resolved = kb_dir.resolve()
-    target = (kb_resolved / relative_path).resolve()
-
-    if not target.is_relative_to(kb_resolved) or not target.is_file():
-        return None
-
-    try:
-        return target.read_text(encoding="utf-8")
-    except OSError as exc:
-        logger.debug("Failed reading knowledge base article %s: %s", relative_path, exc)
-        return None
 
 
 class KnowledgeBaseStats(BaseModel):
@@ -784,9 +740,7 @@ __all__ = [
     "get_knowledge_base_dir",
     "get_knowledge_base_stats",
     "kb_metadata_problems",
-    "knowledge_base_digest",
     "list_knowledge_base_articles",
-    "load_kb_article",
     "load_matched_kb_manuals",
     "parse_manual_front_matter",
     "reset_uv_lock_cache",

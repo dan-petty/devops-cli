@@ -410,6 +410,51 @@ def test_an_agent_run_with_many_requests_is_one_plan_call_and_a_first_pass(
     assert not {"returns", "verify_rounds", "groups", "findings", "trace"} & set(fields)
 
 
+def test_the_usage_of_the_outcome_reaches_the_result_line_and_a_run_with_none_adds_nothing(
+    store: InMemoryRoadmapStore,
+    gate_repo: StageRepo,
+    tmp_path: Path,
+    config: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The line holds `cost_usd_micros`, `models`, the input token counts, `model` and `route` of
+    the outcome, as the line of refine does, and holds none of them for an outcome without (#9645)."""
+    config(roadmap={"stage": {"job": JOB}})
+    now = datetime.now(UTC)
+    usage = {
+        "cost_usd_micros": 4200,
+        "models": 1,
+        "input_tokens_p50": 900,
+        "input_tokens_max": 1500,
+        "model": "served-model",
+        "route": "gateway/route",
+    }
+    with_usage = prepare_run(store, gate_repo, tmp_path / "with", now=now)
+    _check_out(store, with_usage[1], now)
+    hand_over(
+        with_usage[0],
+        plan_files(now.date()),
+        outcome={"end": "ended", "requests": 2, **usage},
+    )
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        publish_stage_job(store, with_usage[0], repo=STAGE_REPO, item=with_usage[1], now=now)
+
+    (fields,) = result_fields(caplog)
+    assert {key: fields[key] for key in usage} == {key: str(value) for key, value in usage.items()}
+
+    caplog.clear()
+    without, number = prepare_run(store, gate_repo, tmp_path / "without", now=now)
+    _check_out(store, number, now)
+    hand_over(without, plan_files(now.date()), outcome={"end": "ended", "requests": 2})
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        publish_stage_job(store, without, repo=STAGE_REPO, item=number, now=now)
+
+    (fields,) = result_fields(caplog)
+    assert not set(usage) & set(fields)
+
+
 def test_an_outcome_file_that_publish_refuses_gives_no_model_calls(
     store: InMemoryRoadmapStore,
     gate_repo: StageRepo,

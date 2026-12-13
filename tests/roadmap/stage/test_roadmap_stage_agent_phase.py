@@ -156,6 +156,40 @@ def test_an_edit_with_no_check_ends_unverified_and_hands_over_the_patch(
     )
 
 
+def _raise_setup(*_args: object, **_kwargs: object) -> None:
+    raise RoadmapStageError("no workspace")
+
+
+def test_the_outcome_holds_the_model_and_the_cost_of_the_run(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
+) -> None:
+    """The outcome carries the usage that the spend hook tallied, for the result line (#9645)."""
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+
+    outcome = _agent(folders, ModelScript(say("done")))
+
+    assert outcome is not None
+    assert outcome.models == 1
+    assert outcome.model
+    assert outcome.cost_usd_micros is not None
+    assert outcome.input_tokens_max is not None
+
+
+def test_a_run_with_no_model_request_holds_no_usage_field(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
+) -> None:
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    script = ModelScript(say("done"))
+    with pytest.MonkeyPatch.context() as patch:
+        fail_the_github_lookup(patch)
+        patch.setattr("devops_cli.roadmap.stage.stage_job_phases._ready_workspace", _raise_setup)
+        outcome = run_stage_agent(folders, model=script.model())
+
+    assert outcome is not None
+    assert outcome.end is StageEnd.SETUP
+    assert (outcome.cost_usd_micros, outcome.model, outcome.models) == (None, None, None)
+
+
 def test_a_script_that_writes_a_plan_file_ends_the_run_and_the_patch_holds_the_file(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
 ) -> None:
