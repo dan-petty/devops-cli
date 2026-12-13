@@ -14,6 +14,7 @@ import itertools
 import re
 import string
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Final
 
@@ -38,6 +39,11 @@ _VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
     {"$__rate_interval", "$__interval", "${__rate_interval}", "${__interval}"}
 )
 _LEGEND_LABEL_RE: Final = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
+# The metrics of the product carry this prefix, so a label that one of them lacks is a defect
+# of this project (#9228).
+_PRODUCT_METRIC_PREFIX: Final[str] = "devops_cli_"
+# The label names of one metric, read from Prometheus, or None when the metric is not checked.
+LabelNames = Callable[[str], frozenset[str] | None]
 ALLOWED_SERIES_HEX_COLORS: Final[tuple[str, ...]] = (
     str(tokens("light")["color-data-cat-1"]).lower(),
     str(tokens("light")["color-data-cat-2"]).lower(),
@@ -747,8 +753,63 @@ def _check_structure(dashboard: Dashboard) -> list[DashboardLintIssue]:
     return issues
 
 
-def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
-    """Run the static checks of a dashboard. An upstream copy keeps its published style."""
+def _memoized(label_names: LabelNames) -> LabelNames:
+    """Read each metric once, so a metric that several panels select costs one read."""
+    cache: dict[str, frozenset[str] | None] = {}
+
+    def lookup(metric: str) -> frozenset[str] | None:
+        if metric not in cache:
+            cache[metric] = label_names(metric)
+        return cache[metric]
+
+    return lookup
+
+
+def _live_label_issues(
+    dashboard_uid: str, panel: Panel, label_names: LabelNames
+) -> list[DashboardLintIssue]:
+    """Report each `=` or `=~` matcher of `panel` on a label that its metric does not carry."""
+    from devops_cli.prometheus.promql import selectors
+
+    issues: list[DashboardLintIssue] = []
+    for query in panel.targets:
+        if _effective_datasource(query, panel).type != CONST_GRAFANA_DEFAULT_DATASOURCE_TYPE:
+            continue
+        for selector in selectors(query.expr):
+            if selector.metric is None or not selector.metric.startswith(_PRODUCT_METRIC_PREFIX):
+                continue
+            names = label_names(selector.metric)
+            if not names:
+                continue
+            issues.extend(
+                _issue(
+                    "error",
+                    f"Dashboard {dashboard_uid!r} panel {panel.title!r}: metric "
+                    f"{selector.metric} has no label {label!r}; the matcher selects no series",
+                    panel.title,
+                )
+                for label in sorted(selector.positive_labels - names)
+            )
+    return issues
+
+
+def _check_live_labels(
+    dashboard_uid: str, panels: list[Panel], label_names: LabelNames
+) -> list[DashboardLintIssue]:
+    """Report each matcher on a label that Prometheus does not return for its metric (#9228)."""
+    return [
+        issue for panel in panels for issue in _live_label_issues(dashboard_uid, panel, label_names)
+    ]
+
+
+def lint_dashboard(
+    dashboard: Dashboard, *, label_names: LabelNames | None = None
+) -> DashboardLintReport:
+    """Run the static checks of a dashboard. An upstream copy keeps its published style.
+
+    With `label_names`, also report each matcher on a label that the metric does not carry.
+    The caller reads the label names, so this function sends no request itself.
+    """
     all_panels = _flatten_panels(dashboard.panels)
     issues: list[DashboardLintIssue] = []
     issues.extend(_check_identity(dashboard))
@@ -759,6 +820,8 @@ def lint_dashboard(dashboard: Dashboard) -> DashboardLintReport:
         issues.extend(_check_structure(dashboard))
         issues.extend(_check_design(all_panels))
     issues.extend(_check_datasources(all_panels))
+    if label_names is not None:
+        issues.extend(_check_live_labels(dashboard.uid, all_panels, _memoized(label_names)))
 
     return DashboardLintReport(
         dashboard_uid=dashboard.uid,
@@ -778,7 +841,9 @@ def load_dashboard(payload: dict[str, Any]) -> Dashboard:
     return Dashboard.model_validate(body)
 
 
-def lint_dashboard_file(path: Path) -> DashboardLintReport:
+def lint_dashboard_file(
+    path: Path, *, label_names: LabelNames | None = None
+) -> DashboardLintReport:
     """Load and lint a dashboard JSON file."""
     import json
 
@@ -796,7 +861,7 @@ def lint_dashboard_file(path: Path) -> DashboardLintReport:
             issues=[_issue("error", "Dashboard JSON root is not an object")],
         )
 
-    report = lint_dashboard(load_dashboard(payload))
+    report = lint_dashboard(load_dashboard(payload), label_names=label_names)
     report.source_file = path.name
     return report
 
@@ -823,9 +888,15 @@ def _check_shared_uids(reports: list[DashboardLintReport]) -> None:
             )
 
 
-def lint_dashboard_files(paths: list[Path]) -> list[DashboardLintReport]:
-    """Lint each dashboard file, then check the set for uids two files share."""
-    reports = [lint_dashboard_file(path) for path in paths]
+def lint_dashboard_files(
+    paths: list[Path], *, label_names: LabelNames | None = None
+) -> list[DashboardLintReport]:
+    """Lint each dashboard file, then check the set for uids two files share.
+
+    With `label_names`, one read answers for each distinct metric of the whole set.
+    """
+    lookup = _memoized(label_names) if label_names is not None else None
+    reports = [lint_dashboard_file(path, label_names=lookup) for path in paths]
     _check_shared_uids(reports)
     return reports
 

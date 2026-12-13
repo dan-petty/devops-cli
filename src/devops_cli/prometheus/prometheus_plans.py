@@ -7,7 +7,20 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from devops_cli.config.settings import load_settings
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.http.urls import service_base_url
+
+
+def dry_run_base_url() -> str:
+    """Return the Prometheus base URL safely for dry-run request planning."""
+    settings = load_settings()
+    if settings.prometheus.url:
+        try:
+            return service_base_url(settings.prometheus.url, "prometheus.url")
+        except ValueError:
+            pass
+    return "https://prometheus.example.com"
 
 
 def plan_prometheus_query(
@@ -57,6 +70,16 @@ def plan_prometheus_analyze(
         PlannedRequest(
             method="GET",
             target=target,
+        )
+    ]
+
+
+def plan_prometheus_labels(base_url: str, selector: str, start: str) -> list[PlannedRequest]:
+    """Generate planned requests for a read of the label names of one selector."""
+    return [
+        PlannedRequest(
+            method="GET",
+            target=f"{base_url}/api/v1/labels?match[]={quote(selector)}&start={quote(start)}",
         )
     ]
 

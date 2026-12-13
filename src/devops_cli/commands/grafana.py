@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections import Counter
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 import typer
 
@@ -20,7 +21,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
-from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.grafana.client import DashboardSyncResult, GrafanaClient
 from devops_cli.grafana.grafana_plans import (
     plan_grafana_alerts,
@@ -31,6 +32,7 @@ from devops_cli.grafana.grafana_plans import (
     plan_grafana_datasources,
     plan_grafana_search,
 )
+from devops_cli.grafana.linter import LabelNames
 from devops_cli.http.egress import configured_level
 from devops_cli.http.urls import service_base_url
 from devops_cli.lang import ERRORS, HELP, MESSAGES
@@ -50,6 +52,11 @@ from devops_cli.output import (
     write_json_file,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+from devops_cli.prometheus.client import PrometheusClient, format_unix_timestamp
+from devops_cli.prometheus.prometheus_plans import dry_run_base_url, plan_prometheus_labels
+
+# The live dashboard lint reads the label names of each metric over this window.
+_LIVE_LABEL_WINDOW_SECONDS: Final[float] = 7 * 86400.0
 
 # A refusal at the connect ends each command with its message and no traceback.
 app = new_typer(help=HELP.grafana.app, no_args_is_help=True)
@@ -401,31 +408,8 @@ def _print_lint_results(reports: list[DashboardLintReport]) -> None:
     )
 
 
-@dashboards_app.command("lint")
-@dry_run_class("no-external-request")
-def dashboards_lint(
-    paths: Annotated[
-        list[Path] | None, typer.Argument(help=HELP.grafana.lint_path, show_default=False)
-    ] = None,
-    k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
-) -> None:
-    """Statically check dashboard JSON for layout, query, and binding defects.
-
-    Catches overlapping panels, duplicate ids, unbound datasources, malformed PromQL, and a
-    uid two dashboards share before a dashboard reaches Grafana, where the only symptom is a
-    blank, wrong, or overwritten dashboard. With no path, lints the environment and the
-    product dashboard folders together, so a uid that two folders share is an error too.
-    A dashboard with a `gnetId` or the tag `upstream` is an upstream copy: it gets no color,
-    fill or unit finding.
-    """
-    from devops_cli.grafana import lint_dashboard_files
-
-    targets = paths or list(_default_dashboard_dirs(k8s_dir))
+def _dashboard_files(targets: list[Path]) -> list[Path]:
+    """Return the dashboard JSON files of each target path."""
     files: list[Path] = []
     for path in targets:
         target = path.resolve()
@@ -436,6 +420,78 @@ def dashboards_lint(
         else:
             print_error(ERRORS.grafana.dashboards_not_found.format(path=path), prefix=False)
             raise typer.Exit(1)
+    return files
+
+
+def _live_label_start() -> str:
+    """The start of the window of the live label read: 7 days before now."""
+    return format_unix_timestamp(time.time() - _LIVE_LABEL_WINDOW_SECONDS)
+
+
+def _live_label_reader(client: PrometheusClient) -> LabelNames:
+    """A reader of the label names of each metric over one window, as the linter takes them."""
+    start = _live_label_start()
+    return lambda metric: frozenset(client.label_names(metric, start=start))
+
+
+def _live_lint_reports(files: list[Path]) -> list[DashboardLintReport]:
+    """Lint each dashboard file, and read the label names of its metrics from Prometheus."""
+    from devops_cli.commands.prometheus import _base_url, _prometheus
+    from devops_cli.grafana import lint_dashboard_files
+
+    settings = load_settings()
+    with _prometheus(settings, _base_url(settings)) as client:
+        return lint_dashboard_files(files, label_names=_live_label_reader(client))
+
+
+def _planned_label_reads(files: list[Path]) -> list[PlannedRequest]:
+    """Plan one label read for each distinct metric that a live lint of `files` would read."""
+    from devops_cli.grafana import lint_dashboard_files
+
+    metrics: list[str] = []
+
+    def record(metric: str) -> None:
+        metrics.append(metric)
+
+    lint_dashboard_files(files, label_names=record)
+    base = dry_run_base_url()
+    return [
+        request
+        for metric in metrics
+        for request in plan_prometheus_labels(base, metric, _live_label_start())
+    ]
+
+
+@dashboards_app.command("lint")
+@dry_run_class("request-plan")
+def dashboards_lint(
+    paths: Annotated[
+        list[Path] | None, typer.Argument(help=HELP.grafana.lint_path, show_default=False)
+    ] = None,
+    k8s_dir: Annotated[Path | None, typer.Option("--k8s-dir", help=HELP.k8s.k8s_dir)] = None,
+    live: Annotated[bool, typer.Option("--live", help=HELP.grafana.lint_live)] = False,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.options.json_output)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
+) -> None:
+    """Check dashboard JSON for layout, query, and binding defects.
+
+    The lint is static unless `--live` is set. It catches overlapping panels, duplicate ids,
+    unbound datasources, malformed PromQL, and a uid two dashboards share before a dashboard
+    reaches Grafana, where the only symptom is a blank, wrong, or overwritten dashboard. With
+    no path, lints the environment and the product dashboard folders together, so a uid that
+    two folders share is an error too. A dashboard with a `gnetId` or the tag `upstream` is an
+    upstream copy: it gets no color, fill or unit finding. With `--live`, the lint also reads
+    the label names of each `devops_cli_` metric from Prometheus and reports each `=` or `=~`
+    matcher on a label that the metric does not have.
+    """
+    from devops_cli.grafana import lint_dashboard_files
+
+    targets = paths or list(_default_dashboard_dirs(k8s_dir))
+    files = _dashboard_files(targets)
 
     if not files:
         print_warning(
@@ -443,7 +499,11 @@ def dashboards_lint(
         )
         return
 
-    reports = lint_dashboard_files(files)
+    if live and (dry_run or is_dry_run()):
+        render_request_plan("devops grafana dashboards lint", _planned_label_reads(files))
+        return
+
+    reports = _live_lint_reports(files) if live else lint_dashboard_files(files)
 
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
