@@ -41,9 +41,10 @@ None.
 - Code: `src/devops_cli/roadmap/steps/docs_audit.py`,
   `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/job_probe.py`.
 - Tests: `tests/roadmap/steps/test_roadmap_step_docs_audit.py`,
-  `tests/server/test_server_docs_audit_push.py`. No change to
-  `tests/roadmap/test_runner_unit_args.py` or `tests/roadmap/test_roadmap_job_probe.py`; both
-  call the builder with no head, and the probe test still asserts a distinct probe name.
+  `tests/server/test_server_docs_audit_push.py`,
+  `tests/roadmap/test_roadmap_job_probe.py` (a new test: the docs-audit probe name differs from
+  the push Job name). No change to `tests/roadmap/test_runner_unit_args.py`; it calls the builder
+  with no head.
 - Documents: `docs/ROUTINE_TASKS.md` (the push trigger text).
 - No dependency, manifest or cluster change. The Job size stays `RUNNER_SIZES[0]`.
 

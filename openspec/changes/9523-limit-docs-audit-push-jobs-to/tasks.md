@@ -5,10 +5,11 @@
 Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit.py`,
 `src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/job_probe.py`,
 `src/devops_cli/github/repo_ref.py`, `tests/roadmap/steps/test_roadmap_step_docs_audit.py`,
-`tests/server/test_server_docs_audit_push.py`. Changes:
-`src/devops_cli/roadmap/steps/docs_audit.py`, `src/devops_cli/server/routes/webhooks.py`,
-`src/devops_cli/roadmap/job_probe.py`, `tests/roadmap/steps/test_roadmap_step_docs_audit.py`,
-`tests/server/test_server_docs_audit_push.py`.
+`tests/server/test_server_docs_audit_push.py`, `tests/roadmap/test_roadmap_job_probe.py`.
+Changes: `src/devops_cli/roadmap/steps/docs_audit.py`,
+`src/devops_cli/server/routes/webhooks.py`, `src/devops_cli/roadmap/job_probe.py`,
+`tests/roadmap/steps/test_roadmap_step_docs_audit.py`,
+`tests/server/test_server_docs_audit_push.py`, `tests/roadmap/test_roadmap_job_probe.py`.
 
 - [ ] 1.1 Add the failing tests. In `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, import
   `RepoRef` and `ServiceRow` from `devops_cli.github.repo_ref`, and assert that
@@ -24,7 +25,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit.py`,
   `RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")`. Add a test that calls
   `launch_docs_audit(REPO, jobs=ClusterJobs())` twice, and assert that both calls return that
   name and the fake cluster holds one Job.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/server/test_server_docs_audit_push.py`
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/server/test_server_docs_audit_push.py tests/roadmap/test_roadmap_job_probe.py`
 - [ ] 1.2 Add `_PUSH_INPUT_KEY: Final[str] = "push"` near `_JOB_NAME` in
   `src/devops_cli/roadmap/steps/docs_audit.py`. Change `docs_audit_unit` to
   `docs_audit_unit(repo: str)` and set `name=ref.unit_name(ServiceRow.DOCS_AUDIT,
