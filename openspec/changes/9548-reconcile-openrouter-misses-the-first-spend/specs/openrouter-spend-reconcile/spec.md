@@ -30,7 +30,7 @@ The command MUST exit 0 when the gateway spend of each model is within 5 percent
 
 #### Scenario: A low-spend day whose series are new
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11`, with the billed `usage` `0.0916` USD of `deepseek/deepseek-v4.1-flash` and `0.8422` USD of `deepseek/deepseek-v4.1-flash-1017`, and the gateway spend `0.1283` USD and `0.8419` USD.
-- **THEN** The command exits 0, and its output holds no `[GATEWAY OUT OF BAND]` line for `deepseek/deepseek-v4.1-flash-1017`.
+- **THEN** The command exits 0, and the JSON output has `gateway_within_band` true for `deepseek/deepseek-v4.1-flash-1017`.
 
 ### Requirement: The gateway check is one-sided for an upper-bound price
 A model whose price records an upper bound SHALL fail the gateway check only when its gateway spend is less than its billed `usage` by more than `max(0.01 USD, 5% of billed usage)`. A gateway spend above the billed cost SHALL pass, because the gateway records the ceiling on purpose. A model with an exact price SHALL fail on both sides.
@@ -49,4 +49,4 @@ A model whose price records an upper bound SHALL fail the gateway check only whe
 
 #### Scenario: A shortfall of a low-spend day
 - **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11` and the gateway spend `0.7768` USD of `deepseek/deepseek-v4.1-flash-1017` against its billed `usage` `0.8422` USD
-- **THEN** The command exits 1, and its output holds the line `[GATEWAY OUT OF BAND]` for `deepseek/deepseek-v4.1-flash-1017`
+- **THEN** The command exits 1, and the JSON output has `gateway_within_band` false for `deepseek/deepseek-v4.1-flash-1017`
