@@ -12,7 +12,7 @@ from tests.support.fakes.qdrant import ServedQdrant, serving_qdrant
 
 pytestmark = pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection")
 
-COLLECTION = "devops_docs"
+COLLECTION = "devops_rag"
 POINT = {"id": 1, "vector": [1.0, 0.0], "payload": {"file_path": "docs/README.md"}}
 
 

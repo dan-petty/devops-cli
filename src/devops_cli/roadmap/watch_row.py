@@ -171,6 +171,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_CONFLICTED_PULLS,
     ROADMAP_PERSON_CAUSE_INFLOW_TOTAL,
     emit,
+    prime_counter,
 )
 
 logger = logging.getLogger(__name__)
@@ -1463,6 +1464,7 @@ def watch_round(
         return dry_res
 
     current_time = now or datetime.now(UTC)
+    prime_counter(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL, [{"repo": repo, "cause": "watch_cycles"}])
     owner, name = repo.split("/", 1)
     default_branch = "main"
 

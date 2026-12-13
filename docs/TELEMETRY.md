@@ -78,9 +78,8 @@ the last sample of its series is refused. The `/metrics` scrape gets no such sam
 The Service starts each label set of its counters at zero (#3495), and disables
 `_created` series at start through `prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
-no `_created` line. The exception is
-`devops_cli_service_identity_refused_total`: its label set starts with the
-first refusal. A pod loses a count that it makes before its first scrape, because
+no `_created` line. The identity refusal counter starts at zero for the identity of
+the App (#9153). A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row` and `result`.
@@ -168,7 +167,6 @@ writes by name.
 | `devops_cli_ai_lens_total` | Counter | `1` | Persona lens selections, by caller (chat), lens (one of the six Persona values or none) and source: flag, rule or default. |
 | `devops_cli_rag_query_duration_ms` | Histogram | `ms` | RAG retrieval time, by stage: embedding, search, ranking, or total for the whole query. |
 | `devops_cli_qdrant_retries_total` | Counter | `1` | Qdrant requests retried after a transient error, by operation and error type. |
-| `devops_cli_rag_points` | Gauge | `1` | Points stored in RAG vector collections, by collection. |
 | `devops_cli_github_requests_total` | Counter | `1` | GitHub requests the rate limiter paced, each attempt and retry once, by resource, method, status, repo and row. The resource is the rate limit resource the request spends, such as core, graphql or search. The method is the HTTP method; a GraphQL request is a POST, and a gh command other than gh api is a POST when it writes and a GET when it reads. The status is the HTTP status of the answer, such as 200 or 304. It is none for a gh command or for an attempt that got no answer. The repo is the repository of the roadmap Service worker that sent the request, one of service.repos, and the row is the job row that sent it, such as metrics, intake, refine or alternatives, or the loop of the Service: poll or webhook for the own reads of a round, and idle_check for the read of the open work after a round (#6012). Each is other outside a worker, and a request of a worker always names a row. A gh command and a request of the GitHub session both count. A gh command counts once, also when gh reads many pages for it; devops gh api --paginate reads a REST GET through the GitHub session, so each page counts. The counter holds every attempt. The request budget of the Service leaves out the attempts with status 304, as GitHub does not count them against its rate limit. |
 | `devops_cli_github_throttle_wait_seconds` | Histogram | `s` | Time devops-cli waited before it sent a refused GitHub request again, by resource: one observation for each throttle. GitHub refused the request with a rate limit, or the GitHub session got a 5xx for a read or a safe write. |
 | `devops_cli_github_graphql_points_total` | Counter | `1` | GraphQL points that GitHub reported each answer cost in its rateLimit field. |
@@ -199,7 +197,7 @@ writes by name.
 | `devops_cli_roadmap_tool_answer_chars` | Histogram | `{char}` | Characters in the answer of each tool call of the roadmap agents that run tools, after the cut of the tool, by tool, row and toolset. The text of a refusal counts. A call that got no answer adds no observation. |
 | `devops_cli_roadmap_tool_calls_per_run` | Histogram | `{call}` | Tool calls of each run of the roadmap agents that run tools, by row and toolset. A run that raised because a model call failed adds no observation. |
 | `devops_cli_roadmap_tool_limit_hits_total` | Counter | `1` | Runs of the roadmap agents that run tools whose tools ended on a limit, by row, toolset and limit. The limit calls means fewer tool calls were left than a turn needs. The limit requests means one model request was left. The limit window means the messages filled the context window. One count for each run. |
-| `devops_cli_roadmap_tool_cuts_total` | Counter | `1` | Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, and map for CONST_ROADMAP_STAGE_MAP_MAX_FILES. An answer that no cap cut adds nothing. |
+| `devops_cli_roadmap_tool_cuts_total` | Counter | `1` | Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, map for CONST_ROADMAP_STAGE_MAP_MAX_FILES, and output_limits for the ToolOutputLimits of a Coder run. An answer that no cap cut adds nothing. |
 | `devops_cli_roadmap_item_age_seconds` | Gauge | `s` | Age of the oldest open roadmap item in each phase, by repo and phase. The age is the time since the event that set the phase. Zero when no item is in the phase. |
 | `devops_cli_roadmap_oldest_item_number` | Gauge | `1` | Issue number of the oldest open roadmap item in each pair of repo and phase. The pair is the one that devops_cli_roadmap_item_age_seconds reports. Zero when no item is in the phase. |
 | `devops_cli_roadmap_items` | Gauge | `1` | Open roadmap items counted by repo and phase, from the listing snapshot. A label set that goes away gets 0 once. |
@@ -232,7 +230,7 @@ writes by name.
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
 | `devops_cli_brain_first_reads_total` | Counter | `1` | First brain reads of alternatives checks (#7388) and items whose first entry brain-sync wrote (#4676), by row and result (answered, partial or none for a check read; no result label for a sync count). |
 | `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
-| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. |
+| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. Before the first successful run of the task, the gauge holds the process start time (#9153). |
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
 | `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
 | `devops_cli_brain_undurable_entries` | Gauge | `1` | Missing insights observed in tracker comments but absent from Valkey (#4687), by repo. |

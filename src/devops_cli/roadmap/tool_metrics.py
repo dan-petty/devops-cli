@@ -3,25 +3,38 @@
 `observe_tool_calls` counts each call of the agent of a job as it runs: the stage job and the
 agent of implement and fix-checks use it.
 
-A run of the stage planner or of its verifier calls read-only tools. `start_run` adds 0 to
-`devops_cli_roadmap_tool_calls_total` for each tool of the toolset before the run calls any, so a
-tool that no run calls keeps a series, and an alert can find it. `end_run` sends what the
-`RunTrace` of the run holds: one count and one answer size for each call, the calls of the run, and
-the limit that ended its tools.
+The agent of those jobs is `Coder`, which gives the persistent `shell` tool of the harness to the
+model. `observe_tool_calls` registers `hooks.on.event(CommandFinishedEvent)` and takes the outcome
+of a `shell` call from that event and its `tool_call_id`, not from the text of its result: an
+`exit_code` other than 0 is `exit_nonzero`, a `None` exit code of a foreground call is `timeout`,
+and a `None` exit code of a background call is `ok`.
+
+`start_run` adds 0 to `devops_cli_roadmap_tool_calls_total` for each tool that the run offers,
+before the run calls one, so a tool that no run calls keeps a series, and an alert can find it.
+The same hooks send the run series of a Coder run: `devops_cli_roadmap_tool_answer_chars` with the
+size that the model reads, which is the size after `ToolOutputLimits` of the harness reduced the
+answer, `devops_cli_roadmap_tool_cuts_total` with `output_limits` for each answer that
+`ToolOutputLimits` reduced, `devops_cli_roadmap_tool_calls_per_run` with the calls of the run, and
+the limit that ended its tools. They do not call `end_run`, because `end_run` counts each call
+again.
+
+`end_run` sends the same series from the `RunTrace` of a run that records its own calls, such as
+the investigation of refine.
 
 Each label has a closed set of values: the tools of the registry, the job row, the toolset, the
-three outcomes and the three limits. The label for the job row is `row`: the collector sets the
-label `job` from the resource and loses a data point attribute of that name.
+four outcomes, the eight error classes and the limits. The label for the job row is `row`: the
+collector sets the label `job` from the resource and loses a data point attribute of that name.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from pydantic import ValidationError
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import AgentRunResult, ModelRetry, RunContext
 from pydantic_ai.capabilities import (
     Hooks,
     RawToolArgs,
@@ -36,10 +49,11 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.messages import ToolCallPart
 from pydantic_ai.tools import ToolDefinition
-from pydantic_ai_harness.shell import SHELL_TOOL_NAMES
+from pydantic_ai_harness.shell import SHELL_TOOL_NAMES, CommandFinishedEvent
+from pydantic_ai_harness.wrap_up_at_limits import LimitName, wrapped_up_by
 from typer._click.exceptions import UsageError
 
-from devops_cli.roadmap.agent_run import RunTrace, ToolErrorClass, ToolOutcome
+from devops_cli.roadmap.agent_run import RunLimit, RunTrace, ToolErrorClass, ToolOutcome
 from devops_cli.roadmap.job_result import record_attempt_tool
 from devops_cli.telemetry.instruments import (
     ROADMAP_TOOL_ANSWER_CHARS,
@@ -55,6 +69,32 @@ from devops_cli.telemetry.usage_errors import usage_error_sequence
 # status other than 0, and a command that ran past its wait (#4493).
 _EXIT_CODE_LINE: Final[re.Pattern[str]] = re.compile(r"\[exit code: (-?\d+)\]")
 _TIMED_OUT_LINE: Final[str] = "[Command timed out after "
+
+# The persistent tool of the shell, which ends its result with the status JSON
+# `{"pid": N, "exit_code": X}`, and the mode of a call that returns before its command ends
+# (#9200). The package exports `SHELL_TOOL_NAMES` and no name of that one tool.
+_SHELL_TOOL: Final[str] = "shell"
+_BACKGROUND_MODE: Final[str] = "background"
+# The shell tool whose result ends with the trailers of `shell_exit_status`. The persistent
+# `shell` tool ends its result with a status JSON, and `start_command`, `check_command` and
+# `stop_command` report a start or a status, so those keep the outcome of their text (#9200).
+_TRAILER_TOOLS: Final[frozenset[str]] = frozenset({"run_command"})
+
+# The `cap` of a cut that `ToolOutputLimits` of the harness made, beside the five caps of the
+# project (#9200).
+_CAP_OUTPUT_LIMITS: Final[str] = "output_limits"
+
+# The limit that `WrapUpAtLimits` of the harness reached, as the counter of the limit hits labels
+# it. The tokens, the cost and the timeout add no count, because no roadmap job sets one (#9200).
+_LIMIT_NAMES: Final[Mapping[LimitName, RunLimit | None]] = {
+    "tool_calls_limit": RunLimit.CALLS,
+    "request_limit": RunLimit.REQUESTS,
+    "input_tokens_limit": None,
+    "output_tokens_limit": None,
+    "total_tokens_limit": None,
+    "cost_limit": None,
+    "timeout": None,
+}
 
 # What a caller of `observe_tool_calls` learns of each call: the tool, how it ended and why.
 ToolSeen = Callable[[str, ToolOutcome, ToolErrorClass], None]
@@ -103,19 +143,127 @@ def _result_outcome(
     return (ToolOutcome.OK if text.strip() else ToolOutcome.EMPTY), ToolErrorClass.NONE
 
 
-def observe_tool_calls(
-    hooks: Hooks[None], *, row: str, toolset: str, seen: ToolSeen | None = None
-) -> Hooks[None]:
-    """Add to `hooks` the count of each tool call of a run under `row` and `toolset`, with its
-    outcome and its error class (#5179), and give each count to `seen`. Returns `hooks`."""
+def _shell_outcome(exit_code: int | None, mode: str | None) -> tuple[ToolOutcome, ToolErrorClass]:
+    """The outcome of a call of the persistent `shell` tool, from the `exit_code` of its
+    `CommandFinishedEvent` and the `mode` of its arguments (#9200). The harness emits no event for
+    a call that raises, so a refusal keeps the outcome of its exception. A background call returns
+    before its command ends, so a `None` exit code is no failure of it."""
+    if exit_code is None:
+        if mode == _BACKGROUND_MODE:
+            return ToolOutcome.OK, ToolErrorClass.NONE
+        return ToolOutcome.ERROR, ToolErrorClass.TIMEOUT
+    if exit_code != 0:
+        return ToolOutcome.ERROR, ToolErrorClass.EXIT_NONZERO
+    return ToolOutcome.OK, ToolErrorClass.NONE
 
-    def count(tool: str, outcome: ToolOutcome, error_class: ToolErrorClass) -> None:
-        emit_tool_call(tool, row=row, toolset=toolset, outcome=outcome, error_class=error_class)
-        if seen is not None:
-            seen(tool, outcome, error_class)
 
-    @hooks.on.tool_validate_error
+def _answer_chars(result: object) -> int:
+    """The number of characters of the answer of a call, as the model reads it."""
+    return len(str(result)) if result is not None else 0
+
+
+@dataclass
+class _ToolMetrics:
+    """The metrics of the tool calls of one agent under `row` and `toolset`: the count of each call,
+    the size and the cut of each answer, and the run series of a Coder run (#9200). It keeps the
+    state of the run that `before_run` begins: the `mode` of each call, the raw size of its answer,
+    the calls that the listener of the finished event counted, and the number of counted calls."""
+
+    row: str
+    toolset: str
+    seen: ToolSeen | None = None
+    modes: dict[str, str | None] = field(default_factory=dict)
+    raw_chars: dict[str, int] = field(default_factory=dict)
+    counted: set[str] = field(default_factory=set)
+    started: bool = False
+    calls: int = 0
+
+    def reset(self) -> None:
+        """Forget the calls of the run that ended, so the next run of the same agent starts clean."""
+        self.modes.clear()
+        self.raw_chars.clear()
+        self.counted.clear()
+        self.started = False
+        self.calls = 0
+
+    def count(self, tool: str, outcome: ToolOutcome, error_class: ToolErrorClass) -> None:
+        """Send one count of a call, and give it to `seen`."""
+        self.calls += 1
+        emit_tool_call(
+            tool, row=self.row, toolset=self.toolset, outcome=outcome, error_class=error_class
+        )
+        if self.seen is not None:
+            self.seen(tool, outcome, error_class)
+
+    def emit_answer(self, tool: str, tool_call_id: str, result: object) -> None:
+        """Send the size that the model reads of the answer of a call, and a cut when
+        `ToolOutputLimits` reduced it (#9200). A call that got no answer adds none."""
+        if result is None:
+            return
+        chars = _answer_chars(result)
+        labels = {"tool": tool, "row": self.row, "toolset": self.toolset}
+        emit(ROADMAP_TOOL_ANSWER_CHARS, chars, labels)
+        raw = self.raw_chars.get(tool_call_id)
+        if raw is not None and chars < raw:
+            emit(ROADMAP_TOOL_CUTS_TOTAL, 1, {**labels, "cap": _CAP_OUTPUT_LIMITS})
+
+    def register(self, hooks: Hooks[None]) -> Hooks[None]:
+        """Add the hooks of the metrics to `hooks`, and return it."""
+        hooks.on.before_run(self.begin)
+        hooks.on.prepare_tools(self.offer_tools)
+        hooks.on.after_tool_execute(self.raw_answer)
+        hooks.on.after_run(self.finish)
+        hooks.on.tool_validate_error(self.on_validate_error)
+        hooks.on.tool_execute(self.on_execute)
+        hooks.on.event(CommandFinishedEvent)(self.on_finished)
+        return hooks
+
+    async def begin(self, _ctx: RunContext[Any], /) -> None:
+        self.reset()
+
+    async def offer_tools(
+        self, _ctx: RunContext[Any], /, tool_defs: list[ToolDefinition]
+    ) -> list[ToolDefinition]:
+        """Add 0 to the counter of each tool that the run offers, before it calls one."""
+        if not self.started:
+            self.started = True
+            start_run((tool_def.name for tool_def in tool_defs), row=self.row, toolset=self.toolset)
+        return tool_defs
+
+    async def raw_answer(
+        self,
+        _ctx: RunContext[Any],
+        /,
+        *,
+        call: ToolCallPart,
+        tool_def: ToolDefinition,
+        args: ValidatedToolArgs,
+        result: Any,
+    ) -> Any:
+        """Keep the size of the answer of the call before a cap of the harness reduces it."""
+        self.raw_chars[call.tool_call_id] = _answer_chars(result)
+        return result
+
+    async def on_finished(self, _ctx: RunContext[Any], event: CommandFinishedEvent, /) -> None:
+        """Count a call of the persistent shell tool from its finished event (#9200)."""
+        tool_call_id = event.tool_call_id or ""
+        self.counted.add(tool_call_id)
+        outcome, error_class = _shell_outcome(event.exit_code, self.modes.get(tool_call_id))
+        self.count(_SHELL_TOOL, outcome, error_class)
+
+    async def finish(
+        self, _ctx: RunContext[Any], /, *, result: AgentRunResult[Any]
+    ) -> AgentRunResult[Any]:
+        """Send the calls of the run and the limit that ended its tools."""
+        run = {"row": self.row, "toolset": self.toolset}
+        emit(ROADMAP_TOOL_CALLS_PER_RUN, self.calls, run)
+        reached = wrapped_up_by(result.new_messages())
+        if reached is not None and (limit := _LIMIT_NAMES[reached]) is not None:
+            emit(ROADMAP_TOOL_LIMIT_HITS_TOTAL, 1, {**run, "limit": limit.value})
+        return result
+
     async def on_validate_error(
+        self,
         _ctx: RunContext[Any],
         /,
         *,
@@ -124,11 +272,11 @@ def observe_tool_calls(
         args: RawToolArgs,
         error: ValidationError | ModelRetry,
     ) -> ValidatedToolArgs:
-        count(call.tool_name, ToolOutcome.ERROR, ToolErrorClass.INVALID_ARGS)
+        self.count(call.tool_name, ToolOutcome.ERROR, ToolErrorClass.INVALID_ARGS)
         raise error
 
-    @hooks.on.tool_execute
     async def on_execute(
+        self,
         _ctx: RunContext[Any],
         /,
         *,
@@ -137,8 +285,12 @@ def observe_tool_calls(
         args: ValidatedToolArgs,
         handler: WrapToolExecuteHandler,
     ) -> Any:
+        """Count a call that the listener of the finished event did not count, and send the size of
+        the answer that the model reads."""
         usage_before = usage_error_sequence()
-        shell = call.tool_name in SHELL_TOOL_NAMES
+        persistent = call.tool_name == _SHELL_TOOL
+        if persistent:
+            self.modes[call.tool_call_id] = args.get("mode")
         try:
             result = await handler(args)
         except (
@@ -148,26 +300,40 @@ def observe_tool_calls(
             ToolFailedError,
             UsageError,
         ) as exc:
-            if usage_error_sequence() != usage_before:
-                error_class = ToolErrorClass.CLI_USAGE
-            elif is_policy_refusal(exc):
-                error_class = ToolErrorClass.REFUSED
-            else:
-                error_class = error_class_from_exception(exc)
-            refused = shell and error_class is ToolErrorClass.REFUSED
-            count(
-                call.tool_name,
-                ToolOutcome.REFUSED if refused else ToolOutcome.ERROR,
-                error_class,
-            )
+            self.count_raised(call, exc, usage_before)
             raise
-        outcome, error_class = _result_outcome(
-            result, is_shell=shell, usage_hit=usage_error_sequence() != usage_before
-        )
-        count(call.tool_name, outcome, error_class)
+        if not persistent:
+            outcome, error_class = _result_outcome(
+                result,
+                is_shell=call.tool_name in _TRAILER_TOOLS,
+                usage_hit=usage_error_sequence() != usage_before,
+            )
+            self.count(call.tool_name, outcome, error_class)
+        self.emit_answer(call.tool_name, call.tool_call_id, result)
         return result
 
-    return hooks
+    def count_raised(self, call: ToolCallPart, exc: BaseException, usage_before: int) -> None:
+        """Count a call that raised, unless its finished event counted it already."""
+        if usage_error_sequence() != usage_before:
+            error_class = ToolErrorClass.CLI_USAGE
+        elif is_policy_refusal(exc):
+            error_class = ToolErrorClass.REFUSED
+        else:
+            error_class = error_class_from_exception(exc)
+        refused = call.tool_name in SHELL_TOOL_NAMES and error_class is ToolErrorClass.REFUSED
+        if call.tool_call_id not in self.counted:
+            self.count(
+                call.tool_name, ToolOutcome.REFUSED if refused else ToolOutcome.ERROR, error_class
+            )
+
+
+def observe_tool_calls(
+    hooks: Hooks[None], *, row: str, toolset: str, seen: ToolSeen | None = None
+) -> Hooks[None]:
+    """Add to `hooks` the count of each tool call of a run under `row` and `toolset`, with its
+    outcome and its error class (#5179), the size and the cut of each answer, and the run series of
+    a Coder run (#9200), and give each count to `seen`. Returns `hooks`."""
+    return _ToolMetrics(row=row, toolset=toolset, seen=seen).register(hooks)
 
 
 def error_class_from_exception(exc: BaseException) -> ToolErrorClass:

@@ -366,7 +366,7 @@ def held_judged(tier: Any, repo_ref: RepoRef, digest: str) -> Judged | None:
     """The judgement of the case `digest` that `tier` holds, or None.
 
     No tier, a miss, a value of another shape and a store that does not answer all give None, so
-    the case is judged as before (ADR 0023, section 2).
+    the case is judged as before (ADR 0071 item 4).
     """
     read = getattr(tier, "get", None)
     if not callable(read):

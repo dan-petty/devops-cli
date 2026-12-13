@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The upkeep of the project brain of each repository (ADR 0023): the daily run `brain-daily` and the weekly run `brain-weekly`, their modes and USD ceilings, the store `valkey-roadmap` that keeps the derived data of the brain, and the steps repair, signals, consolidate and evaluate.
+The upkeep of the project brain of each repository (ADR 0072 item 6): the daily run `brain-daily` and the weekly run `brain-weekly`, their modes and USD ceilings, the store `valkey-roadmap` that keeps the derived data of the brain, and the steps repair, signals, consolidate and evaluate.
 
 ## Requirements
 

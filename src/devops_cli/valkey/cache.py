@@ -394,7 +394,7 @@ def roadmap_state_tier() -> ValkeyCacheTier | None:
     roadmap jobs (ADR 0047), built from the loaded settings on first use.
 
     Its client sends the ACL user of `roadmap.state.username` with the password of
-    `roadmap.state.password`. A reader fails soft (ADR 0023 section 2). This returns None when
+    `roadmap.state.password`. A reader fails soft (ADR 0071 item 4). This returns None when
     `roadmap.state.url` names no Valkey, as on a workstation, and the reader then has a miss. It
     also returns None, after one warning, when the tier cannot be built, for example because the
     URL is not valid. While the instance does not answer, the breaker of the tier is open: a

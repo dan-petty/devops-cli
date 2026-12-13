@@ -24,7 +24,9 @@ from devops_cli.telemetry.instruments import (
     BRAIN_KEYS_REMOVED_TOTAL,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
+    BRAIN_UNDURABLE_ENTRIES,
     emit,
+    prime_counter,
 )
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
@@ -32,6 +34,39 @@ logger = logging.getLogger("devops_cli.roadmap.brain")
 _EVENTS_KIND: Final[str] = "brain-events"
 _RUN_KIND: Final[str] = "brain-run"
 _SCAN_COUNT: Final[int] = 500
+
+TASK_RESULT_PAIRS: Final[tuple[tuple[str, str], ...]] = (
+    ("repair", "ok"),
+    ("repair", "stopped"),
+    ("repair", "tempfail"),
+    ("repair", "off"),
+    ("consolidate", "ok"),
+    ("consolidate", "partial"),
+    ("consolidate", "tempfail"),
+    ("consolidate", "off"),
+    ("evaluate", "ok"),
+    ("evaluate", "partial"),
+    ("evaluate", "tempfail"),
+    ("evaluate", "off"),
+    ("daily", "ok"),
+    ("daily", "partial"),
+    ("daily", "stopped"),
+    ("daily", "tempfail"),
+    ("daily", "off"),
+)
+"""The (task, result) pairs that `record_task_metrics` records, a closed set (#9153)."""
+
+_TASKS_OF_COMMAND: Final[dict[str, tuple[str, ...]]] = {
+    "repair": ("repair",),
+    "consolidate": ("consolidate",),
+    "evaluate": ("evaluate",),
+    "daily": ("repair", "consolidate", "evaluate", "daily"),
+}
+"""The task labels that a command writes to the last success gauge, because `daily` runs the other
+three tasks in order."""
+
+_REPAIR_SCAN_TASKS: Final[frozenset[str]] = frozenset({"repair", "daily"})
+"""The commands that run the repair scan, which is the only writer of the undurable gauge."""
 
 
 @dataclass(frozen=True)
@@ -245,6 +280,27 @@ def record_task_metrics(task: str, result: str, *, now: datetime | None = None) 
         emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, ts, {"task": task})
 
 
+def prime_brain_task_series(
+    repo: str, task: str, *, now: datetime | None = None, start_gauges: bool = True
+) -> None:
+    """Create the series of the brain task metrics before the first task runs (#9153).
+
+    Each (task, result) pair of `TASK_RESULT_PAIRS` starts its run counter at 0, the last success
+    gauge holds the process start time for each task that the command runs, and a command that
+    runs the repair scan sets the undurable gauge to 0 for `repo`. The gauge values go out with
+    the flush of `prime_counter`. With `start_gauges` false, the command starts the counters only:
+    a start that cannot reach Valkey must not reset the last success gauge, so that
+    `BrainTaskLate` keeps the time since the last success.
+    """
+    if start_gauges:
+        start = (now or datetime.now(UTC)).timestamp()
+        for run_task in _TASKS_OF_COMMAND[task]:
+            emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, start, {"task": run_task})
+        if task in _REPAIR_SCAN_TASKS:
+            emit(BRAIN_UNDURABLE_ENTRIES, 0, {"repo": RepoRef(repo).key})
+    prime_counter(BRAIN_TASK_RUNS_TOTAL, ({"task": t, "result": r} for t, r in TASK_RESULT_PAIRS))
+
+
 def count_removed_keys(reason: str, count: int) -> None:
     """Emit `devops_cli_brain_keys_removed_total` when keys are removed."""
     if count > 0:
@@ -270,6 +326,7 @@ __all__ = [
     "audit_change",
     "count_removed_keys",
     "key_ttl",
+    "prime_brain_task_series",
     "record_task_metrics",
     "rename_rebuild",
     "scan_keys",

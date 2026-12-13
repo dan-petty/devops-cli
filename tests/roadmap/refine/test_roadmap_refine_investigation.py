@@ -814,11 +814,12 @@ def test_a_round_on_a_public_repository_with_a_browser_url_offers_fetch_page(
     tool reaches the model inside the frame of outside data, and the request says that the tool
     is there."""
     public = InMemoryRoadmapStore(repo=REPO, is_private=False)
-    public.seed_issue(
+    number = public.seed_issue(
         "Item",
         body="See https://example.com/docs/flags.",
         fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"},
     )
+    record_alternatives_check(public, number, "none")
     script = Script(call("fetch_page", url="https://example.com/docs/flags"), _SETTLED)
 
     _round(public, git_repo, _FIRST, script)
@@ -845,6 +846,7 @@ def test_a_round_with_no_browser_url_offers_no_fetch_page(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
     store.seed_visibility(is_private=False)
+    record_alternatives_check(store, 1, "none")
     script = Script(_SETTLED)
 
     _round(store, git_repo, _FIRST, script)
