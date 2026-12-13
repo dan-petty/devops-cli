@@ -80,7 +80,7 @@ The probe of the proposal prints 6 entries for `ROW_TOKEN_PERMISSIONS[ServiceRow
 - `issues: write`: the finding issues, `update_issue_body`, `post_client_job_comment` and
   `close_issue` of `reconcile_finding_issues` (`src/devops_cli/roadmap/finding_issues.py:755-790`).
 - `pull_requests: read`: the intake duplicate check, `_checked_paths`
-  (`src/devops_cli/roadmap/intake/intake.py:1581`) with `store.pull_paths`
+  (`src/devops_cli/roadmap/intake/intake.py:1584`) with `store.pull_paths`
   (`src/devops_cli/roadmap/stores/github_store.py:1594`), which reads `pulls/{number}/files`.
 
 The other 3 are read permissions that the step does not use, and the set holds no write permission
@@ -92,7 +92,7 @@ constant, and the installation grants each one already: `SERVICE_PERMISSION_SETS
 ### 3. The prepare phase takes the prepare set, not the row set
 
 `prepare_docs_audit` only clones. `CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS`
-(`src/devops_cli/config/constants.py:1739`) holds `actions`, `checks`, `contents` and
+(`src/devops_cli/config/constants.py:1745`) holds `actions`, `checks`, `contents` and
 `pull_requests` read and `issues: write`, which is the set of the `prepare` phase of the other
 runner Jobs (`src/devops_cli/roadmap/stage/stage_job_phases.py:492`). It differs from the row set in
 one entry: it asks for no `metadata: read`, which GitHub grants to every installation token. Both
@@ -125,7 +125,7 @@ returns on the missing site before the reconcile. The row-set test goes in
 ## Rejected alternatives
 
 - **Keep the roadmap jobs' set and add the row set later.** It is the current state:
-  `CONST_GITHUB_APP_TOKEN_PERMISSIONS` (`src/devops_cli/config/constants.py:1680`) holds
+  `CONST_GITHUB_APP_TOKEN_PERMISSIONS` (`src/devops_cli/config/constants.py:1686`) holds
   `contents`, `pull_requests` and `workflows` write, which the step never uses.
 - **Use the row set for `prepare_docs_audit`.** It gives `issues: write` to a phase that only clones,
   and it makes the docs-audit `prepare` phase the only one that asks for a set other than

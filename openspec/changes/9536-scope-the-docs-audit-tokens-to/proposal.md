@@ -80,11 +80,11 @@ None.
   `actions: read`, `checks: read`, `contents: read`, `issues: write`, `metadata: read` and
   `pull_requests: read` (`src/devops_cli/github/app_installation.py:138`, from `_READ_ONLY_PERMISSIONS`
   at `:64`). The same command prints 9 entries for a token that names no repository:
-  `CONST_GITHUB_APP_TOKEN_PERMISSIONS` (`src/devops_cli/config/constants.py:1680`) with
-  `CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS` (`:1692`), which `_token_permissions`
+  `CONST_GITHUB_APP_TOKEN_PERMISSIONS` (`src/devops_cli/config/constants.py:1686`) with
+  `CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS` (`:1698`), which `_token_permissions`
   (`src/devops_cli/github/app_installation.py:666`) returns.
 - The intake duplicate check reads the files of a merged pull request:
-  `_checked_paths` (`src/devops_cli/roadmap/intake/intake.py:1581`) calls `store.pull_paths`
+  `_checked_paths` (`src/devops_cli/roadmap/intake/intake.py:1584`) calls `store.pull_paths`
   (`src/devops_cli/roadmap/stores/github_store.py:1594`), which reads
   `pulls/{number}/files`, so the row set needs `pull_requests: read`.
 - The step mints through the active scope in both paths. A git child gets the token of
