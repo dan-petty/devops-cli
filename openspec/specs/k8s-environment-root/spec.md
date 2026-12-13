@@ -175,11 +175,12 @@ A command that needs a folder, an Application or a path of its own tables that t
 - **THEN** the plan lists the Middleware before the Ingress under `details.product_base.before_helm`
 
 ### Requirement: The kustomization orders the base for the two order rules
-`k8s/devops/kustomization.yaml` SHALL set `sortOptions.legacySortOptions.orderFirst` to `PriorityClass`, `NetworkPolicy` and `Middleware`, so the build puts each PriorityClass and each NetworkPolicy before the Deployments and the CronJobs, and Middleware `roadmap-service-rate-limit` before Ingress `roadmap-service` that names it. Argo CD SHALL build the same order, because it builds the same file.
+`k8s/devops/kustomization.yaml` SHALL set `sortOptions.legacySortOptions.orderFirst` to the default Kustomize kinds with `NetworkPolicy` and `Middleware` added after `PriorityClass`, and `orderLast` to `MutatingWebhookConfiguration` and `ValidatingWebhookConfiguration`. Argo CD SHALL build the same order, because it builds the same file.
 
 #### Scenario: The order of the build of the base
 - **WHEN** `uv run devops kustomize build k8s/devops` runs
-- **THEN** it exits 0, each PriorityClass and each NetworkPolicy comes before each Deployment and each CronJob, and `Middleware` `roadmap-service-rate-limit` comes before `Ingress` `roadmap-service`
+- **THEN** it exits 0, the list `orderFirst` holds the 16 default kinds and the 2 added kinds (a custom `orderFirst` replaces the Kustomize defaults), each PriorityClass and each NetworkPolicy comes before each Deployment and each CronJob, and `Middleware` `roadmap-service-rate-limit` comes before `Ingress` `roadmap-service`
+- **AND** each ServiceAccount, each ConfigMap, each PersistentVolumeClaim and each Service comes before each Deployment
 
 ### Requirement: The objects of a chart kind go after the Helm step
 `devops k8s deploy-stack` SHALL apply each object of the build of the product base whose kind comes from the CRDs of a chart of the stack after the Helm releases of the selection, and each other object before them. It SHALL warn with `MESSAGES.k8s.post_helm_apply_failed` and skip the objects of a kind that the cluster does not serve.
