@@ -22,13 +22,38 @@ class _FakeReviewResponse:
 class _FakeAuthClient:
     """Fake Kubernetes AuthorizationV1Api client answering SubjectAccessReview checks."""
 
-    def __init__(self, *, allow_delete_pods: bool = False) -> None:
+    def __init__(self, *, allow_delete_pods: bool = False, allow_pod_logs: bool = True) -> None:
         self.allow_delete_pods = allow_delete_pods
+        self.allow_pod_logs = allow_pod_logs
         self.requests: list[Any] = []
 
     def create_subject_access_review(self, body: Any) -> _FakeReviewResponse:
         self.requests.append(body)
-        return _FakeReviewResponse(status=_FakeReviewStatus(allowed=self.allow_delete_pods))
+        attributes = body.spec.resource_attributes
+        allowed = self.allow_pod_logs if attributes.subresource == "log" else self.allow_delete_pods
+        return _FakeReviewResponse(status=_FakeReviewStatus(allowed=allowed))
+
+
+def _review_fields(body: Any) -> tuple[str, str, str, str, str | None]:
+    """The user and resource attributes of one SubjectAccessReview request."""
+    attributes = body.spec.resource_attributes
+    return (
+        body.spec.user,
+        attributes.namespace,
+        attributes.verb,
+        attributes.resource,
+        attributes.subresource,
+    )
+
+
+# A reply with data from each tool that the check calls.
+_DATA = {
+    "k8s_status": "Nodes: 3 Ready",
+    "k8s_pods": "roadmap-service-1  Running",
+    "argo_cd_applications_list": "devops  Synced  Healthy",
+    "grafana_dashboards_list": "devops-cli-telemetry",
+    "prometheus_query": "{} 1",
+}
 
 
 def _patch_probe_dependencies(
@@ -36,12 +61,15 @@ def _patch_probe_dependencies(
     responses: dict[str, str],
     *,
     allow_delete_pods: bool = False,
+    allow_pod_logs: bool = True,
 ) -> tuple[list[str], _FakeAuthClient]:
     """Patch cluster check seams inside `devops_cli.commands.k8s.mcp_server_check`."""
     from devops_cli.commands.k8s import mcp_server_check as cmd_mod
 
     called: list[str] = []
-    auth_client = _FakeAuthClient(allow_delete_pods=allow_delete_pods)
+    auth_client = _FakeAuthClient(
+        allow_delete_pods=allow_delete_pods, allow_pod_logs=allow_pod_logs
+    )
 
     def fake_call_tool(tool_name: str) -> str:
         called.append(tool_name)
@@ -56,17 +84,8 @@ def test_mcp_server_check_passes_when_all_tools_return_data_and_delete_denied(
     cli: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """All four planning tools return data and delete pods is denied -> exits 0 with one line each."""
-    called, auth = _patch_probe_dependencies(
-        monkeypatch,
-        {
-            "k8s_status": "Nodes: 3 Ready",
-            "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_applications_list": "devops  Synced  Healthy",
-            "grafana_dashboards_list": "devops-cli-telemetry",
-        },
-        allow_delete_pods=False,
-    )
+    """All five planning tools return data, delete pods is denied and pod logs are readable."""
+    called, auth = _patch_probe_dependencies(monkeypatch, _DATA, allow_delete_pods=False)
 
     res = cli("k8s", "mcp-server-check")
 
@@ -76,10 +95,30 @@ def test_mcp_server_check_passes_when_all_tools_return_data_and_delete_denied(
         "k8s_pods",
         "argo_cd_applications_list",
         "grafana_dashboards_list",
+        "prometheus_query",
     ]
     for tool in called:
         assert tool in res.output
-    assert len(auth.requests) == 1
+    assert [_review_fields(body) for body in auth.requests] == [
+        ("system:serviceaccount:devops:mcp-server", "devops", "delete", "pods", None),
+        ("system:serviceaccount:devops:mcp-server", "devops", "get", "pods", "log"),
+    ]
+
+
+def test_mcp_server_check_fails_when_service_account_cannot_read_pod_logs(
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The tool `k8s_logs` needs `get` on `pods/log`: a denied review fails and names it."""
+    _patch_probe_dependencies(monkeypatch, _DATA, allow_pod_logs=False)
+
+    res = cli("k8s", "mcp-server-check")
+
+    assert res.exit_code == 1
+    assert (
+        "ServiceAccount system:serviceaccount:devops:mcp-server cannot get pods/log in namespace "
+        "'devops', so the tool k8s_logs gets HTTP 403."
+    ) in " ".join(res.output.split())
 
 
 def test_mcp_server_check_fails_on_settings_error_naming_tool_and_error(
@@ -90,12 +129,7 @@ def test_mcp_server_check_fails_on_settings_error_naming_tool_and_error(
     error_text = "Grafana URL not configured. Run: devops config set grafana.url <url>"
     _patch_probe_dependencies(
         monkeypatch,
-        {
-            "k8s_status": "Nodes: 3 Ready",
-            "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_applications_list": "devops  Synced  Healthy",
-            "grafana_dashboards_list": error_text,
-        },
+        {**_DATA, "grafana_dashboards_list": error_text},
     )
 
     res = cli("k8s", "mcp-server-check")
@@ -112,12 +146,7 @@ def test_mcp_server_check_fails_when_service_account_can_delete_pods(
     """An authorization client allowing `delete` on `pods` fails and prints `delete` and `pods`."""
     _patch_probe_dependencies(
         monkeypatch,
-        {
-            "k8s_status": "Nodes: 3 Ready",
-            "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_applications_list": "devops  Synced  Healthy",
-            "grafana_dashboards_list": "devops-cli-telemetry",
-        },
+        _DATA,
         allow_delete_pods=True,
     )
 
@@ -135,12 +164,7 @@ def test_mcp_server_check_fails_and_names_verb_and_resource_on_forbidden(
     """A Forbidden error names both the denied verb and resource in output."""
     _patch_probe_dependencies(
         monkeypatch,
-        {
-            "k8s_status": 'Forbidden: cannot list resource "nodes"',
-            "k8s_pods": "roadmap-service-1  Running",
-            "argo_cd_applications_list": "devops  Synced  Healthy",
-            "grafana_dashboards_list": "devops-cli-telemetry",
-        },
+        {**_DATA, "k8s_status": 'Forbidden: cannot list resource "nodes"'},
     )
 
     res = cli("k8s", "mcp-server-check")
@@ -155,6 +179,9 @@ def test_mcp_server_check_dry_run_exits_zero(cli: Callable[..., Any]) -> None:
     res = cli("k8s", "mcp-server-check", "--dry-run")
     assert res.exit_code == 0, res.output
     assert "mcp-server" in res.output
+    assert (
+        "SubjectAccessReview (system:serviceaccount:devops:mcp-server get pods/log in devops)"
+    ) in " ".join(res.output.split())
 
 
 def test_mcp_server_secrets_and_manifest_registration() -> None:
@@ -229,4 +256,7 @@ def test_mcp_server_check_live_session_and_error_edges(
     caller = core_mod.open_planning_tool_caller(
         local_port=18001, token="t" * 32, context=None, timeout_seconds=5.0
     )
-    assert caller("k8s_pods") == "k8s_pods:{'namespace': 'default'}"
+    assert (caller("k8s_pods"), caller("prometheus_query")) == (
+        "k8s_pods:{'namespace': 'default'}",
+        "prometheus_query:{'expr': 'vector(1)'}",
+    )
