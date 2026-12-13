@@ -40,12 +40,21 @@ from typing import Any, Final, cast
 from platformdirs import user_cache_dir
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import Agent, capture_run_messages
-from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
+from pydantic_ai.capabilities import (
+    AbstractCapability,
+    CompactionThreshold,
+    Hooks,
+    LocalWorkspace,
+)
 from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
-from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
+from pydantic_ai_harness.compaction import WarnNearLimits
+
+# `Coder` adds this threshold and the package does not export it. It is the only threshold that
+# `Coder` adds, and `windowed` swaps it.
+from pydantic_ai_harness.compaction._fallback_window import FallbackWindowThreshold
 
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.client.style_request import with_style_request
@@ -214,10 +223,19 @@ class _ToolLog:
 
 def windowed(window: int) -> Any:
     """The visitor that gives the context controls of `Coder` the window of the task, in place of
-    the one of a model registry."""
+    the one of a model registry. `Coder` clears old tool results when the history is over a share
+    of the window of the model, or of 200,000 tokens when the model has none. The visitor swaps
+    that threshold for one with the same share and the window of the task, for the same clearing."""
 
     def visit(leaf: AbstractCapability[None]) -> AbstractCapability[None]:
-        if isinstance(leaf, ClearToolResults | WarnNearLimits):
+        if isinstance(leaf, FallbackWindowThreshold):
+            return CompactionThreshold(
+                fraction=leaf.fraction,
+                context_window=window,
+                capability=leaf.capability,
+                fallback=leaf.fallback,
+            )
+        if isinstance(leaf, WarnNearLimits):
             return replace(leaf, context_window=window)
         return leaf
 
