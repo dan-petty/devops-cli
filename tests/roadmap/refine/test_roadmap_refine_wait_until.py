@@ -67,9 +67,7 @@ def test_wait_until_check_ready_and_next_step_of(store: InMemoryRoadmapStore) ->
     with time_machine.travel(NOW, tick=False):
         proposal = _date_proposal(ONE_DAY_LATER)
         ready = check_ready(proposal, [], (), cycle=None)
-        step, details, blockers = next_step_of(
-            proposal, [], (), is_ready=ready, waiting_for_alternatives=False, cycle=None
-        )
+        step, details, blockers = next_step_of(proposal, [], (), is_ready=ready, cycle=None)
         question = owner_question_of(item, step, details)
 
     assert ready is False

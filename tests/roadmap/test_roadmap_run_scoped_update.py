@@ -661,3 +661,24 @@ def test_a_scoped_intake_with_a_kept_snapshot_reads_only_the_issues_changed_sinc
         ],
         ["priority/p2-medium"],
     )
+
+
+@pytest.mark.usefixtures("cluster")
+def test_a_watch_round_starts_its_inflow_series(
+    github_api: GitHubApiFake, tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """Test first for #9153: the watch round starts a zero person cause inflow series for its
+    repository and the cause `watch_cycles` before the first item."""
+    from devops_cli.telemetry.instruments import ROADMAP_PERSON_CAUSE_INFLOW_TOTAL
+
+    store, _, _ = make_candidates(0)
+    _staged_draft(store, 42)
+    _route_open_draft(github_api, 42)
+
+    run_scoped_update(
+        _delivery("pull_request", "synchronize", 42), store, data_dir=tmp_path, now=NOW
+    )
+
+    assert otlp.points(ROADMAP_PERSON_CAUSE_INFLOW_TOTAL.name) == [
+        ({"repo": REPO, "cause": "watch_cycles"}, 0.0)
+    ]

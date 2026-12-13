@@ -116,8 +116,8 @@ tests:
     promql_expr_test:
       - panel: 'Calls: planner tool calls in the range'
         ref_id: A
-        variables: {__range: 2h, job: roadmap-service}
-        expr: 'sum by (tool, outcome) (increase(devops_cli_roadmap_tool_calls_total{job=~"$job",row="stage"}[$__range])) > 0'
+        variables: {__range: 2h, job: roadmap-service, row: stage}
+        expr: 'sum by (tool, outcome) (increase(devops_cli_roadmap_tool_calls_total{job=~"$job",row=~"$row"}[$__range])) > 0'
         eval_time: 2h
         exp_samples:
           - labels: '{outcome="error", tool="read_file"}'
@@ -126,9 +126,40 @@ tests:
             value: 8
       - panel: 'Size: mean tool answer size in characters'
         ref_id: A
-        variables: {__range: 2h, job: roadmap-service}
-        expr: 'histogram_avg(sum by (tool) (increase(devops_cli_roadmap_tool_answer_chars{job=~"$job",row="stage"}[$__range])))'
+        variables: {__range: 2h, job: roadmap-service, row: stage}
+        expr: 'histogram_avg(sum by (tool) (increase(devops_cli_roadmap_tool_answer_chars{job=~"$job",row=~"$row"}[$__range])))'
         eval_time: 2h
         exp_samples:
           - labels: '{tool="repo_map"}'
             value: 500
+
+  - name: the implement row calls tools and logs answer sizes
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      # The implement Job sends its telemetry as job="roadmap-implement" (#9200).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", row="implement", tool="shell", outcome="ok"}'
+        values: '0+3x8'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", row="implement", tool="read_file", outcome="ok"}'
+        values: '0+1x8'
+      - series: 'devops_cli_roadmap_tool_answer_chars{job="roadmap-implement", row="implement", tool="shell"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:400 buckets:[1] offset:8}}x8'
+    promql_expr_test:
+      - panel: 'Calls: planner tool calls in the range'
+        ref_id: A
+        variables: {__range: 2h, job: roadmap-implement, row: implement}
+        expr: 'sum by (tool, outcome) (increase(devops_cli_roadmap_tool_calls_total{job=~"$job",row=~"$row"}[$__range])) > 0'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{outcome="ok", tool="read_file"}'
+            value: 8
+          - labels: '{outcome="ok", tool="shell"}'
+            value: 24
+      - panel: 'Size: mean tool answer size in characters'
+        ref_id: A
+        variables: {__range: 2h, job: roadmap-implement, row: implement}
+        expr: 'histogram_avg(sum by (tool) (increase(devops_cli_roadmap_tool_answer_chars{job=~"$job",row=~"$row"}[$__range])))'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{tool="shell"}'
+            value: 400

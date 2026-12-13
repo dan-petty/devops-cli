@@ -77,7 +77,6 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_MAX_RETRIES,
     DEFAULT_AI_MODEL,
     DEFAULT_AI_PROVIDER,
-    DEFAULT_AI_REASONING_EFFORT,
     DEFAULT_AI_REFERENCE_EMBEDDING_MODEL,
     DEFAULT_AI_REFERENCE_MODEL,
     DEFAULT_AI_REFERENCE_PROVIDER,
@@ -124,7 +123,6 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_CHUNK_SIZE,
     DEFAULT_RAG_DATA_DIR,
     DEFAULT_RAG_EMBEDDING_MODEL,
-    DEFAULT_RAG_SCORE_THRESHOLD,
     DEFAULT_RAG_TOP_K,
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
@@ -808,13 +806,6 @@ class AIRAGConfig(BaseModel):
         default=DEFAULT_RAG_TOP_K,
         gt=0,
     )
-    score_threshold: Annotated[float, Variable()] = Field(
-        description="Lowest score, from 0 to 1, of a result that a RAG retrieval keeps",
-        default=DEFAULT_RAG_SCORE_THRESHOLD,
-        ge=0.0,
-        le=1.0,
-        allow_inf_nan=False,
-    )
     chunk_size: int = Field(
         description="Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk",
         default=DEFAULT_RAG_CHUNK_SIZE,
@@ -835,6 +826,12 @@ class AICacheConfig(BaseModel):
     append_cache: bool = False
 
 
+# The reasoning effort levels of a gateway chat model: the members of
+# `openai.types.shared.ReasoningEffort` in the `openai` SDK that the bridge casts the setting to.
+# `tests/config/test_reasoning_effort.py` fails when the two sets differ (#9465).
+AIReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
 class AITaskOverride(BaseModel):
     """Per-task model/server override; unset fields fall back to the parent AIConfig."""
 
@@ -847,7 +844,7 @@ class AITaskOverride(BaseModel):
     model: str | None = Field(
         default=None, description="AI model of this task, in place of `ai.model`"
     )
-    reasoning_effort: str | None = Field(
+    reasoning_effort: AIReasoningEffort | None = Field(
         default=None, description="Reasoning effort of this task, in place of `ai.reasoning_effort`"
     )
     supports_reasoning: bool | None = None
@@ -1101,9 +1098,9 @@ class AIConfig(BaseModel):
         ge=0.0,
         allow_inf_nan=False,
     )
-    reasoning_effort: Annotated[str | None, Variable()] = Field(
-        default=DEFAULT_AI_REASONING_EFFORT,
-        description="AI reasoning effort level (low | medium | high)",
+    reasoning_effort: Annotated[AIReasoningEffort | None, Variable()] = Field(
+        default=None,
+        description="AI reasoning effort level (none, minimal, low, medium, high, xhigh or max)",
     )
     supports_reasoning: bool = DEFAULT_AI_SUPPORTS_REASONING
     use_model_sampling: bool = Field(
@@ -1358,7 +1355,8 @@ class GitHubAppConfig(BaseModel):
         description=(
             "owner/name of the one repository that an installation token may name. Set on a "
             "runner Job by the Service, so a step cannot push to another repository. With it "
-            "unset, a token covers every repository of the installation"
+            "unset, a token covers every repository of the installation. It also names the task "
+            "repository of the RAG search of the process"
         ),
     )
 
@@ -1961,12 +1959,12 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 
 
 class RoadmapBrainConfig(BaseModel):
-    """What the roadmap jobs read of the project brain (ADR 0023)."""
+    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     digest: Annotated[BrainDigestMode, Variable()] = Field(
-        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0023 section 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
+        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
         default=DEFAULT_ROADMAP_BRAIN_DIGEST,
     )
     mode: Annotated[RowMode, Variable()] = Field(

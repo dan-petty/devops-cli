@@ -2887,26 +2887,23 @@ class PrometheusCommandHelp:
 @dataclass(frozen=True)
 class RAGCommandHelp:
     app: str = "Manage RAG vector embeddings, indexing, and semantic search (Qdrant)."
-    index: str = "Index codebase files into Qdrant vector database."
-    search: str = "Search indexed codebase using semantic similarity."
-    collections: str = "List Qdrant vector collections and metrics."
-    clear: str = "Clear a Qdrant vector collection."
-    reset_cache: str = "Reset local RAG indexing cache."
     target: str = "Directory or file to index into vector store."
-    project: str = "Project / repository name override."
-    collection: str = "Target collection override."
-    query: str = "Natural language query or code search term."
-    category: str = "Filter by category (code, docs, topics, tasks)."
-    top_k: str = "Number of results to return. The default is the `ai.rag.top_k` setting."
-    min_score: str = (
-        "Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting."
+    project: str = (
+        "Project name that the index stores with each chunk. Default: the name of the project "
+        "folder. A search shows private points only to a task whose repository equals the project "
+        "name. For a private repository, give owner/name."
     )
+    query_project: str = (
+        "Narrow the search to one project. A private repository stays hidden, unless it is the "
+        "repository of the task."
+    )
+    query: str = "Natural language query or code search term."
+    category: str = "Filter by category (code, docs, iac, config)."
+    top_k: str = "Number of results to return. The default is the `ai.rag.top_k` setting."
     file_filter: str = "Filter by filepath glob pattern."
     explain: str = "Explain RAG vector embeddings, Qdrant indexing, and terminology."
-    drift: str = "Detect staleness and drift between the working tree and the Qdrant vector index."
     auto_sync: str = "Automatically re-index stale and newly added files."
     fail_on_drift: str = "Exit with code 1 if index drift or git commit divergence is detected."
-    ingest: str = "Index managed git repositories into the RAG vector collection."
     repo: str = "Managed repository in owner/name form to ingest. Repeat to specify more than one repository."
 
 

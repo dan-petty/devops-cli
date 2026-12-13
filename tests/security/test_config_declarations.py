@@ -31,7 +31,6 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_AI_OLLAMA_URLS",
         "DEVOPS_CLI_AI_PROVIDER",
         "DEVOPS_CLI_AI_RAG_ENABLED",
-        "DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD",
         "DEVOPS_CLI_AI_RAG_TOP_K",
         "DEVOPS_CLI_AI_REASONING_EFFORT",
         "DEVOPS_CLI_AI_TASK_ANALYSIS_MODEL",
@@ -515,7 +514,7 @@ def test_the_keyring_entries_and_the_secret_keys_are_those_before_and_later_ones
 
 
 def test_config_env_lists_every_variable_that_sets_a_setting_or_a_credential() -> None:
-    """The four task reasoning efforts and the three `ai.rag` variables had no spec (#2444)."""
+    """The four task reasoning efforts and the `ai.rag` variables had no spec (#2444)."""
     listed = {spec.env_var for spec in env.get_all_env_var_specs()}
     expected = set(env.setting_variables().values()) | {
         credential.env_vars[0] for credential in env.CREDENTIALS
@@ -525,7 +524,6 @@ def test_config_env_lists_every_variable_that_sets_a_setting_or_a_credential() -
         {
             "DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT",
             "DEVOPS_CLI_AI_RAG_TOP_K",
-            "DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD",
         }
         <= listed,
     ) == ([], True)

@@ -21,6 +21,7 @@ from tenacity import (
 )
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
+from devops_cli.config.constants import CONST_RAG_PREFETCH_LIMIT, CONST_RAG_RRF_K
 from devops_cli.config.defaults import (
     DEFAULT_EMBEDDING_BATCH_SIZE,
     DEFAULT_MAX_RETRIES,
@@ -28,12 +29,12 @@ from devops_cli.config.defaults import (
     DEFAULT_QDRANT_QUANTIZATION_ENABLED,
     DEFAULT_QDRANT_QUANTIZATION_QUANTILE,
     DEFAULT_QDRANT_URL,
-    DEFAULT_RAG_COLLECTION,
 )
 from devops_cli.core import clock as clock_seam
 from devops_cli.core.validation import _validate_dns_name_syntax
-from devops_cli.exceptions import DevOpsCLIError, InvalidURLError
+from devops_cli.exceptions import DevOpsCLIError, InvalidURLError, ValidationError
 from devops_cli.http.egress import EgressLevel, vet_addresses
+from devops_cli.lang import ERRORS
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import QDRANT_RETRIES_TOTAL, emit
 
@@ -72,6 +73,25 @@ NativeQdrantClient: Any = _LazyNativeQdrantClient()
 
 class QdrantClientError(DevOpsCLIError, RuntimeError):
     """Raised when an interaction with Qdrant fails."""
+
+
+class QdrantCollectionNotFoundError(QdrantClientError):
+    """Raised when a search names a collection that Qdrant does not hold (HTTP 404).
+
+    An index that was never built is a different outcome from a search with no hit, so a caller
+    can tell the two apart.
+    """
+
+    def __init__(self, name: str) -> None:
+        super().__init__(ERRORS.rag.collection_not_found.format(collection=name))
+        self.collection = name
+
+
+def _is_not_found(exc: BaseException) -> bool:
+    """Whether Qdrant answered HTTP 404. The status decides, not the words of the answer (#6757)."""
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    return isinstance(exc, UnexpectedResponse) and exc.status_code == HTTPStatus.NOT_FOUND
 
 
 # A server that limits the rate, or a proxy in front of Qdrant whose backend does not answer. A
@@ -119,6 +139,22 @@ def _is_transient_qdrant_error(exc: BaseException) -> bool:
     )
 
 
+def is_transient_qdrant_failure(exc: BaseException) -> bool:
+    """Whether `exc` is a `QdrantClientError` that a transient cause broke, after the retries.
+
+    The client wraps the last error of an operation as the cause of the `QdrantClientError` that it
+    raises. The cause decides, with the rule that the retries use (`_is_transient_qdrant_error`).
+    A later run can get past such a failure. An error with no cause, or with a refusal as cause,
+    is no transient failure.
+    """
+    cause = exc.__cause__
+    return (
+        isinstance(exc, QdrantClientError)
+        and cause is not None
+        and _is_transient_qdrant_error(cause)
+    )
+
+
 def _coerce_point_id(p_id: Any) -> int | str:
     """Coerce arbitrary point ID to valid Qdrant integer or UUID string."""
     if isinstance(p_id, int):
@@ -153,20 +189,15 @@ def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
 
 
 def _parse_must_not_conditions(v: Any) -> list[Any]:
-    """Parse must_not specification into Qdrant field conditions."""
-    conditions: list[Any] = []
-    if isinstance(v, dict):
-        for nk, nv in v.items():
-            conditions.append(qmodels.FieldCondition(key=nk, match=qmodels.MatchValue(value=nv)))
-    elif isinstance(v, list):
-        for item in v:
-            if isinstance(item, dict) and "key" in item:
-                conditions.append(
-                    qmodels.FieldCondition(
-                        key=item["key"], match=qmodels.MatchValue(value=item.get("value"))
-                    )
-                )
-    return conditions
+    """Parse a `must_not` mapping of payload fields to values into Qdrant field conditions.
+
+    Raises:
+        ValidationError: The value is no mapping. A value that is dropped would leave the points
+            that it excludes in the result.
+    """
+    if not isinstance(v, Mapping):
+        raise ValidationError(ERRORS.rag.filter_must_not_shape, field="must_not")
+    return [qmodels.FieldCondition(key=k, match=qmodels.MatchValue(value=x)) for k, x in v.items()]
 
 
 # The bounds that a `must_range` field condition reads, in the order of `qmodels.DatetimeRange`.
@@ -174,22 +205,89 @@ _MUST_RANGE_BOUNDS: tuple[str, ...] = ("gt", "gte", "lt", "lte")
 
 
 def _parse_must_range_conditions(v: Any) -> list[Any]:
-    """Parse a must_range specification into Qdrant date-range conditions."""
-    if not isinstance(v, dict):
-        return []
+    """Parse a `must_range` mapping of payload fields to date bounds into Qdrant range conditions.
+
+    Each field maps to a mapping of one or more of `gt`, `gte`, `lt` and `lte`.
+
+    Raises:
+        ValidationError: The value is no mapping, a field holds no mapping, or a field holds no
+            bound. A condition that is dropped would leave the points that it excludes, such as
+            the expired ones, in the result.
+    """
+    if not isinstance(v, Mapping):
+        raise ValidationError(
+            ERRORS.rag.filter_must_range_shape.format(field="must_range"), field="must_range"
+        )
     conditions: list[Any] = []
     for key, bounds in v.items():
-        if not isinstance(bounds, dict):
-            continue
-        present = {name: bounds[name] for name in _MUST_RANGE_BOUNDS if name in bounds}
+        present = (
+            {name: bounds[name] for name in _MUST_RANGE_BOUNDS if name in bounds}
+            if isinstance(bounds, Mapping)
+            else {}
+        )
         if not present:
-            continue
+            raise ValidationError(ERRORS.rag.filter_must_range_shape.format(field=key), field=key)
         conditions.append(qmodels.FieldCondition(key=key, range=qmodels.DatetimeRange(**present)))
     return conditions
 
 
-def _build_payload_filter(filter_payload: dict[str, Any] | None) -> qmodels.Filter | None:
-    """Construct Qdrant Filter from payload match criteria."""
+def _parse_any_of_condition(alternatives: Any) -> qmodels.Filter:
+    """Parse the `any_of` alternatives into one condition that holds when any of them holds.
+
+    Each alternative is a mapping of payload fields to values that all must match. The `should`
+    group is returned as a filter of its own, so the caller nests it inside `must`. A `should` that
+    sits beside other `must` conditions, or on the root of a fusion query, is OR-merged with the
+    `should` of a prefetch (qdrant/qdrant#10594) and can widen the result.
+
+    Raises:
+        ValidationError: There is no alternative, or an alternative names no field. Qdrant reads
+            an empty `should` as no condition, so each point would match.
+    """
+    if (
+        not isinstance(alternatives, (list, tuple))
+        or not alternatives
+        or not all(isinstance(alternative, Mapping) and alternative for alternative in alternatives)
+    ):
+        raise ValidationError(ERRORS.rag.filter_any_of_empty, field="any_of")
+    should: list[Any] = []
+    for alternative in alternatives:
+        fields = [
+            qmodels.FieldCondition(key=k, match=qmodels.MatchValue(value=v))
+            for k, v in alternative.items()
+        ]
+        should.append(fields[0] if len(fields) == 1 else qmodels.Filter(must=fields))
+    return qmodels.Filter(should=should)
+
+
+def _parse_match_any_conditions(v: Any) -> list[Any]:
+    """Parse a `match_any` mapping of a payload field to its allowed values.
+
+    Raises:
+        ValidationError: The value is no mapping, a field holds no list of values (a string would
+            split into characters), or a field has no allowed value, which no point can match.
+    """
+    if not isinstance(v, Mapping):
+        raise ValidationError(
+            ERRORS.rag.filter_match_any_shape.format(field="match_any"), field="match_any"
+        )
+    conditions: list[Any] = []
+    for key, values in v.items():
+        if not isinstance(values, (list, tuple)):
+            raise ValidationError(ERRORS.rag.filter_match_any_shape.format(field=key), field=key)
+        if not values:
+            raise ValidationError(ERRORS.rag.filter_match_any_empty.format(field=key), field=key)
+        conditions.append(qmodels.FieldCondition(key=key, match=qmodels.MatchAny(any=list(values))))
+    return conditions
+
+
+def build_payload_filter(filter_payload: dict[str, Any] | None) -> qmodels.Filter | None:
+    """Construct Qdrant Filter from payload match criteria.
+
+    A key of the mapping is a payload field that must equal its value, or one of the keywords:
+    `must_not` (fields that must not equal their values), `must_range` (date bounds of fields),
+    `any_of` (a list of equality mappings, one of which must match) and `match_any` (fields that
+    must equal one of a list of values). Every condition joins the others by AND.
+    """
     if not filter_payload:
         return None
     must_conditions: list[Any] = []
@@ -200,6 +298,10 @@ def _build_payload_filter(filter_payload: dict[str, Any] | None) -> qmodels.Filt
                 must_not_conditions.extend(_parse_must_not_conditions(v))
             case "must_range":
                 must_conditions.extend(_parse_must_range_conditions(v))
+            case "any_of":
+                must_conditions.append(_parse_any_of_condition(v))
+            case "match_any":
+                must_conditions.extend(_parse_match_any_conditions(v))
             case _:
                 must_conditions.append(
                     qmodels.FieldCondition(key=k, match=qmodels.MatchValue(value=v))
@@ -314,11 +416,22 @@ def _error_text(exc: BaseException) -> str:
     return CONST_URL_CANDIDATE_RE.sub(lambda match: qdrant_server_label(match.group(0)), str(exc))
 
 
+def _is_missing_collection(exc: BaseException) -> bool:
+    """Whether a failed read says that the collection does not exist.
+
+    A server answer says it with HTTP 404, so the status decides (#6757). The local mode of the
+    client has no HTTP status: it raises a `ValueError` with the words "not found". Only that
+    class reads by its words. The words of each other error never decide.
+    """
+    if _is_not_found(exc):
+        return True
+    return type(exc) is ValueError and "not found" in str(exc).lower()
+
+
 def _scroll_error(name: str, exc: Exception) -> QdrantClientError | None:
     """The error that a failed scroll of collection `name` raises, or None when the collection
     does not exist, which holds no point."""
-    err_str = str(exc).lower()
-    if "not found" in err_str or "404" in err_str:
+    if _is_missing_collection(exc):
         return None
     logger.debug("Error scrolling points in collection %s: %s", name, _error_text(exc))
     return QdrantClientError(f"Scroll failed in '{name}': {_error_text(exc)}")
@@ -384,15 +497,23 @@ class QdrantProtocol(Protocol):
         score_threshold: float | None = None,
         filter_payload: dict[str, Any] | None = None,
         query_text: str | None = None,
-        prefetch_limit: int = 100,
-        rrf_k: int = 61,
+        prefetch_limit: int = CONST_RAG_PREFETCH_LIMIT,
+        rrf_k: int = CONST_RAG_RRF_K,
+        with_payload: bool | Sequence[str] = True,
     ) -> list[dict[str, Any]]: ...
 
     def get_collection_info(self, name: str) -> dict[str, Any]: ...
 
-    def update_alias(self, alias_name: str, collection_name: str) -> bool: ...
-
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int: ...
+
+    def facet(
+        self,
+        name: str,
+        key: str,
+        *,
+        filter_payload: dict[str, Any] | None = None,
+        limit: int = 1000,
+    ) -> dict[str, int]: ...
 
     def scroll_points(
         self,
@@ -443,7 +564,7 @@ class QdrantProtocol(Protocol):
         filter_payload: dict[str, Any] | None = None,
         *,
         wait: bool = True,
-    ) -> bool: ...
+    ) -> None: ...
 
 
 def create_native_qdrant_client(
@@ -888,12 +1009,27 @@ class QdrantClient:
         score_threshold: float | None = None,
         filter_payload: dict[str, Any] | None = None,
         query_text: str | None = None,
-        prefetch_limit: int = 100,
-        rrf_k: int = 61,
+        prefetch_limit: int = CONST_RAG_PREFETCH_LIMIT,
+        rrf_k: int = CONST_RAG_RRF_K,
+        with_payload: bool | Sequence[str] = True,
     ) -> list[dict[str, Any]]:
-        """Search nearest vector points, using server-side dense+BM25 RRF when query_text is set."""
-        query_filter = _build_payload_filter(filter_payload)
+        """Search nearest vector points, using server-side dense+BM25 RRF when query_text is set.
+
+        The filter goes inside each prefetch of the fusion query, so each candidate list holds
+        only points that match it. `with_payload` is True for the whole payload, or a list of the
+        payload keys to return, which cuts the bytes that the answer holds.
+
+        Raises:
+            QdrantCollectionNotFoundError: Qdrant answered HTTP 404. A collection with no point
+                gives an empty list.
+        """
+        query_filter = build_payload_filter(filter_payload)
         bm25_query = query_text.strip() if query_text else ""
+        payload_selector: Any = (
+            with_payload
+            if isinstance(with_payload, bool)
+            else qmodels.PayloadSelectorInclude(include=list(with_payload))
+        )
 
         def _query_op(c: NativeQdrantClient) -> Any:
             if bm25_query:
@@ -916,7 +1052,7 @@ class QdrantClient:
                     query=qmodels.RrfQuery(rrf=qmodels.Rrf(k=rrf_k)),
                     limit=limit,
                     score_threshold=None,
-                    with_payload=True,
+                    with_payload=payload_selector,
                 )
             return c.query_points(
                 collection_name=name,
@@ -925,7 +1061,7 @@ class QdrantClient:
                 limit=limit,
                 score_threshold=score_threshold,
                 query_filter=query_filter,
-                with_payload=True,
+                with_payload=payload_selector,
             )
 
         with trace_span(
@@ -945,9 +1081,9 @@ class QdrantClient:
                     q_span.set_attribute("db.response.top_score", hits[0]["score"])
                 return hits
             except Exception as exc:
+                if _is_not_found(exc):
+                    raise QdrantCollectionNotFoundError(name) from exc
                 err_str = str(exc).lower()
-                if "not found" in err_str or "404" in err_str:
-                    return []
                 if (
                     "vector dimension error" in err_str
                     or "dimension error" in err_str
@@ -968,9 +1104,40 @@ class QdrantClient:
                 logger.debug("Error searching collection %s: %s", name, _error_text(exc))
                 raise QdrantClientError(f"Search failed in '{name}': {_error_text(exc)}") from exc
 
+    def facet(
+        self,
+        name: str,
+        key: str,
+        *,
+        filter_payload: dict[str, Any] | None = None,
+        limit: int = 1000,
+    ) -> dict[str, int]:
+        """Count the points of each value of the payload `key`, the value with most points first.
+
+        The count covers the points that match `filter_payload`, and each value of an array field
+        counts once for each point. Qdrant needs a keyword index on `key`, and gives approximate
+        counts. A collection that Qdrant does not hold (HTTP 404) has no value, so it gives `{}`.
+
+        Raises:
+            QdrantClientError: Qdrant refused the request, for example for a key with no index.
+        """
+        query_filter = build_payload_filter(filter_payload)
+
+        def _facet_op(c: NativeQdrantClient) -> Any:
+            return c.facet(collection_name=name, key=key, facet_filter=query_filter, limit=limit)
+
+        try:
+            res = self._execute_with_retry(_facet_op, "facet", name)
+        except Exception as exc:
+            if _is_not_found(exc):
+                return {}
+            logger.debug("Error faceting collection %s by %s: %s", name, key, _error_text(exc))
+            raise QdrantClientError(f"Facet failed in '{name}': {_error_text(exc)}") from exc
+        return {str(hit.value): hit.count for hit in res.hits}
+
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int:
         """Count points in a collection, optionally matching filter criteria."""
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
 
         def _count_op(c: NativeQdrantClient) -> Any:
             return c.count(collection_name=name, count_filter=query_filter, exact=True)
@@ -1002,7 +1169,7 @@ class QdrantClient:
         first or, with `descending`, the largest. Qdrant leaves out each point that does not hold
         the field, and refuses the order of a field with no range index, such as a datetime index.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
         order = (
             qmodels.OrderBy(
                 key=order_by,
@@ -1054,7 +1221,7 @@ class QdrantClient:
         with the page, so the read ends at the page with no next offset and holds one page in
         memory. A collection that does not exist holds no point.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
         selected = list(keys)
         offset: Any = None
         while True:
@@ -1230,11 +1397,19 @@ class QdrantClient:
         filter_payload: dict[str, Any] | None = None,
         *,
         wait: bool = True,
-    ) -> bool:
-        """Set or update payload fields on points matching the filter."""
-        query_filter = _build_payload_filter(filter_payload)
+    ) -> None:
+        """Set or update payload fields on the points that match the filter.
+
+        A filter with no condition matches no point, so such a call writes nothing.
+
+        Raises:
+            QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
+            QdrantClientError: Each other failure. The status decides, not the words of the
+                answer, and a failed write never reads as a write that is done.
+        """
+        query_filter = build_payload_filter(filter_payload)
         if query_filter is None:
-            return True
+            return
 
         def _set_op(client: NativeQdrantClient) -> Any:
             return client.set_payload(
@@ -1246,73 +1421,7 @@ class QdrantClient:
 
         try:
             self._execute_with_retry(_set_op, "set_payload", name)
-            return True
         except Exception as exc:
-            err_str = str(exc).lower()
-            if "not found" in err_str or "404" in err_str:
-                return False
+            if _is_not_found(exc):
+                raise QdrantCollectionNotFoundError(name) from exc
             raise QdrantClientError(f"Set payload failed in '{name}': {_error_text(exc)}") from exc
-
-    def update_alias(self, alias_name: str, collection_name: str) -> bool:
-        """Create or atomically reassign a Qdrant collection alias."""
-
-        def _alias_op(client: NativeQdrantClient) -> Any:
-            ops: list[Any] = []
-            try:
-                existing = client.get_aliases()
-                alias_objs = getattr(existing, "aliases", []) or []
-                if any(getattr(a, "alias_name", None) == alias_name for a in alias_objs):
-                    ops.append(
-                        qmodels.DeleteAliasOperation(
-                            delete_alias=qmodels.DeleteAlias(alias_name=alias_name)
-                        )
-                    )
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Could not inspect existing Qdrant aliases: %s", _error_text(exc))
-            ops.append(
-                qmodels.CreateAliasOperation(
-                    create_alias=qmodels.CreateAlias(
-                        collection_name=collection_name,
-                        alias_name=alias_name,
-                    )
-                )
-            )
-            return client.update_collection_aliases(change_aliases_operations=ops)
-
-        try:
-            res = self._execute_with_retry(_alias_op, "update_alias", alias_name)
-            return bool(res)
-        except Exception as exc:
-            raise QdrantClientError(
-                f"Error updating alias '{alias_name}' -> '{collection_name}': {_error_text(exc)}"
-            ) from exc
-
-
-DEFAULT_RAG_ALIAS_MIN_NDCG_AT_10: Final[float] = 0.50
-DEFAULT_RAG_ALIAS_MIN_EXACT_IDENTIFIER_NDCG_AT_10: Final[float] = 0.65
-
-
-def switch_rag_alias(
-    client: Any,
-    target_collection: str,
-    *,
-    eval_result: Mapping[str, float],
-    alias_name: str = DEFAULT_RAG_COLLECTION,
-    min_ndcg_at_10: float = DEFAULT_RAG_ALIAS_MIN_NDCG_AT_10,
-    min_exact_identifier_ndcg_at_10: float = DEFAULT_RAG_ALIAS_MIN_EXACT_IDENTIFIER_NDCG_AT_10,
-) -> bool:
-    """Switch the RAG alias only when gold-set retrieval metrics meet the cutover thresholds."""
-    ndcg = eval_result.get("ndcg_at_10")
-    exact_ndcg = eval_result.get("exact_identifier_ndcg_at_10")
-    if ndcg is None or ndcg < min_ndcg_at_10:
-        raise QdrantClientError(
-            f"Refusing to switch alias '{alias_name}' -> '{target_collection}': "
-            f"ndcg_at_10={ndcg!r} is below threshold {min_ndcg_at_10:.2f}."
-        )
-    if exact_ndcg is None or exact_ndcg < min_exact_identifier_ndcg_at_10:
-        raise QdrantClientError(
-            f"Refusing to switch alias '{alias_name}' -> '{target_collection}': "
-            f"exact_identifier_ndcg_at_10={exact_ndcg!r} is below threshold "
-            f"{min_exact_identifier_ndcg_at_10:.2f}."
-        )
-    return bool(client.update_alias(alias_name, target_collection))

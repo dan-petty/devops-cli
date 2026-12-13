@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The brain digest that the alternatives check reads before its one model call (ADR 0023 section 1): the near items of the entry of an item in the brain index, with their dates, verdicts, tools and ADR status, its bound of 2,000 tokens, the key `brain` of the request, the record `alternatives.brain_used` and the setting `roadmap.brain.digest`.
+The brain digest that the alternatives check reads before its one model call (ADR 0071 item 1): the near items of the entry of an item in the brain index, with their dates, verdicts, tools and ADR status, its bound of 2,000 tokens, the key `brain` of the request, the record `alternatives.brain_used` and the setting `roadmap.brain.digest`.
 
 ## Requirements
 

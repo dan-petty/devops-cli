@@ -1,9 +1,10 @@
 """The offline scorer of the gold set against one retrieval source (#3902).
 
 `score_gold_set` holds the documents of one source in Qdrant and ranks them for each question of
-the gold set through the `search` method of `SemanticRetriever`, which is the ranking that the
-review loop uses. It reports the hit rate at k=5, the depth that the loop injects, and the share
-of the entries that `mark_stale_entries` marked stale. `format_score_block` writes the Markdown
+the gold set through the dense search of `SemanticRetriever` (`hybrid=False`). Its points hold a
+dense vector only, so the score does not measure the BM25 half of the ranking that the review loop
+uses. It reports the hit rate at k=5, the depth that the loop injects, and the share of the
+entries that `mark_stale_entries` marked stale. `format_score_block` writes the Markdown
 block that a person pastes into a pull request.
 
 The two built-in sources are the checked-in knowledge base folder and the project digest that the
@@ -114,7 +115,8 @@ def score_gold_set(
     """
     _index_documents(qdrant, embedder, collection, documents)
     retriever = _retriever(qdrant, embedder, collection)
-    hits = sum(1 for entry in gold_set.entries if _is_hit(retriever, collection, entry))
+    # A source with no document leaves no collection, so no entry has anything to hit.
+    hits = sum(1 for entry in gold_set.entries if _is_hit(retriever, entry)) if documents else 0
     entries = len(gold_set.entries)
     stale = sum(1 for entry in gold_set.entries if entry.stale)
     return GoldSetScore(
@@ -195,6 +197,7 @@ def _point(document: GoldSetDocument, vector: list[float], model: str) -> dict[s
             "doc_type": "docs",
             "category": "docs",
             "project_name": _GOLD_SET_PROJECT,
+            "visibility": "public",
             "embedding_model": model,
         },
     }
@@ -213,22 +216,14 @@ def _retriever(
     return SemanticRetriever(
         qdrant,
         embedder,
-        code_collection=collection,
-        docs_collection=collection,
-        default_top_k=_GOLD_SET_K,
-        default_score_threshold=0.0,
-    )
-
-
-def _is_hit(retriever: SemanticRetriever, collection: str, entry: GoldSetEntry) -> bool:
-    """Whether the top five results of the entry's question hold its expected source."""
-    results = retriever.search(
-        entry.question,
-        top_k=_GOLD_SET_K,
-        score_threshold=0.0,
         collection=collection,
-        hybrid=False,
+        default_top_k=_GOLD_SET_K,
     )
+
+
+def _is_hit(retriever: SemanticRetriever, entry: GoldSetEntry) -> bool:
+    """Whether the top five results of the entry's question hold its expected source."""
+    results = retriever.search(entry.question, top_k=_GOLD_SET_K, hybrid=False)
     return any(result.chunk.file_path == entry.expected_source for result in results)
 
 

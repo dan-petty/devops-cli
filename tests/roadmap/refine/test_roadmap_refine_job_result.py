@@ -95,6 +95,7 @@ def test_a_form_check_failure_writes_its_class_and_its_parts_on_the_result_line(
 ) -> None:
     """A refine attempt whose job failure holds a form check writes the class `form_check` and
     each failed part of the criterion as a name of its result line (#6327)."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(_form_check_failure())
 
@@ -118,6 +119,7 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
 ) -> None:
     """A failure that holds a form check beside an open question is still a form check failure,
     so its line writes no `class=none` (#6327)."""
+    store.seed_visibility(is_private=True)
     number = seed_item(store, "New", "P1-High")
     model_fake.answer(_form_check_failure(open_question=True))
 
@@ -140,12 +142,14 @@ def test_a_form_check_beside_an_open_question_writes_the_class_form_check(
 
 def _no_source(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
     """A fact of the proposal that no source answers."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(READY.model_copy(update={"key_questions": [OPEN_FACT]}))
 
 
 def _no_answer(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
     """A question of the body that no answer of the proposal names."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High", body=BODY_QUESTION)
     model_fake.answer(READY)
 
@@ -168,6 +172,7 @@ def _refusal_of_the_review(store: InMemoryRoadmapStore, model_fake: ModelFake) -
 
 def _form_check_and_no_source(store: InMemoryRoadmapStore, model_fake: ModelFake) -> None:
     """A criterion with an empty `then` beside a fact that no source answers."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(_form_check_failure(open_question=True))
 
@@ -349,8 +354,8 @@ def test_a_ready_proposal_that_waits_on_the_alternatives_verdict_logs_a_success(
     model_fake: ModelFake,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A ready proposal of a public item with no verdict of the alternatives row waits on that
-    verdict (#2951). The wait is the intended result of refine, so the line is a success (#6037)."""
+    """A public item with no verdict of the alternatives row waits on that verdict, with no model
+    call (#9646, #2951). The wait is the intended result of refine, so the line is a success (#6037)."""
     number = seed_item(store, "New", "P1-High")
     model_fake.answer(READY)
 
@@ -431,6 +436,7 @@ def test_refine_result_line_contains_model_call_tokens(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """One `refine` attempt records the fake model call tokens on its result line (#6360)."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(
         ModelAnswer(content=READY.model_dump_json(), input_tokens=100, output_tokens=23)
@@ -502,6 +508,7 @@ def test_cannot_build_round_result_line_names_cannot_build_and_not_form_check(
 ) -> None:
     """A refine round ending in cannot-build logs `result=cannot_build` and no `form_check`
     failure (#7266)."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(
         json.dumps(
@@ -535,6 +542,7 @@ def test_failed_acceptance_criteria_form_check_records_stop_reason_and_criterion
 ) -> None:
     """A failed `acceptance_criteria` form check records `stop_reason` and the count of
     acceptance criteria on the result line (#7266)."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     model_fake.answer(READY.model_copy(update={"acceptance_criteria": []}))
 
@@ -560,6 +568,7 @@ def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reas
 ) -> None:
     """A failed `acceptance_criteria` form check after a stopped investigation names the
     investigation stop reason and criterion count on the result line (#7266)."""
+    store.seed_visibility(is_private=True)
     seed_item(store, "New", "P1-High")
     open_fact = QuestionAnswer(question="Where is the helper?", answer="?", kind="fact")
     empty_with_fact = READY.model_copy(

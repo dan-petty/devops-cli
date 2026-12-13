@@ -1,5 +1,5 @@
-"""The brain digest that the alternatives check reads before its model call (#4682, ADR 0023
-section 1).
+"""The brain digest that the alternatives check reads before its model call (#4682,
+ADR 0071 item 1).
 
 The digest holds the near items of the entry of the item in the brain index, each with the date of
 its check, its verdict, the canonical id and the name of its tool, and the ADRs in force that

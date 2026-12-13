@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_JOB_RESULT_SUCCESS,
     CONST_SERVICE_METRIC_BUDGET_HOLDS,
     CONST_SERVICE_METRIC_FIX_CHECKS_JOBS,
+    CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_JOBS,
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
@@ -71,13 +72,17 @@ _SERVICE_TRIGGER_SOURCES = (CONST_SERVICE_SOURCE_WEBHOOK, CONST_SERVICE_SOURCE_P
 
 
 def prime_service_counters(
-    repos: Iterable[str], lanes: Mapping[str, Sequence[str]] | None = None
+    repos: Iterable[str],
+    lanes: Mapping[str, Sequence[str]] | None = None,
+    *,
+    identity: str,
 ) -> None:
     """Create the bounded label sets of the Service counters at zero for the repositories
     `repos`: each failure class for each repository on the failure counter, each repository,
     lane, row and result on the job counter, each repository and lane on the job seconds, each
     repository and source on the trigger counter, each repository and lane on the round failure
-    counter (#3666), and the one series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
+    counter (#3666), the identity refusal counter for the App `identity` (#9153), and the one
+    series of the budget holds, which has no label. The lanes are those that `lanes`, the setting
     `service.lanes`, gives (`service_lanes`, #5553)."""
     # The roadmap run imports the Service, so the lane table is read when the counters are
     # primed, not when this module is imported.
@@ -164,3 +169,4 @@ def prime_service_counters(
         ),
     )
     GLOBAL_METRICS.prime_counter(CONST_SERVICE_METRIC_BUDGET_HOLDS, [{}])
+    GLOBAL_METRICS.prime_counter(CONST_SERVICE_METRIC_IDENTITY_REFUSED, [{"identity": identity}])
