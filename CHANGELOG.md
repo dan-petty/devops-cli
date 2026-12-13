@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.341.3](https://github.com/dan-petty/devops-cli/compare/v0.341.2...v0.341.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** correct 3 false statements the merged-PR audit found ([#9745](https://github.com/dan-petty/devops-cli/issues/9745)) ([c78af31](https://github.com/dan-petty/devops-cli/commit/c78af3194d3bd724c755cf0cb2589d5496434960))
+
 ## [0.341.2](https://github.com/dan-petty/devops-cli/compare/v0.341.1...v0.341.2) (2026-12-13)
 
 
