@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,7 +11,7 @@ import pytest
 from devops_cli.ai.rag.models import CodeChunk, SearchResult
 from devops_cli.ai.rag.qdrant import QdrantClientError, QdrantCollectionNotFoundError
 from devops_cli.ai.rag.retriever import SemanticRetriever, _project_search_results
-from devops_cli.config.constants import CONST_RAG_RESULT_PAYLOAD_FIELDS
+from devops_cli.config.constants import CONST_RAG_MAX_TOP_K, CONST_RAG_RESULT_PAYLOAD_FIELDS
 from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.qdrant import seed_scored_chunk
 
@@ -336,6 +338,66 @@ def test_a_search_asks_for_k_points_and_the_payload_fields_that_the_reader_uses(
     ] == [(3, None, CONST_RAG_RESULT_PAYLOAD_FIELDS, True)] + [
         (3, None, CONST_RAG_RESULT_PAYLOAD_FIELDS, False)
     ]
+
+
+def test_the_file_filter_keeps_the_points_of_that_file_only(qdrant: Any, embedder: Any) -> None:
+    vector = embedder.embed_query("retry_policy")
+    for name in ("a", "b"):
+        seed_scored_chunk(
+            qdrant,
+            vector,
+            0.9,
+            f"def {name}(): pass",
+            point_id=f"p-{name}",
+            file_path=f"src/{name}.py",
+            project_name="org/a",
+            visibility="public",
+        )
+
+    found = _retriever(qdrant, embedder).search("retry_policy", top_k=10, file_filter="src/a.py")
+
+    assert {result.chunk.id for result in found} == {"p-a"}
+
+
+def test_a_hybrid_search_keeps_a_point_with_a_dense_score_below_zero(
+    qdrant: Any, embedder: Any
+) -> None:
+    """The dense prefetch of Qdrant has no score threshold, so a point at an obtuse angle to the
+    query ranks last and stays in the result."""
+    vector = embedder.embed_query("retry_policy")
+    seed_scored_chunk(
+        qdrant, vector, -0.4, "def opposite(): pass", point_id="p-opposite", file_path="src/o.py"
+    )
+
+    found = _retriever(qdrant, embedder).search("retry_policy", top_k=5)
+
+    assert [result.chunk.id for result in found] == ["p-opposite"]
+
+
+def test_a_search_asks_for_no_more_than_the_cap_and_for_at_least_one_point(
+    qdrant: Any, embedder: Any
+) -> None:
+    """A caller that sets `top_k` can be a model, so a huge value gives the cap and a value of
+    zero or less gives one point."""
+    qdrant.ensure_collection("devops_rag", 4)
+
+    _retriever(qdrant, embedder).search("retry_policy", top_k=10**6)
+    _retriever(qdrant, embedder).search("retry_policy", top_k=0)
+
+    limits = [call[2]["limit"] for call in qdrant.calls if call[0] == "search_points"]
+    assert limits == [CONST_RAG_MAX_TOP_K, 1]
+
+
+def test_a_search_with_no_top_k_asks_for_the_count_of_the_setting(
+    qdrant: Any, embedder: Any, config: Callable[..., Path]
+) -> None:
+    config(ai={"rag": {"top_k": 7}})
+    qdrant.ensure_collection("devops_rag", 4)
+
+    _retriever(qdrant, embedder).search("retry_policy")
+
+    limits = [call[2]["limit"] for call in qdrant.calls if call[0] == "search_points"]
+    assert limits == [7]
 
 
 def test_the_requested_payload_fields_are_the_keys_that_the_projection_reads() -> None:

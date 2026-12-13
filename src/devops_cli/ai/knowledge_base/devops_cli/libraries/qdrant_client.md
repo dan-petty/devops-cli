@@ -52,7 +52,7 @@ In `devops-cli`:
 2. **PointStruct**: Represents a document chunk with a unique ID, its named vectors, and a metadata payload (`file_path`, `content`, `project_name`, `visibility`, `category`).
 3. **Payload Filtering**: Combines semantic similarity with structured metadata filters. A `Filter` holds `must`, `should` and `must_not` lists. A payload index of the keyword type on a field makes its filter fast.
 4. **Query API**: `query_points` is the one search call. `QdrantClient` has no `search`, `recommend` or `discover` method in `qdrant-client` 1.20. A `Prefetch` runs one sub-query, and a fusion query such as `RrfQuery` merges the ranked lists of the prefetches on the server.
-5. **Filter Placement**: In a fusion query, the filter goes inside each `Prefetch`. Put an access rule that uses `should` inside a `must` of its own. A `should` beside other conditions, or on the root of the fusion query, is OR-merged with the `should` of a prefetch (qdrant/qdrant#10594) and can widen the result.
+5. **Filter Placement**: In a fusion query, the filter goes inside each `Prefetch`. Qdrant merges the root filter with the filter of each prefetch. It concatenates the `should` lists of the two, so two flat `should` groups join by OR (qdrant/qdrant#10594). Put an access rule that uses `should` inside a `must` of its own. A nested group joins by AND, and the root of the fusion query holds no `should`.
 6. **Facet**: `facet` counts the points of each value of a keyword field, so a list of distinct values needs no scan of every point.
 7. **Server Connection**: `QdrantClient(url=settings.qdrant.url)`
 
@@ -132,7 +132,7 @@ def search_knowledge_base(
     )
     return [point.payload["content"] for point in response.points if point.payload]
 ```
-A fused RRF score has no absolute meaning, so the query sets no `score_threshold`. A query on a collection that a Qdrant server does not hold raises `UnexpectedResponse` with status 404. devops-cli turns that status into `QdrantCollectionNotFoundError`, so a caller treats it as "no index" and treats an empty `points` list as "no match".
+A fused RRF score has no absolute meaning, so the query sets no `score_threshold`. A query on a collection that a Qdrant server does not hold raises `UnexpectedResponse` with status 404. devops-cli turns that status into `QdrantCollectionNotFoundError`. A caller reads that error as no index. A caller reads an empty `points` list as no match.
 
 ---
 
@@ -144,3 +144,5 @@ A fused RRF score has no absolute meaning, so the query sets no `score_threshold
 4. **Scope by Filter, Inside Each Prefetch**: The task repository comes from the run and never from a model or a tool argument. A check after the search drops private hits after Qdrant ranked them, so it is no boundary.
 5. **Ask for What You Read**: Set `limit` to the number of results that you use, and name the payload fields that you read in `with_payload`.
 6. **Keep "No Index" Apart from "No Match"**: An error status is an error, and an empty list is an answer. Do not turn a failed search into an empty list.
+7. **Let a Failed Write Raise**: `set_payload` of devops-cli raises `QdrantCollectionNotFoundError` on HTTP 404 and `QdrantClientError` on any other failure. A write that hides its failure leaves points with the wrong `visibility`. A failed read of the project state raises `QdrantClientError` too, and a missing collection gives an empty state.
+8. **Name the Limit of a Facet**: `facet` returns at most `limit` values. Pass a limit that is larger than the count of values that you expect, and log a warning when the answer reaches the limit.

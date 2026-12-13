@@ -3237,6 +3237,11 @@ CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
 CONST_RAG_RRF_K: Final[int] = 61
 CONST_RAG_MAX_TOP_K: Final[int] = 100
 
+# The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
+# of the request, so a facet that returns this many values may hold more. It is far above the
+# count of the projects that one collection holds.
+CONST_RAG_FACET_LIMIT: Final[int] = 10_000
+
 # Helm releases that deploy DaemonSets across all cluster nodes
 CONST_HELM_DAEMONSET_RELEASES: Final[frozenset[str]] = frozenset(
     {"k8s-monitoring", "dcgm-exporter"}

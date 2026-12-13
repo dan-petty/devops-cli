@@ -45,13 +45,13 @@ A search reads two sets of points and no others:
 - **Public points**: the points of public repositories and of local projects that carry `visibility = public`.
 - **Task repository points**: the points of the repository of the run, public or private.
 
-The task repository comes from the run (a Service worker or a Job sets it) or from the setting `service.github_app.token_repository`. You cannot pass it as an option, and a model cannot pass it as a tool argument.
+The task repository comes from the run (a Service worker or a Job sets it) or from the setting `service.github_app.token_repository`. In a cluster Job, the setting comes from the pinned config file and from the environment, and never from the working copy. On a workstation without a pinned config file, the setting can also come from the project config of the working directory. You cannot pass the task repository as an option, and a model cannot pass it as a tool argument.
 
 - **Search by a person**: `devops ai rag query` and the MCP tool `ai_rag_query` read public points, unless the process has a task repository. A private repository stays hidden, even when `--project` names it.
 - **Narrowing**: `--project <owner>/<name>` keeps one project of the points that the search may read. It never adds access.
 - **Project brain**: `devops brain search` and the tool `brain_search` read public points. They read the task repository too when a Service worker sets the run scope.
-- **Local projects**: `devops ai rag index <path>` stores the visibility that GitHub reports for the origin of a git checkout. When the read fails, it stores `private`. A path that is no checkout, or has no GitHub origin, stores `public`. A search by a person does not read a point with `visibility = private`.
-- **Visibility change**: a repository that turns private keeps `visibility = public` on its points until the next ingestion pass. The pass runs every 3 minutes.
+- **Local projects**: `devops ai rag index <path>` asks GitHub for the visibility only when the origin host is `github.com`. It stores the visibility that GitHub reports. When a git call fails inside a path that holds a `.git` entry, it stores `private`. A path with no `.git` entry, no origin or an origin on another host stores `public`. A `private` stamp on a project name with no slash prints a warning, because no task repository has that name. A search by a person does not read a point with `visibility = private`.
+- **Visibility change**: a repository that turns private keeps `visibility = public` on its points until an ingestion pass reaches it. A pass indexes the repositories one after another. Normally the pass reaches the repository within about 4 minutes. A long reindex of an earlier repository, or the backoff of a retry after exit 75, makes the wait longer.
 - **Missing index**: when the collection does not exist, a search fails with "RAG index unavailable: run devops ai rag index". An empty result means the index holds no match.
 
 ```bash
@@ -74,5 +74,5 @@ The search has no score threshold and no collection option. A fused score has no
 | `devops ai rag query <text>` | Search the points that the access filter allows with a hybrid dense and BM25 query. |
 | `devops ai rag query <text> --project <name>` | Keep the chunks of one project in the search. |
 | `devops ai rag drift` | Detect staleness between files and the vector index. |
-| `devops ai rag status` | Show status of the collection and its point count. |
+| `devops ai rag status` | Show the endpoint, the embedding model and the point count of each Qdrant collection. |
 | `devops ai rag clear` | Delete the collection and the local index cache. |

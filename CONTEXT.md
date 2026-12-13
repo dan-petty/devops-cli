@@ -199,11 +199,11 @@ The one Qdrant collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), that
 _Avoid_: code collection, docs collection, vector store
 
 **Task repository**:
-The repository (`owner/name`, in the spelling of `service.repos`) that a RAG search serves. It comes from the run: the repository of the current scope, and then the setting `service.github_app.token_repository`. It never comes from a model, a tool argument or a file in the working copy of a Job. A search with no task repository reads public points only.
+The repository (`owner/name`, in the spelling of `service.repos`) that a RAG search serves. It comes from the run: the repository of the current scope, and then the setting `service.github_app.token_repository`. In a cluster Job, the setting comes from the pinned config file (`DEVOPS_CLI_CONFIG`) and from the environment variable that the Service sets. It never comes from the working copy. An unpinned local run also reads the project config of its working directory. There the person who runs the command owns the key and the repositories. The task repository never comes from a model or from a tool argument. The Service worker and a workstation are the two places where it applies. A search with no task repository reads public points only.
 _Avoid_: target repo, project (a project is the narrowing filter of a search), scope repo
 
 **Access filter**:
-The condition that Qdrant applies in every prefetch of a RAG search: the point is public, or its `project_name` is the task repository. A point with no `visibility` is hidden. Other filters of a search, such as the project, the language and the document class, join it with AND, so none of them widens what the search reads.
+The condition that Qdrant applies in every prefetch of a fused query, and in the query of a dense-only search. The point is public, or its `project_name` is the task repository. A point with no `visibility` is hidden. Other filters of a search join it with AND. Examples are the project, the language and the document class. None of them widens what the search reads.
 _Avoid_: ACL, permission check, post-filter (a check after the search drops private hits after Qdrant ranked them, so it is no access filter)
 
 ## Code review

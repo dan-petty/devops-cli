@@ -313,6 +313,7 @@ def test_qdrant_must_not_filter(memory_qdrant_client: QdrantClient) -> None:
 
 
 def test_qdrant_set_payload(memory_qdrant_client: QdrantClient) -> None:
+    """A write with no filter changes no point. A write with a filter changes the matching points."""
     memory_qdrant_client.ensure_collection("payload_col", vector_size=4)
     p1 = {
         "id": "1",
@@ -321,34 +322,68 @@ def test_qdrant_set_payload(memory_qdrant_client: QdrantClient) -> None:
     }
     memory_qdrant_client.upsert_points("payload_col", [p1])
 
-    # No filter returns True immediately
-    assert (
-        memory_qdrant_client.set_payload(
-            "payload_col", {"visibility": "private"}, filter_payload=None
-        )
-        is True
-    )
-
-    # Set payload on matching points
-    updated = memory_qdrant_client.set_payload(
+    memory_qdrant_client.set_payload("payload_col", {"visibility": "private"}, filter_payload=None)
+    unchanged = memory_qdrant_client.scroll_points("payload_col")[0]["payload"]["visibility"]
+    memory_qdrant_client.set_payload(
         "payload_col",
         {"visibility": "private"},
         filter_payload={"file_path": "a.py"},
     )
-    assert updated is True
-    points = memory_qdrant_client.scroll_points("payload_col")
-    assert len(points) == 1
-    assert points[0]["payload"]["visibility"] == "private"
+    changed = memory_qdrant_client.scroll_points("payload_col")[0]["payload"]["visibility"]
+
+    assert (unchanged, changed) == ("public", "private")
 
 
-def test_qdrant_set_payload_errors(memory_qdrant_client: QdrantClient) -> None:
-    # Not found collection returns False
-    res = memory_qdrant_client.set_payload(
-        "nonexistent_collection",
-        {"visibility": "public"},
-        filter_payload={"file_path": "a.py"},
-    )
-    assert res is False
+def test_qdrant_set_payload_of_a_missing_collection_raises_the_typed_error(
+    clock: ClockFake,
+) -> None:
+    """HTTP 404 means that Qdrant does not hold the collection, and a write never reads as done."""
+    with serving_qdrant() as served:
+        served.error_statuses = [404]
+        client = QdrantClient(served.url, timeout=5.0)
+
+        with pytest.raises(QdrantCollectionNotFoundError) as raised:
+            client.set_payload("any_col", {"visibility": "public"}, {"file_path": "a.py"})
+
+    assert raised.value.collection == "any_col"
+
+
+_SET_PAYLOAD_FAILURES = [
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Index required but not found for \\"project_name\\""}}',
+        id="400-text-not-found",
+    ),
+    pytest.param(
+        500, '{"status":{"error":"Service internal error: shard 1404 failed"}}', id="500-text-404"
+    ),
+    pytest.param(500, "", id="500"),
+]
+
+
+@pytest.mark.parametrize(("status", "body"), _SET_PAYLOAD_FAILURES)
+def test_qdrant_set_payload_decides_on_the_status_and_not_on_the_words_of_the_answer(
+    clock: ClockFake, status: int, body: str
+) -> None:
+    """An answer with another status than 404 raises `QdrantClientError`, whatever its text says."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        client.ensure_collection("any_col", 2)
+        served.error_statuses = [status]
+        served.error_body = body
+
+        with pytest.raises(QdrantClientError, match="Set payload failed") as raised:
+            client.set_payload("any_col", {"visibility": "public"}, {"file_path": "a.py"})
+
+    assert not isinstance(raised.value, QdrantCollectionNotFoundError)
+
+
+def test_qdrant_set_payload_of_the_local_mode_with_no_collection_raises(
+    memory_qdrant_client: QdrantClient,
+) -> None:
+    """A failure that is no HTTP answer raises too: no failed write reads as a write that is done."""
+    with pytest.raises(QdrantClientError, match="Set payload failed"):
+        memory_qdrant_client.set_payload("none", {"visibility": "public"}, {"file_path": "a.py"})
 
 
 def test_qdrant_set_payload_error_status_raises_qdrant_client_error(clock: ClockFake) -> None:
@@ -362,6 +397,17 @@ def test_qdrant_set_payload_error_status_raises_qdrant_client_error(clock: Clock
                 "any_col", {"visibility": "public"}, filter_payload={"file_path": "a.py"}
             )
     assert "Set payload failed" in str(exc_info.value)
+
+
+def test_the_real_client_sends_set_payload_and_waits_for_qdrant(clock: ClockFake) -> None:
+    """With `wait=true` Qdrant answers after it applies the write, so a failed apply is seen."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        client.ensure_collection("any_col", 2)
+        client.set_payload("any_col", {"visibility": "private"}, {"project_name": "org/a"})
+        sent = [path for method, path, _ in served.requests if method == "POST"]
+
+    assert sent == ["/collections/any_col/points/payload?wait=true"]
 
 
 def _seed_scoped_points(client: QdrantProtocol) -> None:
@@ -522,6 +568,43 @@ def test_a_filter_with_no_alternative_is_refused(contract_client: QdrantProtocol
         _found(contract_client, {key: empty})
 
 
+@pytest.mark.parametrize(
+    "filter_payload",
+    [
+        {"match_any": {"doc_class": "record"}},
+        {"match_any": {"doc_class": 7}},
+        {"match_any": {"doc_class": {"record": 1}}},
+        {"match_any": ["doc_class"]},
+        {"must_not": [{"default_excluded": True}]},
+        {"must_not": "default_excluded"},
+        {"must_not": None},
+        {"any_of": "public"},
+        {"any_of": {"visibility": "public"}},
+    ],
+    ids=[
+        "match-any-string",
+        "match-any-number",
+        "match-any-mapping",
+        "match-any-list-of-fields",
+        "must-not-list",
+        "must-not-string",
+        "must-not-none",
+        "any-of-string",
+        "any-of-mapping",
+    ],
+)
+def test_a_filter_value_of_the_wrong_shape_is_refused(
+    contract_client: QdrantProtocol, filter_payload: dict[str, object]
+) -> None:
+    """A string is no list of values: it would split into characters. A `must_not` that is no
+    mapping would drop its exclusion, and a filter with no condition lets each point in."""
+    _seed_scoped_points(contract_client)
+    keyword = next(iter(filter_payload))
+
+    with pytest.raises(ValidationError, match=keyword):
+        _found(contract_client, filter_payload)
+
+
 def test_a_search_returns_only_the_payload_keys_that_it_names(
     contract_client: QdrantProtocol,
 ) -> None:
@@ -546,7 +629,22 @@ def test_a_search_of_a_collection_that_is_not_there_raises_the_typed_error(
 
     assert isinstance(raised.value, QdrantClientError)
     assert raised.value.collection == "devops_rag"
-    assert "devops ai rag index" in str(raised.value)
+    assert str(raised.value).startswith(
+        "Qdrant answered 404 for the collection devops_rag. "
+        "The collection does not exist, or the Qdrant address is wrong."
+    )
+
+
+def test_the_error_of_a_missing_collection_names_one_fix_for_each_kind_of_index() -> None:
+    """A 404 can come from a wrong address as well, so the text states what is known, and it
+    names the command that builds each index and the setting of the address."""
+    text = str(QdrantCollectionNotFoundError("devops_libraries"))
+
+    assert [
+        "`devops ai rag index`" in text,
+        "`devops ai ingest index-libraries`" in text,
+        "`qdrant.url`" in text,
+    ] == [True, True, True]
 
 
 def test_a_search_of_a_collection_with_no_point_gives_no_hit(clock: ClockFake) -> None:
@@ -593,5 +691,7 @@ def test_the_fake_raises_for_a_collection_that_is_not_there_and_gives_no_hit_for
     fake.ensure_collection("empty", 4)
 
     assert fake.search_points("empty", [1.0, 0.0, 0.0, 0.0]) == []
-    with pytest.raises(QdrantCollectionNotFoundError, match="'missing' does not exist"):
+    with pytest.raises(
+        QdrantCollectionNotFoundError, match="Qdrant answered 404 for the collection missing"
+    ):
         fake.search_points("missing", [1.0, 0.0, 0.0, 0.0])

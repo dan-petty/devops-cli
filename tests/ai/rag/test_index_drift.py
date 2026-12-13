@@ -169,6 +169,55 @@ def test_auto_sync_keeps_the_visibility_that_the_store_holds(
     assert stored == {"app.py": "private", "new.py": "private"}
 
 
+def test_auto_sync_keeps_the_public_visibility_that_the_store_holds(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    """A project that the store holds as public stays public, so the sync adds no point that
+    is private beside points that are public."""
+    workspace = _workspace(tmp_path)
+    (workspace / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    detector = _detector(workspace, indexer)
+    indexer.index_workspace(workspace, project=detector.project, visibility="public")
+    (workspace / "new.py").write_text("print('new')\n", encoding="utf-8")
+
+    detector.detect_and_sync(auto_sync=True)
+
+    stored = {
+        p["payload"]["file_path"]: p["payload"]["visibility"]
+        for p in qdrant.collections["devops_rag"]
+    }
+    assert stored == {"app.py": "public", "new.py": "public"}
+
+
+def test_auto_sync_indexes_as_private_when_the_read_of_the_stored_visibility_fails(
+    tmp_path: Path,
+    indexer: WorkspaceIndexer,
+    qdrant: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A read that fails leaves the visibility unknown, and a workspace of unknown visibility is
+    private: a public point is visible to every task. The sync says so in a warning."""
+    workspace = _workspace(tmp_path)
+    (workspace / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    detector = _detector(workspace, indexer)
+    indexer.index_workspace(workspace, project=detector.project, visibility="public")
+    (workspace / "new.py").write_text("print('new')\n", encoding="utf-8")
+    qdrant.failing_project_reads = True
+
+    with caplog.at_level("WARNING"):
+        detector.detect_and_sync(auto_sync=True)
+
+    stored = {
+        p["payload"]["file_path"]: p["payload"]["visibility"]
+        for p in qdrant.collections["devops_rag"]
+    }
+    assert (stored["new.py"], "visibility" in caplog.text, detector.project in caplog.text) == (
+        "private",
+        True,
+        True,
+    )
+
+
 def test_auto_sync_indexes_a_project_that_the_store_does_not_hold_as_private(
     tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
 ) -> None:

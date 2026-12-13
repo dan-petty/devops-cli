@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
 import typer
 
-from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
+from devops_cli.config.constants import (
+    CONST_GIT_DIR_NAME,
+    CONST_GIT_REMOTE_ORIGIN,
+    CONST_GITHUB_HOST,
+    CONST_OUTPUT_FORMAT_TABLE,
+)
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
     DEFAULT_RAG_RESEARCH_COLLECTION,
@@ -16,9 +23,9 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
-from devops_cli.core.repo import get_repo_origin_name
+from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import dry_run_class, is_dry_run
-from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.exceptions import DevOpsCLIError, GitOperationError
 from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.output import (
     print_error,
@@ -31,6 +38,7 @@ from devops_cli.output import (
     progress_context,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
+from devops_cli.security.sanitizer import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -66,26 +74,96 @@ def rag_main(
 # =============================================================================
 
 
-def _index_visibility(target_path: Path, gh_runner: Any = None) -> str:
+def _checkout_root(path: Path) -> Path | None:
+    """The nearest folder from `path` upward that holds a `.git` entry, a directory or a file,
+    or None when `path` is in no git checkout."""
+    start = path if path.is_dir() else path.parent
+    return next((p for p in (start, *start.parents) if (p / CONST_GIT_DIR_NAME).exists()), None)
+
+
+def _origin_url(root: Path) -> str | None:
+    """The URL that `origin` of the checkout at `root` fetches from, or None without an origin.
+
+    Raises:
+        GitOperationError: Git exits with a status other than 0.
+    """
+    from devops_cli.git.operations import git_argv
+
+    proc = run_subprocess(git_argv(root, "remote", "-v"), quiet=True, local_read=True)
+    if proc.returncode != 0:
+        raise GitOperationError(
+            proc.stderr.strip() or ERRORS.rag.git_remote_failed.format(status=proc.returncode),
+            operation="remote",
+        )
+    suffix = " (fetch)"
+    for line in proc.stdout.splitlines():
+        name, _, url = line.partition("\t")
+        if name == CONST_GIT_REMOTE_ORIGIN and url.endswith(suffix):
+            return url.removesuffix(suffix)
+    return None
+
+
+def _github_repository(url: str) -> str | None:
+    """The `owner/name` of the GitHub repository at the remote `url`, or None for another host.
+
+    A remote is a URL (`https://host/owner/name`, `ssh://user@host:port/owner/name`) or the
+    scp-style `user@host:owner/name`.
+
+    Raises:
+        ValueError: `url` is a URL that the standard library cannot parse.
+        GitOperationError: `url` is on GitHub and its path is no `owner/name`.
+    """
+    parts = urlsplit(url)
+    if parts.scheme and parts.netloc:
+        host, path = parts.hostname or "", parts.path
+    else:
+        authority, _, path = url.partition(":")
+        host = urlsplit("//" + authority).hostname or ""
+    if host.lower() != CONST_GITHUB_HOST:
+        return None
+    segments = [segment for segment in path.split("/") if segment]
+    if len(segments) != 2:
+        raise GitOperationError(
+            ERRORS.rag.origin_path_no_repository.format(path=path), operation="remote"
+        )
+    return f"{segments[0]}/{segments[1].removesuffix('.git')}"
+
+
+def _index_visibility(target_path: Path) -> str:
     """The visibility that `rag index` stamps on the points of `target_path`.
 
-    A git checkout with an origin takes the visibility that GitHub reports for that origin. A failed
-    read gives `private`, so a private repository never reads as public. A path that is no
-    checkout keeps `public`.
+    A git checkout with an origin on GitHub takes the visibility that GitHub reports for that
+    origin. A checkout that git cannot read gives `private`, so a private repository never reads
+    as public. A path in no checkout, a checkout with no origin and an origin on another host keep
+    `public`: they name no GitHub repository to ask.
     """
-    from devops_cli.git.operations import git_show_toplevel
-
-    top = git_show_toplevel(target_path)
-    repo = get_repo_origin_name(top) if top is not None else None
-    if repo is None:
+    root = _checkout_root(target_path)
+    if root is None:
+        return "public"
+    try:
+        url = _origin_url(root)
+        repository = None if url is None else _github_repository(url)
+    except (GitOperationError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        print_warning(
+            MESSAGES.rag.visibility_unread.format(path=root, reason=redact_text(str(exc))[:256]),
+            prefix=False,
+            safe=True,
+        )
+        return "private"
+    if repository is None:
         return "public"
     from devops_cli.ai.rag.ingest import read_repo_visibility
+    from devops_cli.github.rate_limiter import run_gh
 
-    if gh_runner is None:
-        from devops_cli.github.rate_limiter import run_gh
+    return read_repo_visibility(repository, run_gh)
 
-        gh_runner = run_gh
-    return read_repo_visibility(repo, gh_runner)
+
+def _warn_of_a_bare_private_name(visibility: str, project: str | None) -> None:
+    """Warn when private points carry a project name that is no `owner/name`: a search shows
+    private points only to a task whose repository equals the project name, so no task sees
+    them."""
+    if visibility == "private" and (project is None or "/" not in project):
+        print_warning(MESSAGES.rag.private_project_name, prefix=False)
 
 
 @app.command("index")
@@ -153,6 +231,8 @@ def index_cmd(
         raise typer.Exit(1)
 
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, collection=collection)
+    visibility = _index_visibility(target_path)
+    _warn_of_a_bare_private_name(visibility, project)
 
     print_section(
         f" [accent]RAG Workspace Indexer[/accent]  "
@@ -170,7 +250,7 @@ def index_cmd(
             target_path,
             project=project,
             force=force,
-            visibility=_index_visibility(target_path),
+            visibility=visibility,
             progress_callback=_on_progress,
         )
 

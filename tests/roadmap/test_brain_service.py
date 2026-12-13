@@ -23,6 +23,7 @@ from devops_cli.roadmap.brain_index import BrainIndex, Related
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from devops_cli.valkey.cache import ValkeyCacheTier
@@ -417,6 +418,31 @@ def test_search_brain_reports_a_missing_index_as_unanswered(qdrant: Any, embedde
     records, answered = _service()._docs_records("retry budget", REPO, retriever)
 
     assert (records, answered) == ((), False)
+
+
+def test_search_brain_reports_the_docs_source_as_unanswered_when_rag_is_off(
+    qdrant: Any, embedder: Any, config: Callable[..., Any]
+) -> None:
+    """With `ai.rag.enabled` false, the docs source asks the store nothing and does not answer, so
+    the search falls back to the checkout (#9636)."""
+    config(ai={"rag": {"enabled": False}}, qdrant={"url": "http://192.0.2.10:6333"})
+
+    records, answered = _service()._docs_records("retry budget", REPO, None)
+
+    assert (records, answered, qdrant.calls, embedder.calls) == ((), False, [], [])
+
+
+def test_search_brain_reports_the_docs_source_as_unanswered_when_the_store_is_down(
+    qdrant: Any, embedder: Any, config: Callable[..., Any]
+) -> None:
+    """A store that does not answer gives no retriever: the docs source did not answer, and the
+    search sends no embedding request."""
+    config(ai={"rag": {"enabled": True}}, qdrant={"url": "http://192.0.2.10:6333"})
+    qdrant.refusing = True
+
+    records, answered = _service()._docs_records("retry budget", REPO, None)
+
+    assert (records, answered, embedder.calls) == ((), False, [])
 
 
 def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(

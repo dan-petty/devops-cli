@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.ai_plans import plan_ai_rag_query
+from devops_cli.ai.ai_plans import plan_ai_rag_ingest, plan_ai_rag_query
 from devops_cli.ai.rag.indexer import rag_collection_name
-from devops_cli.ai.rag.qdrant import _build_payload_filter
+from devops_cli.ai.rag.qdrant import build_payload_filter
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.embeddings import FakeEmbedder
@@ -112,7 +112,7 @@ def test_the_plan_is_the_request_that_a_search_sends(
         body = _plan_body(top_k=3, **options)
 
     sent = next(call for call in qdrant.calls if call[0] == "search_points")[2]
-    query_filter = _build_payload_filter(sent["filter_payload"])
+    query_filter = build_payload_filter(sent["filter_payload"])
     assert query_filter is not None
     expected_filter = query_filter.model_dump(exclude_none=True)
     assert body == {
@@ -134,3 +134,21 @@ def test_the_plan_is_the_request_that_a_search_sends(
         "limit": sent["limit"],
         "with_payload": {"include": list(sent["with_payload"])},
     }
+
+
+def test_the_ingest_plan_counts_the_points_of_a_repository_by_the_key_project_name(
+    config: Callable[..., Path],
+) -> None:
+    """The count request of the dry run filters the key that each point holds, `project_name`, so
+    the plan shows a request that finds the points of the repository."""
+    config(qdrant={"url": "https://qdrant.example.com"})
+
+    counts = [
+        json.loads(request.stdin or "{}")
+        for request in plan_ai_rag_ingest(["owner/repo"])
+        if request.target.endswith("/points/count")
+    ]
+
+    assert counts == [
+        {"filter": {"must": [{"key": "project_name", "match": {"value": "owner/repo"}}]}}
+    ]

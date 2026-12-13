@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A RAG search reads one Qdrant collection and sees the public points and the points of its task repository, nothing else. This capability holds the access filter, the source of the task repository, the typed error for a collection that does not exist, and the query shape that keeps a search small.
+A RAG search reads one Qdrant collection. It sees the public points and the points of its task repository, and nothing else. This capability holds the access filter and the source of the task repository. It holds the typed error for a collection that does not exist, and the query shape that keeps a search small.
 
 ## ADDED Requirements
 
@@ -10,15 +10,15 @@ A RAG search reads one Qdrant collection and sees the public points and the poin
 `SemanticRetriever.search` and `SemanticRetriever.retrieve_context` SHALL return a point only when its `visibility` is `public` or its `project_name` is the task repository of the run. A point with no `visibility`, or with another value such as `internal`, SHALL stay hidden unless its `project_name` is the task repository. A search with no task repository SHALL return public points only. The rule SHALL hold for the dense ranking, for the BM25 ranking and for the fusion of both.
 
 #### Scenario: No task repository
-- **WHEN** the collection holds a public point and a private point of `org/a`, and a public point and a private point of `org/b`, and a search runs outside any run scope
+- **WHEN** the collection holds a public point and a private point of `org/a` and of `org/b`, and a search runs outside any run scope
 - **THEN** the search returns the two public points and no private point
 
 #### Scenario: A task repository
-- **WHEN** the same collection is searched in the run scope of `org/a`
+- **WHEN** a search of the same collection runs in the run scope of `org/a`
 - **THEN** the search returns the public points of both projects and the private point of `org/a`, and returns no private point of `org/b`
 
 #### Scenario: A point that only one ranking finds
-- **WHEN** a private point of `org/b` matches the query term but not the query vector, another private point of `org/b` matches the vector but not the term, and the run scope is `org/a`
+- **WHEN** one private point of `org/b` matches the query term but not the vector, another matches the vector but not the term, and the run scope is `org/a`
 - **THEN** the search returns neither point
 
 #### Scenario: A point with no visibility or an internal one
@@ -29,7 +29,7 @@ A RAG search reads one Qdrant collection and sees the public points and the poin
 - **WHEN** a search runs with `hybrid=False` in the run scope of `org/a`
 - **THEN** it returns the public points of both projects and the private point of `org/a`, and no private point of `org/b`
 
-### Requirement: The access group sits inside must in each query of a search
+### Requirement: The access filter sits inside must in each query of a search
 The filter of a search SHALL hold the access rule as one `should` group inside `must`: `visibility = public`, and `project_name = <task repository>` when the run has one. The narrowing conditions of the search SHALL sit beside that group in the same `must`. A dense-only query SHALL send the filter as its query filter.
 
 #### Scenario: A dense-only query
@@ -37,21 +37,22 @@ The filter of a search SHALL hold the access rule as one `should` group inside `
 - **THEN** the body holds no `prefetch`, and its `filter` is `must` of one `should` group with the public condition
 
 ### Requirement: The fusion query sends the access filter in each prefetch
-The fusion query SHALL send the same filter in its dense prefetch and in its BM25 prefetch, and its root SHALL hold no `should`. No `should` SHALL stand beside other conditions of the filter, because Qdrant joins a root `should` with the `should` of a prefetch by OR (qdrant/qdrant#10594).
+The fusion query SHALL send the same filter in its dense prefetch and in its BM25 prefetch, and its root SHALL hold no `should`. Qdrant concatenates the `should` list of the root filter with the `should` list of a prefetch filter, so two flat `should` groups join by OR (qdrant/qdrant#10594). The access filter SHALL stay nested inside `must`, where it joins the other conditions by AND.
 
 #### Scenario: The fusion query
 - **WHEN** `QdrantClient.search_points` runs a hybrid search against `serving_qdrant()` with the filter `any_of` of `visibility = public` and `project_name = org/a`, `language = go` and `must_not` of `default_excluded`
-- **THEN** each of the two prefetches of the `POST /collections/devops_rag/points/query` body holds `must` of one `should` group with the two access conditions and the `language` condition, and `must_not` of `default_excluded`, and the root of the body holds no `should`
+- **THEN** each of the two prefetches of the `POST /collections/devops_rag/points/query` body holds `must` of one `should` group with the two access conditions and the `language` condition, and `must_not` of `default_excluded`
+- **AND** the root of the body holds no `should`
 
 #### Scenario: The retriever over the real client
 - **WHEN** a `SemanticRetriever` over the real client searches with `project` `org/a` and `language` `python` in the run scope of `org/a`
-- **THEN** both prefetch filters equal `must` of the access group, the `project_name` condition and the `language` condition, with `must_not` of `default_excluded`
+- **THEN** both prefetch filters equal `must` of the access filter, the `project_name` condition and the `language` condition, with `must_not` of `default_excluded`
 
 ### Requirement: The Qdrant client filter holds an alternative group
 `QdrantClient` SHALL read the key `any_of` of a payload filter as a list of mappings joined by OR and nested in `must`. A mapping with two fields SHALL need both. Each other key of the filter SHALL join by AND. The Qdrant fake SHALL read the key with the same meaning.
 
 #### Scenario: One of the mappings
-- **WHEN** a collection holds a public point of `org/a`, a public point and a private point of `org/b`, and a private point of `org/a`, and a search gives `any_of` of `visibility = public` and `project_name = org/b`
+- **WHEN** a collection holds a public and a private point of `org/a`, and a public and a private point of `org/b`, and a search gives `any_of` of `visibility = public` and `project_name = org/b`
 - **THEN** it finds the two public points and the private point of `org/b`
 
 #### Scenario: The other conditions join by AND
@@ -73,15 +74,25 @@ The fusion query SHALL send the same filter in its dense prefetch and in its BM2
 - **WHEN** a search gives `match_any` of `doc_class` with the values `hand-written` and `record`
 - **THEN** it finds the points of those two classes and no other point
 
-### Requirement: An empty alternative or value list raises an error
-An `any_of` with no mapping and a `match_any` with no value SHALL raise `ValidationError` that names the key, because an empty list is no condition for Qdrant and a filter that held one would let each point in.
+### Requirement: A filter value of the wrong shape raises an error
+These filter values SHALL raise `ValidationError` that names the key:
+
+- an `any_of` that is no list of one or more mappings
+- a `match_any` that is no mapping of a field to a list of one or more values
+- a `must_not` that is no mapping
+
+A value of the wrong shape SHALL NOT read as no condition. A filter that dropped a condition would let each point in.
 
 #### Scenario: An empty alternative
 - **WHEN** a search gives `any_of` as an empty list, or `match_any` of `doc_class` with an empty list
 - **THEN** the client raises `ValidationError` that names the key and sends no request
 
+#### Scenario: A value of the wrong shape
+- **WHEN** a search gives `any_of` as a mapping, `match_any` of `doc_class` as the text `record`, or `must_not` as a list
+- **THEN** the client raises `ValidationError` that names the key and sends no request
+
 ### Requirement: The task repository comes from the run
-`devops_cli.ai.rag.scope.task_repository()` SHALL return the repository of the first source that names one: `current_repo()` of `devops_cli.telemetry.repo_context`, then the setting `service.github_app.token_repository`. With no source it SHALL return None. A git origin and a file of the working copy SHALL NOT be a source.
+`devops_cli.ai.rag.scope.task_repository()` SHALL return the repository of the first source that names one: `current_repo()` of `devops_cli.telemetry.repo_context`, then the setting `service.github_app.token_repository`. The settings loader reads that setting from the environment variable and from the config files of the process. With no source the function SHALL return None. A git origin SHALL NOT be a source.
 
 #### Scenario: No source
 - **WHEN** `service.repos` lists one repository, and no run scope and no `token_repository` is set
@@ -122,22 +133,22 @@ When an entry of `service.repos` equals the name with case ignored, `task_reposi
 - **THEN** none of them holds a `task_repo` parameter, and `task_repository` holds no parameter
 
 ### Requirement: No tool and no caller names the task repository
-The `rag_search` agent tool SHALL take `query`, `top_k`, `language` and `category`, and no project. The project brain SHALL pass `project` and `doc_classes` to its docs search and no task repository, because the `repo` of `brain_search` and of `devops brain search --repo` comes from a model or from a git origin that an agent can write. A private chunk SHALL show in a search only when the run names its repository.
+The `rag_search` agent tool SHALL take `query`, `top_k`, `language` and `category`, and no project. The project brain SHALL pass `project` and `doc_classes` to its docs search, and no task repository. The `repo` of `brain_search` and of `devops brain search --repo` comes from a model or from a git origin that an agent can write. A private chunk SHALL show in a search only when the run names its repository.
 
 #### Scenario: The agent tool in two runs
-- **WHEN** the collection holds a public chunk of `owner/open` and a private chunk of `owner/closed`, and `rag_search` runs in the run scope of `owner/other`, then in the run scope of `owner/closed`
+- **WHEN** the collection holds a public chunk of `owner/open` and a private chunk of `owner/closed`, and `rag_search` runs in the run scope of `owner/other` and then of `owner/closed`
 - **THEN** the first reply holds the public chunk and not the private chunk, the second reply holds the private chunk, and `rag_search` has no `project` parameter
 
 #### Scenario: The repository argument of the brain
-- **WHEN** a repository holds a private doc and a public doc, and `search_brain` runs for that repository with no run scope, then in the run scope of another repository
+- **WHEN** a repository holds a private doc and a public doc, and `search_brain` runs for it with no run scope and then in the run scope of another repository
 - **THEN** both searches return the public doc only
 
 #### Scenario: The brain in the run of its repository
-- **WHEN** a private doc of the repository and a private doc of another repository match the text, and `search_brain` runs in the run scope of the repository
+- **WHEN** a private doc of the repository and a private doc of another repository match the text, and `search_brain` runs in the run scope of the first
 - **THEN** a search for the repository returns its private doc, and a search for the other repository returns no doc
 
 ### Requirement: A narrowing project never widens access
-The `project` of a search SHALL join the access rule by AND as `must project_name = <project>`. A search for a private project that is not the task repository SHALL return no point of that project. `devops rag query --project` and the MCP tool `ai_rag_query` SHALL give `project` as this narrowing condition only.
+The `project` of a search SHALL join the access rule by AND as `must project_name = <project>`. A search for a private project that is not the task repository SHALL return no point of that project. `devops ai rag query --project` and the MCP tool `ai_rag_query` SHALL give `project` as this narrowing condition only.
 
 #### Scenario: A private project that is not the task repository
 - **WHEN** a search names `project` `org/b`, whose points are public and private, in the run scope of `org/a`
@@ -152,26 +163,38 @@ The `project` of a search SHALL join the access rule by AND as `must project_nam
 - **THEN** it returns the public and the private points of `org/a` and no point of another project
 
 #### Scenario: The command
-- **WHEN** a private chunk of `owner/closed` exists, and `devops rag query "closed notes" --project owner/closed` runs outside any run scope
+- **WHEN** a private chunk of `owner/closed` exists, and `devops ai rag query "closed notes" --project owner/closed` runs outside any run scope
 - **THEN** the command exits 0 and its output does not name the file of the private chunk
 
 ### Requirement: A cached investigation result is never served to another scope
-The cache key of `investigate_rag_context` SHALL hold the task repository, so a result that a run for one repository found never answers the same query in a run for another repository or in a run with no repository.
+The cache key of `investigate_rag_context` SHALL hold the task repository. So a result for one repository never answers the same query in a run for another repository. It never answers it in a run with no repository.
 
 #### Scenario: One query in three scopes
-- **WHEN** the collection holds a public chunk of `owner/open` and a private chunk of `owner/closed`, and the same query runs in the run scope of `owner/closed`, of `owner/other`, with no scope, and again in the run scope of `owner/closed`
+- **WHEN** the collection holds a public chunk of `owner/open` and a private chunk of `owner/closed`, and one query runs in four scopes
+- **AND** the scopes are `owner/closed`, `owner/other`, no scope, and `owner/closed` again
 - **THEN** the results are both chunks, the public chunk, the public chunk and both chunks, and the store gets 3 searches
 
 ### Requirement: A search of a collection that does not exist raises a typed error
-`QdrantClient.search_points` SHALL raise `QdrantCollectionNotFoundError`, a subclass of `QdrantClientError`, when Qdrant answers HTTP 404. The error SHALL hold the collection name and a message with the fix: `devops ai rag index` for the code index and `devops ai ingest library` for the library index. The decision SHALL rest on the HTTP status and not on the text of the answer.
+`QdrantClient.search_points` SHALL raise `QdrantCollectionNotFoundError`, a subclass of `QdrantClientError`, when Qdrant answers HTTP 404. The error SHALL hold the collection name. The decision SHALL rest on the HTTP status and not on the text of the answer.
 
 #### Scenario: A missing collection
 - **WHEN** `search_points("devops_rag", ...)` runs against `serving_qdrant()` that answers HTTP 404
-- **THEN** it raises `QdrantCollectionNotFoundError` whose `collection` is `devops_rag` and whose message holds `devops ai rag index`
+- **THEN** it raises `QdrantCollectionNotFoundError` whose `collection` is `devops_rag`
 
 #### Scenario: Another status with the same words
 - **WHEN** Qdrant answers HTTP 400, 401, 403 or 500 with a body that says "Not found" and "404"
 - **THEN** `search_points` raises `QdrantClientError` that names the search of `devops_rag`, and the error is no `QdrantCollectionNotFoundError`
+
+### Requirement: The error of a missing collection names the cause and the fix
+The message of `QdrantCollectionNotFoundError` SHALL state that Qdrant answered 404 for the collection, and that the collection does not exist or the Qdrant address is wrong. Then it SHALL name the fix of each kind of index: `devops ai rag index` for the RAG index and `devops ai ingest index-libraries` for the library index. It SHALL name the setting `qdrant.url` for the address.
+
+#### Scenario: The message of the RAG index
+- **WHEN** `search_points("devops_rag", ...)` runs against `serving_qdrant()` that answers HTTP 404
+- **THEN** the message states the answer 404 for `devops_rag`, and says that the collection does not exist or the Qdrant address is wrong
+
+#### Scenario: The message of the library index
+- **WHEN** `search_points("devops_libraries", ...)` runs against `serving_qdrant()` that answers HTTP 404
+- **THEN** the message states the answer 404 for `devops_libraries`, and names `devops ai rag index`, `devops ai ingest index-libraries` and `qdrant.url`
 
 ### Requirement: A search that fails never reads as no hit
 A search of a collection with no point SHALL return an empty list. `SemanticRetriever.search` SHALL let a failure of Qdrant raise, and SHALL read no failure as no hit. A search that raises SHALL show as an error of the stage `search` on the RAG histogram.
@@ -192,15 +215,26 @@ A search of a collection with no point SHALL return an empty list. `SemanticRetr
 - **WHEN** a retriever searches a store with no `devops_rag`
 - **THEN** the RAG histogram holds the stages `embedding` with outcome `ok`, `search` with outcome `error` and `total` with outcome `error`
 
+### Requirement: A model check that found no recorded model is not cached
+`SemanticRetriever.search` SHALL keep the result of its check of the embedding model of a collection only when the collection records a model. A search of a collection that does not exist, or that holds no point, SHALL leave the cache as it was. So a later search of the built index finds a model that differs from the configured model.
+
+#### Scenario: A missing index, then an index of another model
+- **WHEN** a retriever searches a store with no `devops_rag`, a test builds `devops_rag` with points that record another embedding model than the configured one, and the retriever searches again
+- **THEN** the second search raises `EmbeddingsError` that names both models
+
+#### Scenario: A collection with no point, then an index of another model
+- **WHEN** a retriever searches an empty `devops_rag`, a test adds points that record another embedding model than the configured one, and the retriever searches again
+- **THEN** the second search raises `EmbeddingsError` that names both models
+
 ### Requirement: Reads of index state give no value for a collection that does not exist
-`count_points`, `scroll_points`, `scroll_payloads` and `facet` of a collection that does not exist SHALL return no value and raise no error, because the index state code reads them before the first index run.
+`count_points`, `scroll_points`, `scroll_payloads` and `facet` of a collection that does not exist SHALL return no value and raise no error. The index state code reads them before the first index run.
 
 #### Scenario: Reads of index state
 - **WHEN** `count_points`, `scroll_points` and `scroll_payloads` read a collection that Qdrant answers with HTTP 404
 - **THEN** they give 0, an empty list and no payload, and raise no error
 
 ### Requirement: The agent tool and the query command report a missing index
-`rag_search` SHALL reply "RAG index unavailable: run devops ai rag index" for a store with no RAG collection, and SHALL create no collection. `devops rag query` SHALL exit 1 with that message. `rag_search` SHALL read no frozen collection `devops_code` or `devops_docs`.
+`rag_search` SHALL reply "RAG index unavailable: run devops ai rag index" for a store with no RAG collection, and SHALL create no collection. `devops ai rag query` SHALL exit 1 with that message. `rag_search` SHALL read no frozen collection `devops_code` or `devops_docs`.
 
 #### Scenario: The agent tool
 - **WHEN** `rag_search` runs on a store that holds no collection
@@ -211,33 +245,29 @@ A search of a collection with no point SHALL return an empty list. `SemanticRetr
 - **THEN** `rag_search` replies with the unavailable message and the reply does not hold the path of the chunk
 
 #### Scenario: The query command
-- **WHEN** `devops rag query run_app` runs on a store that holds no collection
+- **WHEN** `devops ai rag query run_app` runs on a store that holds no collection
 - **THEN** it exits 1, prints the unavailable message, and the store holds no collection
 
-### Requirement: The brain and the investigator treat a missing index as no answer
-The project brain SHALL report its docs source as not answered, so the search falls back to the checkout. The investigator SHALL cache no lookup of a missing index, SHALL try it again at the next lookup, and SHALL warn once with the fix.
+### Requirement: The brain treats a missing index as no answer
+The project brain SHALL report its docs source as not answered, so the search falls back to the checkout. The capability `rag-lookup-pause` holds the rule of the investigator for a missing index.
 
 #### Scenario: The project brain
 - **WHEN** the docs search of `search_brain` runs on a store with no `devops_rag`
 - **THEN** it returns no record and `answered` is false
 
-#### Scenario: The investigator
-- **WHEN** `investigate_rag_context` runs twice on a store with no `devops_rag`
-- **THEN** both calls return None, the embedder gets two calls, and the log holds one warning that names `devops ai rag index`
-
 ### Requirement: The library query and the research lookup report a missing index
-`devops ai ingest query-library` SHALL exit 1 for a store with no library index and name `devops ai ingest library`. The research lookup SHALL degrade on `QdrantClientError` and note that the research index is not available.
+`devops ai ingest query-library` SHALL exit 1 for a store with no library index and name `devops ai ingest index-libraries`. The research lookup SHALL degrade on `QdrantClientError` and note that the research index is not available.
 
 #### Scenario: The library query
 - **WHEN** `devops ai ingest query-library "how to get data"` runs on a store with no `devops_libraries`
-- **THEN** it exits 1 and its output holds `'devops_libraries' does not exist` and `devops ai ingest library`
+- **THEN** it exits 1 and its output states the answer 404 for `devops_libraries` and names `devops ai ingest index-libraries`
 
 #### Scenario: The research lookup
 - **WHEN** a research lookup and a research grep run on a store with no `devops_research`
 - **THEN** both return a note that the research index is not available, and the store gets no collection
 
 ### Requirement: A search asks for k points
-`SemanticRetriever.search` SHALL give Qdrant a limit that equals the `k` of the search, with no more than `CONST_RAG_MAX_TOP_K` results, and SHALL give no score threshold in the hybrid and in the dense-only query. `doc_classes` SHALL be a server-side filter on `doc_class`.
+`SemanticRetriever.search` SHALL give Qdrant a limit that equals the `k` of the search, with no more than `CONST_RAG_MAX_TOP_K` results. It SHALL give no score threshold in the hybrid and in the dense-only query. `doc_classes` SHALL be a server-side filter on `doc_class`.
 
 #### Scenario: The limit and the fields
 - **WHEN** a retriever searches with `top_k` 3, hybrid and then dense-only

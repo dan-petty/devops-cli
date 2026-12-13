@@ -40,6 +40,7 @@ from devops_cli.config.constants import (
     CONST_INDEX_CACHE_FILENAME,
     CONST_INDEX_COUNTS_FILENAME,
     CONST_RAG_DEFAULT_EXCLUDED_PREFIXES,
+    CONST_RAG_FACET_LIMIT,
     CONST_RAG_INCOMPLETE_FILE_MARKER,
     CONST_RAG_SKIPPED_LOCKFILES,
     CONST_ROADMAP_ADR_DIRECTORY,
@@ -88,9 +89,8 @@ _FILE_HASH_KEY: Final = "file_hash"
 _FILE_CHUNKS_KEY: Final = "file_chunks"
 _STORED_STATE_KEYS: Final = ("file_path", _FILE_HASH_KEY, _FILE_CHUNKS_KEY)
 
-# The points that one scroll request of the stored state reads: the payload of each holds three
-# short keys, so a page is about 2 MiB and the read of a project of 150,000 points takes 15
-# requests, not 150 (#9636).
+# The points that one scroll request of the stored state reads. The payload of each point holds
+# three short keys, so a page is about 2 MiB, and a project of 150,000 points takes 15 requests.
 _STORED_STATE_PAGE_SIZE: Final = 10_000
 
 
@@ -1037,20 +1037,22 @@ class WorkspaceIndexer:
         )
 
     def read_project_state(self, project: str) -> dict[str, Any]:
-        """Read stored ingest state (`head`, `branch`, `visibility`) for `project` from Qdrant."""
-        try:
-            points = self.qdrant.scroll_points(
-                self.collection,
-                {"project_name": project},
-                limit=1,
-                with_payload=True,
-                with_vectors=False,
-            )
-        except DevOpsCLIError as exc:
-            logger.debug(
-                "Failed reading project state for %s in %s: %s", project, self.collection, exc
-            )
-            return {}
+        """Read stored ingest state (`head`, `branch`, `visibility`) for `project` from Qdrant.
+
+        A collection that Qdrant does not hold, and a project with no point, give `{}`.
+
+        Raises:
+            QdrantClientError: The read failed. A read that fails says nothing about the stored
+                state, so a caller that took it for an empty state would skip the rewrite of the
+                visibility of the points of a repository that turned private.
+        """
+        points = self.qdrant.scroll_points(
+            self.collection,
+            {"project_name": project},
+            limit=1,
+            with_payload=True,
+            with_vectors=False,
+        )
         if not points:
             return {}
         payload = points[0].get("payload") or {}
@@ -1082,13 +1084,20 @@ class WorkspaceIndexer:
         """Return the distinct `project_name` values held in the collection.
 
         One facet request reads them from the payload index, so the cost does not grow with the
-        count of points.
+        count of points. A request that returns as many names as its limit may hold more, and the
+        listing logs a warning.
         """
         try:
-            counts = self.qdrant.facet(self.collection, "project_name")
+            counts = self.qdrant.facet(self.collection, "project_name", limit=CONST_RAG_FACET_LIMIT)
         except DevOpsCLIError as exc:
             logger.warning("Failed listing project names from %s: %s", self.collection, exc)
             return set()
+        if len(counts) >= CONST_RAG_FACET_LIMIT:
+            logger.warning(
+                "The listing of project names in %s reached its limit of %d names and may hold more",
+                self.collection,
+                CONST_RAG_FACET_LIMIT,
+            )
         return {name for name in counts if name}
 
     @staticmethod

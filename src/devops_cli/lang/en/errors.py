@@ -530,13 +530,24 @@ class RAGErrorMessages:
     cannot_connect_store: str = "Cannot connect to Qdrant vector store at {url}"
     path_not_found: str = "Path not found: {path}"
     collection_not_found: str = (
-        "Qdrant collection '{name}' does not exist. Fix: run `devops ai rag index` to build the "
-        "code index, or `devops ai ingest library <package>` to build the library index."
+        "Qdrant answered 404 for the collection {collection}. The collection does not exist, "
+        "or the Qdrant address is wrong. To build the RAG index, run `devops ai rag index`. "
+        "To build the library index, run `devops ai ingest index-libraries`. "
+        "To check the address, read the setting `qdrant.url`."
     )
+    origin_path_no_repository: str = "The path {path} of a GitHub origin is no owner/name."
+    git_remote_failed: str = "git remote exited with status {status}."
     filter_any_of_empty: str = (
         "A RAG filter `any_of` needs a list of one or more mappings that each name a field."
     )
     filter_match_any_empty: str = "A RAG filter `match_any` needs one or more values for {field}."
+    filter_match_any_shape: str = (
+        "A RAG filter `match_any` needs a mapping of each field to a list of values. "
+        "The value of {field} has another shape."
+    )
+    filter_must_not_shape: str = (
+        "A RAG filter `must_not` needs a mapping of each field to the value that it must not hold."
+    )
     fetch_details_failed: str = "Could not fetch collection details: {exc}"
     embedding_failed: str = "Embedding model {model} produced no embeddings: {failures}"
     embedding_endpoint_status: str = "{endpoint} answered HTTP {status}: {body}"

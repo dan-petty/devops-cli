@@ -63,7 +63,7 @@ def _embed_search_query(embedder: Any, query: str) -> list[float]:
         return embedder.embed_query(query)  # type: ignore[no-any-return]
 
 
-def _build_rag_filter_payload(
+def build_rag_filter_payload(
     *,
     task_repo: str | None,
     project: str | None,
@@ -254,18 +254,20 @@ def _verify_single_collection_for_search(
     collection_name: str,
     configured_model: str,
 ) -> None:
-    """Check once per process that a collection's points were created with the configured model."""
-    key = _search_cache_key(qdrant, collection_name)
-    if key in _SEARCH_VERIFIED_MODELS:
-        verified_model = _SEARCH_VERIFIED_MODELS[key]
-        if verified_model and configured_model and verified_model != configured_model:
-            _raise_model_mismatch(collection_name, verified_model, configured_model)
-        return
+    """Check once per process that a collection's points were created with the configured model.
 
-    recorded_model = _inspect_collection_model(qdrant, collection_name)
-    _SEARCH_VERIFIED_MODELS[key] = recorded_model
-    if recorded_model and configured_model and recorded_model != configured_model:
-        _raise_model_mismatch(collection_name, recorded_model, configured_model)
+    The process keeps a model that the collection records. A collection that does not exist, or
+    that records no model, is checked again by the next search, because an index that is built
+    later can hold another model.
+    """
+    key = _search_cache_key(qdrant, collection_name)
+    recorded_model = _SEARCH_VERIFIED_MODELS.get(key) or _inspect_collection_model(
+        qdrant, collection_name
+    )
+    if recorded_model:
+        _SEARCH_VERIFIED_MODELS[key] = recorded_model
+        if configured_model and recorded_model != configured_model:
+            _raise_model_mismatch(collection_name, recorded_model, configured_model)
 
 
 class SemanticRetriever:
@@ -335,7 +337,7 @@ class SemanticRetriever:
             QdrantClientError: Qdrant refused or failed the search. No failure reads as no hit.
         """
         k = max(1, min(top_k if top_k is not None else self.default_top_k, CONST_RAG_MAX_TOP_K))
-        active_filter = _build_rag_filter_payload(
+        active_filter = build_rag_filter_payload(
             task_repo=task_repository(),
             project=project,
             language=language,

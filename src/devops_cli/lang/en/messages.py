@@ -2301,6 +2301,13 @@ class RAGMessages:
         "this run are logged at debug level."
     )
     paused: str = "RAG lookups paused for {seconds}s after {failures} failures: {error}."
+    visibility_unread: str = (
+        "Git cannot read the origin of {path}: {reason}. The points are stored as private."
+    )
+    private_project_name: str = (
+        "These points are private. A search shows them only to a task whose repository equals "
+        "the project name. Give the repository with --project owner/name."
+    )
 
 
 @dataclass(frozen=True)

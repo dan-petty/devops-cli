@@ -508,7 +508,7 @@ Scan and index workspace code and documentation into Qdrant vector database.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | `string` | No | `.` | Directory or file to index into vector store. |
-| `project` | `string` | No | - | Project name that the index stores with each chunk. Default: the name of the project folder. |
+| `project` | `string` | No | - | Project name that the index stores with each chunk. Default: the name of the project folder. A search shows private points only to a task whose repository equals the project name. For a private repository, give owner/name. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |

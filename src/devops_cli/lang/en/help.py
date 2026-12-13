@@ -2888,7 +2888,11 @@ class PrometheusCommandHelp:
 class RAGCommandHelp:
     app: str = "Manage RAG vector embeddings, indexing, and semantic search (Qdrant)."
     target: str = "Directory or file to index into vector store."
-    project: str = "Project name that the index stores with each chunk. Default: the name of the project folder."
+    project: str = (
+        "Project name that the index stores with each chunk. Default: the name of the project "
+        "folder. A search shows private points only to a task whose repository equals the project "
+        "name. For a private repository, give owner/name."
+    )
     query_project: str = (
         "Narrow the search to one project. A private repository stays hidden, unless it is the "
         "repository of the task."

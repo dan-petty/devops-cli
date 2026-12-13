@@ -139,7 +139,8 @@ def test_a_missing_index_is_no_empty_lookup_and_is_reported_once(
     qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A store with no RAG collection is an unavailable index, not a lookup with no hit: the
-    result is not cached, each lookup tries again, and the run warns once with the fix (#9636)."""
+    result is not cached, the run remembers the missing index so the second lookup sends nothing,
+    and the run warns once with the fix (#9636)."""
     settings = _settings()
 
     with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
@@ -152,7 +153,7 @@ def test_a_missing_index_is_no_empty_lookup_and_is_reported_once(
 
     assert (results, len(embedder.calls), len(warnings), "devops ai rag index" in warnings[0]) == (
         [None, None],
-        2,
+        1,
         1,
         True,
     )

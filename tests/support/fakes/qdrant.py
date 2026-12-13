@@ -64,9 +64,12 @@ def _matches_fake_must(payload: dict[str, Any], filter_payload: dict[str, Any]) 
 
 
 def _matches_fake_must_not(payload: dict[str, Any], must_not: Any) -> bool:
-    """Whether no payload field of a `must_not` mapping holds its value."""
+    """Whether no payload field of a `must_not` mapping holds its value.
+
+    As the real filter does, it refuses a value that is no mapping.
+    """
     if not isinstance(must_not, dict):
-        return True
+        raise ValidationError(ERRORS.rag.filter_must_not_shape, field="must_not")
     return all(payload.get(nk) != nv for nk, nv in must_not.items())
 
 
@@ -82,8 +85,6 @@ def _matches_fake_any_of(payload: dict[str, Any], alternatives: Any) -> bool:
 
     As the real filter does, it refuses a list with no mapping, and a mapping with no field.
     """
-    if alternatives is None:
-        return True
     if (
         not isinstance(alternatives, (list, tuple))
         or not alternatives
@@ -94,24 +95,43 @@ def _matches_fake_any_of(payload: dict[str, Any], alternatives: Any) -> bool:
 
 
 def _matches_fake_match_any(payload: dict[str, Any], match_any: Any) -> bool:
-    """Whether each payload field of a `match_any` mapping holds one of its listed values."""
-    if match_any is None:
-        return True
+    """Whether each payload field of a `match_any` mapping holds one of its listed values.
+
+    As the real filter does, it refuses a value that is no mapping, a field that holds no list
+    (a string would match by substring), and a field with no value.
+    """
+    if not isinstance(match_any, dict):
+        raise ValidationError(
+            ERRORS.rag.filter_match_any_shape.format(field="match_any"), field="match_any"
+        )
     for key, values in match_any.items():
+        if not isinstance(values, (list, tuple)):
+            raise ValidationError(ERRORS.rag.filter_match_any_shape.format(field=key), field=key)
         if not values:
             raise ValidationError(ERRORS.rag.filter_match_any_empty.format(field=key), field=key)
     return all(payload.get(key) in values for key, values in match_any.items())
 
 
 def _matches_fake_filter(payload: dict[str, Any], filter_payload: dict[str, Any] | None) -> bool:
+    """Whether a payload holds each condition of a filter, and a keyword of the filter is read
+    only when the filter names it."""
     if not filter_payload:
         return True
     return (
         _matches_fake_must(payload, filter_payload)
-        and _matches_fake_must_not(payload, filter_payload.get("must_not"))
+        and (
+            "must_not" not in filter_payload
+            or _matches_fake_must_not(payload, filter_payload["must_not"])
+        )
         and _matches_fake_must_range(payload, filter_payload.get("must_range"))
-        and _matches_fake_any_of(payload, filter_payload.get("any_of"))
-        and _matches_fake_match_any(payload, filter_payload.get("match_any"))
+        and (
+            "any_of" not in filter_payload
+            or _matches_fake_any_of(payload, filter_payload["any_of"])
+        )
+        and (
+            "match_any" not in filter_payload
+            or _matches_fake_match_any(payload, filter_payload["match_any"])
+        )
     )
 
 
@@ -121,9 +141,7 @@ def _fuse_rrf(
     """The points of the dense and of the BM25 ranking, fused by their reciprocal ranks."""
     from devops_cli.ai.lexical import bm25_scores
 
-    dense_ranked = sorted(
-        ((p, sim) for p, sim in candidates if sim > 0.0), key=lambda pair: pair[1], reverse=True
-    )[:prefetch_limit]
+    dense_ranked = sorted(candidates, key=lambda pair: pair[1], reverse=True)[:prefetch_limit]
     rrf_scores: dict[int, float] = {}
     for pos, (p, _) in enumerate(dense_ranked):
         rrf_scores[id(p)] = rrf_scores.get(id(p), 0.0) + (1.0 / (pos + rrf_k))
@@ -163,6 +181,10 @@ class FakeQdrantClient(QdrantProtocol):
         self.on_search: Callable[[str], None] | None = None
         # The operations that raise `QdrantClientError`, as a server that refuses them does.
         self.failing_operations: set[str] = set()
+        # While it holds, a scroll with a `project_name` filter raises `QdrantClientError`, as the
+        # read of the stored state of a project does when Qdrant refuses it. The scroll of the
+        # check of the model has no such filter and keeps working.
+        self.failing_project_reads = False
 
     def fail_operation(self, *names: str) -> None:
         """Make each later call of the operations `names` raise `QdrantClientError`."""
@@ -381,6 +403,8 @@ class FakeQdrantClient(QdrantProtocol):
             order_by=order_by,
             descending=descending,
         )
+        if self.failing_project_reads and "project_name" in (filter_payload or {}):
+            raise QdrantClientError("Simulated project read failure")
         pts = self.collections.get(name, [])
         if filter_payload:
             pts = [p for p in pts if _matches_fake_filter(p.get("payload", {}), filter_payload)]
@@ -443,16 +467,22 @@ class FakeQdrantClient(QdrantProtocol):
         filter_payload: dict[str, Any] | None = None,
         *,
         wait: bool = True,
-    ) -> bool:
+    ) -> None:
+        """Write the payload on each matching point, as Qdrant does, and nothing for no filter.
+
+        A collection that is not there raises, as HTTP 404 does.
+        """
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record("set_payload", name, payload, filter_payload=filter_payload, wait=wait)
-        points = self.collections.get(name, [])
-        for p in points:
+        if not filter_payload:
+            return
+        if name not in self.collections:
+            raise QdrantCollectionNotFoundError(name)
+        for p in self.collections[name]:
             p_payload = p.setdefault("payload", {})
             if _matches_fake_filter(p_payload, filter_payload):
                 p_payload.update(payload)
-        return True
 
     def delete_points_by_files(
         self,
@@ -652,6 +682,8 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
         return {"points": served.points}
     if method == "POST" and path.endswith("/facet"):
         return {"hits": served.facet_hits}
+    if method == "POST" and path.endswith("/points/payload"):
+        return {"operation_id": 0, "status": "completed"}
     if method == "PUT" and path.endswith(("/index", "/points")):
         return {"operation_id": 0, "status": "completed"}
     if method == "PUT":
@@ -685,7 +717,7 @@ def serving_qdrant(
     It answers `GET <prefix>/collections` with `collections`, `GET <prefix>/collections/<name>`
     with `collection_info` when the test sets it, `POST <prefix>/collections/<name>/
     points/query` with `points`, `POST <prefix>/collections/<name>/facet` with `facet_hits`, and
-    `PUT` of a collection, of its index or of its points with success. Every other
+    `POST <prefix>/collections/<name>/points/payload` and `PUT` of a collection, of its index or of its points with success. Every other
     path answers 404, as a collection that does not exist does. It records each request's method,
     path and headers, and the JSON body of each request that has one. The next `drop_connections` requests are cut without an answer, as a tunnel
     that closes a keep-alive connection cuts them. Each of the next requests after them takes the

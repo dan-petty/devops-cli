@@ -419,8 +419,8 @@ def test_cli_ai_ingest_query_library_with_no_library_index_names_the_library_fix
     output = result.stdout + result.stderr
     assert (
         result.exit_code,
-        "'devops_libraries' does not exist" in output,
-        "devops ai ingest library" in output,
+        "Qdrant answered 404 for the collection devops_libraries" in output,
+        "devops ai ingest index-libraries" in output,
     ) == (1, True, True)
 
 

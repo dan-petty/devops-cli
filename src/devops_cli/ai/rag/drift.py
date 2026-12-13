@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from devops_cli.ai.rag.chunker import SemanticChunker
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, detect_project_name, rag_collection_name
+from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.commands import BIN_GIT
 from devops_cli.config.defaults import (
     DEFAULT_MAX_AST_FILE_SIZE_BYTES,
@@ -299,9 +300,18 @@ class RAGDriftDetector:
             logger.info(
                 "Auto-syncing RAG index for %s (drift: %s)", self.project, report.drift_score
             )
-            # A project that the store does not hold is private until an ingest pass reads its
-            # visibility: a public point is visible to every task.
-            stored = self.indexer.read_project_state(self.project)
+            # A project with no stored visibility is private until an ingest pass reads its
+            # visibility: a public point is visible to every task. A read that fails leaves the
+            # visibility unknown, so it gives the same outcome and a warning.
+            try:
+                stored = self.indexer.read_project_state(self.project)
+            except QdrantClientError as exc:
+                logger.warning(
+                    "Stored visibility of %s is unknown, so the sync indexes it as private: %s",
+                    self.project,
+                    exc,
+                )
+                stored = {}
             vis = stored.get("visibility") or "private"
             index_res = self.indexer.index_workspace(
                 self.root_dir,

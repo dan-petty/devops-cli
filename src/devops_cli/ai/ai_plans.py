@@ -535,11 +535,11 @@ def _rag_query_filter(
     The plan builds the filter with the code that a search runs, so the plan cannot show another
     filter than the one that a search sends. The task repository is the one of the run, or none.
     """
-    from devops_cli.ai.rag.qdrant import _build_payload_filter
-    from devops_cli.ai.rag.retriever import _build_rag_filter_payload
+    from devops_cli.ai.rag.qdrant import build_payload_filter
+    from devops_cli.ai.rag.retriever import build_rag_filter_payload
     from devops_cli.ai.rag.scope import task_repository
 
-    payload = _build_rag_filter_payload(
+    payload = build_rag_filter_payload(
         task_repo=task_repository(),
         project=project,
         language=language,
@@ -548,7 +548,7 @@ def _rag_query_filter(
         doc_classes=None,
         include_excluded=False,
     )
-    query_filter = _build_payload_filter(payload)
+    query_filter = build_payload_filter(payload)
     return query_filter.model_dump(exclude_none=True) if query_filter else None
 
 

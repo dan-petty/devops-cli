@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from tests.support.embedding_replies import ollama_reply, serve
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.qdrant import seed_chunk
-from tests.support.gh_process import answer_gh, answer_origin, gh_argv
+from tests.support.gh_process import answer_gh, gh_argv
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -85,6 +86,73 @@ def test_clear_deletes_unified_collection(
     assert result.exit_code == 0
     assert "Cleared collection" in result.output
     assert qdrant.collections == {}
+
+
+def _deleted_collections(qdrant: Any) -> list[str]:
+    """The name of each collection that a `delete_collection` call named, in order."""
+    return [call[1][0] for call in qdrant.calls if call[0] == "delete_collection"]
+
+
+def test_clear_deletes_the_one_rag_collection_and_no_other(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    """The collections of an earlier layout stay: the command removes `devops_rag` with one call,
+    and a later step removes the others (#9636)."""
+    for name in (rag_collection_name(), "devops_code", "devops_docs"):
+        qdrant.ensure_collection(name, embedder.dimension)
+
+    result = cli(*RAG, "clear", "--force")
+
+    assert (result.exit_code, _deleted_collections(qdrant), sorted(qdrant.collections)) == (
+        0,
+        [rag_collection_name()],
+        ["devops_code", "devops_docs"],
+    )
+
+
+def test_clear_without_force_deletes_nothing_when_the_answer_is_no(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+
+    result = cli(*RAG, "clear", input="n\n")
+
+    assert (result.exit_code, _deleted_collections(qdrant), list(qdrant.collections)) == (
+        0,
+        [],
+        [rag_collection_name()],
+    )
+    assert "Operation cancelled" in result.output
+
+
+def test_clear_without_force_deletes_the_collection_when_the_answer_is_yes(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+
+    result = cli(*RAG, "clear", input="y\n")
+
+    assert (result.exit_code, _deleted_collections(qdrant), qdrant.collections) == (
+        0,
+        [rag_collection_name()],
+        {},
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments", [("clear", "--force"), ("query", "run_app")], ids=["clear", "query"]
+)
+def test_clear_and_query_exit_1_when_the_store_is_down(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any, arguments: tuple[str, ...]
+) -> None:
+    """A store that does not answer stops the command before it asks, deletes or embeds anything,
+    and the message names the address of the store."""
+    qdrant.refusing = True
+
+    result = cli(*RAG, *arguments)
+
+    assert (result.exit_code, qdrant.base_url in result.output) == (1, True)
+    assert (_deleted_collections(qdrant), embedder.calls) == ([], [])
 
 
 def test_a_missing_qdrant_address_stops_each_command_with_the_setting_to_set(
@@ -244,6 +312,37 @@ def test_query_does_not_widen_access_with_a_project(
     result = cli(*RAG, "query", "closed notes", "--project", "owner/closed")
 
     assert (result.exit_code, "docs/closed.md" in result.output) == (0, False)
+
+
+def test_query_sends_the_project_and_the_file_that_its_options_name(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    """`--project` and `--file` reach the filter of the search. The access rule stays in the
+    filter beside them (#9636)."""
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+
+    result = cli(*RAG, "query", "run_app", "--project", "owner/open", "--file", "src/a.py")
+
+    filters = [c[2]["filter_payload"] for c in qdrant.calls if c[0] == "search_points"]
+    assert result.exit_code == 0
+    assert [(f["project_name"], f["file_path"], f["any_of"]) for f in filters] == [
+        ("owner/open", "src/a.py", [{"visibility": "public"}])
+    ]
+
+
+def test_query_returns_the_points_of_the_named_file_only(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    for name in ("a", "b"):
+        seed_chunk(qdrant, embedder, "def run_app(): pass", file_path=f"src/{name}.py")
+
+    result = cli(*RAG, "query", "def run_app(): pass", "--file", "src/a.py")
+
+    assert (result.exit_code, "src/a.py" in result.output, "src/b.py" in result.output) == (
+        0,
+        True,
+        False,
+    )
 
 
 def test_explain_prints_the_explanation(cli: Callable[..., Any]) -> None:
@@ -441,11 +540,27 @@ def test_status_collections_table_has_no_kb_digest_column(
     ) == (0, True, True, True, True)
 
 
-def _checkout_of(process_fake: ProcessFake, root: Path, gh: ProcessAnswer) -> None:
-    """Make `root` a git checkout of `owner/closed` on GitHub, and make GitHub answer with `gh`."""
+GITHUB_ORIGIN = "git@github.com:owner/closed.git"
+PRIVATE_ANSWER = ProcessAnswer(stdout='{"visibility": "private"}')
+PUBLIC_ANSWER = ProcessAnswer(stdout='{"visibility": "public"}')
+
+
+def _origin_listing(url: str) -> ProcessAnswer:
+    """The answer of `git remote -v` for a checkout whose origin fetches from and pushes to `url`."""
+    return ProcessAnswer(stdout=f"origin\t{url} (fetch)\norigin\t{url} (push)\n")
+
+
+def _answer_remotes(process_fake: ProcessFake, answer: ProcessAnswer) -> None:
+    """Answer each `git remote -v` command with `answer`."""
+    process_fake.answer(lambda call: call.argv[-2:] == ("remote", "-v"), answer)
+
+
+def _checkout_of(
+    process_fake: ProcessFake, root: Path, gh: ProcessAnswer, origin: str = GITHUB_ORIGIN
+) -> None:
+    """Make `root` a git checkout with the origin `origin`, and make GitHub answer with `gh`."""
     (root / ".git").mkdir()
-    process_fake.answer(lambda call: "rev-parse" in call.argv, ProcessAnswer(stdout=f"{root}\n"))
-    answer_origin(process_fake, "owner/closed")
+    _answer_remotes(process_fake, _origin_listing(origin))
     answer_gh(
         process_fake,
         "api",
@@ -454,6 +569,10 @@ def _checkout_of(process_fake: ProcessFake, root: Path, gh: ProcessAnswer) -> No
         stderr=gh.stderr,
         returncode=gh.returncode,
     )
+
+
+def _stored_visibilities(qdrant: Any) -> set[str]:
+    return {p["payload"]["visibility"] for p in qdrant.collections[rag_collection_name()]}
 
 
 @pytest.mark.parametrize(
@@ -482,8 +601,7 @@ def test_index_of_a_github_checkout_stores_the_visibility_that_github_reports(
 
     result = cli(*RAG, "index", str(_app(tmp_path)))
 
-    visibilities = {p["payload"]["visibility"] for p in qdrant.collections[rag_collection_name()]}
-    assert (result.exit_code, visibilities, gh_argv(gh_edge)) == (
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (
         0,
         {stored},
         [["api", "repos/owner/closed"]],
@@ -499,5 +617,189 @@ def test_index_of_a_path_with_no_checkout_keeps_the_public_visibility(
 
     result = cli(*RAG, "index", str(_app(tmp_path)))
 
-    visibilities = {p["payload"]["visibility"] for p in qdrant.collections[rag_collection_name()]}
-    assert (result.exit_code, visibilities, gh_argv(gh_edge)) == (0, {"public"}, [])
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (0, {"public"}, [])
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/owner/closed.git",
+        "git@github.com:owner/closed.git",
+        "ssh://git@github.com:22/owner/closed.git",
+        "https://token@GitHub.com/owner/closed",
+        "git@GitHub.com:owner/closed.git",
+    ],
+    ids=["https", "scp-style", "ssh-with-port", "url-with-upper-case-host", "scp-with-upper-case"],
+)
+def test_index_reads_the_visibility_from_github_for_each_form_of_a_github_origin(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    origin: str,
+) -> None:
+    """The host of the origin decides: each form of a `github.com` URL asks GitHub for the
+    repository `owner/closed` (#9636)."""
+    _checkout_of(gh_edge, tmp_path, PRIVATE_ANSWER, origin)
+
+    result = cli(*RAG, "index", str(_app(tmp_path)))
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (
+        0,
+        {"private"},
+        [["api", "repos/owner/closed"]],
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://gitea.example.com/owner/closed.git",
+        "git@gitlab.example.com:owner/closed.git",
+        "ssh://git@git.example.org:2222/owner/closed.git",
+        "https://github.com.example.com/owner/closed.git",
+        "https://example.com/github.com/owner/closed.git",
+    ],
+    ids=["https", "scp-style", "ssh-with-port", "host-starts-with-github", "github-in-the-path"],
+)
+def test_index_of_an_origin_on_another_host_asks_github_nothing_and_keeps_public(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    origin: str,
+) -> None:
+    """A repository of another host is no repository of GitHub, even when GitHub holds a public
+    repository with the same name. The command asks GitHub nothing and keeps `public` (#9636)."""
+    _checkout_of(gh_edge, tmp_path, PUBLIC_ANSWER, origin)
+
+    result = cli(*RAG, "index", str(_app(tmp_path)), "--project", "owner/closed")
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (0, {"public"}, [])
+
+
+def test_index_of_a_checkout_with_no_origin_asks_github_nothing_and_keeps_public(
+    cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any, gh_edge: ProcessFake
+) -> None:
+    (tmp_path / ".git").mkdir()
+    _answer_remotes(gh_edge, ProcessAnswer(stdout="upstream\thttps://github.com/a/b (fetch)\n"))
+
+    result = cli(*RAG, "index", str(_app(tmp_path)), "--project", "owner/closed")
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (0, {"public"}, [])
+
+
+GIT_FAILURES = [
+    ProcessAnswer(returncode=128, stderr="fatal: detected dubious ownership in repository"),
+    ProcessAnswer(returncode=127, stderr="Executable 'git' not found in PATH"),
+    ProcessAnswer(side_effect=subprocess.TimeoutExpired(cmd="git", timeout=30.0)),
+]
+GIT_FAILURE_IDS = ["dubious-ownership", "git-missing", "timeout"]
+
+
+@pytest.mark.parametrize("failure", GIT_FAILURES, ids=GIT_FAILURE_IDS)
+@pytest.mark.parametrize("dot_git", ["directory", "file"])
+def test_index_of_a_checkout_that_git_cannot_read_stores_private(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    failure: ProcessAnswer,
+    dot_git: str,
+) -> None:
+    """A path with a `.git` entry (a directory, or a file of a worktree) is a checkout. When git
+    fails on it, the visibility is not known, so the points are `private` and the command asks
+    GitHub nothing (#9636)."""
+    if dot_git == "directory":
+        (tmp_path / ".git").mkdir()
+    else:
+        (tmp_path / ".git").write_text("gitdir: ../elsewhere\n", encoding="utf-8")
+    _answer_remotes(gh_edge, failure)
+
+    result = cli(*RAG, "index", str(_app(tmp_path)), "--project", "owner/closed")
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (
+        0,
+        {"private"},
+        [],
+    )
+    assert MESSAGES.rag.visibility_unread[:30] in result.output
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["https://[github.com/owner/closed.git", "https://github.com/owner", "git@github.com:a/b/c"],
+    ids=["no-url", "one-segment", "three-segments"],
+)
+def test_index_of_a_checkout_with_an_origin_that_names_no_repository_stores_private(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    origin: str,
+) -> None:
+    """An origin that the URL parser refuses, or that is on GitHub with no `owner/name` path, names
+    no repository to ask, so the visibility is not known."""
+    (tmp_path / ".git").mkdir()
+    _answer_remotes(gh_edge, _origin_listing(origin))
+
+    result = cli(*RAG, "index", str(_app(tmp_path)), "--project", "owner/closed")
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (
+        0,
+        {"private"},
+        [],
+    )
+    assert MESSAGES.rag.visibility_unread[:30] in result.output
+
+
+def test_index_of_a_folder_inside_a_checkout_that_git_cannot_read_stores_private(
+    cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any, gh_edge: ProcessFake
+) -> None:
+    """The `.git` entry may sit above the indexed folder: the checkout is the nearest folder
+    upward that holds one."""
+    (tmp_path / ".git").mkdir()
+    subfolder = tmp_path / "packages" / "app"
+    subfolder.mkdir(parents=True)
+    _answer_remotes(gh_edge, GIT_FAILURES[0])
+
+    result = cli(*RAG, "index", str(_app(subfolder)), "--project", "owner/closed")
+
+    assert (result.exit_code, _stored_visibilities(qdrant), gh_argv(gh_edge)) == (
+        0,
+        {"private"},
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("gh", "project", "warns"),
+    [
+        (PRIVATE_ANSWER, [], True),
+        (PRIVATE_ANSWER, ["--project", "closed"], True),
+        (PRIVATE_ANSWER, ["--project", "owner/closed"], False),
+        (PUBLIC_ANSWER, [], False),
+    ],
+    ids=["private-folder-name", "private-bare-project", "private-owner-name", "public-folder-name"],
+)
+def test_index_warns_when_private_points_carry_a_name_that_no_task_repository_matches(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    gh: ProcessAnswer,
+    project: list[str],
+    warns: bool,
+) -> None:
+    """A search shows private points only to a task whose repository equals the project name. A
+    bare folder name matches no repository, so the command says to give `owner/name` (#9636)."""
+    _checkout_of(gh_edge, tmp_path, gh)
+
+    result = cli(*RAG, "index", str(_app(tmp_path)), *project)
+
+    assert (result.exit_code, MESSAGES.rag.private_project_name[:40] in result.output) == (0, warns)

@@ -111,3 +111,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision through `pages.yml` (#5254).
 
 2026-12-13: Amended by ADR 0072, section 2.
+
+2026-12-13: Fact out of date: the RAG docs collection; the document points are in the one collection `devops_rag` (#9636).

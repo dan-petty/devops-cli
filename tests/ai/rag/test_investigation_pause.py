@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
-from devops_cli.ai.rag.investigator import investigate_rag_context
+from devops_cli.ai.rag.investigator import clear_investigation_cache, investigate_rag_context
 from devops_cli.config.settings import Settings
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.qdrant import seed_chunk
@@ -169,3 +169,80 @@ def test_a_failed_probe_pauses_lookups_for_60_seconds_more(
         "RAG lookups paused for 60s after 3 failures: Timeout embedding query 3.",
         "RAG lookups paused for 60s after 3 failures: Timeout embedding probe 1.",
     ]
+
+
+def _investigator_records(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.ai.rag.investigator" and record.levelno == level
+    ]
+
+
+def test_a_missing_index_is_remembered_for_the_pause_time_and_then_tried_again(
+    qdrant: Any, embedder: Any, clock: ClockFake
+) -> None:
+    """The lookup that finds no index sends one embedding request and one search. The lookups of the
+    next 60 seconds send none. The first lookup after the pause tries the store again (#9636)."""
+    settings = _settings()
+    requests = _count_embeddings(embedder)
+
+    first = investigate_rag_context("query 1", settings=settings)
+    clock.shift(30.0)
+    during = [investigate_rag_context(f"query {n}", settings=settings) for n in (2, 3, 4)]
+    clock.shift(29.0)
+    last_second = investigate_rag_context("query 5", settings=settings)
+    sent_during_the_pause = len(requests)
+    searches_during_the_pause = len([c for c in qdrant.calls if c[0] == "search_points"])
+    clock.shift(1.0)
+    after = investigate_rag_context("query 6", settings=settings)
+
+    assert (first, during, last_second, after) == (None, [None] * 3, None, None)
+    assert (sent_during_the_pause, searches_during_the_pause) == (1, 1)
+    assert requests == ["query 1", "query 6"]
+
+
+def test_a_missing_index_never_opens_the_breaker_and_warns_once_at_warning_level(
+    qdrant: Any, embedder: Any, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Four lookups each find no index after a pause. The failure counter of the breaker stays at
+    zero, so no lookup pause starts, and the run warns once. The later reports go to debug."""
+    settings = _settings()
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        for number in range(4):
+            investigate_rag_context(f"query {number}", settings=settings)
+            clock.shift(60.0)
+
+    warnings = _investigator_records(caplog, logging.WARNING)
+    debugs = _investigator_records(caplog, logging.DEBUG)
+    assert [("devops ai rag index" in message, "paused" in message) for message in warnings] == [
+        (True, False)
+    ]
+    assert len([message for message in debugs if "does not exist" in message]) == 3
+
+
+def test_a_lookup_after_the_pause_finds_an_index_that_was_built_meanwhile(
+    qdrant: Any, embedder: Any, clock: ClockFake
+) -> None:
+    investigate_rag_context("def hello(): pass", settings=_settings())
+    seed_chunk(qdrant, embedder, "def hello(): pass")
+    clock.shift(60.0)
+
+    found = investigate_rag_context("def hello(): pass", settings=_settings())
+
+    assert found is not None
+    assert found.has_results
+
+
+def test_clearing_the_investigation_cache_forgets_a_missing_index(
+    qdrant: Any, embedder: Any
+) -> None:
+    requests = _count_embeddings(embedder)
+    settings = _settings()
+    investigate_rag_context("query 1", settings=settings)
+
+    clear_investigation_cache()
+    investigate_rag_context("query 2", settings=settings)
+
+    assert requests == ["query 1", "query 2"]

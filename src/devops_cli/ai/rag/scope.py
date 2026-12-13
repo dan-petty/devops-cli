@@ -30,9 +30,12 @@ def task_repository() -> str | None:
     The first source that names one decides:
 
     1. `current_repo()`, which the workers of the Service and the entry points of a Job set.
-    2. `service.github_app.token_repository`, which a runner Job gets as an environment variable.
+    2. `service.github_app.token_repository`. In a cluster Job it comes from the pinned config file
+       (`DEVOPS_CLI_CONFIG`) and from the environment variable that the Service sets, never from the
+       working copy. An unpinned local run also reads the project config of its working directory.
 
-    With no source the search reads public points only.
+    With no source the search reads public points only. The `mcp-server` sets no task repository, so
+    it reads public points only.
     """
     candidate = ""
     if (run := current_repo()) is not None:

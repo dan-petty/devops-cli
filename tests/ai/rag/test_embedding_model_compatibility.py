@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
+from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.constants import CONST_EXIT_FAILURE
 from tests.support.fakes.qdrant import seed_chunk, seed_scored_chunk
@@ -71,6 +73,24 @@ def test_search_checks_the_model_of_a_collection_once_per_process(
         retriever.search("test query again")
     assert raised.value.error_code == "EMBEDDINGS_ERROR"
     assert [call[0] for call in qdrant.calls].count("scroll_points") == 1
+
+
+@pytest.mark.parametrize("held", ["no collection", "empty collection"])
+def test_a_search_that_finds_no_recorded_model_checks_the_model_again_on_the_next_search(
+    qdrant: Any, embedder: Any, held: str
+) -> None:
+    """A collection that is missing or empty records no model, so the check holds nothing back:
+    a process that lives on, such as the Service, reports the mismatch after the index is built
+    with another model."""
+    if held == "empty collection":
+        qdrant.ensure_collection("devops_rag", 4)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+    with contextlib.suppress(QdrantCollectionNotFoundError):
+        retriever.search("test query")
+    _store_indexed_with(qdrant, embedder, OLD_MODEL)
+
+    with pytest.raises(EmbeddingsError, match="embedding model mismatch"):
+        retriever.search("test query")
 
 
 def test_two_servers_with_one_label_are_checked_against_their_own_model(

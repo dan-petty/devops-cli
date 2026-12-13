@@ -79,7 +79,9 @@ def test_a_search_of_a_missing_collection_is_observed_as_a_search_error(
     """No index is an error of the search stage, not an empty result that reads as success."""
     retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
 
-    with pytest.raises(QdrantCollectionNotFoundError, match="'devops_rag' does not exist"):
+    with pytest.raises(
+        QdrantCollectionNotFoundError, match="Qdrant answered 404 for the collection devops_rag"
+    ):
         retriever.search(QUERY)
 
     assert sorted(_stage_points(otlp)) == [

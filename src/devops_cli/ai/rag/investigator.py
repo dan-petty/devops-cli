@@ -24,7 +24,7 @@ from pybreaker import (
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import resolve_rag_components
 from devops_cli.ai.rag.models import RAGContext
-from devops_cli.ai.rag.qdrant import qdrant_server_label
+from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError, qdrant_server_label
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.ai.rag.scope import task_repository
 from devops_cli.config import settings as settings_mod
@@ -56,11 +56,19 @@ _RETRIEVER_LOCK = threading.Lock()
 _RAG_SERVED = threading.Event()
 # Set by the first lookup that fails for any non-embedding reason.
 _FAILURE_REPORTED = threading.Event()
+# The time at which the lookups may try a missing index again; None while no lookup found it missing.
+_INDEX_RETRY_AT: datetime | None = None
 
 
 def _is_permanent_embeddings_error(exc: BaseException) -> bool:
     """Whether `exc` turns RAG off for the run, so that it does not count toward a pause."""
     return isinstance(exc, EmbeddingsError) and not exc.is_transient
+
+
+def _does_not_count_toward_pause(exc: BaseException) -> bool:
+    """Whether `exc` does not count toward a pause. A permanent embeddings error turns RAG off for
+    the run, and a missing index is remembered for one pause (`_remember_missing_index`)."""
+    return _is_permanent_embeddings_error(exc) or isinstance(exc, QdrantCollectionNotFoundError)
 
 
 class _PauseWarning(CircuitBreakerListener):
@@ -93,7 +101,7 @@ _LOOKUP_STATE = CircuitMemoryStorage(STATE_CLOSED)
 _LOOKUP_BREAKER = CircuitBreaker(
     fail_max=CONST_RAG_CIRCUIT_BREAKER_FAILURES,
     reset_timeout=CONST_RAG_CIRCUIT_BREAKER_PAUSE_SECONDS,
-    exclude=[_is_permanent_embeddings_error],
+    exclude=[_does_not_count_toward_pause],
     listeners=[_PauseWarning()],
     state_storage=_LOOKUP_STATE,
 )
@@ -149,17 +157,28 @@ _PROBE_COORDINATOR = _ProbeCoordinator()
 
 
 def _lookups_paused() -> bool:
-    """Whether the breaker is open and its cooldown runs, so that a lookup sends no request.
+    """Whether lookups send no request: the breaker is open and its cooldown runs, or a lookup
+    found the index missing less than one pause ago.
 
     pybreaker moves an open breaker to half-open only at the first call after the cooldown, so the
     check reads the time at which the breaker opened.
     """
+    now = datetime.now(UTC)
+    if _INDEX_RETRY_AT is not None and now < _INDEX_RETRY_AT:
+        return True
     opened_at = _LOOKUP_STATE.opened_at
     return (
         _LOOKUP_STATE.state == STATE_OPEN
         and opened_at is not None
-        and datetime.now(UTC) < opened_at + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
+        and now < opened_at + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
     )
+
+
+def _remember_missing_index() -> None:
+    """Send no request for one pause: a missing index does not come back by trying again, and a
+    lookup that tries sends an embedding request before the store answers."""
+    global _INDEX_RETRY_AT
+    _INDEX_RETRY_AT = datetime.now(UTC) + timedelta(seconds=_LOOKUP_BREAKER.reset_timeout)
 
 
 def _probe_required() -> bool:
@@ -170,8 +189,9 @@ def _probe_required() -> bool:
 
 def clear_investigation_cache() -> None:
     """Clear in-memory RAG investigation and retriever caches, and lift a run-wide RAG stop."""
-    global _RETRIEVER_CACHE
+    global _RETRIEVER_CACHE, _INDEX_RETRY_AT
     _RETRIEVER_CACHE = None
+    _INDEX_RETRY_AT = None
     _INVESTIGATION_CACHE.clear()
     _RAG_STOPPED.clear()
     _RAG_SERVED.clear()
@@ -324,6 +344,10 @@ def _search(
                 )
     except CircuitBreakerError:
         return None
+    except QdrantCollectionNotFoundError as exc:
+        _remember_missing_index()
+        _report_lookup_failure(exc)
+        return None
     except EmbeddingsError as exc:
         if not exc.is_transient:
             _stop_rag_for_run(retriever.embedder.model, exc)
@@ -385,7 +409,9 @@ def investigate_rag_context(
     transient failures, a circuit breaker pauses RAG lookups for 60 seconds; afterwards, a single
     lookup probes to resume lookups once healthy, and a probe that fails pauses them for 60 seconds
     more. Lookups that arrive concurrently while no lookup has succeeded wait for the probe's
-    outcome, running concurrently on success and skipping on failure.
+    outcome, running concurrently on success and skipping on failure. A store with no RAG
+    collection counts toward no pause: the lookups send no request for 60 seconds, then one
+    lookup tries again. The process warns once with the fix, and later reports go to debug.
 
     Returns:
         RAGContext if the vector store is available and matching chunks are retrieved;

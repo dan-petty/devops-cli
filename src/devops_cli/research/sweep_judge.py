@@ -115,7 +115,7 @@ def _default_rag_search(query: str, limit: int = 5) -> list[dict[str, Any]]:
         )
         hits = retriever.search(query, top_k=limit)
     except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
-        logger.debug("Sweep corpus RAG search unavailable: %s", exc)
+        logger.warning("Sweep corpus RAG search unavailable: %s", exc)
         return []
     return [
         {

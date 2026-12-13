@@ -83,7 +83,7 @@ class QdrantCollectionNotFoundError(QdrantClientError):
     """
 
     def __init__(self, name: str) -> None:
-        super().__init__(ERRORS.rag.collection_not_found.format(name=name))
+        super().__init__(ERRORS.rag.collection_not_found.format(collection=name))
         self.collection = name
 
 
@@ -189,9 +189,14 @@ def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
 
 
 def _parse_must_not_conditions(v: Any) -> list[Any]:
-    """Parse a `must_not` mapping of payload fields to values into Qdrant field conditions."""
-    if not isinstance(v, dict):
-        return []
+    """Parse a `must_not` mapping of payload fields to values into Qdrant field conditions.
+
+    Raises:
+        ValidationError: The value is no mapping. A value that is dropped would leave the points
+            that it excludes in the result.
+    """
+    if not isinstance(v, Mapping):
+        raise ValidationError(ERRORS.rag.filter_must_not_shape, field="must_not")
     return [qmodels.FieldCondition(key=k, match=qmodels.MatchValue(value=x)) for k, x in v.items()]
 
 
@@ -246,17 +251,24 @@ def _parse_match_any_conditions(v: Any) -> list[Any]:
     """Parse a `match_any` mapping of a payload field to its allowed values.
 
     Raises:
-        ValidationError: A field has no allowed value, which no point can match.
+        ValidationError: The value is no mapping, a field holds no list of values (a string would
+            split into characters), or a field has no allowed value, which no point can match.
     """
+    if not isinstance(v, Mapping):
+        raise ValidationError(
+            ERRORS.rag.filter_match_any_shape.format(field="match_any"), field="match_any"
+        )
     conditions: list[Any] = []
-    for key, values in (v or {}).items():
+    for key, values in v.items():
+        if not isinstance(values, (list, tuple)):
+            raise ValidationError(ERRORS.rag.filter_match_any_shape.format(field=key), field=key)
         if not values:
             raise ValidationError(ERRORS.rag.filter_match_any_empty.format(field=key), field=key)
         conditions.append(qmodels.FieldCondition(key=key, match=qmodels.MatchAny(any=list(values))))
     return conditions
 
 
-def _build_payload_filter(filter_payload: dict[str, Any] | None) -> qmodels.Filter | None:
+def build_payload_filter(filter_payload: dict[str, Any] | None) -> qmodels.Filter | None:
     """Construct Qdrant Filter from payload match criteria.
 
     A key of the mapping is a payload field that must equal its value, or one of the keywords:
@@ -529,7 +541,7 @@ class QdrantProtocol(Protocol):
         filter_payload: dict[str, Any] | None = None,
         *,
         wait: bool = True,
-    ) -> bool: ...
+    ) -> None: ...
 
 
 def create_native_qdrant_client(
@@ -988,7 +1000,7 @@ class QdrantClient:
             QdrantCollectionNotFoundError: Qdrant answered HTTP 404. A collection with no point
                 gives an empty list.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
         bm25_query = query_text.strip() if query_text else ""
         payload_selector: Any = (
             with_payload
@@ -1086,7 +1098,7 @@ class QdrantClient:
         Raises:
             QdrantClientError: Qdrant refused the request, for example for a key with no index.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
 
         def _facet_op(c: NativeQdrantClient) -> Any:
             return c.facet(collection_name=name, key=key, facet_filter=query_filter, limit=limit)
@@ -1102,7 +1114,7 @@ class QdrantClient:
 
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int:
         """Count points in a collection, optionally matching filter criteria."""
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
 
         def _count_op(c: NativeQdrantClient) -> Any:
             return c.count(collection_name=name, count_filter=query_filter, exact=True)
@@ -1134,7 +1146,7 @@ class QdrantClient:
         first or, with `descending`, the largest. Qdrant leaves out each point that does not hold
         the field, and refuses the order of a field with no range index, such as a datetime index.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
         order = (
             qmodels.OrderBy(
                 key=order_by,
@@ -1186,7 +1198,7 @@ class QdrantClient:
         with the page, so the read ends at the page with no next offset and holds one page in
         memory. A collection that does not exist holds no point.
         """
-        query_filter = _build_payload_filter(filter_payload)
+        query_filter = build_payload_filter(filter_payload)
         selected = list(keys)
         offset: Any = None
         while True:
@@ -1362,11 +1374,19 @@ class QdrantClient:
         filter_payload: dict[str, Any] | None = None,
         *,
         wait: bool = True,
-    ) -> bool:
-        """Set or update payload fields on points matching the filter."""
-        query_filter = _build_payload_filter(filter_payload)
+    ) -> None:
+        """Set or update payload fields on the points that match the filter.
+
+        A filter with no condition matches no point, so such a call writes nothing.
+
+        Raises:
+            QdrantCollectionNotFoundError: Qdrant answered HTTP 404 for the collection.
+            QdrantClientError: Each other failure. The status decides, not the words of the
+                answer, and a failed write never reads as a write that is done.
+        """
+        query_filter = build_payload_filter(filter_payload)
         if query_filter is None:
-            return True
+            return
 
         def _set_op(client: NativeQdrantClient) -> Any:
             return client.set_payload(
@@ -1378,9 +1398,7 @@ class QdrantClient:
 
         try:
             self._execute_with_retry(_set_op, "set_payload", name)
-            return True
         except Exception as exc:
-            err_str = str(exc).lower()
-            if "not found" in err_str or "404" in err_str:
-                return False
+            if _is_not_found(exc):
+                raise QdrantCollectionNotFoundError(name) from exc
             raise QdrantClientError(f"Set payload failed in '{name}': {_error_text(exc)}") from exc
