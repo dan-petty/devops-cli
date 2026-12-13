@@ -14,6 +14,7 @@ from devops_cli.config.defaults import (
     DEFAULT_MCP_MAX_CONCURRENT_COMMANDS,
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
 )
+from devops_cli.core import clock
 from devops_cli.core.command_resolver import resolve_command_path
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ValidationError
@@ -138,9 +139,9 @@ class SubprocessDispatcher:
         """
         sub_args = devops_sub_args(cmd)
         target = " ".join(cmd) if cmd else f"devops {' '.join(sub_args)}"
-        remaining = timeout
+        wait_start: float | None = None
         if not self._slots.acquire(blocking=False):
-            wait_start = time.monotonic()
+            wait_start = clock.monotonic()
             if not self._slots.acquire(timeout=timeout):
                 logger.warning(
                     "Dispatch of %s found no free slot within %.2fs",
@@ -148,8 +149,12 @@ class SubprocessDispatcher:
                     timeout,
                 )
                 return 124, f"No command slot was free within {timeout} seconds: {target}"
-            remaining = max(timeout - (time.monotonic() - wait_start), 0.0)
         try:
+            remaining = (
+                timeout
+                if wait_start is None
+                else max(timeout - (clock.monotonic() - wait_start), 0.0)
+            )
             start_t = time.perf_counter()
             try:
                 result = self._run_child(sub_args, env=env, timeout=remaining)

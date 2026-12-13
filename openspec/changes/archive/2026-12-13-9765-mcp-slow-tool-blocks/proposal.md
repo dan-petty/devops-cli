@@ -9,7 +9,7 @@ The MCP server runs one tool command at a time (`DEFAULT_MCP_MAX_CONCURRENT_COMM
 - `devops gh issue triage` reads the audit and the counts from one roadmap store.
 - New default `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` (2): `devops mcp serve --transport streamable-http` runs two tool commands at the same time. The stdio server keeps one slot (`DEFAULT_MCP_MAX_CONCURRENT_COMMANDS`).
 - A call waits for a slot for at most its timeout, and its child gets the part of the timeout that the wait left. When no slot is free within the timeout, the call returns exit code 124.
-- New constant `CONST_MCP_SERVER_STOP_GRACE_SECONDS` (330). Deployment `mcp-server` sets `terminationGracePeriodSeconds: 330`, and a test keeps the constant longer than the timeout of each role tool.
+- New constants `CONST_MCP_SERVER_STOP_GRACE_SECONDS` (330) and `CONST_MCP_SERVER_PRESTOP_SLEEP_SECONDS` (5). Deployment `mcp-server` sets `terminationGracePeriodSeconds: 330` and a preStop sleep of 5 s, and a test keeps the grace longer than the preStop sleep, the timeout of each role tool and the stop of a timed-out child together.
 - Deployment `mcp-server` requests 512Mi of memory, more than the server holds when it waits (about 355 MiB), and its memory limit becomes 1536Mi, which holds the server and two tool children.
 - docs/CLUSTER.md (MCP server) tells the slot count, the memory and the stop.
 
