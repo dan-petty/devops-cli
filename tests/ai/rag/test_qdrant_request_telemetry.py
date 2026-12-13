@@ -39,9 +39,9 @@ def _upsert_span_attributes(url: str, otlp: FakeCollector) -> dict[str, Any]:
     client = QdrantClient(
         url, client=NativeQdrantClient(location=":memory:"), allow_private_network=True, timeout=5.0
     )
-    client.ensure_collection("devops_code", 4)
+    client.ensure_collection("devops_rag", 4)
 
-    client.upsert_points("devops_code", [{"id": "1", "vector": [0.1] * 4, "payload": {}}])
+    client.upsert_points("devops_rag", [{"id": "1", "vector": [0.1] * 4, "payload": {}}])
 
     (span,) = (span for span in otlp.spans if span.name == "qdrant.upsert_points")
     return span.attributes
@@ -117,10 +117,10 @@ def test_a_retried_request_is_counted_by_the_error_behind_it(
 def test_a_request_that_keeps_failing_backs_off_longer_each_time_before_it_succeeds(
     clock: ClockFake,
 ) -> None:
-    with serving_qdrant(collections=["devops_code"]) as served:
+    with serving_qdrant(collections=["devops_rag"]) as served:
         served.drop_connections = 2
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
 
         collections = client.list_collections()
 
-    assert (collections, clock.waits, len(served.requests)) == (["devops_code"], [0.5, 1.0], 3)
+    assert (collections, clock.waits, len(served.requests)) == (["devops_rag"], [0.5, 1.0], 3)

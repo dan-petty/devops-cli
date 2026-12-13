@@ -17,8 +17,7 @@ def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
     return WorkspaceIndexer(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection="test_code",
-        docs_collection="test_docs",
+        collection="test_rag",
         cache_dir=tmp_path / ".cache",
     )
 
@@ -52,8 +51,10 @@ def test_a_workspace_of_several_repos_indexes_each_as_its_own_project(
     stats = _indexer(tmp_path, qdrant, embedder).index_workspace(tmp_path, visibility="public")
 
     assert stats["indexed_files"] >= 3
-    assert (stats["code_chunks"] >= 2, stats["doc_chunks"] >= 1) == (True, True)
-    assert {"go-service", "rs-service"} <= _projects(qdrant, "test_code")
+    assert {"go-service", "rs-service"} <= _projects(qdrant, "test_rag")
+    assert {"code", "docs"} <= {
+        point["payload"]["category"] for point in qdrant.collections["test_rag"]
+    }
 
 
 def test_the_same_file_has_a_different_chunk_id_in_each_project(tmp_path: Path) -> None:
@@ -80,7 +81,7 @@ def test_a_readme_of_the_tree_and_knowledge_base_stay_in_the_tree_project(
 
     _indexer(tmp_path, qdrant, embedder).index_workspace(repo, visibility="public")
 
-    projects = _projects(qdrant, "test_docs")
+    projects = _projects(qdrant, "test_rag")
     assert "repo" in projects
     assert "devops-cli-kb" not in projects
 
@@ -96,9 +97,9 @@ def test_two_projects_with_one_readme_keep_their_points_when_one_is_deleted(
     indexer = _indexer(tmp_path, qdrant, embedder)
     indexer.index_workspace(tmp_path / "repo-a", project="proj-a", visibility="public")
     indexer.index_workspace(tmp_path / "repo-b", project="proj-b", visibility="public")
-    before = _projects(qdrant, "test_docs")
+    before = _projects(qdrant, "test_rag")
 
     (tmp_path / "repo-a" / "README.md").unlink()
     indexer.index_workspace(tmp_path / "repo-a", project="proj-a", visibility="public")
 
-    assert (before, _projects(qdrant, "test_docs")) == ({"proj-a", "proj-b"}, {"proj-b"})
+    assert (before, _projects(qdrant, "test_rag")) == ({"proj-a", "proj-b"}, {"proj-b"})

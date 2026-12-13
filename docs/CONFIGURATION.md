@@ -521,7 +521,6 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.project_review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `rag.enabled` | `bool` | `True` | `DEVOPS_CLI_AI_RAG_ENABLED` | Retrieve related code and documents from the Qdrant index for AI tasks |
 | `rag.top_k` | `int` | `5` | `DEVOPS_CLI_AI_RAG_TOP_K` | Number of results that a RAG retrieval returns (Bounds: > 0) |
-| `rag.score_threshold` | `float` | `0.35` | `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` | Lowest score, from 0 to 1, of a result that a RAG retrieval keeps (Bounds: >= 0.0, <= 1.0) |
 | `rag.chunk_size` | `int` | `2400` | - | Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk (Bounds: > 0) |
 | `rag.chunk_overlap` | `int` | `240` | - | Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks (Bounds: >= 0) |
 | `cache.enabled` | `bool` | `True` | - | - |
@@ -568,7 +567,7 @@ In-cluster webhook receiver and background job runner settings.
 | `github_app.app_id` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID` | ID of the GitHub App that the roadmap Service and the cluster jobs act as (Bounds: > 0) |
 | `github_app.installation_ids` | `dict` | `{}` | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS` | Map from GitHub owner login (case-insensitive) to the App's installation ID on that account |
 | `github_app.slug` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | Slug of the GitHub App; its bot's login is `<slug>[bot]` |
-| `github_app.token_repository` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation |
+| `github_app.token_repository` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` | owner/name of the one repository that an installation token may name. Set on a runner Job by the Service, so a step cannot push to another repository. With it unset, a token covers every repository of the installation. It also names the task repository of the RAG search of the process |
 | `github_app.drift_check` | `bool` | `False` | `DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK` | Ask for an installation token with the permissions of the drift check only (CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS): read, and Contents write and Administration write, which GitHub needs to give the merge settings and the bypass actors of a ruleset. Set on the nightly drift Job. The ConfigMap does not carry it |
 | `poll_interval_seconds` | `int` | `151` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | Periodic polling interval for service mode in seconds (Bounds: >= 60) |
 | `poll_interval_idle_seconds` | `int` | `600` | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once (Bounds: >= 60) |

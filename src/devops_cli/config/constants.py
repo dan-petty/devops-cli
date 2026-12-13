@@ -986,6 +986,12 @@ CONST_BINARY_EXTENSIONS: frozenset[str] = frozenset(
 )
 # ── Network & Remote Services ─────────────────────────────────────────────────
 CONST_GITHUB_HOST = "github.com"
+# The host names of GitHub in a git remote: the web host, its `www` form and the SSH-over-443 host.
+CONST_GITHUB_HOSTS: Final[frozenset[str]] = frozenset(
+    {CONST_GITHUB_HOST, f"www.{CONST_GITHUB_HOST}", f"ssh.{CONST_GITHUB_HOST}"}
+)
+# The time that `ssh -G` has to print the settings of a host. The command uses no network.
+CONST_SSH_RESOLVE_TIMEOUT_SECONDS: Final[float] = 5.0
 CONST_URL_SCHEME_HTTP = "http://"
 CONST_URL_SCHEME_HTTPS = "https://"
 CONST_GITHUB_SSH_PREFIX = "git@github.com:"
@@ -3206,6 +3212,41 @@ CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "adr_status", "field_schema": "keyword"},
     {"field_name": "default_excluded", "field_schema": "bool"},
 )
+
+# The payload fields that a RAG search asks Qdrant to return: each field that
+# `ai/rag/retriever.py` reads from a hit, and no other, so a hit does not carry the file hash, the
+# embedding model or the time of indexing across the network.
+CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "file_path",
+    "start_line",
+    "end_line",
+    "content",
+    "language",
+    "doc_type",
+    "category",
+    "project_name",
+    "commit",
+    "doc_class",
+    "generated_from",
+    "adr_status",
+    "default_excluded",
+    "section_path",
+    "symbol_names",
+    "metadata",
+    "content_hash",
+)
+
+# The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each
+# of the dense and the BM25 prefetch holds, the `k` of the reciprocal rank fusion, and the most
+# results that a search returns. The request plan of `devops ai rag query` shows the same values.
+CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
+CONST_RAG_RRF_K: Final[int] = 61
+CONST_RAG_MAX_TOP_K: Final[int] = 100
+
+# The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
+# of the request, so a facet that returns this many values may hold more. It is far above the
+# count of the projects that one collection holds.
+CONST_RAG_FACET_LIMIT: Final[int] = 10_000
 
 # Helm releases that deploy DaemonSets across all cluster nodes
 CONST_HELM_DAEMONSET_RELEASES: Final[frozenset[str]] = frozenset(

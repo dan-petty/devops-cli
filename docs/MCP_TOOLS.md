@@ -508,9 +508,8 @@ Scan and index workspace code and documentation into Qdrant vector database.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | `string` | No | `.` | Directory or file to index into vector store. |
-| `project` | `string` | No | - | Project / repository name override. |
+| `project` | `string` | No | - | Project name that the index stores with each chunk. Default: the name of the project folder. A search shows private points only to a task whose repository equals the project name. For a private repository, give owner/name. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
-| `collection` | `string` | No | - | Target collection override. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -525,12 +524,10 @@ Perform semantic search across indexed workspace code and documentation.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `query` | `string` | Yes | - | Natural language query or code search term. |
-| `project` | `string` | No | - | Project / repository name override. |
+| `project` | `string` | No | - | Narrow the search to one project. A private repository stays hidden, unless it is the repository of the task. |
 | `language` | `string` | No | - | Filter or target specific programming language. |
-| `category` | `string` | No | - | Filter by category (code, docs, topics, tasks). |
+| `category` | `string` | No | - | Filter by category (code, docs, iac, config). |
 | `top_k` | `integer` | No | - | Number of results to return. The default is the `ai.rag.top_k` setting. |
-| `min_score` | `number` | No | - | Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting. |
-| `collection` | `string` | No | - | Target collection override. |
 | `file_filter` | `string` | No | - | Filter by filepath glob pattern. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |

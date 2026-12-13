@@ -123,7 +123,7 @@ def test_gateway_and_qdrant_plans_emit_placeholders_when_unset(
 def test_rag_plans_take_configured_collection_names_and_query_route(
     config: Callable[..., Path],
 ) -> None:
-    """Each RAG plan takes collections from `rag_collection_names()` and uses `/points/query`."""
+    """Each RAG plan takes the collection from `rag_collection_name()` and uses `/points/query`."""
     config(
         qdrant={"url": "https://qdrant.example.com", "collection_prefix": "demo"},
         service={"repos": ["example/repo"]},
