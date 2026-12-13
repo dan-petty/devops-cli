@@ -21,7 +21,7 @@
 ## Feasibility
 Checked against `src/devops_cli/roadmap/refine/refine.py` and `src/devops_cli/roadmap/due.py`:
 - `due.py` `_new_or_judged_jobs` adds `Job.ALTERNATIVES` when `alternatives.body_hash` differs from the outside hash, and adds `Job.REFINE` for a New item, in one set.
-- `refine_one_item` sets `waiting_for_alternatives = proposal_ready and not gate` after the proposal. `gate` is `alternatives_gate(check, on=web.on)`.
+- Before this change, `refine_one_item` waited on the check only after the proposal. The early return makes that late wait unreachable, because both read the same body and job record, so this change removes it. `alternatives_gate` stays in `alternatives_wait`.
 - `_early_step_wait` already keeps an item on the recorded step `alternatives` until `recorded_check` returns a check, so the wait has no new end condition.
 - `plan_alternatives` uses the same `web_search_of(store).on` and returns when it is off, so "check on" means the same in both jobs.
 - A failed check writes only `alternatives.failed_at` and an error class (`alternatives.py` around line 2185), no `body_hash`, so the job stays due and `select_items` takes the item again after `retry_days`.

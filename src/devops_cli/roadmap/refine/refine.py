@@ -2609,15 +2609,13 @@ def next_step_of(
     blockers: tuple[BlockerRef, ...],
     *,
     is_ready: bool,
-    waiting_for_alternatives: bool = False,
     cycle: Sequence[int] | None = None,
     now: datetime | None = None,
 ) -> tuple[NextStep, tuple[str, ...], tuple[BlockerRef, ...]]:
     """The next step a validated proposal gives its item, with its details and the open items
     that block it, which are `blockers` (#1758): an item that a dependency leads back to waits for
-    an agent to remove one edge of the cycle (`cycle`, #6449), else an item whose proposal is
-    ready waits on the alternatives check when it holds no verdict (#2951), else the open
-    questions go to a person first, then the split, then the open dependencies, then an active
+    an agent to remove one edge of the cycle (`cycle`, #6449), else a ready item is Ready, else
+    the open questions go to a person first, then the split, then the open dependencies, then an active
     `wait_until` date wait (#8936), then a suspected block, and last a proposal that fails a form
     check, which is a job failure that a later round tries again (#3632). A blocker of another
     repository names its issue as `owner/name#<n>` (#6519)."""
@@ -2627,8 +2625,6 @@ def next_step_of(
             (MESSAGES.roadmap.dependency_cycle.format(cycle=cycle_text(cycle)),),
             (),
         )
-    if waiting_for_alternatives:
-        return NextStep.ALTERNATIVES, (), ()
     if is_ready:
         return NextStep.READY, (), ()
     if open_questions:
@@ -5947,12 +5943,9 @@ def refine_one_item(
             comments_of=raw_comments_on,
             body_live_releases=body_live_releases,
         )
-        proposal_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
-        # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
-        # New and waits for the row, unless the check is off for the repository.
-        gate = alternatives_gate(check, on=web.on)
-        is_ready = proposal_ready and gate
-        waiting_for_alternatives = proposal_ready and not gate
+        # The alternatives gate (#2951) already held at the start of the round: `alternatives_wait`
+        # returned early for an item with no check, so a proposal here has a check or no wait.
+        is_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
         judge: JudgeVerdict | None = None
         findings: tuple[str, ...] = ()
         if is_ready:
@@ -5975,7 +5968,6 @@ def refine_one_item(
             open_questions,
             effective_blockers,
             is_ready=is_ready,
-            waiting_for_alternatives=waiting_for_alternatives,
             cycle=cycle,
         )
         refusal: JobFailure | None = None
