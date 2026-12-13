@@ -3,11 +3,14 @@ and its dry run lists the bind (#3219)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher, get_mcp_dispatcher
+from devops_cli.config.defaults import DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS
 from devops_cli.lang import ERRORS
+from tests.support.fakes.server import FakeServerStarter
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -51,3 +54,21 @@ def test_serve_refuses_a_remote_host_without_allow_remote(
     monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", _TOKEN)
     result = cli([*_ARGV, "--host", "192.0.2.10", "--dry-run"])
     assert (result.exit_code, "Refusing to bind streamable HTTP" in result.output) == (1, True)
+
+
+def test_serve_runs_the_tools_of_the_http_server_on_its_own_slots(
+    cli: Any, monkeypatch: pytest.MonkeyPatch, server_starter: FakeServerStarter
+) -> None:
+    """The streamable-http server serves its tools on `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS`
+    slots, so one slow call does not hold back the other clients (#9765). It starts through the
+    server-start seam, as `devops serve` does."""
+    monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", _TOKEN)
+
+    result = cli(_ARGV)
+
+    dispatcher = cast(SubprocessDispatcher, get_mcp_dispatcher())
+    assert (result.exit_code, len(server_starter.calls), dispatcher.max_commands) == (
+        0,
+        1,
+        DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS,
+    )

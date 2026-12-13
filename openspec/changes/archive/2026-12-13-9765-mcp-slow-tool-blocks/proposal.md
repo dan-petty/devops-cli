@@ -29,7 +29,7 @@ None.
 
 - `src/devops_cli/commands/gh.py`, `src/devops_cli/ai/mcp/dispatcher.py`, `src/devops_cli/ai/mcp/server.py`, `src/devops_cli/config/defaults.py`, `src/devops_cli/config/constants.py`, `k8s/devops/mcp-server/deployment.yaml`, docs/CLUSTER.md, and the tests of the dispatcher, the HTTP server and the gh command. The change fits one pull request.
 - The stdio server on a workstation keeps one slot: there, two tool commands can race on `.git/index.lock` and on the config file (#8518).
-- After the release, the pod takes up to 330 s to stop when a call is in flight. A pod with no call in flight stops at once, because each endpoint is stateless and answers in JSON, so no stream stays open.
+- After the release, the pod takes up to 330 s to stop when a call is in flight. A pod with no call in flight stops after the preStop sleep of 5 s, because each endpoint is stateless and answers in JSON, so no stream stays open.
 
 ## Feasibility
 

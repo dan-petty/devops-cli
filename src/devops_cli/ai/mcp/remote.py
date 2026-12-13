@@ -235,8 +235,9 @@ def build_http_app(token: str) -> FastAPI:
 
 
 def serve_streamable_http(host: str, port: int, token: str) -> None:
-    """Serve the role endpoints on `host:port` until the process stops."""
-    import uvicorn
+    """Serve the role endpoints on `host:port` until the process stops. uvicorn starts through
+    the server-start seam, as for `devops serve`."""
+    from devops_cli.server.start import get_server_starter
 
     # The root logger has no handler in this process, so the audit line would go nowhere.
     if not logger.handlers:
@@ -245,4 +246,4 @@ def serve_streamable_http(host: str, port: int, token: str) -> None:
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
         logger.propagate = False
-    uvicorn.run(build_http_app(token), host=host, port=port, log_level="info")
+    get_server_starter().start(build_http_app(token), host=host, port=port, log_level="info")

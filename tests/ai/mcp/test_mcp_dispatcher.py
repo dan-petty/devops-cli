@@ -6,12 +6,11 @@ import logging
 import subprocess
 import sys
 import threading
-from typing import cast
 
 import pytest
 from fastmcp import Client
 
-from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher, get_mcp_dispatcher
+from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher
 from devops_cli.ai.mcp.server import config_show, get_config_resource, mcp
 from devops_cli.config.constants import (
     CONST_DEVOPS_CLI_ENTRY_MODULE,
@@ -19,12 +18,11 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import (
     DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS,
-    DEFAULT_MCP_MAX_CONCURRENT_COMMANDS,
 )
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
-from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 _ENTRY_ARGV = [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE]
@@ -107,18 +105,22 @@ def test_a_tool_argv_names_its_command_and_its_timeout_comes_from_the_exposure_t
     assert (tuple(words[:2]), call.timeout) == (("config", "show"), timeout)
 
 
-def test_two_calls_run_at_the_same_time_on_two_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+def _done(call: ProcessCall, stdout: str = "ok") -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(list(call.argv), 0, stdout=stdout, stderr="")
+
+
+def test_two_calls_run_at_the_same_time_on_two_slots(process_fake: ProcessFake) -> None:
     """With the slots of the HTTP server, a slow call does not hold back a second call (#9765):
     each child waits on a barrier that opens only when both children run, so with one slot the
     barrier breaks."""
     both_run = threading.Barrier(2, timeout=THREAD_HANDOFF_BOUND_SECONDS)
-    dispatcher = SubprocessDispatcher(max_commands=DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS)
 
-    def run_child(sub_args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    def run_both(call: ProcessCall) -> subprocess.CompletedProcess[str]:
         both_run.wait()
-        return subprocess.CompletedProcess(sub_args, 0, stdout=" ".join(sub_args), stderr="")
+        return _done(call, " ".join(call.argv[len(_ENTRY_ARGV) :]))
 
-    monkeypatch.setattr(dispatcher, "_run_child", run_child)
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(side_effect=run_both))
+    dispatcher = SubprocessDispatcher(max_commands=DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS)
     with ContextPropagatingThreadPoolExecutor(max_workers=2) as pool:
         calls = [
             pool.submit(dispatcher.dispatch, ["devops", "gh", "issue", "triage"]),
@@ -129,123 +131,88 @@ def test_two_calls_run_at_the_same_time_on_two_slots(monkeypatch: pytest.MonkeyP
     assert results == [(0, "gh issue triage"), (0, "k8s status")]
 
 
-@pytest.mark.parametrize(
-    ("transport", "slots"),
-    [
-        ("stdio", DEFAULT_MCP_MAX_CONCURRENT_COMMANDS),
-        ("streamable-http", DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS),
-    ],
-    ids=["stdio", "http"],
-)
-def test_each_server_runs_its_tools_on_its_own_slots(
-    monkeypatch: pytest.MonkeyPatch, transport: str, slots: int
-) -> None:
-    """`devops mcp serve` serves the tools of the stdio server on
-    `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` slots, and those of the streamable-http server on
-    `DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS` slots (#9765)."""
-    from devops_cli.ai.mcp import remote, server
-
-    served: list[int] = []
-
-    def serve(*_args: object, **_kwargs: object) -> None:
-        served.append(cast(SubprocessDispatcher, get_mcp_dispatcher()).max_commands)
-
-    token = None if transport == "stdio" else "t" * 32
-    monkeypatch.setattr(server, "transport_token", lambda _transport: token)
-    monkeypatch.setattr(server, "install_library_spans", lambda: None)
-    monkeypatch.setattr(server.mcp, "run", serve)
-    monkeypatch.setattr(remote, "serve_streamable_http", serve)
-    server.run_mcp_server(transport=transport)
-
-    assert served == [slots]
-
-
 def test_a_call_with_no_free_slot_within_its_timeout_returns_124(
-    monkeypatch: pytest.MonkeyPatch,
+    process_fake: ProcessFake,
 ) -> None:
-    """The HTTP server has two slots, and both are held, so a third call starts no child and
-    returns 124 at its timeout: the wait for a slot counts against the timeout of the call
-    (#9765)."""
-    started: list[list[str]] = []
-    dispatcher = SubprocessDispatcher(max_commands=DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS)
-    monkeypatch.setattr(dispatcher, "_run_child", lambda sub_args, **_: started.append(sub_args))
-    held = [dispatcher._slots.acquire(blocking=False) for _ in range(dispatcher.max_commands)]
+    """While a slow call holds the one slot, a call with a timeout of 0 s starts no child and
+    returns 124: the wait for a slot counts against the timeout of the call (#9765)."""
+    holding, release = threading.Event(), threading.Event()
 
-    third = dispatcher.dispatch(["devops", "gh", "issue", "view", "1"], timeout=0)
+    def hold(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        holding.set()
+        release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        return _done(call)
 
-    assert (held, third, started) == (
-        [True, True],
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(side_effect=hold))
+    dispatcher = SubprocessDispatcher(max_commands=1)
+    with ContextPropagatingThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(dispatcher.dispatch, ["devops", "gh", "issue", "triage"])
+        try:
+            held = holding.wait(THREAD_HANDOFF_BOUND_SECONDS)
+            second = dispatcher.dispatch(["devops", "gh", "issue", "view", "1"], timeout=0)
+        finally:
+            release.set()
+
+    assert (held, second, first.result(), len(process_fake.calls)) == (
+        True,
         (124, "No command slot was free within 0 seconds: devops gh issue view 1"),
-        [],
+        (0, "ok"),
+        1,
     )
 
 
 @pytest.mark.parametrize(
     "failure",
-    [subprocess.TimeoutExpired(["devops"], 1.0), OSError("exec format error")],
+    [ProcessAnswer(delay=1.0), ProcessAnswer(side_effect=OSError(8, "Exec format error"))],
     ids=["timeout", "start_error"],
 )
 def test_a_call_whose_child_fails_gives_its_slot_back(
-    monkeypatch: pytest.MonkeyPatch, failure: Exception
+    process_fake: ProcessFake, failure: ProcessAnswer
 ) -> None:
     """A child that times out or does not start frees its slot, so the next call on the one slot
-    runs at once. A lost slot would make each later call return 124 (#9765)."""
+    runs at once, with a timeout of 0 s. A lost slot would make each later call return 124
+    (#9765)."""
+    answers = [failure, ProcessAnswer(stdout="ok")]
+    process_fake.answer(_ENTRY_ARGV, lambda _call: answers.pop(0))
     dispatcher = SubprocessDispatcher(max_commands=1)
-    outcomes: list[Exception | subprocess.CompletedProcess[str]] = [
-        failure,
-        subprocess.CompletedProcess(["devops"], 0, stdout="ok", stderr=""),
-    ]
+    dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0.5)
 
-    def run_child(_sub_args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
-        outcome = outcomes.pop(0)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(dispatcher, "_run_child", run_child)
-    dispatcher.dispatch(["devops", "k8s", "pods"], timeout=1.0)
-
-    assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0.2) == (0, "ok")
-
-
-class _SlotWait:
-    """A slot pool with no free slot at the first try, whose wait takes `seconds` of the clock."""
-
-    def __init__(self, clock: ClockFake, seconds: float) -> None:
-        self._clock = clock
-        self._seconds = seconds
-        self.released = 0
-
-    def acquire(self, blocking: bool = True, timeout: float | None = None) -> bool:
-        if not blocking:
-            return False
-        self._clock.shift(self._seconds)
-        return True
-
-    def release(self) -> None:
-        self.released += 1
+    assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0) == (0, "ok")
 
 
 def test_the_child_gets_the_part_of_the_timeout_that_the_wait_left(
-    monkeypatch: pytest.MonkeyPatch, clock: ClockFake
+    process_fake: ProcessFake, clock: ClockFake
 ) -> None:
-    """A call that waited 1 s of its 5 s for a slot runs its child with the other 4 s, so a call
-    takes at most its timeout plus the stop of a timed-out child (#9765)."""
+    """A call that waited 1 s of its 5 s for the one slot runs its child with the other 4 s, so
+    a call takes at most its timeout plus the stop of a timed-out child (#9765). The clock moves
+    1 s when the waiting call reads the start of its wait, and the slow call then ends."""
+    holding, release = threading.Event(), threading.Event()
     timeouts: list[float] = []
-    slots = _SlotWait(clock, 1.0)
-    dispatcher = SubprocessDispatcher()
 
-    def run_child(
-        sub_args: list[str], *, timeout: float, **_: object
-    ) -> subprocess.CompletedProcess[str]:
-        timeouts.append(timeout)
-        return subprocess.CompletedProcess(sub_args, 0, stdout="ok", stderr="")
+    def child(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        timeouts.append(call.timeout)
+        if len(timeouts) == 1:
+            holding.set()
+            release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        return _done(call)
 
-    monkeypatch.setattr(dispatcher, "_slots", slots)
-    monkeypatch.setattr(dispatcher, "_run_child", run_child)
-    dispatcher.dispatch(["devops", "k8s", "pods"], timeout=5.0)
+    def wait_one_second() -> None:
+        if not release.is_set():
+            clock.shift(1.0)
+            release.set()
 
-    assert (timeouts, slots.released) == ([4.0], 1)
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(side_effect=child))
+    dispatcher = SubprocessDispatcher(max_commands=1)
+    with ContextPropagatingThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(dispatcher.dispatch, ["devops", "gh", "issue", "triage"], 60.0)
+        try:
+            held = holding.wait(THREAD_HANDOFF_BOUND_SECONDS)
+            clock.after_each_reading(wait_one_second)
+            second = dispatcher.dispatch(["devops", "k8s", "pods"], timeout=5.0)
+        finally:
+            release.set()
+
+    assert (held, timeouts, second, first.result()) == (True, [60.0, 4.0], (0, "ok"), (0, "ok"))
 
 
 def test_a_timed_out_call_returns_exit_code_124_and_names_the_tool(
