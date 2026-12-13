@@ -4917,6 +4917,12 @@ CONST_K8S_POD_EVENT_FIELD_SELECTOR: Final[str] = (
 # Set by the kubelet in every pod, and read by the client's in-cluster loader: outside a
 # pod there is no service account to connect with.
 CONST_K8S_SERVICE_HOST_ENV: Final[str] = "KUBERNETES_SERVICE_HOST"
+# The address of the API server, which Kubernetes sets in each container of a pod. The in-cluster
+# configuration of client-go, which kubectl, helm and OpenTofu use, reads both. Neither holds a
+# credential: the client reads the token of the ServiceAccount from its file (#9323, #9740).
+CONST_K8S_IN_CLUSTER_API_SERVER_ENV: Final[frozenset[str]] = frozenset(
+    {CONST_K8S_SERVICE_HOST_ENV, "KUBERNETES_SERVICE_PORT"}
+)
 # What the dashboard banner names when it connects with the pod's service account.
 CONST_K8S_IN_CLUSTER_CONTEXT: Final[str] = "in-cluster"
 # The default local Minikube cluster context.
