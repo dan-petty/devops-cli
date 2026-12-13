@@ -1,10 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-13
 decision-makers: [owner]
 issue: 9643
 tracker: 4624
 supersedes: ["0023"]
+body-hash: 9582c6dc16fe9f47e3901c35f1be624f8d8196039ee078534a6e0cf07411afe0
 ---
 
 # The check reads a brain digest through two cache tiers

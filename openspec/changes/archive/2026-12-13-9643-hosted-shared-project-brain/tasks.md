@@ -79,13 +79,13 @@ Kind: github. Reads: decisions 18 and 19 of `design.md`, `SECURITY.md:73` (at mo
 
 Kind: archive. Reads: `tests/invariants/test_adr_records.py`, `tests/roadmap/test_roadmap_adr.py`, `src/devops_cli/openspec/archive.py:93-126`. Changes: the two new records, the comment of `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS`, the index of `docs/adr/README.md` and the change folder (moved to the archive). All of this group is the last commit of the pull request, after a rebase on `origin/main` (change 9355 may add ADR 0070 first).
 
-- [ ] 5.1 Set `status: accepted` in ADR 0071 and ADR 0072, with the `body-hash` that `tests/invariants/test_adr_records.py` prints for each. Then set the comment of `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` in `src/devops_cli/config/constants.py` to what `_in_force_repo_adrs()` of `tests/roadmap/test_roadmap_adr.py` measures after the rebase: the count of the records in force, the newest record, its tokens and the total, in the form that `_parse_adr_cap_comment` parses. Write the newest entry and the total in the pull request body.
+- [x] 5.1 Set `status: accepted` in ADR 0071 and ADR 0072, with the `body-hash` that `tests/invariants/test_adr_records.py` prints for each. Then set the comment of `CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS` in `src/devops_cli/config/constants.py` to what `_in_force_repo_adrs()` of `tests/roadmap/test_roadmap_adr.py` measures after the rebase: the count of the records in force, the newest record, its tokens and the total, in the form that `_parse_adr_cap_comment` parses. Write the newest entry and the total in the pull request body.
   - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_records.py tests/docs/test_docs_adr_records.py --deselect tests/invariants/test_adr_records.py::test_the_index_of_the_readme_is_the_generated_index`
   - Verification: `$ uv run pytest -n 0 tests/roadmap/test_roadmap_adr.py -k constant_comment`
-- [ ] 5.2 Regenerate the ADR index with `uv run devops docs generate`, because its Status column now shows `accepted` for ADR 0071 and ADR 0072 (`src/devops_cli/docs/adr_records.py:135-140`). Then run the checks.
+- [x] 5.2 Regenerate the ADR index with `uv run devops docs generate`, because its Status column now shows `accepted` for ADR 0071 and ADR 0072 (`src/devops_cli/docs/adr_records.py:135-140`). Then run the checks.
   - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_records.py tests/docs/test_docs_adr_records.py`
   - Verification: `$ uv run devops docs check`
-- [ ] 5.3 Tick this task, then archive the change with `uv run devops openspec archive 9643-hosted-shared-project-brain`. The command refuses while any task is unticked, so it runs last.
+- [x] 5.3 Tick this task, then archive the change with `uv run devops openspec archive 9643-hosted-shared-project-brain`. The command refuses while any task is unticked, so it runs last.
   - Verification: `$ uv run pre-commit run openspec-validate --all-files`
 
 ## Workflow follow-up

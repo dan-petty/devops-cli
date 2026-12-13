@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-13
 decision-makers: [owner]
 issue: 9643
@@ -7,6 +7,7 @@ tracker: 4624
 supersedes: ["0023"]
 amends: ["0025"]
 kind: tool
+body-hash: 4322ac50580db6000c0dc5c9e9d0de7ee994a4746cb9549d67a43b573760e225
 ---
 
 # Agents keep a hosted shared project brain in valkey-roadmap
