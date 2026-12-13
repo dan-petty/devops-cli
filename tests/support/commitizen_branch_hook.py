@@ -28,9 +28,10 @@ def commitizen_branch_hook() -> dict[str, object]:
 
 
 def run_commitizen_branch_hook(
-    repo: Path, *, to_ref: str | None = None
+    repo: Path, *, to_ref: str | None = None, path: Path | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run the hook in `repo`, with `PRE_COMMIT_TO_REF` set to `to_ref`, or unset for `None`.
+    A `path` directory goes first on `PATH`, so that it can hold a stub program.
 
     pre-commit sets the variable for a push that sends new commits to a remote ref, and sets no
     range for the first push of a whole history to a remote that holds no ref. `UV_PROJECT` lets
@@ -42,6 +43,8 @@ def run_commitizen_branch_hook(
     env["UV_PROJECT"] = str(REPO_ROOT)
     if to_ref is not None:
         env["PRE_COMMIT_TO_REF"] = to_ref
+    if path is not None:
+        env["PATH"] = f"{path}{os.pathsep}{env['PATH']}"
     return subprocess.run(
         shlex.split(str(hook["entry"])),
         cwd=repo,
@@ -50,3 +53,12 @@ def run_commitizen_branch_hook(
         text=True,
         check=False,
     )
+
+
+def stub_timeout(directory: Path) -> Path:
+    """A `timeout` that exits 124 at once, as coreutils `timeout` does when its limit ends."""
+    directory.mkdir()
+    stub = directory / "timeout"
+    stub.write_text("#!/bin/sh\nexit 124\n", encoding="utf-8")
+    stub.chmod(0o755)
+    return directory

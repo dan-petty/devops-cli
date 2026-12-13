@@ -6,9 +6,11 @@
 
 ## What Changes
 
-- `.pre-commit-config.yaml`: `commitizen-branch` is a local hook. Its entry runs `cz check --message-length-limit 72` on the range `origin/main..${PRE_COMMIT_TO_REF:-HEAD}`. An unset `PRE_COMMIT_TO_REF` means `HEAD`. The exit code 3 of `cz check` (`No commit found with range`) passes, because a range with no commit has nothing to check. Every other exit code of `cz check` fails the hook. The hook `commitizen` of the commitizen repository stays as it is.
-- `tests/git/test_commitizen_branch_hook.py` and `tests/support/commitizen_branch_hook.py`: the tests run the entry of the hook in a real repository with a bare `origin`.
+- `.pre-commit-config.yaml`: `commitizen-branch` is a local hook. Its entry runs `cz check --message-length-limit 72` on the range `origin/main..${PRE_COMMIT_TO_REF:-HEAD}`. An unset `PRE_COMMIT_TO_REF` means `HEAD`. The exit code 3 of `cz check` (`No commit found with range`) passes, because a range with no commit has nothing to check. Every other exit code of `cz check` fails the hook. The entry runs `cz` under `timeout 6`, so a `cz` that hangs ends with the exit code 124 and fails the hook. The hook `commitizen` of the commitizen repository stays as it is.
+- `.pre-commit-config.yaml`: the limit of `ruff-check` goes from 10 s to 4 s. The local hook is counted as a `pre-push` hook, which the upstream hook was not, and it needs a limit. The sum of the limits stays at 94 s. The owner chose this change of one limit in the session of 2026-12-13.
+- `tests/git/test_commitizen_branch_hook.py` and `tests/support/commitizen_branch_hook.py`: the tests run the entry of the hook in a real repository with a bare `origin`, and one test shows that the exit code 124 of `timeout` fails the hook.
 - `CONTRIBUTING.md`: the text of the hook says that a push with no new commit passes.
+- `docs/SDLC.md`: the range of the limits of the hooks of the `pre-push` stage is 4 s to 10 s.
 - The change fits one pull request.
 - The change alters what a person sees at a push, so it carries a spec delta.
 
