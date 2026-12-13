@@ -185,11 +185,15 @@ Each created branch protection SHALL set `rule_name` to the pattern, `enable_pus
 - **THEN** `git config --get-all credential.<gitea.url>.helper` prints two lines
 
 ### Requirement: Remotes remove old helper entries
-`devops repos remotes` SHALL unset `credential.<old-url>.helper` when the `gitea` remote moves to an address with another scheme, host or port, and SHALL treat a key that is not set as no error and any other git failure as an error.
+`devops repos remotes` SHALL unset `credential.<old-url>.helper` before it changes the `gitea` remote URL, when the remote moves to an address with another scheme, host or port, and SHALL treat a key that is not set as no error and any other git failure as an error of that clone. A failed unset SHALL leave the old remote URL, so that the next run retries.
 
 #### Scenario: The URL changes
 - **WHEN** `gitea.url` changes and `remotes` runs again
 - **THEN** the old URL's `credential.<old-url>.helper` entries are removed
+
+#### Scenario: The unset fails
+- **WHEN** `git config --unset-all` of the old key fails
+- **THEN** the remote keeps its old URL, the clone is an error, and the next run unsets the key and changes the URL
 
 #### Scenario: Only the path changes
 - **WHEN** the `gitea` remote keeps its scheme, host and port and changes its path
@@ -245,11 +249,15 @@ A second `devops repos remotes` run with no change SHALL make only GET calls, ru
 - **THEN** the command prints a skip note and makes no Gitea call for it
 
 ### Requirement: Remotes report one table
-`devops repos remotes` SHALL print one table with columns clone, created, protected, remote and seeded, and SHALL continue after a failed clone with exit code 1.
+`devops repos remotes` SHALL print one table with columns clone, created, protected, remote and seeded, and SHALL continue after a failed clone with exit code 1. A failed clone is a clone that raises `GiteaError` or whose git call (other than the seed push) exits with a code other than 0. The command SHALL name the clone and the cause of each failed clone.
 
 #### Scenario: A clone fails
 - **WHEN** one clone raises `GiteaError`
 - **THEN** the command reports that clone, continues with the rest, and exits 1
+
+#### Scenario: A git call of a clone fails
+- **WHEN** a `git config` call of one clone exits 1
+- **THEN** the command names the clone, the call and the git output, continues with the later clones, prints the table with `error` for that clone, and exits 1
 
 ### Requirement: Remotes stop on Access blocked
 `devops repos remotes` SHALL stop the run at the first clone when `GiteaAccessBlocked` occurs.
@@ -320,6 +328,17 @@ The `devops repos gitea credential` command group SHALL be hidden from `--help`.
 #### Scenario: A nested branch does not match
 - **WHEN** `gitea.github_branches` holds `release/*` and origin has `release/1/fix`
 - **THEN** sync does not push `release/1/fix`
+
+### Requirement: Sync pushes only what Gitea lacks
+`devops repos sync` SHALL read the commits of the `gitea` branches with `git ls-remote --heads gitea`, SHALL push only the matching branches whose commit differs from `refs/remotes/origin/<branch>`, and SHALL start no push when none differs, because git runs the pre-push hook also when every ref is current. When git cannot read either side, the branch SHALL stay on the list.
+
+#### Scenario: A second sync starts no push
+- **WHEN** `sync` runs twice and the first run pushed every matching branch
+- **THEN** the second run starts no `git push`
+
+#### Scenario: Gitea lacks one branch
+- **WHEN** `gitea` holds `main` at the commit of `origin` and lacks `release/1.0`
+- **THEN** one push names only `refs/remotes/origin/release/1.0:refs/heads/release/1.0`
 
 ### Requirement: Sync reads porcelain results
 `devops repos sync` SHALL run `git push --porcelain` through the process runner and SHALL read each branch's result from the porcelain status lines.

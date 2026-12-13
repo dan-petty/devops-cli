@@ -735,29 +735,86 @@ def test_remotes_old_url_without_entries_is_not_an_error(
     assert clone.unset_keys == ["credential.https://old.example.com.helper"]
 
 
-def test_remotes_failed_removal_of_old_entries_is_an_error(
+OLD_URL = "https://old.example.com/myorg/aaa.git"
+OLD_KEY = "credential.https://old.example.com.helper"
+
+
+@pytest.mark.parametrize("failing_key", [OLD_KEY, "checkout.defaultRemote"])
+def test_remotes_failed_git_config_is_an_error_of_that_clone(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+    failing_key: str,
+) -> None:
+    """A git config call that fails ends the work of its clone only.
+
+    The run names the clone and the cause, goes on with the next clone, shows the table and
+    exits 1.
+    """
+    _setup_config(keyring_store)
+    bad_dir = _new_clone(tmp_path, name="aaa")
+    good_dir = _new_clone(tmp_path, name="zzz")
+    bad = ScriptedClone(
+        git_fake,
+        bad_dir,
+        origin_url="https://github.com/myorg/aaa.git",
+        gitea_remote=OLD_URL,
+        config={OLD_KEY: list(HELPER_PAIR)},
+        failing_config_key=failing_key,
+    ).install()
+    good = ScriptedClone(
+        git_fake, good_dir, origin_url="https://github.com/myorg/zzz.git"
+    ).install()
+    _gitea_api([], names=("aaa", "zzz"))
+
+    result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+
+    assert result.exit_code == 1
+    assert "myorg/aaa" in result.output
+    assert "git failed with exit code 1" in result.output
+    assert "could not lock config file" in result.output
+    assert bad.pushes == []
+    assert len(good.pushes) == 1
+    assert good.gitea_heads == {"main": SHA_A}
+    assert _seeded_cell(result.output, "myorg/zzz") == "yes"
+    assert _seeded_cell(result.output, "myorg/aaa") == "-"
+
+
+def test_remotes_retries_the_removal_of_old_entries_after_a_failed_unset(
     cli: Callable[..., Any],
     isolate_devops_cli_config: Path,
     keyring_store: FakeKeyring,
     git_fake: GitFake,
     tmp_path: Path,
 ) -> None:
-    """A git config failure other than a missing key stops the run with a non-zero exit."""
+    """A failed unset leaves the old URL, so the next run still sees the change and retries."""
     _setup_config(keyring_store)
-    clone_dir = _new_clone(tmp_path)
-    old_key = "credential.https://old.example.com.helper"
-    ScriptedClone(
+    clone_dir = _new_clone(tmp_path, name="aaa")
+    clone = ScriptedClone(
         git_fake,
         clone_dir,
-        gitea_remote="https://old.example.com/myorg/myrepo.git",
-        config={old_key: list(HELPER_PAIR)},
-        unset_returncode=1,
+        origin_url="https://github.com/myorg/aaa.git",
+        gitea_remote=OLD_URL,
+        config={OLD_KEY: list(HELPER_PAIR)},
+        failing_config_key=OLD_KEY,
     ).install()
-    _gitea_api([])
+    _gitea_api([], names=("aaa",))
 
-    result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+    first = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
 
-    assert result.exit_code != 0
+    assert first.exit_code == 1
+    assert clone.gitea_remote == OLD_URL
+    assert clone.config[OLD_KEY] == HELPER_PAIR
+
+    clone.failing_config_key = None
+    second = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+
+    assert second.exit_code == 0
+    assert clone.gitea_remote == "https://git.example.com/myorg/aaa.git"
+    assert OLD_KEY not in clone.config
+    assert clone.config[HELPER_KEY] == HELPER_PAIR
 
 
 def test_remotes_seeds_every_origin_branch_that_matches_the_patterns(

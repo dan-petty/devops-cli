@@ -10,7 +10,7 @@ from typing import Literal, NamedTuple
 import httpx2
 import typer
 
-from devops_cli.config.constants import CONST_GITEA_SEED_STDERR_TAIL_LINES
+from devops_cli.config.constants import CONST_GITEA_GIT_OUTPUT_TAIL_LINES
 from devops_cli.config.settings import (
     Settings,
     dotted_set,
@@ -189,7 +189,6 @@ def _ensure_remote_git_config(
         text=True,
     )
     remotes_lines = [line.split()[0] for line in remotes_res.stdout.splitlines() if line.strip()]
-    old_remote_url = ""
     if "gitea" not in remotes_lines:
         if not dry_run:
             run_subprocess(
@@ -206,6 +205,9 @@ def _ensure_remote_git_config(
         old_remote_url = url_res.stdout.strip()
         if old_remote_url != target_url:
             if not dry_run:
+                # Unset the old helper entries first. The old URL is the only sign of them: when
+                # the unset fails, the URL stays and the next run tries again.
+                _remove_old_helper(repo_dir, old_remote_url, gitea_url)
                 run_subprocess(
                     ["git", "-C", str(repo_dir), "remote", "set-url", "gitea", target_url],
                     check=True,
@@ -215,8 +217,6 @@ def _ensure_remote_git_config(
             remote_action = "ok"
 
     if not dry_run:
-        if remote_action == "updated":
-            _remove_old_helper(repo_dir, old_remote_url, gitea_url)
         # Replace the whole value list of the key, so a second run keeps one pair of entries and
         # a clone that holds duplicates from an older run is repaired.
         helper_key = f"credential.{gitea_url}.helper"
@@ -234,7 +234,7 @@ def _output_tail(stdout: str, stderr: str) -> str:
     So the cause of a failed hook is in `stdout` and the last line is in `stderr`.
     """
     lines = [line.rstrip() for line in (stdout + "\n" + stderr).splitlines() if line.strip()]
-    return mask_secrets("\n".join(lines[-CONST_GITEA_SEED_STDERR_TAIL_LINES:]))
+    return mask_secrets("\n".join(lines[-CONST_GITEA_GIT_OUTPUT_TAIL_LINES:]))
 
 
 def _local_hook_failed(stderr: str) -> bool:
@@ -371,6 +371,22 @@ def seed_failure_message(label: str, seed: SeedResult) -> str:
     return f"{head}\n{seed.error}" if seed.error else head
 
 
+def _as_text(output: str | bytes | None) -> str:
+    if isinstance(output, bytes):
+        return output.decode(errors="replace")
+    return output or ""
+
+
+def git_failure_message(label: str, exc: subprocess.CalledProcessError) -> str:
+    """The error text for a git call of a clone that failed: the call, then the git output."""
+    words = [str(word) for word in exc.cmd]
+    if words[:2] == ["git", "-C"]:
+        words = words[3:]
+    head = f"{label}: git failed with exit code {exc.returncode}: git {' '.join(words)}"
+    tail = _output_tail(_as_text(exc.stdout), _as_text(exc.stderr))
+    return mask_secrets(f"{head}\n{tail}" if tail else head)
+
+
 def _collect_remotes_repos(
     root: Path,
     extra_paths: list[Path] | None,
@@ -422,6 +438,33 @@ def _process_remotes_clone(
     return row, seed_failed
 
 
+def _remotes_row_of_clone(
+    repo_dir: Path,
+    root: Path,
+    client: GiteaClient,
+    settings: Settings,
+    *,
+    dry_run: bool,
+) -> tuple[list[str], bool]:
+    """Ensure one clone. Return its table row and whether the clone failed.
+
+    An error of the Gitea API or of a git call ends the work of this clone only: the run reports
+    the clone and the cause, goes on with the next clone and exits 1 at the end. A refusal by
+    Cloudflare Access stops the run, because every clone gets the same answer.
+    """
+    try:
+        return _process_remotes_clone(repo_dir, root, client, settings, dry_run=dry_run)
+    except GiteaAccessBlocked as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+    except GiteaError as exc:
+        print_error(f"{repo_label(repo_dir)}: {exc}", prefix=False)
+    except subprocess.CalledProcessError as exc:
+        # The message holds git output. Text in square brackets is no Rich markup.
+        print_error(git_failure_message(repo_label(repo_dir), exc), prefix=False, safe=True)
+    return [repo_label(repo_dir), "error", "-", "-", "-"], True
+
+
 def run_repos_remotes(
     base_dir: Path | None = None,
     extra_paths: list[Path] | None = None,
@@ -456,19 +499,9 @@ def run_repos_remotes(
             if repo_dir.parent.name == "_standalone":
                 print_info(f"Skipping standalone clone {repo_label(repo_dir)}", prefix=False)
                 continue
-            try:
-                row, seed_failed = _process_remotes_clone(
-                    repo_dir, root, client, settings, dry_run=dry_run
-                )
-                rows.append(row)
-                has_errors = has_errors or seed_failed
-            except GiteaAccessBlocked as exc:
-                print_error(str(exc), prefix=False)
-                raise typer.Exit(1) from exc
-            except GiteaError as exc:
-                has_errors = True
-                print_error(f"{repo_label(repo_dir)}: {exc}", prefix=False)
-                rows.append([repo_label(repo_dir), "error", "-", "-", "-"])
+            row, failed = _remotes_row_of_clone(repo_dir, root, client, settings, dry_run=dry_run)
+            rows.append(row)
+            has_errors = has_errors or failed
 
     if rows:
         print_table("Gitea remotes", ["clone", "created", "protected", "remote", "seeded"], rows)
@@ -559,7 +592,10 @@ def _process_porcelain_lines(output: str, label: str, branches: list[str]) -> tu
 
 
 def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
-    """Push GitHub default branch and matching configured branches to Gitea."""
+    """Push GitHub default branch and matching configured branches to Gitea.
+
+    A branch that Gitea holds at the same commit stays out of the push.
+    """
     remotes_res = run_subprocess(
         ["git", "-C", str(repo_dir), "remote"],
         check=False,
@@ -571,7 +607,9 @@ def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
         return True
 
     default_branch = read_default_branch(repo_dir)
-    branches = _collect_branches_to_sync(repo_dir, default_branch, settings.gitea.github_branches)
+    candidates = _collect_branches_to_sync(repo_dir, default_branch, settings.gitea.github_branches)
+    # Git runs the pre-push hook also when every ref is current: skip the push, and so the hook.
+    branches = _branches_to_push(repo_dir, candidates)
     if not branches:
         return True
 

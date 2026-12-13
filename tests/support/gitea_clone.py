@@ -1,7 +1,8 @@
-"""One clone that `devops repos remotes` works on, scripted through `git_fake` (#1090).
+"""One clone that `devops repos remotes` and `devops repos sync` work on, scripted through
+`git_fake` (#1090).
 
-`ScriptedClone` answers each git command that `ensure_clone_remotes` starts in the clone from the
-state of that clone: the URL of the `gitea` remote, the values of each config key, the branches of
+`ScriptedClone` answers each git command that `ensure_clone_remotes` and `sync_repo_to_gitea` start
+in the clone from the state of that clone: the URL of the `gitea` remote, the values of each config key, the branches of
 `origin` and the branches that Gitea holds. A command that changes the state, such as
 `git config --add`, changes it, so a test can run the command twice on one clone and read the
 state after each run. The config answers follow git: `--replace-all` sets the whole value list of
@@ -44,8 +45,12 @@ class ScriptedClone:
     config: dict[str, list[str]] = field(default_factory=dict)
     # The answer of the next pushes, or None for a push that works.
     push_failure: ProcessAnswer | None = None
-    # The exit code of `git config --unset-all` for a key that the clone holds.
-    unset_returncode: int = 0
+    # A config key that git refuses to change: each `git config` call on it exits with 1 and
+    # leaves the value as it is.
+    failing_config_key: str | None = None
+    failing_config_stderr: str = (
+        "error: could not lock config file .git/config: Permission denied\n"
+    )
     ls_remote_returncode: int = 0
     # Each git push, as the refspecs it names.
     pushes: list[tuple[str, ...]] = field(default_factory=list)
@@ -79,6 +84,8 @@ class ScriptedClone:
         return ProcessAnswer(stdout=f"origin/{self.default_branch}\n")
 
     def _remote(self, args: tuple[str, ...]) -> ProcessAnswer:
+        if args == ():
+            return ProcessAnswer(stdout="origin\n" + ("gitea\n" if self.gitea_remote else ""))
         if args == ("-v",):
             lines = [f"origin {self.origin_url} (fetch)"]
             if self.gitea_remote:
@@ -93,19 +100,21 @@ class ScriptedClone:
 
     def _config(self, args: tuple[str, ...]) -> ProcessAnswer:
         mode = args[0]
+        key = args[1] if mode.startswith("--") else args[0]
+        if mode == "--unset-all":
+            self.unset_keys.append(key)
+        if key == self.failing_config_key:
+            return ProcessAnswer(returncode=1, stderr=self.failing_config_stderr)
         if mode == "--replace-all":
-            self.config[args[1]] = [args[2]]
+            self.config[key] = [args[2]]
         elif mode == "--add":
-            self.config.setdefault(args[1], []).append(args[2])
+            self.config.setdefault(key, []).append(args[2])
         elif mode == "--unset-all":
-            self.unset_keys.append(args[1])
-            if args[1] not in self.config:
+            if key not in self.config:
                 return ProcessAnswer(returncode=5)
-            if self.unset_returncode == 0:
-                del self.config[args[1]]
-            return ProcessAnswer(returncode=self.unset_returncode)
+            del self.config[key]
         else:
-            self.config[args[0]] = [args[1]]
+            self.config[key] = [args[1]]
         return ProcessAnswer()
 
     def _for_each_ref(self, _args: tuple[str, ...]) -> ProcessAnswer:
@@ -122,11 +131,15 @@ class ScriptedClone:
         return ProcessAnswer(stdout="\n".join(lines) + ("\n" if lines else ""))
 
     def _push(self, args: tuple[str, ...]) -> ProcessAnswer:
-        refspecs = args[1:]
+        porcelain = "--porcelain" in args
+        refspecs = tuple(arg for arg in args if arg != "--porcelain")[1:]
         self.pushes.append(refspecs)
         if self.push_failure is not None:
             return self.push_failure
         for spec in refspecs:
             name = spec.split(":", 1)[0].removeprefix("refs/remotes/origin/")
             self.gitea_heads[name] = self.origin_branches[name]
+        if porcelain:
+            lines = [f"*\t{spec}\t[new branch]" for spec in refspecs]
+            return ProcessAnswer(stdout=f"To {GITEA_URL}\n" + "\n".join(lines) + "\nDone\n")
         return ProcessAnswer(stderr=f"To {GITEA_URL}\n * [new branch] main -> main\n")

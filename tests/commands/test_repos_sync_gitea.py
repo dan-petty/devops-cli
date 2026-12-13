@@ -14,7 +14,7 @@ from devops_cli.http.entry import install_transport, remove_transport
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.keyring import FakeKeyring
 from tests.support.fakes.process import ProcessAnswer
-from tests.support.gitea_clone import ScriptedClone
+from tests.support.gitea_clone import GITEA_URL, SHA_A, SHA_B, ScriptedClone
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +35,55 @@ def _setup_config(
     settings.gitea.username = username
     settings.gitea.github_branches = branches
     save_settings(settings, keys=("gitea.url", "gitea.username", "gitea.github_branches"))
+
+
+def _answer_branch_state(
+    git_fake: GitFake, clone_dir: Path, *, origin: dict[str, str], gitea: dict[str, str]
+) -> None:
+    """Answer the reads that decide which branches a sync pushes: the commits of the origin
+    branches (`rev-parse`) and the branches that Gitea holds (`ls-remote`)."""
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "rev-parse",
+            *[f"refs/remotes/origin/{name}" for name in origin],
+        ],
+        ProcessAnswer(stdout="".join(f"{sha}\n" for sha in origin.values())),
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "ls-remote", "--heads", "gitea"],
+        ProcessAnswer(stdout="".join(f"{sha}\trefs/heads/{name}\n" for name, sha in gitea.items())),
+    )
+
+
+def _new_synced_clone(
+    tmp_path: Path, git_fake: GitFake, **state: Any
+) -> tuple[Path, ScriptedClone]:
+    """A clone with both remotes that `repos sync` finds, and the git answers of its sync."""
+    repos_dir = tmp_path / "repos"
+    clone_dir = repos_dir / "myorg" / "myrepo"
+    clone_dir.mkdir(parents=True)
+    (clone_dir / ".git").mkdir()
+    clone = ScriptedClone(
+        git_fake, clone_dir, gitea_remote=f"{GITEA_URL}/myorg/myrepo.git", **state
+    )
+    clone.install()
+    for words in (
+        ["fetch", "--prune", "origin"],
+        ["fetch", "--prune", "gitea"],
+        ["pull", "origin", "main"],
+    ):
+        git_fake.answer(["git", "-C", str(clone_dir), *words], ProcessAnswer())
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
+        ProcessAnswer(stdout="origin\n"),
+    )
+    return repos_dir, clone
 
 
 def test_repos_sync_fetches_both_remotes_and_pushes_default_branch(
@@ -84,6 +133,7 @@ def test_repos_sync_fetches_both_remotes_and_pushes_default_branch(
         ],
         ProcessAnswer(stdout="HEAD\nmain\n"),
     )
+    _answer_branch_state(git_fake, clone_dir, origin={"main": SHA_A}, gitea={})
     git_fake.answer(
         [
             "git",
@@ -188,6 +238,12 @@ def test_repos_sync_matches_branch_patterns_and_ignores_iteration_branches(
         ],
         ProcessAnswer(stdout="HEAD\nmain\nrelease/1.0\nrelease/1/fix\ntopic/feat\n"),
     )
+    _answer_branch_state(
+        git_fake,
+        clone_dir,
+        origin={"main": SHA_A, "release/1.0": SHA_B},
+        gitea={},
+    )
     git_fake.answer(
         [
             "git",
@@ -263,6 +319,7 @@ def test_repos_sync_reports_rejected_branch_with_inspect_command(
         ],
         ProcessAnswer(stdout="HEAD\nmain\n"),
     )
+    _answer_branch_state(git_fake, clone_dir, origin={"main": SHA_A}, gitea={"main": SHA_B})
     git_fake.answer(
         [
             "git",
@@ -283,6 +340,73 @@ def test_repos_sync_reports_rejected_branch_with_inspect_command(
     assert result.exit_code == 1
     assert "rejected (non-fast-forward)" in result.output
     assert "git log gitea/main ^origin/main" in result.output
+
+
+def test_repos_sync_starts_no_push_when_gitea_holds_every_branch(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """Git runs the pre-push hook also when every ref is current, so a second sync starts no push."""
+    _setup_config(keyring_store)
+    repos_dir, clone = _new_synced_clone(tmp_path, git_fake)
+
+    first = cli("repos", "sync", "--base-dir", str(repos_dir))
+    second = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert first.exit_code == 0
+    assert "main updated" in first.output
+    assert second.exit_code == 0
+    assert clone.pushes == [("refs/remotes/origin/main:refs/heads/main",)]
+    assert clone.gitea_heads == {"main": SHA_A}
+
+
+def test_repos_sync_pushes_only_the_branches_gitea_lacks_or_holds_at_another_commit(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """A branch at the same commit on Gitea stays out of the push. A branch at another commit goes."""
+    _setup_config(keyring_store, branches=("main", "release/*"))
+    repos_dir, clone = _new_synced_clone(
+        tmp_path,
+        git_fake,
+        origin_branches={"main": SHA_A, "release/1.0": SHA_B, "release/2.0": SHA_B},
+        gitea_heads={"main": SHA_A, "release/1.0": SHA_A},
+    )
+
+    result = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert result.exit_code == 0
+    assert clone.pushes == [
+        (
+            "refs/remotes/origin/release/1.0:refs/heads/release/1.0",
+            "refs/remotes/origin/release/2.0:refs/heads/release/2.0",
+        )
+    ]
+
+
+def test_repos_sync_pushes_when_git_cannot_read_the_gitea_branches(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """When ls-remote fails, the push still runs, so its own error is the one that shows."""
+    _setup_config(keyring_store)
+    repos_dir, clone = _new_synced_clone(
+        tmp_path, git_fake, gitea_heads={"main": SHA_A}, ls_remote_returncode=128
+    )
+
+    result = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert result.exit_code == 0
+    assert len(clone.pushes) == 1
 
 
 def test_repos_sync_skips_push_after_failed_fetch(
@@ -580,6 +704,15 @@ def test_sync_repo_to_gitea_direct_unit_cases(tmp_path: Path, git_fake: GitFake)
         ProcessAnswer(stdout="main\n"),
     )
     git_fake.answer(
+        ["git", "-C", str(repo_dir), "rev-parse", "refs/remotes/origin/main"],
+        ProcessAnswer(stdout=f"{SHA_A}\n"),
+    )
+    # git cannot read the branches of Gitea, so the push runs and git reports the branch as current
+    git_fake.answer(
+        ["git", "-C", str(repo_dir), "ls-remote", "--heads", "gitea"],
+        ProcessAnswer(returncode=128, stderr="fatal: unable to access the remote\n"),
+    )
+    git_fake.answer(
         [
             "git",
             "-C",
@@ -613,6 +746,7 @@ def test_sync_repo_to_gitea_direct_unit_cases(tmp_path: Path, git_fake: GitFake)
         ],
         ProcessAnswer(stdout="main\n"),
     )
+    _answer_branch_state(git_fake, repo_dir, origin={"main": SHA_A}, gitea={})
     git_fake.answer(
         [
             "git",

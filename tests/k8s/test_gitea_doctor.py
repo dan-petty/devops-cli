@@ -1,7 +1,7 @@
 """The checks of the live Gitea stack that `devops k8s doctor --stack gitea` runs (#2187).
 
 kubectl goes to the process fake and Gitea HTTP answers to the web fake, so no test starts a
-program or reaches a network. `GiteaServer` answers as Gitea 28.x answers through the tunnel
+program or reaches a network. `GiteaServer` answers as Gitea 1.27.3 answers through the tunnel
 host: it makes a repository under the name in the body of the create, so it serves the delete of
 a name that only the run knows.
 """

@@ -7,10 +7,10 @@
 ## What Changes
 
 - The helper entries: the command replaces the whole value list of `credential.<gitea.url>.helper` (`git config --replace-all`, then `--add`). A second run keeps one pair, and a clone with duplicates from an older run is repaired.
-- The old URL: when the `gitea` remote moves to another address, the command unsets `credential.<old-url>.helper`. A key that is not set (git exit code 5) is no error. Any other git failure stops the run.
-- The seed: the command pushes the default branch and each origin branch that `gitea.github_branches` matches, in one push. It starts no push for a branch that Gitea already holds at the same commit, because git runs the pre-push hook also when every ref is up to date.
+- The old URL: when the `gitea` remote moves to another address, the command unsets `credential.<old-url>.helper`. The command unsets the entries before it changes the remote URL, so a failed unset leaves the old URL and the next run tries again. A key that is not set (git exit code 5) is no error. Any other git failure ends the work of that clone only: the command names the clone and the cause, goes on with the later clones, shows the table and exits 1.
+- The seed: the command pushes the default branch and each origin branch that `gitea.github_branches` matches, in one push. It starts no push for a branch that Gitea already holds at the same commit, because git runs the pre-push hook also when every ref is up to date. `devops repos sync` follows the same rule: with the hooks on every push, a sync that pushed every branch at each run would start the hooks of each clone for nothing.
 - A failed seed: the table shows `failed`, the command prints the last 12 lines of the output of git (the hook writes to standard output, git writes its errors to standard error, secrets masked), says so when a hook of the clone stopped the push, and exits 1 after the last clone. The step of `devops repos clone` prints the same text as a warning.
-- Documents: the runbook of the live checks and the help of `devops repos remotes` name the token scopes `write:repository`, `write:organization` and `write:user`. The Gitea version in the doctor README and in a test comment is 28.x.
+- Documents: the runbook of the live checks and the help of `devops repos remotes` name the token scopes `write:repository`, `write:organization` and `write:user`.
 - The change fits one pull request. The question whether the seed push runs the hooks of the clone is not part of it: the hooks run, as on any push (#9763).
 
 ## Capabilities
@@ -26,8 +26,8 @@ None.
 ## Impact
 
 - `src/devops_cli/gitea/remotes.py`, `src/devops_cli/commands/repos.py` (help text and the clone step), `src/devops_cli/config/constants.py`.
-- `devops repos remotes` exits 1 where it exited 0 before: for a clone with a failed seed, a clone with no `origin` remote included.
-- `docs/repos/gitea-remotes.md`, `docs/commands/repos.md` (generated), `k8s/README.md`.
+- `devops repos remotes` exits 1 where it exited 0 before: for a clone with a failed seed, a clone with no `origin` remote included. A git call that fails in one clone no longer ends the run with no table.
+- `docs/repos/gitea-remotes.md`, `docs/commands/repos.md` (generated).
 
 ## Feasibility
 
