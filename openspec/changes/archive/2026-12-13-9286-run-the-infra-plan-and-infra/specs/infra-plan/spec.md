@@ -94,10 +94,10 @@ Each phase of `devops roadmap step infra-plan` SHALL check the agent access leve
 
 #### Scenario: A phase of a repository below the level
 
-- **WHEN** `devops roadmap step infra-plan --phase prepare`, `--phase agent` or `--phase publish` runs for a repository with `agent_access: none`
+- **WHEN** `devops roadmap step infra-plan --repo example/infra --pull 1 --head main --phase prepare`, `--phase agent` or `--phase publish` runs for a repository with `agent_access: none`
 - **THEN** the phase exits 0, starts no process, sends no GitHub request, and creates no run folder
 
 #### Scenario: A phase with a dry run
 
-- **WHEN** `devops roadmap step infra-plan --phase prepare --work <folder> --dry-run` runs
+- **WHEN** `devops roadmap step infra-plan --repo example/infra --pull 1 --head main --phase prepare --work <folder> --dry-run` runs
 - **THEN** the command lists the clone and the fetch, starts no process, and sends no GitHub request
