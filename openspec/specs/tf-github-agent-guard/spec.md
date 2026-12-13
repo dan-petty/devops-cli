@@ -135,3 +135,33 @@ When `service.github_app.drift_check` is `true`, non-dry-run `tf/github` drift a
 #### Scenario: Tofu receives Service App drift token instead of reader token
 - **WHEN** `service.github_app.drift_check` is `true` during `devops tf drift` or `devops tf plan` on a `tf/github` stack
 - **THEN** the minted installation token requests `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` only, without touching `devops-settings-reader`, and `tofu` receives it in `GITHUB_TOKEN`
+
+### Requirement: Converge plan list labels only real imports
+The plan list that `devops tf converge` prints for the saved-plan review SHALL label an address `import` only when its change has `importing` set. It SHALL name the import with the create or update of the same change (`import, update`). It SHALL print no line for a `no-op` or `read` change with no import. The labels `create`, `update`, `destroy` and `replace` SHALL NOT change. Each other action SHALL get a line with its own name as the label, such as `forget`.
+
+#### Scenario: No-op resources and a data source
+- **WHEN** the saved plan of the private root holds 1 `no-op` change with `importing`, 2 `no-op` changes and 1 data source `read`
+- **THEN** the plan list holds exactly 1 line, `import: <address of the import>`, and `PlanCounts.imports` is 1
+
+#### Scenario: An import that also updates
+- **WHEN** the saved plan of the private root holds 1 `update` change with `importing` and 1 `no-op` change
+- **THEN** the plan list holds exactly 1 line, `import, update: <address of the import>`
+
+#### Scenario: A forget action
+- **WHEN** the saved plan holds 1 `forget` change of a `removed` block and 1 `no-op` change
+- **THEN** the plan list holds exactly 1 line, `forget: <address of the change>`
+
+### Requirement: Converge drift check counts drift by the rule of tf drift
+The drift check of `devops tf converge` after the apply SHALL use the exit-code rule of `devops tf drift` (`drift_exit_code`). It SHALL stop on a plan error, a failed or unknown check, a counted `resource_drift` entry or an output change that is not `no-op`. It SHALL NOT stop on an ignored `resource_drift` entry or on the exit code `2` of `tofu plan` alone. It SHALL print each ignored entry, and its error SHALL name the changed attributes of each counted entry.
+
+#### Scenario: Only etag changed after the apply
+- **WHEN** the refresh plan of the drift check exits `2`. Its saved plan holds only `github_repository_ruleset` entries of `registry.opentofu.org/integrations/github` whose only changed attribute is `etag`
+- **THEN** the run applies the plan and finishes with no error
+
+#### Scenario: A counted entry after the apply
+- **WHEN** the saved plan of the drift check holds a `github_repository_ruleset` entry whose `etag` and `enforcement` changed
+- **THEN** the run stops at step `drift`, and the error names `enforcement`
+
+#### Scenario: An output change after the apply
+- **WHEN** the saved plan of the drift check holds an `etag`-only entry of integrations/github and an output change `ids` with the action `update`
+- **THEN** the run stops at step `drift`, and the error names `ids`
