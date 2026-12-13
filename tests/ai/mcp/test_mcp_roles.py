@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Iterable
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,9 +28,20 @@ from devops_cli.roadmap.tools import TOOLS, check_tables, tool_names
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 _MUTATING_TOOLS = ("gh_issue_create", "k8s_deploy_stack", "k8s_teardown_stack", "docker_sign")
-# The options that only change the form of the output or hold the call open (#9767).
-_OUTPUT_FORM_AND_WAIT_OPTIONS = frozenset(
-    {"dry_run", "json_fields", "jq_expr", "template", "follow", "watch", "interval", "color"}
+# The options that a role endpoint leaves out: they plan the command, shape the output for a
+# person, repeat another option, or hold the call open (#9767).
+_LEFT_OUT_OPTIONS = frozenset(
+    {
+        "dry_run",
+        "json_fields",
+        "jq_expr",
+        "template",
+        "color",
+        "json_output",
+        "follow",
+        "watch",
+        "interval",
+    }
 )
 # The tools that give no data in the pod of the server (#9741, #9767).
 _TOOLS_THE_POD_CANNOT_SERVE = frozenset(
@@ -65,6 +78,15 @@ def _call(role: str, tool: str, arguments: dict[str, Any]) -> tuple[bool, str]:
 
 def _catalogue() -> list[Any]:
     return asyncio.run(mcp._list_tools())
+
+
+def _list_cost(tools: Iterable[Any]) -> int:
+    """The characters that a chat client gives its model for `tools`: each description, and each
+    input schema as compact JSON (the measure of #9767)."""
+    return sum(
+        len(tool.description or "") + len(json.dumps(tool.input_schema, separators=(",", ":")))
+        for tool in tools
+    )
 
 
 def _fake_tool(name: str, *, read_only: bool | None) -> Any:
@@ -204,15 +226,13 @@ def test_job_roles_hold_gh_issue_triage_and_not_status() -> None:
 
 
 @pytest.mark.parametrize("role", JOB_ROLES)
-def test_a_role_tool_publishes_no_option_that_only_changes_the_output_form_or_waits(
-    role: str,
-) -> None:
+def test_a_role_tool_publishes_no_option_that_a_chat_client_has_no_use_for(role: str) -> None:
     """A chat client pays for each option in each chat, and these options give it no data (#9767)."""
     published = {
         (tool.name, option)
         for tool in _listed(role)
         for option in tool.input_schema.get("properties", {})
-        if option in _OUTPUT_FORM_AND_WAIT_OPTIONS
+        if option in _LEFT_OUT_OPTIONS
     }
     assert published == set()
 
@@ -225,10 +245,6 @@ def test_the_planning_role_holds_no_tool_that_the_pod_cannot_serve() -> None:
         set(),
     )
     assert {"pod", "namespace", "container", "tail"} <= logs_options
-
-
-def test_no_registry_entry_names_a_tool_that_the_pod_cannot_serve() -> None:
-    assert set(TOOLS) & _TOOLS_THE_POD_CANNOT_SERVE == set()
 
 
 @pytest.mark.parametrize("role", JOB_ROLES)
@@ -251,6 +267,47 @@ def test_a_role_call_with_no_repository_is_refused_before_a_command_runs(
 ) -> None:
     is_error, reply = _call(ROLE_PLANNING, "gh_issue_view", {"number": 7})
     assert (is_error, "`repo`" in reply, mcp_dispatcher.call_count) == (True, True, 0)
+
+
+@pytest.mark.parametrize(
+    "repo", ["--web", "https://github.com/octo/example", "octo", "octo.example/name"]
+)
+def test_a_role_call_with_a_repository_that_is_not_owner_and_name_is_refused(
+    repo: str, mcp_dispatcher: DispatcherFake
+) -> None:
+    is_error, reply = _call(ROLE_PLANNING, "gh_issue_view", {"number": 7, "repo": repo})
+    assert (is_error, "`repo`" in reply, mcp_dispatcher.call_count) == (True, True, 0)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"pod": '{namespace="kube-system"}'}, {}, {"namespace": "devops"}, {"pod": "Web-0"}],
+)
+def test_a_role_call_of_k8s_logs_without_one_pod_name_is_refused(
+    arguments: dict[str, Any], mcp_dispatcher: DispatcherFake
+) -> None:
+    """A LogQL selector in `pod` would select the LogQL mode of the command (#9767)."""
+    is_error, reply = _call(ROLE_PLANNING, "k8s_logs", arguments)
+    assert (is_error, "`pod`" in reply, mcp_dispatcher.call_count) == (True, True, 0)
+
+
+def test_a_role_call_of_k8s_logs_reads_the_named_pod(mcp_dispatcher: DispatcherFake) -> None:
+    is_error, _ = _call(ROLE_PLANNING, "k8s_logs", {"pod": "web-0", "namespace": "devops"})
+    assert (is_error, mcp_dispatcher.last.sub_args[:5]) == (
+        False,
+        ("k8s", "logs", "web-0", "--namespace", "devops"),
+    )
+
+
+def test_the_planning_tool_list_costs_at_most_two_thirds_of_the_stdio_form_of_its_tools() -> None:
+    """Before #9767, `/planning/mcp` served the stdio form of its tools and of the 5 tools that
+    the pod cannot serve. The list of the role server must cost a third less."""
+    before = set(tool_names(ROLE_PLANNING)) | _TOOLS_THE_POD_CANNOT_SERVE
+    stdio = [tool.to_mcp_tool() for tool in _catalogue() if tool.name in before]
+    assert (len(stdio), _list_cost(_listed(ROLE_PLANNING)) * 3 <= _list_cost(stdio) * 2) == (
+        30,
+        True,
+    )
 
 
 def test_a_role_call_with_an_option_that_the_role_leaves_out_is_refused(
@@ -278,10 +335,12 @@ def test_a_role_tool_describes_itself_with_the_purpose_of_its_registry_entry(rol
 def test_the_stdio_server_keeps_the_options_that_a_role_endpoint_leaves_out() -> None:
     stdio = {tool.name: tool for tool in _catalogue()}
     issue_view = stdio["gh_issue_view"].parameters
-    logs = stdio["k8s_logs"].parameters["properties"]
+    logs = stdio["k8s_logs"].parameters
     assert {"dry_run", "json_fields", "jq_expr", "template"} <= set(issue_view["properties"])
-    assert ("repo" in issue_view["required"], _LOGQL_OPTIONS | {"follow"} <= set(logs)) == (
-        False,
-        True,
-    )
+    assert "json_output" in stdio["brain_search"].parameters["properties"]
+    assert (
+        "repo" in issue_view["required"],
+        "pod" in logs.get("required", []),
+        _LOGQL_OPTIONS | {"follow"} <= set(logs["properties"]),
+    ) == (False, False, True)
     assert _TOOLS_THE_POD_CANNOT_SERVE <= set(stdio)

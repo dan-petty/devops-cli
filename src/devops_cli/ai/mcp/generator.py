@@ -8,7 +8,7 @@ from collections.abc import Callable
 from enum import Enum
 from functools import cache
 from pathlib import Path, PurePath
-from typing import Annotated, Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Final, Literal, get_args, get_origin
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -26,6 +26,9 @@ from devops_cli.lang import HELP
 from devops_cli.main import _COMMAND_SPECS
 
 _IGNORED_PARAM_NAMES: frozenset[str] = frozenset({"help", "install_completion", "show_completion"})
+# The most characters of a `repo` option of a GitHub tool. The role endpoints use the same bound
+# (`src/devops_cli/ai/mcp/remote.py`).
+REPO_MAX_LENGTH: Final = 200
 _JSON_PARAM_NAMES: frozenset[str] = frozenset({"format", "output_format", "json"})
 _INTEGER_ID_PARAM_NAMES: frozenset[str] = frozenset(
     {"number", "pr_number", "issue_number", "run_id"}
@@ -118,7 +121,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset(),
         "bounds": {
             "limit": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
-            "repo": {"max_length": 200},
+            "repo": {"max_length": REPO_MAX_LENGTH},
             "state": {"max_length": 32},
             "author": {"max_length": 200},
             "assignee": {"max_length": 200},
@@ -165,7 +168,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             "json_fields": {"max_length": 512},
             "jq_expr": {"max_length": 512},
             "template": {"max_length": 512},
-            "repo": {"max_length": 200},
+            "repo": {"max_length": REPO_MAX_LENGTH},
         },
     },
     ("pr", "diff"): {
@@ -173,7 +176,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             {"number", "name_only", "patch", "exclude", "color", "repo", "dry_run"}
         ),
         "required": frozenset({"number"}),
-        "bounds": {"color": {"max_length": 32}, "repo": {"max_length": 200}},
+        "bounds": {"color": {"max_length": 32}, "repo": {"max_length": REPO_MAX_LENGTH}},
     },
     ("pr", "checks"): {
         "allowed": frozenset(
@@ -184,7 +187,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             "json_fields": {"max_length": 512},
             "jq_expr": {"max_length": 512},
             "template": {"max_length": 512},
-            "repo": {"max_length": 200},
+            "repo": {"max_length": REPO_MAX_LENGTH},
         },
     },
     # Read-only pass-through flags for status, label list, and secret list (#5228).
@@ -246,7 +249,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             "status": {"max_length": 64},
             "json_fields": {"max_length": 512},
             "jq_expr": {"max_length": 512},
-            "repo": {"max_length": 200},
+            "repo": {"max_length": REPO_MAX_LENGTH},
         },
     },
     ("gh", "run", "view"): {
@@ -270,7 +273,7 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             "json_fields": {"max_length": 512},
             "jq_expr": {"max_length": 512},
             "attempt": {"ge": 1, "le": DEFAULT_GH_REST_PER_PAGE},
-            "repo": {"max_length": 200},
+            "repo": {"max_length": REPO_MAX_LENGTH},
         },
     },
     # No `root`: the tools read the repository of the server's working directory.

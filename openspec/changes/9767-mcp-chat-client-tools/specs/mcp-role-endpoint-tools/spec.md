@@ -2,38 +2,49 @@
 
 ## Purpose
 
-The form of each tool that a role endpoint of the MCP server publishes to a client such as Open WebUI: only tools that give data in the pod of the server, a one-line description for a model, no option that only changes the form of the output or holds the call open, and a required repository.
+The form of each tool that a role endpoint of the MCP server publishes to a client such as Open WebUI: only tools that give data in the pod of the server, a one-line description for a model, no option that gives a chat client no data, and a required repository.
 
 ## ADDED Requirements
 
-### Requirement: A role tool publishes no option that only changes the output form or waits
-A tool of a job role endpoint SHALL NOT publish `dry_run`, `json_fields`, `jq_expr`, `template`, `follow`, `watch`, `interval` or `color`. A call on a role endpoint that gives one of these options SHALL be refused before a command runs. The stdio server SHALL keep these options.
+### Requirement: A role tool publishes no option that gives a chat client no data
+A tool of a job role endpoint SHALL NOT publish `dry_run`, `json_fields`, `jq_expr`, `template`, `color`, `json_output`, `follow`, `watch` or `interval`. A call on a role endpoint that gives one of these options SHALL be refused before a command runs. The stdio server SHALL keep these options.
 
 #### Scenario: The schemas of each job role
 - **WHEN** A test lists the tools of the planning, implementation and review role servers.
-- **THEN** No input schema holds one of the 8 options.
+- **THEN** No input schema holds one of the 9 options.
 
 #### Scenario: A call with a left-out option
 - **WHEN** A client calls `gh_issue_view` on the planning role server with `number`, `repo` and `dry_run`.
 - **THEN** The result is an error that names `dry_run`, and no command reaches the dispatcher.
 
 #### Scenario: The stdio server keeps the options
-- **WHEN** A test reads `gh_issue_view` and `k8s_logs` of the stdio server.
-- **THEN** `gh_issue_view` publishes `dry_run`, `json_fields`, `jq_expr` and `template` and an optional `repo`, and `k8s_logs` publishes `follow` and its LogQL options.
+- **WHEN** A test reads `gh_issue_view`, `brain_search` and `k8s_logs` of the stdio server.
+- **THEN** `gh_issue_view` publishes `dry_run`, `json_fields`, `jq_expr` and `template` and an optional `repo`, `brain_search` publishes `json_output`, and `k8s_logs` publishes `follow`, its LogQL options and an optional `pod`.
 
 ### Requirement: A job role holds no tool that the pod cannot serve
-The tool registry SHALL NOT hold `k8s_audit`, `gh_project_list`, `k8s_tempo_info`, `telemetry_profile` or `telemetry_logfire`, so no job role holds them. The `k8s_logs` tool of a role endpoint SHALL NOT publish `query_arg`, `query`, `limit` or `since`, which only its LogQL mode reads.
+No job role SHALL hold `k8s_audit`, `gh_project_list`, `k8s_tempo_info`, `telemetry_profile` or `telemetry_logfire`.
 
 #### Scenario: The planning role
 - **WHEN** A test lists the tools of the planning role server.
-- **THEN** The list holds none of the 5 tools, and the schema of `k8s_logs` holds `pod`, `container`, `namespace` and `tail` and none of the 4 LogQL options.
+- **THEN** The list holds none of the 5 tools.
 
-#### Scenario: The registry
-- **WHEN** A test reads the names of `TOOLS`.
-- **THEN** The names hold none of the 5 tools.
+### Requirement: The k8s_logs tool of a role endpoint reads one named pod
+The `k8s_logs` tool of a role endpoint SHALL NOT publish `query_arg`, `query`, `limit` or `since`, which only its LogQL mode reads. It SHALL require `pod` as an RFC 1123 subdomain of at most 253 characters, so a LogQL selector cannot select the LogQL mode. A call with no `pod`, or with a `pod` that is not such a name, SHALL be refused before a command runs.
+
+#### Scenario: The schema of the tool
+- **WHEN** A test lists the tools of the planning role server.
+- **THEN** The schema of `k8s_logs` holds `pod`, `container`, `namespace` and `tail` and none of the 4 LogQL options.
+
+#### Scenario: A LogQL selector or no pod
+- **WHEN** A client calls `k8s_logs` on the planning role server with `pod` set to `{namespace="kube-system"}`, with no argument, with `namespace` only, or with `pod` set to `Web-0`.
+- **THEN** The result is an error that names `pod`, and no command reaches the dispatcher.
+
+#### Scenario: A pod name
+- **WHEN** A client calls `k8s_logs` on the planning role server with `pod` `web-0` and `namespace` `devops`.
+- **THEN** The dispatcher gets `k8s logs web-0 --namespace devops`, with the default options after them.
 
 ### Requirement: A role tool requires its repository
-Each tool of a job role endpoint that publishes `repo` SHALL require it as a string of 1 to 200 characters, and its description SHALL say that the server has no default repository. A call with no `repo` SHALL be refused before a command runs.
+Each tool of a job role endpoint that publishes `repo` SHALL require it as an owner/name string of at most 200 characters, with no host and no dot in the owner, and its description SHALL say that the server has no default repository. A call with no `repo`, or with a `repo` that is not owner/name, SHALL be refused before a command runs.
 
 #### Scenario: The schemas of each job role
 - **WHEN** A test lists the tools of the planning, implementation and review role servers.
@@ -41,6 +52,10 @@ Each tool of a job role endpoint that publishes `repo` SHALL require it as a str
 
 #### Scenario: A call with no repository
 - **WHEN** A client calls `gh_issue_view` on the planning role server with `number` only.
+- **THEN** The result is an error that names `repo`, and no command reaches the dispatcher.
+
+#### Scenario: A repository that is not owner/name
+- **WHEN** A client calls `gh_issue_view` on the planning role server with `repo` set to `--web`, `https://github.com/octo/example`, `octo` or `octo.example/name`.
 - **THEN** The result is an error that names `repo`, and no command reaches the dispatcher.
 
 #### Scenario: A call with a repository
@@ -53,3 +68,10 @@ The description of each tool of a job role endpoint SHALL be the purpose of its 
 #### Scenario: The descriptions of each job role
 - **WHEN** A test lists the tools of the planning, implementation and review role servers.
 - **THEN** The description of each tool equals the purpose of its registry entry.
+
+### Requirement: The planning tool list costs a third less than the stdio form of its tools
+The descriptions and the compact input schemas of the planning role server SHALL cost at most two thirds of the characters of the stdio form of the tools that `/planning/mcp` served before #9767: the tools of the planning table and the 5 tools that the pod cannot serve.
+
+#### Scenario: The cost of the planning list
+- **WHEN** A test measures the listed planning tools and the stdio form of those 30 tools.
+- **THEN** Three times the first cost is at most two times the second cost.
