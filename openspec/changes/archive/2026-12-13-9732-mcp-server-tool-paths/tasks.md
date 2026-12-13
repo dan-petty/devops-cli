@@ -15,5 +15,5 @@
 
 ## Workflow follow-up
 
-- Pending an agent: after dan-petty/homelab#1417 and the release of this change are live, run `devops k8s mcp-server-check` and the two `kubectl auth can-i` commands of the spec scenario "Pod logs of namespace devops only"; the review agent posts the report on #9732 in one comment. Limit: the check exits 0 with a row of each of the 5 tools, and `can-i` prints `yes` for `devops` and `no` for `kube-system`.
+- Pending an agent: after dan-petty/homelab#1417 and the release of this change are live, run `devops k8s mcp-server-check` and the two `kubectl auth can-i` commands of the spec scenario "Pod logs of namespace devops only"; the review agent posts the report on #9732 in one comment. Limit: the rows of `k8s_status`, `k8s_pods`, `grafana_dashboards_list` and `prometheus_query` are ok, the row `argo_cd_applications_list` shows HTTP 401 and no connection error, and `can-i` prints `yes` for `devops` and `no` for `kube-system`. The Argo CD row needs the read-only token of #9750, and the check exits 0 only after it.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
