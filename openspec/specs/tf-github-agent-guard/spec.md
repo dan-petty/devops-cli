@@ -77,7 +77,7 @@ The move SHALL create `quality` before it edits `main`, save the old `main` unde
 - **THEN** each command refuses as before
 
 ### Requirement: Converge command applies only a checked plan with allowed resource types
-The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan -out`, counts check, `tofu apply`, and drift check. Apply SHALL start only with 0 deletes, 0 replaces, and `create`/`update` only on `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`).
+The command SHALL run in order: rule move to `quality`, `tofu init`, `tofu plan -out`, counts check, `tofu apply`, and drift check. Apply SHALL start only with 0 deletes, 0 replaces, and `create`/`update` only on `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` (`github_repository`, `github_repository_environment`, `github_repository_ruleset`, `github_repository_vulnerability_alerts`, `github_workflow_repository_permissions`).
 
 #### Scenario: An agent converges the root from a clean main
 - **WHEN** an agent runs `devops tf converge tf/github/dan-petty` on a clean checkout of `main` at `origin/main`, and the plan holds only imports
