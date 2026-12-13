@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, ClassVar
@@ -448,6 +449,13 @@ def _new_clone(tmp_path: Path, org: str = "myorg", name: str = "myrepo") -> Path
     return clone_dir
 
 
+def _seeded_cell(output: str, label: str) -> str:
+    """The text of the `seeded` column in the table row of one clone."""
+    row = re.search(rf"^\s*{re.escape(label)}\s{{2,}}.*?(\S+)\s*$", output, re.MULTILINE)
+    assert row, f"no table row for {label} in:\n{output}"
+    return row.group(1)
+
+
 def test_remotes_second_run_keeps_one_helper_pair_and_pushes_nothing(
     cli: Callable[..., Any],
     isolate_devops_cli_config: Path,
@@ -476,7 +484,8 @@ def test_remotes_second_run_keeps_one_helper_pair_and_pushes_nothing(
     assert clone.config[HELPER_KEY] == HELPER_PAIR
     assert {method for method, _ in calls} == {"GET"}
     assert len(clone.pushes) == 1
-    assert "current" in second.output
+    assert _seeded_cell(first.output, "myorg/myrepo") == "yes"
+    assert _seeded_cell(second.output, "myorg/myrepo") == "current"
 
 
 @pytest.mark.parametrize(
@@ -513,7 +522,7 @@ def test_remotes_failed_seed_exits_1_with_cause(
 
     assert result.exit_code == 1
     assert len(clone.pushes) == 1
-    assert "failed" in result.output
+    assert _seeded_cell(result.output, "myorg/myrepo") == "failed"
     assert last_stdout_line in result.output
     assert "failed to push some refs" in result.output or "fatal:" in result.output
     assert ("a git hook of the clone failed" in result.output) is hook_failed
@@ -546,6 +555,75 @@ def test_remotes_failed_seed_prints_only_the_last_lines(
     assert "hook line 30" in result.output
     assert "hook line 20" in result.output
     assert "hook line 10" not in result.output
+
+
+def test_remotes_failed_seed_masks_the_secrets_of_the_git_output(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """A URL with a user and a token in the git output shows no token in the message."""
+    _setup_config(keyring_store)
+    clone_dir = _new_clone(tmp_path)
+    ScriptedClone(
+        git_fake,
+        clone_dir,
+        push_failure=ProcessAnswer(
+            returncode=1,
+            stdout="",
+            stderr=(
+                "fatal: unable to access "
+                "'https://alice:fake-token-value@git.example.com/myorg/myrepo.git/': "
+                "could not resolve host\n"
+            ),
+        ),
+    ).install()
+    _gitea_api([])
+
+    result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+
+    assert result.exit_code == 1
+    assert "could not resolve host" in result.output
+    assert "fake-token-value" not in result.output
+    assert _seeded_cell(result.output, "myorg/myrepo") == "failed"
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "bracket_text"),
+    [
+        pytest.param("", REFUSED_STDERR, "! [remote rejected] main -> main", id="git-status-line"),
+        pytest.param(
+            "hook: [/usr/bin/foo] failed\n", HOOK_STDERR, "[/usr/bin/foo]", id="closing-tag-text"
+        ),
+    ],
+)
+def test_remotes_failed_seed_prints_the_square_brackets_of_the_git_output(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+    stdout: str,
+    stderr: str,
+    bracket_text: str,
+) -> None:
+    """Text in square brackets is git output, not markup: it prints, and the table still prints."""
+    _setup_config(keyring_store)
+    clone_dir = _new_clone(tmp_path)
+    ScriptedClone(
+        git_fake,
+        clone_dir,
+        push_failure=ProcessAnswer(returncode=1, stdout=stdout, stderr=stderr),
+    ).install()
+    _gitea_api([])
+
+    result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+
+    assert result.exit_code == 1
+    assert bracket_text in result.output
+    assert _seeded_cell(result.output, "myorg/myrepo") == "failed"
 
 
 def test_remotes_failed_seed_does_not_stop_the_other_clones(
@@ -775,7 +853,7 @@ def test_remotes_dry_run_plans_the_seed_and_writes_nothing(
     result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"), "--dry-run")
 
     assert result.exit_code == 0
-    assert "planned" in result.output
+    assert _seeded_cell(result.output, "myorg/myrepo") == "planned"
     assert clone.pushes == []
     assert clone.config == {}
     assert {method for method, _ in calls} == {"GET"}

@@ -18,3 +18,4 @@
 
 - Pending an agent: after the release of this change is live, run `devops repos remotes` with the keyring token, show that the second run starts no push and keeps 2 helper entries in each clone, and post the result on #5000.
 - Whether the seed push skips the hooks of the clone is an owner decision, tracked in #9763.
+- Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

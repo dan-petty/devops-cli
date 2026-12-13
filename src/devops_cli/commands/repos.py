@@ -156,7 +156,8 @@ def _ensure_gitea_remote_for_clone(repo_dir: Path, base_dir: Path, settings: Any
         with GiteaClient(settings.gitea.url, token) as client:
             result = ensure_clone_remotes(repo_dir, base_dir, client, settings, dry_run=False)
         if result.seed.state == "failed":
-            print_warning(seed_failure_message(repo_dir.name, result.seed), prefix=False)
+            # The message holds git output. Text in square brackets is no Rich markup.
+            print_warning(seed_failure_message(repo_dir.name, result.seed), prefix=False, safe=True)
     except (GiteaError, GiteaAccessBlocked, subprocess.SubprocessError, OSError) as exc:
         print_warning(
             f"Gitea remote setup for {repo_dir.name} failed: {exc}",

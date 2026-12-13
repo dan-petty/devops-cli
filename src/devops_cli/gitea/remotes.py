@@ -410,7 +410,8 @@ def _process_remotes_clone(
     label = repo_label(repo_dir)
     seed_failed = result.seed.state == "failed"
     if seed_failed:
-        print_error(seed_failure_message(label, result.seed), prefix=False)
+        # The message holds git output. Text in square brackets is no Rich markup.
+        print_error(seed_failure_message(label, result.seed), prefix=False, safe=True)
     row = [
         label,
         "yes" if result.created_repo else "-",

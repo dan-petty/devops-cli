@@ -368,15 +368,14 @@ def test_repos_clone_runs_gitea_ensure_step(
     assert any("/api/v1/orgs/myorg/repos" in call for call in gitea_calls)
 
 
-def test_repos_clone_failed_seed_warns_and_keeps_clone(
+def _clone_with_failed_seed(
     cli: Callable[..., Any],
-    isolate_devops_cli_config: Path,
     keyring_store: FakeKeyring,
     git_fake: GitFake,
     tmp_path: Path,
-    known_hosts: Path,
-) -> None:
-    """A seed push that a hook stops gives a warning with the cause, and the clone stays."""
+    push_failure: ProcessAnswer,
+) -> Any:
+    """Run `devops repos clone` for a repository whose seed push fails with `push_failure`."""
     _setup_config(keyring_store)
 
     repos_dir = tmp_path / "repos"
@@ -406,19 +405,82 @@ def test_repos_clone_failed_seed_warns_and_keeps_clone(
         git_fake,
         dest_dir,
         origin_url="https://github.com/myorg/hookrepo.git",
-        push_failure=ProcessAnswer(
+        push_failure=push_failure,
+    ).install()
+
+    return cli(
+        "repos", "clone", "https://github.com/myorg/hookrepo.git", "--base-dir", str(repos_dir)
+    )
+
+
+def test_repos_clone_failed_seed_warns_and_keeps_clone(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+    known_hosts: Path,
+) -> None:
+    """A seed push that a hook stops gives a warning with the cause, and the clone stays."""
+    result = _clone_with_failed_seed(
+        cli,
+        keyring_store,
+        git_fake,
+        tmp_path,
+        ProcessAnswer(
             returncode=1,
             stdout="ansible-lint....Failed\n- exit code: 2\n",
             stderr="error: failed to push some refs\n",
         ),
-    ).install()
-
-    result = cli(
-        "repos", "clone", "https://github.com/myorg/hookrepo.git", "--base-dir", str(repos_dir)
     )
+
     assert result.exit_code == 0
     assert "seed failed, a git hook of the clone failed" in result.output
     assert "- exit code: 2" in result.output
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "bracket_text"),
+    [
+        pytest.param(
+            "",
+            "remote: Gitea: protected branch\n"
+            " ! [remote rejected] main -> main (pre-receive hook declined)\n"
+            "error: failed to push some refs\n",
+            "! [remote rejected] main -> main",
+            id="git-status-line",
+        ),
+        pytest.param(
+            "hook: [/usr/bin/foo] failed\n",
+            "error: failed to push some refs\n",
+            "[/usr/bin/foo]",
+            id="closing-tag-text",
+        ),
+    ],
+)
+def test_repos_clone_failed_seed_prints_the_square_brackets_of_the_git_output(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+    known_hosts: Path,
+    stdout: str,
+    stderr: str,
+    bracket_text: str,
+) -> None:
+    """Text in square brackets is git output, not markup: the warning prints it, the clone stays."""
+    result = _clone_with_failed_seed(
+        cli,
+        keyring_store,
+        git_fake,
+        tmp_path,
+        ProcessAnswer(returncode=1, stdout=stdout, stderr=stderr),
+    )
+
+    assert result.exit_code == 0
+    assert "seed failed" in result.output
+    assert bracket_text in result.output
 
 
 def test_repos_clone_gitea_failure_warns_and_keeps_clone(
