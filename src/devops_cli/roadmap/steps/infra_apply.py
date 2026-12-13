@@ -54,7 +54,6 @@ from devops_cli.models.infra import (
     PlanStatus,
     ReadCommit,
 )
-from devops_cli.output import print_info
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
 from devops_cli.roadmap.job_launcher import RunnerUnit, launch
 from devops_cli.roadmap.phases.files import RunFolders
@@ -66,6 +65,7 @@ from devops_cli.roadmap.phases.infra import (
     write_input,
     write_output,
 )
+from devops_cli.roadmap.steps.infra_phase_dry_run import phase_access_allows
 from devops_cli.roadmap.steps.infra_plan import require_infra_key
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
@@ -434,14 +434,7 @@ def run_infra_apply(
 ) -> int:
     """Run an infra apply for a merged pull request and post or update the marked comment."""
     active_settings = settings or load_settings()
-    ref = RepoRef(repo)
-    entry = active_settings.infra.entry(ref)
-
-    access = entry.agent_access if entry is not None else AgentAccess.NONE
-    if _ORDER.index(access) < _ORDER.index(AgentAccess.SAFE):
-        message = MESSAGES.infra.infra_apply_refused.format(repo=repo)
-        logger.info(message)
-        print_info(message)
+    if not phase_access_allows(repo, "infra-apply", settings=active_settings):
         return 0
 
     if dry_run:

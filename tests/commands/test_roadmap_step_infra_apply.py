@@ -279,3 +279,40 @@ def test_a_phase_needs_a_run_folder(lab: Lab, process_fake: ProcessFake) -> None
     result = lab(*_STEP, "--phase", "agent")
 
     assert (result.exit_code, "--work" in result.output, process_fake.calls) == (1, True, [])
+
+
+@pytest.mark.parametrize("phase", ["prepare", "agent", "publish"])
+def test_a_phase_with_dry_run_sends_no_request_and_lists_its_requests(
+    lab: Lab, github_api: GitHubApiFake, process_fake: ProcessFake, tmp_path: Path, phase: str
+) -> None:
+    """`--dry-run` with `--phase` lists the requests of the phase and starts no process, no clone,
+    no fetch and no GitHub request, as the one-run form does (#9286)."""
+    result = lab(*_STEP, "--phase", phase, "--work", str(tmp_path / "run"), "--dry-run")
+
+    assert (result.exit_code, process_fake.calls, list(github_api.requested)) == (0, [], []), (
+        result.output
+    )
+    assert "Dry run: no request was made" in result.output
+    assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.parametrize("phase", ["prepare", "agent", "publish"])
+def test_a_phase_below_the_access_level_does_nothing_and_exits_0(
+    lab: Lab,
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    config: Callable[..., Path],
+    tmp_path: Path,
+    phase: str,
+) -> None:
+    """With `agent_access: none`, every phase exits 0 with no clone, no process and no comment, as
+    the one-run form does, so the Job of a refused repository does not fail (#9286)."""
+    config(infra={"repos": [{"repo": REPO, "path": str(lab.infra_repo), "agent_access": "none"}]})
+
+    result = lab(*_STEP, "--phase", phase, "--work", str(tmp_path / "run"))
+
+    assert (result.exit_code, process_fake.calls, list(github_api.requested)) == (0, [], []), (
+        result.output
+    )
+    assert "Agent access" in result.output or "agent access" in result.output
+    assert not (tmp_path / "run").exists()

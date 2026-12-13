@@ -118,3 +118,17 @@ The agent phase SHALL plan and apply the plan on the clone of `prepare` with the
 
 - **WHEN** the agent phase starts and no file of `ssh.key_dir` or `ANSIBLE_SSH_PRIVATE_KEY_FILE` is a key of the infra repo prefix
 - **THEN** the command exits 1, names the folder and Secret `devops/infra-ssh-key`, and runs no playbook
+
+### Requirement: Each phase of infra-apply obeys the access level and a dry run
+
+Each phase of `devops roadmap step infra-apply` SHALL check the agent access level of the repository first. Below `safe`, the phase SHALL exit 0, print the refusal, and clone, fetch and post nothing. With `--dry-run`, a phase SHALL list its requests and send none.
+
+#### Scenario: A phase of a repository below the level
+
+- **WHEN** `devops roadmap step infra-apply --phase prepare`, `--phase agent` or `--phase publish` runs for a repository with `agent_access: none`
+- **THEN** the phase exits 0, starts no process, sends no GitHub request, and creates no run folder
+
+#### Scenario: A phase with a dry run
+
+- **WHEN** `devops roadmap step infra-apply --phase prepare --work <folder> --dry-run` runs
+- **THEN** the command lists the clone and the fetch, starts no process, and sends no GitHub request

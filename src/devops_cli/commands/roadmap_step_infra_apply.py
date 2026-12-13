@@ -52,6 +52,13 @@ def infra_apply_cmd(
             raise typer.Exit(code)
         return
 
+    if dry_run or is_dry_run():
+        from devops_cli.roadmap.request_plan import render_dry_run
+        from devops_cli.roadmap.steps.infra_phase_dry_run import dry_run_phase_requests
+
+        render_dry_run("infra-apply", repo, dry_run_phase_requests(repo, pull, phase, work=work))
+        return
+
     try:
         code = _run_phase(repo, pull, commit, playbook, phase, work)
     except DevOpsCLIError as exc:
@@ -71,6 +78,11 @@ def _run_phase(
     if work is None:
         print_error(MESSAGES.roadmap.infra_apply_phase_needs_work)
         raise typer.Exit(1)
+    from devops_cli.roadmap.steps.infra_phase_dry_run import phase_access_allows
+
+    # Below the access level, no phase does work and the Job exits 0, as the one-run form does.
+    if not phase_access_allows(repo, "infra-apply"):
+        return 0
     folders = RunFolders(work)
     if phase is StagePhase.PREPARE:
         infra_apply.prepare_infra_apply(repo, commit, folders)
