@@ -176,6 +176,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "the most bytes of the docs-audit groups that publish reads as data (#9270)",
     ),
+    "CONST_ROADMAP_INFRA_OUTPUT_MAX_BYTES": (
+        "guard",
+        "the most bytes of the output of an infra row that publish reads as data (#9286)",
+    ),
     "CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS": (
         "kept",
         "the lychee default for one request; a Pages server answers in less than 1 s (#8889)",
@@ -812,6 +816,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     "DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES": (
         "setting",
         "new (#6018); the wait of a suspended fix-checks Job, above the 4 hours of the deadline cap",
+    ),
+    "DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS": (
+        "setting",
+        "new (#9492); the soft cap of the rounds of the step fix-checks, in a setting of its own",
     ),
     "DEFAULT_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET": (
         "setting",

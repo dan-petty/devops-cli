@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.3](https://github.com/dan-petty/devops-cli/compare/v0.342.2...v0.342.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** pass commitizen-branch on a first push ([#9776](https://github.com/dan-petty/devops-cli/issues/9776)) ([5331ada](https://github.com/dan-petty/devops-cli/commit/5331ada10152ba3a0a0f6e5d503c38d533d4237d)), closes [#9774](https://github.com/dan-petty/devops-cli/issues/9774)
+
+## [0.342.2](https://github.com/dan-petty/devops-cli/compare/v0.342.1...v0.342.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **cli:** make repos remotes safe to repeat and report a failed seed ([#9761](https://github.com/dan-petty/devops-cli/issues/9761)) ([7897909](https://github.com/dan-petty/devops-cli/commit/7897909cabe3c579cdfe70cd55a91fca2a2b1f1e)), closes [#1090](https://github.com/dan-petty/devops-cli/issues/1090)
+* **k8s:** give the MCP server read-only Argo CD and Grafana tokens ([#9764](https://github.com/dan-petty/devops-cli/issues/9764)) ([e142bdd](https://github.com/dan-petty/devops-cli/commit/e142bdd22fb9fb0556d45135d6a735ce10d666ae))
+
 ## [0.342.1](https://github.com/dan-petty/devops-cli/compare/v0.342.0...v0.342.1) (2026-12-13)
 
 

@@ -38,6 +38,7 @@ from devops_cli.prometheus.client import (
     parse_time_option,
 )
 from devops_cli.prometheus.prometheus_plans import (
+    dry_run_base_url,
     plan_prometheus_analyze,
     plan_prometheus_query,
     plan_prometheus_query_range,
@@ -92,17 +93,6 @@ def _prometheus(settings: Settings, base: str) -> Iterator[PrometheusClient]:
             raise typer.Exit(1) from exc
 
 
-def _dry_run_base_url() -> str:
-    """Return the Prometheus base URL safely for dry-run request planning."""
-    settings = load_settings()
-    if settings.prometheus.url:
-        try:
-            return service_base_url(settings.prometheus.url, "prometheus.url")
-        except ValueError:
-            pass
-    return "https://prometheus.example.com"
-
-
 def _validate_expr(expr: str) -> None:
     """End the command when the expression must not be sent."""
     if (problem := expression_problem(expr)) is not None:
@@ -142,7 +132,7 @@ def query(
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus query",
-            plan_prometheus_query(_dry_run_base_url(), expr, at=at),
+            plan_prometheus_query(dry_run_base_url(), expr, at=at),
         )
         return
 
@@ -216,7 +206,7 @@ def query_range(
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus query-range",
-            plan_prometheus_query_range(_dry_run_base_url(), expr, start_ts, end_ts, step),
+            plan_prometheus_query_range(dry_run_base_url(), expr, start_ts, end_ts, step),
         )
         return
 
@@ -307,7 +297,7 @@ def analyze(
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus analyze",
-            plan_prometheus_analyze(_dry_run_base_url(), expr, start_ts, end_ts, step),
+            plan_prometheus_analyze(dry_run_base_url(), expr, start_ts, end_ts, step),
         )
         return
 
@@ -378,7 +368,7 @@ def rules_list(
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus rules list",
-            plan_prometheus_rules(_dry_run_base_url()),
+            plan_prometheus_rules(dry_run_base_url()),
         )
         return
 
@@ -432,7 +422,7 @@ def targets_list(
     if dry_run or is_dry_run():
         render_request_plan(
             "devops prometheus targets list",
-            plan_prometheus_targets(_dry_run_base_url()),
+            plan_prometheus_targets(dry_run_base_url()),
         )
         return
 

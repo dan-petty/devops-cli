@@ -359,6 +359,7 @@ def ask_jev(
             output_type=structured_output_type(output_model),
             settings=active,
             request_type="ask_jev",
+            name="jev_ask",
         )
         result = agent.run_sync(
             context,

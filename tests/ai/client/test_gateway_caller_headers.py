@@ -223,12 +223,12 @@ def test_llm_client_and_build_agent_send_one_trace_id_per_run_and_none_outside(
 
     # Outside any run: neither stack sends x-litellm-trace-id
     client.chat("You are terse.", "Reply with OK.", use_cache=False)
-    build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+    build_agent("devops-chat", settings=settings, name="test_agent").run_sync("Reply with OK.")
 
     # Inside run 1: both stacks share run 1's trace id
     with agent_run_context("stage", 5437, 1) as run_one:
         client.chat("You are terse.", "Reply with OK.", use_cache=False)
-        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+        build_agent("devops-chat", settings=settings, name="test_agent").run_sync("Reply with OK.")
 
     # Outside after run 1: reused LLMClient sends no stale trace header
     client.chat("You are terse.", "Reply with OK.", use_cache=False)
@@ -236,7 +236,7 @@ def test_llm_client_and_build_agent_send_one_trace_id_per_run_and_none_outside(
     # Inside run 2: both stacks share a distinct run 2 trace id
     with agent_run_context("stage", 5437, 2) as run_two:
         client.chat("You are terse.", "Reply with OK.", use_cache=False)
-        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+        build_agent("devops-chat", settings=settings, name="test_agent").run_sync("Reply with OK.")
 
     chat_requests = [req for req in web.sent if req.url.path.endswith("/chat/completions")]
     assert [req.headers.get(CONST_AI_GATEWAY_TRACE_HEADER) for req in chat_requests] == [
@@ -300,11 +300,11 @@ def test_llm_client_and_build_agent_send_repo_metadata_header(
     settings.ai.gateway_url = GATEWAY_URL
 
     client.chat("You are terse.", "Reply with OK.", use_cache=False)
-    build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+    build_agent("devops-chat", settings=settings, name="test_agent").run_sync("Reply with OK.")
 
     with repo_scope("Dan-Petty/DevOps-CLI"):
         client.chat("You are terse.", "Reply with OK.", use_cache=False)
-        build_agent("devops-chat", settings=settings).run_sync("Reply with OK.")
+        build_agent("devops-chat", settings=settings, name="test_agent").run_sync("Reply with OK.")
 
     client.chat("You are terse.", "Reply with OK.", use_cache=False)
 

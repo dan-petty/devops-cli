@@ -396,7 +396,9 @@ def test_build_agent_with_jev_records_usage_spend_and_no_style_noise(
         flag: float = Field(ge=0, le=1, description="Does the item need review?")
 
     try:
-        agent = build_agent(_mock_jev_model(handler), output_type=Check, request_type="decision")
+        agent = build_agent(
+            _mock_jev_model(handler), output_type=Check, request_type="decision", name="test_agent"
+        )
         result = agent.run_sync("short evidence")
         assert result.output.flag == pytest.approx(0.85)
         assert result.usage.input_tokens == 64

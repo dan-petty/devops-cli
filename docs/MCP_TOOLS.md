@@ -84,7 +84,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
 | [`k8s_create_tls_secret`](#k8s_create_tls_secret) | `false` | Create or update a kubernetes.io/tls secret from certificate and private key files. |
-| [`k8s_deploy_stack`](#k8s_deploy_stack) | `false` | Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.  Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. |
+| [`k8s_deploy_stack`](#k8s_deploy_stack) | `false` | Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.  Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout. |
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
@@ -1378,7 +1378,7 @@ Create or update a kubernetes.io/tls secret from certificate and private key fil
 
 Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.
 
-Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything.
+Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout.
 
 **Annotations:** `readOnlyHint: false`
 

@@ -371,6 +371,7 @@ class JevIntakeModel:
             output_type=structured_output_type(output_model),
             settings=self._settings,
             request_type="intake",
+            name="intake_jev",
         )
         loop_guard = managed_thread_event_loop() if self._given is None else nullcontext()
         with loop_guard:

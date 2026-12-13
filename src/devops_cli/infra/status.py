@@ -29,7 +29,6 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_INFRA_PING_TIMEOUT_SECONDS
 from devops_cli.config.settings import InfraRepoConfig, Settings
-from devops_cli.crypto.ssh_keys import find_newest_key
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.infra import InfraReadError
 from devops_cli.infra.access import AgentAccess, require_agent_level
@@ -49,6 +48,7 @@ from devops_cli.infra.ansible_facts import (
     is_template,
     read_inventory,
 )
+from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.repo_tree import default_branch_tree, render_read
 from devops_cli.lang import ERRORS, MESSAGES
@@ -329,7 +329,7 @@ def check_status(
             read_inventory(tool, tree.root, sources), ansible.offline_group, states
         )
         if ping:
-            key = find_newest_key(settings.ssh.key_dir, prefix=entry.ssh_key_prefix)
+            key = infra_private_key(settings, entry.ssh_key_prefix)
             pings = ping_hosts(tool, tree.root, sources, ansible.offline_group, key)
             rows = with_pings(rows, pings)
     return StatusReport(

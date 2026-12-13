@@ -833,6 +833,7 @@ def investigate[T: StructuredReply](
     capabilities: Sequence[Any] = (),
     request_type: str = "agent_run",
     stage: str = "analysis",
+    name: str,
 ) -> T | InvestigationStopped:
     """Run one investigation and return its reply, or `InvestigationStopped` when the run ends
     with none.
@@ -851,7 +852,8 @@ def investigate[T: StructuredReply](
     `devops_cli_roadmap_tool_calls_total` via `start_run` and `end_run` for `(row, toolset)`
     (#5179). `capabilities` adds pydantic-ai capabilities to the run, such as the hook of a
     spend cap that stops the run before a model request (#4808). `request_type` and `stage` are
-    the labels of the spend records of the run (#9194).
+    the labels of the spend records of the run (#9194). `name` is the name of its agent, so each
+    caller keeps a span name of its own, such as `refine_judge` or `refine_investigation` (#9215).
 
     Raises `AICredentialsError` when the model refuses the key, and `AIClientError` for any
     other failed model call.
@@ -880,6 +882,7 @@ def investigate[T: StructuredReply](
         ],
         request_type=request_type,
         stage=stage,
+        name=name,
     )
     if output_check is not None:
         _retry_once(agent, output_check)

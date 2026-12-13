@@ -49,7 +49,7 @@ def ledger(isolate_data_dir: Path) -> Iterator[SpendLedger]:
 
 
 def _run_one(jev: JevFake) -> Any:
-    agent = build_agent(jev.model, output_type=_PickOut, request_type="decision")
+    agent = build_agent(jev.model, output_type=_PickOut, request_type="decision", name="test_agent")
     return agent.run_sync(prompt_for_state({"title": "Record the cost"}))
 
 

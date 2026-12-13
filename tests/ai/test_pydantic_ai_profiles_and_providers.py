@@ -755,7 +755,7 @@ def _task_effort_bodies(settings: Settings, web: WebFake) -> list[dict[str, Any]
         "sys", "go", _Proposal, use_cache=False
     )
     agent_reply = build_agent(
-        task="refine", settings=settings, output_type=NativeOutput(_Proposal)
+        task="refine", settings=settings, output_type=NativeOutput(_Proposal), name="test_agent"
     ).run_sync("go")
 
     assert (structured.summary, agent_reply.output.summary) == ("ok", "ok")
@@ -875,6 +875,7 @@ def test_a_decision_model_of_the_gateway_gets_no_task_reasoning_effort(
         settings=_decision_task_settings("high"),
         output_type=_Verdict,
         request_type="decision",
+        name="test_agent",
     ).run_sync("Is the page blank after Pay a defect?")
     replies = [
         LLMClient(_decision_task_settings(effort).ai.for_task("refine"), api_key="sk").chat(

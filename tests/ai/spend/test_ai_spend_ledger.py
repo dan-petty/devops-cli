@@ -179,6 +179,63 @@ def test_track_request_spend_graceful_error_handling(
     assert record is None
 
 
+def test_track_request_spend_request_type_labels_the_three_counters(
+    monkeypatch: pytest.MonkeyPatch, spend_ledger: SpendLedger
+) -> None:
+    """Verify a call whose type is `judge` puts that type on the request, token and spend
+    counters, so a row splits the tokens of its judge, writer and investigation calls (#9215)."""
+    emitted: list[tuple[str, dict[str, str]]] = []
+
+    def record(instrument: Any, value: float, labels: dict[str, str] | None = None) -> None:
+        emitted.append((instrument.name, labels or {}))
+
+    monkeypatch.setattr("devops_cli.telemetry.instruments.emit", record)
+    track_request_spend(
+        provider="gateway",
+        model="deepseek-v4.1-flash-1017",
+        server="example.com:4000",
+        prompt_tokens=10,
+        completion_tokens=5,
+        request_type="judge",
+        ledger=spend_ledger,
+    )
+
+    counters = (
+        "devops_cli_ai_requests_total",
+        "devops_cli_ai_tokens_total",
+        "devops_cli_ai_spend_usd_total",
+    )
+    assert {
+        name: {labels["request_type"] for emitted_name, labels in emitted if emitted_name == name}
+        for name in counters
+    } == {name: {"judge"} for name in counters}
+
+
+def test_track_request_spend_gives_the_job_result_prompt_and_completion_tokens(
+    monkeypatch: pytest.MonkeyPatch, spend_ledger: SpendLedger
+) -> None:
+    """Verify the job result line counts each token once: the output tokens of pydantic-ai already
+    hold the reasoning tokens, so 5 input and 10 output tokens make 15, not 23 (#9215)."""
+    recorded: list[int] = []
+    monkeypatch.setattr(
+        "devops_cli.roadmap.job_result.record_attempt_ai",
+        lambda tokens, *_args, **_kwargs: recorded.append(tokens),
+    )
+
+    track_request_spend(
+        provider="gateway",
+        model="deepseek-v4.1-flash-1017",
+        server="example.com:4000",
+        prompt_tokens=5,
+        completion_tokens=10,
+        reasoning_tokens=8,
+        request_type="judge",
+        ledger=spend_ledger,
+    )
+
+    assert recorded == [15]
+
+
 def test_spend_ledger_stage_column_migration_in_place(tmp_path: Path) -> None:
     """Verify an existing database without a stage column is migrated in-place."""
     db_path = tmp_path / "spend_legacy.db"

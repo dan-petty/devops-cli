@@ -26,6 +26,9 @@ from devops_cli.core import clock
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.exceptions.config import ConfigurationError
+from devops_cli.exceptions.telemetry import TelemetryError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
     format_code_span,
@@ -321,8 +324,7 @@ def _devops_entry_argv(command: str) -> list[str]:
     except ValueError:
         words = []
     if words[:1] != [CONST_DEVOPS_CLI_COMMAND]:
-        print_error(MESSAGES.telemetry.profile_devops_only)
-        raise typer.Exit(1)
+        raise ConfigurationError(MESSAGES.telemetry.profile_devops_only)
     return [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE, *words[1:]]
 
 
@@ -383,35 +385,35 @@ def telemetry_profile_cmd(
     from devops_cli.telemetry.tracer import build_span_waterfall_tree
 
     if not command and not trace_id:
-        print_error("Pass a command to profile, or --trace-id to show a trace already in Tempo.")
-        raise typer.Exit(2)
+        raise ValidationError(
+            "Pass a command to profile, or --trace-id to show a trace already in Tempo.",
+            exit_code=2,
+        )
 
     tracer = get_tracer()
     if command and argv:
         if not tracer.enabled:
-            print_error(
+            raise ConfigurationError(
                 "Telemetry export is off, so the command's spans would never reach a collector. "
                 f"Enable it (telemetry.enabled, or {env_var_for_option('telemetry.enabled')}=true) and run the "
-                "collector."
+                "collector.",
+                key="telemetry.enabled",
             )
-            raise typer.Exit(1)
         trace_id = _run_profiled_command(command, argv, tracer)
 
     tempo_url = _tempo_url()
     if not tempo_url:
-        print_error(
+        raise ConfigurationError(
             "No Tempo URL configured. Run: devops config set tempo.url <url>",
-            prefix=False,
+            key="tempo.url",
         )
-        raise typer.Exit(1)
     spans = _read_trace_from_tempo(str(trace_id), tempo_url)
     if not spans:
-        print_error(
+        raise TelemetryError(
             f"No spans for trace {trace_id} reached Tempo at {tempo_url} within "
             f"{DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS:.0f}s; check the collector and Tempo "
             "are running."
         )
-        raise typer.Exit(1)
 
     tree = build_span_waterfall_tree(spans)
     total_trace_id = str(trace_id)

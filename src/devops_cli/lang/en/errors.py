@@ -648,6 +648,9 @@ class TfErrorMessages:
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
     child_failed: str = "{command} stopped with exit code {code}: {detail}"
     child_no_output: str = "it wrote no output"
+    drift_plan_not_json: str = (
+        "{command} wrote no JSON object, so the drift of the saved plan cannot be read"
+    )
     converge_counts_refused: str = (
         "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
         "allows 0 to destroy, 0 replaces, and create/update changes only on resource types: "
@@ -716,8 +719,14 @@ class InfraErrorMessages:
         "and its folder with --path."
     )
     ref_not_found: str = (
-        "The remote origin of the checkout at {path} holds no ref {ref}. Give a branch of origin or "
-        "pull/<number>/head. {reason}"
+        "The remote origin of the checkout at {path} holds no ref {ref}. Give a branch of origin, "
+        "pull/<number>/head or a commit SHA. {reason}"
+    )
+    clone_failed: str = "The clone of the infra repo {repo} into {path} failed: {detail}"
+    phase_key_missing: str = (
+        "The agent phase has no SSH key for the infra repo {repo}: no file of {folder} has the "
+        "prefix {prefix}, and ANSIBLE_SSH_PRIVATE_KEY_FILE names no file. Store the key in Secret "
+        "devops/infra-ssh-key (key id_ed25519), or make one with devops ssh."
     )
     playbook_not_found: str = (
         "{playbook} is not a playbook file of the infra repo. Give its path from the repo root, "

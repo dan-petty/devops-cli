@@ -77,6 +77,8 @@ _ORIGIN: Final = re.compile(
 _USERINFO: Final = re.compile(r"//[^@/\s]*@")
 _BINARY: Final[str] = "tofu"
 _NO_PROMPT: Final[tuple[str, ...]] = ("-input=false",)
+# The plan actions that change no resource and no state, so the plan list prints no line for them.
+_UNCHANGED_ACTIONS: Final[frozenset[str]] = frozenset({"no-op", "read"})
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class PlanCounts:
     added: tuple[str, ...] = ()
     changed: tuple[str, ...] = ()
     destroyed: tuple[str, ...] = ()
+    # The address of each change with `importing`, in plan order: `imports` counts them.
+    imported: tuple[str, ...] = ()
     # The before and after of each change, by address, for the check of what changes.
     details: Mapping[str, PlannedChange] = field(default_factory=dict, compare=False)
     # The Terraform resource type of each resource change, by address.
@@ -99,11 +103,13 @@ class PlanCounts:
 
 @dataclass(frozen=True)
 class PlannedChange:
-    """The `before`, `after` and `after_unknown` of one resource change of a plan."""
+    """The `before`, `after`, `after_unknown` and `actions` of one resource change of a plan."""
 
     before: Any = None
     after: Any = None
     after_unknown: Any = None
+    # The `change.actions` of the plan JSON, such as `("delete", "create")` or `("forget",)`.
+    actions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -188,9 +194,9 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
             ),
             step="show",
         )
-    imports = 0
     details: dict[str, PlannedChange] = {}
     types: dict[str, str] = {}
+    imported: list[str] = []
     added: list[str] = []
     changed: list[str] = []
     destroyed: list[str] = []
@@ -198,11 +204,13 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         change = item.get("change") or {}
         actions = change.get("actions") or []
         address = str(item.get("address", ""))
-        imports += bool(change.get("importing"))
+        if change.get("importing"):
+            imported.append(address)
         details[address] = PlannedChange(
             before=change.get("before"),
             after=change.get("after"),
             after_unknown=change.get("after_unknown"),
+            actions=tuple(str(action) for action in actions),
         )
         types[address] = _resource_type(address, item.get("type"))
         if "create" in actions:
@@ -212,13 +220,14 @@ def parse_plan_counts(payload: str | Mapping[str, Any]) -> PlanCounts:
         if "delete" in actions:
             destroyed.append(address)
     return PlanCounts(
-        imports=imports,
+        imports=len(imported),
         add=len(added),
         change=len(changed),
         destroy=len(destroyed),
         added=tuple(added),
         changed=tuple(changed),
         destroyed=tuple(destroyed),
+        imported=tuple(imported),
         details=details,
         types=types,
     )
@@ -618,24 +627,35 @@ def _show_and_check_counts(context: ConvergeContext, plan_file: Path) -> PlanCou
     return counts
 
 
+def _action_labels(actions: Sequence[str]) -> list[str]:
+    """The plan-list labels of the `change.actions` of one change. A delete and a create together
+    are `replace`, and a delete alone is `destroy`. `no-op` and `read` change nothing and get no
+    label. Each other action keeps its own name, such as `forget` of a `removed` block."""
+    shown = [action for action in actions if action not in _UNCHANGED_ACTIONS]
+    if set(shown) == {"delete", "create"}:
+        return ["replace"]
+    return ["destroy" if action == "delete" else action for action in shown]
+
+
+def planned_change_labels(counts: PlanCounts) -> list[tuple[str, str]]:
+    """The `(labels, address)` of each resource change and import of a plan, in plan order. A change
+    with `importing` is labelled `import`, also with its create or update (`import, update`). A
+    `no-op` or `read` change with no import gets no line (#9739). Each other action gets a label,
+    so the review sees each change of the state."""
+    imported = set(counts.imported)
+    lines: list[tuple[str, str]] = []
+    for address, change in counts.details.items():
+        labels = (["import"] if address in imported else []) + _action_labels(change.actions)
+        if labels:
+            lines.append((", ".join(labels), address))
+    return lines
+
+
 def _print_planned_changes(counts: PlanCounts) -> None:
     """Print each resource change and import of a checked plan for second-agent review."""
-    destroyed = set(counts.destroyed)
-    changed = set(counts.changed)
-    added = set(counts.added)
-    for address in counts.details:
-        if address in destroyed and address in added:
-            action = "replace"
-        elif address in destroyed:
-            action = "destroy"
-        elif address in added:
-            action = "create"
-        elif address in changed:
-            action = "update"
-        else:
-            action = "import"
+    for labels, address in planned_change_labels(counts):
         print_info(
-            MESSAGES.tf.converge_plan_change.format(action=action, address=address), prefix=False
+            MESSAGES.tf.converge_plan_change.format(action=labels, address=address), prefix=False
         )
 
 
@@ -693,23 +713,39 @@ def apply_checked_plan(context: ConvergeContext, plan: CheckedPlan) -> None:
     _tofu(context, "apply", build_tf_apply_cmd(_BINARY, plan_file=plan.file))
 
 
+def _with_attributes(address: str, attributes: list[str]) -> str:
+    """`address`, with the names of its changed attributes when the plan gives them."""
+    return f"{address} ({', '.join(attributes)})" if attributes else address
+
+
 def require_no_drift(context: ConvergeContext) -> None:
-    """Stop unless the refresh plan after the apply finds no difference and no failed check."""
-    from devops_cli.tf.analysis import read_plan_drift
+    """Stop unless the refresh plan after the apply finds no drift and no failed check. The rule is
+    that of `devops tf drift` (`drift_exit_code`). An ignored `resource_drift` entry and the exit
+    code 2 of `tofu plan` alone are no drift (#9748)."""
+    from devops_cli.tf.analysis import drift_exit_code, read_plan_drift
 
     result = read_plan_drift(context.root, binary=_BINARY, env=dict(context.env))
+    for item in result.ignored:
+        print_info(
+            MESSAGES.tf.converge_drift_ignored.format(address=item.address, reason=item.reason),
+            prefix=False,
+        )
+    if not drift_exit_code(result):
+        return
     problems = [
         *(["plan error: " + result.plan_error] if result.plan_error else []),
-        *result.drifted,
+        *(
+            _with_attributes(address, result.changed_attributes.get(address, []))
+            for address in result.drifted
+        ),
+        *(f"output {name}" for name in result.output_changes),
         *result.failed_checks,
         *result.unknown_checks,
-        *(["the refresh plan holds changes"] if result.plan_returncode == 2 else []),
     ]
-    if problems or result.plan_returncode != 0:
-        raise TFConvergeError(
-            ERRORS.tf.converge_drift_remains.format(detail=", ".join(problems) or "unknown"),
-            step="drift",
-        )
+    raise TFConvergeError(
+        ERRORS.tf.converge_drift_remains.format(detail=", ".join(problems) or "unknown"),
+        step="drift",
+    )
 
 
 def backup_folder() -> Path:

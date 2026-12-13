@@ -1349,6 +1349,7 @@ def chat(
         system_prompt=system,
         tools=agent_tools,
         settings=settings,
+        name="chat",
     )
     message_history: list[Any] = []
 

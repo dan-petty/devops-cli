@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from devops_cli.config.constants import CONST_ROADMAP_DECISION_POINT_MAX_SERIES
+from devops_cli.config.defaults import DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS
 from devops_cli.config.settings import Settings
 from devops_cli.roadmap.decision_point import (
     DecisionRecord,
@@ -21,6 +22,7 @@ from devops_cli.roadmap.decision_registry import REGISTRY
 from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.soft_cap_defaults import (
     SOFT_CAP_DEFAULTS_FILE,
+    load_soft_cap_defaults,
     soft_cap_signals,
     soft_cap_value,
 )
@@ -89,9 +91,28 @@ def test_a_set_setting_pins_the_cap_above_the_file(tmp_path: Path) -> None:
 
 def test_a_pin_above_the_hard_cap_of_the_code_gives_the_hard_cap(tmp_path: Path) -> None:
     path = _file(tmp_path, ceiling=12.0)
-    settings = _settings(implement={"repair_rounds": 12})
+    settings = _settings(fix_checks={"soft_cap_rounds": 12})
 
     assert soft_cap_value("implement.repair_rounds", 5, settings=settings, path=path) == 5
+
+
+def test_the_agent_repair_rounds_do_not_pin_the_fix_checks_cap() -> None:
+    """The agent rounds of 6 of the Service pin no cap, so the point asks at round 3 (#9492)."""
+    settings = _settings(implement={"repair_rounds": 6})
+
+    assert soft_cap_value("implement.repair_rounds", 5, settings=settings) == 3
+
+
+def test_the_new_setting_pins_the_fix_checks_cap() -> None:
+    settings = _settings(fix_checks={"soft_cap_rounds": 4})
+
+    assert soft_cap_value("implement.repair_rounds", 5, settings=settings) == 4
+
+
+def test_the_file_default_of_the_fix_checks_cap_is_the_setting_default() -> None:
+    entry = load_soft_cap_defaults().signals["implement.repair_rounds"]
+
+    assert entry.default == DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS
 
 
 def test_a_pin_above_the_ceiling_of_the_file_gives_the_ceiling(tmp_path: Path) -> None:

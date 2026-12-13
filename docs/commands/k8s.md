@@ -229,7 +229,7 @@ devops k8s bootstrap-roadmap-key [OPTIONS]
 | `--rpm` | `integer` | `60` | Requests-per-minute rate limit for the virtual key. |
 | `--alias` | `string` | `roadmap-service` | Key alias on the LiteLLM gateway. |
 | `--gateway-url`, `-u` | `string` | - | Gateway URL override. |
-| `--force`, `-f` | `boolean` | - | Replace the key: mint a new key, write it to the keyring and the Secret, restart the Service, then delete the old key on the gateway. |
+| `--force`, `-f` | `boolean` | - | Replace the key: mint a new key, write it to the keyring and the Secret, restart the Service and wait for the rollout, then delete the old key on the gateway. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -240,7 +240,7 @@ devops k8s bootstrap-roadmap-key [OPTIONS]
 
 Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.
 
-Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything.
+Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout.
 
 ```bash
 devops k8s deploy-stack [OPTIONS]

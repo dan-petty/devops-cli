@@ -549,6 +549,7 @@ def test_a_fallback_answer_is_counted_with_the_model_that_answered(
             {
                 "asked": "claude-sonnet-5-5",
                 "answered": "deepseek-v4.1-flash-1017",
+                "served": "deepseek-v4.1-flash-1017",
                 "fallback": "true",
                 "row": "other",
             },
@@ -572,7 +573,16 @@ def test_the_asked_model_with_a_provider_prefix_is_no_fallback(
     emitted = _answers(monkeypatch, asked, [_answered(answered)])
 
     assert emitted == [
-        (1, {"asked": asked, "answered": answered, "fallback": "false", "row": "other"})
+        (
+            1,
+            {
+                "asked": asked,
+                "answered": answered,
+                "served": answered,
+                "fallback": "false",
+                "row": "other",
+            },
+        )
     ]
 
 
@@ -586,9 +596,12 @@ def test_each_reply_of_a_run_is_counted_under_the_model_that_answered_it(
         [_answered("claude-sonnet-5-5"), _answered("deepseek-v4.1-flash-1017")],
     )
 
-    assert sorted((labels["answered"], labels["fallback"], value) for value, labels in emitted) == [
-        ("claude-sonnet-5-5", "false", 1),
-        ("deepseek-v4.1-flash-1017", "true", 1),
+    assert sorted(
+        (labels["answered"], labels["served"], labels["fallback"], value)
+        for value, labels in emitted
+    ) == [
+        ("claude-sonnet-5-5", "claude-sonnet-5-5", "false", 1),
+        ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017", "true", 1),
     ]
 
 
@@ -877,7 +890,16 @@ def test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_grou
         0.3,
     )
     assert otlp.points("devops_cli_ai_model_answers_total") == [
-        ({"asked": group, "answered": group, "fallback": "false", "row": "other"}, 1)
+        (
+            {
+                "asked": group,
+                "answered": group,
+                "served": order_2,
+                "fallback": "false",
+                "row": "other",
+            },
+            1,
+        )
     ]
 
 

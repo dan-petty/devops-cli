@@ -650,8 +650,14 @@ def tf_graph(
 
 
 def _drift_rows(report: Any) -> list[list[str]]:
-    """Render divergence rows for resources reported in `resource_drift`."""
-    return [[address, "attribute changed"] for address in report.drifted]
+    """One row for each `resource_drift` entry: its address, the names of its changed attributes
+    (never their values) and whether it counts as drift."""
+    counted = [
+        [address, ", ".join(report.changed_attributes.get(address, [])) or "-", "drift"]
+        for address in report.drifted
+    ]
+    ignored = [[item.address, ", ".join(item.attributes), "ignored"] for item in report.ignored]
+    return counted + ignored
 
 
 def _emit_state_unavailable(target: Path, resolved_format: str) -> None:
@@ -663,15 +669,6 @@ def _emit_state_unavailable(target: Path, resolved_format: str) -> None:
         emit_serialized(report.model_dump(), resolved_format)
         return
     print_warning(MESSAGES.tf.state_unavailable)
-
-
-def _drift_exit_code(plan_result: Any, report: Any) -> int:
-    """Resolve `devops tf drift` exit code: 1 (check error/unknown) wins over 2 (drift) over 0."""
-    if plan_result.failed_checks or plan_result.unknown_checks:
-        return 1
-    if plan_result.plan_returncode == 2 or report.drift_detected:
-        return 2
-    return 0
 
 
 def _emit_drift_checks(plan_result: Any) -> None:
@@ -715,21 +712,28 @@ def _emit_drift_error(
 
 def _emit_table_drift_report(target: Path, report: Any, plan_result: Any, exit_code: int) -> None:
     """Print drift table/status and saved-plan check errors for table format."""
-    if report.drift_detected:
+    rows = _drift_rows(report)
+    if rows:
         print_table(
             title=MESSAGES.tf.table_title_drift.format(directory=target.name),
-            columns=[("Address", "accent"), "Divergence"],
-            rows=_drift_rows(report),
+            columns=[("Address", "accent"), "Changed Attributes", "Result"],
+            rows=rows,
         )
         print_info(
             MESSAGES.tf.drift_summary.format(
                 drifted=len(report.drifted),
+                ignored=len(report.ignored),
                 synced=len(report.in_sync),
             )
         )
-    elif exit_code == 2:
-        print_warning(MESSAGES.tf.drift_plan_changes, prefix=False)
-    elif exit_code == 0:
+        for reason in dict.fromkeys(item.reason for item in report.ignored):
+            print_info(MESSAGES.tf.drift_ignored.format(reason=reason), prefix=False)
+    if report.output_changes:
+        print_warning(
+            MESSAGES.tf.drift_plan_changes.format(outputs=", ".join(report.output_changes)),
+            prefix=False,
+        )
+    if exit_code == 0 and not rows:
         print_success(MESSAGES.tf.drift_in_sync.format(count=len(report.in_sync)))
 
     _emit_drift_checks(plan_result)
@@ -745,15 +749,22 @@ def tf_drift(
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
     ] = SerializationFormat.TABLE,
 ) -> None:
-    """Detect live infrastructure drift from OpenTofu state and refresh plan.
+    """Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github.
+
+    The command reads the OpenTofu state and runs `tofu plan -refresh-only`. The report names the
+    changed top-level attributes of each resource_drift entry, never their values. An entry of the
+    provider integrations/github whose only changed attribute is etag is no drift. The report lists
+    it as ignored (integrations/terraform-provider-github#3694).
 
     Exit codes:
         0: No drift detected and all checks passed.
-        1: State read error, plan error, failed check, or unknown check result.
-        2: Drift detected.
+        1: No state read, state read error, plan error, failed check, or unknown check result.
+        2: Drift detected: a counted resource_drift entry or an output change. The exit code 2 of
+           tofu plan alone is no drift.
     """
     from devops_cli.tf.analysis import (
         detect_drift,
+        drift_exit_code,
         is_directory_initialized,
         read_plan_drift,
         read_state,
@@ -763,8 +774,9 @@ def tf_drift(
     target = validate_dir(directory)
 
     if not is_directory_initialized(target):
+        # No state means no drift check, so exit 0 would report no drift (#9738).
         _emit_state_unavailable(target, resolved_format)
-        return
+        raise typer.Exit(1)
 
     binary = _resolve_tf_binary()
     extra_env = _prepare_tf_stack_run(target, action="plan", dry_run=False)
@@ -777,10 +789,10 @@ def tf_drift(
         raise typer.Exit(1) from exc
     if state is None:
         _emit_state_unavailable(target, resolved_format)
-        return
+        raise typer.Exit(1)
 
     plan_result = read_plan_drift(target, binary=binary, env=child_env)
-    if plan_result.plan_returncode not in (0, 2):
+    if plan_result.plan_error or plan_result.plan_returncode not in (0, 2):
         _emit_drift_error(target, resolved_format, plan_error=plan_result.plan_error)
         raise typer.Exit(1)
 
@@ -788,10 +800,13 @@ def tf_drift(
         state,
         directory=str(target),
         drifted_addresses=plan_result.drifted,
+        changed=plan_result.changed_attributes,
+        ignored=plan_result.ignored,
+        output_changes=plan_result.output_changes,
         failed_checks=plan_result.failed_checks,
         unknown_checks=plan_result.unknown_checks,
     )
-    exit_code = _drift_exit_code(plan_result, report)
+    exit_code = drift_exit_code(plan_result)
 
     if resolved_format != CONST_OUTPUT_FORMAT_TABLE:
         emit_serialized(report.model_dump(), resolved_format)
