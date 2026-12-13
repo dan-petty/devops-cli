@@ -9,7 +9,7 @@ A runner Job SHALL run its pod once, with `backoffLimit: 0` and no `podFailurePo
 
 #### Scenario: The rows that start a new Job
 - **WHEN** a person reads **A lost run** in `docs/CLUSTER.md`
-- **THEN** it names `implement` by the rule `continue`, `fix-checks` and `fix-conflict` by the outcome `none`, `docs-audit` by the next push or the weekly CronWorkflow, and `infra-plan` by the next head
+- **THEN** it names `implement` by the stop of the kind `job` with the action `retry`, `fix-checks` and `fix-conflict` by the outcome `none`, `docs-audit` by the next push or the weekly CronWorkflow, and `infra-plan` by the next head
 
 #### Scenario: The row that starts none
 - **WHEN** a person reads **A lost run** in `docs/CLUSTER.md`
