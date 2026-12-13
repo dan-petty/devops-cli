@@ -548,6 +548,7 @@ _TOOL_INT_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     ("models", "models"),
     ("input_tokens_p50", "input_tokens_p50"),
     ("input_tokens_max", "input_tokens_max"),
+    ("cost_usd_micros", "cost_usd_micros"),
 )
 _TOOL_STR_FIELDS: Final[tuple[tuple[str, str], ...]] = (
     ("top", "tool_error_top"),
