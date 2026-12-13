@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -12,6 +13,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PRE_MERGE_MARKER,
     CONST_ROADMAP_STATUS_BLOCKED,
 )
+from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.item_comments import held_comments
 from devops_cli.roadmap.refine.refine import comments_without_jobs
 from devops_cli.roadmap.repair import _unanswered
@@ -23,6 +25,7 @@ from devops_cli.roadmap.stores.comment_registry import (
     is_registered_job_comment,
 )
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS, comment_job
+from devops_cli.roadmap.stores.job_comments import format_job_comment, post_client_job_comment
 from devops_cli.roadmap.stores.store import (
     CommentKind,
     CommentTarget,
@@ -32,7 +35,11 @@ from devops_cli.roadmap.stores.store import (
     JobComment,
 )
 from devops_cli.roadmap.trust import is_person_comment
+from tests.support.fakes.github import API, github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
+
+if TYPE_CHECKING:
+    from tests.support.fakes.github import GitHubApiFake
 
 NOW = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
 
@@ -285,3 +292,40 @@ def test_a_job_comment_that_holds_a_content_line_of_the_body_fails_the_test() ->
         )
 
     assert posted.posted is True
+
+
+def test_a_state_comment_that_repeats_the_comment_of_another_login_writes_nothing(
+    github_api: GitHubApiFake,
+) -> None:
+    """The writer through `GitHubClient` finds no state comment of its own login, and the repeat
+    guard gives the same text that another login wrote. The client comment holds no URL, so the
+    write returns False and sends no POST and no PATCH (#9613, #6194)."""
+    comment = JobComment(
+        job=CommentJob.FINDING_ISSUES, key="k", kind=CommentKind.STATE, body="same text"
+    )
+    listing = "/repos/octocat/Hello-World/issues/7/comments?per_page=100"
+    github_api.route(
+        "GET",
+        listing,
+        github_json(
+            [
+                {
+                    "id": 3,
+                    "body": format_job_comment(comment),
+                    "user": {"login": "other"},
+                    "created_at": NOW.isoformat(),
+                }
+            ]
+        ),
+    )
+
+    posted = post_client_job_comment(
+        "octocat/Hello-World",
+        7,
+        comment,
+        client=get_github_session().client,
+        actor="bot",
+        now=NOW,
+    )
+
+    assert (posted, github_api.requested) == (False, [f"GET {API}{listing}"])
