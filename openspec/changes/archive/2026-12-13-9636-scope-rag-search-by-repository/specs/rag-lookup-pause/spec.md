@@ -14,3 +14,18 @@ The investigator, `investigate_rag_context`, SHALL NOT count a lookup that finds
 #### Scenario: The index appears in the time that the investigator remembers
 - **WHEN** a lookup finds a missing index, a test builds `devops_rag`, and a lookup runs after the pause time
 - **THEN** that lookup asks the store and returns context
+
+### Requirement: A missing index and another failed lookup warn apart
+The investigator SHALL warn once for each process of a missing index, and the warning SHALL hold the whole text of the error. A failed lookup of another kind SHALL warn once for each process too, apart from the warning of a missing index. So the first failure of one kind never hides the warning of the other kind, in either order.
+
+#### Scenario: A failed lookup, then a missing index
+- **WHEN** a lookup fails with a `ValueError`, and the next lookup finds a missing index
+- **THEN** the log holds two warnings: the first holds the text of the `ValueError`, and the second holds the whole text of the missing-index error, which names `devops ai rag index` and ends with the hint to read the setting `qdrant.url`
+
+#### Scenario: A missing index, then a failed lookup
+- **WHEN** a lookup finds a missing index, and two lookups after the pause time fail with a `ValueError`
+- **THEN** the log holds one warning for the missing index and one warning for the `ValueError`, and the second failure of the `ValueError` is logged at debug level
+
+#### Scenario: The warning holds the whole text of the error
+- **WHEN** two lookups find a missing index, the second one after the pause time
+- **THEN** the log holds one warning that holds the whole text of the missing-index error, with no cut before the hint to read the setting `qdrant.url`

@@ -986,6 +986,12 @@ CONST_BINARY_EXTENSIONS: frozenset[str] = frozenset(
 )
 # ── Network & Remote Services ─────────────────────────────────────────────────
 CONST_GITHUB_HOST = "github.com"
+# The host names of GitHub in a git remote: the web host, its `www` form and the SSH-over-443 host.
+CONST_GITHUB_HOSTS: Final[frozenset[str]] = frozenset(
+    {CONST_GITHUB_HOST, f"www.{CONST_GITHUB_HOST}", f"ssh.{CONST_GITHUB_HOST}"}
+)
+# The time that `ssh -G` has to print the settings of a host. The command uses no network.
+CONST_SSH_RESOLVE_TIMEOUT_SECONDS: Final[float] = 5.0
 CONST_URL_SCHEME_HTTP = "http://"
 CONST_URL_SCHEME_HTTPS = "https://"
 CONST_GITHUB_SSH_PREFIX = "git@github.com:"

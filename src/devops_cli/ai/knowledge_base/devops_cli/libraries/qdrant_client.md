@@ -112,7 +112,9 @@ def search_knowledge_base(
     allowed = [public]
     if task_repository:
         allowed.append(
-            models.FieldCondition(key="project_name", match=models.MatchValue(value=task_repository))
+            models.FieldCondition(
+                key="project_name", match=models.MatchValue(value=task_repository)
+            )
         )
     access = models.Filter(must=[models.Filter(should=allowed)])
     response = client.query_points(
@@ -143,6 +145,6 @@ A fused RRF score has no absolute meaning, so the query sets no `score_threshold
 3. **Connection Handling**: Handle network and connection exceptions gracefully if the Qdrant service is unreachable.
 4. **Scope by Filter, Inside Each Prefetch**: The task repository comes from the run and never from a model or a tool argument. A check after the search drops private hits after Qdrant ranked them, so it is no boundary.
 5. **Ask for What You Read**: Set `limit` to the number of results that you use, and name the payload fields that you read in `with_payload`.
-6. **Keep "No Index" Apart from "No Match"**: An error status is an error, and an empty list is an answer. Do not turn a failed search into an empty list.
+6. **Keep "No Index" Apart from "No Match"**: An error status is an error, and an empty list is an answer. Do not turn a failed search into an empty list. Decide that a collection does not exist on the HTTP 404 status, and never on the words of the answer: an answer 400 or 500 can hold the words "not found". The local mode of the client has no status. It raises a `ValueError` with those words, so a scroll of devops-cli accepts that exact class.
 7. **Let a Failed Write Raise**: `set_payload` of devops-cli raises `QdrantCollectionNotFoundError` on HTTP 404 and `QdrantClientError` on any other failure. A write that hides its failure leaves points with the wrong `visibility`. A failed read of the project state raises `QdrantClientError` too, and a missing collection gives an empty state.
 8. **Name the Limit of a Facet**: `facet` returns at most `limit` values. Pass a limit that is larger than the count of values that you expect, and log a warning when the answer reaches the limit.

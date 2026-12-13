@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 from qdrant_client import QdrantClient as NativeQdrantClient
 
@@ -580,6 +582,14 @@ def test_a_filter_with_no_alternative_is_refused(contract_client: QdrantProtocol
         {"must_not": None},
         {"any_of": "public"},
         {"any_of": {"visibility": "public"}},
+        {"must_range": "expiry"},
+        {"must_range": [{"expiry": {"gt": _NOW}}]},
+        {"must_range": None},
+        {"must_range": {"expiry": _NOW}},
+        {"must_range": {"expiry": [_NOW]}},
+        {"must_range": {"expiry": {}}},
+        {"must_range": {"expiry": {"gtee": _NOW}}},
+        {"must_range": {"indexed_at": {"gt": _EXPIRED}, "expiry": {"after": _NOW}}},
     ],
     ids=[
         "match-any-string",
@@ -591,18 +601,81 @@ def test_a_filter_with_no_alternative_is_refused(contract_client: QdrantProtocol
         "must-not-none",
         "any-of-string",
         "any-of-mapping",
+        "must-range-string",
+        "must-range-list",
+        "must-range-none",
+        "must-range-bounds-string",
+        "must-range-bounds-list",
+        "must-range-bounds-empty",
+        "must-range-misspelled-bound",
+        "must-range-one-field-with-no-bound",
     ],
 )
 def test_a_filter_value_of_the_wrong_shape_is_refused(
     contract_client: QdrantProtocol, filter_payload: dict[str, object]
 ) -> None:
     """A string is no list of values: it would split into characters. A `must_not` that is no
-    mapping would drop its exclusion, and a filter with no condition lets each point in."""
+    mapping would drop its exclusion, and a filter with no condition lets each point in. A
+    `must_range` that the filter drops would let in each expired point."""
     _seed_scoped_points(contract_client)
     keyword = next(iter(filter_payload))
 
     with pytest.raises(ValidationError, match=keyword):
         _found(contract_client, filter_payload)
+
+
+_FAKE_FILTER_CALLS: dict[str, Callable[[FakeQdrantClient, dict[str, object]], object]] = {
+    "search_points": lambda fake, bad: fake.search_points(
+        "c", [1.0, 0.0, 0.0, 0.0], filter_payload=bad
+    ),
+    "facet": lambda fake, bad: fake.facet("c", "project_name", filter_payload=bad),
+    "count_points": lambda fake, bad: fake.count_points("c", bad),
+    "scroll_points": lambda fake, bad: fake.scroll_points("c", bad),
+    "scroll_payloads": lambda fake, bad: list(
+        fake.scroll_payloads("c", bad, keys=("file_path",), page_size=2)
+    ),
+    "set_payload": lambda fake, bad: fake.set_payload("c", {"visibility": "private"}, bad),
+}
+
+
+@pytest.mark.parametrize("seed", ["empty", "no-match"])
+@pytest.mark.parametrize("method", list(_FAKE_FILTER_CALLS))
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"match_any": {"doc_class": "record"}},
+        {"must_not": "x"},
+        {"any_of": "public"},
+        {"project_name": "app", "match_any": {"doc_class": "record"}},
+        {"must_range": "expiry"},
+        {"project_name": "app", "must_range": {"expiry": {"gtee": _NOW}}},
+    ],
+    ids=[
+        "match-any-string",
+        "must-not-string",
+        "any-of-string",
+        "match-any-after-a-field",
+        "must-range-string",
+        "must-range-misspelled-bound-after-a-field",
+    ],
+)
+def test_the_fake_refuses_a_filter_of_the_wrong_shape_as_the_real_client_does(
+    bad: dict[str, object], method: str, seed: str
+) -> None:
+    """The real client checks each shape before it sends the request. The fake checks the same
+    shapes at the start of each call, so a collection with no point, or a point that fails an
+    earlier condition, hides no bad shape."""
+    fake = FakeQdrantClient()
+    fake.ensure_collection("c", 4)
+    if seed == "no-match":
+        fake.upsert_points(
+            "c",
+            [{"id": "1", "vector": [1.0, 0.0, 0.0, 0.0], "payload": {"project_name": "other"}}],
+        )
+
+    keyword = next(key for key in bad if key in {"match_any", "must_not", "any_of", "must_range"})
+    with pytest.raises(ValidationError, match=keyword):
+        _FAKE_FILTER_CALLS[method](fake, bad)
 
 
 def test_a_search_returns_only_the_payload_keys_that_it_names(
@@ -682,6 +755,79 @@ def test_a_count_a_scroll_and_a_payload_scroll_of_a_missing_collection_stay_empt
         payloads = list(client.scroll_payloads("missing", keys=("file_path",), page_size=10))
 
     assert (counted, scrolled, payloads) == (0, [], [])
+
+
+def test_a_scroll_of_a_missing_collection_reads_no_point(contract_client: QdrantProtocol) -> None:
+    """The local mode of the client names a missing collection by the text of a `ValueError`: it
+    has no HTTP status. The read still gives no point."""
+    assert contract_client.scroll_points("missing", {"project_name": "app"}, limit=1) == []
+
+
+_SCROLL_FAILURES = [
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Index required but not found for \\"project_name\\""}}',
+        id="400-text-not-found",
+    ),
+    pytest.param(
+        500, '{"status":{"error":"Service internal error: shard 1404 failed"}}', id="500-text-404"
+    ),
+    pytest.param(500, "", id="500"),
+]
+
+
+@pytest.mark.parametrize(("status", "body"), _SCROLL_FAILURES)
+def test_a_scroll_decides_on_the_status_and_not_on_the_words_of_the_answer(
+    clock: ClockFake, status: int, body: str
+) -> None:
+    """An answer with another status than 404 raises, whatever its text says. A read that fails
+    says nothing about the stored points, so it is no empty read."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        client.ensure_collection("any_col", 2)
+        served.error_statuses = [status] * 2
+        served.error_body = body
+
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'") as points:
+            client.scroll_points("any_col", {"project_name": "app"})
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'") as payloads:
+            list(client.scroll_payloads("any_col", keys=("file_path",), page_size=10))
+
+    assert not isinstance(points.value, QdrantCollectionNotFoundError)
+    assert not isinstance(payloads.value, QdrantCollectionNotFoundError)
+
+
+class _RaisingNative:
+    """A native client whose scroll raises the given error, as a failed read does."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def scroll(self, **_: object) -> object:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ValueError("limit value 0 is invalid. Must be 1 or larger."), id="value"),
+        pytest.param(RuntimeError("Collection any_col not found"), id="runtime-not-found"),
+        pytest.param(KeyError("404 not found"), id="key-404"),
+    ],
+)
+def test_a_scroll_reads_a_missing_collection_from_the_class_of_the_error_not_from_its_words(
+    error: Exception,
+) -> None:
+    """Only a `ValueError` of the local mode that says "not found" reads as a missing collection.
+    The words of another error, or another `ValueError`, never do."""
+    client = QdrantClient(
+        "http://localhost:6333", client=_RaisingNative(error), allow_private_network=True
+    )
+
+    with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'"):
+        client.scroll_points("any_col")
+    with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'"):
+        list(client.scroll_payloads("any_col", keys=("file_path",), page_size=10))
 
 
 def test_the_fake_raises_for_a_collection_that_is_not_there_and_gives_no_hit_for_an_empty_one() -> (

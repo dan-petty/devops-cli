@@ -54,8 +54,13 @@ _STOP_LOCK = threading.Lock()
 _RETRIEVER_LOCK = threading.Lock()
 # Set by the first lookup the embedding model answers.
 _RAG_SERVED = threading.Event()
-# Set by the first lookup that fails for any non-embedding reason.
+# Set by the first lookup that fails for a reason other than a missing index.
 _FAILURE_REPORTED = threading.Event()
+# Set by the first lookup that finds the index missing. A separate event keeps the warning of a
+# missing index from using up the warning of another failure, and the other way round.
+_MISSING_INDEX_REPORTED = threading.Event()
+# The most characters of an error text in a log line. A missing index is the one exception.
+_LOG_ERROR_CHARS = 256
 # The time at which the lookups may try a missing index again; None while no lookup found it missing.
 _INDEX_RETRY_AT: datetime | None = None
 
@@ -196,6 +201,7 @@ def clear_investigation_cache() -> None:
     _RAG_STOPPED.clear()
     _RAG_SERVED.clear()
     _FAILURE_REPORTED.clear()
+    _MISSING_INDEX_REPORTED.clear()
     _LOOKUP_BREAKER.close()
     _PROBE_COORDINATOR.clear()
 
@@ -210,15 +216,28 @@ def _stop_rag_for_run(model: str, exc: EmbeddingsError) -> None:
     logger.warning(MESSAGES.rag.stopped_for_run.format(model=model, error=exc.message))
 
 
+def _log_error_text(exc: Exception) -> str:
+    """The masked text of `exc` for a log line, cut to `_LOG_ERROR_CHARS`. The text of a missing
+    index is fixed, holds no secret and ends with the fix, so it stays whole."""
+    text = redact_text(str(exc))
+    return text if isinstance(exc, QdrantCollectionNotFoundError) else text[:_LOG_ERROR_CHARS]
+
+
 def _report_lookup_failure(exc: Exception) -> None:
-    """Warn of the run's first failed lookup with its masked cause; log later ones at debug."""
+    """Warn of the first missing index and of the first other failed lookup of the run, each with
+    its masked cause. Log later ones of the same kind at debug level."""
+    reported = (
+        _MISSING_INDEX_REPORTED
+        if isinstance(exc, QdrantCollectionNotFoundError)
+        else _FAILURE_REPORTED
+    )
     with _STOP_LOCK:
-        first = not _FAILURE_REPORTED.is_set()
-        _FAILURE_REPORTED.set()
+        first = not reported.is_set()
+        reported.set()
     if first:
-        logger.warning(MESSAGES.rag.lookup_failed.format(error=redact_text(str(exc))[:256]))
+        logger.warning(MESSAGES.rag.lookup_failed.format(error=_log_error_text(exc)))
     else:
-        logger.debug("RAG investigation skipped due to error: %s", redact_text(str(exc))[:256])
+        logger.debug("RAG investigation skipped due to error: %s", _log_error_text(exc))
 
 
 def _cached_retriever_if_valid(now: float) -> SemanticRetriever | None:

@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
+import dns.exception
+import dns.name
 import typer
 
 from devops_cli.config.constants import (
     CONST_GIT_DIR_NAME,
     CONST_GIT_REMOTE_ORIGIN,
-    CONST_GITHUB_HOST,
+    CONST_GITHUB_HOSTS,
     CONST_OUTPUT_FORMAT_TABLE,
+    CONST_SSH_RESOLVE_TIMEOUT_SECONDS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_CURRENT_PATH,
@@ -103,28 +108,108 @@ def _origin_url(root: Path) -> str | None:
     return None
 
 
-def _github_repository(url: str) -> str | None:
-    """The `owner/name` of the GitHub repository at the remote `url`, or None for another host.
+@dataclass(frozen=True)
+class _Origin:
+    """The parts of a remote URL that tell its host: `host` has no upper case and no trailing dot,
+    `path` follows the host, and `ssh` is true for a remote in SSH form."""
 
-    A remote is a URL (`https://host/owner/name`, `ssh://user@host:port/owner/name`) or the
-    scp-style `user@host:owner/name`.
+    host: str
+    path: str
+    ssh: bool
+
+
+# A host name that is safe to give to `ssh -G` and to a `Match exec` line of the SSH configuration.
+_PLAIN_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*")
+
+
+def _bare_host(host: str | None) -> str:
+    """`host` in lower case, with no final dot: `GitHub.com.` and `github.com` name one host.
+
+    Raises:
+        GitOperationError: `host` is no valid DNS name, such as a name with an empty label.
+    """
+    if not host:
+        return ""
+    try:
+        name = dns.name.from_text(host)
+    except dns.exception.DNSException as exc:
+        raise GitOperationError(
+            ERRORS.rag.origin_host_not_plain.format(host=host), operation="remote"
+        ) from exc
+    return name.to_text(omit_final_dot=True).lower()
+
+
+def _parse_origin(url: str) -> _Origin:
+    """Split the remote `url` into host, path and form.
+
+    A remote is a URL (`https://host/owner/name`, `ssh://user@host:port/owner/name`), the scp-style
+    `user@host:owner/name`, or a path of the file system. Git reads a remote as scp-style when a
+    colon comes before the first slash and no `//` follows it. A remote is in SSH form when it is
+    an scp-style remote or its URL scheme holds `ssh`. A path has no host.
 
     Raises:
         ValueError: `url` is a URL that the standard library cannot parse.
-        GitOperationError: `url` is on GitHub and its path is no `owner/name`.
     """
+    authority, separator, path = url.partition(":")
+    if separator and "/" not in authority and not path.startswith("//"):
+        return _Origin(_bare_host(urlsplit("//" + authority).hostname), path, True)
     parts = urlsplit(url)
-    if parts.scheme and parts.netloc:
-        host, path = parts.hostname or "", parts.path
-    else:
-        authority, _, path = url.partition(":")
-        host = urlsplit("//" + authority).hostname or ""
-    if host.lower() != CONST_GITHUB_HOST:
+    return _Origin(_bare_host(parts.hostname), parts.path, "ssh" in parts.scheme.lower())
+
+
+def _ssh_hostname(host: str) -> str:
+    """The host that OpenSSH connects to for `host`, as `ssh -G` prints it. `host` can be an alias
+    of the SSH configuration of the user. The command reads the configuration and uses no network.
+
+    Raises:
+        GitOperationError: `host` is no plain host name, `ssh -G` exits with a status other
+            than 0, or its output has no `hostname` line.
+        subprocess.TimeoutExpired: `ssh -G` runs longer than the time limit.
+    """
+    if not _PLAIN_HOST.fullmatch(host):
+        raise GitOperationError(ERRORS.rag.origin_host_not_plain.format(host=host), operation="ssh")
+    proc = run_subprocess(
+        ["ssh", "-G", "--", host],
+        quiet=True,
+        local_read=True,
+        timeout=CONST_SSH_RESOLVE_TIMEOUT_SECONDS,
+    )
+    if proc.returncode != 0:
+        reason = proc.stderr.strip()[:200] or "no message"
+        raise GitOperationError(
+            ERRORS.rag.ssh_resolve_failed.format(host=host, status=proc.returncode, reason=reason),
+            operation="ssh",
+        )
+    for line in proc.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "hostname" and value.strip():
+            return _bare_host(value.strip())
+    raise GitOperationError(ERRORS.rag.ssh_resolve_no_hostname.format(host=host), operation="ssh")
+
+
+def _github_repository(url: str) -> str | None:
+    """The `owner/name` of the GitHub repository at the remote `url`, or None for another host.
+
+    The host is on GitHub when it is one of `CONST_GITHUB_HOSTS`. A remote in SSH form with
+    another host can use an alias of the SSH configuration, so `ssh -G` gives its real host. A web,
+    git or path remote with another host has no alias, and its repository is foreign.
+
+    Raises:
+        ValueError: `url` is a URL that the standard library cannot parse.
+        GitOperationError: `ssh -G` cannot name the host, or `url` is on GitHub and its path is
+            no `owner/name`.
+        subprocess.TimeoutExpired: `ssh -G` runs longer than the time limit.
+    """
+    origin = _parse_origin(url)
+    host = origin.host
+    if origin.ssh and host not in CONST_GITHUB_HOSTS:
+        host = _ssh_hostname(host)
+    if host not in CONST_GITHUB_HOSTS:
         return None
-    segments = [segment for segment in path.split("/") if segment]
+    segments = [segment for segment in origin.path.split("/") if segment]
     if len(segments) != 2:
         raise GitOperationError(
-            ERRORS.rag.origin_path_no_repository.format(path=path), operation="remote"
+            ERRORS.rag.origin_path_no_repository.format(path=origin.path), operation="remote"
         )
     return f"{segments[0]}/{segments[1].removesuffix('.git')}"
 
@@ -133,9 +218,10 @@ def _index_visibility(target_path: Path) -> str:
     """The visibility that `rag index` stamps on the points of `target_path`.
 
     A git checkout with an origin on GitHub takes the visibility that GitHub reports for that
-    origin. A checkout that git cannot read gives `private`, so a private repository never reads
-    as public. A path in no checkout, a checkout with no origin and an origin on another host keep
-    `public`: they name no GitHub repository to ask.
+    origin. An SSH origin can name GitHub through an alias, so `ssh -G` resolves its host. A
+    checkout that git cannot read, or an SSH host that `ssh -G` cannot resolve, gives `private`,
+    so a private repository never reads as public. A path in no checkout, a checkout with no
+    origin and an origin on another host keep `public`: they name no GitHub repository to ask.
     """
     root = _checkout_root(target_path)
     if root is None:
@@ -158,12 +244,14 @@ def _index_visibility(target_path: Path) -> str:
     return read_repo_visibility(repository, run_gh)
 
 
-def _warn_of_a_bare_private_name(visibility: str, project: str | None) -> None:
+def _warn_of_a_bare_private_name(visibility: str, project: str) -> None:
     """Warn when private points carry a project name that is no `owner/name`: a search shows
     private points only to a task whose repository equals the project name, so no task sees
     them."""
-    if visibility == "private" and (project is None or "/" not in project):
-        print_warning(MESSAGES.rag.private_project_name, prefix=False)
+    if visibility == "private" and "/" not in project:
+        print_warning(
+            MESSAGES.rag.private_project_name.format(project=project), prefix=False, safe=True
+        )
 
 
 @app.command("index")
@@ -232,7 +320,8 @@ def index_cmd(
 
     indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, collection=collection)
     visibility = _index_visibility(target_path)
-    _warn_of_a_bare_private_name(visibility, project)
+    # Without --project, the indexer names the points after the indexed folder.
+    _warn_of_a_bare_private_name(visibility, project or target_path.name or "default")
 
     print_section(
         f" [accent]RAG Workspace Indexer[/accent]  "

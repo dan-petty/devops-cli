@@ -205,16 +205,28 @@ _MUST_RANGE_BOUNDS: tuple[str, ...] = ("gt", "gte", "lt", "lte")
 
 
 def _parse_must_range_conditions(v: Any) -> list[Any]:
-    """Parse a must_range specification into Qdrant date-range conditions."""
-    if not isinstance(v, dict):
-        return []
+    """Parse a `must_range` mapping of payload fields to date bounds into Qdrant range conditions.
+
+    Each field maps to a mapping of one or more of `gt`, `gte`, `lt` and `lte`.
+
+    Raises:
+        ValidationError: The value is no mapping, a field holds no mapping, or a field holds no
+            bound. A condition that is dropped would leave the points that it excludes, such as
+            the expired ones, in the result.
+    """
+    if not isinstance(v, Mapping):
+        raise ValidationError(
+            ERRORS.rag.filter_must_range_shape.format(field="must_range"), field="must_range"
+        )
     conditions: list[Any] = []
     for key, bounds in v.items():
-        if not isinstance(bounds, dict):
-            continue
-        present = {name: bounds[name] for name in _MUST_RANGE_BOUNDS if name in bounds}
+        present = (
+            {name: bounds[name] for name in _MUST_RANGE_BOUNDS if name in bounds}
+            if isinstance(bounds, Mapping)
+            else {}
+        )
         if not present:
-            continue
+            raise ValidationError(ERRORS.rag.filter_must_range_shape.format(field=key), field=key)
         conditions.append(qmodels.FieldCondition(key=key, range=qmodels.DatetimeRange(**present)))
     return conditions
 
@@ -404,11 +416,22 @@ def _error_text(exc: BaseException) -> str:
     return CONST_URL_CANDIDATE_RE.sub(lambda match: qdrant_server_label(match.group(0)), str(exc))
 
 
+def _is_missing_collection(exc: BaseException) -> bool:
+    """Whether a failed read says that the collection does not exist.
+
+    A server answer says it with HTTP 404, so the status decides (#6757). The local mode of the
+    client has no HTTP status: it raises a `ValueError` with the words "not found". Only that
+    class reads by its words. The words of each other error never decide.
+    """
+    if _is_not_found(exc):
+        return True
+    return type(exc) is ValueError and "not found" in str(exc).lower()
+
+
 def _scroll_error(name: str, exc: Exception) -> QdrantClientError | None:
     """The error that a failed scroll of collection `name` raises, or None when the collection
     does not exist, which holds no point."""
-    err_str = str(exc).lower()
-    if "not found" in err_str or "404" in err_str:
+    if _is_missing_collection(exc):
         return None
     logger.debug("Error scrolling points in collection %s: %s", name, _error_text(exc))
     return QdrantClientError(f"Scroll failed in '{name}': {_error_text(exc)}")

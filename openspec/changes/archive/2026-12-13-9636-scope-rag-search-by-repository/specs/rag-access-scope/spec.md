@@ -91,6 +91,24 @@ A value of the wrong shape SHALL NOT read as no condition. A filter that dropped
 - **WHEN** a search gives `any_of` as a mapping, `match_any` of `doc_class` as the text `record`, or `must_not` as a list
 - **THEN** the client raises `ValidationError` that names the key and sends no request
 
+### Requirement: A range of the wrong shape raises an error
+A `must_range` SHALL be a mapping of a payload field to a mapping with one or more of the bounds `gt`, `gte`, `lt` and `lte`. Each other value SHALL raise `ValidationError` that names the key or the field. A range that the filter dropped would let each expired point in.
+
+#### Scenario: A range that is no mapping
+- **WHEN** a search gives `must_range` as a text, a list or `None`
+- **THEN** the client raises `ValidationError` that names `must_range` and sends no request
+
+#### Scenario: A range with no valid bound
+- **WHEN** a search gives `must_range` of `expiry` as a text, a list, an empty mapping, or a mapping whose only key is `gtee`
+- **THEN** the client raises `ValidationError` that names `expiry` and sends no request
+
+### Requirement: The Qdrant fake refuses the filter shapes that the client refuses
+Each method of the Qdrant fake that takes a filter SHALL call `build_payload_filter` before it reads the collection. So the fake raises the `ValidationError` of the client, also on an empty collection.
+
+#### Scenario: A wrong shape on each method
+- **WHEN** a test gives the fake a filter of a wrong shape on `search_points`, `facet`, `count_points`, `scroll_points`, `scroll_payloads` or `set_payload`
+- **THEN** the fake raises `ValidationError`, as the client does
+
 ### Requirement: The task repository comes from the run
 `devops_cli.ai.rag.scope.task_repository()` SHALL return the repository of the first source that names one: `current_repo()` of `devops_cli.telemetry.repo_context`, then the setting `service.github_app.token_repository`. The settings loader reads that setting from the environment variable and from the config files of the process. With no source the function SHALL return None. A git origin SHALL NOT be a source.
 
@@ -232,6 +250,17 @@ A search of a collection with no point SHALL return an empty list. `SemanticRetr
 #### Scenario: Reads of index state
 - **WHEN** `count_points`, `scroll_points` and `scroll_payloads` read a collection that Qdrant answers with HTTP 404
 - **THEN** they give 0, an empty list and no payload, and raise no error
+
+### Requirement: A scroll decides a missing collection on the HTTP status
+`facet`, `scroll_points` and `scroll_payloads` SHALL decide that a collection does not exist on the HTTP 404 status, and never on the words of the answer. The local mode of the client has no HTTP status. There a scroll SHALL also accept an error of exactly the class `ValueError` with the words "not found". A scroll that fails in another way SHALL raise `QdrantClientError` that names the collection.
+
+#### Scenario: A scroll that fails with another status
+- **WHEN** Qdrant answers `scroll_points` or `scroll_payloads` with HTTP 400 or 500 and a body that says "Not found" or "404"
+- **THEN** the scroll raises `QdrantClientError` that names the scroll of the collection, and not an empty result
+
+#### Scenario: The local mode
+- **WHEN** the local mode of the client raises a `ValueError` with the words "not found" for a scroll of a collection that does not exist
+- **THEN** the scroll gives no point, and a `RuntimeError`, a `KeyError` or another `ValueError` with such words raises `QdrantClientError`
 
 ### Requirement: The agent tool and the query command report a missing index
 `rag_search` SHALL reply "RAG index unavailable: run devops ai rag index" for a store with no RAG collection, and SHALL create no collection. `devops ai rag query` SHALL exit 1 with that message. `rag_search` SHALL read no frozen collection `devops_code` or `devops_docs`.

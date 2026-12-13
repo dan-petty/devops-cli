@@ -1534,6 +1534,67 @@ def test_a_collection_that_qdrant_answers_404_for_has_no_stored_state(tmp_path: 
         assert indexer.read_project_state("owner/repo") == {}
 
 
+_STATE_READ_FAILURES = [
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Index required but not found for \\"project_name\\""}}',
+        id="400-text-not-found",
+    ),
+    pytest.param(
+        500, '{"status":{"error":"Service internal error: shard 1404 failed"}}', id="500-text-404"
+    ),
+    pytest.param(500, "", id="500"),
+]
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(("status", "body"), _STATE_READ_FAILURES)
+def test_a_read_of_the_project_state_that_fails_raises_whatever_the_answer_says(
+    tmp_path: Path, status: int, body: str
+) -> None:
+    """The status decides, not the words of the answer. A 400 that says "not found" and a 500 that
+    holds "404" are failed reads, so none of them reads as a project with no stored state."""
+    with serving_qdrant() as served:
+        served.error_statuses = [status]
+        served.error_body = body
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'devops_rag'"):
+            indexer.read_project_state("owner/repo")
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(("status", "body"), _STATE_READ_FAILURES)
+def test_a_repository_pass_whose_state_read_fails_with_a_text_of_not_found_fails(
+    tmp_path: Path, status: int, body: str
+) -> None:
+    """A pass that took the failed read for an empty state would skip the early flip of the
+    visibility of a repository that turned private, and end with no trace (#9636)."""
+    with serving_qdrant() as served:
+        served.error_statuses = [status]
+        served.error_body = body
+        indexer = WorkspaceIndexer(
+            qdrant=QdrantClient(served.url, timeout=5.0),
+            embedder=FixedVectorEngine(),
+            collection="devops_rag",
+            cache_dir=tmp_path,
+        )
+
+        with pytest.raises(QdrantClientError, match="Scroll failed in 'devops_rag'"):
+            ingest_repository(
+                "owner/repo",
+                data_dir=tmp_path,
+                git_runner=_git_runner_with_no_head,
+                gh_runner=_make_fake_gh_runner({"owner/repo": "private"}),
+                indexer=indexer,
+            )
+
+
 def test_a_pass_whose_read_of_the_stored_state_fails_fails_and_flips_no_label(
     tmp_path: Path,
 ) -> None:

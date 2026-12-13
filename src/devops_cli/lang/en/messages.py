@@ -2302,11 +2302,11 @@ class RAGMessages:
     )
     paused: str = "RAG lookups paused for {seconds}s after {failures} failures: {error}."
     visibility_unread: str = (
-        "Git cannot read the origin of {path}: {reason}. The points are stored as private."
+        "Git or ssh cannot read the origin of {path}: {reason}. The points are stored as private."
     )
     private_project_name: str = (
-        "These points are private. A search shows them only to a task whose repository equals "
-        "the project name. Give the repository with --project owner/name."
+        "The project {project} holds private points. No task repository has the name {project}, "
+        "so no search reads these points. Give the repository with --project owner/name."
     )
 
 

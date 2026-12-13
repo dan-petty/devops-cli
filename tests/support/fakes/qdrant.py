@@ -23,10 +23,9 @@ from devops_cli.ai.rag.qdrant import (
     QdrantClientError,
     QdrantCollectionNotFoundError,
     QdrantProtocol,
+    build_payload_filter,
 )
 from devops_cli.config.constants import CONST_RAG_PREFETCH_LIMIT, CONST_RAG_RRF_K
-from devops_cli.exceptions import ValidationError
-from devops_cli.lang import ERRORS
 
 
 def _cosine_similarity(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
@@ -51,9 +50,9 @@ _FAKE_RANGE_BOUNDS: tuple[tuple[str, Callable[[str, str], bool]], ...] = (
 _FAKE_FILTER_KEYS: tuple[str, ...] = ("must_not", "must_range", "any_of", "match_any")
 
 
-def _matches_fake_range(value: Any, bounds: Any) -> bool:
+def _matches_fake_range(value: Any, bounds: dict[str, str]) -> bool:
     """Whether a stored ISO 8601 UTC string falls inside the `must_range` bounds, in order."""
-    if not isinstance(value, str) or not isinstance(bounds, dict):
+    if not isinstance(value, str):
         return False
     return all(test(value, bounds[name]) for name, test in _FAKE_RANGE_BOUNDS if name in bounds)
 
@@ -63,58 +62,41 @@ def _matches_fake_must(payload: dict[str, Any], filter_payload: dict[str, Any]) 
     return all(payload.get(k) == v for k, v in filter_payload.items() if k not in _FAKE_FILTER_KEYS)
 
 
-def _matches_fake_must_not(payload: dict[str, Any], must_not: Any) -> bool:
-    """Whether no payload field of a `must_not` mapping holds its value.
-
-    As the real filter does, it refuses a value that is no mapping.
-    """
-    if not isinstance(must_not, dict):
-        raise ValidationError(ERRORS.rag.filter_must_not_shape, field="must_not")
+def _matches_fake_must_not(payload: dict[str, Any], must_not: dict[str, Any]) -> bool:
+    """Whether no payload field of a `must_not` mapping holds its value."""
     return all(payload.get(nk) != nv for nk, nv in must_not.items())
 
 
-def _matches_fake_must_range(payload: dict[str, Any], must_range: Any) -> bool:
+def _matches_fake_must_range(payload: dict[str, Any], must_range: dict[str, Any]) -> bool:
     """Whether each payload field of a `must_range` mapping falls inside its bounds."""
-    if not isinstance(must_range, dict):
-        return True
     return all(_matches_fake_range(payload.get(rk), bounds) for rk, bounds in must_range.items())
 
 
-def _matches_fake_any_of(payload: dict[str, Any], alternatives: Any) -> bool:
-    """Whether the payload holds all the values of at least one mapping of an `any_of` list.
-
-    As the real filter does, it refuses a list with no mapping, and a mapping with no field.
-    """
-    if (
-        not isinstance(alternatives, (list, tuple))
-        or not alternatives
-        or not all(isinstance(alt, dict) and alt for alt in alternatives)
-    ):
-        raise ValidationError(ERRORS.rag.filter_any_of_empty, field="any_of")
+def _matches_fake_any_of(payload: dict[str, Any], alternatives: list[dict[str, Any]]) -> bool:
+    """Whether the payload holds all the values of at least one mapping of an `any_of` list."""
     return any(all(payload.get(k) == v for k, v in alt.items()) for alt in alternatives)
 
 
-def _matches_fake_match_any(payload: dict[str, Any], match_any: Any) -> bool:
-    """Whether each payload field of a `match_any` mapping holds one of its listed values.
-
-    As the real filter does, it refuses a value that is no mapping, a field that holds no list
-    (a string would match by substring), and a field with no value.
-    """
-    if not isinstance(match_any, dict):
-        raise ValidationError(
-            ERRORS.rag.filter_match_any_shape.format(field="match_any"), field="match_any"
-        )
-    for key, values in match_any.items():
-        if not isinstance(values, (list, tuple)):
-            raise ValidationError(ERRORS.rag.filter_match_any_shape.format(field=key), field=key)
-        if not values:
-            raise ValidationError(ERRORS.rag.filter_match_any_empty.format(field=key), field=key)
+def _matches_fake_match_any(payload: dict[str, Any], match_any: dict[str, list[Any]]) -> bool:
+    """Whether each payload field of a `match_any` mapping holds one of its listed values."""
     return all(payload.get(key) in values for key, values in match_any.items())
 
 
+def _check_fake_filter_shape(filter_payload: dict[str, Any] | None) -> None:
+    """Refuse a filter of the wrong shape, as the real client does before it sends a request.
+
+    It calls the real `build_payload_filter`, which checks every shape of the filter, so the
+    fake and the client never differ. A collection with no point, or a point that fails an
+    earlier condition, hides no bad shape.
+    """
+    build_payload_filter(filter_payload)
+
+
 def _matches_fake_filter(payload: dict[str, Any], filter_payload: dict[str, Any] | None) -> bool:
-    """Whether a payload holds each condition of a filter, and a keyword of the filter is read
-    only when the filter names it."""
+    """Whether a payload holds each condition of a filter that `_check_fake_filter_shape` passed.
+
+    A keyword of the filter is read only when the filter names it.
+    """
     if not filter_payload:
         return True
     return (
@@ -123,7 +105,10 @@ def _matches_fake_filter(payload: dict[str, Any], filter_payload: dict[str, Any]
             "must_not" not in filter_payload
             or _matches_fake_must_not(payload, filter_payload["must_not"])
         )
-        and _matches_fake_must_range(payload, filter_payload.get("must_range"))
+        and (
+            "must_range" not in filter_payload
+            or _matches_fake_must_range(payload, filter_payload["must_range"])
+        )
         and (
             "any_of" not in filter_payload
             or _matches_fake_any_of(payload, filter_payload["any_of"])
@@ -304,6 +289,7 @@ class FakeQdrantClient(QdrantProtocol):
         with_payload: bool | Sequence[str] = True,
     ) -> list[dict[str, Any]]:
         """Search as Qdrant does: a collection that is not there raises, as HTTP 404 does."""
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record(
@@ -356,6 +342,7 @@ class FakeQdrantClient(QdrantProtocol):
 
         An array value counts once for each point, and a collection that is not there has none.
         """
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record("facet", name, key, filter_payload=filter_payload, limit=limit)
@@ -372,6 +359,7 @@ class FakeQdrantClient(QdrantProtocol):
         return dict(ranked[:limit])
 
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int:
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record("count_points", name, filter_payload=filter_payload)
@@ -391,6 +379,7 @@ class FakeQdrantClient(QdrantProtocol):
         order_by: str | None = None,
         descending: bool = False,
     ) -> list[dict[str, Any]]:
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record(
@@ -436,6 +425,7 @@ class FakeQdrantClient(QdrantProtocol):
     ) -> Iterator[dict[str, Any]]:
         """Yield the named payload keys of each matching point, one recorded call per page, as
         the native client reads one page for each request."""
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         pts = [
@@ -472,6 +462,7 @@ class FakeQdrantClient(QdrantProtocol):
 
         A collection that is not there raises, as HTTP 404 does.
         """
+        _check_fake_filter_shape(filter_payload)
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record("set_payload", name, payload, filter_payload=filter_payload, wait=wait)

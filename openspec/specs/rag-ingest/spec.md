@@ -45,6 +45,13 @@ The visibility read SHALL use `run_gh`, public SHALL count as public, and any ot
 - **WHEN** the pass of a repository indexes its files and the `set_payload` call that stores `head`, `branch` and `visibility` fails with `QdrantClientError`
 - **THEN** `write_project_state` raises that error and the pass of that repository fails. The next pass reads the recorded visibility again and rewrites it
 
+### Requirement: A failed read of GitHub counts as private
+A failed read of the repository from GitHub, and an answer that is no JSON, SHALL count as `private` and SHALL NOT fail the pass. A private repository then never reads as public.
+
+#### Scenario: A read of GitHub that fails
+- **WHEN** `gh api repos/owner/repo` exits with a status other than 0, or prints text that is no JSON
+- **THEN** `read_repo_visibility` returns `private`, and the pass of that repository goes on with `private`
+
 ### Requirement: Removed repository cleanup
 The pass SHALL delete the points of each `owner/name` project held in the vector store that `service.repos` does not list, and MUST touch no other project.
 
