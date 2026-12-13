@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.parser import HeaderParser
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, assert_never
 
 from filelock import FileLock
 from tenacity import RetryCallState, Retrying, stop_after_attempt, wait_random_exponential
@@ -78,9 +78,11 @@ from devops_cli.github.error_classifier import (
     classify_gh_failure,
     gh_failure_details,
     gh_http_status,
+    is_gh_truncated_reply,
     names_rate_limit,
     parse_retry_after,
 )
+from devops_cli.github.read_back import ReadBack, ReadBackVerdict, read_back, verdict
 from devops_cli.github.request_classifier import (
     describe_gh_api_request,
     gh_command_words,
@@ -1606,12 +1608,14 @@ def count_request(resource: str, method: str, status: int | None, labels: dict[s
 @dataclass(slots=True)
 class _GhAttempt:
     """One executed `gh` attempt, its parsed `--include` Retry-After, and computed backoff.
-    `server_error` is True when the backoff is for an HTTP 5xx and not for a rate limit."""
+    `server_error` is True when the backoff is for an HTTP 5xx and not for a rate limit, and
+    `truncated_reply` is True when it follows a reply that ended early."""
 
     proc: subprocess.CompletedProcess[str]
     retry_after: float | None = None
     backoff: float = 0.0
     server_error: bool = False
+    truncated_reply: bool = False
 
 
 def _execute_gh_single_attempt(
@@ -1667,6 +1671,12 @@ def _should_retry_attempt(
     *,
     limiter: GitHubRateLimiter,
     target_resource: str,
+    full_cmd: list[str],
+    back: ReadBack | None,
+    cwd: Path | None,
+    quiet: bool,
+    timeout: float,
+    capture_output: bool,
     safe_to_resend: bool = False,
 ) -> bool:
     """Compute backoff and hold every request of the identity on rate-limited attempts.
@@ -1676,6 +1686,11 @@ def _should_retry_attempt(
     A `gh api` request that is safe to send again also waits from the floor of a 5xx, with no
     hold, after an attempt whose stderr names an HTTP 5xx (#9193): GitHub did not limit the
     identity, and a second send of such a request sets the same state.
+
+    A safe write whose reply ended early is read back before it goes again (#9355). The read-back
+    keeps the write's failure when it proves nothing, gives the attempt the object that GitHub
+    holds when it proves that GitHub applied the write, and sends the write again when it proves
+    that GitHub did not.
     """
     outcome = retry_state.outcome
     if outcome is None or outcome.failed:
@@ -1684,6 +1699,19 @@ def _should_retry_attempt(
     if attempt.proc.returncode == 0:
         return False
     stderr = attempt.proc.stderr or ""
+    if back is not None and is_gh_truncated_reply(stderr):
+        return _retry_after_truncated_reply(
+            retry_state,
+            attempt,
+            limiter=limiter,
+            full_cmd=full_cmd,
+            back=back,
+            target_resource=target_resource,
+            cwd=cwd,
+            quiet=quiet,
+            timeout=timeout,
+            capture_output=capture_output,
+        )
     if not limiter.is_rate_limit_error(stderr):
         status = gh_http_status(stderr)
         if not (safe_to_resend and status is not None and 500 <= status <= 599):
@@ -1706,13 +1734,88 @@ def _should_retry_attempt(
     return True
 
 
-def _attempt_wait(retry_state: RetryCallState) -> float:
-    """Return the precomputed backoff recorded by `_should_retry_attempt`."""
+def _retry_after_truncated_reply(
+    retry_state: RetryCallState,
+    attempt: _GhAttempt,
+    *,
+    limiter: GitHubRateLimiter,
+    full_cmd: list[str],
+    back: ReadBack,
+    target_resource: str,
+    cwd: Path | None,
+    quiet: bool,
+    timeout: float,
+    capture_output: bool,
+) -> bool:
+    """Read a safe write back after a reply that ended early, and decide whether it goes again.
+
+    The read-back is one GET with no retry of its own: a retried read multiplies the attempts of
+    one ambiguous write, and a rate-limited read means that GitHub is not answering reads now, so
+    the state is unread. `APPLIED` keeps the object that GitHub holds and no resend, `NOT_APPLIED`
+    waits from the floor of a 5xx and sends the write again, and `UNPROVEN` keeps the failure.
+    """
+    answer = run_gh(
+        list(back.argv),
+        cwd=cwd,
+        quiet=quiet,
+        timeout=timeout,
+        capture_output=capture_output,
+        max_retries=0,
+    )
+    found = verdict(back, answer)
+    logger.info(
+        "[RateLimit] Read back '%s' after a truncated reply: %s", back.endpoint, found.value
+    )
+    match found:
+        case ReadBackVerdict.APPLIED:
+            attempt.proc = _applied_proc(full_cmd, back, answer)
+            return False
+        case ReadBackVerdict.NOT_APPLIED:
+            attempt.backoff = limiter.retry_delay(
+                None,
+                attempt=retry_state.attempt_number,
+                subcommand=target_resource,
+                floor=DEFAULT_GH_SERVER_ERROR_RETRY_FLOOR_SECONDS,
+            )
+            attempt.truncated_reply = True
+            return attempt.backoff > 0.0
+        case ReadBackVerdict.UNPROVEN:
+            return False
+        case _ as other:
+            assert_never(other)
+
+
+def _applied_proc(
+    full_cmd: list[str],
+    back: ReadBack,
+    answer: subprocess.CompletedProcess[str],
+) -> subprocess.CompletedProcess[str]:
+    """The result of a write that GitHub applied: exit 0, with the object that the read-back
+    returned, or no output when the write removed its object."""
+    stdout = "" if back.removes else (answer.stdout or "")
+    return subprocess.CompletedProcess(full_cmd, 0, stdout=stdout, stderr="")
+
+
+def _attempt_of(retry_state: RetryCallState) -> _GhAttempt | None:
+    """The attempt that `retry_state` holds, or None when its call raised."""
     outcome = retry_state.outcome
     if outcome is None or outcome.failed:
-        return 0.0
+        return None
     attempt: _GhAttempt = outcome.result()
-    return attempt.backoff
+    return attempt
+
+
+def _attempt_wait(retry_state: RetryCallState) -> float:
+    """Return the precomputed backoff recorded by `_should_retry_attempt`."""
+    attempt = _attempt_of(retry_state)
+    return 0.0 if attempt is None else attempt.backoff
+
+
+def _attempt_reason(attempt: _GhAttempt) -> str:
+    """What the wait of `attempt` is for: a truncated reply, an HTTP 5xx or a rate limit."""
+    if attempt.truncated_reply:
+        return "Truncated reply"
+    return "Server error" if attempt.server_error else "Rate limit"
 
 
 def _before_rate_limit_sleep(
@@ -1722,17 +1825,15 @@ def _before_rate_limit_sleep(
     target_resource: str,
 ) -> None:
     """Log INFO retry notice and record throttle wait before sleeping."""
-    backoff = _attempt_wait(retry_state)
-    outcome = retry_state.outcome
-    server_error = outcome is not None and not outcome.failed and outcome.result().server_error
+    attempt = _attempt_of(retry_state)
     logger.info(
-        "[RateLimit] %s on attempt %d for '%s'. Pausing %.2fs",
-        "Server error" if server_error else "Rate limit encountered",
+        "[RateLimit] %s encountered on attempt %d for '%s'. Pausing %.2fs",
+        "Rate limit" if attempt is None else _attempt_reason(attempt),
         retry_state.attempt_number,
         target_resource,
-        backoff,
+        _attempt_wait(retry_state),
     )
-    limiter.record_throttle(backoff, resource=target_resource)
+    limiter.record_throttle(_attempt_wait(retry_state), resource=target_resource)
 
 
 def _on_rate_limit_exhausted(
@@ -1742,21 +1843,19 @@ def _on_rate_limit_exhausted(
     max_retries: int,
     target_resource: str,
 ) -> _GhAttempt:
-    """Log a warning when retries are exhausted on a rate limit or a 5xx and return the final
-    attempt."""
-    outcome = retry_state.outcome
-    server_error = outcome is not None and not outcome.failed and outcome.result().server_error
+    """Log a warning when retries are exhausted on a rate limit, a 5xx or a truncated reply and
+    return the final attempt."""
+    attempt = _attempt_of(retry_state)
     logger.warning(
         "[RateLimit] %s persisted after %d retries for '%s'",
-        "Server error" if server_error else "Rate limit",
+        "Rate limit" if attempt is None else _attempt_reason(attempt),
         max_retries,
         target_resource,
     )
-    if outcome is None or outcome.failed:
+    if attempt is None:
         return _GhAttempt(
             proc=subprocess.CompletedProcess(args=full_cmd, returncode=1, stdout="", stderr="")
         )
-    attempt: _GhAttempt = outcome.result()
     return attempt
 
 
@@ -1788,17 +1887,23 @@ def _run_gh_retry_loop(
     """Execute command with `tenacity.Retrying` retries and rate-limit backoff."""
     method = gh_request_method(clean_args, is_mutation=is_mutation)
     include_headers = _has_include_headers(clean_args)
+    is_api = bool(clean_args and clean_args[0] == CONST_GH_API_SUBCOMMAND)
     request = (
-        describe_gh_api_request(clean_args[1:], input=input, cwd=valid_cwd)
-        if clean_args and clean_args[0] == CONST_GH_API_SUBCOMMAND
-        else None
+        describe_gh_api_request(clean_args[1:], input=input, cwd=valid_cwd) if is_api else None
     )
+    back = read_back(clean_args[1:], input=input, cwd=valid_cwd) if is_api else None
     retrying = Retrying(
         retry=functools.partial(
             _should_retry_attempt,
             limiter=limiter,
             target_resource=target_resource,
+            full_cmd=full_cmd,
             safe_to_resend=request is not None and is_safe_to_resend(request),
+            back=back,
+            cwd=valid_cwd,
+            quiet=quiet,
+            timeout=timeout,
+            capture_output=capture_output,
         ),
         stop=stop_after_attempt(max(1, max_retries + 1)),
         wait=_attempt_wait,

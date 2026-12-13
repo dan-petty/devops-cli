@@ -1052,6 +1052,11 @@ CONST_GITHUB_UNAUTHENTICATED_PATTERNS: tuple[str, ...] = (
 )
 # gh's exit status for a command that requires authentication (`gh help exit-codes`).
 CONST_GH_AUTH_REQUIRED_EXIT_CODE: Final[int] = 4
+# What gh writes when its decode of a reply that ended early fails: the error text of Go's
+# `encoding/json`, "unexpected end of JSON input", as the other rows of this table are held
+# lower-cased. The reply gave no HTTP status, so `run_gh` reads the object back before it sends a
+# safe write again (#9355).
+CONST_GH_TRUNCATED_REPLY_TEXT: Final[str] = "unexpected end of json input"
 # The HTTP status gh names on stderr: `gh api` writes `<message> (HTTP <status>)` or
 # `HTTP <status>`, and its other commands go-gh's `HTTP <status>: <message> (<url>)`.
 CONST_GH_HTTP_STATUS_RE: Final[re.Pattern[str]] = re.compile(r"\bHTTP (?P<status>\d{3})\b")

@@ -241,10 +241,11 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0062](0062-openspec-changes-plan-each-item.md) | OpenSpec changes plan each item | accepted | 2026-12-08 | supersedes 0010 |
 | [0063](0063-five-repositories-form-a-strict-dependency-dag.md) | Five repositories form a strict dependency DAG | accepted | 2026-12-08 | amends 0032, 0041, 0046, 0060 |
 | [0064](0064-public-ingress-uses-an-isolated-cloudflare-plane.md) | Public ingress uses an isolated Cloudflare plane | accepted | 2026-12-10 |  |
-| [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | accepted | 2026-12-10 | amends 0006 |
+| [0065](0065-retry-5xx-on-safe-writes-and-keep-short-last-pages.md) | Retry 5xx on safe writes, keep short pages | superseded | 2026-12-10 | superseded by 0070; amends 0006 |
 | [0066](0066-research-tools-use-qdrant-and-scoped-tokens.md) | Research tools use Qdrant and collection-scoped tokens | accepted | 2026-12-10 | supersedes 0028 |
 | [0067](0067-release-please-arms-auto-merge-without-a-poller.md) | Release-please arms auto-merge without a scheduled poller | accepted | 2026-12-11 | supersedes 0050 |
 | [0068](0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md) | Releases of the roadmap Service wait for the store sentinel | accepted | 2026-12-12 | amends 0047 |
 | [0069](0069-the-incident-step-runs-outside-the-service-rounds.md) | The incident step runs outside the Service rounds | accepted | 2026-12-12 | amends 0047 |
+| [0070](0070-retry-a-truncated-reply-after-a-read-back.md) | Retry a truncated reply after a read-back | accepted | 2026-12-12 | supersedes 0065 |
 
 <!-- ADR_INDEX_END -->

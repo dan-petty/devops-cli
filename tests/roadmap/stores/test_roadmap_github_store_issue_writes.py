@@ -5,6 +5,8 @@ labels (#1335).
 from __future__ import annotations
 
 import json
+import time
+from typing import Any
 
 import pytest
 
@@ -13,10 +15,21 @@ from devops_cli.exceptions.git import (
     GitHubScopeError,
     GitHubUnauthenticatedError,
 )
+from devops_cli.github.rate_limiter import run_gh
+from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 from devops_cli.roadmap.stores.store import (
     CloseReason,
 )
-from tests.support.roadmap_github_store import OPEN_ISSUES, REPO, issue_payload, recorded_store
+from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.github import RunnerSession
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
+from tests.support.roadmap_github_store import (
+    OPEN_ISSUES,
+    REPO,
+    RecordedGh,
+    issue_payload,
+    recorded_store,
+)
 
 # ── Issues and files (#739) ───────────────────────────────────────────────────
 
@@ -205,3 +218,64 @@ def test_a_refused_delete_of_a_label_raises() -> None:
     store, _ = recorded_store({"-X DELETE": (1, "gh: Not Found (HTTP 404)")})
     with pytest.raises(GitHubOperationError, match="Not Found"):
         store.unlabel_issue(950, "type/docs")
+
+
+_TRUNCATED_REPLY = "gh: unexpected end of JSON input"
+
+
+def _answer_rate_limit(process_fake: ProcessFake) -> None:
+    """Answer the quota read that `run_gh` paces against, so the store's write sends it once."""
+    payload = json.dumps(
+        {
+            "resources": {
+                name: {
+                    "limit": 5000,
+                    "used": 10,
+                    "remaining": 4990,
+                    "reset": int(time.time()) + 600,
+                }
+                for name in ("core", "graphql", "search")
+            }
+        }
+    )
+    process_fake.answer(["gh", "api", "rate_limit"], ProcessAnswer(returncode=0, stdout=payload))
+
+
+def _answer_issue(payload: dict[str, Any]) -> ProcessAnswer:
+    """Answer a read of the issue with `payload`."""
+    return ProcessAnswer(stdout=json.dumps(payload))
+
+
+def _in_turn(*answers: ProcessAnswer) -> ProcessAnswer:
+    """Answer each call with the next answer, and the last one again after."""
+    queue = list(answers)
+    return ProcessAnswer(side_effect=lambda _call: queue.pop(0) if len(queue) > 1 else queue[0])
+
+
+def test_a_store_issue_patch_is_sent_again_after_a_truncated_reply(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """The store sends the fields of its issue PATCH as a JSON body on stdin, and a read-back that
+    answers the old title proves that GitHub did not apply it, so `run_gh` sends the PATCH again
+    and the store keeps the issue of the second answer (#9355)."""
+    _answer_rate_limit(process_fake)
+    old = issue_payload(950, title="Old title")
+    new = issue_payload(950, title="fix(roadmap): a short summary")
+    store = GitHubRoadmapStore(REPO, runner=run_gh, session=RunnerSession(RecordedGh({})))
+    # The read of the store, the read-back of the truncated PATCH and the read after the write.
+    process_fake.answer(
+        ["gh", "api", f"repos/{REPO}/issues/950"],
+        _in_turn(_answer_issue(old), _answer_issue(old), _answer_issue(new)),
+    )
+    process_fake.answer(
+        ["gh", "api", "-X", "PATCH"],
+        _in_turn(ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY), _answer_issue(new)),
+    )
+
+    store.set_title(950, "fix(roadmap): a short summary")
+
+    sent = [list(call.argv[1:]) for call in process_fake.calls]
+    kept = store.issue(950)
+    assert sent.count(["api", "-X", "PATCH", f"repos/{REPO}/issues/950", "--input", "-"]) == 2
+    assert kept is not None
+    assert kept.title == "fix(roadmap): a short summary"
