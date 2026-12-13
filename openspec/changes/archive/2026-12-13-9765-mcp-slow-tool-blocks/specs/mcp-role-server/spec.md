@@ -8,5 +8,5 @@ The termination grace of Deployment `mcp-server`, `CONST_MCP_SERVER_STOP_GRACE_S
 - **THEN** `CONST_MCP_SERVER_STOP_GRACE_SECONDS` is longer than the longest of those timeouts.
 
 #### Scenario: A rollout keeps a call in flight
-- **WHEN** after the release, an agent sends a JSON-RPC `tools/call` request for `gh_issue_triage` (about 150 s) to `/planning/mcp` with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`, and 20 s later runs `kubectl -n devops delete pod -l app.kubernetes.io/name=mcp-server --wait=false`
-- **THEN** the response is HTTP 200 with `isError` false, and the old pod stops only after the response.
+- **WHEN** after the release, an agent records the pod of Deployment `mcp-server`, sends a JSON-RPC `tools/call` request for `gh_issue_triage` (about 150 s) to `/planning/mcp` with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`, runs `kubectl -n devops rollout restart deployment/mcp-server` 20 s later, and then runs `kubectl -n devops wait --for=delete pod/<old pod> --timeout=6m`
+- **THEN** the response is HTTP 200 with `isError` false, and the wait ends after the response.

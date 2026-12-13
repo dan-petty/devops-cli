@@ -132,9 +132,9 @@ class SubprocessDispatcher:
     ) -> tuple[int, str]:
         """Run a `devops` command in a child process. Any other program raises `ValidationError`.
 
-        The wait for a free slot counts against `timeout`, and the child gets the rest, so no call
-        takes longer than its timeout in all (#9765). A call that gets no slot within its timeout
-        starts no child and returns 124.
+        The wait for a free slot counts against `timeout`, and the child gets the rest, so a call
+        takes at most its timeout plus the time that a timed-out child takes to stop (#9765). A
+        call that gets no slot within its timeout starts no child and returns 124.
         """
         sub_args = devops_sub_args(cmd)
         target = " ".join(cmd) if cmd else f"devops {' '.join(sub_args)}"

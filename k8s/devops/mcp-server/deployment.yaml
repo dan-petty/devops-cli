@@ -161,7 +161,7 @@ spec:
               port: 8001
             initialDelaySeconds: 5
             periodSeconds: 10
-          # DEFAULT_MCP_MAX_CONCURRENT_COMMANDS: two tool children run at once. The server holds
+          # DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: two tool children run at once. The server holds
           # about 355 MiB and a `gh issue triage` child about 400 MiB (#9765).
           resources:
             requests:

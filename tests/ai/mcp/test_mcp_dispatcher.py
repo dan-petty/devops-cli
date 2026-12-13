@@ -178,6 +178,34 @@ def test_a_call_with_no_free_slot_within_its_timeout_returns_124(
     )
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [subprocess.TimeoutExpired(["devops"], 1.0), OSError("exec format error")],
+    ids=["timeout", "start_error"],
+)
+def test_a_call_whose_child_fails_gives_its_slot_back(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception
+) -> None:
+    """A child that times out or does not start frees its slot, so the next call on the one slot
+    runs at once. A lost slot would make each later call return 124 (#9765)."""
+    dispatcher = SubprocessDispatcher(max_commands=1)
+    outcomes: list[Exception | subprocess.CompletedProcess[str]] = [
+        failure,
+        subprocess.CompletedProcess(["devops"], 0, stdout="ok", stderr=""),
+    ]
+
+    def run_child(_sub_args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(dispatcher, "_run_child", run_child)
+    dispatcher.dispatch(["devops", "k8s", "pods"], timeout=1.0)
+
+    assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0.2) == (0, "ok")
+
+
 def test_the_child_gets_the_part_of_the_timeout_that_the_wait_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

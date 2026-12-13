@@ -1,3 +1,12 @@
+## MODIFIED Requirements
+
+### Requirement: One command runs at a time by default
+A dispatcher that is built with no slot count SHALL run at most `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` commands at once, and that value SHALL be 1. The stdio server SHALL use such a dispatcher.
+
+#### Scenario: The default concurrency
+- **WHEN** A test reads `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` from `devops_cli.config.defaults`.
+- **THEN** The value is 1.
+
 ## ADDED Requirements
 
 ### Requirement: The HTTP server runs two commands at the same time
@@ -21,6 +30,10 @@ The dispatcher SHALL wait for a free slot for at most the timeout of the call, a
 #### Scenario: No free slot
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k no_free_slot` holds both slots and dispatches a third command with a timeout of 0.2 s
 - **THEN** the third call returns exit code 124 and `No command slot was free within 0.2 seconds: devops gh issue view 1`, and 2 children start.
+
+#### Scenario: A failed child frees its slot
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k slot_back` makes the child of a call on one slot time out, or fail to start, and then dispatches a second call with a timeout of 0.2 s
+- **THEN** the second call returns the output of its child, not 124.
 
 #### Scenario: The child gets the rest of the timeout
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k part_of_the_timeout` dispatches two commands with a timeout of 5 s on one slot

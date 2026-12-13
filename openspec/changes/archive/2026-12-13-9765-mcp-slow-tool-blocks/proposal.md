@@ -2,7 +2,7 @@
 
 ## Why
 
-The MCP server runs one tool command at a time (`DEFAULT_MCP_MAX_CONCURRENT_COMMANDS = 1`), and every role endpoint shares that slot. So one slow call holds back each other client: Open WebUI, and the stage and implement jobs. `gh_issue_triage`, which every job role holds, took 287 s in the pod and 344.5 s on a workstation, because `devops gh issue triage` opens the roadmap store two times, and each store lists every issue of the repository. Deployment `mcp-server` sets no `terminationGracePeriodSeconds`, so Kubernetes kills the pod 30 s after SIGTERM, while a role tool can run for up to 300 s: a rollout cut a call in flight with `RemoteProtocolError`.
+The MCP server runs one tool command at a time (`DEFAULT_MCP_MAX_CONCURRENT_COMMANDS = 1`), and every role endpoint shares that slot. So one slow call holds back every other call, and Open WebUI, the client of the planning endpoint, waits. `gh_issue_triage`, which every job role holds, took 287 s in the pod and 344.5 s on a workstation, because `devops gh issue triage` opens the roadmap store two times, and each store lists every issue of the repository. Deployment `mcp-server` sets no `terminationGracePeriodSeconds`, so Kubernetes kills the pod 30 s after SIGTERM, while a role tool can run for up to 300 s: a rollout cut a call in flight with `RemoteProtocolError`.
 
 ## What Changes
 
