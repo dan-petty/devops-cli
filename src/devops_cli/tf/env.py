@@ -27,7 +27,10 @@ from typing import Final
 
 import hcl2
 
-from devops_cli.config.constants import CONST_K8S_SERVICE_HOST_ENV, CONST_TF_CONVERGE_KUBECONFIG
+from devops_cli.config.constants import (
+    CONST_K8S_IN_CLUSTER_API_SERVER_ENV,
+    CONST_TF_CONVERGE_KUBECONFIG,
+)
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.core.process import run_subprocess
 from devops_cli.tf.access import drift_github_env, is_github_stack_path
@@ -39,13 +42,6 @@ _PLACEHOLDER: Final = re.compile(r"<|\.\.\.")
 _KUBERNETES_BACKEND: Final[str] = "kubernetes"
 # Settings of the backend that pass as they are. Neither holds a credential.
 _KUBE_PASSED: Final[tuple[str, ...]] = ("KUBE_CONFIG_PATHS", "KUBE_IN_CLUSTER_CONFIG")
-# The address of the API server, which Kubernetes sets in each container of a pod. The in-cluster
-# configuration of the backend (`rest.InClusterConfig` of client-go) reads both. Neither holds a
-# credential: the backend reads the token of the ServiceAccount from its file.
-_IN_CLUSTER_API_SERVER: Final[tuple[str, ...]] = (
-    CONST_K8S_SERVICE_HOST_ENV,
-    "KUBERNETES_SERVICE_PORT",
-)
 # The strings that go-cty converts to true for a bool setting such as `in_cluster_config`.
 _CTY_TRUE: Final[frozenset[str]] = frozenset({"true", "1"})
 
@@ -96,7 +92,7 @@ def kube_backend_env(environ: Mapping[str, str] | None = None) -> dict[str, str]
     if env.get("KUBE_IN_CLUSTER_CONFIG") in _CTY_TRUE:
         env.update(
             (name, value)
-            for name in _IN_CLUSTER_API_SERVER
+            for name in sorted(CONST_K8S_IN_CLUSTER_API_SERVER_ENV)
             if (value := real_value(environ.get(name)))
         )
     config = real_value(environ.get("KUBE_CONFIG_PATH"))

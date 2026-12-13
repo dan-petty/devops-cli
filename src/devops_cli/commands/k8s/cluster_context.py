@@ -12,6 +12,7 @@ import httpx2
 import typer
 
 import devops_cli.commands.k8s.cluster_runtime as runtime
+from devops_cli.config.constants import CONST_K8S_IN_CLUSTER_API_SERVER_ENV
 from devops_cli.config.defaults import DEFAULT_K8S_LOGS_TAIL, DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
 from devops_cli.core.paths import validate_no_path_traversal
 from devops_cli.dry_run import dry_run_class, is_dry_run
@@ -389,7 +390,14 @@ def _stream_native_pod_logs(
             tail_lines=bounded_tail,
             follow=follow,
         )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        # kubectl applies its own defaults (the default container, the namespace of the context)
+        # and gives its own error, so the native error only goes to the debug log (#9740).
+        from devops_cli.security.sanitizer import mask_secrets
+
+        logger.debug(
+            "The native log read of %s failed, so kubectl reads it: %s", pod, mask_secrets(str(exc))
+        )
         return False
 
     for line in log_stream:
@@ -428,6 +436,7 @@ def _execute_legacy_kubectl_logs(
             check=True,
             timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
             capture_output=False,
+            extra_allowed_env=CONST_K8S_IN_CLUSTER_API_SERVER_ENV,
         )
     else:
         runtime._run_cmd(cmd, check=True)
