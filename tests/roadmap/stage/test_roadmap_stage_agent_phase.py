@@ -254,13 +254,15 @@ def test_a_run_folder_that_prepare_ended_gets_no_output(tmp_path: Path) -> None:
 def test_a_model_api_error_ends_in_provider(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
 ) -> None:
+    """A request that fails before any output leaves no response and no ledger row, so the run
+    counts 0 requests."""
     folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
     script = ModelScript(ModelAPIError("test-model", "model failure"))
 
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, outcome.requests) == (StageEnd.PROVIDER, 1)
+    assert (outcome.end, outcome.requests) == (StageEnd.PROVIDER, 0)
 
 
 def test_a_spend_limit_error_ends_in_spend_limit(
@@ -273,7 +275,7 @@ def test_a_spend_limit_error_ends_in_spend_limit(
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, outcome.requests) == (StageEnd.SPEND_LIMIT, 1)
+    assert (outcome.end, outcome.requests) == (StageEnd.SPEND_LIMIT, 0)
 
 
 def test_an_http_402_of_the_model_ends_in_spend_limit(
@@ -287,7 +289,7 @@ def test_an_http_402_of_the_model_ends_in_spend_limit(
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, outcome.requests) == (StageEnd.SPEND_LIMIT, 1)
+    assert (outcome.end, outcome.requests) == (StageEnd.SPEND_LIMIT, 0)
 
 
 def test_a_model_http_429_logs_one_line_with_the_end_the_type_and_the_status(
@@ -361,7 +363,8 @@ def test_a_stage_run_that_fails_after_the_first_request_keeps_its_spend_record(
     tmp_path: Path,
     spend_ledger: SpendLedger,
 ) -> None:
-    """A completed model request before a failure keeps its spend ledger row (#8894)."""
+    """A completed model request before a failure keeps its spend ledger row (#8894). The failed
+    second request leaves no response and no ledger row, so it is not counted."""
     import contextlib
     import sqlite3
 
@@ -374,7 +377,7 @@ def test_a_stage_run_that_fails_after_the_first_request_keeps_its_spend_record(
     outcome = _agent(folders, script)
 
     assert outcome is not None
-    assert (outcome.end, outcome.requests) == (StageEnd.PROVIDER, 2)
+    assert (outcome.end, outcome.requests) == (StageEnd.PROVIDER, 1)
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         rows = conn.execute(
             "SELECT request_type, stage FROM ai_spend_records ORDER BY id"
