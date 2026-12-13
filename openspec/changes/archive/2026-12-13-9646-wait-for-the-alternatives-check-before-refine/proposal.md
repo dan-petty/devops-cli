@@ -11,6 +11,7 @@
 
 ## Capabilities
 - Modified: `roadmap-refine/alternatives` (the wait for a verdict).
+- Modified: `roadmap-job-grades` (the scenario of the ready proposal that waits on the verdict).
 
 ## Impact
 - An item with no check waits for the check before refine reads its context. An item whose proposal has open questions, a split or a blocker waits for the check first, and refine finds these after the check.
