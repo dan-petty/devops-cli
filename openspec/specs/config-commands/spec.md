@@ -648,3 +648,31 @@ The generate option of the set command SHALL store a new value from the generato
 #### Scenario: Generate, rotate, suppress output, dry-run, and reject unknown key
 - **WHEN** `devops config set searxng_secret_key --generate`, `devops config set grafana_renderer_token --generate --rotate`, `devops config set searxng_secret_key --generate --rotate --dry-run`, and `devops config set no_such_key --generate --rotate` run against the Secret table and a fake keyring
 - **THEN** generated keys are written on apply without leaking any 8-character substring of the value, dry-run preserves the existing keyring value without writes, and `no_such_key` exits non-zero reporting `Unknown config key: 'no_such_key'`
+
+### Requirement: A reasoning effort setting accepts only a declared level
+
+The `ai.reasoning_effort` setting and each `ai.tasks.<task>.reasoning_effort` setting SHALL accept
+only a member of `openai.types.shared.ReasoningEffort` or `None`. A value outside that set SHALL
+fail validation, and the error SHALL name the dotted key and list the accepted members.
+
+#### Scenario: Unknown global reasoning effort
+
+- **WHEN** a test builds `Settings` with `ai.reasoning_effort` set to `lwo`
+- **THEN** validation fails with an error that names `ai.reasoning_effort` and lists `none`,
+  `minimal`, `low`, `medium`, `high`, `xhigh` and `max`
+
+#### Scenario: Unknown task reasoning effort
+
+- **WHEN** a test builds `Settings` with `ai.tasks.refine.reasoning_effort` set to `lwo`
+- **THEN** validation fails with an error that names `ai.tasks.refine.reasoning_effort` and lists
+  `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`
+
+### Requirement: Generated configuration pages name each accepted reasoning effort
+
+The generated `docs/CONFIGURATION.md` and `docs/ENV_VARS.md` SHALL name each member of
+`openai.types.shared.ReasoningEffort`.
+
+#### Scenario: Generated pages name each accepted level
+
+- **WHEN** a test renders `CONFIGURATION.md` and `ENV_VARS.md` with the docs generator
+- **THEN** each page names `none`, `minimal`, `low`, `medium`, `high`, `xhigh` and `max`

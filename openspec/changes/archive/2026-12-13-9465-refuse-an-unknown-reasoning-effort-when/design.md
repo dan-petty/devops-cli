@@ -42,6 +42,10 @@ members of `openai.types.shared.ReasoningEffort`
 (`set(get_args(get_args(ReasoningEffort)[0]))`). The test fails if the SDK adds or removes a
 member, so the local literal cannot drift unnoticed.
 
+`DEFAULT_AI_REASONING_EFFORT` goes (`src/devops_cli/config/defaults.py`): only the global field
+read it, and a `str | None` default fails the strict type check of the `Literal` field. The field
+keeps the same default, `None`.
+
 Why not import the SDK type at runtime: `import openai` costs 1.18 s in this checkout, and
 `devops_cli.config.settings` costs 0.88 s. `settings.py` is imported by every command, so the
 import would add 1.18 s to each command. The parity test keeps the SDK as the source of truth

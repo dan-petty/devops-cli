@@ -31,7 +31,7 @@ Ollama is an open-source tool for running large language models (LLMs) locally o
   - `OLLAMA_KV_CACHE_TYPE`: Sets KV cache precision (`f16`, `q8_0`, `q4_0`). Setting `OLLAMA_KV_CACHE_TYPE=q4_0` reduces per-slot VRAM consumption by ~50%, enabling higher parallel request slots without out-of-memory errors.
   - `OLLAMA_MAX_LOADED_MODELS`: Maximum number of models kept concurrent in GPU memory (e.g. running LLM and embedding model concurrently).
 - **Reasoning Models & Token Budgeting**:
-  - For reasoning models (`qwen3.8:27b`, `deepseek-r1`), the CLI supports `reasoning_effort: low | medium | high`.
+  - For reasoning models (`qwen3.8:27b`, `deepseek-r1`), the CLI supports `reasoning_effort` (none, minimal, low, medium, high, xhigh or max).
   - The response pipeline parses thought streams (`<think>...</think>`) and enforces token limits (`max_tokens`) to ensure fast, concise findings.
 
 ---
