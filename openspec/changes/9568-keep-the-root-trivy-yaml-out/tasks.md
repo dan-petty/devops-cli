@@ -15,10 +15,13 @@ Kind: workflows. Reads: `.github/actions/image-scan/action.yml`, `.github/workfl
 
 ## 2. The root config comment names the image scans
 
-Kind: config. Reads: `trivy.yaml`, `.github/actions/image-scan/action.yml`, `SECURITY.md`. Changes: `trivy.yaml`.
+Kind: config. Reads: `trivy.yaml`, `.github/actions/image-scan/action.yml`, `SECURITY.md`, `openspec/specs/trivy-config-alerts/spec.md`. Changes: `trivy.yaml`, and the delta of `trivy-config-alerts` in this change.
 
 - [ ] 2.1 Rewrite the comment at the top of `trivy.yaml`. Say that an image scan does not read the file and that both Trivy steps of `.github/actions/image-scan` pass `--config /dev/null`. Narrow the sentence that says each Trivy run from the root reads the file to the `trivy config` runs: `devops scan report`, the `Security Scan` step of CI and `trivy config .` by hand. Keep the sentence about the empty config of a review (#972) and the `rego.data` comment. Change no key of the file.
   - Verification: `$ grep -n -i 'image scan' trivy.yaml` prints a line that says an image scan does not read the file, and `$ uv run pre-commit run --hook-stage manual --files trivy.yaml` exits 0
+
+- [ ] 2.2 Keep the delta `specs/trivy-config-alerts/spec.md` in step with the narrowed comment of `trivy.yaml`. It holds a MODIFIED requirement "The config scan reads the check data of the repository" with the whole live text and both scenarios, and it says "each `trivy config` run from the root" in place of "each Trivy run from the root". Change no other word of the requirement.
+  - Verification: `$ git grep -n -i 'each Trivy run' -- openspec/specs trivy.yaml` prints nothing after the archive of the change, and `$ openspec validate 9568-keep-the-root-trivy-yaml-out --strict` exits 0
 
 ## 3. The checks of the repository pass
 

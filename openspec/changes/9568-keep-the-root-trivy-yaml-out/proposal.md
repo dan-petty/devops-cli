@@ -40,6 +40,9 @@ change would show only after the merge, in the weekly rescan or a release (#9568
 
 - `ci-image-scan`: a requirement is added that both Trivy steps of the action pass an empty config,
   so an image scan reads no root `trivy.yaml`.
+- `trivy-config-alerts`: the requirement "The config scan reads the check data of the repository"
+  narrows "each Trivy run from the root" to "each `trivy config` run from the root", because an
+  image scan no longer reads the root `trivy.yaml`.
 
 ## Impact
 

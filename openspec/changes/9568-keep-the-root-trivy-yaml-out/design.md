@@ -103,6 +103,12 @@ config`, and modifies none: the flags that `One action scans an image` names kee
 its description would take 507 characters, 7 past the 500-character limit, if the new flag joined
 it.
 
+The change also carries a MODIFIED delta of `trivy-config-alerts`. Its requirement `The config scan
+reads the check data of the repository` says that each Trivy run from the root reads the check data.
+An image scan reads no root `trivy.yaml` after D1, so the delta narrows the sentence to each
+`trivy config` run from the root, as D3 does for the comment of `trivy.yaml`. The delta holds the
+whole live requirement and its 2 scenarios.
+
 ## Risks / Trade-offs
 
 - **A third Trivy step joins the action with no flag** → the check of the spec counts the Trivy steps
