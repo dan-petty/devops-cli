@@ -6,7 +6,7 @@ Kind: behavior. Reads: `tests/support/workspace_tripwire.py`,
 `tests/support/bootstrap.py`, `tests/config/test_isolation_tripwire.py`. Changes:
 `tests/support/workspace_tripwire.py`, `tests/config/test_isolation_tripwire.py`.
 
-- [ ] 1.1 Add the failing tests to `tests/config/test_isolation_tripwire.py`, in the style of
+- [x] 1.1 Add the failing tests to `tests/config/test_isolation_tripwire.py`, in the style of
   `test_check_tracked_diff_detects_mutations` and of the `pytester` helpers `_init_git_pytester` and
   `_run_pytester_syrupy`:
   - `test_check_tracked_diff_skips_a_fixture_of_a_record_run`: write `tests/fixtures/recorded.json`
@@ -42,7 +42,7 @@ Kind: behavior. Reads: `tests/support/workspace_tripwire.py`,
     output. Mark this test `@pytest.mark.live("python")` too, for the same reason. Each of the two
     subprocess tests takes about 1 minute under load.
   - Verification: `$ uv run pytest -n 4 tests/config/test_isolation_tripwire.py`
-- [ ] 1.2 Implement the two decisions of `design.md` in `tests/support/workspace_tripwire.py`. Add
+- [x] 1.2 Implement the two decisions of `design.md` in `tests/support/workspace_tripwire.py`. Add
   `_RECORD_FIXTURE_PARTS`, `_RECORD_RUN_MARKER` and `_is_record_fixture_path`, take
   `record_run: bool = False` in `check_tracked_diff` and in `evaluate_workspace_tripwire`, and skip
   a fixture path first in the loop of `check_tracked_diff`. Add `pytest_runtest_setup`, which writes
@@ -58,7 +58,7 @@ Kind: documents. Reads: `tests/conftest.py`, `tests/invariants/test_hermetic_flo
 `src/devops_cli/k8s/cluster_secrets.py`. Changes: `docs/TESTING.md`, `k8s/README.md`,
 `tests/valkey/test_roadmap_state_acl_contract.py`.
 
-- [ ] 2.1 In the network block of `docs/TESTING.md:260`, after `a port no socket in the test process
+- [x] 2.1 In the network block of `docs/TESTING.md:260`, after `a port no socket in the test process
   binds`, add the record clause: a test with the `record` mark, which a default run deselects,
   reaches each loopback port, because it records a live server that a person starts for it; a host
   that is not loopback stays refused. Add the same clause to the `Exists today` line at `:273`. Both
@@ -66,7 +66,7 @@ Kind: documents. Reads: `tests/conftest.py`, `tests/invariants/test_hermetic_flo
   In the tripwire sentence of `:260`, add that the tripwire allows a tracked file under
   `tests/fixtures/` to change in a record run.
   - Verification: `$ git grep -c "test_a_record_test_reaches_a_loopback_port_that_no_socket_of_the_run_binds" docs/TESTING.md && uv run devops docs check && vale docs/TESTING.md`
-- [ ] 2.2 In `k8s/README.md:554`, in the sentence that starts `To verify the shared store live, run`,
+- [x] 2.2 In `k8s/README.md:554`, in the sentence that starts `To verify the shared store live, run`,
   change `(or --init-sentinel on a new store)` to name the owner gate: on a new store the command
   writes the sentinel only after the owner names the write, as the row `ValkeyRoadmapSentinelMissing`
   above and the `valkey-roadmap` section of `docs/CLUSTER.md` state. Keep the command name
@@ -74,7 +74,7 @@ Kind: documents. Reads: `tests/conftest.py`, `tests/invariants/test_hermetic_flo
   `devops docs check` still resolves them, and keep any link to `docs/CLUSTER.md` free of a
   fragment, because `A missing sentinel` is a list item and not a heading.
   - Verification: `$ sed -n 554p k8s/README.md | grep -c "only after the owner names the write" && uv run devops docs check && uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md`
-- [ ] 2.3 In the module docstring of `tests/valkey/test_roadmap_state_acl_contract.py:7-9`, replace
+- [x] 2.3 In the module docstring of `tests/valkey/test_roadmap_state_acl_contract.py:7-9`, replace
   `the release gate of the Service (ADR 0068): sweep reads the sentinel under its read selector, and
   router writes it` with `router writes and reads the sentinel, which the start gate of the Service
   reads (ADR 0068), and sweep reads it as a stage or runner Job does at require_sentinel`. Keep the
