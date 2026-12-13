@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.7](https://github.com/dan-petty/devops-cli/compare/v0.342.6...v0.342.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **k8s:** make the admission policy texts name each key and path ([9749466](https://github.com/dan-petty/devops-cli/commit/974946622b3316d19690bc70c3272169f9ad7f1a))
+* **k8s:** name each key and path in the policy texts ([#9803](https://github.com/dan-petty/devops-cli/issues/9803)) ([9749466](https://github.com/dan-petty/devops-cli/commit/974946622b3316d19690bc70c3272169f9ad7f1a))
+
 ## [0.342.6](https://github.com/dan-petty/devops-cli/compare/v0.342.5...v0.342.6) (2026-12-13)
 
 
