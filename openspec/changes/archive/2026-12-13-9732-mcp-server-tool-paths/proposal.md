@@ -20,13 +20,13 @@ None.
 
 ### Modified Capabilities
 
-- `mcp-server-cluster-settings`: the cluster role adds `get` on `pods/log`; the probe adds `prometheus_query` and the review of `pods/log`; new requirements for the egress pod ports and the Prometheus setting.
+- `mcp-server-cluster-settings`: a RoleBinding adds `get` on `pods/log` in namespace `devops`; the probe adds `prometheus_query` and the review of `pods/log`; new requirements for the egress pod ports and the Prometheus setting.
 
 ## Impact
 
 - Manifests of `k8s/devops/mcp-server/`. Argo CD applies them at the release that holds the merge commit.
 - `src/devops_cli/k8s/mcp_server_check.py` and its test.
-- The ServiceAccount `devops/mcp-server` can read the log of each pod of the cluster. It could already read each pod spec. A pod log can hold a value that a program printed. The tool is in the role `planning`, which serves the bearer-token clients of the MCP server only (SECURITY.md, MCP Server on the Network).
+- The ServiceAccount `devops/mcp-server` can read the logs of the pods of namespace `devops`, and of no other namespace. A pod log can hold a value that a program printed. The tool is in the role `planning`, which serves each client that holds the bearer token: the roadmap pods, and Open WebUI where dan-petty/homelab admits namespace `llm` (SECURITY.md, MCP Server on the Network).
 
 ## Feasibility
 

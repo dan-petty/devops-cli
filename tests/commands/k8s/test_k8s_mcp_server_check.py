@@ -34,6 +34,18 @@ class _FakeAuthClient:
         return _FakeReviewResponse(status=_FakeReviewStatus(allowed=allowed))
 
 
+def _review_fields(body: Any) -> tuple[str, str, str, str, str | None]:
+    """The user and resource attributes of one SubjectAccessReview request."""
+    attributes = body.spec.resource_attributes
+    return (
+        body.spec.user,
+        attributes.namespace,
+        attributes.verb,
+        attributes.resource,
+        attributes.subresource,
+    )
+
+
 # A reply with data from each tool that the check calls.
 _DATA = {
     "k8s_status": "Nodes: 3 Ready",
@@ -87,7 +99,10 @@ def test_mcp_server_check_passes_when_all_tools_return_data_and_delete_denied(
     ]
     for tool in called:
         assert tool in res.output
-    assert len(auth.requests) == 2
+    assert [_review_fields(body) for body in auth.requests] == [
+        ("system:serviceaccount:devops:mcp-server", "devops", "delete", "pods", None),
+        ("system:serviceaccount:devops:mcp-server", "devops", "get", "pods", "log"),
+    ]
 
 
 def test_mcp_server_check_fails_when_service_account_cannot_read_pod_logs(
@@ -99,7 +114,11 @@ def test_mcp_server_check_fails_when_service_account_cannot_read_pod_logs(
 
     res = cli("k8s", "mcp-server-check")
 
-    assert (res.exit_code, "pods/log" in res.output, "get" in res.output) == (1, True, True)
+    assert res.exit_code == 1
+    assert (
+        "ServiceAccount system:serviceaccount:devops:mcp-server cannot get pods/log in namespace "
+        "'devops', so the tool k8s_logs gets HTTP 403."
+    ) in " ".join(res.output.split())
 
 
 def test_mcp_server_check_fails_on_settings_error_naming_tool_and_error(
@@ -160,6 +179,9 @@ def test_mcp_server_check_dry_run_exits_zero(cli: Callable[..., Any]) -> None:
     res = cli("k8s", "mcp-server-check", "--dry-run")
     assert res.exit_code == 0, res.output
     assert "mcp-server" in res.output
+    assert (
+        "SubjectAccessReview (system:serviceaccount:devops:mcp-server get pods/log in devops)"
+    ) in " ".join(res.output.split())
 
 
 def test_mcp_server_secrets_and_manifest_registration() -> None:
