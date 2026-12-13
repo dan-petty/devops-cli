@@ -56,9 +56,13 @@ A dispatch that outlasts its timeout or does not start SHALL write one warning r
 - **WHEN** A test dispatches `devops gh issue comment 1 --body private-text` with a timeout the process fake outlasts.
 - **THEN** One warning record names `devops gh issue comment`, and no record holds `private-text`.
 
-### Requirement: One command runs at a time by default
-The dispatcher SHALL run at most `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` commands at once, and that value SHALL be 1.
+### Requirement: Two commands run at the same time by default
+The dispatcher SHALL run at most `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` commands at once, and that value SHALL be 2, so one slow call does not hold back the calls of other clients.
 
 #### Scenario: The default concurrency
-- **WHEN** A test reads `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` from `devops_cli.config.defaults`.
-- **THEN** The value is 1.
+- **WHEN** a reader reads `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` in `src/devops_cli/config/defaults.py`
+- **THEN** the value is 2.
+
+#### Scenario: Two calls run at the same time
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k same_time` dispatches two commands whose children wait on one barrier for two parties
+- **THEN** both calls return their output, and the barrier does not break.
