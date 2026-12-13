@@ -1,0 +1,165 @@
+# Design
+
+## Context
+
+Intake decides a candidate's Priority in `_priority` (`src/devops_cli/roadmap/intake/intake.py:1279`). A proposal with no evidence keeps the model's Priority, P0 included. A proposal with evidence goes to `_p0_refusal` (`:1267`), which needs a value that is in the text, from an author with write access or attached by the caller, and confirmed by GitHub. `Subject.trusted` (`:367`) is false for an issue with `source/agent`, so a refused model P0 falls to P1. `_priority_choice` (`:1112`) only normalizes `P0` and defaults an empty answer to P2. `_reason_lines` (`:1330`) writes the Priority line only for a priority other than P2 or a proposal with evidence.
+
+`ModelProposal` (`src/devops_cli/roadmap/intake/intake_model.py:63`) holds the model's `priority` and `priority_reason`, and no fact that code can check against the text. `proposal_schema` (`:96`) lists the fixed fields `type`, `priority`, `value` and `effort` as enums. The criteria that the model reads are at `src/devops_cli/ai/tasks/roadmap_intake_system.md:23-41` and `docs/roadmap/intake.md:36-58`.
+
+`devops roadmap eval intake` (`src/devops_cli/commands/roadmap_eval_intake.py:18`) scores only the duplicate judgement. `evaluate_labels` (`src/devops_cli/roadmap/jev_eval.py:178`) scores the model proposal before `_priority`, one total for each field. `intake_label_cases.json` holds 25 cases, and its longest body is 400 characters. `LabelCase` (`jev_eval.py:57`) requires the type, priority, Value and Effort that a person set.
+
+The blocker check reuses `body_dependencies` (`src/devops_cli/roadmap/refine/refine.py:1640`) and `own_blockers` (`:1611`), the parser that the stage and implement jobs use. The priority label of an issue comes from `field_values` (`src/devops_cli/roadmap/stores/store.py:1074`). `refine.py` imports `intake.py` at module load (`refine.py:266`), so the new intake module imports the parser inside the function, not at module load.
+
+The 13 devops-cli cases are in `/run/roadmap/work/github/issues/`, and their current labels are the corrected priorities. When that snapshot is absent, the implementation reads the same cases from `dan-petty/devops-cli`. The 4 homelab cases are not in the snapshot. The implementation reads their bodies and first priority label event from `dan-petty/homelab`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Compute the Priority from urgency facts that code checks against the title, the body and the blocked issue priority.
+- Make a model P0 with confirmed evidence rank no lower than a model P0 with no evidence.
+- Record the checked and refused facts in the reason comment.
+- Measure the result on the 17 cases with a repeatable offline command.
+- Make the CI and service-job criteria exact in the prompt and the page.
+
+**Non-Goals:**
+
+- Add a priority question to Jev. With Jev `on`, a proposal holds no urgency facts, so the priority is P2-Medium unless evidence is confirmed. The `on` mode stays behind its fit bar.
+- Change the stage or implement selection, or the duplicate judgement.
+- Change `intake_label_cases.json` or the Jev label comparison.
+- Change a Priority that a person set on an existing item.
+
+## Decisions
+
+### The model returns urgency facts
+
+`ModelProposal` gets `priority_facts`, a list of `ModelPriorityFact` objects with `criterion` and `quote`, before `priority`. The criterion keys and their Priority are one table in `src/devops_cli/roadmap/intake/priority.py`:
+
+| Key | Priority |
+| --- | --- |
+| `user_facing_problem` | `P0-Critical` |
+| `data_corruption` | `P0-Critical` |
+| `slo_violation` | `P0-Critical` |
+| `live_critical_security` | `P0-Critical` |
+| `service_jobs_fail` | `P0-Critical` |
+| `blocks_p0` | `P0-Critical` |
+| `ci_fails` | `P0-Critical` |
+| `error_rate_degradation` | `P1-High` |
+| `retries` | `P1-High` |
+| `ai_spend` | `P1-High` |
+| `blocks_p1` | `P1-High` |
+| `live_high_security` | `P1-High` |
+
+`proposal_schema` builds a nested `ModelPriorityFact` whose `criterion` is a `Literal` of the keys, and sets `priority_facts` to a required list of it. `ModelProposal` keeps a default empty list, so an existing reply without the key still validates. `validate_proposal` copies the facts into `Proposal.facts`. `priority` stays the model's fallback Priority, and `priority_reason` stays its one-line reason.
+
+### Code checks each fact against the title, the body and the blocked issue
+
+`check_facts` in `priority.py` returns the passing facts and a refusal for each fact that fails:
+
+- The criterion must be in the table. An unknown key is refused.
+- The quote must be a non-empty substring of `f"{title}\n{body}"`. The check uses the full body, not the truncated request body. A quote that is absent is refused.
+- A `blocks_p0` or `blocks_p1` fact must name a blocked issue under a Dependencies heading. `body_dependencies(body)` gives the references, and `own_blockers` keeps the numbers of this repository. The check reads each number in `store.issues()` and its priority with `field_values(issue.labels, {})["priority"]`. A fact is accepted only when that priority is the same as or higher than the fact's Priority. A missing issue, a missing label or a lower priority refuses the fact.
+
+The check runs once in `_priority`, which already holds the `store` and the `subject`. It makes no model call and no write.
+
+### Code computes the Priority from the passing facts
+
+`compute_priority` applies one order:
+
+1. A passing P0 fact gives `P0-Critical`.
+2. Otherwise, a passing P1 fact gives `P1-High`.
+3. Otherwise, confirmed evidence gives `P0-Critical`.
+4. Otherwise, a model `P0-Critical` gives `P1-High` and records the cap.
+5. Otherwise, a model `P1-High` gives `P2-Medium` and records the cap.
+6. Otherwise, the model's `P2-Medium` or `P3-Low` stands.
+
+Step 3 runs before steps 4 and 5, so evidence can only raise a Priority, never lower it. Step 1 runs before step 3, so a checked P0 fact and confirmed evidence agree at P0. The cap at step 4 meets the acceptance criterion: a model P0 with no checked P0 fact and no confirmed evidence gets P1.
+
+### Confirmed evidence needs no trust test
+
+`_p0_refusal` keeps the verbatim test and `store.evidence_holds`, and drops the `subject.trusted` test. The caller's attached evidence still passes the verbatim test, as before. `Subject.trusted` and `MESSAGES.roadmap.intake_why_untrusted` have no other user and leave. The test `test_a_valid_citation_needs_a_trusted_author_and_must_be_in_the_candidates_text` (`tests/roadmap/intake/test_roadmap_intake_evidence.py`) changes: an outsider with a confirmed commit in the text gets P0, and a value that is not in the text still gets P1.
+
+### The reason line names the checked and refused facts
+
+`_priority` returns a reason that holds the model's `priority_reason`, then one line for each checked fact with its quote, then one line for each refused fact with its reason, then the P0 grant or cap text. `_line` truncates the line to `DEFAULT_ROADMAP_INTAKE_REASON_CHARS`. `_reason_lines` writes the Priority line when the final Priority is not P2, when the proposal cites evidence, when the proposal names a fact, or when the model proposed P0 or P1 and code capped it. Thus a lowered P2 still records the refused fact, and a refused fact never repeats the model's wrong reason such as "which is a CI failure".
+
+### The 17 cases and their model replies
+
+The fixture holds these cases. The recorded Priority of the six devops-cli P1 cases and the four homelab cases is the first `priority/*` label event. The implementation reads that event from GitHub. The table gives the expected value. A mismatch is recorded as the event shows.
+
+| Repository | Number | Recorded | Corrected |
+| --- | --- | --- | --- |
+| dan-petty/devops-cli | 9476 | P0-Critical | P2-Medium |
+| dan-petty/homelab | 1325 | P0-Critical | P1-High |
+| dan-petty/devops-cli | 9555 | P0-Critical | P2-Medium |
+| dan-petty/homelab | 1335 | P0-Critical | P2-Medium |
+| dan-petty/homelab | 1341 | P0-Critical | P1-High |
+| dan-petty/devops-cli | 9548 | P0-Critical | P2-Medium |
+| dan-petty/devops-cli | 9537 | P1-High | P3-Low |
+| dan-petty/devops-cli | 9556 | P1-High | P2-Medium |
+| dan-petty/devops-cli | 9518 | P1-High | P2-Medium |
+| dan-petty/devops-cli | 9519 | P1-High | P2-Medium |
+| dan-petty/devops-cli | 9536 | P1-High | P2-Medium |
+| dan-petty/devops-cli | 9554 | P1-High | P2-Medium |
+| dan-petty/devops-cli | 9486 | P1-High | P0-Critical |
+| dan-petty/homelab | 1318 | P1-High | P0-Critical |
+| dan-petty/devops-cli | 9468 | P0-Critical | P0-Critical |
+| dan-petty/devops-cli | 9478 | P0-Critical | P0-Critical |
+| dan-petty/devops-cli | 9502 | P0-Critical | P0-Critical |
+
+The model reply of each case is the reply that the corrected prompt should give, not a recorded live reply:
+
+- A lowered case with a P2 or P3 correction has `model_priority` equal to the corrected Priority and no fact. The corrected prompt names no fact for a manual check, a release gap, a designed preemption, a working fallback, a never-worked source, a P2 blocker or a latent risk.
+- homelab#1325 and homelab#1341 have `model_priority` `P1-High` and one P1 fact. The quote is the sentence that the correction comment cites, checked as a substring of the body.
+- #9486 and homelab#1318 have `model_priority` `P0-Critical` and one `service_jobs_fail` fact with a quote from the body. The fixture also holds the evidence that GitHub confirms, and the case holds `model_evidence` for the evidence path.
+- #9468, #9478 and #9502 have `model_priority` `P0-Critical` and one `service_jobs_fail` fact with a quote from the body.
+- #9518 and #9519 hold #5161 at P2 in `blocked_priorities`, and their model reply names a `blocks_p1` fact with a quote. The body has no Dependencies heading, so the check refuses the fact and the run stays P2.
+
+`blocked_priorities` is a list of `{"number": <n>, "priority": <label>}`. `confirmed_evidence` is a list of `{"kind": <kind>, "value": <value>}`. `model_evidence` is one such object or null.
+
+### The evaluation seeds the GitHub reads
+
+`src/devops_cli/roadmap/priority_eval.py` holds `PriorityCase` with `extra="forbid"`, `PriorityRoadmap`, `load_priority_cases`, `evaluate_priorities` and the report. `PriorityRoadmap` answers `IntakeReads`:
+
+- `issues()` returns one open `IssueRecord` for each entry of `blocked_priorities`, with its priority label.
+- `evidence_holds()` is true when the evidence is in `confirmed_evidence`.
+- `repository_file()` returns the checkout's `.github/labels.yml`.
+- `closures()`, `comments_on()`, `fixed_before()` and `pull_paths()` are empty.
+
+`evaluate_priorities` plans each case as `NewCandidate(title, body, filed_by=Filer.AGENT)` with `plan_intake`, reads `decision.priority`, and records the case name `f"{repository}#{number}"`, the recorded Priority, the corrected Priority and the run Priority. The run uses the `SameVector` embedder from `duplicate_eval`, so it sends no embedding request. The seeded roadmap sends no GitHub request.
+
+`intake_cmd` gets `--priority`. With it, the command loads the fixture, builds `GatewayIntakeModel` with `SameVector`, runs `evaluate_priorities`, prints the report, and exits 1 when the bar fails. Without it, the command runs the duplicate evaluation as today. `--dry-run --priority` lists the cases and one call for each.
+
+### The prompt and page make the criteria exact
+
+The prompt replaces the priority list at `roadmap_intake_system.md:23-41` with the fact list and the two definitions:
+
+- `ci_fails`: a required check fails on `main` or on a pull request.
+- `service_jobs_fail`: a Service job or a production CronJob does not do its task. An audit job that reports a finding is not a failed job.
+
+The prompt adds the four counterexamples: a latent risk is not live, a feature that never worked is not a regression, the severity of an incident does not move to its fix item, and a working fallback is not a degradation. The page's Priority criteria section gets the same rule, the same definitions and the same counterexamples. The page's Jev section says that a Jev proposal holds no urgency facts, so its Priority is P2 unless evidence is confirmed.
+
+## Rejected alternatives
+
+- **Keep the model priority label only.** The sample has 12 lowered P0 or P1 items, and no code compares the reason line with the body. #9476 calls a manual after-merge check a CI failure, and #9555 calls the time between two releases a 26-hour outage. A label alone gives no quote to check.
+- **Trust the model's blocker claim.** #9518 and #9519 name #5161 as a P1 blocker, but #5161 holds `priority/p2-medium` in `/run/roadmap/work/github/issues/5161.json`, and neither body holds a `Dependencies` heading (`grep -i dependencies` finds none). The model guessed.
+- **Keep the agent trust cap.** #9486 cites the regression commit 45eb67e2c, and the intake reason says "the author has no write access". The current code caps it at P1, and an agent raised it to P0. The cap makes the proposal with more support rank lower.
+- **Extend `intake_label_cases.json`.** `LabelCase` (`jev_eval.py:57`) requires the type, priority, Value and Effort that a person set on a closed issue, and the longest body is 400 characters. A quote check can refuse a correct quote from a 400-character excerpt.
+- **Use a keyword parser.** The sample's wrong facts are paraphrases: #9555 counts the time between releases as an outage, and #9537 counts a designed preemption as a failure. A keyword parser cannot tell a latent risk from a live failure.
+- **Remove the broad P0 criteria.** #9468, #9478 and #9502 are real service-job failures and stay P0. The exact definitions keep them and refuse the broad uses.
+
+## Risks / Trade-offs
+
+- **A model returns no fact for a real P0.** The priority falls to P2 unless evidence is confirmed. The post-merge evaluation measures the rate on the 17 cases, and a person can raise the label.
+- **A quote has different white space or Markdown.** The check is exact, so the fact is refused. The prompt asks for a character-for-character copy, and the evaluation shows the rate.
+- **A body uses another dependency heading.** The check reads the same Dependencies heading as the stage and implement jobs, so the priority check and the jobs agree.
+- **The homelab data is not in the snapshot.** The implementation reads it from GitHub. A recorded Priority that differs from the table is recorded as the event shows.
+- **The live model may answer other facts than the fixture.** The fixture's reply is the reply that the corrected prompt should give. The post-merge check runs the live model.
+
+## Migration Plan
+
+No data migration. The next intake run sends the new prompt and schema, and each new candidate gets a Priority from the checked facts. An existing item keeps its label; a person can correct it. The evaluation is offline and writes nothing. The Service needs no setting change.
+
+## Open Questions
+
+None. The 4 homelab bodies and the first label events are read at implementation time, and the corrected priorities come from the issue body. The fixture's model reply is constructed from the correction comments and the corrected priorities, not from a live run of the corrected prompt; the post-merge check is the live run.

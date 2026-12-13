@@ -1,0 +1,138 @@
+# Spec Delta
+
+## Purpose
+
+How intake derives an item priority from urgency facts that code checks, so a broad or wrong fact does not set P0 or P1, and confirmed evidence never lowers a priority.
+
+## ADDED Requirements
+
+### Requirement: Priority from checked facts
+
+The intake priority SHALL be the highest Priority of the urgency facts that pass the checks. When no fact passes, intake SHALL keep the model's `P2-Medium` or `P3-Low`, SHALL set a model `P1-High` to `P2-Medium`, and SHALL cap a model `P0-Critical` at `P1-High` unless GitHub confirms its evidence.
+
+#### Scenario: A P0 fact and a P1 fact pass
+
+- **WHEN** a proposal holds a P0 fact and a P1 fact, and both quotes are in the title or body
+- **THEN** intake sets `P0-Critical`
+
+#### Scenario: No fact passes and the model proposes P2
+
+- **WHEN** no fact passes and the model proposes `P2-Medium`
+- **THEN** intake sets `P2-Medium`
+
+#### Scenario: No fact passes and the model proposes P1
+
+- **WHEN** no fact passes and the model proposes `P1-High`
+- **THEN** intake sets `P2-Medium`
+
+#### Scenario: No fact passes and the model proposes P0
+
+- **WHEN** no fact passes and the model proposes `P0-Critical` with no confirmed evidence
+- **THEN** intake sets `P1-High` and records the cap reason
+
+### Requirement: A fact names a criterion and quotes the text
+
+Intake SHALL accept an urgency fact only when its criterion is one of the written P0 or P1 keys and its quote is a substring of the candidate title or body. Intake SHALL record each refused fact with its refusal reason.
+
+#### Scenario: A quote is absent from the body
+
+- **WHEN** an agent-filed proposal holds a P0 fact with a quote that is not in the title or body and a P1 fact with a quote that is in the body
+- **THEN** intake refuses the P0 fact, records the refusal, and sets the priority to `P1-High`
+
+#### Scenario: A criterion is not a written key
+
+- **WHEN** a fact names a criterion that is not one of the written P0 or P1 keys
+- **THEN** intake refuses the fact and records the reason
+
+#### Scenario: A quote is in the body
+
+- **WHEN** a P0 fact quotes a sentence of the body
+- **THEN** intake accepts the fact
+
+### Requirement: A blocker fact needs the blocked issue priority
+
+Intake SHALL accept a blocker fact only when the candidate names the blocked issue under a Dependencies heading and the priority label of that issue is the same as or higher than the fact's criterion. Otherwise intake SHALL refuse the fact.
+
+#### Scenario: A P1 blocker fact names a P2 issue
+
+- **WHEN** a P1 blocker fact names #5161 under a Dependencies heading, and GitHub shows #5161 at `P2-Medium`
+- **THEN** intake refuses the blocker fact and sets `P2-Medium` when no other fact passes
+
+#### Scenario: A P1 blocker fact names a P1 issue
+
+- **WHEN** a P1 blocker fact names #5161 under a Dependencies heading, and GitHub shows #5161 at `P1-High`
+- **THEN** intake accepts the blocker fact and sets `P1-High`
+
+#### Scenario: A blocker fact names no issue under a Dependencies heading
+
+- **WHEN** a blocker fact names an issue that the body does not list under a Dependencies heading
+- **THEN** intake refuses the blocker fact
+
+### Requirement: P0 evidence parity
+
+On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence that GitHub confirms to `P0-Critical`, and a model `P0-Critical` with no evidence to `P1-High`. Intake SHALL NOT lower confirmed evidence because the author is untrusted.
+
+#### Scenario: Confirmed evidence and no evidence
+
+- **WHEN** two agent-filed proposals both propose `P0-Critical`, one cites evidence that GitHub confirms and the other cites no evidence
+- **THEN** the confirmed-evidence proposal gets `P0-Critical` and the no-evidence proposal gets `P1-High`
+
+#### Scenario: Evidence is not in the text
+
+- **WHEN** an agent-filed proposal cites evidence that GitHub confirms but the value is not in the title or body
+- **THEN** intake refuses the evidence and sets `P1-High`
+
+### Requirement: The prompt and page define the two broad criteria
+
+The intake system prompt and `docs/roadmap/intake.md` SHALL define a CI failure as a required check failure on `main` or a pull request, and a service-job failure as a Service job or production CronJob that does not do its task, not an audit job that reports a finding.
+
+#### Scenario: Read the prompt and the page
+
+- **WHEN** a test reads the intake system prompt and the intake page
+- **THEN** both hold the required-check definition and the production-job definition
+
+#### Scenario: A manual check is not CI
+
+- **WHEN** a test reads the intake system prompt and the intake page
+- **THEN** both say that a manual after-merge check is not a CI failure
+
+### Requirement: The prompt and page list four counterexamples
+
+The intake system prompt and `docs/roadmap/intake.md` SHALL list four counterexamples: a latent risk is not live, a feature that never worked is not a regression, an incident severity does not move to its fix item, and a working fallback is not a degradation.
+
+#### Scenario: Read the four counterexamples
+
+- **WHEN** a test reads the intake system prompt and the intake page
+- **THEN** both hold the latent-risk, never-worked, incident-severity and working-fallback counterexamples
+
+### Requirement: The priority regression fixture
+
+The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 agent-filed cases of devops-cli and homelab. Each case SHALL hold the repository, number, title, full body, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence. The `about` text SHALL name the repositories and say that the corrected priority is the priority after an agent check.
+
+#### Scenario: Load the priority fixture
+
+- **WHEN** a unit test loads the file with a Pydantic model that sets `extra="forbid"`
+- **THEN** 17 cases load, and each case holds the repository, number, title, body, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence
+
+#### Scenario: Read the about text
+
+- **WHEN** a test reads the `about` text of the file
+- **THEN** it names devops-cli and homelab, and says that the corrected priority is the priority after an agent check
+
+### Requirement: The priority evaluation command
+
+`devops roadmap eval intake --priority` SHALL run each case through intake with a seeded roadmap that answers the GitHub reads from the case facts, and SHALL send no GitHub request. It SHALL print one line for each case with the case name, recorded priority, corrected priority and run priority, then the count of run priorities that equal the corrected priority.
+
+#### Scenario: Run the priority evaluation offline
+
+- **WHEN** a test runs `devops roadmap eval intake --priority` with a stub model that returns each case's model priority and model facts
+- **THEN** the command prints one line for each of the 17 cases, prints the count of run priorities that equal the corrected priority, and sends no GitHub request
+
+### Requirement: The priority evaluation pass bar
+
+The priority evaluation SHALL report at least 13 of the 17 cases at the corrected priority and SHALL report `P0-Critical` for #9468, #9478 and #9502.
+
+#### Scenario: Score the priority evaluation
+
+- **WHEN** the priority evaluation runs on the 17 cases
+- **THEN** the summary reports at least 13 of 17 matches and `P0-Critical` for #9468, #9478 and #9502
