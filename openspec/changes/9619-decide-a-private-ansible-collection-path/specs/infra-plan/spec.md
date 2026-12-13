@@ -11,6 +11,11 @@
 - **WHEN** a test calls `install_collections` on a project whose requirements file holds one `type: git` requirement, and `ansible-galaxy` exits 0
 - **THEN** the recorded environment of the `ansible-galaxy` call holds `GIT_TERMINAL_PROMPT=0`
 
+#### Scenario: The onboard install passes no git key
+
+- **WHEN** a test runs the roles row of `devops infra onboard` on a repository that pins a collection, with `ansible-galaxy` doubled to exit 0
+- **THEN** the recorded environment of the `ansible-galaxy` call holds no `GIT_TERMINAL_PROMPT`
+
 #### Scenario: The install of a person keeps its prompt
 
 - **WHEN** a test calls `install_requirements` once with no environment and once with `GIT_TERMINAL_PROMPT=0` in the environment, and `ansible-galaxy` exits 0

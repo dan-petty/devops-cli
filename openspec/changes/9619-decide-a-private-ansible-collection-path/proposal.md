@@ -27,7 +27,7 @@ None.
 ## Impact
 
 - Code: `src/devops_cli/infra/plan.py`, `src/devops_cli/infra/ansible_facts.py`, `src/devops_cli/infra/repo_content.py`, `src/devops_cli/lang/en/errors.py`.
-- Tests: `tests/infra/test_plan.py`, `tests/infra/test_ansible_facts.py`, new `tests/infra/test_git_collection_names.py`.
+- Tests: `tests/infra/test_plan.py`, `tests/infra/test_ansible_facts.py`, `tests/infra/test_onboard.py`, new `tests/infra/test_git_collection_names.py`.
 - Documents: none. No hand-written document states the collection sources, and `devops docs generate` rewrites no page because no command and no option changes. `docs/ERRORS.md` lists the exception class and its code, not each message, and the change adds no exception class.
 - Dependencies: none. `GIT_TERMINAL_PROMPT` is already an accepted override of `build_subprocess_env` (`CONST_GIT_NONINTERACTIVE_ENV` in `src/devops_cli/config/constants.py:1297`).
 
@@ -50,4 +50,4 @@ The premise holds. No compensating code is needed.
 
 `ansible-core` provides `ansible-galaxy`, the open and maintained installer that `install_requirements` already runs (`/usr/bin/ansible-galaxy`, core 2.22.1). The alternatives check of 2026-12-12 gives the verdict `none` and names no other tool. The change builds no replacement for `ansible-galaxy` and adds no dependency: it sets one environment key that git documents, reads the requirements file with the `yaml` parser that `repo_content.py` already imports, and adds one message.
 
-Cost: about 20 lines of classifier, about 15 lines of message and error handling, one optional parameter, and twelve tests in three files: one agent run, about 2 hours. The change deletes no internal code: the environment, the message and the classifier are new, and the generic `read_failed` error stays for the installs that hold no `type: git` requirement.
+Cost: about 20 lines of classifier, about 15 lines of message and error handling, one optional parameter, and 18 tests in four files (9 classifier tests, 6 plan tests, 2 `install_requirements` tests and 1 onboard test): one agent run, about 2 hours. The change deletes no internal code: the environment, the message and the classifier are new, and the generic `read_failed` error stays for the installs that hold no `type: git` requirement.
