@@ -555,8 +555,9 @@ class NextStep(StrEnum):
 
     `READY`: refine set it to Ready. `PERSON`: a person answers the questions refine asked in a
     comment. `SPLIT`: an agent splits it as refine proposed in a comment. `BLOCKED`: the open
-    items it depends on close. `ALTERNATIVES`: the alternatives row records a verdict, which a
-    proposal that is ready waits on (#2951). A reply after refine's last comment, a body edit, or
+    items it depends on close. `ALTERNATIVES`: an item with no recorded check waits for the
+    alternatives row while the check is on. Refine sets this wait at the start of the round,
+    before it calls a model (#9646, #2951). A reply after refine's last comment, a body edit, or
     a commit on the default branch after that comment that changes a path the block cites (#2005)
     ends each of these waits, and a closed blocker ends `BLOCKED`. `EDIT`: refine cannot write a design
     for the body, and only a body edit ends the wait. `RETRY`: the job failed (the proposal failed

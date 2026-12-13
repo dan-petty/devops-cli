@@ -354,8 +354,8 @@ def test_a_ready_proposal_that_waits_on_the_alternatives_verdict_logs_a_success(
     model_fake: ModelFake,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A ready proposal of a public item with no verdict of the alternatives row waits on that
-    verdict (#2951). The wait is the intended result of refine, so the line is a success (#6037)."""
+    """A public item with no verdict of the alternatives row waits on that verdict, with no model
+    call (#9646, #2951). The wait is the intended result of refine, so the line is a success (#6037)."""
     number = seed_item(store, "New", "P1-High")
     model_fake.answer(READY)
 
