@@ -81,8 +81,10 @@ ROADMAP_STATE_VALKEY_ROUTER_KEY = "valkey_roadmap_router"
 ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # The aclfile of `valkey-roadmap`, built from the five passwords (#7294, #4563). The instance has no old
 # client, so the user `default` is off from the first start. `brain` reads and writes the keys of
-# the brain index (`roadmap:v1:brain-*`, ADR 0023 section 3) and `agent` only reads them, with
-# read commands only. `metrics` holds no key pattern and each command that redis_exporter sends
+# the brain index (`roadmap:v1:brain-*`, ADR 0023 section 3) and reads the maintenance pause
+# (`roadmap:pause`), and `agent` reads the brain index with read commands only and reads the pause
+# key, so a scheduled run can stop during a maintenance window (#8979). `metrics` holds no key
+# pattern and each command that redis_exporter sends
 # at a scrape of Valkey: the scrape of v1.99.0 against Valkey 9.2.1 sends these nine, and the
 # aclfile refuses each other command (#6600). `router` is the user of the Service pod (#4563): it
 # writes the brain index, the request windows, the GraphQL hold, the halt, the delivery marks,
@@ -91,8 +93,8 @@ ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # and only reads the sentinel and the brain index.
 ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user default off\n"
-    "user brain on >{brain} ~roadmap:v1:brain-* +@all -@dangerous\n"
-    "user agent on >{agent} %R~roadmap:v1:brain-* +@read +@connection -@dangerous\n"
+    "user brain on >{brain} ~roadmap:v1:brain-* %R~roadmap:pause +@all -@dangerous\n"
+    "user agent on >{agent} %R~roadmap:v1:brain-* %R~roadmap:pause +@read +@connection -@dangerous\n"
     "user metrics on >{metrics} +info +config|get +latency|latest +latency|histogram "
     "+slowlog|len +slowlog|get +commandlog|len +command|info +client|setname\n"
     "user router on >{router} ~roadmap:v1:brain-* ~roadmap:v1:limits:* ~roadmap:v1:hold:* "

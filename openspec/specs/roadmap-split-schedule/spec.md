@@ -28,11 +28,15 @@ The kustomize render of `k8s/devops` SHALL hold `WorkflowTemplate/roadmap-split`
 - **THEN** the synchronization, deadline, podGC, TTL, and retry fields match
 
 ### Requirement: Split WorkflowTemplate isolates credentials and sets plan args
-`WorkflowTemplate/roadmap-split` SHALL set `automountServiceAccountToken: false`, `executor.serviceAccountName: argo-executor`, ConfigMap `devops-cli-config` at `/config`, ADR 0022 labels, args `["roadmap", "split", "--plan", "--limit", "2"]`, and only `DEVOPS_CLI_AI_API_KEY` and `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` secret keys.
+`WorkflowTemplate/roadmap-split` SHALL set `automountServiceAccountToken: false`, `executor.serviceAccountName: argo-executor`, ConfigMap `devops-cli-config` at `/config`, the pod label `valkey-client: "true"` and the ADR 0022 labels, the args `["roadmap", "split", "--plan", "--limit", "2", "--skip-if-paused"]`, and `DEVOPS_CLI_ROADMAP_STATE_USER: agent` with its password from key `agent` of Secret `valkey-roadmap-auth`.
 
 #### Scenario: WorkflowTemplate credentials and args match
 - **WHEN** `uv run pytest tests/commands/k8s/test_k8s_devops_stack.py` inspects `workflowtemplate-roadmap-split.yaml`
-- **THEN** the labels, token settings, secret keys, and plan args match
+- **THEN** the token settings, the state user, the secret keys `DEVOPS_CLI_AI_API_KEY`, `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and the key `agent` of `valkey-roadmap-auth`, and the plan args with `--skip-if-paused` match
+
+#### Scenario: The pod labels hold the store label
+- **WHEN** the same test reads `spec.podMetadata.labels`
+- **THEN** the labels are `app.kubernetes.io/name: devops-cli-job`, `app.kubernetes.io/component: roadmap-split`, `app.kubernetes.io/part-of: devops-cli-stack`, `app.kubernetes.io/managed-by: roadmap-service` and `valkey-client: "true"`
 
 ### Requirement: Split runs cover each repository of the Service
 `WorkflowTemplate/roadmap-split` SHALL pass no `--repo`, so each run covers each repository of `service.repos` and `--limit 2` bounds the items of one run over all of them.

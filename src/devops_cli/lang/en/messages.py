@@ -2681,6 +2681,11 @@ class ServeMessages:
     shared_state_unconfigured: str = (
         "roadmap.state.url names no Valkey, so no coordination key is shared and no round starts."
     )
+    # Raised when the store gives no reply for the maintenance pause of a scheduled run (#8979).
+    pause_unread: str = (
+        "roadmap.state gave no reply for the maintenance pause key roadmap:pause. A coordination "
+        "key fails closed, so the scheduled run does no work (exit 75)."
+    )
     # Raised when valkey-roadmap holds no sentinel: the store lost its data (#4563).
     shared_state_sentinel_missing: str = (
         "valkey-roadmap holds no {key}: the store lost its data, or nobody set it up. Each "
@@ -4541,6 +4546,11 @@ class RoadmapMessages:
         "`gh api rate_limit`; that read costs no quota.",
     )
     plan_modes_exclusive: str = "Pass one of {modes}, not more."
+    # Printed by a run that a schedule starts, while the maintenance pause is in force (#8979).
+    scheduled_run_paused: str = (
+        "The roadmap maintenance pause is in force until {until}. This scheduled run does no work "
+        "and exits 0."
+    )
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
     # `devops roadmap inbox` (#2915).
     inbox_title: str = (

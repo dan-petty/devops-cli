@@ -16,11 +16,13 @@ import typer
 from devops_cli.commands.roadmap_shared import (
     RefOption,
     RepoOption,
+    SkipIfPausedOption,
     _exit_on_failure,
     _one_mode,
     _open_store,
     _refuse,
     _row_targets,
+    _skip_scheduled_run_if_paused,
     _target,
 )
 from devops_cli.config.constants import (
@@ -334,6 +336,7 @@ def resolve_cmd(
     ] = None,
     plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.resolve_plan)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.resolve_dry_run)] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Find, classify and answer open questions on eligible roadmap items (#4805, #4808)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
@@ -352,6 +355,7 @@ def resolve_cmd(
             planned = job.dry_run_resolve(target, item=item, limit=effective_limit, source=source)
             render_dry_run("resolve", target, planned.requests, planned.write_requests)
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
     if not plan_only:
         from devops_cli.roadmap.resolve_measure import live_run_problem
 
@@ -450,6 +454,7 @@ def split_cmd(
     ] = None,
     plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.split_plan)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.split_dry_run)] = False,
+    skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
     """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
@@ -464,6 +469,7 @@ def split_cmd(
             planned = job.dry_run_split(target, item=item, limit=limit)
             render_dry_run("split", target, planned.requests, planned.write_requests)
         return
+    _skip_scheduled_run_if_paused(skip_if_paused)
     # The bounds of items and of USD count all the repositories of the run.
     remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
     spent_usd = 0.0

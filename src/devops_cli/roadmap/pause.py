@@ -10,8 +10,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import CONST_ROADMAP_PAUSE_KEY
-from devops_cli.exceptions import RoadmapRunError
+from devops_cli.exceptions import RoadmapRunError, SharedStateUnavailableError
 from devops_cli.exceptions.validation import ValidationError
+from devops_cli.lang import MESSAGES
 from devops_cli.valkey.cache import roadmap_state_tier
 
 if TYPE_CHECKING:
@@ -80,16 +81,8 @@ def resume_service(*, tier: ValkeyCacheTier | None = None) -> bool:
     return removed > 0
 
 
-def read_maintenance_pause(
-    *,
-    now: datetime | None = None,
-    tier: ValkeyCacheTier | None = None,
-) -> datetime | None:
-    """Return the active maintenance pause UTC end time, or None when unset or expired."""
-    active = tier if tier is not None else roadmap_state_tier()
-    if active is None:
-        return None
-    raw = active.get(CONST_ROADMAP_PAUSE_KEY)
+def _pause_end_time(raw: str | None, *, now: datetime | None) -> datetime | None:
+    """The UTC end time of the pause value `raw`, or None when it is absent, unreadable or past."""
     if not raw:
         return None
     try:
@@ -101,6 +94,40 @@ def read_maintenance_pause(
     if until <= current:
         return None
     return until
+
+
+def read_maintenance_pause(
+    *,
+    now: datetime | None = None,
+    tier: ValkeyCacheTier | None = None,
+) -> datetime | None:
+    """Return the active maintenance pause UTC end time, or None when unset or expired."""
+    active = tier if tier is not None else roadmap_state_tier()
+    if active is None:
+        return None
+    return _pause_end_time(active.get(CONST_ROADMAP_PAUSE_KEY), now=now)
+
+
+def read_pause_for_scheduled_run(
+    *,
+    now: datetime | None = None,
+    tier: ValkeyCacheTier | None = None,
+) -> datetime | None:
+    """The maintenance pause UTC end time for a run that a schedule starts, or None when the key
+    is absent or its end time has passed (#8979).
+
+    The pause is a coordination key, so a process with no `roadmap.state` tier or a store that
+    gives no reply raises `SharedStateUnavailableError` (exit 75) instead of running the work
+    (ADR 0047). `get_with_ttl()` tells a missing key, which gives `(None, -2)`, from a failed read.
+    """
+    active = tier if tier is not None else roadmap_state_tier()
+    if active is None:
+        raise SharedStateUnavailableError(MESSAGES.serve.shared_state_unconfigured)
+    held = active.get_with_ttl(CONST_ROADMAP_PAUSE_KEY)
+    if held is None:
+        raise SharedStateUnavailableError(MESSAGES.serve.pause_unread)
+    raw, _ttl_millis = held
+    return _pause_end_time(raw, now=now)
 
 
 @contextmanager
@@ -136,6 +163,7 @@ __all__ = [
     "parse_pause_until",
     "pause_service",
     "read_maintenance_pause",
+    "read_pause_for_scheduled_run",
     "resume_service",
     "service_poll_context",
 ]
