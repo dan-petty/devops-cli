@@ -14,15 +14,19 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
   `_nested_mapping(key: str, value: Any) -> dict[str, Any]`, which builds the nested
   mapping of a dotted key, and `_settings_row_mode_keys() -> tuple[str, ...]`, which walks
   `Settings.model_fields` over each annotation that is a `BaseModel` subclass and returns the sorted
-  dotted keys of the fields whose annotation equals `RowMode`. Then add:
+  dotted keys of the fields whose annotation is the `RowMode` type. Test the annotation with
+  `typing.get_origin(annotation) is Literal and typing.get_args(annotation) == typing.get_args(RowMode)`,
+  because `annotation == RowMode` and `annotation is RowMode` fail `mypy --strict`
+  (`comparison-overlap`). Then add:
   - `test_an_override_file_that_sets_a_row_mode_stops_the_load_and_names_the_key`: write
     `roadmap: {brain: {mode: "on"}}` to a file under `tmp_path`, set
     `DEVOPS_CLI_CONFIG_OVERRIDE` to it, call `reset_settings_cache()`, and assert that
     `load_settings()` raises `ConfigurationError` with `key == "roadmap.brain.mode"` and the
     override path in the message.
-  - `test_the_settings_hold_16_row_mode_keys`: assert that `_settings_row_mode_keys()` holds 16
-    keys and that it holds `roadmap.brain.mode`, `roadmap.alternatives.references` and
-    `roadmap.fix_conflict.tier1_mode`.
+  - `test_the_settings_row_mode_keys_hold_the_known_keys`: assert that `_settings_row_mode_keys()`
+    holds `roadmap.brain.mode`, `roadmap.alternatives.references` and
+    `roadmap.fix_conflict.tier1_mode`. Assert no count, so that a new `RowMode` field needs no edit
+    of the test.
   - `test_an_override_file_that_sets_each_row_mode_stops_the_load`, parametrized over
     `_settings_row_mode_keys()`: write the key with the value `on` to the override file, set
     `DEVOPS_CLI_CONFIG_OVERRIDE`, call `reset_settings_cache()`, and assert that
@@ -31,7 +35,10 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
   - `test_a_project_file_keeps_a_row_mode`: clear `DEVOPS_CLI_ROADMAP_BRAIN_MODE`, call
     `config(roadmap={"brain": {"mode": "on"}})`, and assert that
     `load_settings().roadmap.brain.mode == "on"`.
-  Run the command and confirm that the new tests fail on the base.
+  Run the command on the base. The tests `test_an_override_file_that_sets_a_row_mode_stops_the_load_and_names_the_key`
+  and `test_an_override_file_that_sets_each_row_mode_stops_the_load` must fail on the base (the plan
+  run saw 17 failed). `test_the_settings_row_mode_keys_hold_the_known_keys` and
+  `test_a_project_file_keeps_a_row_mode` are guards: they pass on the base and must keep passing.
   Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py -k row_mode`
 - [ ] 1.2 Add the message and the guard. In `src/devops_cli/lang/en/errors.py`, add
   `override_row_mode: str = "The override file {path} cannot set the row mode {key}: the merge of a
@@ -43,7 +50,7 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
   calls the existing `_holds` on `layers.override` for each dotted key and raises
   `ConfigurationError(ERRORS.config.override_row_mode.format(path=layers.override_path, key=key),
   key=key)` for the first key that is present.
-  Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py`
+  Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py && uv run mypy --strict src/devops_cli/config/settings.py`
 - [ ] 1.3 Confirm that the two override tests that are not row modes still pass, with the new
   tests: `test_an_override_file_merges_over_project_and_global_and_preserves_nested_defaults`
   (`:180`, an override of `ai.reference_model` and `roadmap.implement.repair_rounds`) and

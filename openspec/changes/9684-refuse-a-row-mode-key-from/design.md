@@ -27,12 +27,15 @@ ADR 0048, section Row modes (`docs/adr/0048-job-limits-are-settings-with-soft-ca
 
 ### Decision 1: Walk the nested `Settings` models at load time
 
-Add a helper `_row_mode_keys(model: type[BaseModel], prefix: str = "") -> Iterator[str]` to `src/devops_cli/config/settings.py`. It reads `model.model_fields`. For each field, it compares `field_info.annotation` with `RowMode`; a match gives the dotted key. When the annotation is a `BaseModel` subclass, it walks that model with the field name as a prefix. It does not walk a list or a dict, because a settings key is a model field and no `RowMode` field sits in a list or a dict.
+Add a helper `_row_mode_keys(model: type[BaseModel], prefix: str = "") -> Iterator[str]` to `src/devops_cli/config/settings.py`. It reads `model.model_fields`. For each field, it tests whether the annotation is the `RowMode` type with `typing.get_origin(annotation) is Literal and typing.get_args(annotation) == typing.get_args(RowMode)`; a match gives the dotted key. Do not write `annotation == RowMode` or `annotation is RowMode`: the `mypy --strict src` hook (`.pre-commit-config.yaml:224-226`) refuses both forms with `comparison-overlap` (`Non-overlapping equality check` and `Non-overlapping identity check`), because pydantic types `FieldInfo.annotation` as `TypeForm[Any] | None`. When the annotation is a `BaseModel` subclass, it walks that model with the field name as a prefix. It does not walk a list or a dict, because a settings key is a model field and no `RowMode` field sits in a list or a dict.
 
 The probe of the plan run printed 16 keys:
 
 ```bash
 uv run python -c "
+import typing
+from typing import Literal
+
 from pydantic import BaseModel
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import Settings
@@ -40,7 +43,10 @@ from devops_cli.config.settings import Settings
 def walk(model, prefix=''):
     for name, field_info in model.model_fields.items():
         annotation = field_info.annotation
-        if annotation == RowMode:
+        if (
+            typing.get_origin(annotation) is Literal
+            and typing.get_args(annotation) == typing.get_args(RowMode)
+        ):
             yield prefix + name
         elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
             yield from walk(annotation, prefix + name + '.')
