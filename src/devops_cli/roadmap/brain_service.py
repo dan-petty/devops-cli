@@ -1,5 +1,5 @@
 """The brain service: the ranked search of the project brain, the read of one entry, and the local
-tier that answers while `valkey-roadmap` does not (#4671, ADR 0023).
+tier that answers while `valkey-roadmap` does not (#4671, ADR 0072 item 4).
 
 The brain index of the alternatives results (`devops_cli.roadmap.brain_index`) holds one hash for
 the check of each item of a repository. The CLI, the MCP domain and the job toolsets read it
@@ -19,7 +19,7 @@ through this module, so the rank, the fallback and the repository scope live in 
   `roadmap.state.url`, as on a workstation, has no shared tier and reads the local tier alone.
 
 **Fail soft.** Each read of the index gives None while the store does not answer, and no command
-raises (ADR 0023 section 2).
+raises (ADR 0071 item 4).
 """
 
 from __future__ import annotations

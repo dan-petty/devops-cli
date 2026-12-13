@@ -448,12 +448,12 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "entries of the audit stream of one repository, which bounds the memory of the store",
     ),
-    "CONST_ROADMAP_BRAIN_ITEM_MAX_REFS": ("kept", "references of one item entry (ADR 0023)"),
-    "CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR": ("kept", "near items of one item entry (ADR 0023)"),
+    "CONST_ROADMAP_BRAIN_ITEM_MAX_REFS": ("kept", "references of one item entry (ADR 0072 item 1)"),
+    "CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR": ("kept", "near items of one item entry (ADR 0072 item 1)"),
     "CONST_ROADMAP_BRAIN_ITEM_MAX_USES": ("kept", "used entries that one item entry names"),
     "CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS": (
         "window",
-        "the brain digest of one check (ADR 0023); a quarter of the ADR cap",
+        "the brain digest of one check (ADR 0071 item 1); a quarter of the ADR cap",
     ),
     "DEFAULT_ROADMAP_RETITLE_LIMIT": ("setting", "items that one retitle run examines"),
     "CONST_ROADMAP_RETITLE_FORMS_CACHE_SIZE": (

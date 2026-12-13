@@ -4,7 +4,7 @@ date: 2026-11-11
 decision-makers: [owner]
 issue: 4884
 amends: ["0012", "0023"]
-amended-by: ["0048"]
+amended-by: ["0048", "0072"]
 body-hash: 3b9e0fdb9df4c5161b4bf2214aaee6b3bb297212b11081379c2d6f09d7205636
 ---
 
@@ -109,3 +109,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-12-04: Fact out of date: `Static Analysis` runs the pre-commit hook `docs-check` through `make lint`, not the `docs` row of `devops ci` (#8127).
 
 2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision through `pages.yml` (#5254).
+
+2026-12-13: Amended by ADR 0072, section 2.

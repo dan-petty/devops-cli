@@ -1,4 +1,7 @@
-"""Decision point `brain.merge_same_need` (ADR 0023, ADR 0044, #4687)."""
+"""Decision point `brain.merge_same_need` (ADR 0044, #4687).
+
+ADR 0071 item 7 keeps only the point `brain.reference_relevance`.
+"""
 
 from __future__ import annotations
 

@@ -3038,14 +3038,14 @@ CONST_VALKEY_TLS_SCHEME: Final[str] = "valkeys"
 # The one query key that a Valkey URL can hold: the database, as in `valkey://example.com/?db=2`
 CONST_VALKEY_URL_QUERY_KEYS: Final[frozenset[str]] = frozenset({"db"})
 
-# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0023 section 6): the tool
-# facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is part of
-# the prefix, so a reader of a new version never reads a key of an older one.
+# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0071 items 3 and 6): the
+# tool facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is
+# part of the prefix, so a reader of a new version never reads a key of an older one.
 CONST_VALKEY_BRAIN_PREFIX: Final[str] = "valkey:brain:v1"
 CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
 
-# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0023 section 3).
+# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0072 item 1).
 # Each item, tool and reference entry and the audit stream expire 45 days after their last write.
 # One sync copies at most 500 changed issues, and the stream keeps about 10,000 entries. An item
 # entry holds at most 3 references, 5 near items and 10 used entries.
@@ -3056,7 +3056,7 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
 CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
-# (#4682, ADR 0023 section 1). The cut takes whole entries.
+# (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 # Hidden marker placed on the per-repository project brain tracker issue (#4687).
 CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
@@ -4020,7 +4020,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 44 ADRs in force keep newest ADR 0069 at 143 tokens of options; the cap keeps at least a 1000-token margin.
+# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,058 tokens in total; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
