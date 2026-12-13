@@ -43,8 +43,19 @@ The `mcp-server` Deployment SHALL read Argo CD and Grafana URL settings from the
 - **THEN** key `DEVOPS_CLI_ARGOCD_TOKEN` reads keyring `argocd_mcp_token` and is optional.
 
 #### Scenario: The live tool reads Argo CD
-- **WHEN** an agent runs `devops k8s mcp-server-check` after dan-petty/homelab#1431 is synced and the token is pushed
-- **THEN** the row `argo_cd_applications_list` is ok and the check exits 0.
+- **WHEN** an agent runs `devops k8s mcp-server-check` after Argo CD synced dan-petty/homelab PR #1433 (merge commit `42101837`) and the token is pushed
+- **THEN** the row `argo_cd_applications_list` is ok and lists Application `argocd`, and the check exits 0. A list with no row of an Application does not pass, because Argo CD answers HTTP 200 with no items when RBAC filters each Application.
+
+#### Scenario: The token cannot sync
+- **WHEN** an agent sends one sync request for Application `devops` with the token of the account `mcp-server`
+- **THEN** Argo CD answers HTTP 403.
+
+### Requirement: Grafana token source
+The push SHALL take the Grafana token of Secret `devops/mcp-server` from the credential `grafana.mcp_token`, the token of a Grafana service account with role Viewer, and never from `grafana.token`, the token of the Admin service account `devops-cli`.
+
+#### Scenario: The Grafana token source
+- **WHEN** `uv run pytest -q tests/commands/k8s/test_k8s_mcp_server_check.py -k secrets_and_manifest` reads the table of Secret `devops/mcp-server`
+- **THEN** key `DEVOPS_CLI_GRAFANA_TOKEN` reads keyring `grafana_mcp_token` and is optional.
 
 ### Requirement: Cluster tool probe
 The command `devops k8s mcp-server-check` SHALL call `k8s_status`, `k8s_pods`, `argo_cd_applications_list`, `grafana_dashboards_list` and `prometheus_query` (with `expr` `vector(1)`), exit non-zero when one returns a settings error, and exit 0 when all five return data, the service account cannot delete pods and the service account can get `pods/log`.

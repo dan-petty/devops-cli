@@ -4,6 +4,8 @@
 
 - **A credential of its own.** `argocd.mcp_token` holds the token of the account `mcp-server`. The table of Secret `devops/mcp-server` reads it, and `argocd.token` stays the token of the workstation.
 - **The token comes from the Argo CD CLI.** `argocd --core account generate-token --account mcp-server` signs the token in the process with the server key, through the kube credentials of the operator. It needs no admin password. The output goes through a pipe into `devops config set --from-file -`, so no agent sees it.
+- **A Grafana credential of its own, empty by default.** `grafana.mcp_token` holds a token of a service account with role Viewer. No command makes that token: the anonymous user of Grafana already reads the dashboards, so the key stays optional. `grafana.token` stays the token of the workstation, which devops-cli mints for the Admin service account `devops-cli`.
+- **Token IDs and deletion.** Each token gets an ID with the time it was made. The token does not expire, and an account can make and delete its own tokens even when its role does not allow `update` on accounts (argo-cd v3.6.6 `server/account/account.go`). So the README commands delete each other token of the account after the check passes, which also removes tokens that a holder of an exposed token made.
 - **A context overlay with no credential.** `argocd --core` reads the namespace of the kube context, and the context of a workstation may name another namespace. A temporary kubeconfig file adds a context with namespace `argocd` that names the cluster and user of the current context, and `KUBECONFIG` merges it. The user kubeconfig is not changed.
 
 ## Rejected alternatives

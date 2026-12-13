@@ -73,6 +73,11 @@ class Credential:
 CREDENTIALS: tuple[Credential, ...] = (
     Credential("grafana.token", "Grafana API token (stored in OS keyring)"),
     Credential("grafana.password", "Grafana admin password (stored in OS keyring)"),
+    Credential(
+        "grafana.mcp_token",
+        "Token of a Grafana service account with role Viewer, which `devops k8s push-secrets` "
+        "writes to key DEVOPS_CLI_GRAFANA_TOKEN of Secret devops/mcp-server (stored in OS keyring)",
+    ),
     Credential("argocd.token", "ArgoCD API token (stored in OS keyring)"),
     Credential("argocd.password", "ArgoCD admin password (stored in OS keyring)"),
     Credential(

@@ -2417,7 +2417,7 @@ class ToolMessages:
 @dataclass(frozen=True)
 class ArgoMessages:
     url_not_configured: str = "ArgoCD URL not configured. Run: devops config set argocd.url <url>"
-    token_refused_no_password: str = "Argo CD refused the stored token (argocd.token) with HTTP {status}, and no admin password (argocd.password) is stored to get a new token. Run: devops k8s sync-secrets"
+    token_refused_no_password: str = "Argo CD refused the stored token (argocd.token) with HTTP {status}, and no admin password (argocd.password) is stored to get a new token. On a workstation, run: devops k8s sync-secrets. In the MCP server pod, the token is argocd.mcp_token of the account mcp-server: make it with the commands of k8s/README.md (Cluster Secrets)."
     new_token_refused: str = "Argo CD refused the new token from the admin session with HTTP {status}. Make sure that argocd.password is the admin password of {url}."
     request_failed: str = "The Argo CD request to {url} failed with HTTP {status}."
     no_apps_found: str = "No ArgoCD applications found."
