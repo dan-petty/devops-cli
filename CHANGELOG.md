@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.341.1](https://github.com/dan-petty/devops-cli/compare/v0.341.0...v0.341.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **telemetry:** count a command when SIGTERM follows its claim ([1cd29d8](https://github.com/dan-petty/devops-cli/commit/1cd29d807ab42cd8baa939a80b0cdd32dba6b0d9))
+* **telemetry:** count a command when SIGTERM follows its claim ([#9722](https://github.com/dan-petty/devops-cli/issues/9722)) ([1cd29d8](https://github.com/dan-petty/devops-cli/commit/1cd29d807ab42cd8baa939a80b0cdd32dba6b0d9))
+
 ## [0.341.0](https://github.com/dan-petty/devops-cli/compare/v0.340.11...v0.341.0) (2026-12-13)
 
 
