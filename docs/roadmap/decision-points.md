@@ -16,7 +16,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 
 ### `brain.reference_relevance`
 
-- **Resolver chain.** `model`, `fallback` (runs only on public repositories; private repositories skip per ADR 0023 section 7).
+- **Resolver chain.** `model`, `fallback` (runs only on public repositories; private repositories skip per ADR 0071 item 7).
 - **Questions.** Single `Noul` question `off_need` (`src/devops_cli/roadmap/references/relevance.py`).
 - **Evidence.** Length-capped item need, candidate path, description, license, and matched symbols.
 - **Cuts file.** `src/devops_cli/roadmap/references/reference_relevance_cuts.json`.
@@ -62,6 +62,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Cuts file.** `src/devops_cli/roadmap/brain_merge_same_need_cuts.json`.
 - **Bands.** `continue` keeps entries apart; `review` forwards to consolidate judge; `flag` forwards and logs.
 - **Mode now.** `shadow`.
+- **Record.** No record in force keeps this point: ADR 0071, item 7, keeps only `brain.reference_relevance`. No production caller asks the point, and #9689 removes it.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
 
 ### `brain.entry_quality`
@@ -72,6 +73,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Cuts file.** `src/devops_cli/roadmap/brain_entry_quality_cuts.json`.
 - **Bands.** `continue` keeps deterministic score outcome; `review` flags for weekly improve; `flag` flags and logs.
 - **Mode now.** `shadow`.
+- **Record.** No record in force keeps this point: ADR 0071, item 7, keeps only `brain.reference_relevance`. No production caller asks the point, and #9689 removes it.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
 
 ### `implement.repair_rounds`

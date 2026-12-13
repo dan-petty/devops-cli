@@ -11,7 +11,10 @@ from devops_cli.ai.rag.retriever import SemanticRetriever
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.qdrant import serving_qdrant
 
-pytestmark = pytest.mark.usefixtures("keyring_store")
+pytestmark = [
+    pytest.mark.usefixtures("keyring_store"),
+    pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection"),
+]
 
 
 def test_the_collection_search_span_stays_under_the_query_span(
@@ -20,7 +23,9 @@ def test_the_collection_search_span_stays_under_the_query_span(
     """The single Qdrant search span is a child of the query span."""
     with serving_qdrant(collections=["devops_rag"]) as served:
         qdrant = QdrantClient(served.url, api_key="test-key", timeout=5.0)
-        SemanticRetriever(qdrant=qdrant, embedder=embedder).search("retry policy")
+        SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag").search(
+            "retry policy"
+        )
 
     spans = otlp.spans
     (query_span,) = [span for span in spans if span.name == "ai.rag.search"]

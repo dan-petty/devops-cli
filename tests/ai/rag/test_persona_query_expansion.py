@@ -29,8 +29,9 @@ _QUERY = "retry policy"
 def test_a_persona_search_embeds_the_terms_of_its_persona(
     qdrant: Any, embedder: Any, persona: str, expanded: str
 ) -> None:
-    SemanticRetriever(qdrant=qdrant, embedder=embedder).retrieve_context_for_persona(
-        _QUERY, persona=persona
-    )
+    qdrant.ensure_collection("devops_rag", 4)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+
+    retriever.retrieve_context_for_persona(_QUERY, persona=persona)
 
     assert embedder.recorded_texts == [(expanded, True)]
