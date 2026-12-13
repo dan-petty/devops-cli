@@ -86,6 +86,17 @@ spec:
         !variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         size(object.spec.template.spec.initContainers) > 0
+    # The rows infra-plan and infra-apply (#9286). Their pods reach the cluster nodes over SSH, so
+    # they alone carry the SSH egress label, the key volume, its mount and its variable. The
+    # component of the pod is the component of the row, `roadmap-<row>` (ADR 0022): a component of
+    # `infra` would break the lookup of the pod by `roadmap-<row>` of the Service.
+    - name: infraRow
+      expression: >-
+        variables.phases && has(object.spec.template.metadata) &&
+        has(object.spec.template.metadata.labels) &&
+        "app.kubernetes.io/component" in object.spec.template.metadata.labels &&
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] in
+        ["roadmap-infra-plan", "roadmap-infra-apply"]
   validations:
     - expression: >-
         (size(object.spec.template.spec.containers) == 1 &&
@@ -147,11 +158,15 @@ spec:
         "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY", "OPENSPEC_NO_UPDATE_CHECK",
         "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY",
         "DEVOPS_CLI_ROADMAP_STAGE_JOB", "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE",
-        "DEVOPS_CLI_VALKEY_USER", "DEVOPS_CLI_ROADMAP_STATE_USER"] &&
+        "DEVOPS_CLI_VALKEY_USER", "DEVOPS_CLI_ROADMAP_STATE_USER",
+        "ANSIBLE_SSH_PRIVATE_KEY_FILE"] &&
         (e.name != "DEVOPS_CLI_CONFIG" || (has(e.value) && e.value == "/config/devops-cli.yaml")) &&
         (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
-        (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")))))
-      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml, DEVOPS_CLI_CONFIG_OVERRIDE at /config/overrides.yaml, and DEVOPS_CLI_DATA_DIR at /home/devops/.data.
+        (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")) &&
+        (e.name != "ANSIBLE_SSH_PRIVATE_KEY_FILE" ||
+        (variables.infraRow && c.name == "agent" && has(e.value) &&
+        e.value == "/home/devops/.ssh/id_ed25519")))))
+      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml, DEVOPS_CLI_CONFIG_OVERRIDE at /config/overrides.yaml, DEVOPS_CLI_DATA_DIR at /home/devops/.data, and ANSIBLE_SSH_PRIVATE_KEY_FILE at /home/devops/.ssh/id_ed25519 on agent of an infra row.
       reason: Forbidden
     # Every Job of the Service runs the runner image (#6417). The repository alone, or followed by
     # a tag or a digest: a bare prefix would admit `runner-evil`.
@@ -252,6 +267,9 @@ spec:
         (variables.phases &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||
+        (variables.infraRow && v.name == "infra-ssh-key" && has(v.secret) &&
+        v.secret.secretName == "infra-ssh-key" && has(v.secret.defaultMode) &&
+        v.secret.defaultMode == 256 && has(v.secret.optional) && v.secret.optional) ||
         (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
         size(v.projected.sources) == 2 &&
         has(v.projected.sources[0].configMap) &&
@@ -262,7 +280,7 @@ spec:
         (variables.planner && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
         has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides) and, for a planner run Job, repo (claim roadmap-service-home, read only).
+      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row) and, for a planner run Job, repo (claim roadmap-service-home, read only).
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
@@ -278,10 +296,13 @@ spec:
         (c.name != "publish" || (has(m.readOnly) && m.readOnly))) ||
         (m.name == c.name + "-tmp" && m.mountPath == "/tmp") ||
         (m.name == c.name + "-home" && m.mountPath == "/home/devops") ||
+        (variables.infraRow && m.name == "infra-ssh-key" &&
+        m.mountPath == "/home/devops/.ssh" && c.name == "agent" &&
+        has(m.readOnly) && m.readOnly) ||
         (m.name == "config" && m.mountPath == "/config" && has(m.readOnly) && m.readOnly))) &&
         c.volumeMounts.exists(m, m.name == "run") &&
         (c.name == "agent" || c.volumeMounts.exists(m, m.name == "state")))
-      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, and config at /config read only, with no subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
+      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, and infra-ssh-key at /home/devops/.ssh read only on agent of an infra row, with no subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
       reason: Forbidden
     - expression: >-
         (!has(object.spec.template.spec.hostNetwork) || !object.spec.template.spec.hostNetwork) &&
@@ -320,6 +341,16 @@ spec:
         !has(object.spec.template.metadata.labels) ||
         !("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels)
       message: The pod template must not carry the workflows.argoproj.io/workflow label.
+      reason: Forbidden
+    # `runner-infra-ssh-egress` admits TCP 22 to the cluster nodes to the pods with this label
+    # (#9286), so only a pod of an infra row carries it, and only as `infra-ssh`.
+    - expression: >-
+        !has(object.spec.template.metadata) ||
+        !has(object.spec.template.metadata.labels) ||
+        !("roadmap.devops-cli/egress" in object.spec.template.metadata.labels) ||
+        (variables.infraRow &&
+        object.spec.template.metadata.labels["roadmap.devops-cli/egress"] == "infra-ssh")
+      message: Only the pod of an infra row may carry the roadmap.devops-cli/egress label, and only as infra-ssh.
       reason: Forbidden
     # Every Job of the Service runs at the batch priority class (`preemptionPolicy: Never`) so a
     # pending service pod can preempt it after a node loss (#5013), and no nodeName skips the

@@ -311,9 +311,10 @@ INFRA_SHARE: Final = 0.20
 # roadmap-brain and roadmap-resolve (#9542). The container `agent` of
 # a phased Job, the container `runner` of a one-container runner pod and the other pods that run a
 # coding agent stay out, because their logs hold the output of tests, which can hold copies of
-# result lines. Of the runner Jobs, only the docs-audit Job writes a result line, from `prepare`
-# and `publish` (#8889), which the selector reads; its `failed` line from `agent` when a check
-# tool fails stays out. The Service logs the result line of a fix-checks or implement runner Job
+# result lines. Of the runner Jobs, the docs-audit Job writes a result line from `prepare` and
+# `publish` (#8889), and the infra-apply Job writes its `infra_apply` line from `publish` (#9286),
+# which the selector reads; the `failed` line of docs-audit from `agent`, when a check tool fails,
+# stays out. The Service logs the result line of a fix-checks or implement runner Job
 # itself. A stream that OpenTelemetry exports has no label `namespace`, so no line counts twice
 # (#5556).
 RESULT_LINE_SELECTOR: Final = (

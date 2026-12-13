@@ -57,7 +57,6 @@ from pydantic import ValidationError
 from devops_cli.config.settings import InfraRepoConfig, Settings
 from devops_cli.core import clock
 from devops_cli.core.caller import agent_tool, in_mcp_call, is_agent_caller
-from devops_cli.crypto.ssh_keys import find_newest_key
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.infra import InfraApplyRefusedError, InfraReadError
@@ -71,6 +70,7 @@ from devops_cli.infra.ansible_facts import (
     read_config,
     read_inventory,
 )
+from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.nodes import Cluster, CnpgCluster, parse_node
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.plan import (
@@ -379,10 +379,17 @@ def apply_saved_plan(
     request: ApplyRequest,
     *,
     approve: Callable[[InfraPlan], bool],
+    record: bool = True,
+    hold_checked: bool = False,
 ) -> ApplyReport:
     """Apply the saved plan of `request` to the hosts of the repo, after `approve` says yes, and
     record the audit record and the metric of the apply. A refusal raises after its record; a stop
     gives the report with the result `stopped`.
+
+    With `hold_checked`, the caller checked that `origin` holds the commit, as `prepare` does in the
+    phased form, so the apply makes no fetch and no check of the hold. With `record` false, the
+    caller writes the audit record, the metric and the `infra_apply` line itself, as `publish` does
+    in the phased form.
 
     Raises:
         InfraAccessRefusedError: an agent applies on a repo below the level that the plan needs.
@@ -417,6 +424,8 @@ def apply_saved_plan(
             left_out_alerts=tuple(progress.left_out_alerts),
             started=started,
             duration_seconds=round(clock.monotonic() - start, 3),
+            changed=progress.changed,
+            retries=progress.retries,
             folder=str(progress.folder) if progress.folder else None,
         )
 
@@ -447,24 +456,28 @@ def apply_saved_plan(
             )
             if not approve(plan):
                 raise _refused(ERRORS.infra.apply_not_approved.format(id=plan.id))
-            result = _apply(target, entry, settings, plan, caller, apply_id, progress)
+            result = _apply(
+                target, entry, settings, plan, caller, apply_id, progress, hold_checked=hold_checked
+            )
         except BaseException as exc:
             kind = ApplyResult.STOPPED if progress.changing else ApplyResult.REFUSED
             reason = exc.message if isinstance(exc, DevOpsCLIError) else mask_secrets(repr(exc))
+            if record:
+                record_apply(
+                    report(kind, reason),
+                    item=request.item,
+                    changed=progress.changed,
+                    retries=progress.retries,
+                )
+            raise
+        done = report(*result)
+        if record:
             record_apply(
-                report(kind, reason),
+                done,
                 item=request.item,
                 changed=progress.changed,
                 retries=progress.retries,
             )
-            raise
-        done = report(*result)
-        record_apply(
-            done,
-            item=request.item,
-            changed=progress.changed,
-            retries=progress.retries,
-        )
         return done
 
 
@@ -476,13 +489,17 @@ def _apply(
     caller: Caller,
     apply_id: str,
     progress: _Progress,
+    *,
+    hold_checked: bool = False,
 ) -> tuple[ApplyResult, str | None]:
     """The steps of the apply after the plan checks: the commit, the export, the host keys, the
-    health before, then the hosts. The export is removed after the last step."""
+    health before, then the hosts. The export is removed after the last step. With `hold_checked`,
+    the caller checked the hold and the apply makes no fetch."""
     tool = ansible_tool()
     if not tool.installed:
         raise InfraReadError(ERRORS.infra.tool_missing)
-    check_commit(target, plan, caller, entry.agent_access)
+    if not hold_checked:
+        check_commit(target, plan, caller, entry.agent_access)
     applies = plans_folder(target.repo) / plan.id / APPLIES_FOLDER
     applies.mkdir(parents=True, exist_ok=True, mode=_PRIVATE)
     folder = applies / apply_id
@@ -544,7 +561,7 @@ def _prepare(
         playbook=plan.playbook,
         sources=sources,
         tags=plan.tags,
-        key=find_newest_key(settings.ssh.key_dir, prefix=entry.ssh_key_prefix),
+        key=infra_private_key(settings, entry.ssh_key_prefix),
         collections=install_collections(tool, project),
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),

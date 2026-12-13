@@ -805,7 +805,10 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
     ),
     JobResultContract(
         job=RoadmapJob.INFRA_APPLY,
-        source="Each apply run of `devops infra apply`.",
+        source=(
+            "Each apply run of `devops infra apply`, or the `publish` phase of its runner Job "
+            "(#9286)."
+        ),
         results="`applied`, `failed`",
         counts_and_names="`hosts`, `changed`, `retries`, `seconds`, `playbook`",
     ),

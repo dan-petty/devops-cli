@@ -104,7 +104,7 @@ CREDENTIALS: tuple[Credential, ...] = (
         "infra.ssh_private_key",
         "OpenSSH private key of the infra SSH key, which `devops k8s push-secrets` writes to key "
         "id_ed25519 of Secret devops/infra-ssh-key for the Ansible runs of the infra-drift "
-        "Workflow (stored in OS keyring)",
+        "Workflow and of the agent container of the infra rows (stored in OS keyring)",
     ),
     Credential(
         "github.release_app_private_key",
