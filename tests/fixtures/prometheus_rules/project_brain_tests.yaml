@@ -21,8 +21,8 @@ tests:
               severity: warning
               task: repair
             exp_annotations:
-              summary: "Project brain task repair has not succeeded for over 26 hours"
-              description: "The daily project brain upkeep task repair has no successful run within the last 26 hours on job roadmap-brain. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
+              summary: "Project brain task repair has not started or succeeded for over 26 hours"
+              description: "The daily project brain upkeep task repair has not started or succeeded within the last 26 hours on job roadmap-brain. The gauge holds the process start time until the first successful run. Inspect CronWorkflow brain-daily logs in Loki (k8s/README.md, Alerting)."
 
   - name: BrainTaskLate stays quiet while task succeeds within 26h and ignores workstation job
     interval: 5m

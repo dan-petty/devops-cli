@@ -847,7 +847,9 @@ BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS = Instrument(
     "devops_cli_brain_task_last_success_timestamp_seconds",
     InstrumentKind.GAUGE,
     "s",
-    "Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task",
+    "Unix timestamp of the last successful run of each project brain upkeep task (#4687), by "
+    "task. Before the first successful run of the task, the gauge holds the process start time "
+    "(#9153)",
 )
 BRAIN_ENTRIES_CHANGED_TOTAL = Instrument(
     "devops_cli_brain_entries_changed_total",

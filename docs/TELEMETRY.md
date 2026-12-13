@@ -78,9 +78,8 @@ the last sample of its series is refused. The `/metrics` scrape gets no such sam
 The Service starts each label set of its counters at zero (#3495), and disables
 `_created` series at start through `prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
-no `_created` line. The exception is
-`devops_cli_service_identity_refused_total`: its label set starts with the
-first refusal. A pod loses a count that it makes before its first scrape, because
+no `_created` line. The identity refusal counter starts at zero for the identity of
+the App (#9153). A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row` and `result`.
@@ -232,7 +231,7 @@ writes by name.
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
 | `devops_cli_brain_first_reads_total` | Counter | `1` | First brain reads of alternatives checks (#7388) and items whose first entry brain-sync wrote (#4676), by row and result (answered, partial or none for a check read; no result label for a sync count). |
 | `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
-| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. |
+| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. Before the first successful run of the task, the gauge holds the process start time (#9153). |
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
 | `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
 | `devops_cli_brain_undurable_entries` | Gauge | `1` | Missing insights observed in tracker comments but absent from Valkey (#4687), by repo. |
