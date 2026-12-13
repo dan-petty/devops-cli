@@ -761,7 +761,7 @@ def _run_child(
     cmd: list[str],
     *,
     own_session: bool,
-    input: str | None = None,
+    input: str | bytes | None = None,
     capture_output: bool = False,
     timeout: float | None = None,
     **kwargs: Any,
@@ -1383,6 +1383,9 @@ class DefaultProcessRunner:
         )
         pin = _github_pin(full_cmd, env)
         _pin(pin, sub_env)
+        # `Popen.communicate` takes bytes when the caller reads the output as bytes, and a body
+        # that the caller writes is text (#9476).
+        body = input.encode("utf-8") if input is not None and not text else input
 
         with (
             trace_span(
@@ -1395,7 +1398,7 @@ class DefaultProcessRunner:
                 proc = _run_child(
                     full_cmd,
                     own_session=pin is not None and pin.session,
-                    input=input,
+                    input=body,
                     cwd=cwd,
                     env=sub_env,
                     capture_output=capture_output,

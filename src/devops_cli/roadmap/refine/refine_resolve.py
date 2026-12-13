@@ -437,9 +437,7 @@ def _path_source_holds_quote(
     src: str,
     stripped_quote: str,
     *,
-    read_git_file: Callable[[Path, str, str], str | None],
-    source: Path,
-    sha: str,
+    read_blob: Callable[[str], str | None],
 ) -> str | None:
     matched = _PATH_LINE_RE.match(src.strip())
     if matched is None:
@@ -447,7 +445,7 @@ def _path_source_holds_quote(
     path = matched.group("path")
     if path.startswith("/") or ".." in Path(path).parts:
         return None
-    content = read_git_file(source, sha, path)
+    content = read_blob(path)
     if content is None:
         return None
     start_s = matched.group("start")
@@ -475,12 +473,11 @@ def verify_resolve_quote(
     quote: str | None,
     sources: Sequence[str],
     *,
-    read_git_file: Callable[[Path, str, str], str | None],
-    source: Path,
-    sha: str,
+    read_blob: Callable[[str], str | None],
     comments: Sequence[IssueComment],
 ) -> tuple[str, str] | None:
-    """Verify `quote` matches a tracked file at `(source, sha)` or a trusted author comment.
+    """Verify `quote` matches a tracked file at the commit of `read_blob` or a trusted author
+    comment.
 
     Returns `(verified_source_ref, verified_quote)` or None.
     """
@@ -488,9 +485,7 @@ def verify_resolve_quote(
     if not stripped_quote:
         return None
     for src in sources:
-        if matched_ref := _path_source_holds_quote(
-            src, stripped_quote, read_git_file=read_git_file, source=source, sha=sha
-        ):
+        if matched_ref := _path_source_holds_quote(src, stripped_quote, read_blob=read_blob):
             return matched_ref, stripped_quote
     for comment in comments:
         if comment_ref := _comment_holds_quote(comment, stripped_quote):

@@ -102,6 +102,15 @@ def test_run_subprocess_runs_in_the_runtime_root() -> None:
     assert (proc.returncode, proc.stdout.strip()) == (0, "/run")
 
 
+def test_run_encodes_a_text_input_when_text_is_false() -> None:
+    """A caller that starts a child in bytes mode gives its text `input` as it is, and the runner
+    encodes it, because `Popen.communicate` takes bytes in that mode (#9476)."""
+    with faked_children(return_value=subprocess.CompletedProcess(["cat"], 0, b"a\r\n", b"")) as run:
+        proc = run_subprocess(["cat"], input="a\r\n", text=False)
+
+    assert (proc.stdout, run.call_args.kwargs["input"]) == (b"a\r\n", b"a\r\n")
+
+
 def test_terminate_process_group_guards_and_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None:
     """Verify terminate_process_group guards against PID <= 1, self, and signals group or process."""
     import os
