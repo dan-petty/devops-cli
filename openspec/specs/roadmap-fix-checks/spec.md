@@ -6,7 +6,7 @@ How the roadmap step `fix-checks` repairs failed checks on pull requests: bounds
 ## Requirements
 
 ### Requirement: The step admits only bot pull requests and enforces bounds
-The step `fix-checks` SHALL judge only open bot pull requests. It SHALL stop on an `owner/*` label of the pull request or the item, but not on the Service's own `owner/service`. When an expected head is given, the step SHALL skip when the remote head differs. It SHALL enforce a soft cap of 3 rounds (more while the errors fall), a hard cap of 5 rounds, and at most 3 heads with a failed check per pull request.
+The step `fix-checks` SHALL judge only open bot pull requests. It SHALL stop on an `owner/*` label of the pull request or the item, but not on the Service's own `owner/service`. When an expected head is given, the step SHALL skip when the remote head differs. It SHALL enforce a soft cap of `roadmap.fix_checks.soft_cap_rounds` rounds (3 by default, more while the errors fall), a hard cap of 5 rounds, and at most 3 heads with a failed check per pull request.
 
 #### Scenario: A pull request with an owner label stops
 - **WHEN** `fix-checks` runs on a pull request with an `owner/human` or `owner/agent` label
@@ -448,3 +448,10 @@ After the push of a repair, the step SHALL upsert its marked comment for the che
 #### Scenario: The files of a repair
 - **WHEN** the step pushes a repair that changes `src/sample.py`
 - **THEN** the comment of the step names the file
+
+### Requirement: The cluster ConfigMap names the soft cap setting
+The comment of `roadmap.fix_checks` in `k8s/devops/configmap.yaml` SHALL name `roadmap.fix_checks.soft_cap_rounds`, its default of 3 and its hard cap of 5, and the file SHALL set no value for it.
+
+#### Scenario: The ConfigMap renders with the comment
+- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files` runs, and `git grep -n -F 'roadmap.fix_checks.soft_cap_rounds' -- k8s/devops/configmap.yaml` runs
+- **THEN** the hook exits 0 with `kubeconform (rendered product base k8s/devops)` passed, and the grep prints one line, the comment of the block `fix_checks`

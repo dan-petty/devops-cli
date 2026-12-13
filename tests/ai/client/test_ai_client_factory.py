@@ -73,7 +73,7 @@ def test_build_agent_with_client_override_model() -> None:
     test_model = TestModel()
     set_llm_client_override(test_model)
     try:
-        agent = build_agent("some-model-string", task="chat")
+        agent = build_agent("some-model-string", task="chat", name="test_agent")
         assert agent.model is test_model
     finally:
         reset_llm_client_override()

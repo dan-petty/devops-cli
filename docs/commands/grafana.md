@@ -111,16 +111,18 @@ devops grafana dashboards sync [OPTIONS]
 
 ### `devops grafana dashboards lint`
 
-**Statically check dashboard JSON for layout, query, and binding defects.**
+**Check dashboard JSON for layout, query, and binding defects.**
 
-Statically check dashboard JSON for layout, query, and binding defects.
+Check dashboard JSON for layout, query, and binding defects.
 
-Catches overlapping panels, duplicate ids, unbound datasources, malformed PromQL, and a
-uid two dashboards share before a dashboard reaches Grafana, where the only symptom is a
-blank, wrong, or overwritten dashboard. With no path, lints the environment and the
-product dashboard folders together, so a uid that two folders share is an error too.
-A dashboard with a `gnetId` or the tag `upstream` is an upstream copy: it gets no color,
-fill or unit finding.
+The lint is static unless `--live` is set. It catches overlapping panels, duplicate ids,
+unbound datasources, malformed PromQL, and a uid two dashboards share before a dashboard
+reaches Grafana, where the only symptom is a blank, wrong, or overwritten dashboard. With
+no path, lints the environment and the product dashboard folders together, so a uid that
+two folders share is an error too. A dashboard with a `gnetId` or the tag `upstream` is an
+upstream copy: it gets no color, fill or unit finding. With `--live`, the lint also reads
+the label names of each `devops_cli_` metric from Prometheus and reports each `=` or `=~`
+matcher on a label that the metric does not have.
 
 ```bash
 devops grafana dashboards lint [OPTIONS] <paths>
@@ -137,8 +139,10 @@ devops grafana dashboards lint [OPTIONS] <paths>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+| `--live` | `boolean` | - | Read the label names of each devops_cli_ metric from Prometheus and report each `=` or `=~` matcher on a label that the metric does not have. Needs prometheus.url. Sends no request under --dry-run. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops grafana dashboards generate`
 

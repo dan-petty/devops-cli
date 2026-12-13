@@ -1814,8 +1814,14 @@ class TfMessages:
     blast_radius_summary: str = "{address} impacts {impact} address(es); depends on {depends}."
     state_unavailable: str = "State unavailable (run tofu init)."
     drift_in_sync: str = "✓ Configuration and state agree on all {count} resource(s)."
-    drift_summary: str = "{drifted} drifted, {synced} in sync."
-    drift_plan_changes: str = "OpenTofu refresh-only plan reported changes."
+    drift_summary: str = "{drifted} drifted, {ignored} ignored, {synced} in sync."
+    drift_plan_changes: str = "The refresh-only plan changes these outputs: {outputs}."
+    drift_ignored_reason: str = (
+        "only {attributes} changed. The provider {provider} keeps a different value for each "
+        "token (integrations/terraform-provider-github#3694)."
+    )
+    drift_ignored: str = "Ignored: {reason}"
+    converge_drift_ignored: str = "  ignored drift: {address}: {reason}"
     drift_failed_checks: str = "Failed checks ({count}): {checks}"
     drift_unknown_checks: str = "Unknown checks ({count}): {checks}"
     init_success: str = "✓ OpenTofu initialization successful."
@@ -2417,7 +2423,7 @@ class ToolMessages:
 @dataclass(frozen=True)
 class ArgoMessages:
     url_not_configured: str = "ArgoCD URL not configured. Run: devops config set argocd.url <url>"
-    token_refused_no_password: str = "Argo CD refused the stored token (argocd.token) with HTTP {status}, and no admin password (argocd.password) is stored to get a new token. Run: devops k8s sync-secrets"
+    token_refused_no_password: str = "Argo CD refused the stored token (argocd.token) with HTTP {status}, and no admin password (argocd.password) is stored to get a new token. On a workstation, run: devops k8s sync-secrets. In the MCP server pod, the push fills argocd.token from argocd.mcp_token, the token of the account mcp-server: make it with the commands of k8s/README.md (Cluster Secrets)."
     new_token_refused: str = "Argo CD refused the new token from the admin session with HTTP {status}. Make sure that argocd.password is the admin password of {url}."
     request_failed: str = "The Argo CD request to {url} failed with HTTP {status}."
     no_apps_found: str = "No ArgoCD applications found."
@@ -4557,6 +4563,8 @@ class RoadmapMessages:
         "and exits 0."
     )
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
+    infra_plan_phase_needs_work: str = "A phase of infra-plan runs only with --work <folder>."
+    infra_apply_phase_needs_work: str = "A phase of infra-apply runs only with --work <folder>."
     # `devops roadmap inbox` (#2915).
     inbox_title: str = (
         "Waiting for an agent or a person in {repo}. The age is the time since the last update."

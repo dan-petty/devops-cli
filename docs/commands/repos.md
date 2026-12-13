@@ -129,8 +129,13 @@ iteration branches.
 
 Setup:
 1. Set the keyring token: devops config set gitea.token
+   The token needs the scopes write:repository, write:organization and write:user.
 2. Connect to Gitea: devops repos gitea connect
 3. Configure remotes: devops repos remotes
+
+You can run the command again: a second run changes nothing. When a seed push fails, the
+table shows "failed", the command prints the last lines of the git output and exits 1. The
+hooks of the clone run on that push, as on any push.
 
 Traffic passes Cloudflare Access through the homelab-public-ip-bypass policy.
 Push iteration branches to Gitea with: git push -u gitea \<topic\>

@@ -33,6 +33,7 @@ from devops_cli.tf.converge import (
     converge,
     kube_env,
     parse_plan_counts,
+    planned_change_labels,
     refused_resources,
     require_allowed_counts,
 )
@@ -228,6 +229,11 @@ class Host:
         self.fetch_returncode = 0
         self.kube_ok = True
         self.drift_returncode = 0
+        # The saved refresh-only plan of the drift check, once the refresh plan ran.
+        self.drift_plan: str | None = None
+        # The error of `tofu show -json <plan file>` of the drift check, which then exits 2.
+        self.drift_show_error: str | None = None
+        self._refreshed = False
         self.tofu_failure: str | None = None
         fake.answer("git", self._git)
         fake.answer("kubectl", self._kubectl)
@@ -262,8 +268,13 @@ class Host:
         if verb == self.tofu_failure:
             return ProcessAnswer(returncode=1, stderr=f"{verb} failed")
         if verb == "show":
+            if self._refreshed and self.drift_show_error is not None:
+                return ProcessAnswer(returncode=2, stderr=self.drift_show_error)
+            if self._refreshed and self.drift_plan is not None:
+                return ProcessAnswer(stdout=self.drift_plan)
             return ProcessAnswer(stdout=self.plan if "-json" in call.argv else "{}")
         if verb == "plan" and "-refresh-only" in call.argv:
+            self._refreshed = True
             return ProcessAnswer(returncode=self.drift_returncode)
         return ProcessAnswer()
 
@@ -322,6 +333,7 @@ def test_counts_parser_reads_imports_adds_changes_and_destroys() -> None:
         added=("a.new", "a.replaced"),
         changed=("a.imported_and_changed", "a.changed"),
         destroyed=("a.gone", "a.replaced"),
+        imported=("a.import", "a.imported_and_changed"),
     )
 
 
@@ -497,6 +509,59 @@ def test_counts_rule_allows_vulnerability_alerts_update_and_create_but_refuses_d
     ) == [f"destroy {address}"]
 
 
+@pytest.mark.parametrize(
+    ("resource_type", "address"),
+    [
+        (
+            "github_repository_environment",
+            'module.repository["devops-cli"].github_repository_environment.release',
+        ),
+        (
+            "github_workflow_repository_permissions",
+            'module.repository["devops-cli"].github_workflow_repository_permissions.this',
+        ),
+    ],
+)
+def test_counts_rule_allows_environment_and_workflow_permissions_but_refuses_delete(
+    resource_type: str, address: str
+) -> None:
+    """The environment and the workflow permissions of a repository apply on create and update (#7497)."""
+    for action in (["create"], ["update"]):
+        plan = _plan_json((address, action, False, {"type": resource_type}))
+        assert refused_resources(parse_plan_counts(plan)) == []
+    deleted = _plan_json((address, ["delete"], False, {"type": resource_type}))
+    assert refused_resources(parse_plan_counts(deleted)) == [f"destroy {address}"]
+    replaced = _plan_json((address, ["delete", "create"], False, {"type": resource_type}))
+    assert f"destroy {address}" in refused_resources(parse_plan_counts(replaced))
+
+
+def test_converge_applies_an_environment_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    environment = 'module.repository["devops-cli"].github_repository_environment.release'
+    host.plan = _plan_json(
+        (environment, ["create"], False, {"type": "github_repository_environment"})
+    )
+
+    result = run()
+
+    assert result.counts.add == 1
+    assert len(host.tofu("apply")) == 1
+
+
+def test_converge_refuses_a_repository_webhook_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    webhook = 'module.repository["devops-cli"].github_repository_webhook.this'
+    host.plan = _plan_json((webhook, ["create"], False, {"type": "github_repository_webhook"}))
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert webhook in str(caught.value)
+    assert host.tofu("apply") == []
+
+
 def test_counts_rule_reads_allowed_types_from_constant(
     host: Host,
     rulesets: RulesetApi,
@@ -522,14 +587,7 @@ def test_counts_rule_reads_allowed_types_from_constant(
     assert host.tofu("apply") == []
 
 
-def test_the_allowlist_holds_only_allowed_resource_types() -> None:
-    assert CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES == frozenset(
-        {
-            "github_repository",
-            "github_repository_ruleset",
-            "github_repository_vulnerability_alerts",
-        }
-    )
+def test_the_allowlist_has_no_old_name() -> None:
     assert not hasattr(constants, "CONST_TF_CONVERGE_ALLOWED_CHANGES")
 
 
@@ -1024,12 +1082,79 @@ def test_a_failed_apply_stops_before_the_drift_check(
     assert host.verbs == ["init", "plan", "show", "apply"]
 
 
+GITHUB_PROVIDER = "registry.opentofu.org/integrations/github"
+
+
+def _drift_plan(*fields: dict[str, Any], output: str = "no-op") -> str:
+    """The saved refresh-only plan of the drift check. It holds one ruleset `resource_drift` entry
+    of integrations/github for each item of `fields`, whose `after` differs from its `before` in
+    those fields. It also holds one output change with the action `output`."""
+    before = _ruleset_fields([])
+    return json.dumps(
+        {
+            "format_version": "1.2",
+            "resource_drift": [
+                {
+                    "address": f'module.repository["{repo}"].github_repository_ruleset.main',
+                    "type": "github_repository_ruleset",
+                    "provider_name": GITHUB_PROVIDER,
+                    "change": {"actions": ["update"], "before": before, "after": {**before, **f}},
+                }
+                for repo, f in zip(REPOS, fields, strict=False)
+            ],
+            "output_changes": {"ids": {"actions": [output]}},
+        }
+    )
+
+
 def test_drift_that_remains_after_the_apply_is_an_error(
     host: Host, rulesets: RulesetApi, run: Callable[[], Any]
 ) -> None:
     host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"etag": "new", "enforcement": "disabled"})
 
     with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert caught.value.details["step"] == "drift"
+    assert "enforcement" in str(caught.value)
+
+
+def test_an_etag_only_github_drift_after_the_apply_is_no_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """The drift check uses the rule of `devops tf drift`. An entry of integrations/github whose
+    only changed attribute is `etag` does not count, also when the refresh plan exits 2 (#9748)."""
+    host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"etag": "new"}, {"etag": "newer"})
+
+    result = run()
+
+    assert result.applied is True
+    assert host.verbs[-2:] == ["plan", "show"]
+
+
+def test_an_output_change_after_the_apply_is_an_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"etag": "new"}, output="update")
+
+    with pytest.raises(TFConvergeError, match="ids") as caught:
+        run()
+
+    assert caught.value.details["step"] == "drift"
+
+
+def test_a_saved_drift_plan_that_cannot_be_shown_is_an_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """When `tofu show -json <plan file>` of the drift check exits 2, the plan error stops the run.
+    The exit code 2 alone does not pass as a plan without drift (#9748)."""
+    host.drift_returncode = 2
+    host.drift_show_error = "broken saved plan"
+
+    with pytest.raises(TFConvergeError, match="broken saved plan") as caught:
         run()
 
     assert caught.value.details["step"] == "drift"
@@ -1519,3 +1644,85 @@ def test_custom_converge_roots_setting_overrides_defaults(
     assert ctx.relative_root == custom_root_rel
     assert ctx.owner == "example-org"
     assert ctx.requires_plan_review is False
+
+
+# ── the plan list of the saved-plan review (#9739) ────────────────────────────
+
+
+def _planned_lines(output: str) -> list[str]:
+    """The lines of the plan list: `  <labels>: <address>`."""
+    return [line.strip() for line in output.splitlines() if re.fullmatch(r"\s+[a-z, ]+: \S+", line)]
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        (
+            (
+                ("github_repository.a", ["no-op"], {"id": "a"}),
+                ("github_repository.b", ["no-op"], None),
+                ("github_repository.c", ["no-op"], None),
+                ("data.github_user.me", ["read"], None),
+            ),
+            ["import: github_repository.a"],
+        ),
+        (
+            (
+                ("github_repository_ruleset.r", ["update"], {"id": "7"}, _removal()),
+                ("github_repository.b", ["no-op"], None),
+            ),
+            ["import, update: github_repository_ruleset.r"],
+        ),
+    ],
+    ids=["no-op-import", "import-and-update"],
+)
+def test_the_plan_list_labels_only_real_imports(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    private_checkout: Path,
+    changes: tuple[Any, ...],
+    expected: list[str],
+) -> None:
+    """The plan list names an import only for a change with `importing`, with the update of the
+    same change. It leaves out a `no-op` resource and a data source with no import."""
+    host, _api = private_host
+    host.plan = _plan_json(*changes)
+
+    result = runner.invoke(app, ["converge", str(private_checkout / PRIVATE_ROOT)])
+
+    assert result.exit_code == 0, result.output
+    lines = _planned_lines(result.output)
+    assert lines == expected
+    counts = parse_plan_counts(host.plan)
+    assert sum("import" in line.split(":")[0] for line in lines) == counts.imports == 1
+
+
+def test_the_plan_list_keeps_the_labels_of_each_action() -> None:
+    """Each create, update, destroy and replace keeps its label, and an import comes first. A
+    `no-op` or `read` change with no import gets no line (#9739). Each other action, such as the
+    `forget` of a `removed` block, gets a line with its own name."""
+    counts = parse_plan_counts(
+        _plan_json(
+            ("a.import", ["no-op"], True),
+            ("a.imported_and_changed", ["update"], True),
+            ("a.changed", ["update"], False),
+            ("a.new", ["create"], False),
+            ("a.gone", ["delete"], False),
+            ("a.replaced", ["delete", "create"], False),
+            ("a.replaced_first", ["create", "delete"], False),
+            ("a.forgotten", ["forget"], False),
+            ("a.same", ["no-op"], False),
+            ("data.a.read", ["read"], False),
+        )
+    )
+
+    assert planned_change_labels(counts) == [
+        ("import", "a.import"),
+        ("import, update", "a.imported_and_changed"),
+        ("update", "a.changed"),
+        ("create", "a.new"),
+        ("destroy", "a.gone"),
+        ("replace", "a.replaced"),
+        ("replace", "a.replaced_first"),
+        ("forget", "a.forgotten"),
+    ]

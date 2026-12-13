@@ -29,7 +29,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from devops_cli.config.constants import CONST_GIT_NONINTERACTIVE_ENV
+from devops_cli.config.commands import BIN_GIT
+from devops_cli.config.constants import CONST_GIT_NONINTERACTIVE_ENV, CONST_GITHUB_CLONE_URL
 from devops_cli.config.defaults import DEFAULT_INFRA_GIT_TIMEOUT_SECONDS
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run.requests import PlannedRequest
@@ -66,6 +67,18 @@ _PULL_HEAD: Final[str] = "head"
 _FETCH_HEAD: Final[str] = "FETCH_HEAD"
 # What git says when `merge-base --is-ancestor` names a commit or a revision that it does not know.
 _NOT_KNOWN: Final[str] = "Not a valid"
+# The length of a commit SHA and its characters: the webhook gives a SHA where a command names a ref
+# (#9286).
+_COMMIT_LENGTH: Final[int] = 40
+_HEX: Final[str] = "0123456789abcdef"
+# The clone of the infra repo in the work folder of `prepare` (#9286). It is a full clone: the
+# origin hold reads `git merge-base --is-ancestor`, and the plan and the apply export the commit.
+CLONE_ARGS: Final[tuple[str, ...]] = ("clone", "--quiet")
+
+
+def is_commit_sha(ref: str) -> bool:
+    """Whether `ref` names a commit by its SHA: 40 hexadecimal characters."""
+    return len(ref) == _COMMIT_LENGTH and all(char in _HEX for char in ref.lower())
 
 
 def pull_number(ref: str) -> int | None:
@@ -87,8 +100,14 @@ def _verify(rev: str) -> tuple[str, ...]:
 
 def ref_steps(ref: str) -> list[tuple[str, tuple[str, ...]]]:
     """The git commands, after the fetch of `origin`, that give the commit of `ref`, each with
-    what it does: the fetch of the head of a pull request and its commit, or the check of a branch
-    name and the commit of that branch at `origin`."""
+    what it does: the fetch of the commit that a SHA names and its check, the fetch of the head of a
+    pull request and its commit, or the check of a branch name and the commit of that branch at
+    `origin`."""
+    if is_commit_sha(ref):
+        return [
+            (f"the fetch of the commit {ref} from {_REMOTE}", _commit_fetch(ref)),
+            (f"the commit {ref}", _verify(ref)),
+        ]
     number = pull_number(ref)
     if number is not None:
         return [
@@ -99,6 +118,10 @@ def ref_steps(ref: str) -> list[tuple[str, tuple[str, ...]]]:
         (f"the check of the branch name {ref}", ("check-ref-format", "--branch", ref)),
         (f"the commit of {_REMOTE}/{ref}", _verify(f"refs/remotes/{_REMOTE}/{ref}")),
     ]
+
+
+def _commit_fetch(commit: str) -> tuple[str, ...]:
+    return ("fetch", "--quiet", _REMOTE, commit)
 
 
 def archive_args(commit: str, output: Path) -> tuple[str, ...]:
@@ -145,7 +168,7 @@ def export_commit(checkout: Path, root: Path, *, ref: str | None = None) -> Read
     if ref is None:
         commit, name = _two_lines(checkout, DEFAULT_BRANCH_ARGS, _no_default_branch(checkout))
     else:
-        commit, name = _ref_commit(checkout, ref), _ref_name(ref)
+        commit, name = _ref_commit(checkout, ref), ref_name(ref)
     checkout_commit, checkout_branch = _checkout_state(checkout)
     export_tree(checkout, root, commit)
     return ReadCommit(
@@ -167,6 +190,40 @@ def export_tree(checkout: Path, root: Path, commit: str) -> None:
     archive.unlink()
 
 
+def resolve_ref(checkout: Path, ref: str) -> str:
+    """Fetch `origin`, and give the commit that `ref` names there: a branch of `origin`, the head of
+    a pull request (`pull/<number>/head`), or a commit SHA that `origin` holds. `prepare` and
+    `export_commit` use it, so the one-run form and the phased form read the same refs.
+
+    Raises:
+        InfraReadError: the fetch fails, or `origin` holds no such ref or commit.
+    """
+    _git(checkout, FETCH_ARGS)
+    return _ref_commit(checkout, ref)
+
+
+def clone_repo(repo: str, path: Path) -> None:
+    """Clone the repository `repo` on GitHub into the new folder `path`, with the App token of the
+    process, as `devops roadmap step infra-plan --phase prepare` does (#9286). It is a full clone:
+    the origin hold reads the commits of `origin`, and the plan and the apply export a commit.
+
+    Raises:
+        InfraReadError: the clone fails; the message holds git's reason with credentials masked.
+    """
+    result = run_subprocess(
+        (BIN_GIT, *CLONE_ARGS, CONST_GITHUB_CLONE_URL.format(repo=repo), str(path)),
+        env=dict(CONST_GIT_NONINTERACTIVE_ENV),
+        check=False,
+        quiet=True,
+    )
+    if result.returncode != 0:
+        raise InfraReadError(
+            ERRORS.infra.clone_failed.format(
+                repo=repo, path=path, detail=mask_secrets(git_message(result))
+            )
+        )
+
+
 class OriginHold(StrEnum):
     """Where `origin` holds the commit of a plan (#5125)."""
 
@@ -180,24 +237,26 @@ def is_ancestor_args(commit: str, rev: str) -> tuple[str, ...]:
     return ("merge-base", "--is-ancestor", commit, rev)
 
 
-def origin_holds(checkout: Path, commit: str, ref: str) -> OriginHold | None:
+def origin_holds(checkout: Path, commit: str, ref: str, *, fetch: bool = True) -> OriginHold | None:
     """Fetch `origin`, and give where it holds `commit`: its default branch, the head of the pull
     request that `ref` names (`pull/<number>/head`), or the branch `origin/<branch>` of `ref`.
-    None when `origin` holds the commit in none of them.
+    None when `origin` holds the commit in none of them. With `fetch` false, the caller fetched
+    `origin` already, as `prepare` of the infra-apply row does (#9286).
 
     Raises:
         InfraReadError: the fetch fails, or a git command fails for another reason than an
             answer of no.
     """
-    _git(checkout, FETCH_ARGS)
+    if fetch:
+        _git(checkout, FETCH_ARGS)
     if _holds(checkout, commit, _REMOTE_HEAD):
         return OriginHold.DEFAULT_BRANCH
     number = pull_number(ref)
     if number is not None:
         try:
-            (_, fetch), (_, verify) = ref_steps(ref)
-            _git(checkout, fetch)
-            head = _git(checkout, verify).strip()
+            (_, fetch_args), (_, verify_args) = ref_steps(ref)
+            _git(checkout, fetch_args)
+            head = _git(checkout, verify_args).strip()
         except InfraReadError:
             return None
         return OriginHold.PULL_HEAD if head == commit else None
@@ -234,9 +293,11 @@ def _holds(checkout: Path, commit: str, rev: str) -> bool:
     )
 
 
-def _ref_name(ref: str) -> str:
-    """How a read names `ref`: `origin/<branch>`, or `pull/<number>/head` as given."""
-    return ref if pull_number(ref) is not None else f"{_REMOTE}/{ref}"
+def ref_name(ref: str) -> str:
+    """How a read names `ref`: `origin/<branch>`, `pull/<number>/head` or the SHA as given."""
+    if pull_number(ref) is not None or is_commit_sha(ref):
+        return ref
+    return f"{_REMOTE}/{ref}"
 
 
 def _ref_commit(checkout: Path, ref: str) -> str:
@@ -351,7 +412,7 @@ def read_commands(
             )
         )
     else:
-        commit = f"<commit of {_ref_name(ref)}>"
+        commit = f"<commit of {ref_name(ref)}>"
         requests += [
             PlannedRequest(method="EXEC", target=target, argv=tuple(git_argv(checkout, *args)))
             for target, args in ref_steps(ref)
@@ -451,13 +512,17 @@ __all__ = [
     "RepoTree",
     "apply_read_commands",
     "archive_args",
+    "clone_repo",
     "default_branch_tree",
     "export_commit",
     "export_tree",
     "is_ancestor_args",
+    "is_commit_sha",
     "origin_holds",
     "pull_number",
     "read_commands",
+    "ref_name",
     "ref_steps",
     "render_read",
+    "resolve_ref",
 ]

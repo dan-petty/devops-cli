@@ -834,6 +834,9 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/node_modules/**",
 )
 CONST_GIT_REMOTE_ORIGIN: Final[str] = "origin"
+# The number of lines of git output (standard output and standard error together) that
+# `devops repos remotes` prints when a git call of a clone fails.
+CONST_GITEA_GIT_OUTPUT_TAIL_LINES: Final[int] = 12
 CONST_LLM_CACHE_DIR_NAME = "llm"
 # The prefix of an LLM response cache key.
 CONST_LLM_CACHE_KEY_PREFIX: Final[str] = "llm_"
@@ -2798,6 +2801,24 @@ CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
 )
 # Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
 CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
+# The refresh drift that `devops tf drift` and the drift check of `devops tf converge` do not count:
+# for each provider, the attributes that can change alone. A `resource_drift` entry of the provider
+# is ignored when it has at least one changed top-level attribute and the set holds each one. An
+# entry with no changed attribute counts. The provider integrations/github (v6.13.0, legacy client)
+# keeps the HTTP ETag in the computed attribute `etag` of `github_repository_ruleset`. GitHub gives
+# each installation token its own ETag, so each new token refreshes `etag` with no change on GitHub
+# (integrations/terraform-provider-github#3694). #9771 removes this rule in this sequence (#9748):
+# 1. A provider release of integrations/github holds integrations/terraform-provider-github#3693.
+# 2. In dan-petty/homelab, the Renovate update to that release also sets `legacy_client = false` in
+#    the provider block of each `tf/github` root (dan-petty/homelab#1436).
+# 3. A `github-settings-drift` run with a new token exits 0 and lists no ignored entry. Then delete
+#    this constant and its rule, and keep the changed-attribute names.
+CONST_TF_DRIFT_IGNORED_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "registry.opentofu.org/integrations/github": frozenset({"etag"}),
+        "registry.terraform.io/integrations/github": frozenset({"etag"}),
+    }
+)
 
 # ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
 # Default roots that `devops tf converge` runs on, each with the repository that holds it.
@@ -2827,8 +2848,10 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {
         "github_repository",
+        "github_repository_environment",
         "github_repository_ruleset",
         "github_repository_vulnerability_alerts",
+        "github_workflow_repository_permissions",
     }
 )
 # The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local
@@ -3908,8 +3931,10 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
 # failed gets one round, and so does each wait on a person that they set.
 # This one gives a Ready item whose section names a deleted `devops` command its new round (#8932).
+# This one gives each item that waits under the older rules its new round, so a suspected block that
+# names an open issue of another `service.repos` repository records that issue as a blocker (#9123).
 # The version of refine's rules for waits (#8455, #8936, #8934, #8932).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 9, 13, 0, 0, tzinfo=UTC)
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 13, 0, 0, 0, tzinfo=UTC)
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).
@@ -4225,6 +4250,16 @@ CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
 # checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+# The phases of the infra rows (#9286): `prepare` clones the infra repository into `work/infra` and
+# writes the commit and the origin hold to `work/infra-state.json`. The agent phase writes
+# `out/infra-plan.json` or `out/infra-apply.json`, which `publish` reads as data.
+CONST_ROADMAP_INFRA_CLONE_DIRNAME: Final[str] = "infra"
+CONST_ROADMAP_INFRA_STATE_FILE: Final[str] = "infra-state.json"
+CONST_ROADMAP_INFRA_PLAN_OUTPUT_FILE: Final[str] = "infra-plan.json"
+CONST_ROADMAP_INFRA_APPLY_OUTPUT_FILE: Final[str] = "infra-apply.json"
+# The most bytes that `publish` of an infra row reads of its output. A plan record holds every host
+# and task, so the 1 MiB limit of the other JSON outputs is too small, as it is for docs-audit.
+CONST_ROADMAP_INFRA_OUTPUT_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The limits of the lychee run of `pages-health` (#8889). The run checks only the links of the site
 # host, and on 2026-12-12 lychee 0.24.2 checked the 165 sitemap pages of devops-cli in 17 s. A
 # request that gets no answer in the timeout is a lychee error, not a 404, so the retries only

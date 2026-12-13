@@ -4,9 +4,10 @@ Each scenario of `tests/support/valkey_acl_scenarios.py` runs through a real val
 `RecordedValkey`, which replays the replies of a `valkey-server` that loaded the aclfile of
 `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords. The record keeps the SHA-256 of the
 template, so a change of an ACL line fails here until somebody records again. These replies are
-the premise of the release gate of the Service (ADR 0068): sweep reads the sentinel under its read
-selector, and router writes it. They also prove the refusals that `devops k8s valkey-roadmap-check`
-reads in its acl row, with no password of the store in git or on a command line.
+the premise that router writes and reads the sentinel, which the start gate of the Service reads
+(ADR 0068), and that sweep reads it as a stage or runner Job does at `require_sentinel`. They also
+prove the refusals that `devops k8s valkey-roadmap-check` reads in its acl row, with no password of
+the store in git or on a command line.
 """
 
 from __future__ import annotations

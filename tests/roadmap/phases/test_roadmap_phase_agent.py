@@ -7,14 +7,23 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from pydantic_ai import Agent, Tool
+from pydantic_ai._token_estimate import estimate_context_tokens
+from pydantic_ai.capabilities import AbstractCapability, CompactionThreshold, LocalWorkspace
 from pydantic_ai.capabilities import Hooks as CapabilityHooks
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models import ModelRequestContext
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.profiles import ModelProfile
+from pydantic_ai.tools import RunContext
 from pydantic_ai_harness.coder import Coder
+from pydantic_ai_harness.compaction import ClearToolResults, WarnNearLimits
 
 from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
@@ -26,6 +35,7 @@ from devops_cli.roadmap.phases.agent import (
     _ToolLog,
     environment,
     run_agent,
+    windowed,
 )
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
@@ -213,6 +223,23 @@ def test_the_run_stops_when_the_repair_rounds_are_spent(
         2,
     )
     assert "hook says no" in report.log
+
+
+def test_the_agent_allows_six_hook_repair_rounds(
+    repo: Path, process_fake: ProcessFake, config: Callable[..., Path]
+) -> None:
+    """The agent reads its hook-repair rounds from its own setting, and the soft cap of the step
+    fix-checks takes no round from it (#9492)."""
+    config({"roadmap": {"implement": {"repair_rounds": 6}, "fix_checks": {"soft_cap_rounds": 2}}})
+    Hooks(process_fake, failing=(1, 2, 3, 4, 5, 6, 7))
+    script = ModelScript(
+        say("Done."),
+        effects={turn: _commit(repo, name) for turn, name in enumerate("abcdefg", start=1)},
+    )
+
+    report = _run(script, repo)
+
+    assert (report.repair_rounds, len(script.seen), report.failure) == (6, 7, FailureClass.LINT)
 
 
 def test_a_run_with_no_commit_stops_with_the_last_message(
@@ -473,3 +500,126 @@ def test_the_implement_agent_lists_the_hooks_after_coder(tmp_path: Path) -> None
         if isinstance(capability, CapabilityHooks) and "wrap_tool_execute" in capability._registry
     )
     assert max(index for index, cap in enumerate(top) if type(cap) in coder_types) < hooks_at
+
+
+CLEARED = "[tool result cleared]"
+CODER_FRACTION = 0.7
+
+
+@dataclass
+class _Measure(AbstractCapability[Any]):
+    """Records the size that the compaction threshold measures before each model request. It sits
+    after `Coder`, so it reads the history that the request holds before any compaction."""
+
+    sizes: list[int] = field(default_factory=list)
+
+    async def prepare_model_request(
+        self, ctx: RunContext[Any], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        self.sizes.append(
+            estimate_context_tokens(
+                request_context.messages,
+                model_request_parameters=request_context.model_request_parameters,
+            )
+        )
+        return request_context
+
+
+def _probe() -> str:
+    """A tool whose result is some thousand tokens."""
+    return "word " * 4000
+
+
+def _cleared_results(request: list[Any]) -> int:
+    """How many tool results of the history of one model request hold the placeholder."""
+    return sum(
+        1
+        for message in request
+        for part in getattr(message, "parts", ())
+        if isinstance(part, ToolReturnPart) and part.content == CLEARED
+    )
+
+
+def _coder_run(
+    tmp_path: Path, window: int, model_window: int | None
+) -> tuple[_Measure, ModelScript]:
+    """Run the `Coder` of the agents of the roadmap, on `window`, through eight calls of a tool.
+    The model reports `model_window` as its own window, or none."""
+    script = ModelScript(*[tool_call("probe") for _ in range(8)], say("done"))
+    profile = ModelProfile(context_window=model_window) if model_window is not None else None
+    measure = _Measure()
+    coder = Coder[None](instructions="Go", autonomy="max", repo_context=False, sub_agents=False)
+    agent = Agent(
+        FunctionModel(script, stream_function=script.stream, profile=profile),
+        output_type=str,
+        tools=[Tool(_probe, name="probe")],
+        capabilities=[
+            LocalWorkspace(tmp_path),
+            cast("AbstractCapability[Any]", coder.visit_and_replace(windowed(window))),
+            measure,
+        ],
+    )
+    agent.run_sync("Go.")
+    return measure, script
+
+
+@pytest.mark.parametrize("model_window", [None, 1_000_000], ids=["unknown-window", "model-window"])
+def test_the_context_limit_of_coder_is_a_share_of_the_window_of_the_task(
+    tmp_path: Path, model_window: int | None
+) -> None:
+    """`Coder` clears old tool results at 70% of the window. The agent gives it the window of the
+    task, whatever window the model reports, so the history is cut when it is over 70% of the
+    window of the task and not before (the same limit as before pydantic-ai-harness 0.81)."""
+    wide, _ = _coder_run(tmp_path, window=10_000_000, model_window=model_window)
+    first_over = 5
+    # The window of the task whose limit sits between the sizes of two requests, and the one whose
+    # limit is the size of the request itself: the size must be over the limit to clear.
+    just_under = wide.sizes[first_over] - 1
+    window_of_task = int(just_under / CODER_FRACTION) + 1
+    assert int(window_of_task * CODER_FRACTION) >= wide.sizes[first_over - 1]
+    assert int(window_of_task * CODER_FRACTION) < wide.sizes[first_over]
+
+    _, script = _coder_run(tmp_path, window=window_of_task, model_window=model_window)
+
+    cleared = [_cleared_results(request) for request in script.seen]
+    assert cleared[:first_over] == [0] * first_over
+    assert cleared[first_over] > 0
+
+
+def test_a_request_at_the_limit_of_the_task_is_not_cut(tmp_path: Path) -> None:
+    """The history is cut when its size is over the limit, not when it equals the limit."""
+    wide, _ = _coder_run(tmp_path, window=10_000_000, model_window=None)
+    at_limit = wide.sizes[5]
+    window_of_task = int(at_limit / CODER_FRACTION) + 1
+    while int(window_of_task * CODER_FRACTION) > at_limit:
+        window_of_task -= 1
+    while int(window_of_task * CODER_FRACTION) < at_limit:
+        window_of_task += 1
+    assert int(window_of_task * CODER_FRACTION) == at_limit
+
+    _, script = _coder_run(tmp_path, window=window_of_task, model_window=None)
+
+    assert _cleared_results(script.seen[5]) == 0
+    assert _cleared_results(script.seen[6]) > 0
+
+
+def test_the_window_of_the_task_changes_only_the_threshold_of_the_clearing() -> None:
+    """The tuned `Coder` has one compaction threshold, on the window of the task and on the
+    clearing that `Coder` holds, and it keeps the one `ClearToolResults` of `Coder`."""
+    window = 150_000
+    tuned = Coder[None](instructions="Go", autonomy="max", repo_context=False, sub_agents=False)
+    leaves: list[Any] = []
+    cast("AbstractCapability[None]", tuned.visit_and_replace(windowed(window))).apply(leaves.append)
+
+    (clearing,) = [leaf for leaf in leaves if isinstance(leaf, ClearToolResults)]
+    (threshold,) = [leaf for leaf in leaves if isinstance(leaf, CompactionThreshold)]
+    assert threshold.context_window == window
+    assert threshold.fraction == CODER_FRACTION
+    assert threshold.capability is clearing
+
+
+def test_the_window_of_the_task_reaches_the_warning_of_the_limits() -> None:
+    """A `WarnNearLimits` of a `Coder` gets the window of the task, as the clearing does."""
+    warning = WarnNearLimits[None](max_context_fraction=0.8)
+
+    assert windowed(120_000)(warning).context_window == 120_000

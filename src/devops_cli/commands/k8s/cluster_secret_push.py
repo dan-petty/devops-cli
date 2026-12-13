@@ -20,6 +20,7 @@ from devops_cli.config.constants import CONST_K8S_ALL_STACKS
 from devops_cli.config.os_keyring import SecretStorageError, require_persistent_keyring
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.k8s import ClusterSecretPushError, ClusterSecretWriteError
+from devops_cli.exceptions.validation import ValidationError
 from devops_cli.k8s.cluster_secrets import (
     BASE_STACK,
     DETACHED_STACKS,
@@ -61,24 +62,22 @@ def _select(
     if only:
         selected, unknown = secrets_by_ref(only, table=current_table)
         if unknown:
-            print_error(
+            raise ValidationError(
                 MESSAGES.k8s.push_unknown_secret.format(
                     names=", ".join(unknown), known=", ".join(secret_names(current_table))
                 ),
-                prefix=False,
-                safe=True,
+                field="--only",
+                exit_code=2,
             )
-            raise typer.Exit(2)
         return selected
     if stack not in _push_stacks(current_table):
-        print_error(
+        raise ValidationError(
             MESSAGES.k8s.push_unknown_stack.format(
                 stack=stack, known=", ".join(_push_stacks(current_table))
             ),
-            prefix=False,
-            safe=True,
+            field="--stack",
+            exit_code=2,
         )
-        raise typer.Exit(2)
     return (
         current_table
         if stack == CONST_K8S_ALL_STACKS
@@ -174,7 +173,8 @@ def run_push(
         )
         _render(plan, options, preview=True)
     if plan.problems():
-        raise _fail(describe_problems(plan))
+        problems = describe_problems(plan)
+        raise _fail(problems) from ClusterSecretPushError(problems)
     if plan_only:
         return PushResult(mode, plan)
     try:
@@ -189,10 +189,13 @@ def push_for_stacks(
     stacks: Sequence[str], context: str | None, table: tuple[ClusterSecret, ...]
 ) -> None:
     """deploy-stack's push: the rows of its stacks in `table`, with `--stack` semantics, no
-    rotation, restarts on."""
+    rotation, restarts on and no wait for the rollouts.
+
+    The push comes before the Helm and manifest steps of the run, so a wait there would stop the
+    run before the step that can repair an unhealthy workload (#9210)."""
     run_push(
         secrets_for_stacks(stacks, table=table),
-        PushOptions(context=context),
+        PushOptions(context=context, wait=False),
         mode=PushMode.PUSH,
     )
 

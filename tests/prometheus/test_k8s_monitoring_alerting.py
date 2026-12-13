@@ -36,10 +36,12 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IDENTITY_REFUSED,
     CONST_SERVICE_METRIC_IMPLEMENT_CONSECUTIVE_FAILURES,
     CONST_SERVICE_METRIC_IMPLEMENT_FAILURES,
+    CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
     CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
     CONST_SERVICE_METRIC_JOB_START_TIMESTAMP,
     CONST_SERVICE_METRIC_JOB_SUSPENDED,
     CONST_SERVICE_METRIC_JOBS,
+    CONST_SERVICE_METRIC_ROUND_FAILURES,
     CONST_SERVICE_METRIC_SENTINEL_MISSING,
     CONST_SERVICE_METRIC_STAGE_JOBS,
     CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
@@ -56,6 +58,8 @@ from devops_cli.telemetry.instruments import (
     AI_SPEND_USD_TOTAL,
     COMMAND_TOTAL,
     DECISION_POINT_TOTAL,
+    GITHUB_RATE_LIMIT_LIMIT,
+    GITHUB_RATE_LIMIT_REMAINING,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     PAGE_TEXT_FETCHES_TOTAL,
@@ -66,6 +70,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_OLDEST_ITEM,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
+    VALKEY_CACHE_ERRORS_TOTAL,
     WEB_SEARCHES_TOTAL,
 )
 from tests.support.paths import FIXTURES, REPO_ROOT
@@ -118,6 +123,7 @@ ARGO_WORKFLOWS_RULE_TESTS = FIXTURES / "prometheus_rules" / "argo_workflows_test
 DEVOPS_CLI_COMMANDS_RULE_TESTS = FIXTURES / "prometheus_rules" / "devops_cli_commands_tests.yaml"
 PROJECT_BRAIN_RULE_TESTS = FIXTURES / "prometheus_rules" / "project_brain_tests.yaml"
 VALKEY_ROADMAP_RULE_TESTS = FIXTURES / "prometheus_rules" / "valkey_roadmap_tests.yaml"
+VALKEY_CACHE_RULE_TESTS = FIXTURES / "prometheus_rules" / "valkey_cache_tests.yaml"
 # The SLO groups of #4709: the render of the Sloth specs of k8s/devops/monitoring/slos/, one case
 # file for each.
 SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS = (
@@ -192,6 +198,8 @@ DEVOPS_CLI_COMMANDS_GROUP = "devops-cli-commands"
 PROJECT_BRAIN_GROUP = "project-brain"
 # The rules over valkey-roadmap availability and sentinel presence (#4563).
 VALKEY_ROADMAP_GROUP = "valkey-roadmap"
+# The rule over the commands that the Valkey cache tier refused (#9201).
+VALKEY_CACHE_GROUP = "valkey-cache"
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
@@ -215,6 +223,7 @@ RULE_GROUP_TESTS = (
     (DEVOPS_CLI_COMMANDS_GROUP, DEVOPS_CLI_COMMANDS_RULE_TESTS),
     (PROJECT_BRAIN_GROUP, PROJECT_BRAIN_RULE_TESTS),
     (VALKEY_ROADMAP_GROUP, VALKEY_ROADMAP_RULE_TESTS),
+    (VALKEY_CACHE_GROUP, VALKEY_CACHE_RULE_TESTS),
     (SLO_ROADMAP_SERVICE_ROUNDS_GROUP, SLO_ROADMAP_SERVICE_ROUNDS_RULE_TESTS),
     (SLO_RUNNER_JOBS_DURATION_GROUP, SLO_RUNNER_JOBS_DURATION_RULE_TESTS),
     (SLO_LLM_GATEWAY_REQUESTS_GROUP, SLO_LLM_GATEWAY_REQUESTS_RULE_TESTS),
@@ -368,6 +377,10 @@ SERVED_SERIES = frozenset(
         CONST_SERVICE_METRIC_JOB_SUSPENDED,
         CONST_SERVICE_METRIC_JOB_RETRY_AFTER_SECONDS,
         "devops_cli_service_state_unkept",
+        # The Job creates that the API refused, which the gauge of the job launcher sets, and the
+        # rounds that failed before any row ran, which the Service increments (#9201).
+        CONST_SERVICE_METRIC_JOB_CREATE_REFUSED,
+        CONST_SERVICE_METRIC_ROUND_FAILURES,
         CONST_SERVICE_METRIC_SENTINEL_MISSING,
         CONST_SERVICE_METRIC_WEBHOOK_DELIVERIES,
         # GitHub's record of the failed deliveries of the hooks, set by the metrics row (#5017).
@@ -375,13 +388,23 @@ SERVED_SERIES = frozenset(
         AI_REQUESTS_TOTAL.name,
         # The commands of each devops process, by command group and status (#8408).
         COMMAND_TOTAL.name,
-        # The USD spend of the model calls, priced by the model that the client asked for (#4222).
+        # The USD spend of the model calls, priced by the model that the client asked for (#4222),
+        # and the gateway counter that holds the same spend with the `end_user` of each caller
+        # (#9201).
         AI_SPEND_USD_TOTAL.name,
+        "litellm_spend_metric_total",
+        # The commands of the Valkey cache tier that it refused or that failed, by op and error
+        # (#9201).
+        VALKEY_CACHE_ERRORS_TOTAL.name,
         # The page fetches of the Service through the browser server (#8050).
         PAGE_TEXT_FETCHES_TOTAL.name,
         WEB_SEARCHES_TOTAL.name,
         GITHUB_REQUESTS_TOTAL.name,
         GITHUB_THROTTLE_WAIT.name,
+        # The budget that remains of the GitHub rate limit and its limit, which the Service sends
+        # (#9201).
+        GITHUB_RATE_LIMIT_REMAINING.name,
+        GITHUB_RATE_LIMIT_LIMIT.name,
         # The age of each roadmap phase and its number, and counts (#2919, #5495).
         ROADMAP_ITEM_AGE.name,
         *(
@@ -523,6 +546,30 @@ def test_the_command_failure_rule_counts_error_exits_alone() -> None:
         True,
         [True, True, True],
     )
+
+
+# The groups whose rules #9201 changed. The check below runs over the real rules of these groups, so
+# a new selector of a rule fails it before the deploy, not on a missing series in the cluster.
+CHANGED_GROUPS = (
+    ROADMAP_SERVICE_TOOLS_GROUP,
+    ROADMAP_SERVICE_GROUP,
+    AI_SPEND_GROUP,
+    VALKEY_CACHE_GROUP,
+)
+
+
+def test_the_changed_groups_select_only_served_series() -> None:
+    """Each rule of the groups that #9201 changed selects only series that the stack serves, and
+    each group is in the file: a rule over a series nothing serves never fires (#9201)."""
+    groups = {group["name"]: group for rules in _rule_files().values() for group in rules["groups"]}
+    assert [name for name in CHANGED_GROUPS if name not in groups] == []
+    unserved = [
+        finding
+        for name in CHANGED_GROUPS
+        for rule in groups[name]["rules"]
+        for finding in _unserved(rule["expr"])
+    ]
+    assert unserved == []
 
 
 @cache

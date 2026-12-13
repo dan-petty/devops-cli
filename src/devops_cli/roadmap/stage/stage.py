@@ -794,8 +794,9 @@ class StageAttempt:
     """The counts of one item that a round tried (#4845): the plan calls that the attempt made to
     the model, the input and output tokens of the runs, and the seconds of the plan. An attempt
     that starts from a kept plan has no count of plan calls (None): the line leaves `plan_calls`
-    out and does not write 0 (#5166). `model_calls` is the count of the model requests that the
-    agent run sent; an attempt with no such count (None) leaves it out of the line too (#8205)."""
+    out and does not write 0 (#5166). `model_calls` is the count of the model requests of the agent
+    run that got a response; an attempt with no such count (None) leaves it out of the line too
+    (#8205)."""
 
     number: int
     plan_calls: int | None = 0

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "devops-cli"
-version = "0.341.1"
+version = "0.342.5"
 
 description = "DevOps CLI for managing repos, SSH keys, Kubernetes, and more"
 requires-python = ">=3.15"
@@ -40,8 +40,8 @@ dependencies = [
     "fastapi==0.168.0",
     "uvicorn==0.56.0",
     "tiktoken==0.14.0",
-    "pydantic-ai[spec]==2.80.0",
-    "pydantic-ai-harness[coder]==0.80.0",
+    "pydantic-ai[spec]==2.81.0",
+    "pydantic-ai-harness[coder]==0.81.0",
     "logfire==6.2.0",
     "pynacl==1.6.2",
     "openai==3.68.0",
@@ -96,7 +96,7 @@ dependencies = [
     "playwright==1.66.0",
     "limits[valkey]==5.8.0",
     "psutil==7.2.2",
-    "filelock==4.5.1",
+    "filelock==4.5.3",
     "feedparser==6.0.14",
     "pyjwt==2.15.1",
     "durationpy==0.12",
@@ -158,7 +158,7 @@ dev = [
     # .pre-commit-config.yaml run the same release.
     "commitizen==4.20.1",
     "types-psutil==7.2.2.20261206",
-    "pytest-env==1.10.1",
+    "pytest-env==1.10.2",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.

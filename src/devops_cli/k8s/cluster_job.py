@@ -94,6 +94,21 @@ FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 MODEL_COMPONENTS = frozenset(
     {RUNNER_COMPONENT, STAGE_COMPONENT, FIX_CHECKS_COMPONENT, FIX_CONFLICT_COMPONENT}
 )
+# The rows that reach the cluster nodes over SSH with the infra key (#9286): only their `agent`
+# container mounts Secret `infra-ssh-key`, and only their pod carries the SSH egress label. The key
+# stays out of the shared CronJob, so the `agent` of every other row never holds it.
+INFRA_SSH_ROWS = frozenset({ServiceRow.INFRA_PLAN, ServiceRow.INFRA_APPLY})
+# The Secret, the volume and the mount path of the infra SSH key: the same as the infra-drift
+# Workflow uses (#9286).
+INFRA_SSH_SECRET = "infra-ssh-key"  # nosec B105 # the name of the Secret, not a value; nothing here is a credential
+INFRA_SSH_VOLUME = "infra-ssh-key"
+INFRA_SSH_MOUNT_PATH = "/home/devops/.ssh"
+INFRA_SSH_KEY_FILE = f"{INFRA_SSH_MOUNT_PATH}/id_ed25519"
+INFRA_SSH_KEY_VARIABLE = "ANSIBLE_SSH_PRIVATE_KEY_FILE"
+# The pod label of the SSH egress of an infra row: NetworkPolicy `runner-infra-ssh-egress` selects
+# it, and no other pod carries it (#9286).
+EGRESS_LABEL = "roadmap.devops-cli/egress"
+INFRA_SSH_EGRESS = "infra-ssh"
 
 
 class TemplateName(StrEnum):
@@ -296,6 +311,39 @@ def _with_command(
     _with_resources(template_container(pod_spec, template, CONST_RUNNER_PHASE_AGENT), resources)
 
 
+def _row_labels(determined_row: str | None, template: JobTemplate) -> dict[str, str]:
+    """The labels of the row of a Job: the component `roadmap-<row>` of the Service lookup, the
+    stack and the manager, and on a runner Job of an infra row the SSH egress label (#9286)."""
+    if not determined_row:
+        return {}
+    row_labels = {
+        COMPONENT_LABEL: f"roadmap-{determined_row}",
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+    }
+    if template == RUNNER_TEMPLATE and determined_row in INFRA_SSH_ROWS:
+        row_labels[EGRESS_LABEL] = INFRA_SSH_EGRESS
+    return row_labels
+
+
+def _with_infra_key(pod_spec: dict[str, Any], template: JobTemplate) -> None:
+    """Add the infra SSH key to a pod spec of an infra row (#9286): Secret `infra-ssh-key` with mode
+    0400, which is optional, mounted read only at `/home/devops/.ssh` in `agent`, and the path of
+    the key file in `ANSIBLE_SSH_PRIVATE_KEY_FILE` on `agent`. `prepare` and `publish` hold the App
+    key, so neither mounts it."""
+    pod_spec.setdefault("volumes", []).append(
+        {
+            "name": INFRA_SSH_VOLUME,
+            "secret": {"secretName": INFRA_SSH_SECRET, "defaultMode": 0o400, "optional": True},
+        }
+    )
+    agent = template_container(pod_spec, template, CONST_RUNNER_PHASE_AGENT)
+    agent.setdefault("volumeMounts", []).append(
+        {"name": INFRA_SSH_VOLUME, "mountPath": INFRA_SSH_MOUNT_PATH, "readOnly": True}
+    )
+    _with_env(agent, {INFRA_SSH_KEY_VARIABLE: INFRA_SSH_KEY_FILE})
+
+
 def build_job(
     cronjob: dict[str, Any],
     args: list[str],
@@ -345,10 +393,7 @@ def build_job(
             extra_labels[CONST_ROADMAP_IMPLEMENT_JOB_LABEL] = repo_ref.id
         extra_annotations[REPOSITORY_ANNOTATION] = repo_ref.key
 
-    if determined_row:
-        extra_labels[COMPONENT_LABEL] = f"roadmap-{determined_row}"
-        extra_labels[PART_OF_LABEL] = PART_OF_LABEL_VALUE
-        extra_labels[MANAGED_BY_LABEL] = MANAGED_BY_LABEL_VALUE
+    extra_labels.update(_row_labels(determined_row, template))
 
     merged_labels = {**extra_labels, **(labels or {})}
     if template == PLANNER_TEMPLATE:
@@ -363,6 +408,8 @@ def build_job(
         }
 
     _with_command(pod_template["spec"], template, args, env, resources)
+    if template == RUNNER_TEMPLATE and determined_row in INFRA_SSH_ROWS:
+        _with_infra_key(pod_template["spec"], template)
 
     metadata = _labelled(job_template.get("metadata"), merged_labels)
     metadata.update(name=name, namespace=JOB_NAMESPACE)

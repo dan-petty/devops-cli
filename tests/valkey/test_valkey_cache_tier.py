@@ -156,6 +156,82 @@ def test_a_reply_error_leaves_the_cache_tier_on(
     assert (wrong_type_read, next_read, _state_changes(caplog)) == (None, "value", [])
 
 
+# The reply text of a user whose ACL refuses the command, as `valkey:rag:embedding:*` got it.
+_NOPERM = "NOPERM this user has no permissions to access one of the keys used as arguments"
+
+
+def _refusing_get(monkeypatch: pytest.MonkeyPatch, valkey_client: ValkeyClient) -> None:
+    """Make each `get` of `valkey_client` a reply error of a server that answers and refuses."""
+
+    def refuse(_key: str) -> str | None:
+        from devops_cli.exceptions.valkey import ValkeyCommandError
+
+        raise ValkeyCommandError(_NOPERM)
+
+    monkeypatch.setattr(valkey_client, "get", refuse)
+
+
+def _failed_command_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    """The records of the tier for a failed command, in order."""
+    return [
+        record
+        for record in caplog.records
+        if record.name == _TIER_LOGGER
+        and "command of the Valkey cache tier failed" in record.getMessage()
+    ]
+
+
+def test_the_first_reply_error_of_an_op_warns_with_the_op_the_label_and_the_reply(
+    valkey_client: ValkeyClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A refused command is a degraded state that lasts, so its first one warns at the default
+    level: 276,000 refusals of #9210 gave no log line."""
+    _refusing_get(monkeypatch, valkey_client)
+    tier = _tier(valkey_client)
+
+    with caplog.at_level(logging.DEBUG, logger=_TIER_LOGGER):
+        refused = tier.get("valkey:rag:embedding:key")
+
+    records = _failed_command_records(caplog)
+    message = " ".join(record.getMessage() for record in records)
+    assert (refused, [record.levelno for record in records]) == (None, [logging.WARNING])
+    assert ("get" in message, "reply" in message, "NOPERM" in message) == (True, True, True)
+
+
+def test_the_second_reply_error_of_an_op_stays_at_debug(
+    valkey_client: ValkeyClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Each later refusal of the same op and label logs at debug only, so a refusal period does
+    not flood the log."""
+    _refusing_get(monkeypatch, valkey_client)
+    tier = _tier(valkey_client)
+
+    with caplog.at_level(logging.DEBUG, logger=_TIER_LOGGER):
+        tier.get("valkey:rag:embedding:first")
+        caplog.clear()
+        second = tier.get("valkey:rag:embedding:second")
+
+    records = _failed_command_records(caplog)
+    assert (second, [record.levelno for record in records]) == (None, [logging.DEBUG])
+
+
+def test_a_reply_error_leaves_the_breaker_closed_and_counts_one_error(
+    valkey_client: ValkeyClient, monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """The breaker and the counter do not change: the server answered, so it is up, and the
+    refused command is one failed command of its op and label."""
+    _refusing_get(monkeypatch, valkey_client)
+    tier = _tier(valkey_client)
+
+    refused = tier.get("valkey:brain:v1:key")
+
+    assert (refused, tier.is_open, _errors(otlp)) == (None, False, {("get", "reply"): 1.0})
+
+
 def _caches_of_one_process(tmp_path: Path) -> tuple[object, object, object, object]:
     """The Valkey tiers of two embeddings engines, one Radar client and the `ai ingest` store.
 

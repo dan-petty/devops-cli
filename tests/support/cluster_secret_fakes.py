@@ -45,6 +45,8 @@ class FakeCluster:
     secrets: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     workloads: set[tuple[str, str]] = field(default_factory=set)
     fail: set[str] = field(default_factory=set)
+    # A restarted workload that does not finish its rollout, as a bad manifest or Secret does.
+    fail_rollout_status: bool = False
     calls: list[Call] = field(default_factory=list)
     events: list[str] = field(default_factory=list)
 
@@ -120,6 +122,8 @@ class FakeCluster:
             return 0, "v3.17.0"
         if argv[:2] == ["helm", "list"]:
             return 0, "[]"
+        if argv[:3] == ["kubectl", "rollout", "status"]:
+            return (1, "") if self.fail_rollout_status else (0, "")
         if argv[:2] == ["kubectl", "get"]:
             return 0, self._get(argv)
         if argv[:3] == ["kubectl", "apply", "--server-side"]:

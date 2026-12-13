@@ -256,7 +256,7 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 
 #### 3. SSH Key & Host Security Audit
 - **Frequency**: On-demand / Monthly.
-- **Methodology**: Lists the managed SSH keys of the project prefix with age and rotation status (`devops ssh audit`/`list`, or `--all` for the keys of all projects) and shows the active key and days until rotation (`devops ssh status`).
+- **Methodology**: Lists the managed SSH keys of the project prefix with age and rotation status (`devops ssh audit`/`list`, or `--all` for the keys of all projects) and shows the active key and days until rotation (`devops ssh status`). The `agent` container of the runner Jobs of the infra rows reads the infra SSH key of Secret `devops/infra-ssh-key` at `/home/devops/.ssh/id_ed25519`, through `ANSIBLE_SSH_PRIVATE_KEY_FILE`, and no other container or row mounts it (#9286).
 - **Commands**:
   ```bash
   devops ssh status

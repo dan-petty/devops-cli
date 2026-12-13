@@ -199,6 +199,7 @@ from devops_cli.roadmap.item_comments import (
     fit_comments,
     held_comments,
 )
+from devops_cli.roadmap.item_trace import end_item_span, item_span
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.page_fetch import TOOLSET_ALTERNATIVES, PageFetch, named_urls
 from devops_cli.roadmap.references.mcp_provider import configured_optional_providers
@@ -1898,6 +1899,7 @@ def _verdict_check(
             row="alternatives",
             toolset=TOOLSET_ALTERNATIVES,
             record_metrics=True,
+            name="alternatives_check",
         )
     except AICredentialsError:
         raise
@@ -2009,12 +2011,16 @@ def plan_alternatives(
     writer: AlternativesWriter | None = None,
     source: Path | None = None,
     reference_step: ReferenceStep | None = None,
+    item_traces: bool = False,
 ) -> AlternativesPlan:
     """Plans the checks of the selected items. It writes nothing unless the caller gives a
     `writer`: the writer then gets the result of each item as soon as that item is checked, so a
     kill of the worker loses at most the check in progress (#4034). An item that is no issue of
-    the repository now is left out, and the round goes on with the next item (#7337). `limit`
-    replaces both
+    the repository now is left out, and the round goes on with the next item (#7337). With
+    `item_traces`, which the alternatives row of the Service gives, each item runs in a
+    `service.item alternatives` span, the root of a trace of its own (#9476). A run of the
+    command line starts no item span, so the trace of the command holds the work of each item.
+    `limit` replaces both
     `roadmap.alternatives.limit` and `roadmap.alternatives.first_pass_limit`.
     `investigator` is the pydantic-ai model of the runs,
     the `alternatives` task's by default. `source` is a clone of the repository at HEAD, whose
@@ -2067,21 +2073,26 @@ def plan_alternatives(
             )
         )
         for item in selection.selected:
-            outcome = _settled(
-                store,
-                item,
-                writer,
-                model=model,
-                prompt=prompt,
-                adrs=adrs,
-                inventory=inventory,
-                now=moment,
-                fetch=web.fetch,
-                repo=repo,
-                references=references,
-                brain=brain,
-                adr_conflicts_mode=config.adr_conflicts,
-            )
+            with item_span("alternatives", repo, item.number, own_trace=item_traces) as span:
+                outcome = _settled(
+                    store,
+                    item,
+                    writer,
+                    model=model,
+                    prompt=prompt,
+                    adrs=adrs,
+                    inventory=inventory,
+                    now=moment,
+                    fetch=web.fetch,
+                    repo=repo,
+                    references=references,
+                    brain=brain,
+                    adr_conflicts_mode=config.adr_conflicts,
+                )
+                end_item_span(
+                    span,
+                    outcome.error_class if isinstance(outcome, CheckFailure) else None,
+                )
             if isinstance(outcome, CheckFailure):
                 failures.append(outcome)
             elif outcome is not None:

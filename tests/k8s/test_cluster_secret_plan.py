@@ -1286,6 +1286,51 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
     )
 
 
+def test_the_dry_run_lists_the_rollout_status_of_each_restart_it_lists(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """A push waits for each workload it restarts, so the dry run lists that request too, in the
+    order of the real push."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    selected, _ = secrets_by_ref(["llm/valkey-devops-auth"])
+    options = PushOptions(context="test-ctx", strict_namespaces=True)
+    holds = {
+        "every selected namespace exists",
+        "every selected namespace exists and the push creates or changes live "
+        "llm/valkey-devops-auth's data",
+        "every selected namespace exists and the push creates or changes live "
+        "llm/valkey-devops-auth's data and deployment/valkey-devops exists",
+    }
+    requests = dry_run_push(selected, options).requests
+    planned = [
+        _context_free(request.argv)
+        for request in requests
+        if request.argv and (not request.condition or request.condition in holds)
+    ]
+    result = _push("--only", "llm/valkey-devops-auth")
+    assert result.exit_code == 0, result.output
+    assert planned == [call.argv for call in cluster.calls]
+    assert planned[-2:] == [
+        ["kubectl", "rollout", "restart", "deployment/valkey-devops", "-n", "llm"],
+        [
+            "kubectl",
+            "rollout",
+            "status",
+            "deployment/valkey-devops",
+            "-n",
+            "llm",
+            "--timeout=180s",
+        ],
+    ]
+
+
+def test_the_dry_run_with_no_restart_lists_no_rollout_status() -> None:
+    """`--no-restart` runs no restart, so the dry run lists no restart and no wait."""
+    selected, _ = secrets_by_ref(["llm/valkey-devops-auth"])
+    requests = dry_run_push(selected, PushOptions(context="test-ctx", restart=False)).requests
+    assert [request.argv for request in requests if request.argv[1:2] == ("rollout",)] == []
+
+
 def test_the_dry_run_names_the_conditional_requests_and_holds_no_value() -> None:
     selected, _ = secrets_by_ref(["devops/devops-cli"])
     requests = dry_run_push(selected, PushOptions(rotate=True)).requests

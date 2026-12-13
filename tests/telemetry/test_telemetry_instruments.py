@@ -431,6 +431,22 @@ def test_the_brain_cache_counter_names_the_row_and_the_result() -> None:
     assert "miss" in counter.description
 
 
+def test_the_ai_instrument_texts_name_the_new_labels() -> None:
+    """The three AI counters name the label `request_type`, and the answer counter names the
+    deployment that answered (`served`), so a reader of the metric page finds them (#9215)."""
+    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
+
+    counted = (
+        "devops_cli_ai_requests_total",
+        "devops_cli_ai_tokens_total",
+        "devops_cli_ai_spend_usd_total",
+    )
+    assert {name: "request_type" in declared[name].description for name in counted} == {
+        name: True for name in counted
+    }
+    assert "served" in declared["devops_cli_ai_model_answers_total"].description
+
+
 def test_counters_are_monotonic_deltas_from_the_workload_not_the_process(
     otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
 ) -> None:
