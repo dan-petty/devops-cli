@@ -205,7 +205,7 @@ The issue stewards of tracker #4780 add the rows `resolve`, `group` and `split`.
 | Tier 1, no model | `ruff check --fix`, `ruff format`, `devops docs generate` or `uv lock`, then the check again | When only archive paths conflict (`openspec/specs/**`, `openspec/changes/archive/**`): drop the archive commit, rebase the rest and archive again from the change folder. A generated document or `uv.lock`: take the default branch and generate again. A release path stops the unit. |
 | Tier 2, model | One fix step, only when the log names a path of the plan scope. A plan draft gets the stage plan repair in its change folder. | One fix step with only the paths that still conflict, both sides and the plan scope |
 | Before the push | The check again | `openspec validate --specs --strict` and the scoped checks |
-| Rounds | Soft cap 3 for each pull request (`roadmap.fix_checks.soft_cap_rounds`), 1 more while the count of errors falls, hard cap 5 | One model round for each base and head. Soft cap 2 for each pull request, 1 more while the count of conflicted files falls, hard cap 4 |
+| Rounds | Soft cap 3 for each pull request (`roadmap.implement.repair_rounds`), 1 more while the count of errors falls, hard cap 5 | One model round for each base and head. Soft cap 2 for each pull request, 1 more while the count of conflicted files falls, hard cap 4 |
 | Heads | At most 3 for each pull request | At most 3 for each pull request |
 | Limits | log 60 s < fixers 300 s < model request 1,200 s < model step 1,800 s; checks 1,800 s; push 300 s | fetch 30 s < rebase 120 s < generate 600 s < model request 1,200 s < model step 1,800 s; checks 1,800 s; push 300 s |
 | Marker | `<!-- devops roadmap fix-checks -->`. Record keys `fix_checks.key` (`<head>:<check>`), `fix_checks.rounds`, `fix_checks.errors` and `fix_checks.result`. | `<!-- devops roadmap fix-conflict -->`. Record keys `fix_conflict.key` (`<base>:<head>`), `fix_conflict.rounds`, `fix_conflict.files` and `fix_conflict.result`. |
@@ -356,3 +356,5 @@ The naming record of #4533 owns the object names, the labels, the Valkey key for
 2026-12-11: Living detail moved to docs/TELEMETRY.md (#8023).
 
 2026-12-11: Fact out of date: OTLP series keep the service.instance.id of each pod; no pod label is dropped (#8023).
+
+2026-12-13: Fact out of date: section 8, row `fix-checks`, Rounds. The soft cap setting is `roadmap.fix_checks.soft_cap_rounds`, not `roadmap.implement.repair_rounds` (#9492).
