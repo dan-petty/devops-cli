@@ -529,6 +529,14 @@ class PrometheusErrorMessages:
 class RAGErrorMessages:
     cannot_connect_store: str = "Cannot connect to Qdrant vector store at {url}"
     path_not_found: str = "Path not found: {path}"
+    collection_not_found: str = (
+        "Qdrant collection '{name}' does not exist. Fix: run `devops ai rag index` to build the "
+        "code index, or `devops ai ingest library <package>` to build the library index."
+    )
+    filter_any_of_empty: str = (
+        "A RAG filter `any_of` needs a list of one or more mappings that each name a field."
+    )
+    filter_match_any_empty: str = "A RAG filter `match_any` needs one or more values for {field}."
     fetch_details_failed: str = "Could not fetch collection details: {exc}"
     embedding_failed: str = "Embedding model {model} produced no embeddings: {failures}"
     embedding_endpoint_status: str = "{endpoint} answered HTTP {status}: {body}"

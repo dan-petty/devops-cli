@@ -1257,9 +1257,8 @@ devops ai rag index [OPTIONS] <path>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--project`, `-p` | `string` | - | Project / repository name override. |
+| `--project`, `-p` | `string` | - | Project name that the index stores with each chunk. Default: the name of the project folder. |
 | `--force`, `-f` | `boolean` | - | Force execution ignoring non-blocking warnings. |
-| `--collection`, `-c` | `string` | - | Target collection override. |
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1281,12 +1280,10 @@ devops ai rag query [OPTIONS] <query>
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--project`, `-p` | `string` | - | Project / repository name override. |
+| `--project`, `-p` | `string` | - | Narrow the search to one project. A private repository stays hidden, unless it is the repository of the task. |
 | `--language`, `-l` | `string` | - | Filter or target specific programming language. |
-| `--category`, `-c` | `string` | - | Filter by category (code, docs, topics, tasks). |
+| `--category`, `-c` | `string` | - | Filter by category (code, docs, iac, config). |
 | `--top-k`, `-k` | `integer` | - | Number of results to return. The default is the `ai.rag.top_k` setting. |
-| `--min-score`, `-s` | `float` | - | Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting. |
-| `--collection` | `string` | - | Target collection override. |
 | `--file`, `-f` | `string` | - | Filter by filepath glob pattern. |
 | `--explain` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
@@ -1307,7 +1304,7 @@ devops ai rag status [OPTIONS]
 
 ### `devops ai rag clear`
 
-**Clear vector index collections from Qdrant.**
+**Clear the vector index collection from Qdrant.**
 
 ```bash
 devops ai rag clear [OPTIONS]
@@ -1317,7 +1314,6 @@ devops ai rag clear [OPTIONS]
 
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
-| `--collection`, `-c` | `string` | - | Target collection override. |
 | `--force`, `-f` | `boolean` | - | Force execution ignoring non-blocking warnings. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
@@ -1359,7 +1355,6 @@ devops ai rag ingest [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--repo`, `-r` | `string` | - | Managed repository in owner/name form to ingest. Repeat to specify more than one repository. |
-| `--collection`, `-c` | `string` | - | Target collection override. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |

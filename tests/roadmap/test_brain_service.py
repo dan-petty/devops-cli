@@ -256,13 +256,15 @@ def test_search_brain_puts_digest_fact_before_docs_passage() -> None:
     assert "roadmap.state.url" in found.records[0].text
 
 
-def test_search_brain_returns_docs_passages_with_citations_and_filters_prompt() -> None:
-    """Fake retriever returns allowed docs citations (`generated`, `hand-written`) and drops `prompt` (#8888)."""
+def test_search_brain_asks_the_store_for_the_allowed_doc_classes_of_the_repository() -> None:
+    """The docs search names the repository as its project, the docs category and the allowed
+    document classes, so Qdrant filters by class and the search drops no hit afterwards. It names
+    no task repository, because the `repo` argument comes from a caller that a model can drive
+    (#9636)."""
     retriever = _FakeDocsRetriever(
         [
             _doc_result("docs/CONFIGURATION.md", doc_class="generated", start=5, end=12),
             _doc_result("docs/adr/0025-doc.md", doc_class="record", start=1, end=9),
-            _doc_result("src/devops_cli/ai/tasks/style.md", doc_class="prompt", start=1, end=5),
         ]
     )
 
@@ -275,6 +277,146 @@ def test_search_brain_returns_docs_passages_with_citations_and_filters_prompt() 
         assert cit is not None
         assert {"path", "lines", "commit", "doc_class"} <= set(cit)
         assert cit["doc_class"] in {"generated", "record"}
+    assert retriever.calls == [
+        {
+            "query": "completely_unmatched_digest_phrase",
+            "project": REPO,
+            "category": "docs",
+            "doc_classes": ["generated", "hand-written", "record"],
+        }
+    ]
+
+
+def test_search_brain_skips_a_passage_under_an_excluded_path() -> None:
+    """A hit under a prefix that the index leaves out stays out, also when its point predates the
+    `default_excluded` flag."""
+    retriever = _FakeDocsRetriever(
+        [
+            _doc_result("tests/fixtures/guide.md", doc_class="hand-written"),
+            _doc_result("docs/CLUSTER.md", doc_class="hand-written"),
+        ]
+    )
+
+    found = _service().search_brain("completely_unmatched_digest_phrase", REPO, retriever=retriever)
+
+    assert [r.citation["path"] for r in found.records if r.source == "docs"] == ["docs/CLUSTER.md"]
+
+
+def _hold_doc(
+    qdrant: Any, embedder: Any, text: str, path: str, doc_class: str, **payload: Any
+) -> None:
+    """Hold one docs chunk in the real RAG collection, as the indexer stores it."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from tests.support.fakes.qdrant import seed_chunk
+
+    seed_chunk(
+        qdrant,
+        embedder,
+        text,
+        collection=rag_collection_name(),
+        file_path=path,
+        point_id=path,
+        language="markdown",
+        category="docs",
+        doc_class=doc_class,
+        **{
+            "project_name": REPO,
+            "commit": "a" * 40,
+            "content_hash": "f" * 64,
+            **payload,
+        },
+    )
+
+
+def test_search_brain_finds_an_allowed_doc_that_better_scoring_tool_docs_would_crowd_out(
+    qdrant: Any, embedder: Any
+) -> None:
+    """Six `tool-owned` docs match the text exactly and a `hand-written` doc matches less. The
+    search keeps five hits, so a filter after the search kept none (#9636). Qdrant filters by
+    class before it ranks, so the allowed doc comes back and no other class does."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from devops_cli.ai.rag.retriever import SemanticRetriever
+
+    text = "how the retry budget works"
+    for number in range(6):
+        _hold_doc(qdrant, embedder, text, f"docs/tool-{number}.md", "tool-owned")
+    _hold_doc(qdrant, embedder, "retry notes", "docs/CLUSTER.md", "hand-written")
+    retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+
+    found = _service().search_brain(text, REPO, retriever=retriever)
+
+    docs = [record for record in found.records if record.source == "docs"]
+    assert [(r.citation["path"], r.citation["doc_class"]) for r in docs] == [
+        ("docs/CLUSTER.md", "hand-written")
+    ]
+
+
+def _search_docs_paths(qdrant: Any, embedder: Any, text: str, repo: str) -> list[str]:
+    """The paths of the docs that a brain search for `repo` finds in the real RAG collection."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from devops_cli.ai.rag.retriever import SemanticRetriever
+
+    retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+    found = _service().search_brain(text, repo, retriever=retriever)
+    return [r.citation["path"] for r in found.records if r.source == "docs"]
+
+
+def test_search_brain_reads_the_private_docs_of_the_repository_of_the_run_only(
+    qdrant: Any, embedder: Any
+) -> None:
+    """The repository of the run is the task repository, so its private chunks show. The private
+    chunks of another repository stay hidden."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    text = "private runbook"
+    _hold_doc(qdrant, embedder, text, "docs/own.md", "hand-written", visibility="private")
+    _hold_doc(
+        qdrant,
+        embedder,
+        text,
+        "docs/other.md",
+        "hand-written",
+        visibility="private",
+        project_name=PRIVATE,
+    )
+
+    with repo_scope(REPO):
+        own = _search_docs_paths(qdrant, embedder, text, REPO)
+        other = _search_docs_paths(qdrant, embedder, text, PRIVATE)
+
+    assert (own, other) == (["docs/own.md"], [])
+
+
+def test_search_brain_takes_no_task_repository_from_its_repo_argument(
+    qdrant: Any, embedder: Any
+) -> None:
+    """A model chooses `repo` through the `brain_search` tool and the `--repo` option, and the
+    git origin that fills it by default is a file that the agent writes. A search with no run
+    repository, or with another one, reads the public chunks of `repo` and no private chunk."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    text = "private runbook"
+    _hold_doc(qdrant, embedder, text, "docs/own.md", "hand-written", visibility="private")
+    _hold_doc(qdrant, embedder, text, "docs/open.md", "hand-written", visibility="public")
+
+    with_no_run = _search_docs_paths(qdrant, embedder, text, REPO)
+    with repo_scope(PRIVATE):
+        with_another_run = _search_docs_paths(qdrant, embedder, text, REPO)
+
+    assert (with_no_run, with_another_run) == (["docs/open.md"], ["docs/open.md"])
+
+
+def test_search_brain_reports_a_missing_index_as_unanswered(qdrant: Any, embedder: Any) -> None:
+    """A store with no RAG collection is not an empty answer: the docs source did not answer, so
+    the search falls back to the checkout (#9636)."""
+    from devops_cli.ai.rag.indexer import rag_collection_name
+    from devops_cli.ai.rag.retriever import SemanticRetriever
+
+    retriever = SemanticRetriever(qdrant, embedder, collection=rag_collection_name())
+
+    records, answered = _service()._docs_records("retry budget", REPO, retriever)
+
+    assert (records, answered) == ((), False)
 
 
 def test_search_brain_returns_unavailable_with_no_checkout_and_stores_down(

@@ -123,7 +123,6 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_CHUNK_SIZE,
     DEFAULT_RAG_DATA_DIR,
     DEFAULT_RAG_EMBEDDING_MODEL,
-    DEFAULT_RAG_SCORE_THRESHOLD,
     DEFAULT_RAG_TOP_K,
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
@@ -806,13 +805,6 @@ class AIRAGConfig(BaseModel):
         description="Number of results that a RAG retrieval returns",
         default=DEFAULT_RAG_TOP_K,
         gt=0,
-    )
-    score_threshold: Annotated[float, Variable()] = Field(
-        description="Lowest score, from 0 to 1, of a result that a RAG retrieval keeps",
-        default=DEFAULT_RAG_SCORE_THRESHOLD,
-        ge=0.0,
-        le=1.0,
-        allow_inf_nan=False,
     )
     chunk_size: int = Field(
         description="Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk",

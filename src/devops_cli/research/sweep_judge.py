@@ -98,20 +98,19 @@ class SweepJudgeMemory:
 
 
 def _default_rag_search(query: str, limit: int = 5) -> list[dict[str, Any]]:
-    """Query the RAG code index using the same retrieval path as `devops ai rag-query`."""
+    """Query the RAG index using the same retrieval path as `devops ai rag query`."""
     from devops_cli.ai.rag.indexer import resolve_rag_components
     from devops_cli.ai.rag.retriever import SemanticRetriever
     from devops_cli.exceptions.base import DevOpsCLIError
 
     try:
-        qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
+        qdrant, embedder, collection = resolve_rag_components()
         if not qdrant.is_alive():
             return []
         retriever = SemanticRetriever(
             qdrant=qdrant,
             embedder=embedder,
-            code_collection=code_coll,
-            docs_collection=docs_coll,
+            collection=collection,
             default_top_k=limit,
         )
         hits = retriever.search(query, top_k=limit)

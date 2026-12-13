@@ -20,8 +20,7 @@ def _indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
     return WorkspaceIndexer(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection="test_code",
-        docs_collection="test_docs",
+        collection="test_rag",
         cache_dir=tmp_path / ".cache",
     )
 
@@ -53,12 +52,12 @@ def test_a_delete_that_fails_is_retried_by_the_next_run(
 
     with pytest.raises(QdrantClientError) as raised:
         indexer.index_workspace(repo, project="proj-x", visibility="public")
-    still_stored = _files_of(qdrant, "test_docs", "proj-x")
+    still_stored = _files_of(qdrant, "test_rag", "proj-x")
     qdrant.recover()
     indexer.index_workspace(repo, project="proj-x", visibility="public")
 
     assert raised.value.error_code == "DEVOPS_CLI_ERROR"
-    assert (still_stored, _files_of(qdrant, "test_docs", "proj-x")) == ({"doc.md"}, set())
+    assert (still_stored, _files_of(qdrant, "test_rag", "proj-x")) == ({"doc.md"}, set())
 
 
 def test_deleting_every_file_of_a_project_purges_all_its_points(
@@ -67,13 +66,13 @@ def test_deleting_every_file_of_a_project_purges_all_its_points(
     repo = _repo(tmp_path, file1__py="def a(): pass\n", file2__py="def b(): pass\n")
     indexer = _indexer(tmp_path, qdrant, embedder)
     indexer.index_workspace(repo, project="proj-del-all", visibility="public")
-    stored = len(qdrant.collections["test_code"])
+    stored = len(qdrant.collections["test_rag"])
 
     (repo / "file1.py").unlink()
     (repo / "file2.py").unlink()
     indexer.index_workspace(repo, project="proj-del-all", visibility="public")
 
-    assert (stored > 0, _files_of(qdrant, "test_code", "proj-del-all")) == (True, set())
+    assert (stored > 0, _files_of(qdrant, "test_rag", "proj-del-all")) == (True, set())
 
 
 def test_a_forced_run_of_one_project_keeps_the_points_of_another(
@@ -89,7 +88,7 @@ def test_a_forced_run_of_one_project_keeps_the_points_of_another(
     indexer.index_workspace(tmp_path / "repo-a", project="proj-a", force=True, visibility="public")
     unchanged = indexer.index_workspace(tmp_path / "repo-b", project="proj-b", visibility="public")
 
-    assert (_files_of(qdrant, "test_code", "proj-a"), _files_of(qdrant, "test_code", "proj-b")) == (
+    assert (_files_of(qdrant, "test_rag", "proj-a"), _files_of(qdrant, "test_rag", "proj-b")) == (
         {"a.py"},
         {"b.py"},
     )
@@ -106,7 +105,7 @@ def test_a_file_deleted_between_two_runs_leaves_no_point_after_a_forced_run(
     (repo / "del_me.py").unlink()
     indexer.index_workspace(repo, project="proj-force-del", force=True, visibility="public")
 
-    assert _files_of(qdrant, "test_code", "proj-force-del") == {"keep.py"}
+    assert _files_of(qdrant, "test_rag", "proj-force-del") == {"keep.py"}
 
 
 def test_every_delete_waits_for_the_server(tmp_path: Path, qdrant: Any, embedder: Any) -> None:
@@ -137,26 +136,26 @@ def test_a_count_that_fails_fails_the_run_and_embeds_nothing(
     assert (raised.value.error_code, len(embedder.calls)) == ("DEVOPS_CLI_ERROR", embedded)
 
 
-def test_emptying_one_collection_makes_the_next_run_embed_every_file(
+def test_emptying_the_collection_makes_the_next_run_embed_every_file(
     tmp_path: Path, qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     repo = _repo(tmp_path, main__py="def main(): pass\n", README__md="# README\nHello docs.\n")
     indexer = _indexer(tmp_path, qdrant, embedder)
     indexer.index_workspace(repo, project="proj-counts", visibility="public")
-    qdrant.collections["test_code"] = []
+    qdrant.collections["test_rag"] = []
 
     with caplog.at_level("INFO"):
         stats = indexer.index_workspace(repo, project="proj-counts", visibility="public")
 
     assert stats["indexed_files"] >= 1
     assert any(
-        "proj-counts" in record.message and "test_code" in record.message
+        "proj-counts" in record.message and "test_rag" in record.message
         for record in caplog.records
     )
-    assert _files_of(qdrant, "test_code", "proj-counts") == {"main.py"}
+    assert _files_of(qdrant, "test_rag", "proj-counts") == {"main.py", "README.md"}
 
 
-def test_a_cache_with_no_recorded_counts_over_empty_collections_embeds_every_file(
+def test_a_cache_with_no_recorded_counts_over_an_empty_collection_embeds_every_file(
     tmp_path: Path, qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
     import hashlib
@@ -176,7 +175,7 @@ def test_a_cache_with_no_recorded_counts_over_empty_collections_embeds_every_fil
 
     assert stats["indexed_files"] >= 1
     assert any("proj-unrecorded" in record.message for record in caplog.records)
-    assert _files_of(qdrant, "test_code", "proj-unrecorded") == {"main.py"}
+    assert _files_of(qdrant, "test_rag", "proj-unrecorded") == {"main.py"}
 
 
 def test_a_cache_write_that_fails_halfway_leaves_the_previous_cache_readable(

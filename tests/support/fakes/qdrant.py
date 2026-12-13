@@ -19,7 +19,14 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.rag.qdrant import QdrantClientError, QdrantProtocol
+from devops_cli.ai.rag.qdrant import (
+    QdrantClientError,
+    QdrantCollectionNotFoundError,
+    QdrantProtocol,
+)
+from devops_cli.config.constants import CONST_RAG_PREFETCH_LIMIT, CONST_RAG_RRF_K
+from devops_cli.exceptions import ValidationError
+from devops_cli.lang import ERRORS
 
 
 def _cosine_similarity(vec_a: Sequence[float], vec_b: Sequence[float]) -> float:
@@ -41,7 +48,7 @@ _FAKE_RANGE_BOUNDS: tuple[tuple[str, Callable[[str, str], bool]], ...] = (
 
 
 # The keys of a filter that hold conditions of their own, never a payload field and its value.
-_FAKE_FILTER_KEYS: tuple[str, ...] = ("must_not", "must_range")
+_FAKE_FILTER_KEYS: tuple[str, ...] = ("must_not", "must_range", "any_of", "match_any")
 
 
 def _matches_fake_range(value: Any, bounds: Any) -> bool:
@@ -70,6 +77,32 @@ def _matches_fake_must_range(payload: dict[str, Any], must_range: Any) -> bool:
     return all(_matches_fake_range(payload.get(rk), bounds) for rk, bounds in must_range.items())
 
 
+def _matches_fake_any_of(payload: dict[str, Any], alternatives: Any) -> bool:
+    """Whether the payload holds all the values of at least one mapping of an `any_of` list.
+
+    As the real filter does, it refuses a list with no mapping, and a mapping with no field.
+    """
+    if alternatives is None:
+        return True
+    if (
+        not isinstance(alternatives, (list, tuple))
+        or not alternatives
+        or not all(isinstance(alt, dict) and alt for alt in alternatives)
+    ):
+        raise ValidationError(ERRORS.rag.filter_any_of_empty, field="any_of")
+    return any(all(payload.get(k) == v for k, v in alt.items()) for alt in alternatives)
+
+
+def _matches_fake_match_any(payload: dict[str, Any], match_any: Any) -> bool:
+    """Whether each payload field of a `match_any` mapping holds one of its listed values."""
+    if match_any is None:
+        return True
+    for key, values in match_any.items():
+        if not values:
+            raise ValidationError(ERRORS.rag.filter_match_any_empty.format(field=key), field=key)
+    return all(payload.get(key) in values for key, values in match_any.items())
+
+
 def _matches_fake_filter(payload: dict[str, Any], filter_payload: dict[str, Any] | None) -> bool:
     if not filter_payload:
         return True
@@ -77,7 +110,41 @@ def _matches_fake_filter(payload: dict[str, Any], filter_payload: dict[str, Any]
         _matches_fake_must(payload, filter_payload)
         and _matches_fake_must_not(payload, filter_payload.get("must_not"))
         and _matches_fake_must_range(payload, filter_payload.get("must_range"))
+        and _matches_fake_any_of(payload, filter_payload.get("any_of"))
+        and _matches_fake_match_any(payload, filter_payload.get("match_any"))
     )
+
+
+def _fuse_rrf(
+    candidates: list[tuple[dict[str, Any], float]], bm25_query: str, prefetch_limit: int, rrf_k: int
+) -> list[tuple[dict[str, Any], float]]:
+    """The points of the dense and of the BM25 ranking, fused by their reciprocal ranks."""
+    from devops_cli.ai.lexical import bm25_scores
+
+    dense_ranked = sorted(
+        ((p, sim) for p, sim in candidates if sim > 0.0), key=lambda pair: pair[1], reverse=True
+    )[:prefetch_limit]
+    rrf_scores: dict[int, float] = {}
+    for pos, (p, _) in enumerate(dense_ranked):
+        rrf_scores[id(p)] = rrf_scores.get(id(p), 0.0) + (1.0 / (pos + rrf_k))
+    docs = [str((p.get("payload") or {}).get("content", "")) for p, _ in candidates]
+    for pos, match in enumerate(bm25_scores(bm25_query, docs)[:prefetch_limit]):
+        p = candidates[match.index][0]
+        rrf_scores[id(p)] = rrf_scores.get(id(p), 0.0) + (1.0 / (pos + rrf_k))
+    point_by_id = {id(p): p for p, _ in candidates}
+    return sorted(
+        ((point_by_id[idx], score) for idx, score in rrf_scores.items()),
+        key=lambda pair: pair[1],
+        reverse=True,
+    )
+
+
+def _selected_payload(point: dict[str, Any], with_payload: bool | Sequence[str]) -> dict[str, Any]:
+    """The payload of a hit: all of it, none of it, or the listed keys that the point holds."""
+    payload: dict[str, Any] = point.get("payload", {})
+    if isinstance(with_payload, bool):
+        return payload if with_payload else {}
+    return {key: payload[key] for key in with_payload if key in payload}
 
 
 class FakeQdrantClient(QdrantProtocol):
@@ -176,19 +243,6 @@ class FakeQdrantClient(QdrantProtocol):
         self.vector_sizes.pop(name, None)
         return True
 
-    @property
-    def aliases(self) -> dict[str, str]:
-        if not hasattr(self, "_aliases"):
-            self._aliases: dict[str, str] = {}
-        return self._aliases
-
-    def update_alias(self, alias_name: str, collection_name: str) -> bool:
-        if self.refusing:
-            raise QdrantClientError("Server is unreachable")
-        self._record("update_alias", alias_name, collection_name)
-        self.aliases[alias_name] = collection_name
-        return True
-
     def upsert_points(
         self,
         name: str,
@@ -223,9 +277,11 @@ class FakeQdrantClient(QdrantProtocol):
         filter_payload: dict[str, Any] | None = None,
         score_threshold: float | None = None,
         query_text: str | None = None,
-        prefetch_limit: int = 100,
-        rrf_k: int = 61,
+        prefetch_limit: int = CONST_RAG_PREFETCH_LIMIT,
+        rrf_k: int = CONST_RAG_RRF_K,
+        with_payload: bool | Sequence[str] = True,
     ) -> list[dict[str, Any]]:
+        """Search as Qdrant does: a collection that is not there raises, as HTTP 404 does."""
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
         self._record(
@@ -238,58 +294,60 @@ class FakeQdrantClient(QdrantProtocol):
             query_text=query_text,
             prefetch_limit=prefetch_limit,
             rrf_k=rrf_k,
+            with_payload=with_payload,
         )
         if self.on_search is not None:
             self.on_search(name)
-        target_name = self.aliases.get(name, name)
-        points = self.collections.get(target_name, [])
+        if name not in self.collections:
+            raise QdrantCollectionNotFoundError(name)
         candidates: list[tuple[dict[str, Any], float]] = []
-        for p in points:
-            payload = p.get("payload", {})
-            if not _matches_fake_filter(payload, filter_payload):
+        for p in self.collections[name]:
+            if not _matches_fake_filter(p.get("payload", {}), filter_payload):
                 continue
             raw_vec = p.get("vector", [])
             dense_vec = raw_vec.get("dense", []) if isinstance(raw_vec, dict) else raw_vec
-            sim = _cosine_similarity(query_vector, dense_vec)
-            candidates.append((p, sim))
+            candidates.append((p, _cosine_similarity(query_vector, dense_vec)))
 
         bm25_query = query_text.strip() if query_text else ""
         if bm25_query and candidates:
-            from devops_cli.ai.lexical import bm25_scores
-
-            dense_ranked = sorted(
-                ((p, sim) for p, sim in candidates if sim > 0.0),
-                key=lambda pair: pair[1],
-                reverse=True,
-            )[:prefetch_limit]
-            rrf_scores: dict[int, float] = {}
-            for pos, (p, _) in enumerate(dense_ranked):
-                idx = id(p)
-                rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (pos + rrf_k))
-            docs = [str((p.get("payload") or {}).get("content", "")) for p, _ in candidates]
-            for pos, match in enumerate(bm25_scores(bm25_query, docs)[:prefetch_limit]):
-                p = candidates[match.index][0]
-                idx = id(p)
-                rrf_scores[idx] = rrf_scores.get(idx, 0.0) + (1.0 / (pos + rrf_k))
-            point_by_id = {id(p): p for p, _ in candidates}
-            fused = [
-                {
-                    "id": point_by_id[idx].get("id"),
-                    "score": score,
-                    "payload": point_by_id[idx].get("payload", {}),
-                }
-                for idx, score in rrf_scores.items()
+            ranked = _fuse_rrf(candidates, bm25_query, prefetch_limit, rrf_k)
+        else:
+            ranked = [
+                (p, sim)
+                for p, sim in sorted(candidates, key=lambda pair: pair[1], reverse=True)
+                if score_threshold is None or sim >= score_threshold
             ]
-            fused.sort(key=lambda x: x["score"], reverse=True)
-            return fused[:limit]
+        return [
+            {"id": p.get("id"), "score": score, "payload": _selected_payload(p, with_payload)}
+            for p, score in ranked[:limit]
+        ]
 
-        scored: list[dict[str, Any]] = []
-        for p, sim in candidates:
-            if score_threshold is not None and sim < score_threshold:
+    def facet(
+        self,
+        name: str,
+        key: str,
+        *,
+        filter_payload: dict[str, Any] | None = None,
+        limit: int = 1000,
+    ) -> dict[str, int]:
+        """Count the points of each value of `key`, the largest count first, as Qdrant does.
+
+        An array value counts once for each point, and a collection that is not there has none.
+        """
+        if self.refusing:
+            raise QdrantClientError("Server is unreachable")
+        self._record("facet", name, key, filter_payload=filter_payload, limit=limit)
+        counts: dict[str, int] = {}
+        for p in self.collections.get(name, []):
+            payload = p.get("payload", {})
+            if not _matches_fake_filter(payload, filter_payload):
                 continue
-            scored.append({"id": p.get("id"), "score": sim, "payload": p.get("payload", {})})
-        scored.sort(key=lambda x: x["score"], reverse=True)
-        return scored[:limit]
+            value = payload.get(key)
+            for item in value if isinstance(value, list) else [value]:
+                if item is not None:
+                    counts[str(item)] = counts.get(str(item), 0) + 1
+        ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+        return dict(ranked[:limit])
 
     def count_points(self, name: str, filter_payload: dict[str, Any] | None = None) -> int:
         if self.refusing:
@@ -480,7 +538,8 @@ def seed_chunk(
 ) -> str:
     """Hold one chunk in `collection`, as the indexer stores it, and return its point id.
 
-    The vector is the embedder's vector of `content`, so a search for that text scores 1.0.
+    The vector is the embedder's vector of `content`, so a search for that text scores 1.0. The
+    chunk is public, as the indexer always stores a visibility, unless `visibility=` says another.
     """
     point = point_id or f"{file_path}:{len(fake.collections.get(collection, []))}"
     vector = embedder.embed_texts([content], is_query=False)[0]
@@ -499,6 +558,7 @@ def seed_chunk(
                     "language": "python",
                     "category": "code",
                     "project_name": "devops-cli",
+                    "visibility": "public",
                     "embedding_model": embedder.model,
                     **payload,
                 },
@@ -523,7 +583,7 @@ def seed_scored_chunk(
 
     The vector of the point is `score` times the unit query vector plus a unit vector at right
     angles to it, so the cosine similarity of the two is `score`. `query_vector` needs two or more
-    dimensions and must not be all zero.
+    dimensions and must not be all zero. The chunk is public unless `visibility=` says another.
     """
     norm = math.sqrt(sum(x * x for x in query_vector))
     unit = [x / norm for x in query_vector]
@@ -549,6 +609,7 @@ def seed_scored_chunk(
                     "content": content,
                     "language": "python",
                     "category": "code",
+                    "visibility": "public",
                     **payload,
                 },
             }
@@ -566,9 +627,10 @@ class ServedQdrant:
     points: list[dict[str, Any]] = field(default_factory=list)
     drop_connections: int = 0
     error_statuses: list[int] = field(default_factory=list)
+    error_body: str = ""
     retry_after: str | None = None
     collection_info: dict[str, Any] | None = None
-    aliases: dict[str, str] = field(default_factory=dict)
+    facet_hits: list[dict[str, Any]] = field(default_factory=list)
     requests: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
     bodies: list[tuple[str, str, Any]] = field(default_factory=list)
 
@@ -577,33 +639,10 @@ class ServedQdrant:
         return [headers for _, _, headers in self.requests]
 
 
-def _apply_alias_actions(served: ServedQdrant) -> None:
-    """Apply `/collections/aliases` actions to the served alias map."""
-    if not served.bodies:
-        return
-    payload = served.bodies[-1][2] or {}
-    for action in payload.get("actions", []):
-        if "delete_alias" in action:
-            served.aliases.pop(action["delete_alias"].get("alias_name", ""), None)
-        elif "create_alias" in action:
-            info = action["create_alias"]
-            served.aliases[info["alias_name"]] = info["collection_name"]
-
-
 def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) -> Any:
     """The `result` of the REST answer for one request, or None for a path the server lacks."""
     if method == "GET" and path == f"{prefix}/collections":
         return {"collections": [{"name": name} for name in served.collections]}
-    if method == "GET" and path == f"{prefix}/aliases":
-        return {
-            "aliases": [
-                {"alias_name": alias_name, "collection_name": coll}
-                for alias_name, coll in served.aliases.items()
-            ]
-        }
-    if method == "POST" and path == f"{prefix}/collections/aliases":
-        _apply_alias_actions(served)
-        return True
     if not path.startswith(f"{prefix}/collections/"):
         return None
     is_collection = path.removeprefix(prefix).count("/") == 2
@@ -611,6 +650,8 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
         return served.collection_info
     if method == "POST" and path.endswith("/points/query"):
         return {"points": served.points}
+    if method == "POST" and path.endswith("/facet"):
+        return {"hits": served.facet_hits}
     if method == "PUT" and path.endswith(("/index", "/points")):
         return {"operation_id": 0, "status": "completed"}
     if method == "PUT":
@@ -625,7 +666,9 @@ def _build_served_response(
     result = _served_result(served, prefix, method, path)
     if served.error_statuses:
         status = served.error_statuses.pop(0)
-        page = f"<html><body><h1>{status} {HTTPStatus(status).phrase}</h1></body></html>"
+        page = served.error_body or (
+            f"<html><body><h1>{status} {HTTPStatus(status).phrase}</h1></body></html>"
+        )
         return status, "text/html", page.encode()
     if result is None:
         return 404, "application/json", b"{}"
@@ -641,13 +684,13 @@ def serving_qdrant(
 
     It answers `GET <prefix>/collections` with `collections`, `GET <prefix>/collections/<name>`
     with `collection_info` when the test sets it, `POST <prefix>/collections/<name>/
-    points/query` with `points`, and `PUT` of a collection, of its index or of its points with
-    success. Every other
+    points/query` with `points`, `POST <prefix>/collections/<name>/facet` with `facet_hits`, and
+    `PUT` of a collection, of its index or of its points with success. Every other
     path answers 404, as a collection that does not exist does. It records each request's method,
     path and headers, and the JSON body of each request that has one. The next `drop_connections` requests are cut without an answer, as a tunnel
     that closes a keep-alive connection cuts them. Each of the next requests after them takes the
-    first status of `error_statuses` and gets that status with an HTML body, as a proxy in front of
-    Qdrant answers when its backend does not. A test of what the real native client sends or
+    first status of `error_statuses` and gets that status with an HTML body, or with `error_body`
+    when the test sets it, as a proxy in front of Qdrant answers when its backend does not. A test of what the real native client sends or
     retries, such as its API key header, the proxy prefix of a cluster address or the retry of a
     dropped connection or of a gateway answer, reads the record. The prefix is the path that a
     Kubernetes API server proxies a Service under.

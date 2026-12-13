@@ -16,6 +16,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.cli import new_typer
+from devops_cli.core.repo import get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.lang import ERRORS, HELP, MESSAGES
@@ -65,6 +66,28 @@ def rag_main(
 # =============================================================================
 
 
+def _index_visibility(target_path: Path, gh_runner: Any = None) -> str:
+    """The visibility that `rag index` stamps on the points of `target_path`.
+
+    A git checkout with an origin takes the visibility that GitHub reports for that origin. A failed
+    read gives `private`, so a private repository never reads as public. A path that is no
+    checkout keeps `public`.
+    """
+    from devops_cli.git.operations import git_show_toplevel
+
+    top = git_show_toplevel(target_path)
+    repo = get_repo_origin_name(top) if top is not None else None
+    if repo is None:
+        return "public"
+    from devops_cli.ai.rag.ingest import read_repo_visibility
+
+    if gh_runner is None:
+        from devops_cli.github.rate_limiter import run_gh
+
+        gh_runner = run_gh
+    return read_repo_visibility(repo, gh_runner)
+
+
 @app.command("index")
 @dry_run_class("request-plan")
 def index_cmd(
@@ -82,10 +105,6 @@ def index_cmd(
         bool,
         typer.Option("--force", "-f", help=HELP.options.force),
     ] = False,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     explain: Annotated[
         bool,
         typer.Option(
@@ -118,17 +137,13 @@ def index_cmd(
             path=target_path,
             project=project,
             force=force,
-            collection=collection,
         )
         render_request_plan(f"Plan for AI RAG index on '{target_path}'", plan)
         return
 
-    from devops_cli.ai.rag.indexer import resolve_rag_components
+    from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
-    if collection:
-        code_coll = collection
-        docs_coll = collection
+    qdrant, embedder, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
         print_error(
@@ -137,14 +152,7 @@ def index_cmd(
         )
         raise typer.Exit(1)
 
-    from devops_cli.ai.rag.indexer import WorkspaceIndexer
-
-    indexer = WorkspaceIndexer(
-        qdrant=qdrant,
-        embedder=embedder,
-        code_collection=code_coll,
-        docs_collection=docs_coll,
-    )
+    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, collection=collection)
 
     print_section(
         f" [accent]RAG Workspace Indexer[/accent]  "
@@ -162,17 +170,15 @@ def index_cmd(
             target_path,
             project=project,
             force=force,
-            visibility="public",
+            visibility=_index_visibility(target_path),
             progress_callback=_on_progress,
         )
 
-    removed_count = results.get("removed_files", results.get("pruned_chunks", 0))
-    removed_msg = f", pruned {removed_count} stale chunks" if removed_count > 0 else ""
-    indexed_files = results.get("indexed_files", results.get("files_indexed", 0))
-    chunks_count = results.get("total_chunks", results.get("chunks_indexed", 0))
+    removed_count = results["removed_files"]
+    removed_msg = f", pruned {removed_count} deleted file(s)" if removed_count else ""
     print_success(
-        f"Indexed {indexed_files} files ({chunks_count} chunks) "
-        f"into '{code_coll}' & '{docs_coll}'{removed_msg}"
+        f"Indexed {results['indexed_files']} files ({results['total_chunks']} chunks) "
+        f"into '{collection}'{removed_msg}"
     )
 
 
@@ -181,13 +187,43 @@ def index_cmd(
 # =============================================================================
 
 
+def _print_query_results(query: str, results: list[Any]) -> None:
+    """Print one panel for each search result, with its file, lines, language and score."""
+    print_section(
+        f" [accent]RAG Semantic Search[/accent]: '{query}' ({len(results)} matches) ",
+        style="accent",
+    )
+
+    for idx, r in enumerate(results, 1):
+        chunk = r.chunk
+        proj_tag = f"[{chunk.project_name}] " if chunk.project_name != "default" else ""
+        title = (
+            f"[bold][accent]#{idx}[/accent][/bold] {proj_tag}[status.ok]{chunk.file_path}[/status.ok]:"
+            f"[status.warn]{chunk.start_line}-{chunk.end_line}[/status.warn] "
+            f"([accent]{chunk.language}[/accent], Score: [accent]{r.score:.3f}[/accent])"
+        )
+        if chunk.section_path:
+            title += f" [muted]path: {' > '.join(chunk.section_path)}[/muted]"
+        elif chunk.symbol_names:
+            title += f" [muted]symbols: {', '.join(chunk.symbol_names)}[/muted]"
+
+        print_syntax_panel(
+            chunk.content,
+            language=chunk.language,
+            title=title,
+            border_style="accent",
+            line_numbers=True,
+            start_line=chunk.start_line,
+        )
+
+
 @app.command("query")
 @dry_run_class("request-plan")
 def query(
     query: Annotated[str, typer.Argument(help=HELP.rag.query)],
     project: Annotated[
         str | None,
-        typer.Option("--project", "-p", help=HELP.rag.project),
+        typer.Option("--project", "-p", help=HELP.rag.query_project),
     ] = None,
     language: Annotated[
         str | None,
@@ -200,14 +236,6 @@ def query(
     top_k: Annotated[
         int | None,
         typer.Option("--top-k", "-k", help=HELP.rag.top_k),
-    ] = None,
-    min_score: Annotated[
-        float | None,
-        typer.Option("--min-score", "-s", help=HELP.rag.min_score),
-    ] = None,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", help=HELP.rag.collection),
     ] = None,
     file_filter: Annotated[
         str | None,
@@ -230,7 +258,6 @@ def query(
         return
     rag_settings = load_settings().ai.rag
     top_k = rag_settings.top_k if top_k is None else top_k
-    min_score = rag_settings.score_threshold if min_score is None else min_score
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_rag_query
         from devops_cli.dry_run import render_request_plan
@@ -241,78 +268,45 @@ def query(
             language=language,
             category=category,
             top_k=top_k,
-            min_score=min_score,
-            collection=collection,
             file_filter=file_filter,
         )
         render_request_plan(f"Plan for AI RAG query '{query}'", plan)
         return
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
+    from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError
+    from devops_cli.ai.rag.retriever import SemanticRetriever
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
+    qdrant, embedder, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
-        print_error(f"Cannot connect to Qdrant vector store at {qdrant.base_url}", prefix=False)
+        print_error(ERRORS.rag.cannot_connect_store.format(url=qdrant.base_url), prefix=False)
         raise typer.Exit(1)
-
-    from devops_cli.ai.rag.kb_sync import ensure_knowledge_base_ready
-    from devops_cli.ai.rag.retriever import SemanticRetriever
 
     retriever = SemanticRetriever(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection=code_coll,
-        docs_collection=docs_coll,
-        default_top_k=top_k,
-        default_score_threshold=min_score,
-    )
-
-    ensure_knowledge_base_ready(qdrant, embedder, docs_coll, code_coll)
-    results = retriever.search(
-        query,
-        top_k=top_k,
-        score_threshold=min_score,
         collection=collection,
-        project=project,
-        language=language,
-        category=category,
-        file_filter=file_filter,
+        default_top_k=top_k,
     )
+    try:
+        results = retriever.search(
+            query,
+            top_k=top_k,
+            project=project,
+            language=language,
+            category=category,
+            file_filter=file_filter,
+        )
+    except QdrantCollectionNotFoundError as exc:
+        print_error(MESSAGES.rag.index_unavailable, prefix=False)
+        raise typer.Exit(1) from exc
 
     if not results:
-        print_warning(f"No matching code/documentation found for query: {query!r}", prefix=False)
+        print_warning(MESSAGES.rag.no_matching_query.format(query=query), prefix=False)
         return
 
-    print_section(
-        f" [accent]RAG Semantic Search[/accent]: '{query}' "
-        f"({len(results)} matches, min_score={min_score}) ",
-        style="accent",
-    )
-
-    for idx, r in enumerate(results, 1):
-        chunk = r.chunk
-        proj_tag = f"[{chunk.project_name}] " if chunk.project_name != "default" else ""
-        final_score = r.rerank_score if r.rerank_score is not None else r.score
-        title = (
-            f"[bold][accent]#{idx}[/accent][/bold] {proj_tag}[status.ok]{chunk.file_path}[/status.ok]:"
-            f"[status.warn]{chunk.start_line}-{chunk.end_line}[/status.warn] "
-            f"([accent]{chunk.language}[/accent], Score: [accent]{final_score:.3f}[/accent], "
-            f"Cosine: [accent]{r.vector_score:.3f}[/accent])"
-        )
-        if chunk.section_path:
-            title += f" [muted]path: {' > '.join(chunk.section_path)}[/muted]"
-        elif chunk.symbol_names:
-            title += f" [muted]symbols: {', '.join(chunk.symbol_names)}[/muted]"
-
-        print_syntax_panel(
-            chunk.content,
-            language=chunk.language,
-            title=title,
-            border_style="accent",
-            line_numbers=True,
-            start_line=chunk.start_line,
-        )
+    _print_query_results(query, results)
 
 
 # =============================================================================
@@ -433,7 +427,7 @@ def status_cmd(
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
 
-    qdrant, embedder, code_coll, docs_coll = resolve_rag_components()
+    qdrant, embedder, collection = resolve_rag_components()
     settings = load_settings()
 
     is_alive = qdrant.is_alive()
@@ -446,8 +440,7 @@ def status_cmd(
         ["Qdrant Status", status_str],
         ["Embedding Provider", settings.ai.provider],
         ["Embedding Model", embedder.model],
-        ["Code Collection", code_coll],
-        ["Docs Collection", docs_coll],
+        ["Collection", collection],
         ["Research Collection", _research_collection_label(qdrant, is_alive)],
         ["RAG Enabled", str(settings.ai.rag.enabled)],
     ]
@@ -464,7 +457,7 @@ def status_cmd(
             if collections:
                 _render_collections_table(qdrant, collections)
         except Exception as exc:  # noqa: BLE001
-            print_warning(f"Could not fetch collection details: {exc}", prefix=False)
+            print_warning(ERRORS.rag.fetch_details_failed.format(exc=exc), prefix=False)
 
 
 # =============================================================================
@@ -475,10 +468,6 @@ def status_cmd(
 @app.command("clear")
 @dry_run_class("request-plan")
 def clear_cmd(
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     force: Annotated[
         bool,
         typer.Option("--force", "-f", help=HELP.options.force),
@@ -488,39 +477,31 @@ def clear_cmd(
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Clear vector index collections from Qdrant."""
+    """Clear the vector index collection from Qdrant."""
     if dry_run or is_dry_run():
         from devops_cli.ai.ai_plans import plan_ai_rag_clear
         from devops_cli.dry_run import render_request_plan
 
-        plan = plan_ai_rag_clear(
-            collection=collection,
-            force=force,
-        )
+        plan = plan_ai_rag_clear(force=force)
         render_request_plan("Plan for AI RAG clear", plan)
         return
 
     from devops_cli.ai.rag.indexer import resolve_rag_components
 
-    qdrant, _, code_coll, docs_coll = resolve_rag_components()
+    qdrant, _, collection = resolve_rag_components()
 
     if not qdrant.is_alive():
-        print_error(f"Cannot connect to Qdrant vector store at {qdrant.base_url}", prefix=False)
+        print_error(ERRORS.rag.cannot_connect_store.format(url=qdrant.base_url), prefix=False)
         raise typer.Exit(1)
 
-    targets = [collection] if collection else list(dict.fromkeys([code_coll, docs_coll]))
-
     if not force:
-        confirm = typer.confirm(
-            f"Are you sure you want to clear collections: {', '.join(targets)}?"
-        )
+        confirm = typer.confirm(f"Are you sure you want to clear collection: {collection}?")
         if not confirm:
             print_info(MESSAGES.rag.operation_cancelled, prefix=False)
             return
 
-    for coll in targets:
-        qdrant.delete_collection(coll)
-        print_success(f"Cleared collection: {coll}")
+    qdrant.delete_collection(collection)
+    print_success(MESSAGES.rag.cleared_collection.format(coll=collection))
 
     # Remove local cache
     from devops_cli.config.constants import (
@@ -716,10 +697,6 @@ def ingest_cmd(
             help=HELP.rag.repo,
         ),
     ] = None,
-    collection: Annotated[
-        str | None,
-        typer.Option("--collection", "-c", help=HELP.rag.collection),
-    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -752,10 +729,7 @@ def ingest_cmd(
         from devops_cli.ai.ai_plans import plan_ai_rag_ingest
         from devops_cli.dry_run import render_request_plan
 
-        plan = plan_ai_rag_ingest(
-            repo=repo,
-            collection=collection,
-        )
+        plan = plan_ai_rag_ingest(repo=repo)
         resolved = resolve_format(output_format, json_output=json_output)
         if resolved != CONST_OUTPUT_FORMAT_TABLE:
             emit_serialized({"dry_run": True, "requests": [r.__dict__ for r in plan]}, resolved)
@@ -765,8 +739,5 @@ def ingest_cmd(
 
     from devops_cli.ai.rag.ingest import run_ingest_pass
 
-    results = run_ingest_pass(
-        repo_filter=repo,
-        code_collection=collection,
-    )
+    results = run_ingest_pass(repo_filter=repo)
     _render_ingest_results(results, output_format=output_format, json_output=json_output)

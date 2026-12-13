@@ -34,38 +34,33 @@ def test_a_chunker_splits_files_by_the_configured_chunk_size_and_overlap(
     assert (chunker.chunk_size, chunker.chunk_overlap) == (900, 90)
 
 
-def test_rag_search_takes_its_top_k_and_min_score_from_the_settings(
+def test_rag_query_takes_its_top_k_from_the_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`devops ai rag search` without `--top-k` or `--min-score` uses `ai.rag.top_k` and
-    `ai.rag.score_threshold`; the dry run shows the values a search would use."""
+    """`devops ai rag query` without `--top-k` uses `ai.rag.top_k`; the dry run shows the limit
+    that a search would use."""
     from devops_cli.main import app as main_app
 
     monkeypatch.setenv("DEVOPS_CLI_AI_RAG_TOP_K", "9")
-    monkeypatch.setenv("DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD", "0.6")
 
     result = CliRunner().invoke(main_app, ["--dry-run", "ai", "rag", "query", "deploy pods"])
 
-    assert (
-        result.exit_code,
-        '"limit": 9' in result.output,
-        '"score_threshold": 0.6' in result.output,
-    ) == (0, True, True)
+    assert (result.exit_code, '"limit": 9' in result.output) == (0, True)
 
 
-def test_a_retriever_with_no_defaults_takes_them_from_the_settings(
+def test_a_retriever_with_no_default_takes_its_top_k_from_the_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The `rag_search` tool gave the retriever no score threshold, so the threshold of every
-    model search was the fixed default."""
+    """A retriever that gets no `default_top_k` returns the `ai.rag.top_k` of the settings."""
     from devops_cli.ai.rag.retriever import SemanticRetriever
 
     monkeypatch.setenv("DEVOPS_CLI_AI_RAG_TOP_K", "7")
-    monkeypatch.setenv("DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD", "0.55")
 
-    retriever = SemanticRetriever(qdrant=cast(Any, object()), embedder=cast(Any, object()))
+    retriever = SemanticRetriever(
+        qdrant=cast(Any, object()), embedder=cast(Any, object()), collection="devops_rag"
+    )
 
-    assert (retriever.default_top_k, retriever.default_score_threshold) == (7, 0.55)
+    assert retriever.default_top_k == 7
 
 
 def test_group_analysis_records_the_sampling_of_the_analysis_task(

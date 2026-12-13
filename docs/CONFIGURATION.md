@@ -521,7 +521,6 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.project_review.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `rag.enabled` | `bool` | `True` | `DEVOPS_CLI_AI_RAG_ENABLED` | Retrieve related code and documents from the Qdrant index for AI tasks |
 | `rag.top_k` | `int` | `5` | `DEVOPS_CLI_AI_RAG_TOP_K` | Number of results that a RAG retrieval returns (Bounds: > 0) |
-| `rag.score_threshold` | `float` | `0.35` | `DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD` | Lowest score, from 0 to 1, of a result that a RAG retrieval keeps (Bounds: >= 0.0, <= 1.0) |
 | `rag.chunk_size` | `int` | `2400` | - | Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk (Bounds: > 0) |
 | `rag.chunk_overlap` | `int` | `240` | - | Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks (Bounds: >= 0) |
 | `cache.enabled` | `bool` | `True` | - | - |

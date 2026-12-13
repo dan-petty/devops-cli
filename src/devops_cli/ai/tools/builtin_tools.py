@@ -360,23 +360,30 @@ def scan_semgrep(target: str = ".", config: str = DEFAULT_SEMGREP_CONFIG) -> str
 def rag_search(
     query: str,
     top_k: int | None = None,
-    project: str | None = None,
     language: str | None = None,
     category: str | None = None,
 ) -> str:
-    """Perform semantic vector retrieval over indexed workspace code, polyglot repos, and docs."""
-    from devops_cli.ai.rag.embeddings import EmbeddingsError, create_embedder
+    """Search the RAG index of code and docs by meaning, and reply with the nearest chunks.
+
+    The search reads public repositories and the repository of the task, and no other private
+    repository. The run sets that scope, so the tool takes no project.
+
+    Args:
+        query: What to look for, in plain words or as a code term.
+        top_k: How many chunks to return. The default is the `ai.rag.top_k` setting.
+        language: Keep the chunks in this language, such as `python`.
+        category: Keep the chunks of this category: `code`, `docs`, `iac` or `config`.
+    """
+    from devops_cli.ai.rag.embeddings import EmbeddingsError
+    from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError
 
     try:
-        from devops_cli.ai.rag.indexer import resolve_qdrant_client
+        from devops_cli.ai.rag.indexer import resolve_rag_components
         from devops_cli.ai.rag.retriever import SemanticRetriever
-        from devops_cli.config.settings import get_ai_api_key, load_settings
         from devops_cli.exceptions import ConfigurationError
 
-        settings = load_settings()
-        prefix = settings.qdrant.collection_prefix or "devops"
         try:
-            qdrant = resolve_qdrant_client()
+            qdrant, embedder, collection = resolve_rag_components()
         except ConfigurationError:
             return "RAG vector database unconfigured (qdrant.url is not set). Fallback: use search_code."
         if not qdrant.is_alive():
@@ -384,32 +391,15 @@ def rag_search(
                 f"RAG vector database unavailable at {qdrant.base_url}. Fallback: use search_code."
             )
 
-        from devops_cli.ai.rag.kb_sync import ensure_knowledge_base_ready
-
-        embedder = create_embedder(settings.ai, api_key=get_ai_api_key(settings))
-        code_coll = f"{prefix}_code"
-        docs_coll = f"{prefix}_docs"
-        ensure_knowledge_base_ready(qdrant, embedder, docs_coll, code_coll)
-
-        retriever = SemanticRetriever(
-            qdrant=qdrant,
-            embedder=embedder,
-            code_collection=code_coll,
-            docs_collection=docs_coll,
-            # A `top_k` that the model does not give, and the score threshold, are the settings'.
-            default_top_k=settings.ai.rag.top_k,
-            default_score_threshold=settings.ai.rag.score_threshold,
-        )
+        retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection=collection)
         context = retriever.retrieve_context(
-            query,
-            top_k=top_k,
-            project=project,
-            language=language,
-            category=category,
+            query, top_k=top_k, language=language, category=category
         )
         if not context.results:
             return f"No semantic matches found in vector store for: {query}"
         return context.formatted_text
+    except QdrantCollectionNotFoundError:
+        return MESSAGES.rag.index_unavailable
     except EmbeddingsError as exc:
         return MESSAGES.rag.search_embedding_failed.format(error=exc.message)
     except Exception as exc:  # noqa: BLE001

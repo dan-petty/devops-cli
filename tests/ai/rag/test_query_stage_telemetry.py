@@ -14,7 +14,7 @@ import httpx2
 import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
-from devops_cli.ai.rag.qdrant import create_native_qdrant_client
+from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError, create_native_qdrant_client
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.settings import AIConfig, load_settings
 from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, emit
@@ -27,21 +27,16 @@ QUERY = "retry policy"
 
 def _retriever(qdrant: Any, embedder: Any) -> SemanticRetriever:
     query_vector = embedder.embed_query(QUERY)
-    seed_scored_chunk(
-        qdrant, query_vector, 0.9, "def retry_policy(): return backoff", collection="code"
-    )
+    seed_scored_chunk(qdrant, query_vector, 0.9, "def retry_policy(): return backoff")
     seed_scored_chunk(
         qdrant,
         query_vector,
         0.7,
         "The retry policy backs off between attempts.",
-        collection="docs",
         file_path="docs/retry.md",
     )
     embedder.calls.clear()
-    return SemanticRetriever(
-        qdrant=qdrant, embedder=embedder, code_collection="code", docs_collection="docs"
-    )
+    return SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
 
 
 def _stage_points(otlp: FakeCollector) -> dict[tuple[str, str], float]:
@@ -76,6 +71,22 @@ def test_a_stage_that_fails_is_observed_as_an_error(
         retriever.search(QUERY)
 
     assert sorted(_stage_points(otlp)) == [("embedding", "error"), ("total", "error")]
+
+
+def test_a_search_of_a_missing_collection_is_observed_as_a_search_error(
+    qdrant: Any, embedder: Any, otlp: FakeCollector
+) -> None:
+    """No index is an error of the search stage, not an empty result that reads as success."""
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+
+    with pytest.raises(QdrantCollectionNotFoundError, match="'devops_rag' does not exist"):
+        retriever.search(QUERY)
+
+    assert sorted(_stage_points(otlp)) == [
+        ("embedding", "ok"),
+        ("search", "error"),
+        ("total", "error"),
+    ]
 
 
 def test_the_rag_histogram_tops_out_past_the_query_paths_timeouts(

@@ -31,25 +31,38 @@ devops ai rag ingest --dry-run
    - The command finds the changed files with no local cache. Each point in Qdrant holds the content hash of its file (`file_hash`) and the count of the chunks of that file (`file_chunks`). When the local cache does not hold a file, the command reads these keys of the project from Qdrant and skips each file that Qdrant holds whole with its current hash. So a new pod of the `rag-ingest` Workflow embeds only the changed files.
    - Points that a release before `file_hash` wrote hold no file hash. The first run after the update embeds each such file once.
 4. **Collection Refill**:
-   - If `devops ai rag clear` empties a collection, the next ingestion pass detects missing points and refills all configured repositories.
+   - If `devops ai rag clear` deletes the collection, the next ingestion pass detects missing points and refills all configured repositories.
 
 > [!WARNING]
 > Do not index a local working tree under a managed repository name (`<owner>/<name>`). Use `devops ai rag ingest` for managed remote repositories and use `devops ai rag index` for your local workstation projects.
 
 ## Visibility and Search Scoping
 
-Repositories can be public or private. The ingestion pass stores the repository visibility in the payload of each code chunk.
+All repositories, public and private, share the one collection `devops_rag`. The name is `<qdrant.collection_prefix>_rag`. Each point holds the `visibility` of its repository. The ingestion pass reads the visibility from GitHub and rewrites it when it changes. [RAG access](../../ARCHITECTURE.md#6b-rag-access) gives the design.
 
-- **Unscoped Search**: Queries without `--project` search across public repositories and local workspace code. They automatically exclude private repository chunks.
-- **Scoped Search**: Queries with `--project <owner>/<name>` search that repository, including private repositories.
+A search reads two sets of points and no others:
+
+- **Public points**: the points of public repositories and of local projects that carry `visibility = public`.
+- **Task repository points**: the points of the repository of the run, public or private.
+
+The task repository comes from the run (a Service worker or a Job sets it) or from the setting `service.github_app.token_repository`. You cannot pass it as an option, and a model cannot pass it as a tool argument.
+
+- **Search by a person**: `devops ai rag query` and the MCP tool `ai_rag_query` read public points, unless the process has a task repository. A private repository stays hidden, even when `--project` names it.
+- **Narrowing**: `--project <owner>/<name>` keeps one project of the points that the search may read. It never adds access.
+- **Project brain**: `devops brain search` and the tool `brain_search` read public points. They read the task repository too when a Service worker sets the run scope.
+- **Local projects**: `devops ai rag index <path>` stores the visibility that GitHub reports for the origin of a git checkout. When the read fails, it stores `private`. A path that is no checkout, or has no GitHub origin, stores `public`. A search by a person does not read a point with `visibility = private`.
+- **Visibility change**: a repository that turns private keeps `visibility = public` on its points until the next ingestion pass. The pass runs every 3 minutes.
+- **Missing index**: when the collection does not exist, a search fails with "RAG index unavailable: run devops ai rag index". An empty result means the index holds no match.
 
 ```bash
-# Search public repositories and local code (excludes private repositories)
+# Search public points (and the task repository, when the process has one)
 devops ai rag query "database connection pool"
 
-# Search a specific private or public repository
-devops ai rag query "database connection pool" --project owner/private-repo
+# Keep one project of those points
+devops ai rag query "database connection pool" --project owner/some-repo
 ```
+
+The search has no score threshold and no collection option. A fused score has no absolute meaning, so `--top-k` sets the number of results. A second collection for a test uses `qdrant.collection_prefix`.
 
 ## Common Commands
 
@@ -57,9 +70,9 @@ devops ai rag query "database connection pool" --project owner/private-repo
 | :--- | :--- |
 | `devops ai rag ingest` | Ingest and index all managed repositories from `service.repos`. |
 | `devops ai rag ingest --repo <owner>/<name>` | Ingest a single managed repository. |
-| `devops ai rag index [path]` | Index a local workspace or directory into Qdrant. |
-| `devops ai rag query <text>` | Search indexed code chunks with semantic similarity. |
-| `devops ai rag query <text> --project <name>` | Search code chunks in a specific project. |
+| `devops ai rag index [path]` | Index a local workspace or directory into the one collection. |
+| `devops ai rag query <text>` | Search the points that the access filter allows with a hybrid dense and BM25 query. |
+| `devops ai rag query <text> --project <name>` | Keep the chunks of one project in the search. |
 | `devops ai rag drift` | Detect staleness between files and the vector index. |
-| `devops ai rag status` | Show status of vector collections and point counts. |
-| `devops ai rag clear` | Clear vector collections and local index counts. |
+| `devops ai rag status` | Show status of the collection and its point count. |
+| `devops ai rag clear` | Delete the collection and the local index cache. |

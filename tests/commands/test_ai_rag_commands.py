@@ -12,12 +12,14 @@ import httpx2
 import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.core.command_resolver import resolve_devops_argv
 from devops_cli.lang import MESSAGES
 from tests.support.embedding_replies import ollama_reply, serve
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.fakes.qdrant import seed_chunk
+from tests.support.gh_process import answer_gh, answer_origin, gh_argv
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -64,6 +66,10 @@ def test_status_lists_each_collection_with_its_points(
     assert result.exit_code == 0
     assert "RAG Vector Store Status" in result.output
     assert "devops_rag" in result.output
+    assert ("Code Collection" in result.output, "Docs Collection" in result.output) == (
+        False,
+        False,
+    )
     assert "fake-embed-model" in result.output
     assert "3" in result.output
 
@@ -148,7 +154,7 @@ def test_index_reports_the_files_it_pruned(
 
     result = cli(*RAG, "index", str(workspace))
 
-    assert (result.exit_code, "pruned 1 stale chunks" in result.output) == (0, True)
+    assert (result.exit_code, "pruned 1 deleted file(s)" in result.output) == (0, True)
 
 
 def test_query_prints_the_matches(
@@ -163,7 +169,7 @@ def test_query_prints_the_matches(
     assert "app.py" in result.output
 
 
-def test_query_by_category_searches_one_collection(
+def test_query_searches_the_one_collection(
     cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any
 ) -> None:
     cli(*RAG, "index", str(_app(tmp_path)))
@@ -172,13 +178,72 @@ def test_query_by_category_searches_one_collection(
     result = cli(*RAG, "query", "run_app", "--category", "code")
 
     searched = {call[1][0] for call in qdrant.calls if call[0] == "search_points"}
-    assert (result.exit_code, searched) == (0, {"devops_rag"})
+    assert (result.exit_code, searched) == (0, {rag_collection_name()})
 
 
 def test_query_without_a_match_warns(cli: Callable[..., Any], qdrant: Any, embedder: Any) -> None:
-    result = cli(*RAG, "query", "run_app", "--collection", "devops_rag")
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+
+    result = cli(*RAG, "query", "run_app")
 
     assert (result.exit_code, "No matching code/documentation" in result.output) == (0, True)
+
+
+def test_query_without_an_index_exits_1_and_names_the_fix(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    """A store with no RAG collection is no empty result: the command exits 1 with the fix, and
+    creates no collection (#9636)."""
+    result = cli(*RAG, "query", "run_app")
+
+    assert (
+        result.exit_code,
+        MESSAGES.rag.index_unavailable in result.output,
+        qdrant.collections,
+    ) == (
+        1,
+        True,
+        {},
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("index", ".", "--collection", "other"),
+        ("query", "run_app", "--collection", "other"),
+        ("query", "run_app", "--min-score", "0.5"),
+        ("clear", "--collection", "other"),
+        ("ingest", "--collection", "other"),
+    ],
+)
+def test_the_options_of_a_second_collection_and_a_score_cutoff_are_gone(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any, arguments: tuple[str, ...]
+) -> None:
+    """One collection serves each command, and a fused score has no cutoff: `--collection` and
+    `--min-score` are no options (#9636)."""
+    result = cli(*RAG, *arguments)
+
+    assert (result.exit_code, qdrant.collections) == (2, {})
+
+
+def test_query_does_not_widen_access_with_a_project(
+    cli: Callable[..., Any], qdrant: Any, embedder: Any
+) -> None:
+    """`--project` narrows the search. A private chunk of the named project stays hidden when the
+    run has no task repository (#9636)."""
+    seed_chunk(
+        qdrant,
+        embedder,
+        "closed notes",
+        file_path="docs/closed.md",
+        project_name="owner/closed",
+        visibility="private",
+    )
+
+    result = cli(*RAG, "query", "closed notes", "--project", "owner/closed")
+
+    assert (result.exit_code, "docs/closed.md" in result.output) == (0, False)
 
 
 def test_explain_prints_the_explanation(cli: Callable[..., Any]) -> None:
@@ -290,6 +355,19 @@ def test_drift_with_auto_sync_fails_with_the_embedding_error(
     assert (result.exit_code, "answered HTTP 400" in result.output) == (1, True)
 
 
+def test_drift_fails_with_the_error_when_the_store_cannot_count_the_points(
+    cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any, process_fake: ProcessFake
+) -> None:
+    process_fake.answer("git", ProcessAnswer(returncode=128, stderr="not a git repository"))
+    workspace = _app(tmp_path)
+    cli(*RAG, "index", str(workspace))
+    qdrant.fail_operation("count_points")
+
+    result = cli(*RAG, "drift", str(workspace))
+
+    assert (result.exit_code, "Simulated count_points failure" in result.output) == (1, True)
+
+
 def test_drift_json_has_no_kb_keys_when_clean(
     cli: Any, tmp_path: Path, qdrant: Any, embedder: Any, process_fake: ProcessFake
 ) -> None:
@@ -361,3 +439,65 @@ def test_status_collections_table_has_no_kb_digest_column(
         "2026-11-22 14:31:05" in result.output,
         "04:43:12" not in result.output,
     ) == (0, True, True, True, True)
+
+
+def _checkout_of(process_fake: ProcessFake, root: Path, gh: ProcessAnswer) -> None:
+    """Make `root` a git checkout of `owner/closed` on GitHub, and make GitHub answer with `gh`."""
+    (root / ".git").mkdir()
+    process_fake.answer(lambda call: "rev-parse" in call.argv, ProcessAnswer(stdout=f"{root}\n"))
+    answer_origin(process_fake, "owner/closed")
+    answer_gh(
+        process_fake,
+        "api",
+        "repos/owner/closed",
+        stdout=gh.stdout,
+        stderr=gh.stderr,
+        returncode=gh.returncode,
+    )
+
+
+@pytest.mark.parametrize(
+    ("gh", "stored"),
+    [
+        (ProcessAnswer(stdout='{"visibility": "public"}'), "public"),
+        (ProcessAnswer(stdout='{"visibility": "private"}'), "private"),
+        (ProcessAnswer(stdout='{"visibility": "internal"}'), "private"),
+        (ProcessAnswer(returncode=1, stderr="HTTP 404"), "private"),
+        (ProcessAnswer(stdout="not json"), "private"),
+    ],
+    ids=["public", "private", "internal", "failed-read", "unreadable-answer"],
+)
+def test_index_of_a_github_checkout_stores_the_visibility_that_github_reports(
+    cli: Callable[..., Any],
+    tmp_path: Path,
+    qdrant: Any,
+    embedder: Any,
+    gh_edge: ProcessFake,
+    gh: ProcessAnswer,
+    stored: str,
+) -> None:
+    """A checkout with a GitHub origin takes its visibility from GitHub, and a failed read gives
+    `private`, so a private repository never reads as public (#9636)."""
+    _checkout_of(gh_edge, tmp_path, gh)
+
+    result = cli(*RAG, "index", str(_app(tmp_path)))
+
+    visibilities = {p["payload"]["visibility"] for p in qdrant.collections[rag_collection_name()]}
+    assert (result.exit_code, visibilities, gh_argv(gh_edge)) == (
+        0,
+        {stored},
+        [["api", "repos/owner/closed"]],
+    )
+
+
+def test_index_of_a_path_with_no_checkout_keeps_the_public_visibility(
+    cli: Callable[..., Any], tmp_path: Path, qdrant: Any, embedder: Any, gh_edge: ProcessFake
+) -> None:
+    """A folder that is no git checkout has no repository to ask, so it keeps `public`, and the
+    command asks GitHub nothing."""
+    gh_edge.answer("git", ProcessAnswer(returncode=128, stderr="not a git repository"))
+
+    result = cli(*RAG, "index", str(_app(tmp_path)))
+
+    visibilities = {p["payload"]["visibility"] for p in qdrant.collections[rag_collection_name()]}
+    assert (result.exit_code, visibilities, gh_argv(gh_edge)) == (0, {"public"}, [])

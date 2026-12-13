@@ -26,6 +26,7 @@ from devops_cli.ai.rag.indexer import resolve_rag_components
 from devops_cli.ai.rag.models import RAGContext
 from devops_cli.ai.rag.qdrant import qdrant_server_label
 from devops_cli.ai.rag.retriever import SemanticRetriever
+from devops_cli.ai.rag.scope import task_repository
 from devops_cli.config import settings as settings_mod
 from devops_cli.config.constants import (
     CONST_RAG_CIRCUIT_BREAKER_FAILURES,
@@ -209,10 +210,13 @@ def _cached_retriever_if_valid(now: float) -> SemanticRetriever | None:
     return None
 
 
-def _get_or_create_retriever(
-    st: Settings, top_k: int | None, score_threshold: float | None
-) -> SemanticRetriever | None:
-    """Get or create cached SemanticRetriever instance."""
+def _get_or_create_retriever(st: Settings) -> SemanticRetriever | None:
+    """Get or create the cached retriever of the one RAG collection.
+
+    The retriever holds the collection and the settings default only. Each lookup gives its own
+    `top_k` and reads the scope of its run, so a lookup never takes a value of the lookup that built
+    the retriever.
+    """
     global _RETRIEVER_CACHE
     now = time.monotonic()
     valid = _cached_retriever_if_valid(now)
@@ -236,18 +240,11 @@ def _get_or_create_retriever(
             )
             return None
 
-        eff_top_k = top_k if top_k is not None else st.ai.rag.top_k
-        eff_threshold = (
-            score_threshold if score_threshold is not None else st.ai.rag.score_threshold
-        )
-
         retriever = SemanticRetriever(
             qdrant=components.qdrant,
             embedder=components.embedder,
-            code_collection=components.code_collection,
-            docs_collection=components.docs_collection,
-            default_top_k=eff_top_k,
-            default_score_threshold=eff_threshold,
+            collection=components.collection,
+            default_top_k=st.ai.rag.top_k,
         )
         _RETRIEVER_CACHE = (now, retriever)
         return retriever
@@ -259,7 +256,6 @@ def _retrieve(
     *,
     persona: str | None,
     top_k: int | None,
-    score_threshold: float | None,
     project: str | None,
     language: str | None,
     category: str | None,
@@ -270,7 +266,7 @@ def _retrieve(
     if _RAG_STOPPED.is_set() or _lookups_paused():
         return None
 
-    retriever = _get_or_create_retriever(st, top_k, score_threshold)
+    retriever = _get_or_create_retriever(st)
     if retriever is None:
         return None
     search = functools.partial(
@@ -279,7 +275,6 @@ def _retrieve(
         search_query,
         persona=persona,
         top_k=top_k,
-        score_threshold=score_threshold,
         project=project,
         language=language,
         category=category,
@@ -297,7 +292,6 @@ def _search(
     *,
     persona: str | None,
     top_k: int | None,
-    score_threshold: float | None,
     project: str | None,
     language: str | None,
     category: str | None,
@@ -315,7 +309,6 @@ def _search(
                     search_query,
                     persona=persona,
                     top_k=top_k,
-                    score_threshold=score_threshold,
                     project=project,
                     language=language,
                 )
@@ -323,7 +316,6 @@ def _search(
                 ctx = retriever.retrieve_context(
                     search_query,
                     top_k=top_k,
-                    score_threshold=score_threshold,
                     project=project,
                     language=language,
                     category=category,
@@ -335,8 +327,6 @@ def _search(
     except EmbeddingsError as exc:
         if not exc.is_transient:
             _stop_rag_for_run(retriever.embedder.model, exc)
-        return None
-    except Exception:  # noqa: BLE001
         return None
     _RAG_SERVED.set()
     return ctx
@@ -381,7 +371,6 @@ def investigate_rag_context(
     persona: str | None = None,
     settings: Settings | None = None,
     top_k: int | None = None,
-    score_threshold: float | None = None,
     project: str | None = None,
     language: str | None = None,
     category: str | None = None,
@@ -410,9 +399,11 @@ def investigate_rag_context(
     if not st.ai.rag.enabled:
         return None
 
+    # The task repository decides which private chunks a lookup reads, so a result of one scope is
+    # never the cached result of another.
     cache_key = (
-        f"{clean_query}|{persona}|{top_k}|{score_threshold}|{project}|"
-        f"{language}|{category}|{file_filter}|{max_chars}"
+        f"{clean_query}|{persona}|{top_k}|{project}|"
+        f"{language}|{category}|{file_filter}|{max_chars}|{task_repository()}"
     )
     now = time.monotonic()
     cached = _INVESTIGATION_CACHE.get(cache_key)
@@ -429,7 +420,6 @@ def investigate_rag_context(
                 clean_query[:DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS],
                 persona=persona,
                 top_k=top_k,
-                score_threshold=score_threshold,
                 project=project,
                 language=language,
                 category=category,

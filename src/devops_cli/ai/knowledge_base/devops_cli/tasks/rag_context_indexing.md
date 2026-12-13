@@ -4,7 +4,7 @@ applies_to:
 sources:
   - "https://ollama.com/library/qwen3-embedding"
   - "https://github.com/dan-petty/devops-cli/blob/main/docs/KNOWLEDGE_BASE.md"
-reviewed: "2026-11-25"
+reviewed: "2026-12-13"
 tags:
   - "tasks"
   - "rag"
@@ -14,7 +14,7 @@ tags:
 
 ## 1. Overview & Purpose
 
-Retrieval-Augmented Generation (RAG) in `devops-cli` indexes codebase documentation, architecture decisions, CLI commands, and operational procedures into a local vector database. A natural language query retrieves the chunks most similar to its text and injects them into the prompt context. A code review asks the index in one place: each page's persona prompt gets up to three chunks retrieved with the page's file path and symbol names, not with what a finding names, marked as untrusted context. A review writes nothing to the index, so it gets only what `devops ai rag index` puts there, and nothing when the index is empty or RAG is off.
+Retrieval-Augmented Generation (RAG) in `devops-cli` indexes codebase documentation, architecture decisions, CLI commands, and operational procedures into a local vector database. A natural language query retrieves the chunks that best match its text, by meaning and by exact terms, and injects them into the prompt context. All repositories share one collection, `devops_rag`. A search reads the public points and the points of the task repository, and no other private point. A code review asks the index in one place: each page's persona prompt gets up to three chunks retrieved with the page's file path and symbol names, not with what a finding names, marked as untrusted context. A review writes nothing to the index, so it gets only what an index run (`devops ai rag index` or the `rag-ingest` run) put there, and nothing when the index is empty or RAG is off.
 
 ---
 
@@ -25,7 +25,7 @@ flowchart TD
     A[Markdown Docs & Python Source] --> B[Text Chunking & Token Sizing]
     B --> C[Vector Embedding qwen3-embedding:0.6b / Ollama]
     C --> D[Vector Index (Qdrant)]
-    D --> E[Semantic Similarity Query cosine distance]
+    D --> E[Hybrid Query: dense cosine + BM25, RRF fusion, access filter]
     E --> F[Top-K Context Chunks]
     F --> G[Query & Chat Prompt]
     F --> H[Review Page Prompts: untrusted context]
@@ -33,7 +33,8 @@ flowchart TD
 
 - **Vector Storage**: Connects to a Qdrant server by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
 - **Embeddings**: Utilizes local Ollama (`qwen3-embedding:0.6b`; override via the rag embedding task model) or external providers to generate normalized vectors.
-- **Query Ranking**: Computes cosine similarity scores to rank and extract the most relevant top-K documentation chunks.
+- **Query Ranking**: One hybrid query on Qdrant. A dense prefetch (cosine distance) and a BM25 prefetch each give a ranked list. Reciprocal rank fusion (RRF, `k = 61`) merges them, so an exact symbol or identifier match is not lost to embedding smoothing. The result is the top-K chunks in the fused order. A fused score has no absolute meaning, so there is no score threshold. `--top-k` and the setting `ai.rag.top_k` set the number of results.
+- **Access Filter**: The same filter is in each prefetch: a point is read when `visibility = public`, or when its `project_name` is the task repository. A point with no `visibility` stays hidden. The task repository comes from the run (a worker of the Service or a Job sets it) or from the setting `service.github_app.token_repository`. It never comes from a model, a tool argument or a file in the working copy. With no task repository, a search reads public points only. `--project` and the other filters narrow the result and never widen it.
 
 ---
 
@@ -44,13 +45,13 @@ flowchart TD
 # Index workspace documentation and architecture guides into local vector store
 devops ai rag index docs/
 
-# Query indexed knowledge base with natural language
+# Query indexed knowledge base with natural language (public points, plus the task repository of the process)
 devops ai rag query "How do I deploy the Prometheus and Grafana stack?"
 
-# Inspect RAG database stats and indexed document count
+# Inspect the collection and its indexed point count
 devops ai rag status
 
-# Clear the RAG index (re-run `devops ai rag index` to rebuild)
+# Delete the RAG collection (re-run `devops ai rag index` to rebuild)
 devops ai rag clear
 ```
 
@@ -63,9 +64,12 @@ devops ai rag clear
 3. **Re-index After Documentation Updates**: Re-run `devops ai rag index` whenever major documentation or architectural changes are merged.
 4. **Grounded Inferences**: Instruct LLM prompts to cite specific document paths when answering queries based on retrieved context.
 5. **Serve the Embedding Model, or Turn RAG Off**: Embeddings come from the model configured under `ai.tasks.embedding`, or not at all. A failed request raises `EmbeddingsError`, naming the model, the endpoint or Ollama nodes, and the HTTP status or error. No stand-in vector is made. In a review, chat or analysis run, an error from an unknown or unserved embedding model turns RAG off for the rest of the run and logs one warning that says how to fix it. Transient errors (timeouts, connection resets, rate limits, 5xx) skip that lookup, and after three consecutive transient failures a circuit breaker (pybreaker) pauses RAG lookups for 60 seconds; afterwards, a single lookup probes to resume lookups once healthy, and a probe that fails pauses them for 60 seconds more. Lookups that arrive concurrently while no lookup has succeeded wait for the probe's outcome, running concurrently on success and skipping on failure. Later lookups during a pause send no request, so a node that keeps one model loaded does not swap out the review model for the embedding model. `devops ai rag index`, `query` and `drift --auto-sync`, and `devops ai ingest index-libraries` and `query-library`, exit with the error (75 for a transient fault, 1 for the others), and indexing stores no vector for a text the model did not embed. To fix it, serve the model on a backend, point `ai.tasks.embedding` at a backend that serves it, or set `ai.rag.enabled: false`.
-6. **A Failed Batch Does Not Stop the Index**: An index run sorts a failed batch by the HTTP status of the reply. A transient error (a timeout, a connect error, a 429 or a 5xx reply) gets one more attempt after a wait of about 10 seconds. The batch HTTP transport retries only network errors within a 30-second budget (plus 429 and 5xx for a direct OpenAI-compatible API); gateway 429 and 5xx replies fail after one POST in the engine, and direct Ollama nodes fail over with no sleep between nodes. The new attempt splits the batch at the smaller batch size that the embedder uses after a timeout. When the second attempt also fails, the run skips the batch. A reply that refuses the input of the batch (HTTP 400, 413 or 422, such as a text that is too long) gets no new attempt: the run skips the batch at once. After a skip, the run indexes the other batches of both collections, and then exits 75 (`EX_TEMPFAIL`, a job retries) with the first error and each file that it did not index. It exits 1 when a skipped batch had a refused input, because a new run gets the same reply. The next run tries those files again. The run stops early when the embedding endpoint is not available. A circuit breaker (pybreaker) counts the batches in a row that fail each attempt with a transient error. The run stops after 3 such batches, or after the first one when no batch of the run got vectors. It then exits 75 with the last error and the files of the skipped batches, and sends no request for the later batches. A batch that gets vectors, or whose input the endpoint refuses, sets the count back to 0. Any other error, such as a refused key (401 or 403), a model that the endpoint does not serve (404) or a malformed reply, ends the run at once, because no later batch can succeed. The LiteLLM proxy also answers an unknown model with HTTP 400. Thus a second refused batch before the first embedded batch also ends the run.
+6. **A Failed Batch Does Not Stop the Index**: An index run sorts a failed batch by the HTTP status of the reply. A transient error (a timeout, a connect error, a 429 or a 5xx reply) gets one more attempt after a wait of about 10 seconds. The batch HTTP transport retries only network errors within a 30-second budget (plus 429 and 5xx for a direct OpenAI-compatible API); gateway 429 and 5xx replies fail after one POST in the engine, and direct Ollama nodes fail over with no sleep between nodes. The new attempt splits the batch at the smaller batch size that the embedder uses after a timeout. When the second attempt also fails, the run skips the batch. A reply that refuses the input of the batch (HTTP 400, 413 or 422, such as a text that is too long) gets no new attempt: the run skips the batch at once. After a skip, the run indexes the other batches, and then exits 75 (`EX_TEMPFAIL`, a job retries) with the first error and each file that it did not index. It exits 1 when a skipped batch had a refused input, because a new run gets the same reply. The next run tries those files again. The run stops early when the embedding endpoint is not available. A circuit breaker (pybreaker) counts the batches in a row that fail each attempt with a transient error. The run stops after 3 such batches, or after the first one when no batch of the run got vectors. It then exits 75 with the last error and the files of the skipped batches, and sends no request for the later batches. A batch that gets vectors, or whose input the endpoint refuses, sets the count back to 0. Any other error, such as a refused key (401 or 403), a model that the endpoint does not serve (404) or a malformed reply, ends the run at once, because no later batch can succeed. The LiteLLM proxy also answers an unknown model with HTTP 400. Thus a second refused batch before the first embedded batch also ends the run.
 7. **Index Text, Not Data**: The indexer leaves out lock files, hidden files, files that git ignores, files over 50 MB, and each file that the `.gitattributes` of the work tree mark `linguist-vendored`. One `git check-attr` call reads the marks of all files. Mark a data file of a third party, such as a tokenizer vocabulary, `linguist-vendored`, so that it gives no chunks. A `linguist-generated` file stays in the index: the generated command reference is a document to search.
 8. **Last Indexed Is the Newest Point**: The "Last Indexed" column of `devops ai rag status` shows the `indexed_at` time of the newest point of each collection. An index run writes only the chunks that changed, so the first point of a collection can come from an older run. Qdrant orders the points by a datetime payload index of `indexed_at`. Each `devops ai rag index` run creates that index on a collection that does not have it. Until that run, the column shows `—`. Status writes nothing to the store.
+9. **A Missing Index Is an Error, No Match Is an Answer**: A search of a collection that does not exist raises `QdrantCollectionNotFoundError`. The HTTP 404 status of Qdrant decides this. The tool `rag_search` replies "RAG index unavailable: run devops ai rag index". `devops ai rag query` exits 1 with the same text. The project brain reports that it did not answer. A collection with no matching point gives an empty list and a message of no match. A refused or failed search is an error and never an empty list.
+10. **A Visibility Change Takes Up to 3 Minutes**: Ingest stores the GitHub visibility of a repository on each point. It rewrites the value on the next pass, which runs every 3 minutes. A repository that turns private keeps `visibility = public` on its points until that pass.
+11. **Local Index Visibility**: `devops ai rag index` on a git checkout with a GitHub origin stores the visibility that GitHub reports, and `private` when that read fails. A path that is no checkout stores `public`. A search by a person does not read a `private` point.
 
 ---
 

@@ -2287,17 +2287,8 @@ class RAGMessages:
         "Cannot connect to Qdrant at [bold]{url}[/bold]\n"
         "Tip: Deploy or start Qdrant via 'devops k8s deploy-stack --stack llm'"
     )
-    searching_qdrant: str = "Searching Qdrant ({coll}) for query: '{query}' (limit: {limit})..."
-    indexing_complete: str = (
-        "Indexing complete! Indexed [accent]{indexed}[/accent] file(s), "
-        "upserted [accent]{chunks}[/accent] chunk(s)"
-        "{removed} (skipped {skipped} unchanged files)."
-    )
-    kb_indexing_complete: str = (
-        "Knowledge Base indexing complete! Indexed [accent]{files}[/accent] KB file(s), "
-        "upserted [accent]{chunks}[/accent] chunk(s) into [accent]{coll}[/accent]."
-    )
     cleared_collection: str = "Cleared collection: {coll}"
+    index_unavailable: str = "RAG index unavailable: run devops ai rag index"
     ingest_complete: str = "RAG ingestion complete. {succeeded} of {total} repositories indexed."
     no_matching_query: str = "No matching code/documentation found for query: {query}"
     stopped_for_run: str = (

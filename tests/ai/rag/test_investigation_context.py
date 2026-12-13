@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.ai.rag.investigator import (
     clear_investigation_cache,
     format_rag_investigation_for_prompt,
@@ -15,6 +16,7 @@ from devops_cli.ai.rag.investigator import (
 )
 from devops_cli.ai.rag.models import CodeChunk, RAGContext, SearchResult
 from devops_cli.config.settings import Settings
+from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.qdrant import seed_chunk
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -103,15 +105,6 @@ def test_a_persona_expands_the_query_that_is_embedded(qdrant: Any, embedder: Any
     )
 
 
-def test_the_score_threshold_of_the_settings_reaches_the_search(qdrant: Any, embedder: Any) -> None:
-    settings = _settings()
-    settings.ai.rag.score_threshold = 0.5
-
-    investigate_rag_context("test query", settings=settings)
-
-    assert {call[2]["score_threshold"] for call in _searches(qdrant)} == {None}
-
-
 def test_a_given_top_k_limits_the_results(qdrant: Any, embedder: Any) -> None:
     for number in range(4):
         seed_chunk(qdrant, embedder, QUERY, file_path=f"src/mod{number}.py")
@@ -134,11 +127,85 @@ def test_a_repeated_query_is_served_from_the_cache(qdrant: Any, embedder: Any) -
 
 
 def test_an_empty_lookup_is_cached(qdrant: Any, embedder: Any) -> None:
+    qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
     settings = _settings()
 
     results = [investigate_rag_context("empty query", settings=settings) for _ in range(2)]
 
     assert (results, len(embedder.calls)) == ([None, None], 1)
+
+
+def test_a_missing_index_is_no_empty_lookup_and_is_reported_once(
+    qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A store with no RAG collection is an unavailable index, not a lookup with no hit: the
+    result is not cached, each lookup tries again, and the run warns once with the fix (#9636)."""
+    settings = _settings()
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        results = [investigate_rag_context("empty query", settings=settings) for _ in range(2)]
+    warnings = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.ai.rag.investigator" and record.levelno == logging.WARNING
+    ]
+
+    assert (results, len(embedder.calls), len(warnings), "devops ai rag index" in warnings[0]) == (
+        [None, None],
+        2,
+        1,
+        True,
+    )
+
+
+def test_a_cached_result_is_never_served_to_another_scope(qdrant: Any, embedder: Any) -> None:
+    """The cache holds a result for 60 seconds. A private chunk that a run for its repository
+    found stays out of the same query of a run for another repository, and of a run with no
+    repository. The cache key holds the task repository (#9636)."""
+    seed_chunk(qdrant, embedder, QUERY, file_path="docs/open.md", project_name="owner/open")
+    seed_chunk(
+        qdrant,
+        embedder,
+        QUERY,
+        file_path="docs/closed.md",
+        project_name="owner/closed",
+        visibility="private",
+    )
+    settings = _settings()
+
+    def paths(scope: str | None) -> list[str]:
+        with repo_scope(scope):
+            ctx = investigate_rag_context(QUERY, settings=settings)
+        return sorted(r.chunk.file_path for r in (ctx.results if ctx else []))
+
+    owner = paths("owner/closed")
+    other = paths("owner/other")
+    none = paths(None)
+    owner_again = paths("owner/closed")
+    searches = len(_searches(qdrant))
+
+    assert (owner, other, none, owner_again) == (
+        ["docs/closed.md", "docs/open.md"],
+        ["docs/open.md"],
+        ["docs/open.md"],
+        ["docs/closed.md", "docs/open.md"],
+    )
+    assert searches == 3
+
+
+def test_a_later_lookup_with_no_top_k_uses_the_setting_and_not_the_first_top_k(
+    qdrant: Any, embedder: Any
+) -> None:
+    """The retriever is cached for 60 seconds. It must not keep the `top_k` of the lookup that
+    built it for the lookups after it."""
+    for number in range(6):
+        seed_chunk(qdrant, embedder, QUERY, file_path=f"src/mod{number}.py")
+    settings = _settings()
+
+    investigate_rag_context("first query", settings=settings, top_k=1)
+    investigate_rag_context(QUERY, settings=settings)
+
+    assert [call[2]["limit"] for call in _searches(qdrant)] == [1, settings.ai.rag.top_k]
 
 
 def test_a_transient_failure_is_not_cached(qdrant: Any, embedder: Any) -> None:

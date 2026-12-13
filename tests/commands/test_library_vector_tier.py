@@ -110,21 +110,6 @@ def test_ensure_collection_created() -> None:
     )
 
 
-def test_ensure_collection_created_fallback_create_collection() -> None:
-    mock_qdrant = MagicMock(spec=["get_collection_info", "create_collection"])
-    mock_qdrant.get_collection_info.return_value = None
-
-    store = LibraryVectorStore(qdrant_client=mock_qdrant)
-    created = store.ensure_collection_exists()
-
-    assert created is True
-    mock_qdrant.create_collection.assert_called_once()
-    args, kwargs = mock_qdrant.create_collection.call_args
-    assert kwargs.get("collection_name") == DEFAULT_RAG_LIBRARIES_COLLECTION or (
-        args and args[0] == DEFAULT_RAG_LIBRARIES_COLLECTION
-    )
-
-
 def test_ensure_collection_already_exists() -> None:
     mock_qdrant = MagicMock()
     mock_qdrant.get_collection_info.return_value = {"status": "green"}
@@ -134,7 +119,6 @@ def test_ensure_collection_already_exists() -> None:
 
     assert created is True
     mock_qdrant.ensure_collection.assert_not_called()
-    mock_qdrant.create_collection.assert_not_called()
 
 
 def test_index_contract_caches_each_symbol_in_valkey_for_the_symbol_lifetime(
@@ -421,6 +405,23 @@ def test_cli_ai_ingest_query_library_semantic(
     )
     assert result.exit_code == 0
     assert "demo_pkg.api.get_data" in result.stdout
+
+
+def test_cli_ai_ingest_query_library_with_no_library_index_names_the_library_fix(
+    tmp_path: Path, cli: Callable[..., Any], qdrant: Any, embedder: Any, valkey: Any
+) -> None:
+    """A library collection that was never built is no empty result: the command exits 1, and the
+    fix names the library index, not the code index only (#9636)."""
+    result = cli(
+        "ai", "ingest", "query-library", "how to get data", "--contracts-dir", str(tmp_path)
+    )
+
+    output = result.stdout + result.stderr
+    assert (
+        result.exit_code,
+        "'devops_libraries' does not exist" in output,
+        "devops ai ingest library" in output,
+    ) == (1, True, True)
 
 
 @pytest.mark.parametrize(

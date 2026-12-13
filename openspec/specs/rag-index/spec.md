@@ -1,7 +1,7 @@
 # rag-index Specification
 
 ## Purpose
-The workspace indexer of `devops ai rag index`: which files of a directory it embeds into the code and docs collections, and how one index run handles an embedding batch that fails.
+The workspace indexer of `devops ai rag index`: which files of a directory it embeds into the one RAG collection, and how one index run handles an embedding batch that fails.
 
 ## Requirements
 

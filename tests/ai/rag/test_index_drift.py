@@ -11,6 +11,7 @@ import pytest
 
 from devops_cli.ai.rag.drift import RAGDriftDetector, RAGDriftReport
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
+from devops_cli.ai.rag.qdrant import QdrantClientError
 from devops_cli.config.defaults import DEFAULT_MAX_AST_FILE_SIZE_BYTES
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
@@ -19,7 +20,9 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 @pytest.fixture
 def indexer(tmp_path: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
-    return WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    return WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
 
 def _detector(root: Path, indexer: WorkspaceIndexer) -> RAGDriftDetector:
@@ -148,6 +151,37 @@ def test_auto_sync_indexes_the_drifted_workspace(tmp_path: Path, indexer: Worksp
     assert (report.reindexed_files, after.drift_score) == (1, 0.0)
 
 
+def test_auto_sync_keeps_the_visibility_that_the_store_holds(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    workspace = _workspace(tmp_path)
+    (workspace / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    detector = _detector(workspace, indexer)
+    indexer.index_workspace(workspace, project=detector.project, visibility="private")
+    (workspace / "new.py").write_text("print('new')\n", encoding="utf-8")
+
+    detector.detect_and_sync(auto_sync=True)
+
+    stored = {
+        p["payload"]["file_path"]: p["payload"]["visibility"]
+        for p in qdrant.collections["devops_rag"]
+    }
+    assert stored == {"app.py": "private", "new.py": "private"}
+
+
+def test_auto_sync_indexes_a_project_that_the_store_does_not_hold_as_private(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    """With no stored visibility, a workspace is not public: the search filter shows a public
+    point to every task (#9636)."""
+    workspace = _workspace(tmp_path)
+    (workspace / "app.py").write_text("print('hello')\n", encoding="utf-8")
+
+    _detector(workspace, indexer).detect_and_sync(auto_sync=True)
+
+    assert {p["payload"]["visibility"] for p in qdrant.collections["devops_rag"]} == {"private"}
+
+
 def test_without_auto_sync_a_drifted_workspace_is_only_reported(
     tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
 ) -> None:
@@ -156,7 +190,7 @@ def test_without_auto_sync_a_drifted_workspace_is_only_reported(
 
     report = _detector(workspace, indexer).detect_and_sync()
 
-    assert (report.reindexed_files, report.new_files, qdrant.collections.get("devops_code")) == (
+    assert (report.reindexed_files, report.new_files, qdrant.collections.get("devops_rag")) == (
         0,
         ["app.py"],
         None,
@@ -273,6 +307,20 @@ def test_drift_checks_tree_only_with_no_kb_fields_or_qdrant_kb_scroll(
         for call in qdrant.calls
     )
     assert [val for _attrs, val in otlp.points(RAG_DRIFT_DETECTED.name)] == [0.0]
+
+
+def test_a_failed_count_of_the_points_of_the_project_is_an_error_not_a_count(
+    tmp_path: Path, indexer: WorkspaceIndexer, qdrant: Any
+) -> None:
+    """A count that fails says nothing about the store: it is no zero, and no total of the
+    collection (#9636)."""
+    workspace = _workspace(tmp_path)
+    (workspace / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
+    indexer.index_workspace(workspace, visibility="public")
+    qdrant.fail_operation("count_points")
+
+    with pytest.raises(QdrantClientError, match="Simulated count_points failure"):
+        _detector(workspace, indexer).detect_drift()
 
 
 def test_an_unreachable_store_leaves_the_stale_files_to_the_cache_scan(

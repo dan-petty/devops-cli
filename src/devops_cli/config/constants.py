@@ -3207,6 +3207,36 @@ CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "default_excluded", "field_schema": "bool"},
 )
 
+# The payload fields that a RAG search asks Qdrant to return: each field that
+# `ai/rag/retriever.py` reads from a hit, and no other, so a hit does not carry the file hash, the
+# embedding model or the time of indexing across the network.
+CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "file_path",
+    "start_line",
+    "end_line",
+    "content",
+    "language",
+    "doc_type",
+    "category",
+    "project_name",
+    "commit",
+    "doc_class",
+    "generated_from",
+    "adr_status",
+    "default_excluded",
+    "section_path",
+    "symbol_names",
+    "metadata",
+    "content_hash",
+)
+
+# The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each
+# of the dense and the BM25 prefetch holds, the `k` of the reciprocal rank fusion, and the most
+# results that a search returns. The request plan of `devops ai rag query` shows the same values.
+CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
+CONST_RAG_RRF_K: Final[int] = 61
+CONST_RAG_MAX_TOP_K: Final[int] = 100
+
 # Helm releases that deploy DaemonSets across all cluster nodes
 CONST_HELM_DAEMONSET_RELEASES: Final[frozenset[str]] = frozenset(
     {"k8s-monitoring", "dcgm-exporter"}
