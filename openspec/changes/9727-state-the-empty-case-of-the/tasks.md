@@ -1,10 +1,10 @@
 # Tasks
 
-The tasks run on the tree where #9527 is merged. #9527 adds `no_value` to `FieldDefaults`, three empty-case rules to the lint, and the texts of 48 panels and 4 tiles. This change keeps every one of those values and adds the broad rule and the remaining texts. When #9527 is not merged, the first group stops and reports the blocker.
+The tasks run on the tree where #9527 is merged. #9527 adds `no_value` to `FieldDefaults`, three empty-case rules to the lint, and the texts of 48 panels and 4 tiles. This change keeps every value of #9527, except the 2 that the broad rule makes false: the memory headroom tile and the SLO target tile of the generator, which #9527 leaves with no text. It edits the tests and fixtures of #9527 that the broad rule or those 2 texts make false (1.6 and 2.3), and adds the remaining texts. When #9527 is not merged, the first group stops and reports the blocker.
 
 ## 1. The lint reports a panel with a target and no text
 
-Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `src/devops_cli/commands/grafana.py`, `tests/grafana/test_grafana_dashboards.py`. Changes: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `tests/grafana/test_grafana_dashboards.py`.
+Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `src/devops_cli/commands/grafana.py`, `tests/grafana/test_grafana_dashboards.py`, `tests/grafana/test_dashboards_no_value.py`. Changes: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `tests/grafana/test_grafana_dashboards.py`, `tests/grafana/test_dashboards_no_value.py`, `tests/fixtures/dashboards/blocked_panel_without_issue/dashboard.json`.
 
 - [ ] 1.1 Write the failing tests in `tests/grafana/test_grafana_dashboards.py`. Each builds a complete dashboard that passes every other rule: the uid and title, a description, the tags `["dan-petty/devops-cli", "telemetry"]`, one `dashboards` link by the tag `dan-petty/devops-cli`, the timezone `utc`, the refresh `1m`, and one `stat` panel id 1 with a sentence-case title, a description, the unit `short`, a datasource, a `gridPos` and one target with the expression `up` and the refId `A`. `test_a_panel_with_a_target_and_no_no_value_is_reported` leaves `fieldConfig.defaults.noValue` out and asserts that the report holds one warning that names the panel and `noValue`. `test_a_panel_with_a_target_and_a_no_value_is_accepted` adds `"noValue": "No data in the selected range."` to the defaults and asserts that the report holds no finding for the panel. `test_a_row_and_a_text_panel_with_no_target_get_no_no_value_warning` adds a row panel and a `text` panel with no targets and asserts that no issue of the report names `noValue`.
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k no_value` fails 1 test on the base: `test_a_panel_with_a_target_and_no_no_value_is_reported`, because the lint has no rule. The accepted case and the no-target case pass on the base, because `FieldDefaults` ignores an unknown key and no rule exists; they guard the rule of 1.3.
@@ -14,6 +14,16 @@ Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafa
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k no_value` passes 3 tests.
 - [ ] 1.4 Run the census on the seven dashboards. On the tree after #9527 it prints 113 warnings, one for each panel with a target that #9527 leaves without a text. If it names a panel outside the 113 of `design.md`, decide that panel as removed, restricted or allowlisted with a reason in the pull request, or name a follow-up issue. Before #9527 it prints 161 warnings.
   - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards`
+- [ ] 1.5 Edit the 3 existing tests of `tests/grafana/test_grafana_dashboards.py` that the rule of 1.3 breaks. Each builds an inline payload with a panel that has a target and no `noValue`, and asserts no warning. Add `"fieldConfig"` with `"defaults": {"noValue": "No data in the selected range."}` (keep the `unit` the payload already holds) to each panel of these payloads, so each test keeps its own purpose:
+  - `test_github_datasource_target_accepts_query_type_and_rejects_missing` (`:1261`): the helper `_github_panel` gives its panel the text, so `ok_report.issues == []` holds and the second report still holds the one error of the missing query type.
+  - `test_linter_allows_acronyms_units_and_proper_names_in_panel_title` (`:1539`): each panel of the payload gets the text.
+  - `test_linter_exempts_row_panels_and_upstream_copies_from_title_and_description_rules` (`:1591`): the compliant panel gets the text. The upstream copy needs none, because the rule runs only for a dashboard that is not an upstream copy.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py` fails exactly these 3 tests after 1.3 and before this task (the fourth failure, `test_product_dashboards_have_sentence_case_titles_and_descriptions`, is the test of 4.2, which passes after group 4). The command passes in full after group 4.
+- [ ] 1.6 Edit the tests and fixtures of #9527 that the rule of 1.3 makes false. #9527 expects exactly one warning for 3 fixtures and none for one payload, and each of them holds a panel with a target and no `noValue`:
+  - `tests/fixtures/dashboards/blocked_panel_without_issue/dashboard.json`: add `"noValue": "0"` to the defaults of its panel, so the lint of the folder still prints exactly one warning, the blocked-panel warning. Its test `test_blocked_panel_without_issue` keeps its assertion.
+  - `test_upstream_status_without_repo_matcher` in `tests/grafana/test_dashboards_no_value.py`: add `"noValue": "0"` to the payload it builds from that fixture, so it still asserts no warning.
+  - `test_counter_without_no_value` and `test_counter_table_without_no_value`: the panel of each fixture must not hold a `noValue`, so the lint of each folder now prints two warnings, the warning of #9527 and the warning of 1.3. Change the assertion of each test to find the warning of #9527 by its text (`noValue` with `counts a counter`) and to assert that the second warning is the one of 1.3 (`has a query target and no noValue`).
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py` passes all 7 tests, and `$ uv run devops grafana dashboards lint tests/fixtures/dashboards/blocked_panel_without_issue/` prints one warning.
 
 ## 2. The generated dashboard states the empty case of every panel
 
@@ -21,7 +31,9 @@ Kind: behavior. Reads: `src/devops_cli/grafana/service_dashboard.py`, `tests/gra
 
 - [ ] 2.1 Write `test_every_generated_panel_states_its_empty_case` in `tests/grafana/test_service_dashboard.py`. It builds `service_dashboard(_spec(repo="shop"))`, loads it with `load_dashboard`, lints it with `lint_dashboard`, asserts that the report holds no warning, and asserts that each panel from `_panels(dashboard["panels"])` holds a non-empty `fieldConfig.defaults.noValue`. The field `repo` gives the dashboard its folder link and tag, so the structure rule gives no warning; the empty-case rule is the one under test. The test also builds `service_dashboard(_spec(repo="shop", jobs=True))` and asserts that the jobs table and the work log hold a non-empty text, because those two panels are optional and the default spec does not build them.
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k empty_case` fails 1 test on the base: no panel holds the key.
-- [ ] 2.2 Add `_NO_VALUE: Final = "No data in the selected range."` to `src/devops_cli/grafana/service_dashboard.py` and call `.no_value(...)` in `_chart` (`:469`), `_tile` (`:524`), `_log_panel` (`:884`), `_profiles` (`:921`) and `_jobs_table` (`:1062`). A tile that #9527 gives a text keeps it; each other visualisation panel gets `_NO_VALUE`. A row is a `dashboard_builders.Row` and gets no call.
+- [ ] 2.2 Add `_NO_VALUE: Final = "No data in the selected range."` to `src/devops_cli/grafana/service_dashboard.py` and call `.no_value(...)` in `_chart` (`:469`), `_tile` (`:524`), `_log_panel` (`:884`), `_profiles` (`:921`) and `_jobs_table` (`:1062`). A tile that #9527 gives a text keeps it; each other visualisation panel gets `_NO_VALUE`, the headroom tile of the memory resource and the SLO target tile included, because the rule of 1.3 warns on each panel with a target. A row is a `dashboard_builders.Row` and gets no call.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py` passes.
+- [ ] 2.3 Edit `test_stat_tiles_state_their_empty_case` of #9527 in `tests/grafana/test_service_dashboard.py`. Its assertion that the tile `Headroom: memory under the limit` holds no `noValue` text becomes an assertion that it holds `_NO_VALUE`, and if it asserts no text on the SLO target tile, that assertion becomes the same. The CPU, SLI, error budget and burn rate texts of #9527 stay. The spec delta of this change holds the matching MODIFIED requirement.
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py` passes.
 
 ## 3. The first four dashboards state the empty case of every panel
@@ -56,8 +68,8 @@ Kind: documents. Reads: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_g
 
 Kind: other. Changes: none.
 
-- [ ] 6.1 Run the targeted tests of the change.
-  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py`
+- [ ] 6.1 Run the targeted tests of the change, and every other test that lints a dashboard.
+  - Verification: `$ uv run pytest -n 4 tests/grafana tests/commands/test_cli_format_adoption.py tests/commands/test_telemetry_monitoring_dry_run.py tests/commands/test_environment_root_commands.py tests/commands/test_api_command_names.py`
 - [ ] 6.2 Run the lint gate of the repository.
   - Verification: `$ make lint`
 - [ ] 6.3 Run the test gate of the repository.
@@ -66,6 +78,7 @@ Kind: other. Changes: none.
 ## Workflow follow-up
 
 - Pending an agent: work `dan-petty/homelab#1426` after the release that holds this change. It sets `noValue` on the hand-written homelab panels that have a target, and regenerates the service dashboards. `dan-petty/homelab#1413` covers only the 13 warnings of #9527.
+- The MODIFIED requirement of the `service-dashboard-template` delta needs the requirement of #9527 in `openspec/specs/`. `devops openspec validate` prints an INFO line for it until #9527 is archived; archive #9527 first, then this change.
 - Archive the change as the last commit of the pull request: `uv run devops openspec archive 9727-state-the-empty-case-of-the`.
 - Pending an agent: run `uv run devops grafana dashboards lint k8s/devops/dashboards` after the merge and post in one comment on #9727 that it prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
 - Pending an agent: run `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py` after the merge and post in the same comment that both files pass.
