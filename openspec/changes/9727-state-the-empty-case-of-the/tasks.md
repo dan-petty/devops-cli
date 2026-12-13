@@ -1,0 +1,71 @@
+# Tasks
+
+The tasks run on the tree where #9527 is merged. #9527 adds `no_value` to `FieldDefaults`, three empty-case rules to the lint, and the texts of 48 panels and 4 tiles. This change keeps every one of those values and adds the broad rule and the remaining texts. When #9527 is not merged, the first group stops and reports the blocker.
+
+## 1. The lint reports a panel with a target and no text
+
+Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `src/devops_cli/commands/grafana.py`, `tests/grafana/test_grafana_dashboards.py`. Changes: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `tests/grafana/test_grafana_dashboards.py`.
+
+- [ ] 1.1 Write the failing tests in `tests/grafana/test_grafana_dashboards.py`. Each builds a complete dashboard that passes every other rule: the uid and title, a description, the tags `["dan-petty/devops-cli", "telemetry"]`, one `dashboards` link by the tag `dan-petty/devops-cli`, the timezone `utc`, the refresh `1m`, and one `stat` panel id 1 with a sentence-case title, a description, the unit `short`, a datasource, a `gridPos` and one target with the expression `up` and the refId `A`. `test_a_panel_with_a_target_and_no_no_value_is_reported` leaves `fieldConfig.defaults.noValue` out and asserts that the report holds one warning that names the panel and `noValue`. `test_a_panel_with_a_target_and_a_no_value_is_accepted` adds `"noValue": "No data in the selected range."` to the defaults and asserts that the report holds no finding for the panel. `test_a_row_and_a_text_panel_with_no_target_get_no_no_value_warning` adds a row panel and a `text` panel with no targets and asserts that no issue of the report names `noValue`.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k no_value` fails 2 tests on the base: the lint has no rule. The accepted case passes on the base because no rule exists; it guards the rule of 1.3.
+- [ ] 1.2 Add `no_value: str | None = Field(default=None, alias="noValue")` to `FieldDefaults` (`src/devops_cli/grafana/schema.py:99-106`) when the merged tree does not hold it. #9527 adds the same field, so the tree keeps one definition. The model then reads `"noValue": "No data in the selected range."` from a dashboard and gives `None` when the key is absent.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k no_value`
+- [ ] 1.3 Add the rule to `src/devops_cli/grafana/linter.py` and call it from `_check_design` (`:697`) beside `_check_panel_design`, before the `field_config is None` return of `_check_panel_design` (`:684`). A helper reads `panel.field_config.defaults.no_value if panel.field_config else None`, skips a row and a panel with no targets, and returns one warning for each other panel whose value is unset or empty: `f"Panel {panel.title!r} has a query target and no noValue; set fieldConfig.defaults.noValue to the text of the empty case (#9727)"`. The rule runs only for a dashboard that is not an upstream copy, as `_check_design` does.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k no_value` passes 3 tests.
+- [ ] 1.4 Run the census on the seven dashboards. On the tree after #9527 it prints 113 warnings, one for each panel with a target that #9527 leaves without a text. If it names a panel outside the 113 of `design.md`, decide that panel as removed, restricted or allowlisted with a reason in the pull request, or name a follow-up issue. Before #9527 it prints 161 warnings.
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards`
+
+## 2. The generated dashboard states the empty case of every panel
+
+Kind: behavior. Reads: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`. Changes: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`.
+
+- [ ] 2.1 Write `test_every_generated_panel_states_its_empty_case` in `tests/grafana/test_service_dashboard.py`. It builds `service_dashboard(_spec(repo="shop"))`, loads it with `load_dashboard`, lints it with `lint_dashboard`, asserts that the report holds no warning, and asserts that each panel from `_panels(dashboard["panels"])` holds a non-empty `fieldConfig.defaults.noValue`. The field `repo` gives the dashboard its folder link and tag, so the structure rule gives no warning; the empty-case rule is the one under test. The test also builds `service_dashboard(_spec(repo="shop", jobs=True))` and asserts that the jobs table and the work log hold a non-empty text, because those two panels are optional and the default spec does not build them.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k empty_case` fails 1 test on the base: no panel holds the key.
+- [ ] 2.2 Add `_NO_VALUE: Final = "No data in the selected range."` to `src/devops_cli/grafana/service_dashboard.py` and call `.no_value(...)` in `_chart` (`:469`), `_tile` (`:524`), `_log_panel` (`:884`), `_profiles` (`:921`) and `_jobs_table` (`:1062`). A tile that #9527 gives a text keeps it; each other visualisation panel gets `_NO_VALUE`. A row is a `dashboard_builders.Row` and gets no call.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py` passes.
+
+## 3. The first four dashboards state the empty case of every panel
+
+Kind: data. Reads: `k8s/devops/dashboards/ai-spend.json`, `k8s/devops/dashboards/devops-ai-rag.json`, `k8s/devops/dashboards/devops-cli.json`, `k8s/devops/dashboards/project-brain.json`. Changes: the same four files.
+
+- [ ] 3.1 Set `"noValue": "No data in the selected range."` on each panel with a query target that holds no `fieldConfig.defaults.noValue`: 10 panels of `ai-spend.json`, 2 of `devops-ai-rag.json`, 11 of `devops-cli.json` and 17 of `project-brain.json`. Create `fieldConfig` and its `defaults` on the 2 logs panels that hold none (`devops-cli.json` panel 20 and `project-brain.json` panel 27). Keep every value that #9527 sets, and keep the text of a panel that holds one. The 10 `project-brain.json` panels of the issue, 6, 7, 12, 13, 14, 15, 19, 21, 23 and 25, are in the 17.
+  - Verification: `$ grep -c '"noValue"' k8s/devops/dashboards/ai-spend.json k8s/devops/dashboards/devops-ai-rag.json k8s/devops/dashboards/devops-cli.json k8s/devops/dashboards/project-brain.json` prints 19, 12, 16 and 20.
+
+## 4. The last three dashboards state the empty case of every panel
+
+Kind: data. Reads: `k8s/devops/dashboards/project-metrics.json`, `k8s/devops/dashboards/roadmap-pipeline.json`, `k8s/devops/dashboards/roadmap-service-telemetry.json`, `tests/grafana/test_grafana_dashboards.py`. Changes: the same four files.
+
+- [ ] 4.1 Set `"noValue": "No data in the selected range."` on each panel with a query target that holds no `fieldConfig.defaults.noValue`: 18 panels of `project-metrics.json`, 16 of `roadmap-pipeline.json` and 39 of `roadmap-service-telemetry.json`. Keep every value that #9527 sets, and keep the description that names the blocking issue on the 8 panels of `dan-petty/homelab#293` and #9228. The text states the empty case next to the issue name.
+  - Verification: `$ grep -c '"noValue"' k8s/devops/dashboards/project-metrics.json k8s/devops/dashboards/roadmap-pipeline.json k8s/devops/dashboards/roadmap-service-telemetry.json` prints 18, 22 and 54.
+- [ ] 4.2 Extend the test that holds every warning of the product dashboards. At the base it is `test_product_dashboards_have_sentence_case_titles_and_descriptions` (`tests/grafana/test_grafana_dashboards.py:1721`); #9527 renames it to `test_product_dashboards_have_no_warning`. Its docstring says that it holds every warning of the seven files, the `noValue` rule included, and its assertion stays `findings == []`.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k product_dashboards`
+- [ ] 4.3 Prove the rule on the seven dashboards after every panel holds a text.
+  - Verification: `$ uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
+
+## 5. Document the rule
+
+Kind: documents. Reads: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_grafana_dashboards.py`. Changes: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_grafana_dashboards.py`.
+
+- [ ] 5.1 Add one bullet to the Dashboards section of `k8s/README.md` (`:309-318`): every panel with a query target sets `fieldConfig.defaults.noValue`, the lint reports a warning when the text is unset or empty, and a panel that states the empty case passes. Say in the Grafana row of `docs/DESIGN.md` (`:259`) that a panel states what it shows when its query returns no series. Add `noValue` and `No data in the selected range.` to the term tuple of `test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels` (`tests/grafana/test_grafana_dashboards.py:907`).
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k dashboard_lint_rules`
+- [ ] 5.2 Prove that the documents and the change folder agree.
+  - Verification: `$ uv run devops docs check`
+  - Verification: `$ uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md docs/DESIGN.md`
+
+## 6. Integration checks
+
+Kind: other. Changes: none.
+
+- [ ] 6.1 Run the targeted tests of the change.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py`
+- [ ] 6.2 Run the lint gate of the repository.
+  - Verification: `$ make lint`
+- [ ] 6.3 Run the test gate of the repository.
+  - Verification: `$ make test`
+
+## Workflow follow-up
+
+- Archive the change as the last commit of the pull request: `uv run devops openspec archive 9727-state-the-empty-case-of-the`.
+- Pending an agent: run `uv run devops grafana dashboards lint k8s/devops/dashboards` after the merge and post in one comment on #9727 that it prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
+- Pending an agent: run `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py` after the merge and post in the same comment that both files pass.
+- Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
