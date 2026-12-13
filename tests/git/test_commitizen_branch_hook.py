@@ -1,0 +1,72 @@
+"""The pre-push hook `commitizen-branch` of `.pre-commit-config.yaml` (#9774).
+
+The test runs the entry of the hook as pre-commit runs a `language: unsupported` hook with no file
+names, with the variable that pre-commit sets for a `git push`, in a real repository whose `origin`
+is a bare repository in `tmp_path`. The commit `init` of that repository is no Conventional Commit,
+and it is on `origin/main`: the hook reads only the commits past `origin/main`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from tests.support.commitizen_branch_hook import run_commitizen_branch_hook
+
+Git = Callable[..., None]
+
+# The entry of the hook is `bash -c`, and it starts `uv run`.
+pytestmark = pytest.mark.live("bash", "uv")
+
+
+def commit_on_branch(git: Git, repo: Path, branch: str, message: str) -> None:
+    """Make one commit with `message` on a new branch `branch` of `repo`, then return to `main`."""
+    git(repo, "switch", "-c", branch)
+    (repo / f"{branch}.txt").write_text(f"{branch}\n", encoding="utf-8")
+    git(repo, "add", f"{branch}.txt")
+    git(repo, "commit", "-m", message)
+    git(repo, "switch", "main")
+
+
+def test_a_push_with_no_range_and_no_new_commit_passes(repo: Path) -> None:
+    """The first push of a whole history: pre-commit sets no range, and `origin` holds the history."""
+    result = run_commitizen_branch_hook(repo)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_branch_with_a_valid_commit_passes(repo: Path, git: Git) -> None:
+    commit_on_branch(git, repo, "feature", "feat(cli): add a thing")
+
+    result = run_commitizen_branch_hook(repo, to_ref="feature")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_branch_with_an_invalid_commit_fails_and_names_the_commit(repo: Path, git: Git) -> None:
+    commit_on_branch(git, repo, "feature", "bad message")
+
+    result = run_commitizen_branch_hook(repo, to_ref="feature")
+
+    assert result.returncode != 0
+    assert "bad message" in result.stdout + result.stderr
+
+
+def test_an_unset_range_checks_head_and_does_not_skip_it(repo: Path, git: Git) -> None:
+    """An unset `PRE_COMMIT_TO_REF` means `HEAD`: a bad commit on `HEAD` still fails the hook."""
+    git(repo, "commit", "--allow-empty", "-m", "bad message")
+
+    result = run_commitizen_branch_hook(repo)
+
+    assert result.returncode != 0
+    assert "bad message" in result.stdout + result.stderr
+
+
+def test_a_failure_of_cz_other_than_no_commit_found_fails(repo: Path) -> None:
+    """Only the exit code 3 of `cz check`, no commit in the range, passes: an unknown revision fails."""
+    result = run_commitizen_branch_hook(repo, to_ref="does-not-exist")
+
+    assert result.returncode != 0
+    assert "does-not-exist" in result.stdout + result.stderr

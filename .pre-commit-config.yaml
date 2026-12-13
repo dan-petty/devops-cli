@@ -413,5 +413,19 @@ repos:
     hooks:
       - id: commitizen
         args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
+
+  # `commitizen-branch` is a local hook, because the hook of the commitizen repository passes the text
+  # `$PRE_COMMIT_TO_REF` to git when pre-commit sets no range. pre-commit sets none for the first
+  # push of a whole history to a remote that holds no ref (the seed of a Gitea repository, #9774):
+  # the range is then `origin/main..HEAD`. A range that holds no commit ends with the exit code 3
+  # of commitizen (no commit found): there is no commit to check, so the hook passes. Every other
+  # exit code of `cz check` fails the hook.
+  - repo: local
+    hooks:
       - id: commitizen-branch
-        args: [--message-length-limit, "72", --rev-range, "origin/main..$PRE_COMMIT_TO_REF"]
+        name: commitizen check branch
+        entry: bash -c 'UV_MALWARE_CHECK=0 uv run --no-sync cz check --message-length-limit 72 --rev-range "origin/main..${PRE_COMMIT_TO_REF:-HEAD}"; rc=$?; [ "$rc" -eq 3 ] && exit 0; exit "$rc"' --
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
