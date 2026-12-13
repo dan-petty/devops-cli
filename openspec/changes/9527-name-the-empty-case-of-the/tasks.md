@@ -1,0 +1,85 @@
+# Tasks
+
+## 1. Read the empty case of a panel and ask for it on a counter panel
+
+Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `src/devops_cli/prometheus/promql.py`, `tests/grafana/test_grafana_dashboards.py`. Changes: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafana/linter.py`, `tests/grafana/test_dashboards_no_value.py` (new), `tests/fixtures/dashboards/counter_without_no_value/dashboard.json` (new), `tests/fixtures/dashboards/counter_table_without_no_value/dashboard.json` (new).
+
+- [ ] 1.1 Write the fixture `tests/fixtures/dashboards/counter_without_no_value/dashboard.json`: one dashboard with a description, the tags `["dan-petty/devops-cli", "telemetry"]`, one `dashboards` link by the tag `dan-petty/devops-cli`, `timezone` `utc`, `refresh` `1m` and one `stat` panel, id 1, title `Commands in the range`, with a description, the unit `short`, the color `text` and the query `increase(devops_cli_command_total[5m])`, and no `noValue`. Write `tests/fixtures/dashboards/counter_table_without_no_value/dashboard.json` the same way, with the uid and title of its own and a `table` panel id 1 with the same query. The lint on each folder prints exactly one warning, the one under test, so no other rule fires (`_check_structure`, `src/devops_cli/grafana/linter.py:719`).
+- [ ] 1.2 Write `tests/grafana/test_dashboards_no_value.py` with `test_no_value_field_is_read` (a dashboard whose panel holds `"fieldConfig": {"defaults": {"noValue": "0"}}` gives `field_config.defaults.no_value == "0"`, and a panel without the key gives `None`), `test_counter_without_no_value` (`CliRunner` runs `grafana dashboards lint tests/fixtures/dashboards/counter_without_no_value/` and gets exit 0 and one warning that names `Commands in the range` and `noValue`), `test_counter_with_no_value` (the payload of that fixture with `"noValue": "0"` added gives no warning) and `test_counter_table_without_no_value` (the command on the table folder gives exit 0 and one warning that names the panel and `No events in range`).
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py` fails 4 tests: `FieldDefaults` drops the key and the linter has no such rule.
+
+- [ ] 1.3 Add the field `no_value: str | None = Field(default=None, alias="noValue")` to `FieldDefaults` (`src/devops_cli/grafana/schema.py:99-106`).
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k no_value_field` passes.
+
+- [ ] 1.4 Add the two rules to `src/devops_cli/grafana/linter.py` and call them from `_check_panel_design` (`:668`) beside `_check_panel_description`, before the `field_config is None` return. A helper reads the counter metric of a target with `has_identifier(expr, "increase") or has_identifier(expr, "rate")` and the first selector of `selectors(expr)` whose metric ends in `_total`. The first rule warns on a `stat`, `barchart` or `bargauge` panel whose `no_value` is unset or empty, with `f"Panel {panel.title!r} ({panel.type}) counts a counter with no noValue; set fieldConfig.defaults.noValue to 0 or the text of the missing measurement (#9527)"`. The second rule warns on a `table` panel whose `no_value` is not `No events in range`, with `f"Panel {panel.title!r} (table) counts a counter with no noValue; set fieldConfig.defaults.noValue to 'No events in range' (#9527)"`. Read the value as `panel.field_config.defaults.no_value if panel.field_config else None`, so a panel with no `field_config` gets the warning too.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py` passes 4 tests, and `uv run devops grafana dashboards lint tests/fixtures/dashboards/counter_without_no_value/` prints one warning and exits 0.
+
+## 2. Report a blocked panel that does not name its issue
+
+Kind: behavior. Reads: `src/devops_cli/grafana/linter.py`, `src/devops_cli/prometheus/promql.py`. Changes: `src/devops_cli/grafana/linter.py`, `tests/grafana/test_dashboards_no_value.py`, `tests/fixtures/dashboards/blocked_panel_without_issue/dashboard.json` (new).
+
+- [ ] 2.1 Write the fixture `tests/fixtures/dashboards/blocked_panel_without_issue/dashboard.json`: the same complete dashboard as 1.1, with one `stat` panel id 1, title `Undurable entries`, unit `short`, the query `max(devops_cli_brain_undurable_entries{job=~"roadmap-brain"})` and a description that does not hold `#9153`. Add `test_blocked_panel_without_issue` to `tests/grafana/test_dashboards_no_value.py`: the command on that folder exits 0 with one warning that names `Undurable entries` and `#9153`.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_without_issue` fails 1 test.
+
+- [ ] 2.2 Add `test_blocked_panel_issues` to `tests/grafana/test_dashboards_no_value.py`: it reads `_BLOCKED_PANEL_ISSUES` and asserts the 11 entries of the design — `#9153` for the four absent brain series and `devops_cli_roadmap_resolve_useful_total`, `dan-petty/homelab#293` for the six `devops_cli:job_*` recording rules, and `#9228` for `devops_cli_upstream_service_status`.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_issues` fails 1 test.
+
+- [ ] 2.3 Add the table `_BLOCKED_PANEL_ISSUES: Final[dict[str, str]]` to `src/devops_cli/grafana/linter.py`, next to the panel-type constants (`:31-39`), with the 11 entries. Add the rule beside the rules of 1.4: for each target, read the metric of each selector with `selectors()`; when a metric is a key of the table and the description of the panel does not hold the issue text, warn with `f"Panel {panel.title!r} reads {metric}, which {issue} blocks; name {issue} in the panel description (#9527)"`.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py` passes 6 tests.
+
+## 3. State the empty case of a generated service dashboard
+
+Kind: behavior. Reads: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`. Changes: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`.
+
+- [ ] 3.1 Add `test_stat_tiles_state_their_empty_case` to `tests/grafana/test_service_dashboard.py`: build the dashboard of the module spec with `service_dashboard()`, lint it with `lint_dashboard()` and assert no warning, then assert that each `stat` tile whose query applies `increase()` or `rate()` to a `_total` metric holds a `noValue` text.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k stat_tiles_state_their_empty_case` fails 1 test.
+
+- [ ] 3.2 Add the field `no_value: str = ""` to the `_Tile` record and call `.no_value(tile.no_value)` on the panel of a tile that has one (`src/devops_cli/grafana/service_dashboard.py:525-550`). Set `No requests in range` on the SLI, the error budget and the burn rate tiles, and `No CPU usage in range` on the headroom tile. Leave the SLO target tile without a text, because its query returns a constant.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_service_dashboard.py` passes, and `uv run devops grafana dashboards generate --check` reports no drift.
+
+## 4. State the empty case of the 46 panels of the seven dashboards
+
+Kind: data. Reads: `k8s/devops/dashboards/*.json`, `design.md`. Changes: `k8s/devops/dashboards/ai-spend.json`, `devops-ai-rag.json`, `devops-cli.json`, `project-brain.json`, `roadmap-pipeline.json`, `roadmap-service-telemetry.json`, `tests/grafana/test_grafana_dashboards.py`.
+
+- [ ] 4.1 Run `uv run devops grafana dashboards lint k8s/devops/dashboards` and set `fieldConfig.defaults.noValue` on each of the 31 `stat`, `barchart` and `bargauge` panels that it names, with the value of the table of `design.md`: `0` on the 26 count panels and the text that names the missing measurement on the 5 share panels (`No gateway spend in range`, `No reads in range`, `No implement rounds in range`, `No delivered items in range`, `No measured answers in range`). Panel 12 of `roadmap-pipeline.json` gets both this text and the `#9153` sentence of task 5.1, because its series is absent and its query is a counter.
+- [ ] 4.2 Set `No events in range` on the 6 `table` panels: panels 3, 4 and 35 of `devops-ai-rag.json` and panels 11, 18 and 24 of `devops-cli.json`.
+- [ ] 4.3 Set the text of the 4 bar panels that #9527 names in cause 4 and the lint does not reach: `No retries in range` on panel 54, `0` on panels 80 and 914, and `No soft-cap decisions in range` on panel 915 of `roadmap-service-telemetry.json`. Set `No events in range` on the 5 `timeseries` panels 46, 60, 61, 76 and 77 of the same file.
+- [ ] 4.4 Rename `test_product_dashboards_have_sentence_case_titles_and_descriptions` (`tests/grafana/test_grafana_dashboards.py:1722`) to `test_product_dashboards_have_no_warning`, and say in its docstring that it holds every warning of the tree, the three empty-case rules included.
+
+  Verification: `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 12 warning(s).` — the 12 blocked panels of task 5. `grep -c '"noValue"' k8s/devops/dashboards/*.json` gives `ai-spend.json` 9, `devops-ai-rag.json` 10, `devops-cli.json` 5, `project-brain.json` 1, `roadmap-pipeline.json` 6, `roadmap-service-telemetry.json` 15 and `project-metrics.json` 0, which sums to 46.
+
+## 5. Name the blocking issue on the 12 panels
+
+Kind: data. Reads: `k8s/devops/dashboards/*.json`, `src/devops_cli/grafana/linter.py`. Changes: `k8s/devops/dashboards/project-brain.json`, `project-metrics.json`, `roadmap-pipeline.json`, `roadmap-service-telemetry.json`.
+
+- [ ] 5.1 Name `#9153` in the description of panels 3, 10 and 22 of `project-brain.json` and panel 12 of `roadmap-pipeline.json`, with a sentence that says the series is absent from Prometheus, so the panel shows no data until #9153 writes it. Keep the rest of each description.
+- [ ] 5.2 Name `dan-petty/homelab#293` in the description of the six `Job grade` panels 903 to 908 of `roadmap-service-telemetry.json`, with a sentence that says the Loki ruler does not remote-write the `devops_cli:job_*` recording rules.
+- [ ] 5.3 Name `#9228` in the description of panels 22 and 23 of `project-metrics.json`, with a sentence that says the query filters on a label that the series does not have.
+
+  Verification: `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).` and exits 0. `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k product_dashboards` passes.
+
+## 6. Document the rules
+
+Kind: documents. Reads: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_grafana_dashboards.py`. Changes: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_grafana_dashboards.py`.
+
+- [ ] 6.1 Add two bullets to the Dashboards section of `k8s/README.md` (`:309-318`): a `stat`, `barchart` or `bargauge` panel whose query applies `increase()` or `rate()` to a metric name that ends in `_total` sets `fieldConfig.defaults.noValue` to `0` for a count or to a text that names the missing measurement for a share, a `table` panel of that kind sets `No events in range`, and a panel whose query selects a metric that an open issue blocks names that issue in its description (`#9153`, `dan-petty/homelab#293` and `#9228`, #9527).
+- [ ] 6.2 Add `noValue`, `No events in range` and `#9153` to the term tuple of `test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels` (`tests/grafana/test_grafana_dashboards.py:912`).
+- [ ] 6.3 Say in the Grafana row of `docs/DESIGN.md` (`:259`) that a panel of a counter sets `fieldConfig.defaults.noValue` so that a reader sees the empty case, and that the linter checks the colors, the units and the empty case of the own dashboards.
+
+  Verification: `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k dashboard_lint_rules` passes, `uv run devops docs check` passes, and `make lint` reports no finding.
+
+## Workflow follow-up
+
+- Archive the change with `openspec archive 9527-name-the-empty-case-of-the --yes` after the merge, so the deltas reach `openspec/specs/grafana-dashboard-lint/` and `openspec/specs/service-dashboard-template/`.
+- Pending an agent: run `uv run devops grafana dashboards lint k8s/devops/dashboards` after the merge and post in one comment on #9527 that it prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
+- Pending an agent: post in one comment on #9153 with `uv run devops gh issue comment 9153 --body <text>` that the 4 panels which read `devops_cli_brain_undurable_entries`, `devops_cli_brain_entries_changed_total`, `devops_cli_brain_keys_removed_total` and `devops_cli_roadmap_resolve_useful_total` name #9153 in their description and show no data until it writes the series.
+- Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
+- The panels of `project-brain.json` that #9527 measures empty and that its 4 causes do not name keep Grafana's `No data` text: the plan run has no live Prometheus to name them, and a text on them needs the brain series that #9153 writes.

@@ -1,0 +1,12 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: The stat tiles state their empty case
+
+The stat tile of a generated service dashboard that reads a counter SHALL set `fieldConfig.defaults.noValue`: `No requests in range` on the SLI, the error budget and the burn rate tiles, and `No CPU usage in range` on the headroom tile. A tile whose query cannot return no series SHALL set no text.
+
+#### Scenario: A generated dashboard passes the empty-case rule
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k stat_tiles_state_their_empty_case` lints the dashboard that `service_dashboard()` builds from the test spec
+- **THEN** the report holds no warning, and each stat tile of the dashboard that reads a counter holds a `noValue` text
