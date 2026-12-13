@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.3](https://github.com/dan-petty/devops-cli/compare/v0.342.2...v0.342.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** pass commitizen-branch on a first push ([#9776](https://github.com/dan-petty/devops-cli/issues/9776)) ([5331ada](https://github.com/dan-petty/devops-cli/commit/5331ada10152ba3a0a0f6e5d503c38d533d4237d)), closes [#9774](https://github.com/dan-petty/devops-cli/issues/9774)
+
 ## [0.342.2](https://github.com/dan-petty/devops-cli/compare/v0.342.1...v0.342.2) (2026-12-13)
 
 
