@@ -77,7 +77,6 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_MAX_RETRIES,
     DEFAULT_AI_MODEL,
     DEFAULT_AI_PROVIDER,
-    DEFAULT_AI_REASONING_EFFORT,
     DEFAULT_AI_REFERENCE_EMBEDDING_MODEL,
     DEFAULT_AI_REFERENCE_MODEL,
     DEFAULT_AI_REFERENCE_PROVIDER,
@@ -835,6 +834,12 @@ class AICacheConfig(BaseModel):
     append_cache: bool = False
 
 
+# The reasoning effort levels of a gateway chat model: the members of
+# `openai.types.shared.ReasoningEffort` in the `openai` SDK that the bridge casts the setting to.
+# `tests/config/test_reasoning_effort.py` fails when the two sets differ (#9465).
+AIReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+
 class AITaskOverride(BaseModel):
     """Per-task model/server override; unset fields fall back to the parent AIConfig."""
 
@@ -847,7 +852,7 @@ class AITaskOverride(BaseModel):
     model: str | None = Field(
         default=None, description="AI model of this task, in place of `ai.model`"
     )
-    reasoning_effort: str | None = Field(
+    reasoning_effort: AIReasoningEffort | None = Field(
         default=None, description="Reasoning effort of this task, in place of `ai.reasoning_effort`"
     )
     supports_reasoning: bool | None = None
@@ -1101,9 +1106,9 @@ class AIConfig(BaseModel):
         ge=0.0,
         allow_inf_nan=False,
     )
-    reasoning_effort: Annotated[str | None, Variable()] = Field(
-        default=DEFAULT_AI_REASONING_EFFORT,
-        description="AI reasoning effort level (low | medium | high)",
+    reasoning_effort: Annotated[AIReasoningEffort | None, Variable()] = Field(
+        default=None,
+        description="AI reasoning effort level (none, minimal, low, medium, high, xhigh or max)",
     )
     supports_reasoning: bool = DEFAULT_AI_SUPPORTS_REASONING
     use_model_sampling: bool = Field(
