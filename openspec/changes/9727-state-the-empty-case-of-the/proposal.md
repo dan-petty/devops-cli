@@ -30,6 +30,7 @@ None.
 - `k8s/devops/dashboards/ai-spend.json`, `devops-ai-rag.json`, `devops-cli.json`, `project-brain.json`, `project-metrics.json`, `roadmap-pipeline.json`, `roadmap-service-telemetry.json`.
 - `tests/grafana/test_grafana_dashboards.py`, `tests/grafana/test_service_dashboard.py`.
 - `k8s/README.md`, `docs/DESIGN.md`.
+- `dan-petty/homelab#1426` carries the homelab follow-up: `devops grafana dashboards lint` with no path also lints `k8s/monitoring/dashboards`, and the homelab spec `environment-dashboards` requires each dashboard there to pass the lint of the pinned release. A count of 6 of the 21 homelab dashboards found 104 panels with a target and no `noValue`, and the generator now sets `noValue` on 13 more panels of each regenerated service dashboard. `dan-petty/homelab#1413` covers only the 13 warnings of the narrower rule of #9527. #1426 waits for the release that holds this change, so the pin moves only when the homelab dashboards are ready.
 - No dependency, no command option and no service change. No metric is added. The live measurement of the 154 queries of #9527 is not a gate: the rule and the text prove the empty case offline.
 
 ## Feasibility
@@ -40,7 +41,7 @@ Confirmed in this checkout of `devops-cli` 0.341.2 on 2026-12-13:
 - `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).` The tree passes today, so a warning is a new finding.
 - `grep -rn '"noValue"' k8s/devops/dashboards/ src/devops_cli/grafana/` finds nothing. `FieldDefaults` (`src/devops_cli/grafana/schema.py:99-106`) holds `color`, `custom`, `mappings`, `thresholds` and `unit`, so the model drops `noValue` and the lint reads `None` for every panel.
 - Panels 6, 7, 12, 13, 14, 15, 19, 21, 23 and 25 of `project-brain.json` are `timeseries` panels whose targets apply `increase()` to a counter. A probe of the plan run reads each expression. None is a `stat` or a bar panel, so the rules that #9527 adds do not reach them.
-- `grafana-foundation-sdk` 0.0.22, the runtime dependency of the generator, gives `no_value(...)` to the `stat`, `timeseries`, `logs`, `table` and generic panel builders (`grafana_foundation_sdk/builders/stat.py:463`). A dashboard from the test spec with the field `repo` set holds 17 visualisation panels and 4 rows.
+- `grafana-foundation-sdk` 0.0.22, the runtime dependency of the generator, gives `no_value(...)` to the `stat`, `timeseries`, `logs`, `table` and generic panel builders (`grafana_foundation_sdk/builders/stat.py:463`). A dashboard from the test spec with the field `repo` set holds 17 visualisation panels and 5 rows.
 - The test that holds every warning of the product dashboards is `test_product_dashboards_have_sentence_case_titles_and_descriptions` (`tests/grafana/test_grafana_dashboards.py:1721`). #9527 renames it to `test_product_dashboards_have_no_warning`.
 - #9527 is not merged on `origin/main`: `git log origin/main --oneline | grep 9527` finds no plan commit, and its plan is on the branch `origin/fix/9527-name-the-empty-case-of-the`. Its plan adds `no_value` to `FieldDefaults`, three rules to the lint, and texts to 48 panels and 4 tiles. This change follows #9527, is implemented after it merges, and keeps every value that #9527 sets.
 
