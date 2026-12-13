@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.1](https://github.com/dan-petty/devops-cli/compare/v0.342.0...v0.342.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.0 ([#9759](https://github.com/dan-petty/devops-cli/issues/9759)) ([910429a](https://github.com/dan-petty/devops-cli/commit/910429a4667e8367b89397fe241178157595bbae))
+
 ## [0.342.0](https://github.com/dan-petty/devops-cli/compare/v0.341.3...v0.342.0) (2026-12-13)
 
 
