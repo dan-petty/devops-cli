@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.4](https://github.com/dan-petty/devops-cli/compare/v0.342.3...v0.342.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* **cli:** telemetry profile and push-secrets exits name their cause ([#9733](https://github.com/dan-petty/devops-cli/issues/9733)) ([8141cf4](https://github.com/dan-petty/devops-cli/commit/8141cf46a3efb28c1e44a19a43a9b2b780db6504))
+* **k8s:** pin every entry of a pinned env name in the Job ([#9744](https://github.com/dan-petty/devops-cli/issues/9744)) ([89ac00e](https://github.com/dan-petty/devops-cli/commit/89ac00ea16a72ac9850840d83fb3b2b728ea639f))
+* **k8s:** pin every entry of a pinned env name in the Job policy ([89ac00e](https://github.com/dan-petty/devops-cli/commit/89ac00ea16a72ac9850840d83fb3b2b728ea639f))
+* **monitoring:** alert on impact, add spend and cache rules ([#9660](https://github.com/dan-petty/devops-cli/issues/9660)) ([e0459c2](https://github.com/dan-petty/devops-cli/commit/e0459c2c59ff8ba467ed4a373e20026b30ba4f52))
+* **monitoring:** drop panel filters on absent labels and lint them ([#9708](https://github.com/dan-petty/devops-cli/issues/9708)) ([f5b63b6](https://github.com/dan-petty/devops-cli/commit/f5b63b6e3dd37719ac28e6e0a7660a5a69712576))
+* **roadmap:** a cross-repo block asks no owner question ([#9641](https://github.com/dan-petty/devops-cli/issues/9641)) ([3aa8b47](https://github.com/dan-petty/devops-cli/commit/3aa8b47266ff86d36a94cb3509b9c52c9830dc29))
+* **roadmap:** pin the fix-checks soft cap with its own setting ([#9672](https://github.com/dan-petty/devops-cli/issues/9672)) ([de0cdab](https://github.com/dan-petty/devops-cli/commit/de0cdabf37356898ece19007b55d96abbfb79885))
+* **roadmap:** run the infra-plan and infra-apply Jobs in phases ([d9dd686](https://github.com/dan-petty/devops-cli/commit/d9dd686fbb4a04179fa586165881d23df432dba1))
+* **roadmap:** run the infra-plan and infra-apply Jobs in phases ([#9712](https://github.com/dan-petty/devops-cli/issues/9712)) ([d9dd686](https://github.com/dan-petty/devops-cli/commit/d9dd686fbb4a04179fa586165881d23df432dba1))
+* **telemetry:** attribute AI calls and count reasoning once ([#9690](https://github.com/dan-petty/devops-cli/issues/9690)) ([9897b3c](https://github.com/dan-petty/devops-cli/commit/9897b3cb9411b6d1ad10690f5c1499c80ca38649))
+* **telemetry:** keep refine and alternatives traces under 1 MB ([#9716](https://github.com/dan-petty/devops-cli/issues/9716)) ([5faf9db](https://github.com/dan-petty/devops-cli/commit/5faf9dba4de515307c4397a3f85e7a0f317104c5))
+* **terraform:** skip etag-only GitHub drift and name changed attributes ([#9789](https://github.com/dan-petty/devops-cli/issues/9789)) ([a10024b](https://github.com/dan-petty/devops-cli/commit/a10024b4f3a598676cf1c1e4eefd6cdabaae57d3)), closes [#9748](https://github.com/dan-petty/devops-cli/issues/9748) [#9738](https://github.com/dan-petty/devops-cli/issues/9738) [#9739](https://github.com/dan-petty/devops-cli/issues/9739)
+* **tests:** a record run fails the workspace tripwire ([#9675](https://github.com/dan-petty/devops-cli/issues/9675)) ([ce5d134](https://github.com/dan-petty/devops-cli/commit/ce5d134ba5416ed08a81e4e5fa96f9b859b058b6))
+* **valkey:** warn on refused cache commands and wait for push ([#9669](https://github.com/dan-petty/devops-cli/issues/9669)) ([38600a4](https://github.com/dan-petty/devops-cli/commit/38600a4a5cfb728be85c9fe28f84aaaf1f3a4ef3))
+
 ## [0.342.3](https://github.com/dan-petty/devops-cli/compare/v0.342.2...v0.342.3) (2026-12-13)
 
 
