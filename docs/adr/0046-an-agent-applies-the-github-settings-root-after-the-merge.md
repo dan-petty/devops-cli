@@ -68,3 +68,5 @@ This replaces the last bullet of section 5 of ADR 0041 for one root. The CI appl
 2026-12-07: Fact out of date: `tf/github/dan-petty-private` (dan-petty/homelab) converges in two runs gated by second-agent saved-plan SHA-256 review (#8902).
 2026-12-07: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_repository_vulnerability_alerts` (#8899).
 2026-12-08: Amended by ADR 0063, section 3.
+2026-12-13: Fact out of date: the CI apply job of ADR 0041 section 5 is not the path after the first apply. The owner dropped it on 2026-12-02 (#7497).
+2026-12-13: Fact out of date: `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES` includes `github_repository_environment` and `github_workflow_repository_permissions` (#7497).

@@ -81,7 +81,7 @@ A private repository whose ruleset probe answers 403 SHALL get no release flow, 
 **Migration**: The requirement "The security row writes only what the provider cannot hold", and "OpenTofu holds the provider settings of each repository" of `github-settings-opentofu`.
 
 ### Requirement: The create row runs with create only
-**Reason**: `github_repository` of a root of OpenTofu creates the repository after the owner approves the apply (ADR 0041).
+**Reason**: `github_repository` of a root of OpenTofu creates the repository after the merge and the run of `devops tf converge` (ADR 0041, ADR 0046).
 **Migration**: The requirement "A missing repository goes to OpenTofu" sends a missing repository to the root. The capability `github-settings-opentofu` holds the repository.
 
 ### Requirement: The release environment and its variable
@@ -94,7 +94,7 @@ A private repository whose ruleset probe answers 403 SHALL get no release flow, 
 
 ### Requirement: A key that the reply does not hold is not readable
 **Reason**: Rows 2 and 10 no longer compare the repository or the `main` ruleset. The provider reads them, and the token of a plan must read the merge settings (upstream #3382).
-**Migration**: The requirement "CI applies after the owner approves" of `github-settings-opentofu`.
+**Migration**: The requirement "A command applies after the merge" of `github-settings-opentofu`.
 
 ### Requirement: Row 10 refuses a repository file that does not load
 **Reason**: The command reads no `github/repository.yaml`. The module types and the key check of the root check the facts of each repository.
@@ -135,7 +135,7 @@ A private repository whose ruleset probe answers 403 SHALL get no release flow, 
 ## ADDED Requirements
 
 ### Requirement: Row 10 creates the quality ruleset only
-Row 10 SHALL send `POST /repos/<repo>/rulesets` with the ruleset `quality` on the default branch and the one rule `code_quality` with the severity `errors` when the repository has no ruleset of that name. It SHALL keep a ruleset `quality` that exists, with each of its rules and thresholds. It SHALL send no write to a ruleset named `main`. Its code SHALL name `integrations/terraform-provider-github#3664`.
+Row 10 SHALL send `POST /repos/<repo>/rulesets` with the ruleset `quality` and the one rule `code_quality` of severity `errors` only when the repository has no ruleset `quality` and its `main` holds no moved rule. It SHALL keep an existing `quality`, and SHALL send no write to `main`. When `main` still holds `code_quality` or `code_coverage`, `devops tf converge` makes the move (ADR 0046). Its code SHALL name `integrations/terraform-provider-github#3664`.
 
 #### Scenario: A repository with no quality ruleset
 - **WHEN** the repository has no ruleset `quality` and `--confirm` runs
@@ -145,12 +145,16 @@ Row 10 SHALL send `POST /repos/<repo>/rulesets` with the ruleset `quality` on th
 - **WHEN** the repository has a ruleset `quality` with `code_quality` of severity `warnings` and a rule `code_coverage`, and `--confirm` runs
 - **THEN** row 10 is `present`, and the run sends no write to a ruleset
 
-#### Scenario: The main ruleset stays with OpenTofu
+#### Scenario: The live main still holds a moved rule
+- **WHEN** the repository has no ruleset `quality`, its live ruleset `main` holds `code_quality`, and `--confirm` runs
+- **THEN** the run sends no write to a ruleset, and row 10 names `devops tf converge` as the step that makes the move
+
+#### Scenario: The main ruleset stays
 - **WHEN** the live ruleset `main` differs from each value of the template, and `--confirm` runs
 - **THEN** the run sends no `PUT` and no `DELETE` of a ruleset
 
 ### Requirement: A row number of OpenTofu is refused
-`--only` SHALL refuse the numbers 1, 2 and 5 with a usage error that names the root `tf/github/<owner>` of dan-petty/infra, because the roots of OpenTofu hold their settings (ADR 0041). The options `--create` and `--visibility` SHALL NOT exist.
+`--only` SHALL refuse the numbers 1, 2 and 5 with a usage error that names the root `tf/github/<owner>` of dan-petty/homelab, because the roots of OpenTofu hold their settings (ADR 0041, ADR 0063). The options `--create` and `--visibility` SHALL NOT exist.
 
 #### Scenario: A row that OpenTofu holds
 - **WHEN** `--only 2` runs
@@ -190,7 +194,7 @@ Row 0 SHALL read the OAuth scopes of a gh token and SHALL need `repo` and `workf
 - **THEN** row 0 is `failed` and names `workflow`, and the fake GitHub gets no write
 
 ### Requirement: A missing repository goes to OpenTofu
-For a repository that does not exist, row 0 SHALL fail with a step that names the roots `tf/github/<owner>` of dan-petty/infra and `tf/github/<owner>-private` of dan-petty/homelab, and the apply that the owner approves, and each later row SHALL be `skipped`.
+For a repository that does not exist, row 0 SHALL fail with a step that names the roots `tf/github/<owner>` and `tf/github/<owner>-private` of dan-petty/homelab, the merge of the pull request and the run of `devops tf converge`, and each later row SHALL be `skipped`.
 
 #### Scenario: A missing repository
 - **WHEN** the fake GitHub has no repository of the name and `--confirm` runs

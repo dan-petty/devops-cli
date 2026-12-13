@@ -8,17 +8,17 @@
 
 ### D1. The roots, the module and the state
 
-- **Shared module**: dan-petty/infra `tf/modules/github-repository` (dan-petty/infra#240). The public root calls it by a local path. The private root pins a release tag with `?ref=vX.Y.Z`, and Renovate updates the pin.
-- **Public root**: dan-petty/infra `tf/github/dan-petty`, with the 9 public repositories of the account (dan-petty/infra#241). infra is public, and GitHub gives required reviewers to an environment of a public repository on each plan ("Deployments and environments": "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories"). ADR 0032 section 8 kept the roots out of infra because they name private repositories. This root names none, so ADR 0041 amends that section.
-- **Private root**: dan-petty/homelab `tf/github/dan-petty-private`, with homelab and the site repository (dan-petty/homelab#643). A public root would show their names in its code, its logs and its plan comments. The private-data guard of infra also refuses the real domain (`scripts/private-data-scan.sh`, rule `private-domain` from `PRIVATE_DOMAINS`), and the site repository has that name.
+- **Shared module**: dan-petty/infra `tf/modules/github-repository` (dan-petty/infra#240). Each root of dan-petty/homelab pins a release tag with `?ref=vX.Y.Z`, and Renovate updates the pin. The module takes the variables of the environment and the workflow permissions with dan-petty/infra#514.
+- **Public root**: dan-petty/homelab `tf/github/dan-petty`, with the public repositories of the account (dan-petty/homelab#1267). ADR 0063 moved the live roots to dan-petty/homelab. dan-petty/infra is public and holds only the module, so it holds no state, no workflow of a root and no credential. This amends ADR 0032 section 8.
+- **Private root**: dan-petty/homelab `tf/github/dan-petty-private`, with homelab and the site repository (dan-petty/homelab#643). The repository is private, so the names of the private repositories stay in a private repository.
 - **OpenTofu state**: the `kubernetes` backend of OpenTofu in namespace `tofu-state`, with `secret_suffix = "github-dan-petty"` and `"github-dan-petty-private"`. The backend keeps each state in Secret `tfstate-default-<suffix>` and locks with a Lease. The planned values of devops-cli are 7,844 bytes (2,130 gzip), so each state stays far below the 1 MiB limit of a Secret.
 - **Version pins**: `required_version` and the provider version are exact, and `.terraform.lock.hcl` is in git, as in `tf/examples/` of infra.
 
-One root for each account and visibility gives one plan and one state for each, and keeps each private name in a private repository.
+One root for each account and visibility gives one plan and one state for each. Both roots are in a private repository (ADR 0063).
 
 ### D2. The facts of each repository
 
-`tf/github/dan-petty/repositories.yaml` holds one entry for each repository. An entry holds only the values that differ from the module, and the IDs that an import needs. The root reads it with `yamldecode(file(...))` and calls the module with `for_each`.
+`tf/github/dan-petty/repositories.yaml` of dan-petty/homelab holds one entry for each repository. An entry holds only the values that differ from the module, and the IDs that an import needs. The root reads it with `yamldecode(file(...))` and calls the module with `for_each`.
 
 ```yaml
 devops-cli:
@@ -43,7 +43,7 @@ devops-cli:
 - The variable `settings` of the module is an `object` with `optional()` defaults and `validation` blocks. These checks replace `templates/github-repository.schema.json`.
 - The object conversion of OpenTofu drops an unknown key with no error (tested with YAML and with `terraform.tfvars`). So the root has an `output` with a `precondition` that fails the plan on a key that the module does not declare.
 - The value of `RELEASE_APP_CLIENT_ID` is a root variable with one value for the account, because one release App serves each repository.
-- The template keeps no copy. dan-petty/github-workflows deletes `templates/repository/github/repository.yaml.jinja`, `templates/github-repository.schema.json` and the questions `required_checks` and `code_coverage`, which only fed that file (`copier.yml:96-115`).
+- The template keeps no copy of these settings. dan-petty/github-workflows#213 decides which part of `github/repository.yaml` and which questions stay. dan-petty/github-workflows#11 deletes the rest, and it needs a new scope after #213 merges.
 
 ### D3. What the module declares
 
@@ -56,11 +56,13 @@ devops-cli:
 | `github_repository_environment` `release` | the branch policy setting | `<repo>:release` |
 | `github_repository_environment_deployment_policy` | branch `main` | `<repo>:release:<id>` |
 | `github_actions_environment_variable` | `RELEASE_APP_CLIENT_ID` | `<repo>:release:RELEASE_APP_CLIENT_ID` |
+| `github_actions_variable` | the first repository variable, when one exists (D6) | `<repo>:<name>` |
 
 - `github_repository` has `lifecycle { prevent_destroy = true }`. It sets no `archive_on_destroy`, and it ignores changes of the deprecated `ignore_vulnerability_alerts_during_read`. An import leaves both null, and the first scratch plan showed both as a change.
 - The module writes the required checks rule only when the list has a check, because the schema needs one `required_check` block at least (`tofu test` failed with `Insufficient required_check blocks`).
 - A repository with `rulesets: false` gets no ruleset, and one with no `release` gets no environment, as ADR 0035 section 3 asks for a private repository on the Free plan.
 - The environments that deployments make stay out (devops-cli has 14 of them, beside `release` and `github-pages`). `github-pages` and the Pages site go to the root with #5325.
+- `devops tf converge` applies a create or an update of `github_repository_environment` and `github_workflow_repository_permissions` (this change, ADR 0046). A person applies a create of `github_repository_environment_deployment_policy` or `github_actions_environment_variable`, until a plan needs them and a later item allows them.
 
 ### D4. The import changes nothing
 
@@ -73,28 +75,31 @@ devops-cli:
 
 - The live `main` ruleset of devops-cli holds `code_quality` and `code_coverage`. The provider read it with no change, but an update drops each rule that the provider does not model (#3664, issue text). So `main` must hold none of them before the first update.
 - GitHub aggregates the rules of the rulesets of one branch, and the most restrictive version applies ("About rulesets"). A second ruleset `quality` holds `code_quality` and, where the live `main` has it, `code_coverage`.
-- A one-time script of the owner creates `quality` in each repository from the live rules of `main`. Rulesets are routes that `devops gh api` refuses to an agent. After the script, the first apply that changes `main` drops the two rules from `main`.
-- Row 10 of onboard creates `quality` with `code_quality` (severity `errors`) when a repository has none, and never writes it again. The owner changes a threshold in the GitHub UI until the provider holds the rules.
+- The move is done. `devops tf converge` moves `code_quality` and `code_coverage` from `main` to `quality` (#8160, ADR 0046, `src/devops_cli/tf/converge.py`). On 2026-12-04 no live ruleset `main` of the public repositories held either rule. So this change has no one-time script of the owner. For a repository that a root adds later, `devops tf converge` makes the move. Do not write a second move script.
+- Row 10 of onboard creates `quality` with `code_quality` (severity `errors`) only when the repository has no ruleset `quality`, and never writes it again. It sends no write to `main`. That ends the loop of the old row 10, which put `code_quality` back into `main` after each move.
+- When the live `main` still holds `code_quality` or `code_coverage`, row 10 leaves `quality` to `devops tf converge`. Else converge finds a `quality` that does not hold each moved rule with the same parameters, and it stops (`src/devops_cli/tf/converge.py:405-414`).
+- The owner changes a threshold in the GitHub UI until the provider holds the rules.
 
 ### D6. No secret value reaches OpenTofu
 
 - Provider v6.13.0 has 0 write-only attributes and 0 ephemeral resources (`tofu providers schema -json`). `github_actions_environment_secret` keeps `value` or `value_encrypted` in the state, and `github_repository_webhook` keeps `configuration.secret`.
-- So no root declares a secret resource or a webhook. The release key stays with row 6, which seals it and sends it through `gh` with the key from the keyring (`settings_rows.py:551-626`). The webhook stays with row 12 until #4417. This is decision 4 of ADR 0026.
-- The state then holds no secret value. RBAC of namespace `tofu-state` protects it: the ServiceAccount of the runner scale set of D7 writes it, and the drift identity of homelab#523 gets `get` and `list` only. State encryption is deferred: a passphrase is one more secret that the owner and the drift Job must hold, and it protects nothing that is secret.
-- A check of the CI of each root (dan-petty/infra#241, dan-petty/homelab#359) keeps it so: `! git grep -nE 'resource "github_(actions_(environment_)?secret|actions_organization_secret|dependabot_secret|codespaces_secret|repository_webhook)"' -- tf/github`.
+- So no root declares a secret resource or a webhook. The release key stays with row 6, which seals it and sends it through `gh` with the key from the keyring (`settings_rows.py:551-626`). This is decision 4 of ADR 0026.
+- **No webhook resource.** Since #4417 (PR #7694, v0.246.0) the Service uses one GitHub App webhook. Row 12 reads `GET /app/hook/config` and writes no repository hook (`src/devops_cli/github/onboard/service_rows.py:220-221`). So no repository needs a hook as code. The refusal of `hooks/**` in `devops gh api` stays, and it has no code path. The request of #8345 (G3) for webhooks as code is rejected for this reason.
+- **The first repository variable.** A repository variable holds no secret, so D6 does not reject it. The first one goes into the module of dan-petty/infra as `github_actions_variable`. On 2026-12-06 each of the 8 repositories of the public root has 0 repository variables, so this change adds no resource now. A resource with no input is code with no use.
+- **A left-over hook.** The hook 692250036 of devops-cli (`active: false`, from before #4417) is not a block of the build. A person deletes it once, because `devops gh api` refuses an agent's write to `hooks/**`.
+- The state then holds no secret value. RBAC of namespace `tofu-state` protects it. The identity of the machine that runs `devops tf` writes it, and the drift identity of homelab#523 gets `get` and `list` only. State encryption is deferred: a passphrase is one more secret that the owner and the drift Job must hold, and it protects nothing that is secret.
+- A check of the CI of each root (dan-petty/homelab#359, dan-petty/homelab#1267) keeps it so: `! git grep -nE 'resource "github_(actions_(environment_)?secret|actions_organization_secret|dependabot_secret|codespaces_secret|repository_webhook)"' -- tf/github`.
 
-### D7. CI applies, and the owner approves each apply
+### D7. A person merges, and a command applies
 
-The owner accepted this flow on 2026-11-28 ("proceed as recommended", after the merge of #7521): no person runs `tofu apply` in a terminal, CI applies, and the owner approves each apply with one click.
+The owner decided on 2026-12-02 (comment on #7497): dan-petty/infra is a public repository, so no runner scale set is registered to it, and no workflow of infra holds a cluster credential or a settings token. This replaces the CI apply that the owner accepted on 2026-11-28. ADR 0063 then moved both live roots to dan-petty/homelab.
 
-- **Where the jobs run.** A GitHub-hosted runner cannot reach the API server of the cluster, which holds the state. The S3 gateway of SeaweedFS is a ClusterIP Service behind `k8s/object-store/networkpolicy.yaml` of homelab, with no tunnel route. So the jobs run on a second runner scale set of actions-runner-controller, registered to dan-petty/infra (dan-petty/homelab#642), with ephemeral gVisor pods as `k8s/arc-runners/values.yaml` of homelab has. The scale set `runner-homelab` serves only homelab (`githubConfigUrl`), and a runner of a personal account serves one repository.
-- **Kube credentials.** The pods run as one ServiceAccount with a projected token. A Role in `tofu-state` gives it `get`, `list`, `create`, `update` and `patch` on `secrets`, and `get`, `create`, `update` and `delete` on `leases`, and nothing else. Its NetworkPolicy admits the API server and public HTTPS only.
-- **The risk of a self-hosted runner on a public repository.** GitHub says that "self-hosted runners should almost never be used for public repositories" ("Secure use reference"), because a fork pull request can run code on them. The owner sets the fork approval of infra to `all_external_contributors` (`PUT /repos/{owner}/{repo}/actions/permissions/fork-pr-contributor-approval`). A pod lives for one job, reaches only `tofu-state`, and holds no key that writes to GitHub outside the approved job. The import blocks rebuild a lost or changed state.
-- **Pull request.** The job runs `tofu plan -refresh=false -lock=false`: the change of the pull request against the state, with no read of the live settings, so the merge settings show no false change (#3382). tfcmt v4.14.21 (MIT) posts it, the tool of #7503. The reader App gives the token for the read of a new import.
-- **Push to `main`.** One job runs in environment `github-settings` of infra. Its required reviewer is the owner, and its branch policy is `main`. "A workflow job cannot access environment secrets until approval is granted by a reviewer" ("Secure use reference"). Only this environment holds the key of the writer App `devops-settings-writer`, which a person creates. After the approval, the job mints a token, runs `tofu plan` and `tofu apply` on both roots, and posts the result with tfcmt. One concurrency group runs one apply at a time. For the private root, the job checks out homelab, masks each private name with `::add-mask::`, and posts the plan only to homelab. A merge in homelab that changes that root starts the job with `workflow_dispatch`.
-- **Agents.** An agent writes the pull request and reads the plan comment. It cannot apply: the key of the writer App is only in the approved job. Agents use the gh login of the owner, so #7534 makes `devops gh api` refuse an agent's review of a pending deployment (`POST repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments`), as it refuses the settings routes. `devops tf apply` still refuses an agent.
-- **Who approves.** The owner, with one click on the pending deployment in the GitHub UI, after the plan comment of the pull request.
-- **Drift.** #5328 stays in the cluster. It plans both roots with the token of `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` (#6888), because the reader App gets no merge settings (#3382). In infra, that token would need a key outside the approved environment.
+- **Dropped.** The workflow `tf-github.yml` of infra, the runner label `runner-infra` (dan-petty/homelab#642, closed as not planned), the two GitHub Apps, the environment `github-settings` and the tfcmt plan comment of infra. No CI job applies a root.
+- **The apply.** A person or an agent opens a pull request in dan-petty/homelab, and an agent merges it (owner decision of 2026-11-27). Then an agent runs `devops tf converge <root>` (ADR 0046). The first run saves the plan and stops. A second agent compares the plan with `repositories.yaml` and records its SHA-256 on the issue. The second run applies only the matching `--plan-file` and `--reviewed-sha256` (ADR 0063, both roots).
+- **Allowed changes.** The command applies 0 deletes, 0 replaces, and `create` or `update` of the types of `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`. A person applies each other change with `devops tf init`, `plan`, `apply --plan-file` and `drift`, from a machine that reaches the state in the namespace `tofu-state`. The apply of such a change keeps one person approval: the person reads the saved plan.
+- **Pull request.** The plan of a pull request of dan-petty/homelab, `tofu plan -refresh=false -lock=false`, shows the change of the pull request against the state, with no read of the live settings, so the merge settings show no false change (#3382). The plan comment exists only for the roots of homelab.
+- **Agents.** An agent cannot run `devops tf apply` on a `tf/github` stack, and it cannot review a pending deployment (#7534, done). Its only apply path is `devops tf converge`.
+- **Drift.** #5328 stays in the cluster. It plans both roots with the token of `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` (#6888), because the reader App gets no merge settings (#3382).
 
 ### D8. What stays in `devops repos onboard`
 
@@ -102,7 +107,7 @@ Row numbers stay, so `--only` lists, scripts and documents keep their meaning. R
 
 | Row | After the change |
 | --- | --- |
-| 0 Preflight | Stays. A missing repository fails with the step: add it to a root of OpenTofu, and the owner approves the apply. |
+| 0 Preflight | Stays. A missing repository fails with the step: add it to a root of OpenTofu in dan-petty/homelab, merge the pull request, and run `devops tf converge`. |
 | 1 Create | Goes: `github_repository` creates the repository. |
 | 2 Repository | Goes: `github_repository`. |
 | 3 Security | Keeps private vulnerability reporting (#2399), immutable releases (#2746) and the default setup (pull request #3315). The alerts and the workflow permissions go. |
@@ -132,17 +137,14 @@ Deleted code, estimated from the function ranges at 70dc18c65:
 ### D9. Migration order
 
 1. The owner accepts ADR 0041.
-2. #7534: `devops gh api` refuses an agent's review of a pending deployment.
-3. dan-petty/infra#240: the module, its `tofu test`, `tflint` and `trivy config`, and a release.
-4. dan-petty/homelab#642: the runner scale set of infra and its access to `tofu-state`.
-5. dan-petty/infra#241: the root with no entry, its checks and its workflow. The owner creates the writer App, environment `github-settings` with the owner as reviewer, the secrets and the fork approval.
-6. dan-petty/infra#242: the probe dan-petty/dotfiles (public, no environment). The plan comment says `N to import, 0 to add, 0 to change, 0 to destroy`. The owner approves the apply, and then `tofu plan -detailed-exitcode` exits 0.
-7. The owner runs the script of D5 for each repository whose `main` holds `code_quality` or `code_coverage`.
-8. dan-petty/infra#243: the other public repositories, devops-cli last, each import proved as in step 6.
-9. dan-petty/homelab#643: the private root, proved as in step 6.
-10. devops-cli: the build pull request of this change (#7497). It goes after steps 6 to 9, so no setting is without a writer.
-11. dan-petty/github-workflows#11: delete the settings file, the schema and the two questions, and release. Renovate brings the release, and `copier update` deletes `github/repository.yaml` in each consumer.
-12. #5328: the drift job plans both roots.
+2. dan-petty/infra#240: the module `tf/modules/github-repository`, its `tofu test`, `tflint` and `trivy config`, and a release (closed).
+3. This change, first slice: `devops tf converge` accepts `github_repository_environment` and `github_workflow_repository_permissions`. dan-petty/infra#514 needs it.
+4. dan-petty/infra#514: the module variables of the environment and the workflow permissions, and a release.
+5. dan-petty/homelab#1267: the root stacks of `tf/github/dan-petty`. The first plan says `N to import, 0 to add, 0 to change, 0 to destroy`. An agent runs `devops tf converge`, and then `tofu plan -detailed-exitcode` exits 0. Each other public repository follows the same proof, devops-cli last.
+6. dan-petty/homelab#643: the private root, proved as in step 5.
+7. devops-cli: the build pull request of this change (#7497). It goes after steps 5 and 6, so no setting is without a writer.
+8. dan-petty/github-workflows#11: delete what dan-petty/github-workflows#213 leaves unused, and release. Renovate brings the release, and `copier update` deletes the file in each consumer. It needs a new scope after #213 merges.
+9. #5328: the drift job plans both roots.
 
 ### D10. Related items
 
@@ -154,8 +156,8 @@ Deleted code, estimated from the function ranges at 70dc18c65:
 
 ## Security
 
-- **Trust boundary**: CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`) runs `devops repos onboard --all --plan` with the installation token minted from `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` in Secret `devops-cli`, sending only `GET` requests for rows 0, 3, 4 and 6 to 11 with `automountServiceAccountToken: false` and Pod Security `restricted`. No writer App key or `tofu apply` exists in `k8s/` or outside environment `github-settings` of `dan-petty/infra` (D6, D7).
-- **Person confirmation**: the owner approves every `tofu apply` in environment `github-settings` of `dan-petty/infra` and reviews the RBAC of the runner ServiceAccount in namespace `tofu-state` (D7).
+- **Trust boundary**: CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml`) runs `devops repos onboard --all --plan` with the installation token minted from `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` in Secret `devops-cli`, sending only `GET` requests for rows 0, 3, 4 and 6 to 11 with `automountServiceAccountToken: false` and Pod Security `restricted`. No writer App key or `tofu apply` exists in `k8s/` or in a workflow (D6, D7).
+- **Person confirmation**: a person or an agent merges the pull request of a root. The second-agent review of the saved plan gates `devops tf converge`, and a person reads and applies each change that the command refuses (D7, ADR 0046, ADR 0063).
 - **Failing checks**: the hooks `kube-linter` and `kubeconform` (`uv run pre-commit run kube-linter --hook-stage manual --all-files`) fail if `repos-drift` weakens pod security or mounts a ServiceAccount token, and the route-ownership test in `tests/github/onboard/test_onboard_routes.py` fails if `ROUTES` holds any OpenTofu write route.
 
 ## Rejected alternatives
@@ -170,12 +172,12 @@ Deleted code, estimated from the function ranges at 70dc18c65:
 - **`lifecycle { ignore_changes = all }` on `main`.** Upstream users of #3664 do this, but then the plan shows no change of `main`, also not the removal of a required check.
 - **`Mastercard/restapi` 3.0.0 for the five calls.** It is maintained and Apache-2.0 (release of 2026-02-27). Four of the five endpoints are toggles with `PUT` and `DELETE` and no ID, or `PATCH` only, so each object needs method overrides. No read-only plan of these objects ran, so their drift behavior is not proved. Deferred, not refused.
 - **The reader App for the drift Job.** It cannot read the merge settings (#3382, #6888), so each night would show drift.
-- **The owner applies from a terminal.** The owner chose one approval in the GitHub UI for each apply (D7).
+- **An apply by CI in environment `github-settings`.** Dropped by the owner decision of 2026-12-02 (D7). The public repository dan-petty/infra can run no runner scale set.
 - **The root in homelab with an environment gate.** homelab is private, and GitHub gives required reviewers to no private repository on the Free, Pro or Team plan.
 - **An apply on merge with no approval.** The `main` rulesets of infra and homelab need 0 approvals (`required_approving_review_count: 0`), and agents merge with the gh login of the owner, so a merge is no person gate.
 - **GitHub-hosted runners with the `kubernetes` backend.** They cannot reach the API server of the cluster.
-- **An S3 backend on the SeaweedFS of the cluster, behind the tunnel.** The S3 gateway is internal (D7). A public route would put the object store, which holds other buckets, on the internet with key authentication only, because the S3 backend of OpenTofu sends no Cloudflare Access headers. A bucket outside the cluster (R2 or S3) with OpenTofu state encryption is deferred until the owner has one.
+- **An S3 backend on the SeaweedFS of the cluster, behind the tunnel.** The S3 gateway of SeaweedFS is a ClusterIP Service behind `k8s/object-store/networkpolicy.yaml` of homelab. A public route would put the object store, which holds other buckets, on the internet with key authentication only, because the S3 backend of OpenTofu sends no Cloudflare Access headers. A bucket outside the cluster (R2 or S3) with OpenTofu state encryption is deferred until the owner has one.
 - **Runs with no state, from the import blocks only.** A resource that the configuration no longer lists is in no plan, and the server IDs of a new ruleset or policy must go back into `repositories.yaml`.
-- **A plan with a refresh in the pull request job.** It needs a token that reads the merge settings (Contents write) outside the approved environment, or it shows them as `false -> true` (#3382).
-- **The public root with the private repositories, their names masked.** The names stay in the code of a public repository, and the private-data guard of infra refuses the real domain (D1).
+- **A plan with a refresh in the pull request job.** It needs a token that reads the merge settings (Contents write), or it shows them as `false -> true` (#3382).
+- **The public root in dan-petty/infra.** ADR 0063 rejects live state in dan-petty/infra, because it breaks the pure-template boundary of that repository.
 - **OpenTofu state encryption with `pbkdf2`.** D6: the state holds no secret value, and the passphrase is one more secret.

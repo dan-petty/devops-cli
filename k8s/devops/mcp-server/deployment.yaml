@@ -121,6 +121,10 @@ spec:
             # without it, they name minikube.
             - name: K8S_CONTEXT
               value: homelab-k3s
+            # The URL of the tool prometheus_query, as CronJob openrouter-reconcile sets it
+            # (#9732). Egress policy mcp-server-egress admits TCP 9090 of namespace monitoring.
+            - name: DEVOPS_CLI_PROMETHEUS_URL
+              value: http://prometheus-server.monitoring.svc.cluster.local:9090
             - name: POD_NAMESPACE
               valueFrom:
                 fieldRef:
