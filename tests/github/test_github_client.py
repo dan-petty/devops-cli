@@ -496,6 +496,26 @@ def test_a_login_can_be_assigned_only_when_github_answers_204(
     assert _carried(github_api) == {f"token {pin_github_session}"}
 
 
+def test_assignees_are_added_to_an_issue_in_one_post(
+    github_api: GitHubApiFake, pin_github_session: str
+) -> None:
+    """`add_assignees` sends one `POST /repos/{repo}/issues/{n}/assignees` ("Add assignees to an
+    issue") with the logins, and GitHub keeps the assignees that the issue has (#9613)."""
+    github_api.route(
+        "POST",
+        "/repos/octocat/Hello-World/issues/158/assignees",
+        github_json({"number": 158}, status=201),
+    )
+
+    _client().add_assignees("octocat/Hello-World", 158, ["octocat"])
+
+    assert [
+        (f"{request.method} {request.url.path}", json.loads(request.content))
+        for request in github_api.sent
+    ] == [("POST /repos/octocat/Hello-World/issues/158/assignees", {"assignees": ["octocat"]})]
+    assert _carried(github_api) == {f"token {pin_github_session}"}
+
+
 def test_get_pr_diff_normal_and_redirect(
     github_api: GitHubApiFake, pin_github_session: str
 ) -> None:
@@ -821,6 +841,27 @@ def test_an_issue_search_is_read_from_every_page(search_quota: GitHubApiFake) ->
         {("open", None)},
         [f"GET {API}{_search_page_path(1)}", f"GET {API}{_search_page_path(2)}"],
     )
+
+
+def test_an_issue_search_hit_holds_the_logins_of_its_assignees(
+    search_quota: GitHubApiFake,
+) -> None:
+    """GitHub's issue search gives the assignees of each issue as user objects. A hit holds their
+    logins, and an issue with no assignee holds none, so a caller needs no read of the issue
+    (#9613)."""
+    items = [
+        {"number": 1, "state": "open", "body": "#1", "assignees": [{"login": "octocat"}]},
+        {"number": 2, "state": "open", "body": "#2", "assignees": []},
+    ]
+    search_quota.route(
+        "GET",
+        _search_page_path(1),
+        github_json({"total_count": 2, "incomplete_results": False, "items": items}),
+    )
+
+    hits = _client().search_issue_bodies(_SEARCHED_REPO, _SEARCHED_PHRASE)
+
+    assert [(hit.number, hit.assignees) for hit in hits] == [(1, ("octocat",)), (2, ())]
 
 
 @pytest.mark.parametrize(

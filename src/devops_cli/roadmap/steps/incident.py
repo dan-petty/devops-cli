@@ -110,13 +110,14 @@ def dry_run_incident_step(repo: str) -> IncidentStepResult:
         repo=repo,
         mode=config.mode,
         requests=_planned_reads(repo, config),
-        write_requests=_planned_writes(repo) if config.mode == "on" else (),
+        write_requests=_planned_writes(repo, config) if config.mode == "on" else (),
     )
 
 
 def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRequest, ...]:
     """The two Alertmanager reads of each run, then the GitHub reads of a run with a signal, and
-    the assignee check of `roadmap.incident.commander` before each new incident issue."""
+    the assignee check of `roadmap.incident.commander` before each new incident issue and before
+    the assignee write on an open incident issue with no assignee (#9613)."""
     texts = MESSAGES.roadmap
     read = f"HTTP {texts.intake_request_read}"
     reads: list[PlannedRequest] = []
@@ -175,18 +176,41 @@ def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedReq
             planned_session_read(
                 f"/repos/{repo}/assignees/{config.commander}",
                 "whether GitHub can assign the incident commander",
-                condition="`--confirm` in mode `on`, and no open issue holds the class marker",
+                condition=(
+                    "`--confirm` in mode `on`, and no open issue holds the class marker or the"
+                    " open issue has no assignee"
+                ),
                 repeat="for each signal",
             )
         )
     return tuple(reads)
 
 
-def _planned_writes(repo: str) -> tuple[PlannedRequest, ...]:
+def _planned_writes(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRequest, ...]:
     """The writes of a run in mode `on` with `--confirm`: a new issue, or one comment on the open
-    issue of the signal."""
+    issue of the signal, and the commander as the assignee of an open issue with no assignee."""
     write = f"REST {MESSAGES.roadmap.intake_request_write}"
+    assignee = (
+        (
+            PlannedRequest(
+                method=write,
+                target="the incident commander as the assignee of the open incident issue",
+                argv=(
+                    "POST",
+                    f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/issues/<number>/assignees",
+                ),
+                condition=(
+                    "an open issue holds the class marker, the open issue has no assignee, and"
+                    " GitHub can assign the commander"
+                ),
+                repeat="for each signal",
+            ),
+        )
+        if config.commander
+        else ()
+    )
     return (
+        *assignee,
         PlannedRequest(
             method=write,
             target=f"new incident issue in {repo}",
@@ -198,7 +222,10 @@ def _planned_writes(repo: str) -> tuple[PlannedRequest, ...]:
             method=write,
             target="comment on the open incident issue",
             argv=("POST", f"{CONST_URL_GITHUB_API_BASE}/repos/{repo}/issues/<number>/comments"),
-            condition="an open issue holds the class marker and the comment is new",
+            condition=(
+                "an open issue holds the class marker and the comment is new: a new episode of"
+                " the class"
+            ),
             repeat="for each signal",
         ),
     )

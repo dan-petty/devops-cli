@@ -862,16 +862,17 @@ def test_ci_job_time_alert_repeat_comments_without_opening_second_issue(
 def test_an_alarm_that_stays_active_for_three_runs_posts_one_comment_without_the_summary(
     web: WebFake,
 ) -> None:
-    """The repeat comment holds the class key only, no summary and no run time: the body of the
-    issue holds the summary, and a text that changes on each run would post a new comment every 11
-    minutes while the alarm stays active (#6193)."""
+    """The repeat comment holds the class key and the start of the alert, no summary and no run
+    time: the body of the issue holds the summary, and a text that changes on each run would post
+    a new comment every 11 minutes while the alarm stays active (#6193, #9613)."""
     from devops_cli.config.settings import RoadmapIncidentConfig
     from devops_cli.roadmap.incident import run_incident_job
 
     cfg = RoadmapIncidentConfig.model_validate(
         {"mode": "on", "alertmanager_url": _AM_URL, "env_tree_repo": _ENV_REPO}
     )
-    _setup_alertmanager(web, [_ci_job_time_alert()])
+    alert = _ci_job_time_alert()
+    _setup_alertmanager(web, [alert])
     held: list[dict[str, Any]] = []
     _setup_github_base(web, search_items=lambda _req: held)
     _gh_answer(
@@ -897,10 +898,8 @@ def test_an_alarm_that_stays_active_for_three_runs_posts_one_comment_without_the
         ],
     )
 
-    runs = [
-        run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=11 * n))
-        for n in range(3)
-    ]
+    run_times = [_now() + timedelta(minutes=11 * n) for n in range(3)]
+    runs = [run_incident_job(_REPO, config=cfg, now=run_time) for run_time in run_times]
 
     (comment,) = _posted_comments(web)
     text = comment["body"]
@@ -908,9 +907,10 @@ def test_an_alarm_that_stays_active_for_three_runs_posts_one_comment_without_the
     assert (
         [run.opened for run in runs],
         summary in text,
-        _now().isoformat()[:10] in text,
+        [run_time.isoformat() in text for run_time in run_times],
+        alert["startsAt"] in text,
         "remains active." in text,
-    ) == ([[702], [], []], False, False, True)
+    ) == ([[702], [], []], False, [False, False, False], True, True)
 
 
 def test_ci_job_time_alert_with_critical_severity_opens_only_one_issue(web: WebFake) -> None:
@@ -1155,8 +1155,8 @@ def _commander_run(
 
 def test_new_incident_issue_assigns_the_commander(web: WebFake) -> None:
     """A new incident issue holds the login of `roadmap.incident.commander` as its one assignee,
-    so GitHub notifies the commander on a path that is not the chat channel. The repeat comment
-    assigns nobody (#9469)."""
+    so GitHub notifies the commander on a path that is not the chat channel (#9469). The second
+    run finds the commander on the open issue, so it sends no second assignee check (#9613)."""
     first, second = _commander_run(web, "octocat")
 
     assert (first.opened, second.commented) == ([510], [510])
@@ -1173,19 +1173,26 @@ def test_incident_issue_opens_when_github_cannot_assign_the_commander(
     """GitHub refuses a new issue whose assignee cannot be assigned in the repository with HTTP
     422. So the job checks the commander first, and on a 404 it opens the issue with no assignee
     and logs a warning that names the login and the repository: the incident issue opens also
-    when the commander lost access, was renamed or was suspended (#9469)."""
+    when the commander lost access, was renamed or was suspended (#9469). The second run finds
+    the open issue with no assignee, checks the commander again and adds nobody (#9613)."""
     with caplog.at_level("WARNING", logger="devops_cli.roadmap.incident"):
         first, _ = _commander_run(web, "octocat", assignable=False)
 
     assert first.opened == [510]
     assert ["assignees" in issue for issue in _created_issues(web)] == [False]
+    assert _assignee_requests(web) == [
+        ("GET", f"{_GH_API}/repos/{_REPO}/assignees/octocat"),
+        ("GET", f"{_GH_API}/repos/{_REPO}/assignees/octocat"),
+    ]
     assert [
         record.getMessage()
         for record in caplog.records
         if record.name == "devops_cli.roadmap.incident" and record.levelname == "WARNING"
     ] == [
         f"GitHub cannot assign octocat in {_REPO}: the new incident issue opens without this"
-        " assignee."
+        " assignee.",
+        f"GitHub cannot assign octocat in {_REPO}: the open incident issue #510 stays without"
+        " this assignee.",
     ]
 
 
@@ -1195,6 +1202,324 @@ def test_incident_issue_without_commander_sends_no_assignees(web: WebFake) -> No
 
     assert first.opened == [510]
     assert ["assignees" in issue for issue in _created_issues(web)] == [False]
+
+
+_HELD = 520
+_SLO_CLASS = "slo-burn:slo-3"
+
+
+def _assignee_requests(web: WebFake) -> list[tuple[str, str]]:
+    """The method and the URL of each assignee check and each assignee write, in order."""
+    return [(req.method, req.url) for req in web.recorded if "/assignees" in req.url]
+
+
+def _assignee_writes(web: WebFake) -> list[dict[str, Any]]:
+    return [
+        req.json
+        for req in web.recorded
+        if req.method == "POST" and req.url.endswith(f"/issues/{_HELD}/assignees")
+    ]
+
+
+def _held_issue(
+    web: WebFake,
+    *,
+    assignees: list[str],
+    commander: str | None = "octocat",
+    assignable: bool = True,
+    class_key: str = _SLO_CLASS,
+    alertmanager: bool = True,
+) -> tuple[Any, list[dict[str, Any]]]:
+    """One open incident issue #520 of `class_key` with the logins of `assignees`, which the issue
+    search finds, as #9246 was when the commander setting went live. Its comments are the comments
+    that the job wrote, each made now, so the repeat guard of the store reads them (#6194).
+    `GET /repos/<repo>/assignees/<commander>` answers 204 for an `assignable` commander, else 404.
+    Return the settings of the job in mode `on`, and the list of alerts that Alertmanager serves,
+    which a test fills before each run."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+
+    settings: dict[str, Any] = {"mode": "on"}
+    alerts: list[dict[str, Any]] = []
+    if alertmanager:
+        settings["alertmanager_url"] = _AM_URL
+        _setup_alertmanager(web, alerts)
+    if commander is not None:
+        settings["commander"] = commander
+        _gh_answer(
+            web,
+            "GET",
+            f"/repos/{_REPO}/assignees/{commander}",
+            None,
+            status=204 if assignable else 404,
+        )
+    issue = {
+        "number": _HELD,
+        "state": "open",
+        "body": f"<!-- devops-incident-class -->\n<!-- devops-incident-class: {class_key} -->\n",
+        "assignees": [{"login": login} for login in assignees],
+    }
+    _setup_github_base(web, search_items=[issue])
+    _gh_answer(web, "POST", f"/repos/{_REPO}/issues/{_HELD}/comments", {"id": 1}, status=201)
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{_REPO}/issues/{_HELD}/comments?per_page=100",
+        lambda _req: [
+            {
+                "id": n,
+                "body": posted["body"],
+                "user": {"login": "bot"},
+                "created_at": datetime.now(UTC).isoformat(),
+            }
+            for n, posted in enumerate(_posted_comments(web), start=1)
+        ],
+    )
+    _gh_answer(
+        web, "POST", f"/repos/{_REPO}/issues/{_HELD}/assignees", {"number": _HELD}, status=201
+    )
+    return RoadmapIncidentConfig.model_validate(settings), alerts
+
+
+def test_open_incident_issue_with_no_assignee_gets_the_commander(web: WebFake) -> None:
+    """A page of a class whose open incident issue has no assignee adds the commander to that
+    issue, after the same assignee check as a new issue. GitHub then sends the commander an
+    "assigned" notification, which the issues that opened before the setting never sent (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=[])
+    alerts.append(_alert(minutes_ago=75))
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert (result.opened, result.commented) == ([], [_HELD])
+    assert _assignee_requests(web) == [
+        ("GET", f"{_GH_API}/repos/{_REPO}/assignees/octocat"),
+        ("POST", f"{_GH_API}/repos/{_REPO}/issues/{_HELD}/assignees"),
+    ]
+    assert _assignee_writes(web) == [{"assignees": ["octocat"]}]
+
+
+def test_a_repeat_of_one_episode_writes_no_comment_and_still_assigns_the_commander(
+    web: WebFake,
+) -> None:
+    """A run before the commander setting wrote the event comment of the episode. The next run
+    of the same alert has the same facts, so it writes no comment, but it still adds the
+    commander to the open issue with no assignee (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=[])
+    alerts.append(_alert(minutes_ago=75))
+    before_the_setting = cfg.model_copy(update={"commander": None})
+
+    run_incident_job(_REPO, config=before_the_setting, now=_now())
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+
+    assert len(_posted_comments(web)) == 1
+    assert _assignee_writes(web) == [{"assignees": ["octocat"]}]
+
+
+def test_two_episodes_of_one_class_write_two_event_comments(web: WebFake) -> None:
+    """The alert of a class ends and fires again with a new `startsAt` while its incident issue
+    stays open. Each episode writes one event comment that names its start, so GitHub notifies
+    the assignee of each one. The repeat guard of the store reads both comments as different
+    texts (#9613, #6194)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=["octocat"])
+    first = _alert(minutes_ago=90)
+    alerts.append(first)
+    run_incident_job(_REPO, config=cfg, now=_now())
+    second = _alert(minutes_ago=70)
+    alerts[:] = [second]
+    run_incident_job(_REPO, config=cfg, now=_now())
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert [(first["startsAt"] in text, second["startsAt"] in text) for text in texts] == [
+        (True, False),
+        (False, True),
+    ]
+
+
+def test_one_episode_of_one_class_writes_one_event_comment(web: WebFake) -> None:
+    """The same alert, with the same `startsAt`, in two runs writes one event comment (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=["octocat"])
+    alerts.append(_alert(minutes_ago=75))
+
+    run_incident_job(_REPO, config=cfg, now=_now())
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+
+    assert len(_posted_comments(web)) == 1
+
+
+def test_two_alerts_of_one_class_in_one_run_write_one_comment_for_the_newest(
+    web: WebFake,
+) -> None:
+    """Two alerts that share one class key, such as two critical alerts with no node and no
+    service, fire together. The job writes one comment for the newest start, and the next run
+    with the alerts in the other order writes none: the two starts never take turns as the last
+    episode of the class (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=["octocat"], class_key="alert:PodCrashLooping:cluster")
+    older, newer = (
+        _alert(
+            alertname="PodCrashLooping",
+            slo="",
+            burn_rate="",
+            events="",
+            minutes_ago=minutes,
+            extra_labels={"namespace": namespace},
+        )
+        for minutes, namespace in ((90, "devops"), (45, "llm"))
+    )
+    alerts[:] = [older, newer]
+    first = run_incident_job(_REPO, config=cfg, now=_now())
+    alerts[:] = [newer, older]
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert first.commented == [_HELD]
+    assert [newer["startsAt"] in text for text in texts] == [True]
+
+
+def test_an_older_alert_of_a_class_after_a_newer_one_writes_no_third_comment(
+    web: WebFake,
+) -> None:
+    """Two alerts share one class key. The first run sees the older alert, the second run sees
+    both and writes the episode of the newer one, and the third run sees the older alert again.
+    Its comment repeats the first comment, so the repeat guard of the store refuses it: the
+    third run writes no comment and stops with no error (#9613, #6194)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=["octocat"], class_key="alert:PodCrashLooping:cluster")
+    older, newer = (
+        _alert(
+            alertname="PodCrashLooping",
+            slo="",
+            burn_rate="",
+            events="",
+            minutes_ago=minutes,
+            extra_labels={"namespace": namespace},
+        )
+        for minutes, namespace in ((90, "devops"), (45, "llm"))
+    )
+    for minutes, firing in enumerate(([older], [older, newer], [older])):
+        alerts[:] = firing
+        run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10 * minutes))
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert [(older["startsAt"] in text, newer["startsAt"] in text) for text in texts] == [
+        (True, False),
+        (False, True),
+    ]
+
+
+def test_a_red_check_writes_one_event_comment_for_each_head_of_main(web: WebFake) -> None:
+    """A red required check has no alert start, and the job reads it at the run time. Its episode
+    is the head commit of `main`: two runs on one head write one event comment, and a new head
+    that fails the check writes one more, which names the date of that commit (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, _ = _held_issue(
+        web,
+        assignees=["octocat"],
+        class_key="red-check:Tests & Coverage",
+        alertmanager=False,
+    )
+    failed = [{"name": "Tests & Coverage", "status": "completed", "conclusion": "failure"}]
+    _gh_answer(
+        web,
+        "GET",
+        f"/repos/{_REPO}/rules/branches/main?per_page=100",
+        [
+            {
+                "type": "required_status_checks",
+                "parameters": {"required_status_checks": [{"context": "Tests & Coverage"}]},
+            }
+        ],
+    )
+    for sha in ("abc1234", "def5678"):
+        _gh_answer(
+            web,
+            "GET",
+            f"/repos/{_REPO}/commits/{sha}/check-runs?per_page=100",
+            {"check_runs": failed},
+        )
+
+    def _head(sha: str, date: str) -> None:
+        _gh_answer(
+            web,
+            "GET",
+            f"/repos/{_REPO}/branches/main",
+            {"name": "main", "commit": {"sha": sha, "commit": {"committer": {"date": date}}}},
+        )
+
+    _head("abc1234", "2026-11-29T10:00:00Z")
+    run_incident_job(_REPO, config=cfg, now=_now())
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=10))
+    _head("def5678", "2026-11-29T11:00:00Z")
+    run_incident_job(_REPO, config=cfg, now=_now() + timedelta(minutes=20))
+
+    texts = [comment["body"] for comment in _posted_comments(web)]
+    assert [("10:00:00" in text, "11:00:00" in text) for text in texts] == [
+        (True, False),
+        (False, True),
+    ]
+
+
+def test_open_incident_issue_with_an_assignee_keeps_its_assignees(web: WebFake) -> None:
+    """An open incident issue that has an assignee keeps it: the job sends no assignee check and
+    no assignee write (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=["hubot"])
+    alerts.append(_alert(minutes_ago=75))
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert result.commented == [_HELD]
+    assert _assignee_requests(web) == []
+
+
+def test_open_incident_issue_stays_without_an_assignee_that_github_cannot_assign(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """GitHub answers 404 to the assignee check of the commander, so the job sends no assignee
+    write and logs one warning that names the login and the repository (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=[], assignable=False)
+    alerts.append(_alert(minutes_ago=75))
+
+    with caplog.at_level("WARNING", logger="devops_cli.roadmap.incident"):
+        result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert result.commented == [_HELD]
+    assert _assignee_requests(web) == [("GET", f"{_GH_API}/repos/{_REPO}/assignees/octocat")]
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.roadmap.incident" and record.levelname == "WARNING"
+    ] == [
+        f"GitHub cannot assign octocat in {_REPO}: the open incident issue #{_HELD} stays without"
+        " this assignee."
+    ]
+
+
+def test_open_incident_issue_gets_no_assignee_without_a_commander(web: WebFake) -> None:
+    """With no `roadmap.incident.commander`, the job sends no assignee check and no assignee
+    write to an open incident issue with no assignee (#9613)."""
+    from devops_cli.roadmap.incident import run_incident_job
+
+    cfg, alerts = _held_issue(web, assignees=[], commander=None)
+    alerts.append(_alert(minutes_ago=75))
+
+    result = run_incident_job(_REPO, config=cfg, now=_now())
+
+    assert result.commented == [_HELD]
+    assert _assignee_requests(web) == []
 
 
 @pytest.mark.parametrize("login", ["octo/cat", "octo.cat", "", "octo cat"])
