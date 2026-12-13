@@ -8,12 +8,17 @@ How intake derives an item priority from urgency facts that code checks, so a br
 
 ### Requirement: Priority from checked facts
 
-The intake priority SHALL be the highest Priority of the urgency facts that pass the checks. When no fact passes, intake SHALL keep the model's `P2-Medium` or `P3-Low`, SHALL set a model `P1-High` to `P2-Medium`, and SHALL cap a model `P0-Critical` at `P1-High` unless GitHub confirms its evidence.
+The intake priority SHALL be the highest of the passing P0 fact, the evidence that GitHub confirms (`P0-Critical`) and the passing P1 fact, so a fact that adds support never lowers it. When no fact passes and no evidence is confirmed, intake SHALL keep the model's `P2-Medium` or `P3-Low`, SHALL set a model `P1-High` to `P2-Medium`, and SHALL cap a model `P0-Critical` at `P1-High` unless GitHub confirms its evidence.
 
 #### Scenario: A P0 fact and a P1 fact pass
 
 - **WHEN** a proposal holds a P0 fact and a P1 fact, and both quotes are in the title or body
 - **THEN** intake sets `P0-Critical`
+
+#### Scenario: A P1 fact passes and the evidence is confirmed
+
+- **WHEN** an agent-filed proposal holds a P1 fact whose quote is in the body and cites evidence that GitHub confirms
+- **THEN** intake sets `P0-Critical`, the same as for the evidence alone
 
 #### Scenario: No fact passes and the model proposes P2
 
@@ -84,12 +89,12 @@ On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence tha
 
 #### Scenario: Evidence is not in the text
 
-- **WHEN** an agent-filed proposal cites evidence that GitHub confirms but the value is not in the title or body
+- **WHEN** an agent-filed proposal of a model `P0-Critical` cites evidence that GitHub confirms but the value is not in the title or body
 - **THEN** intake refuses the evidence and sets `P1-High`
 
 #### Scenario: An outsider cites a real failed run
 
-- **WHEN** an item with no `source/agent` label, from an author with no write access, cites a failed run of this repository that GitHub confirms and that is in the text
+- **WHEN** an item with no `source/agent` label, from an author with no write access, with a model `P0-Critical`, cites a failed run of this repository that GitHub confirms and that is in the text
 - **THEN** intake sets `P1-High` and the reason says that the author has no write access
 
 #### Scenario: The granted reason of an agent-filed item

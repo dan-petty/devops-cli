@@ -2,7 +2,7 @@
 
 ## Context
 
-Intake decides a candidate's Priority in `_priority` (`src/devops_cli/roadmap/intake/intake.py:1279`). A proposal with no evidence keeps the model's Priority, P0 included. A proposal with evidence goes to `_p0_refusal` (`:1267`), which needs a value that is in the text, from an author with write access or attached by the caller, and confirmed by GitHub. `Subject.trusted` (`:367`) is false for an issue with `source/agent`, so a refused model P0 falls to P1. `_priority_choice` (`:1112`) only normalizes `P0` and defaults an empty answer to P2. `_reason_lines` (`:1330`) writes the Priority line only for a priority other than P2 or a proposal with evidence.
+Intake decides a candidate's Priority in `_priority` (`src/devops_cli/roadmap/intake/intake.py:1279`). A proposal with no evidence keeps the model's Priority, P0 included. A proposal with evidence goes to `_p0_refusal` (`:1267`), which needs a value that is in the text, from an author with write access or attached by the caller, and confirmed by GitHub. `Subject.trusted` (`:367`) is false for an issue with `source/agent`, so a refused model P0 falls to P1. `_priority_choice` (`:1112`) only normalizes `P0` and defaults an empty answer to P2. `_reason_lines` (`:1330`) writes the Priority line only for a priority other than P2 or a proposal with evidence. The module docstring (`intake.py:63-65`) and `docs/roadmap/intake.md:27` state the same rule, and both change with it.
 
 `ModelProposal` (`src/devops_cli/roadmap/intake/intake_model.py:63`) holds the model's `priority` and `priority_reason`, and no fact that code can check against the text. `proposal_schema` (`:96`) lists the fixed fields `type`, `priority`, `value` and `effort` as enums. The criteria that the model reads are at `src/devops_cli/ai/tasks/roadmap_intake_system.md:23-41` and `docs/roadmap/intake.md:36-58`.
 
@@ -69,13 +69,15 @@ The check runs once in `_priority`, which already holds the `store` and the `sub
 `compute_priority` applies one order:
 
 1. A passing P0 fact gives `P0-Critical`.
-2. Otherwise, a passing P1 fact gives `P1-High`.
-3. Otherwise, confirmed evidence gives `P0-Critical`.
+2. Otherwise, confirmed evidence gives `P0-Critical`.
+3. Otherwise, a passing P1 fact gives `P1-High`.
 4. Otherwise, a model `P0-Critical` gives `P1-High` and records the cap.
 5. Otherwise, a model `P1-High` gives `P2-Medium` and records the cap.
 6. Otherwise, the model's `P2-Medium` or `P3-Low` stands.
 
-Step 3 runs before steps 4 and 5, so confirmed evidence can only raise a Priority, never lower it. Evidence on an item that no agent filed still needs write access, so that item keeps its P1 cap. Step 1 runs before step 3, so a checked P0 fact and confirmed evidence agree at P0. The cap at step 4 meets the acceptance criterion: a model P0 with no checked P0 fact and no confirmed evidence gets P1.
+The Priority is the highest of the passing P0 fact, the confirmed evidence (P0) and the passing P1 fact. Steps 1 and 2 run before step 3, so a P1 fact that passes beside confirmed evidence gives P0, as the evidence alone does. Thus a fact that adds support never lowers a Priority. Steps 4 and 5 run only when steps 1 to 3 give nothing. Evidence on an item that no agent filed still needs write access, so that item keeps its P1 cap when the model proposed P0. The cap at step 4 meets the acceptance criterion: a model P0 with no checked P0 fact and no confirmed evidence gets P1.
+
+The cap applies to the model's own proposal. A model P1 with no fact gives P2 at step 5, also when its evidence is refused. So the cases of `design.md` and the spec that expect `P1-High` for refused evidence (an outsider, or a value that is not in the text) hold a model `P0-Critical` proposal. The shared fixture `REGRESSION` in `tests/support/roadmap_intake.py` proposes `P1-High` and no fact, so task 2.4 changes it to `P0-Critical`: a model that cites a regression commit proposes P0, and code decides.
 
 ### Confirmed evidence on an agent-filed item needs no trust test
 
@@ -90,6 +92,8 @@ The test `test_a_valid_citation_needs_a_trusted_author_and_must_be_in_the_candid
 ### The reason line names the checked and refused facts
 
 `_priority` returns a reason that holds the model's `priority_reason`, then one line for each checked fact with its quote, then one line for each refused fact with its reason, then the P0 grant or cap text. `_line` truncates the line to `DEFAULT_ROADMAP_INTAKE_REASON_CHARS`. `_reason_lines` writes the Priority line when the final Priority is not P2, when the proposal cites evidence, when the proposal names a fact, or when the model proposed P0 or P1 and code capped it. Thus a lowered P2 still records the refused fact, and a refused fact never repeats the model's wrong reason such as "which is a CI failure".
+
+The live requirement "Contract check of intake comment against body" stays true: no non-duplicate line of the reason comment repeats an `#N` that the candidate body holds. A quote or a refusal reason can hold such a number (a blocker quote is a sentence such as `This item blocks #5161.`). So each line shows a quote with every issue reference of the body (`issue_references` of the body) replaced by `an issue`, and a refusal reason of a blocker fact names the criterion and no issue number. The line also holds no label value (`P0-Critical`, `P1-High`), so the grant line keeps `P0` once.
 
 ### The 17 cases and their model replies
 

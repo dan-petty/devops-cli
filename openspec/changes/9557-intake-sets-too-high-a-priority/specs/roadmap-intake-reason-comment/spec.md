@@ -28,7 +28,7 @@ The intake reason comment SHALL give only a scope with no declared label, the re
 
 ### Requirement: The Priority line drops the label value
 
-The Priority line of the reason comment SHALL name each checked urgency fact that set P0 or P1 and each refused fact with its refusal reason. It SHALL keep the priority reason when the priority is P2-Medium or P3-Low and the proposal names no fact, and any P0 granted or refused text. It MUST NOT copy the `priority/*` label value (`P0-Critical`, `P1-High`, `P2-Medium`, `P3-Low`).
+The Priority line of the reason comment SHALL name each checked urgency fact that set P0 or P1 and each refused fact with its refusal reason. It SHALL keep the priority reason when the priority is P2-Medium or P3-Low and the proposal names no fact, and any P0 granted or refused text. It MUST NOT copy the `priority/*` label value (`P0-Critical`, `P1-High`, `P2-Medium`, `P3-Low`). It SHALL show `an issue` in place of each `#N` that the candidate body holds, in a quote or a refusal reason.
 
 #### Scenario: P1 priority omits label value
 
@@ -39,6 +39,11 @@ The Priority line of the reason comment SHALL name each checked urgency fact tha
 
 - **WHEN** intake grants P0 from confirmed evidence with a priority reason
 - **THEN** the Priority line keeps the reason and granted text and contains `P0` once
+
+#### Scenario: A blocker quote holds an issue number of the body
+
+- **WHEN** a blocker fact quotes `This item blocks #5161.`, the body holds #5161, and #5161 holds a lower priority
+- **THEN** the Priority line shows `an issue` in place of `#5161`, the refusal reason names the criterion and no issue number, and no non-duplicate line of the comment holds an `#N` of the body
 
 #### Scenario: A refused P0 fact with a passing P1 fact
 
