@@ -338,15 +338,20 @@ class FakeCollector:
 
 
 @pytest.fixture
-def otlp() -> Iterator[FakeCollector]:
+def otlp(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeCollector]:
     """The process's telemetry, exported with export on to a `FakeCollector` the test reads.
 
     `install_exporter` puts the fake in place of the configured exporter, so the tracer that
     `get_tracer()` builds, also after a `reset_tracer`, exports what `trace_span` and `emit`
-    record to it. `remove_exporter` restores the configured exporter at teardown.
+    record to it. `remove_exporter` restores the configured exporter at teardown. The fixture
+    removes `TRACEPARENT` and `TRACESTATE` from the environment, so a span of a test is a root
+    span also in a pod of an Argo Workflow, which sets both in each pod (#9756).
     """
+    from devops_cli.config.constants import CONST_TRACEPARENT_ENV_VAR, CONST_TRACESTATE_ENV_VAR
     from devops_cli.telemetry.tracer import get_tracer, install_exporter, remove_exporter
 
+    monkeypatch.delenv(CONST_TRACEPARENT_ENV_VAR, raising=False)
+    monkeypatch.delenv(CONST_TRACESTATE_ENV_VAR, raising=False)
     fake = FakeCollector()
     fake.flush_before_reads(lambda: get_tracer().flush())
     install_exporter(fake)

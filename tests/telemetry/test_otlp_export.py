@@ -111,6 +111,25 @@ def test_spans_and_metrics_reach_the_otlp_fake(otlp: FakeCollector) -> None:
     ) == ([("fake_reached", "fixture")], [({"command": "fixture", "status": "ok"}, 1.0)])
 
 
+@pytest.fixture
+def parent_trace_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The trace context that Argo Workflows puts in the environment of each pod (#9756)."""
+    monkeypatch.setenv("TRACEPARENT", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
+    monkeypatch.setenv("TRACESTATE", "vendor=value")
+
+
+def test_the_otlp_fixture_takes_no_parent_trace_from_the_environment(
+    parent_trace_environment: None, otlp: FakeCollector
+) -> None:
+    """Verify a span of a test is a root span, also in a process whose environment holds a parent
+    trace, as each pod of an Argo Workflow does (#9756)."""
+    with trace_span("root_in_a_pod"):
+        pass
+
+    (span,) = otlp.spans
+    assert not span.parent_span_id
+
+
 def test_an_installed_exporter_stays_until_it_is_removed() -> None:
     """Verify each tracer exports to the installed exporter, with export on, until its removal."""
     fake = FakeCollector()

@@ -145,6 +145,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_GITEA_TOKEN",  # #1090
         "DEVOPS_CLI_GITEA_ARGOCD_USERNAME",  # #1082
         "DEVOPS_CLI_GITEA_ARGOCD_TOKEN",  # #1082
+        "DEVOPS_CLI_GITEA_GATE_TOKEN",  # #9756
         "DEVOPS_CLI_K8S_TUNNEL_HOST",  # #1641
         "DEVOPS_CLI_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS",  # #7532
         "DEVOPS_CLI_INFRA_PLAN_MAX_AGE_HOURS",  # #5121
@@ -475,6 +476,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "service.github_app.webhook_secret": "service_github_app_webhook_secret",  # #4417
     "gitea.token": "gitea_token",  # #1090
     "gitea.argocd_token": "gitea_argocd_token",  # #1082
+    "gitea.gate_token": "gitea_gate_token",  # #9756
     "store.access_key_id": "store_access_key_id",  # #4761
     "store.secret_access_key": "store_secret_access_key",  # #4761
     "tf.github_reader.private_key": "tf_github_reader_private_key",  # #5320

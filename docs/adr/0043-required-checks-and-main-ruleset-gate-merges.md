@@ -69,3 +69,5 @@ Chosen option: "Aggregate required checks (`Static Analysis`, `Tests & Coverage`
 2026-12-05: Fact out of date: `devops gh branch-protection` is removed; the OpenTofu root `tf/github/dan-petty`, onboard row 10 and the `repos-drift` Job read the ruleset (#5329).
 
 2026-12-11: Fact out of date: `OpenSpec` is a required check on `main` alongside `Static Analysis`, `Tests & Coverage`, and `Semantic PR title` (#8137).
+
+2026-12-13: Fact out of date: the body names 3 required checks, and the ruleset requires 4. The branch gate on Argo is a pre-merge check, not a required one (#9756).
