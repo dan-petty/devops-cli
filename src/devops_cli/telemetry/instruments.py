@@ -286,12 +286,6 @@ QDRANT_RETRIES_TOTAL = Instrument(
     "1",
     "Qdrant requests retried after a transient error, by operation and error type",
 )
-RAG_POINTS = Instrument(
-    "devops_cli_rag_points",
-    InstrumentKind.GAUGE,
-    "1",
-    "Points stored in RAG vector collections, by collection",
-)
 GITHUB_REQUESTS_TOTAL = Instrument(
     "devops_cli_github_requests_total",
     InstrumentKind.COUNTER,
@@ -1115,7 +1109,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_LENS_TOTAL,
     RAG_QUERY_DURATION,
     QDRANT_RETRIES_TOTAL,
-    RAG_POINTS,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     GITHUB_GRAPHQL_POINTS_TOTAL,
@@ -1381,7 +1374,6 @@ __all__ = [
     "RAG_INGEST_LAST_SUCCESS_TIMESTAMP",
     "RAG_INGEST_RUNS_TOTAL",
     "RAG_INVESTIGATIONS_TOTAL",
-    "RAG_POINTS",
     "RAG_QUERY_DURATION",
     "RAG_STOPS_TOTAL",
     "REPOS_DRIFT_ROWS",

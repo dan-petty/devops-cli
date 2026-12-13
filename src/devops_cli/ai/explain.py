@@ -241,19 +241,13 @@ _RAG_SECTIONS: list[dict[str, Any]] = [
             ),
             (
                 "Qdrant Vector Database",
-                (
-                    "High-performance vector database storing dense embeddings with cosine "
-                    "similarity distance and metadata filtering."
-                ),
-                "Collection namespace: devops_rag",
+                "One collection holds the chunks of all repositories.",
+                "A search sees public points and the points of the task repository.",
             ),
             (
                 "Top-K Context Retrieval",
-                (
-                    "Retrieves the K nearest semantic vector neighbors to inject into "
-                    "LLM prompts as grounding context."
-                ),
-                "Target: Top-3 to Top-5 highest cosine similarity chunks",
+                "A search runs a dense query and a BM25 query for the top K chunks.",
+                "The server fuses the two rankings by reciprocal rank fusion.",
             ),
             (
                 "RAG Investigation Step",

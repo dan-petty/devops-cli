@@ -2287,17 +2287,8 @@ class RAGMessages:
         "Cannot connect to Qdrant at [bold]{url}[/bold]\n"
         "Tip: Deploy or start Qdrant via 'devops k8s deploy-stack --stack llm'"
     )
-    searching_qdrant: str = "Searching Qdrant ({coll}) for query: '{query}' (limit: {limit})..."
-    indexing_complete: str = (
-        "Indexing complete! Indexed [accent]{indexed}[/accent] file(s), "
-        "upserted [accent]{chunks}[/accent] chunk(s)"
-        "{removed} (skipped {skipped} unchanged files)."
-    )
-    kb_indexing_complete: str = (
-        "Knowledge Base indexing complete! Indexed [accent]{files}[/accent] KB file(s), "
-        "upserted [accent]{chunks}[/accent] chunk(s) into [accent]{coll}[/accent]."
-    )
     cleared_collection: str = "Cleared collection: {coll}"
+    index_unavailable: str = "RAG index unavailable: run devops ai rag index"
     ingest_complete: str = "RAG ingestion complete. {succeeded} of {total} repositories indexed."
     no_matching_query: str = "No matching code/documentation found for query: {query}"
     stopped_for_run: str = (
@@ -2310,6 +2301,13 @@ class RAGMessages:
         "this run are logged at debug level."
     )
     paused: str = "RAG lookups paused for {seconds}s after {failures} failures: {error}."
+    visibility_unread: str = (
+        "Git or ssh cannot read the origin of {path}: {reason}. The points are stored as private."
+    )
+    private_project_name: str = (
+        "The project {project} holds private points. No task repository has the name {project}, "
+        "so no search reads these points. Give the repository with --project owner/name."
+    )
 
 
 @dataclass(frozen=True)

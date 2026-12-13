@@ -175,7 +175,8 @@ One of the runs of one roadmap job for one item. A job has one branch run by def
 _Avoid_: candidate (a candidate is an issue that intake has not placed), variant
 
 **Project brain**:
-The index of what the alternatives checks found, with the project digest, cited passages from the RAG docs collection, and `valkey-roadmap` caches (ADR 0023, ADR 0025). The check of one item reads a digest of it before its model call. Two scheduled runs, `brain-daily` and `brain-weekly`, keep it. Valkey and Qdrant hold the stores; when Qdrant or embeddings do not answer, `brain search` searches tracked Markdown in the git checkout via `git grep`. Each entry is derived and has a durable copy: the block of its item, a hidden block on the tracker issue of its repository, or the document on `main` that its citation names. The brain never holds the only copy of a fact.
+The index of what the alternatives checks found, with the project digest, cited passages from the docs of the RAG index, the pending proposals of agents and `valkey-roadmap` caches (ADR 0071, ADR 0072, ADR 0025). The check of one item reads a digest of it before its model call. The alternatives row writes the index. The scheduled run `brain-daily` runs each day in mode `plan` (`roadmap.brain.mode`), and in that mode it changes nothing. #9640 makes the run repair the index in mode `plan`. `brain-weekly` is planned (#4693). Valkey and Qdrant hold the stores; when Qdrant or embeddings do not answer, `brain search` searches tracked Markdown in the git checkout via `git grep`. An index entry is a copy of the block of its item, and a passage is a copy of the document on `main` that its citation names.
+ADR 0072 makes the brain a hosted store that local agents and agentic jobs share, build and keep. A durable insight of an agent keeps its copy in `valkey-roadmap` (ADR 0047, section Derived insights). A person decision binds only from its record on GitHub, and a brain entry that states a decision is a claim, not a rule. #9691 adds the durable entries, #9693 serves the brain to local agents, and #9696 pushes their local memory notes to it.
 The `brain search` and `brain show` subcommands read the merged sources (`digest`, `docs`, `index`, `checkout`), `brain add` and `brain update` write a pending proposal, and the `brain` MCP domain and the [`project-brain`](.agents/skills/project-brain/SKILL.md) skill serve both (#4671, #8888).
 _Avoid_: memory, knowledge base (the knowledge base is the reference corpus of the AI commands)
 
@@ -190,6 +191,20 @@ _Avoid_: runner, bot, daemon, worker
 **Lane**:
 One worker of the Service with its trigger queue, its clone and its listing snapshot, for each repository. It runs one round at a time. Each row of the due table has a lane of its own, named after the row, unless the setting `service.lanes` puts rows into a shared lane. Lanes do not wait for each other. [docs/CLUSTER.md](docs/CLUSTER.md#roadmap-service), Roadmap service step 17, tells how.
 _Avoid_: queue, track, worker
+
+## Retrieval
+
+**RAG index**:
+The one Qdrant collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), that holds the chunks of every configured repository, with a dense vector and a BM25 vector for each chunk. Public and private repositories share it. The `rag-ingest` run fills it, and `devops ai rag index` adds a local project. [ARCHITECTURE.md](ARCHITECTURE.md#6b-rag-access) tells how a search reads it.
+_Avoid_: code collection, docs collection, vector store
+
+**Task repository**:
+The repository (`owner/name`, in the spelling of `service.repos`) that a RAG search serves. It comes from the run: the repository of the current scope, and then the setting `service.github_app.token_repository`. In a cluster Job, the setting comes from the pinned config file (`DEVOPS_CLI_CONFIG`) and from the environment variable that the Service sets. It never comes from the working copy. An unpinned local run also reads the project config of its working directory. There the person who runs the command owns the key and the repositories. The task repository never comes from a model or from a tool argument. The Service worker and a workstation are the two places where it applies. A search with no task repository reads public points only.
+_Avoid_: target repo, project (a project is the narrowing filter of a search), scope repo
+
+**Access filter**:
+The condition that Qdrant applies in every prefetch of a fused query, and in the query of a dense-only search. The point is public, or its `project_name` is the task repository. A point with no `visibility` is hidden. Other filters of a search join it with AND. Examples are the project, the language and the document class. None of them widens what the search reads.
+_Avoid_: ACL, permission check, post-filter (a check after the search drops private hits after Qdrant ranked them, so it is no access filter)
 
 ## Code review
 
