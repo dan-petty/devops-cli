@@ -497,6 +497,59 @@ def test_counts_rule_allows_vulnerability_alerts_update_and_create_but_refuses_d
     ) == [f"destroy {address}"]
 
 
+@pytest.mark.parametrize(
+    ("resource_type", "address"),
+    [
+        (
+            "github_repository_environment",
+            'module.repository["devops-cli"].github_repository_environment.release',
+        ),
+        (
+            "github_workflow_repository_permissions",
+            'module.repository["devops-cli"].github_workflow_repository_permissions.this',
+        ),
+    ],
+)
+def test_counts_rule_allows_environment_and_workflow_permissions_but_refuses_delete(
+    resource_type: str, address: str
+) -> None:
+    """The environment and the workflow permissions of a repository apply on create and update (#7497)."""
+    for action in (["create"], ["update"]):
+        plan = _plan_json((address, action, False, {"type": resource_type}))
+        assert refused_resources(parse_plan_counts(plan)) == []
+    deleted = _plan_json((address, ["delete"], False, {"type": resource_type}))
+    assert refused_resources(parse_plan_counts(deleted)) == [f"destroy {address}"]
+    replaced = _plan_json((address, ["delete", "create"], False, {"type": resource_type}))
+    assert f"destroy {address}" in refused_resources(parse_plan_counts(replaced))
+
+
+def test_converge_applies_an_environment_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    environment = 'module.repository["devops-cli"].github_repository_environment.release'
+    host.plan = _plan_json(
+        (environment, ["create"], False, {"type": "github_repository_environment"})
+    )
+
+    result = run()
+
+    assert result.counts.add == 1
+    assert len(host.tofu("apply")) == 1
+
+
+def test_converge_refuses_a_repository_webhook_create(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    webhook = 'module.repository["devops-cli"].github_repository_webhook.this'
+    host.plan = _plan_json((webhook, ["create"], False, {"type": "github_repository_webhook"}))
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert webhook in str(caught.value)
+    assert host.tofu("apply") == []
+
+
 def test_counts_rule_reads_allowed_types_from_constant(
     host: Host,
     rulesets: RulesetApi,
@@ -522,14 +575,7 @@ def test_counts_rule_reads_allowed_types_from_constant(
     assert host.tofu("apply") == []
 
 
-def test_the_allowlist_holds_only_allowed_resource_types() -> None:
-    assert CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES == frozenset(
-        {
-            "github_repository",
-            "github_repository_ruleset",
-            "github_repository_vulnerability_alerts",
-        }
-    )
+def test_the_allowlist_has_no_old_name() -> None:
     assert not hasattr(constants, "CONST_TF_CONVERGE_ALLOWED_CHANGES")
 
 

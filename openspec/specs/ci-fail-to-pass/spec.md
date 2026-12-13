@@ -235,8 +235,9 @@ The job `fail-to-pass` of `.github/workflows/fail-to-pass.yml` SHALL copy `promt
 
 #### Scenario: A fix whose only proof is a promtool rule case
 
-- **WHEN** a fix pull request changes a case of `tests/fixtures/prometheus_rules/` and a line under `src/` that the `paths` filter matches, after the merge of this change
+- **WHEN** a fix pull request changes a test module `test_*.py` under `tests/prometheus/` that runs promtool and a line under `src/` that the `paths` filter matches, after the merge of this change
 - **THEN** the log of the job `Fail-to-Pass Check` holds no `promtool is not installed` line, and the job passes
+- **AND** a changed YAML case under `tests/fixtures/prometheus_rules/` is a support file (`is_support_file` in `src/devops_cli/core/fail_to_pass.py`), so it is no proof alone: a pull request that changes only such a case and a line under `src/` gives a report with no outcome, and the check fails
 
 ### Requirement: A replay that stops at the process-runner limit names the limit
 

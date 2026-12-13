@@ -576,7 +576,8 @@ class K8sCommandHelp:
         "connection, until kube-router programs the policy of the new pod."
     )
     probe_timeout: str = (
-        "Seconds after which the whole probe stops with a timeout, the start of the pod included."
+        "Seconds after which the probe stops with a timeout. The count starts when the pod runs. "
+        "The start of the pod has its own limit."
     )
     k8s_version: str = "Target Kubernetes OpenAPI version."
     strict_schema: str = "Disallow additional undeclared properties."

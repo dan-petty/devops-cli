@@ -28,7 +28,7 @@ amended-by: ["0046", "0063"]
 - **The command and OpenTofu both hold one setting**: rejected, because two copies of one setting drift.
 - **safe-settings 3.0.0 or repository-settings/app v5.0.16**: rejected, because each needs a hosted App with write access.
 - **`Mastercard/restapi` 3.0.0 for the settings that `integrations/github` cannot hold**: deferred until a read-only import plan of those objects shows no change.
-- **An apply by the owner from a terminal**: rejected, because the owner chose one approval in the GitHub UI.
+- **A person merges, and `devops tf converge` applies the changes that it accepts**: chosen (owner decision of 2026-12-02, ADR 0046). A person applies each other change.
 - **An apply on merge with no approval**: rejected, because agents merge infra and homelab pull requests.
 - **An approval gate in a private repository**: rejected, because GitHub gives required reviewers to no private repository on the Free, Pro or Team plan.
 - **GitHub-hosted runners with a remote S3 state**: deferred until a bucket exists that they can reach.
@@ -46,10 +46,10 @@ Chosen option: "OpenTofu with `integrations/github` holds each setting that the 
 
 ### 1. The homes of the code and the state
 
-This restores decision 1 of [ADR 0026](0026-github-settings-are-opentofu-code-the-owner-applies.md), and amends [ADR 0032](0032-infrastructure-templates-live-in-four-homes.md) section 8, because a public root names no private repository:
+This restores decision 1 of [ADR 0026](0026-github-settings-are-opentofu-code-the-owner-applies.md), and amends [ADR 0032](0032-infrastructure-templates-live-in-four-homes.md) section 8. [ADR 0063](0063-five-repositories-form-a-strict-dependency-dag.md) moved the live roots:
 
-- dan-petty/infra holds the module `tf/modules/github-repository` and the root `tf/github/<owner>` of the public repositories.
-- dan-petty/homelab holds the root `tf/github/<owner>-private` of the private repositories, with the module at an infra tag.
+- dan-petty/infra holds the module `tf/modules/github-repository`.
+- dan-petty/homelab holds the roots `tf/github/<owner>` and `tf/github/<owner>-private`, with the module at an infra tag.
 - `repositories.yaml` of a root holds the facts and the import IDs.
 - Import blocks with `for_each` stay in the code, so a plan rebuilds a lost state.
 - The Kubernetes backend holds the state in namespace `tofu-state`.
@@ -66,13 +66,13 @@ This amends decision 7 of ADR 0026. A provider update drops each rule that the p
 
 `devops repos onboard` keeps the template pull request, the labels, the webhook, the release key, and the Service, cluster, RAG and OpenSpec rows. Each setting that provider 6.13.0 cannot hold keeps one API call that names its upstream item: private vulnerability reporting (#2399), immutable releases (#2746), code scanning default setup (#3315), the Code Quality setup (#2877), and the creation of ruleset `quality` (#3664).
 
-### 5. CI applies, and the owner approves each apply
+### 5. A person merges, and a command applies
 
-This amends decision 3 of ADR 0026:
+This amends decision 3 of ADR 0026 (owner decision of 2026-12-02 on #7497):
 
-- A pull request gets the plan of its change, `tofu plan -refresh=false`, as a tfcmt comment.
-- A push to `main` of infra starts the apply job in environment `github-settings`. Its required reviewer is the owner, and only it holds the key of the writer App. The job applies both roots.
-- The jobs run on a runner scale set of infra in the cluster, which can reach the state. Its ServiceAccount reaches only `tofu-state`, and a fork workflow needs the approval of the owner.
+- No workflow of infra plans, comments or applies, and infra registers no runner scale set, because it is public.
+- After the merge, an agent runs `devops tf converge` ([ADR 0046](0046-an-agent-applies-the-github-settings-root-after-the-merge.md)). A second agent reviews the saved plan first ([ADR 0063](0063-five-repositories-form-a-strict-dependency-dag.md)).
+- A person applies each other change with `devops tf apply --plan-file`.
 - `devops gh api` refuses an agent's review of a pending deployment, and `devops tf apply` refuses an agent.
 
 ### 6. Decisions of ADR 0035 that stay
@@ -81,14 +81,14 @@ A private repository on the Free plan gets no release flow and no repository sec
 
 ### Consequences
 
-- Good, because the owner sees each change in a plan before the approval, also a removal.
-- Bad, because a public repository runs a self-hosted runner, which GitHub advises against.
+- Good, because each change shows in a saved plan before the apply, also a removal.
+- Bad, because a person applies each change that `devops tf converge` refuses.
 - Bad, because five API calls stay until the provider holds their settings.
 
 ### Confirmation
 
 - After the import, `tofu plan -detailed-exitcode` of each root exits 0.
-- A push to `main` of infra waits for the approval of `github-settings`.
+- A change that `devops tf converge` refuses stops before the apply, and no workflow of infra runs `tofu apply`.
 - A plan that removes a required check shows an update of `github_repository_ruleset`.
 - The drift job of #5328 runs `tofu plan -detailed-exitcode` on each root.
 
