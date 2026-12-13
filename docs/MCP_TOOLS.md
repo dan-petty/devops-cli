@@ -37,7 +37,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_resume`](#ai_resume) | `false` | Clear the constellation quiesce or failover flag. |
 | [`ai_test_gen`](#ai_test_gen) | `true` | Generate failing pytest unit test scaffolds for functions or source files. |
 | [`argo_cd_applications_get`](#argo_cd_applications_get) | `true` | devops argo cd applications get: Show the sync and health of an Argo CD application, and check each image it pins.  An image the application pins as `<image>:<tag>@<digest>` in its kustomize images is checked against the digest its tag names in the registry now. Without --watch, the command exits 1 when the status cannot be read, a tag names another digest, or a registry gives no digest. |
-| [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. |
+| [`argo_cd_applications_list`](#argo_cd_applications_list) | `true` | devops argo cd applications list: List all ArgoCD applications.  The Repo column shows the first source of an Application with several sources. A failed read of Argo CD, such as a refused token, ends the command with the error and a non-zero exit status. With --watch, a failed refresh shows the error in place of the table, and the next refresh reads again. |
 | [`argo_cd_fleet_sync`](#argo_cd_fleet_sync) | `false` | Synchronize an application across a fleet of Kubernetes clusters with bounded concurrency. |
 | [`argo_rollouts_analyze`](#argo_rollouts_analyze) | `false` | Evaluate metric rollback gates and trigger automated rollback on threshold violation. |
 | [`brain_add`](#brain_add) | `false` | Add a pending proposal to the project brain. |
@@ -619,7 +619,10 @@ when the status cannot be read, a tag names another digest, or a registry gives 
 
 devops argo cd applications list: List all ArgoCD applications.
 
-The Repo column shows the first source of an Application with several sources.
+The Repo column shows the first source of an Application with several sources. A failed read
+of Argo CD, such as a refused token, ends the command with the error and a non-zero exit
+status. With --watch, a failed refresh shows the error in place of the table, and the next
+refresh reads again.
 
 **Annotations:** `readOnlyHint: true`
 

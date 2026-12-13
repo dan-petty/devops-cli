@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from devops_cli.commands.argo import _validate_k8s_name
 from devops_cli.commands.argo import app as argo_app
 from devops_cli.k8s.service import KubernetesService
+from devops_cli.lang import MESSAGES
 from devops_cli.main import app as main_app
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.dns import DnsFake
@@ -637,6 +638,7 @@ def test_a_k8s_address_in_the_argocd_url_stops_the_command_before_the_token_mint
 _ARGOCD = "https://argocd.example.com"
 _SYNC_PATH = "/api/v1/applications/web/sync"
 _SESSION_PATH = "/api/v1/session"
+_REFUSED = MESSAGES.argo.token_refused_no_password.format(status=401)
 
 
 def _refusing_argocd(web: WebFake, status: int = 401) -> list[tuple[str, str]]:
@@ -735,12 +737,46 @@ def test_list_replaces_a_refused_token_and_shows_the_applications(
     assert stale_argocd.values["argocd_token"] == "fresh"
 
 
-def test_list_with_a_refused_token_and_no_password_names_the_setting(
+def test_list_with_a_refused_token_and_no_password_exits_1_with_the_error(
     cli: Callable[..., Any], web: WebFake, stale_argocd: Any
 ) -> None:
-    """The error row of the list tells how to set the token; the list keeps its exit status 0."""
+    """Old vs new (#9768): before, the list showed the 401 as a table row and exited 0."""
     _refusing_argocd(web)
 
     result = cli("argo", "cd", "applications", "list")
 
-    assert (result.exit_code, "argocd.token" in result.output) == (0, True)
+    assert (
+        result.exit_code,
+        type(result.exception),
+        _REFUSED in " ".join(result.output.split()),
+        MESSAGES.argo.table_title_apps in result.output,
+    ) == (1, SystemExit, True, False)
+
+
+def test_list_watch_shows_a_failed_refresh_as_the_error_and_reads_again(
+    cli: Callable[..., Any], web: WebFake, stale_argocd: Any, clock: ClockFake
+) -> None:
+    """A failed refresh of `--watch` shows the error and no table, and the watch goes on (#9768).
+
+    Argo CD refuses the first read, accepts the second and refuses the third. A file console
+    shows the last view only, so the output is the error of the third read.
+    """
+    answers = iter([401, 200, 401])
+    application = {"metadata": {"name": "web"}, "spec": {"project": "default"}}
+    web.serve(lambda _request: httpx2.Response(next(answers), json={"items": [application]}))
+    sleeps = iter([None, KeyboardInterrupt])
+
+    def interrupt_at_the_second_wait() -> None:
+        if (stop := next(sleeps)) is not None:
+            raise stop
+
+    clock.after_each_sleep(interrupt_at_the_second_wait)
+
+    result = cli("argo", "cd", "applications", "list", "--watch")
+
+    assert (
+        result.exit_code,
+        len(web.sent),
+        _REFUSED in " ".join(result.output.split()),
+        MESSAGES.argo.table_title_apps in result.output,
+    ) == (0, 3, True, False)

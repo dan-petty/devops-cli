@@ -9,12 +9,16 @@ from devops_cli.config.defaults import (
     DEFAULT_RESOURCE_WATCHER_NAME,
 )
 from devops_cli.core import clock
-from devops_cli.output import Console, Live, RenderableType
+from devops_cli.output import Console, Live, RenderableType, get_console
 from devops_cli.telemetry import trace_span
 
 
 class LiveResourceWatcher:
-    """Continuous terminal state watcher with auto-refresh and graceful cancellation."""
+    """Continuous terminal state watcher with auto-refresh and graceful cancellation.
+
+    With no `console`, the watcher writes to the console of devops-cli, whose theme holds the role
+    styles of `roles.ini`, so a view can name a role such as `heading` (#9768).
+    """
 
     def __init__(
         self,
@@ -26,7 +30,7 @@ class LiveResourceWatcher:
     ) -> None:
         self.render_fn = render_fn
         self.interval_seconds = max(0.1, interval_seconds)
-        self.console = console or Console()
+        self.console = console or get_console()
         self.name = name
         self._running = False
 

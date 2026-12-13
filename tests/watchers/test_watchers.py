@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+from rich.table import Table
 from rich.text import Text
 
 from devops_cli.watchers.file_watcher import DebouncedFileWatcher
@@ -69,6 +71,24 @@ def test_live_resource_watcher_keyboard_interrupt_ends_the_watch(clock: ClockFak
     watcher.watch(max_iterations=1)
 
     assert (interrupted_at, renders) == (2, 4)
+
+
+def test_live_resource_watcher_renders_the_role_styles_of_the_output_theme(
+    clock: ClockFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Old vs new (#9768): a view that names a role of `roles.ini`, such as `heading`, renders.
+
+    Before, the watcher made a console without the theme of devops-cli, and each table of a
+    `--watch` command stopped the watch with `MissingStyle`.
+    """
+    table = Table("Name", header_style="heading", box=None)
+    table.add_row("web")
+
+    LiveResourceWatcher(lambda: table, interval_seconds=0.5, name="test_theme").watch(
+        max_iterations=1
+    )
+
+    assert capsys.readouterr().out.split() == ["Name", "web"]
 
 
 def test_debounced_file_watcher_detects_changes(tmp_path: Path, clock: ClockFake) -> None:
