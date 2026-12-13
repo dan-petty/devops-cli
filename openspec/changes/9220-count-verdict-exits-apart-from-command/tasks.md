@@ -37,9 +37,9 @@ Kind: behavior.
 
 Kind: documents.
 
-- [ ] 4.1 Change `CONTRIBUTING.md:194`, `docs/ROUTINE_TASKS.md:40` and step 3 of `devops-pr-ci/SKILL.md` in `.agents/skills`, `.claude/skills` and `.kilocode/skills` to run `devops pr monitor --allow-draft --no-require-reviews <pr_number>` while the pull request is a draft.
-  - Verification: `$ git grep -n "devops pr monitor --allow-draft --no-require-reviews" CONTRIBUTING.md docs/ROUTINE_TASKS.md .agents .claude .kilocode`
-- [ ] 4.2 Update the telemetry prose in `src/devops_cli/docs/generator.py` for the statuses `ok`, `verdict`, `usage`, `error` and `terminated`, and for the `caller` and `version` labels. Run `uv run devops docs generate`, and commit the changed `docs/TELEMETRY.md` and `docs/CLI_REFERENCE.md` and `docs/commands/pr.md`.
+- [ ] 4.1 Change `CONTRIBUTING.md:194`, `docs/ROUTINE_TASKS.md:40`, the Agentic coder cell of step 6 in `docs/ROADMAP_WORKFLOW.md:28` and step 3 of `devops-pr-ci/SKILL.md` in `.agents/skills`, `.claude/skills` and `.kilocode/skills` to run `devops pr monitor --allow-draft --no-require-reviews <pr_number>` while the pull request is a draft.
+  - Verification: `$ git grep -n "devops pr monitor --allow-draft --no-require-reviews" CONTRIBUTING.md docs/ROUTINE_TASKS.md docs/ROADMAP_WORKFLOW.md .agents .claude .kilocode`
+- [ ] 4.2 Update the telemetry prose in `src/devops_cli/docs/generator.py` for the statuses `ok`, `verdict`, `usage`, `error` and `terminated`, and for the `caller` and `version` labels. Run `uv run devops docs generate`, and commit the changed `docs/TELEMETRY.md`, `docs/CLI_REFERENCE.md`, `docs/commands/pr.md`, `docs/commands/gh.md` and `docs/MCP_TOOLS.md`. The last two hold the option table of `pr monitor`.
   - Verification: `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
 - [ ] 4.3 Update the comment of `DevopsCommandFailuresHigh` in `k8s/devops/monitoring/prometheus-rules-values.yaml` and its row in `k8s/README.md` to say that a verdict exit and a usage exit are not command errors, and that the rule reads only `status="error"`.
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` and `$ git grep -n "verdict" k8s/devops/monitoring/prometheus-rules-values.yaml`
@@ -47,12 +47,15 @@ Kind: documents.
 - [ ] 4.4 Reword the description of the hourly calls panel in `k8s/devops/dashboards/devops-cli.json` from "ok and error together" to "all statuses together".
   - Verification: `$ uv run pytest -n 4 tests/prometheus/test_dashboard_queries.py`
 
+- [ ] 4.5 Change the inbox hints `person_draft`, `draft_old` and `draft_failed` in `src/devops_cli/lang/en/messages.py` (`inbox_clears`) to run `devops pr monitor {number} --repo {repo} --allow-draft --no-require-reviews`. A draft that runs the bare command exits 2. Update the three expected texts in `tests/roadmap/test_roadmap_inbox.py` first, and see them fail.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py`
+
 ## 5. Integration checks
 
 Kind: behavior.
 
 - [ ] 5.1 Run the acceptance checks on the final tree: the telemetry cases, the `allow_draft` cases, the Prometheus alerting test, and the generated documentation.
-  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage or caller"` and `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py tests/prometheus/test_dashboard_queries.py tests/ai/mcp/test_mcp_tool_listing.py` and `$ uv run devops docs generate` and `$ git diff --exit-code docs/`
+  - Verification: `$ uv run pytest -n 4 tests/telemetry -k "verdict or usage or caller"` and `$ uv run pytest -n 4 tests/github -k allow_draft` and `$ uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py tests/prometheus/test_dashboard_queries.py tests/ai/mcp/test_mcp_tool_listing.py` and `$ uv run devops docs generate` and `$ git diff --exit-code docs/` and `$ uv run pytest -n 4 tests/roadmap/test_roadmap_inbox.py`
 
 ## Workflow follow-up
 

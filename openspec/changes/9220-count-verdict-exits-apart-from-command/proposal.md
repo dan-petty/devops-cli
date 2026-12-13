@@ -12,7 +12,8 @@ The command metrics count a verdict exit as an error. On 2026-12-09, `pr monitor
 - Add the `caller` label to both command instruments, with the value of `usage_caller()` cached once for each process.
 - Add a `version` label to `devops_cli_command_total` only. Do not add `service.version` to `_METRIC_RESOURCE_KEYS`.
 - Add `--allow-draft` to `devops pr monitor`, and pass `ReadinessOptions(allow_draft=...)` to `assess_merge_readiness`.
-- Change `CONTRIBUTING.md:194` and the same step in `docs/ROUTINE_TASKS.md:40` and in the three copies of the `devops-pr-ci` skill to run `devops pr monitor --allow-draft --no-require-reviews <pr_number>` while the pull request is a draft. The monitor has a review gate, and `--require-reviews` is on by default, so `--allow-draft` alone gives exit 2 for an unreviewed draft.
+- Change `CONTRIBUTING.md:194` and the same step in `docs/ROUTINE_TASKS.md:40`, in step 6 of `docs/ROADMAP_WORKFLOW.md:28` and in the three copies of the `devops-pr-ci` skill to run `devops pr monitor --allow-draft --no-require-reviews <pr_number>` while the pull request is a draft. The monitor has a review gate, and `--require-reviews` is on by default, so `--allow-draft` alone gives exit 2 for an unreviewed draft.
+- Change the three inbox hints `person_draft`, `draft_old` and `draft_failed` in `src/devops_cli/lang/en/messages.py` to the same flags, because each one sends a person to `devops pr monitor` for a draft, and the bare command exits 2 on a draft.
 - Update the instrument descriptions, the generated `docs/TELEMETRY.md`, and the comment of `DevopsCommandFailuresHigh`.
 - The change fits one pull request.
 
@@ -29,9 +30,9 @@ None.
 
 ## Impact
 
-- Code: `src/devops_cli/main.py`, `src/devops_cli/core/cli.py`, `src/devops_cli/telemetry/instruments.py`, `src/devops_cli/telemetry/sigterm_export.py`, `src/devops_cli/commands/pr.py`, `src/devops_cli/github/pr_monitor.py` and `src/devops_cli/docs/generator.py`.
-- Tests: `tests/telemetry/`, `tests/github/`, `tests/commands/test_pr.py`, `tests/prometheus/test_k8s_monitoring_alerting.py`, `tests/prometheus/test_dashboard_queries.py` and `tests/ai/mcp/` (the snapshot of the `pr_monitor` tool schema, which gets the new `allow_draft` property).
-- Documents: `docs/TELEMETRY.md`, `docs/CLI_REFERENCE.md` and `docs/commands/pr.md` (generated), `CONTRIBUTING.md`, `docs/ROUTINE_TASKS.md`, the three copies of `devops-pr-ci/SKILL.md` (`.agents`, `.claude` and `.kilocode`), `k8s/README.md` and `k8s/devops/monitoring/prometheus-rules-values.yaml`.
+- Code: `src/devops_cli/main.py`, `src/devops_cli/core/cli.py`, `src/devops_cli/telemetry/instruments.py`, `src/devops_cli/telemetry/sigterm_export.py`, `src/devops_cli/commands/pr.py`, `src/devops_cli/github/pr_monitor.py`, `src/devops_cli/lang/en/messages.py` and `src/devops_cli/docs/generator.py`.
+- Tests: `tests/telemetry/`, `tests/github/`, `tests/commands/test_pr.py`, `tests/roadmap/test_roadmap_inbox.py`, `tests/prometheus/test_k8s_monitoring_alerting.py`, `tests/prometheus/test_dashboard_queries.py` and `tests/ai/mcp/` (the snapshot of the `pr_monitor` tool schema, which gets the new `allow_draft` property).
+- Documents: `docs/TELEMETRY.md`, `docs/CLI_REFERENCE.md`, `docs/commands/pr.md`, `docs/commands/gh.md` and `docs/MCP_TOOLS.md` (generated), `CONTRIBUTING.md`, `docs/ROUTINE_TASKS.md`, `docs/ROADMAP_WORKFLOW.md`, the three copies of `devops-pr-ci/SKILL.md` (`.agents`, `.claude` and `.kilocode`), `k8s/README.md` and `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 - The dashboard `k8s/devops/dashboards/devops-cli.json` and the alert `DevopsCommandFailuresHigh` read `status="error"` and `status="ok"`, so they exclude verdict and usage exits with no query change. The description of the hourly calls panel (`devops-cli.json:239`) says "ok and error together" and its query has no `status` filter, so the description changes to "all statuses together".
 
 ## Feasibility
