@@ -1489,8 +1489,8 @@ class DocGenerator:
             "OpenTelemetry semantic convention name. The tracer moves a legacy name in the "
             "attributes that a span starts with, such as `git.branch` or `k8s.namespace`, to "
             "that name. Code that calls `set_attribute` on a span that started must give the "
-            "semantic convention name, because the tracer cannot remove a name from the span. "
-            "The one exception is `cli.error`, which #9324 removes (#9266).",
+            "semantic convention name, because the tracer cannot remove a name from the span "
+            "(#9266).",
             "- **Service Spans**: Each row of a round of the roadmap Service runs in a "
             "`service.row <name>` span, and each item of the refine row in a "
             "`service.item refine` span. Each of these spans is the root of a trace of its own. "
@@ -1603,9 +1603,9 @@ class DocGenerator:
             "`error`. Its command span records the exit code in `cli.exit_code`. A command can "
             "exit from an error that it handled (`raise typer.Exit(1) from error`). Then the "
             "command span records the class of that error in `error.type`, and its masked "
-            "message in `error.message` and `cli.error`. The span of the command group records "
-            "the same `error.type`. An exit with no such error gives the `error.type` `_OTHER` "
-            "and no message (#9281).",
+            "message in `error.message`. The span of the command group records the same "
+            "`error.type`. An exit with no such error gives the `error.type` `_OTHER` and no "
+            "message (#9281).",
             "- **Failed-Command Record**: devops-cli logs one record for each command that ends "
             "with a non-zero exit code, on the logger `devops_cli.command_result`. The record "
             "holds the command group (`cli.command`), the command path of the last command that "

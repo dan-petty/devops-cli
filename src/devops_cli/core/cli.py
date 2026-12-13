@@ -128,7 +128,7 @@ def _record_cli_failure(
             message = mask_secrets(str(cause)) if cause is not None else ""
             if message:
                 detail["error"] = message
-                span_h.set_attribute("cli.error", message)
+                span_h.set_attribute("error.message", message)
         span_h.add_event("subcommand_failed", {"command": cmd_name, **detail})
         emit(SUBCOMMAND_DURATION, dur, {**labels, "status": "error"})
 

@@ -103,8 +103,8 @@ def test_difftastic_validates_git_references_and_sanitizes_stderr(
 
 
 # 9. CLI failure telemetry secret sanitization (Finding 16)
-def test_cli_telemetry_masks_secrets_in_cli_error() -> None:
-    """Verify _record_cli_failure masks secrets in cli.error telemetry attribute."""
+def test_cli_telemetry_masks_secrets_in_error_message() -> None:
+    """Verify _record_cli_failure masks secrets in the error.message telemetry attribute."""
     from devops_cli.core.cli import _record_cli_failure
 
     span = _DummySpan()
@@ -113,9 +113,10 @@ def test_cli_telemetry_masks_secrets_in_cli_error() -> None:
         span, "test_cmd", {"command": "test_cmd", "sub_command": "test_cmd"}, 1.5, exc
     )
 
-    attr_val = str(span.attributes.get("cli.error", ""))
+    attr_val = str(span.attributes.get("error.message", ""))
     assert "ghp_secret_telemetry_token_999" not in attr_val
     assert "<masked" in attr_val.lower() or "[REDACTED" in attr_val
+    assert "cli.error" not in span.attributes
 
 
 # 12. Sandbox directory validation (Finding 10)

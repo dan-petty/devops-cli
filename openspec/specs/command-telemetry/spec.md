@@ -472,18 +472,19 @@ A span SHALL hold each value under its OpenTelemetry semantic convention name on
 - **THEN** the exported span holds the values in `vcs.ref.name`, `k8s.pod.name` and `argo.application.name`, and holds no legacy name
 
 ### Requirement: Code gives the semantic convention name to a span that started
-A caller of `SpanHandle.set_attribute` or `SpanHandle.set_attributes` SHALL give the semantic convention name, because the tracer cannot remove a name from a span that started. The one exception is `cli.error`, which holds the message of `error.message` again on the span of a failed command, as #9281 asks. #9324 removes it.
+A caller of `SpanHandle.set_attribute` or `SpanHandle.set_attributes` SHALL give the semantic convention name, because the tracer cannot remove a name from a span that started.
 
 #### Scenario: The span of a request to the REST app
 - **WHEN** the app of `create_app` in `devops_cli.server.app` answers `GET /health` and its span goes to the `FakeCollector`
 - **THEN** the span `HTTP GET /health` holds `http.response.status_code` 200 and no `http.status_code`
 
 ### Requirement: The span of a failed command names the error that its exit wraps
-When a command ends with an exit (`typer.Exit` or `SystemExit`) that it raised from an error or while it handled an error, the span of the command SHALL hold the class of that error in `error.type` and its masked message in `error.message` and `cli.error`. The span of its command group SHALL hold the same `error.type`. No exported span SHALL hold a token of the message.
+When a command ends with an exit (`typer.Exit` or `SystemExit`) that it raised from an error or while it handled an error, the span of the command SHALL hold the class of that error in `error.type` and its masked message in `error.message`. The span of its command group SHALL hold the same `error.type`. No exported span SHALL hold a token of the message.
 
 #### Scenario: An exit from an error whose message holds a token
 - **WHEN** a command of the group `stub` raises `typer.Exit(1)` from a `ValueError` whose message holds a GitHub token
-- **THEN** the span `cli.leak` holds the `error.type` `ValueError`, and the message with the masked token in `error.message`, `cli.error` and the status description
+- **THEN** the span `cli.leak` holds the `error.type` `ValueError`, and the message with the masked token in `error.message` and the status description
+- **AND** the attributes of the span `cli.leak` hold no `cli.error`
 - **AND** the span `cli.stub` holds the `error.type` `ValueError`, and no exported span holds the token
 
 ### Requirement: The span of an exit with no error holds no message
