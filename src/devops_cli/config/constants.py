@@ -2129,6 +2129,10 @@ CONST_EXIT_ERROR_INFERENCE: int = 10
 CONST_EXIT_TEMPFAIL: int = 75
 # The status the subprocess runners report when the program is not on PATH, as POSIX shells do.
 CONST_EXIT_COMMAND_NOT_FOUND: int = 127
+CONST_CHILD_TMPDIR_PREFIX: Final[str] = "devops-child-tmp-"
+"""The name prefix of the `TMPDIR` folder that the process runner makes for a child with
+`private_tmpdir` (#9775). A folder with this prefix that outlives its devops-cli process was left
+by a SIGKILL or a SIGHUP of that process."""
 # `fnmatch` patterns of the upper-case keys that `build_subprocess_env` refuses from a caller
 # (#2205, #2429). Sources: the page above each family, and the sudo env_delete list.
 CONST_CODE_LOADING_ENV_PATTERNS: Final[tuple[str, ...]] = (

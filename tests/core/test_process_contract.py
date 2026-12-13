@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.config.constants import CONST_CHILD_TMPDIR_PREFIX, CONST_K8S_KUSTOMIZE_OFFLINE_ENV
 from devops_cli.core.process import (
     DefaultProcessRunner,
     PlannedProcessResult,
@@ -30,9 +31,10 @@ from devops_cli.core.process import (
     refuse_new_children,
     reset_child_stop,
     run_subprocess,
+    stop_children,
     terminate_process_group,
 )
-from devops_cli.dry_run import PlannedRequest
+from devops_cli.dry_run import PlannedRequest, set_dry_run
 from devops_cli.exceptions.tools import SubprocessError
 from devops_cli.lang import ERRORS
 from tests.support.fakes.clock import ClockFake
@@ -43,6 +45,7 @@ from tests.support.fakes.process import (
     ProcessAnswer,
     ProcessCall,
     ProcessFake,
+    popen_answering,
 )
 from tests.support.github_identity import faked_children
 from tests.support.hung_children import (
@@ -52,7 +55,8 @@ from tests.support.hung_children import (
     records_stop_signals,
     watching,
 )
-from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
+from tests.support.paths import REPO_ROOT
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
 
 @pytest.fixture
@@ -673,3 +677,184 @@ def test_terminate_process_group_falls_back_when_pidfd_flag_or_open_unsupported(
         if child.poll() is None:
             child.kill()
             child.wait(timeout=THREAD_HANDOFF_BOUND_SECONDS)
+
+
+def _private_folders(folder: Path) -> list[str]:
+    """The names of the private TMPDIR folders of children in `folder`."""
+    return sorted(p.name for p in folder.iterdir() if p.name.startswith(CONST_CHILD_TMPDIR_PREFIX))
+
+
+@pytest.mark.parametrize("returncode", [0, 3])
+def test_a_child_with_a_private_tmpdir_gets_a_folder_that_the_call_removes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int
+) -> None:
+    """A child with `private_tmpdir=True` gets `TMPDIR` set to a folder of its own in the
+    temporary folder of the process, beside the keys of the caller, and the folder is gone after a
+    normal exit and after a non-zero exit (#9775)."""
+    seen: list[tuple[Path, dict[str, str]]] = []
+
+    def answer(args: Any, *, env: dict[str, str], **_call: Any) -> subprocess.CompletedProcess[str]:
+        folder = Path(env["TMPDIR"])
+        (folder / "kustomize-1").mkdir()
+        seen.append((folder, {key: env[key] for key in CONST_K8S_KUSTOMIZE_OFFLINE_ENV}))
+        return subprocess.CompletedProcess(args, returncode, "", "")
+
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(answer))
+
+    done = run_subprocess(
+        ["kubectl", "kustomize", "app"],
+        env=dict(CONST_K8S_KUSTOMIZE_OFFLINE_ENV),
+        private_tmpdir=True,
+    )
+
+    [(folder, offline)] = seen
+    assert (
+        done.returncode,
+        folder.parent,
+        folder.name.startswith(CONST_CHILD_TMPDIR_PREFIX),
+        offline,
+        folder.exists(),
+    ) == (returncode, tmp_path, True, dict(CONST_K8S_KUSTOMIZE_OFFLINE_ENV), False)
+
+
+def test_the_private_tmpdir_of_a_child_that_times_out_is_gone_after_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A child with `private_tmpdir=True` that times out leaves no folder: the runner stops the
+    child, removes its folder and raises `TimeoutExpired` (#9775)."""
+    seen: list[Path] = []
+
+    def answer(
+        args: Any, *, env: dict[str, str], timeout: float | None, **_call: Any
+    ) -> subprocess.CompletedProcess[str]:
+        folder = Path(env["TMPDIR"])
+        (folder / "kustomize-1").mkdir()
+        seen.append(folder)
+        raise subprocess.TimeoutExpired(args, timeout or 0.0)
+
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(answer))
+
+    with pytest.raises(subprocess.TimeoutExpired) as expired:
+        run_subprocess(["kubectl", "kustomize", "app"], timeout=5.0, private_tmpdir=True)
+
+    assert (
+        expired.value.timeout,
+        [folder.parent for folder in seen],
+        _private_folders(tmp_path),
+    ) == (5.0, [tmp_path], [])
+
+
+def test_a_dry_run_with_a_private_tmpdir_makes_no_folder(tmp_path: Path) -> None:
+    """A dry run plans a write with `private_tmpdir=True` and makes no folder (#9775)."""
+    set_dry_run(True)
+    try:
+        planned = run_subprocess(["kubectl", "apply", "-k", "app"], private_tmpdir=True)
+    finally:
+        set_dry_run(False)
+
+    assert (isinstance(planned, PlannedProcessResult), _private_folders(tmp_path)) == (True, [])
+
+
+def test_a_stop_removes_the_private_tmpdir_of_a_call_that_has_not_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`stop_children()` removes the private folder of a call whose child still runs, so a stop
+    that ends the process leaves no folder. The call of the worker ends after the release
+    (#9775)."""
+    started = threading.Event()
+    release = threading.Event()
+    seen: list[Path] = []
+    released: list[bool] = []
+
+    def answer(args: Any, *, env: dict[str, str], **_call: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(Path(env["TMPDIR"]))
+        started.set()
+        released.append(release.wait(THREAD_HANDOFF_BOUND_SECONDS))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "Popen", popen_answering(answer))
+    worker = threading.Thread(
+        target=run_subprocess,
+        args=(["kubectl", "kustomize", "app"],),
+        kwargs={"private_tmpdir": True},
+        daemon=True,
+    )
+    worker.start()
+    try:
+        assert started.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        stop_children(signal.SIGTERM)
+        kept_after_stop = seen[0].exists()
+    finally:
+        release.set()
+        worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert (kept_after_stop, worker.is_alive(), released, _private_folders(tmp_path)) == (
+        False,
+        False,
+        [True],
+        [],
+    )
+
+
+_SIGTERM_CHILD = """
+import sys
+
+from devops_cli.core.process import run_subprocess
+from devops_cli.telemetry.sigterm_export import install_sigterm_export
+
+install_sigterm_export()
+run_subprocess(
+    ["sh", "-c", 'printf "%s\\n" "$TMPDIR" > "$1"; exec sleep 600', "sh", sys.argv[1]],
+    private_tmpdir=True,
+)
+"""
+
+
+@pytest.mark.live("python", "sh", "sleep")
+@pytest.mark.real_sleep
+def test_sigterm_of_a_devops_process_removes_the_private_tmpdir_of_its_child(
+    tmp_path: Path,
+) -> None:
+    """A devops-cli process whose SIGTERM handler is `SigtermExport` stops its child and removes
+    the private folder of the child before SIGTERM ends it. A Python `with` block does not run
+    then, so the stop of the recorded children does the removal (#9775)."""
+    where = tmp_path / "tmpdir.txt"
+    child = subprocess.Popen(
+        [sys.executable, "-c", _SIGTERM_CHILD, str(where)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
+    )
+    try:
+        wait_while_running(
+            lambda: where.exists() and where.read_text(encoding="utf-8").endswith("\n"), child
+        )
+        folder = Path(where.read_text(encoding="utf-8").strip())
+        held = folder.is_dir()
+        child.send_signal(signal.SIGTERM)
+        returncode = child.wait()
+    finally:
+        # Each path kills and reaps the child; after its exit both calls return at once.
+        child.kill()
+        child.wait()
+
+    assert (returncode, held, folder.parent, folder.exists()) == (
+        -signal.SIGTERM,
+        True,
+        tmp_path,
+        False,
+    )
+
+
+def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFake) -> None:
+    """`ProcessFake` records `private_tmpdir` of each call, so a test of a caller reads it
+    (#9775)."""
+    process_fake.answer(["kubectl", "kustomize"], ProcessAnswer(stdout="kind: ConfigMap\n"))
+    process_fake.answer(["kubectl", "version"], ProcessAnswer(stdout="v1\n"))
+
+    run_subprocess(["kubectl", "kustomize", "app"], private_tmpdir=True)
+    run_subprocess(["kubectl", "version"])
+
+    assert [(call.argv[1], call.private_tmpdir) for call in process_fake.calls] == [
+        ("kustomize", True),
+        ("version", False),
+    ]
