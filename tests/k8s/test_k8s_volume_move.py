@@ -19,7 +19,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from devops_cli.config.defaults import DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS
+from devops_cli.config.defaults import (
+    DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS,
+    DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS,
+)
 from devops_cli.config.settings import KubernetesConfig, Settings, load_settings
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.k8s import (
@@ -66,6 +69,39 @@ LONGHORN = "longhorn"
 LONGHORN_DRIVER = "driver.longhorn.io"
 # The label of the nodes where the Longhorn CSI plugin runs on the homelab.
 LONGHORN_LABEL = "node.longhorn.io/create-default-disk"
+# A recorded failure of pv-migrate 3.9.0 (#9333): the reason block of the failed strategy starts
+# more than DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS characters before the end of the output, because
+# pv-migrate writes the pod states and the last line after it.
+PV_MIGRATE_FAILURE = "\n".join(
+    [
+        "12:10:44 INF 🚀 Starting the migration",
+        "12:10:44 INF 🧭 Using the strategies: clusterip",
+        "12:10:44 INF 🔌 Using the source: monitoring/grafana on node control-1",
+        "12:10:44 INF 🎯 Using the destination: monitoring/grafana-move",
+        "12:10:45 INF 📦 Installing the helm chart pv-migrate-1a2b3c4d-clusterip",
+        "12:10:46 INF ⏳ Waiting for the rsync job to start",
+        "12:10:47 INF 🏃 The rsync job started",
+        "12:10:52 INF ❌ The clusterip strategy failed",
+        "",
+        "Why the clusterip strategy failed:",
+        "  failed to install helm chart: server-side apply failed for object "
+        "monitoring/pv-migrate-1a2b3c4d-clusterip-rsync networking.k8s.io/v1, Kind=NetworkPolicy: "
+        'networkpolicies.networking.k8s.io "pv-migrate-1a2b3c4d-clusterip-rsync" is forbidden: '
+        "ValidatingAdmissionPolicy 'networkpolicy-egress-alone' with binding "
+        "'networkpolicy-egress-alone' denied request: A NetworkPolicy may not declare egress rules "
+        "with the Ingress policy type.",
+        "",
+        "What the cluster reported:",
+        "  clusterip: pod pv-migrate-1a2b3c4d-clusterip-rsync-5d4f-abcde: Pending",
+        "  clusterip: pod pv-migrate-1a2b3c4d-clusterip-sshd-7g8h-ijklm: Running",
+        '12:10:52 ERR ❌ Migration failed error="no strategy could complete the migration"',
+    ]
+)
+PV_MIGRATE_REASON_HEADER = "Why the clusterip strategy failed:"
+PV_MIGRATE_REASON_LINE = "with the Ingress policy type."
+PV_MIGRATE_LAST_LINE = (
+    '12:10:52 ERR ❌ Migration failed error="no strategy could complete the migration"'
+)
 
 
 def _claim_object() -> dict[str, Any]:
@@ -145,6 +181,9 @@ class Cluster:
     when_scaled: str = "Retain"
     leftovers: tuple[str, ...] = ()
     copy_fails: bool = False
+    # The output of a failed copy, and the output of a failed kubectl change.
+    copy_failure: str = ""
+    failure_detail: str = "admission webhook denied the request"
     interrupt_copy: bool = False
     copy_times_out: bool = False
     # The Pod Security level that the namespace enforces, the fsGroup of the pod template of the
@@ -493,6 +532,8 @@ class Cluster:
         if self.copy_times_out:
             raise subprocess.TimeoutExpired(cmd=argv, timeout=1)
         if self.copy_fails:
+            if self.copy_failure:
+                return _failed(self.copy_failure)
             log = "".join(f"rsync progress line {n}\n" for n in range(40))
             return _failed(log + "rsync job failed with exit code 23")
         return _ok("")
@@ -503,7 +544,7 @@ class Cluster:
         summary = self._summary(args, stdin)
         self.changes.append(summary)
         if summary in self.failing:
-            return _failed("admission webhook denied the request")
+            return _failed(self.failure_detail)
         self._apply(summary)
         return _ok("")
 
@@ -1664,6 +1705,97 @@ def test_a_failed_copy_names_the_end_of_the_output_of_pv_migrate(
 
     assert "rsync job failed with exit code 23" in str(failed.value)
     assert "rsync progress line 0\n" not in str(failed.value)
+
+
+def test_a_failed_copy_keeps_the_reason_block(cluster: Cluster, tmp_path: Path) -> None:
+    """pv-migrate writes the reason of a failed strategy before the pod states, further back than
+    the 400 characters of the tail, so the error keeps the block and the last line (#9333)."""
+    cluster.copy_fails = True
+    cluster.copy_failure = PV_MIGRATE_FAILURE
+    assert (
+        len(PV_MIGRATE_FAILURE) - PV_MIGRATE_FAILURE.index(PV_MIGRATE_REASON_HEADER)
+        > DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS
+    )
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    message = str(failed.value)
+    assert PV_MIGRATE_REASON_HEADER in message
+    assert PV_MIGRATE_REASON_LINE in message
+    assert PV_MIGRATE_LAST_LINE in message
+    assert "12:10:44 INF 🚀 Starting the migration" not in message
+
+
+def test_a_failed_copy_saves_the_full_output(cluster: Cluster, tmp_path: Path) -> None:
+    """The error names a file of the move save directory that holds every line of the output."""
+    cluster.copy_fails = True
+    cluster.copy_failure = PV_MIGRATE_FAILURE
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    [path] = list(tmp_path.glob("*.log"))
+    assert path.name.startswith(f"{NAMESPACE}-{CLAIM}-pv-migrate-copy-")
+    assert path.read_text(encoding="utf-8") == PV_MIGRATE_FAILURE
+    assert str(path) in str(failed.value)
+
+
+def test_a_failed_copy_without_a_reason_block_keeps_the_tail(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """An output with no reason block keeps the last characters of the output, and its file holds
+    the whole output."""
+    cluster.copy_fails = True
+    output = "".join(f"rsync progress line {n}\n" for n in range(40))
+    output += "rsync job failed with exit code 23"
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    assert output[-DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS:] in str(failed.value)
+    [path] = list(tmp_path.glob("*.log"))
+    assert path.read_text(encoding="utf-8") == output
+
+
+def test_a_failed_copy_that_cannot_save_the_output_keeps_the_reason(
+    cluster: Cluster, tmp_path: Path
+) -> None:
+    """A write failure keeps the reason block in the error and names the path and the reason."""
+    cluster.copy_fails = True
+    cluster.copy_failure = PV_MIGRATE_FAILURE
+    (tmp_path / "a-file").write_text("", encoding="utf-8")
+    progress: list[str] = []
+
+    with pytest.raises(VolumeMoveError) as failed:
+        run_volume_move(
+            _plan(),
+            context=CONTEXT,
+            save_dir=tmp_path / "a-file" / "k8s",
+            progress=progress.append,
+        )
+
+    [(argv, _values)] = cluster.copies
+    operation = argv[argv.index("--id") + 1]
+    path = tmp_path / "a-file" / "k8s" / f"{NAMESPACE}-{CLAIM}-pv-migrate-copy-{operation}.log"
+    message = str(failed.value)
+    assert PV_MIGRATE_REASON_HEADER in message
+    assert PV_MIGRATE_LAST_LINE in message
+    assert f"The full output could not be saved to {path}: " in message
+
+
+def test_a_non_tail_failure_keeps_the_start(cluster: Cluster, tmp_path: Path) -> None:
+    """A kubectl request keeps the start of a long error output, because its reason comes first."""
+    cluster.failing = frozenset({"create PersistentVolumeClaim grafana-move"})
+    cluster.failure_detail = "".join(f"admission webhook denied request {n}\n" for n in range(40))
+    output = cluster.failure_detail.strip()
+
+    with pytest.raises(VolumeMoveError) as failed:
+        _move(tmp_path)
+
+    message = str(failed.value)
+    assert f"`kubectl create` exited 1: {output[:DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS]}" in message
+    assert output[-DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS:] not in message
 
 
 @pytest.mark.parametrize("stop", ["interrupt_copy", "copy_times_out"])

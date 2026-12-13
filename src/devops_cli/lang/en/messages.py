@@ -1204,6 +1204,13 @@ class K8sMessages:
         "The plan of the move of claim {namespace}/{claim} failed. It changed nothing: {reason}"
     )
     volume_move_request_failed: str = "`{request}` exited {code}: {detail}"
+    volume_move_request_failed_saved: str = (
+        "`{request}` exited {code}: {detail} The full output is in {path}."
+    )
+    volume_move_request_failed_unsaved: str = (
+        "`{request}` exited {code}: {detail} The full output could not be saved to {path}: "
+        "{reason}."
+    )
     volume_move_request_timeout: str = "`{request}` did not end within {seconds:g} s."
     volume_move_bad_output: str = "`{request}` did not return JSON: {detail}"
     volume_move_unbound_copy: str = "Claim {claim} has no volume after the copy."

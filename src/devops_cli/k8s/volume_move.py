@@ -13,7 +13,8 @@ such a node is a refusal, before step 1 (#9352). `run_volume_move` runs the step
 `describe_volume_move` names, the procedure of `k8s/README.md` (Local-Path Volume Placement): it
 pauses Argo CD from the top down, copies the data with pv-migrate (#7498), and binds the claim to
 the new volume. pv-migrate copies with rsync over SSH from a pod with the old claim to a pod with
-the new claim, and rsync checks each file that it sends.
+the new claim, and rsync checks each file that it sends. A failed copy keeps the reason block of the
+pv-migrate output in its error and writes the full output to a file in the data directory (#9333).
 
 Until the run sends the delete of the old claim, a failure undoes each change the run made, in
 reverse order. From that request on, a failure leaves Argo CD paused and raises
@@ -109,6 +110,11 @@ _FS_GROUP_POLICY_NONE = "None"
 # and no setuid, setgid or sticky bit. The kubelet gives the group its read and write bits back,
 # with the fsGroup of the workload, when the workload mounts the volume.
 _PV_MIGRATE_NON_ROOT_RSYNC_ARGS = "--no-perms"
+# The header of the reason block that pv-migrate 3.9.0 writes for a failed strategy, and the header
+# of the block of pod states that follows it (#9333). pv-migrate writes the reason before the pod
+# states, further back than the tail of the output that a failure message keeps.
+_PV_MIGRATE_REASON_START = "Why the "
+_PV_MIGRATE_REASON_END = "What the cluster reported:"
 _ARGO_API_VERSION = f"{CONST_ARGO_API_GROUP}/{CONST_ARGO_API_VERSION}"
 _APPLICATIONSET_KIND = "ApplicationSet"
 _APPLICATIONSET_PLURAL = "applicationset"
@@ -235,11 +241,13 @@ def _run(
     stdin: str | None = None,
     timeout: float,
     tail: bool = False,
+    detail_path: Path | None = None,
 ) -> str:
     """Run one request through `run_subprocess` and return its stdout, raising when it fails.
 
     A failure keeps the start of the error output, or its end with `tail`: pv-migrate logs each
-    step before its error.
+    step before its error. With `tail`, a failure keeps the reason block of pv-migrate and the last
+    line of the output, and writes the full output to `detail_path` when the call names one (#9333).
     """
     try:
         result = run_subprocess(list(argv), input=stdin, quiet=True, timeout=timeout)
@@ -248,16 +256,90 @@ def _run(
             MESSAGES.k8s.volume_move_request_timeout.format(request=request, seconds=timeout)
         ) from exc
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "").strip()
+        output = result.stderr or result.stdout or ""
+        detail = output.strip()
         limit = DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS
-        raise VolumeMoveError(
-            MESSAGES.k8s.volume_move_request_failed.format(
-                request=request,
-                code=result.returncode,
-                detail=detail[-limit:] if tail else detail[:limit],
+        if not tail:
+            raise VolumeMoveError(
+                MESSAGES.k8s.volume_move_request_failed.format(
+                    request=request, code=result.returncode, detail=detail[:limit]
+                )
             )
+        kept = _pv_migrate_failure_detail(detail)
+        if detail_path is None:
+            raise VolumeMoveError(
+                MESSAGES.k8s.volume_move_request_failed.format(
+                    request=request, code=result.returncode, detail=kept
+                )
+            )
+        raise VolumeMoveError(
+            _pv_migrate_output_message(result.returncode, request, kept, output, detail_path)
         )
     return result.stdout or ""
+
+
+def _pv_migrate_output_message(
+    code: int, request: str, detail: str, output: str, detail_path: Path
+) -> str:
+    """Write the full output to `detail_path` and return the failure message that names it.
+
+    A write failure does not hide the reason of the failure: the message then names the path and the
+    reason of the write failure (#9333).
+    """
+    try:
+        detail_path.parent.mkdir(parents=True, exist_ok=True)
+        detail_path.write_text(output, encoding="utf-8")
+    except OSError as exc:
+        return MESSAGES.k8s.volume_move_request_failed_unsaved.format(
+            request=request, code=code, detail=detail, path=detail_path, reason=exc
+        )
+    return MESSAGES.k8s.volume_move_request_failed_saved.format(
+        request=request, code=code, detail=detail, path=detail_path
+    )
+
+
+def _pv_migrate_failure_detail(output: str) -> str:
+    """The reason block of a failed pv-migrate copy and its last line, or the end of the output.
+
+    pv-migrate 3.9.0 writes `Why the <strategy> strategy <status>:` and the reason lines, then
+    `What the cluster reported:` and the pod states, then the last line. The tail of the output
+    holds no reason, so a failure keeps the block and the last line (#9333).
+    """
+    lines = output.splitlines()
+    start = next(
+        (
+            index
+            for index, line in enumerate(lines)
+            if line.strip().startswith(_PV_MIGRATE_REASON_START)
+            and " strategy " in line
+            and line.strip().endswith(":")
+        ),
+        None,
+    )
+    if start is None:
+        return output[-DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS:]
+    end = next(
+        (
+            index
+            for index in range(start + 1, len(lines))
+            if lines[index].strip() == _PV_MIGRATE_REASON_END
+        ),
+        len(lines),
+    )
+    block = lines[start:end]
+    while block and not block[-1].strip():
+        block.pop()
+    last = next((line for line in reversed(lines) if line.strip()), "")
+    if block[-1] == last:
+        return "\n".join(block)
+    return "\n".join([*block, last])
+
+
+def _pv_migrate_output_path(
+    save_dir: Path, plan: VolumeMovePlan, operation: str, label: str
+) -> Path:
+    """The file of the move save directory that holds the full output of a pv-migrate call."""
+    return save_dir / f"{plan.namespace}-{plan.claim}-pv-migrate-{label}-{operation}.log"
 
 
 def _request(args: Sequence[str]) -> str:
@@ -1518,12 +1600,20 @@ class _MoveRun:
         self._run_pv_migrate(
             pv_migrate_cleanup_argv(self.plan.namespace, self.context, self.operation),
             timeout=_wait_timeout(DEFAULT_K8S_VOLUME_MOVE_WAIT_SECONDS),
+            label="cleanup",
         )
 
     def _run_pv_migrate(
-        self, argv: Sequence[str], *, timeout: float, stdin: str | None = None
+        self, argv: Sequence[str], *, timeout: float, label: str, stdin: str | None = None
     ) -> None:
-        _run(argv, BIN_PV_MIGRATE, stdin=stdin, timeout=timeout, tail=True)
+        _run(
+            argv,
+            BIN_PV_MIGRATE,
+            stdin=stdin,
+            timeout=timeout,
+            tail=True,
+            detail_path=_pv_migrate_output_path(self.save_dir, self.plan, self.operation, label),
+        )
 
     def copy(self) -> None:
         """Copy the old claim to `<claim>-move` with pv-migrate, then read the new volume.
@@ -1539,6 +1629,7 @@ class _MoveRun:
                 pv_migrate_argv(plan, self.context, self.operation),
                 stdin=json.dumps(pv_migrate_values(plan)),
                 timeout=copy_timeout,
+                label="copy",
             )
         except (KeyboardInterrupt, VolumeMoveError) as exc:
             if isinstance(exc, KeyboardInterrupt) or isinstance(
