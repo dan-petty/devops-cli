@@ -12,8 +12,8 @@ The `mcp-server` Deployment SHALL read Argo CD and Grafana URL settings from the
 - **THEN** key `DEVOPS_CLI_ARGOCD_TOKEN` reads keyring `argocd_mcp_token` and is optional.
 
 #### Scenario: The live tool reads Argo CD
-- **WHEN** an agent runs `devops k8s mcp-server-check` after Argo CD synced dan-petty/homelab PR #1433 (merge commit `42101837`) and the token is pushed
-- **THEN** the row `argo_cd_applications_list` is ok and lists Application `argocd`, and the check exits 0. A list with no row of an Application does not pass, because Argo CD answers HTTP 200 with no items when RBAC filters each Application.
+- **WHEN** an agent runs `devops k8s mcp-server-check` after Argo CD synced dan-petty/homelab PR #1433 (merge commit `42101837`) and the token is pushed, and sends one list request with the token: `printf 'Authorization: Bearer %s\n' "$(uv run keyring get devops-cli argocd_mcp_token)" | curl -s -H @- "$(uv run devops config get argocd.url)/api/v1/applications" | jq '[.items[]?.metadata.name] | index("argocd") != null'`
+- **THEN** the row `argo_cd_applications_list` is ok, the check exits 0, and the list request prints `true`. The check prints only the first line of a row, and Argo CD answers HTTP 200 with no items when RBAC filters each Application, so the list request gives the proof.
 
 #### Scenario: The token cannot sync
 - **WHEN** an agent sends one sync request for Application `devops` with the token of the account `mcp-server`
