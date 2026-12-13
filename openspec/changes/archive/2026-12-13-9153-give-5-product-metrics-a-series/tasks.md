@@ -4,8 +4,10 @@
 
 - [x] 1.1 Add failing tests in `tests/roadmap/test_roadmap_brain_daily.py` for a new `prime_brain_task_series` helper: after the helper runs at a known time, the fake exporter holds a zero `devops_cli_brain_task_runs_total` for each of the 17 (task, result) pairs that the code records and no series for another pair, a `devops_cli_brain_task_last_success_timestamp_seconds` sample at the known time for each task, and a zero `devops_cli_brain_undurable_entries` for the repository
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_brain_daily.py -k brain_task_series`
-- [x] 1.2 Add `prime_brain_task_series` to `src/devops_cli/roadmap/brain_audit.py` with the closed table of the 17 (task, result) pairs that `brain_upkeep.py` records, and call it from `_execute_brain_task` in `src/devops_cli/commands/roadmap_brain.py` after the dry-run check and before `open_brain_tiers`
+- [x] 1.2 Add `prime_brain_task_series` to `src/devops_cli/roadmap/brain_audit.py` with the closed table of the 17 (task, result) pairs that `brain_upkeep.py` records, and call it from `_execute_brain_task` in `src/devops_cli/commands/roadmap_brain.py` after the dry-run check and after `open_brain_tiers` succeeds
   - Verification: `$ uv run pytest -n 4 tests/roadmap/test_roadmap_brain_daily.py tests/commands/test_roadmap_brain.py`
+
+- [x] 1.3 Add a failing test in `tests/commands/test_roadmap_brain.py` that a start with no Valkey exits 75, counts one `tempfail` run and sets no last success gauge. Then call `prime_brain_task_series` after `open_brain_tiers`, and on the `ValkeyError` path call it with `start_gauges=False` and call `record_task_metrics(task, "tempfail")`
 
 ## 2. Behavior: the person cause inflow counter starts at zero
 

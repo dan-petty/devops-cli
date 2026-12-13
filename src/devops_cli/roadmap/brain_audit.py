@@ -280,19 +280,24 @@ def record_task_metrics(task: str, result: str, *, now: datetime | None = None) 
         emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, ts, {"task": task})
 
 
-def prime_brain_task_series(repo: str, task: str, *, now: datetime | None = None) -> None:
+def prime_brain_task_series(
+    repo: str, task: str, *, now: datetime | None = None, start_gauges: bool = True
+) -> None:
     """Create the series of the brain task metrics before the first task runs (#9153).
 
     Each (task, result) pair of `TASK_RESULT_PAIRS` starts its run counter at 0, the last success
     gauge holds the process start time for each task that the command runs, and a command that
     runs the repair scan sets the undurable gauge to 0 for `repo`. The gauge values go out with
-    the flush of `prime_counter`.
+    the flush of `prime_counter`. With `start_gauges` false, the command starts the counters only:
+    a start that cannot reach Valkey must not reset the last success gauge, so that
+    `BrainTaskLate` keeps the time since the last success.
     """
-    start = (now or datetime.now(UTC)).timestamp()
-    for run_task in _TASKS_OF_COMMAND[task]:
-        emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, start, {"task": run_task})
-    if task in _REPAIR_SCAN_TASKS:
-        emit(BRAIN_UNDURABLE_ENTRIES, 0, {"repo": RepoRef(repo).key})
+    if start_gauges:
+        start = (now or datetime.now(UTC)).timestamp()
+        for run_task in _TASKS_OF_COMMAND[task]:
+            emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, start, {"task": run_task})
+        if task in _REPAIR_SCAN_TASKS:
+            emit(BRAIN_UNDURABLE_ENTRIES, 0, {"repo": RepoRef(repo).key})
     prime_counter(BRAIN_TASK_RUNS_TOTAL, ({"task": t, "result": r} for t, r in TASK_RESULT_PAIRS))
 
 

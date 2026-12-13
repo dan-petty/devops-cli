@@ -24,7 +24,7 @@ from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import brain_upkeep
-from devops_cli.roadmap.brain_audit import prime_brain_task_series
+from devops_cli.roadmap.brain_audit import prime_brain_task_series, record_task_metrics
 from devops_cli.roadmap.request_plan import render_dry_run
 
 if TYPE_CHECKING:
@@ -65,12 +65,16 @@ def _execute_brain_task(
         return
     _skip_scheduled_run_if_paused(skip_if_paused)
     mode: RowMode = load_settings().roadmap.brain.mode if confirm else "plan"
-    prime_brain_task_series(target, task)
     try:
         brain_tier, devops_tier = brain_upkeep.open_brain_tiers()
     except ValkeyError as exc:
+        # No task runs, so count the failed start for `BrainTaskFailing` and keep the last
+        # success gauge as it is for `BrainTaskLate` (#9153).
+        prime_brain_task_series(target, task, start_gauges=False)
+        record_task_metrics(task, "tempfail")
         typer.echo(f"Valkey unavailable for brain {task}: {exc}", err=True)
         raise typer.Exit(code=CONST_EXIT_TEMPFAIL) from None
+    prime_brain_task_series(target, task)
 
     consolidate_store, edges = _consolidate_inputs(task, target, mode)
     if task == "repair":

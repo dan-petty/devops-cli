@@ -208,6 +208,37 @@ def test_brain_repair_valkey_refused_exits_75(
     assert result.exit_code == CONST_EXIT_TEMPFAIL
 
 
+def test_brain_valkey_refused_counts_tempfail_and_keeps_the_success_gauge(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """Test first for #9153: a start with no Valkey exits 75, counts one `tempfail` run so that
+    `BrainTaskFailing` sees it, and does not set the last success gauge, so that `BrainTaskLate`
+    still counts the time since the last success."""
+    from valkey.exceptions import ConnectionError as ValkeyConnectionError
+
+    from devops_cli.telemetry.instruments import (
+        BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
+        BRAIN_TASK_RUNS_TOTAL,
+    )
+
+    def fail_connect(*_a: Any, **_kw: Any) -> Any:
+        raise ValkeyConnectionError("connection refused")
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", fail_connect)
+    result = runner.invoke(roadmap_app, ["brain", "daily", "--repo", "acme/widgets", "--confirm"])
+
+    tempfail = [
+        value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+        if attributes == {"task": "daily", "result": "tempfail"}
+    ]
+    assert (
+        result.exit_code,
+        tempfail[-1],
+        otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name),
+    ) == (CONST_EXIT_TEMPFAIL, 1.0, [])
+
+
 def test_brain_cli_dispatches_each_task_json_and_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """`devops roadmap brain <task>` dispatches cleanly for JSON, table, and nonzero exit."""
     import json
