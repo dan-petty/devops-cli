@@ -15,4 +15,5 @@
 
 ## Workflow follow-up
 
-- dan-petty/homelab#1417 admits `devops/mcp-server` on TCP 3000 and 9090 at the ingress of `monitoring`. After it and the release of this change are live, an agent runs `devops k8s mcp-server-check` and comments the report on #9732. Limit: the command exits 0.
+- Pending an agent: after dan-petty/homelab#1417 and the release of this change are live, run `devops k8s mcp-server-check`; the review agent posts the report on #9732 in one comment. Limit: the command exits 0 with a row of each of the 5 tools.
+- Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).
