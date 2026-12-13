@@ -77,10 +77,10 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 ### `implement.repair_rounds`
 
 - **Resolver chain.** `rule`, `fallback` (`asks_model: False`).
-- **Questions.** None. The rule is the soft cap of the job, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`).
+- **Questions.** None. The rule is the soft cap of the step `fix-checks`, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`, `#9492`).
 - **Evidence.** Counts only: `rounds`, `current` and `previous` (the errors of the failed check).
 - **Cuts file.** `src/devops_cli/roadmap/soft_cap_repair_rounds_cuts.json`. It holds no cut.
-- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.implement.repair_rounds` rounds ran); `flag` stops at the soft cap; `review` is not used by the rule.
+- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.fix_checks.soft_cap_rounds` rounds ran, 3 by default); `flag` stops at the soft cap; `review` is not used by the rule.
 - **Mode now.** `rule`, the default of `roadmap.decisions`.
 - **Bar.** The rule of the job before it became a point (`#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when the check turns green, else `failure`.
 

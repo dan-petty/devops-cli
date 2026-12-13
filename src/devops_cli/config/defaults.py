@@ -1220,6 +1220,9 @@ DEFAULT_ROADMAP_FIX_CHECKS_MODE: RowMode = "plan"
 # deletes it (#6018): 6 hours, above the cap of 4 hours on the deadline of a running model Job, so
 # a working watch row resumes each fix Job before the limit.
 DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES: int = 360
+# The soft cap of the rounds of the step fix-checks (#9492): the decision point extends a round
+# while the errors of the failed check fall, and the hard cap of 5 rounds of the code stops it.
+DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS: int = 3
 # The model Jobs that run at once in the cluster, for every repository together: implement, stage
 # and fix-checks Jobs (#5027). ADR 0049 gives the semaphore `agent` 2 pods.
 DEFAULT_ROADMAP_MODEL_JOBS: int = 2

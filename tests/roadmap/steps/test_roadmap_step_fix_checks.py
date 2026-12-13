@@ -1269,6 +1269,87 @@ def test_an_extended_round_writes_a_decision_and_a_green_check_writes_its_outcom
     assert world.record(pull)[FixChecksRecordKey.DECISION_ID] is None
 
 
+def test_a_round_at_3_extends_while_the_agent_rounds_are_6(
+    world: PullWorld, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agent rounds of the Service pin no cap of the step, so the point asks at round 3
+    (#9492)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_point import DecisionRecord
+    from devops_cli.roadmap.steps.fix_checks import judge_round
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.soft_cap_defaults.load_settings",
+        lambda: Settings(roadmap={"implement": {"repair_rounds": 6}}),
+    )
+    pull = world.item(record={FixChecksRecordKey.ROUNDS: "3", FixChecksRecordKey.ERRORS: "3"})
+    world.pull(pull, log="2 failed")
+
+    with caplog.at_level("INFO"):
+        judge_round(world.store, get_github_session().client, REPO, pull, confirm=True)
+        (decision,) = _decision_lines(caplog)
+
+    assert isinstance(decision, DecisionRecord)
+    assert decision.band.value == "continue"
+
+
+def test_the_new_setting_pins_the_round_that_asks_the_point(
+    world: PullWorld, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A soft cap of 4 lets the round at 3 run with no point and asks the point at round 4
+    (#9492)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_point import DecisionRecord
+    from devops_cli.roadmap.steps.fix_checks import judge_round
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.soft_cap_defaults.load_settings",
+        lambda: Settings(roadmap={"fix_checks": {"soft_cap_rounds": 4}}),
+    )
+    pull = world.item(record={FixChecksRecordKey.ROUNDS: "3", FixChecksRecordKey.ERRORS: "3"})
+    world.pull(pull, log="2 failed")
+    client = get_github_session().client
+
+    with caplog.at_level("INFO"):
+        judge_round(world.store, client, REPO, pull, confirm=True)
+        assert _decision_lines(caplog) == []
+
+        held = world.store.item(pull)
+        assert held is not None
+        world.store.set_marks(held, {FixChecksRecordKey.ROUNDS: "4"})
+        judge_round(world.store, client, REPO, pull, confirm=True)
+        (decision,) = _decision_lines(caplog)
+
+    assert isinstance(decision, DecisionRecord)
+    assert decision.band.value == "continue"
+
+
+def test_the_new_setting_stops_the_round_at_its_value(
+    world: PullWorld, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A soft cap of 4 stops the round at 4 when the errors did not fall, and flags its own
+    decision (#9492)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_point import DecisionRecord
+    from devops_cli.roadmap.steps.fix_checks import FixChecksReport, judge_round
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.soft_cap_defaults.load_settings",
+        lambda: Settings(roadmap={"fix_checks": {"soft_cap_rounds": 4}}),
+    )
+    pull = world.item(record={FixChecksRecordKey.ROUNDS: "4", FixChecksRecordKey.ERRORS: "3"})
+    world.pull(pull, log="3 failed")
+
+    with caplog.at_level("INFO"):
+        report = judge_round(world.store, get_github_session().client, REPO, pull, confirm=True)
+        (decision,) = _decision_lines(caplog)
+
+    assert isinstance(report, FixChecksReport)
+    assert report.reason == "Soft cap reached (4 rounds) without error reduction"
+    assert isinstance(decision, DecisionRecord)
+    assert decision.band.value == "flag"
+
+
 def test_a_plan_at_the_soft_cap_writes_no_decision(
     world: PullWorld, caplog: pytest.LogCaptureFixture
 ) -> None:
