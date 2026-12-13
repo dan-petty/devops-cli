@@ -5603,6 +5603,34 @@ def _resolve_release_block(
     return updated, blockers, tag
 
 
+def _suspected_repository_blockers(
+    proposal: RefinementProposal,
+    item: Item,
+    *,
+    repo: str,
+    reads: BlockerReads,
+) -> tuple[BlockerRef, ...]:
+    """The open issues of another `service.repos` repository that `proposal.suspected_block` names,
+    in the order of its text (#9123). A reference to this repository, a closed issue, and a
+    reference to a repository outside `service.repos` name no blocker, and the last one sends no
+    request (`BlockerReads.is_open`)."""
+    suspected = _suspected_block(proposal)
+    if suspected is None:
+        return ()
+    refs = _wait_issue_refs(
+        suspected,
+        item.number,
+        repo=_repo_from_item(item, repo),
+        service_repos=reads.service_repos,
+    )
+    blockers: list[BlockerRef] = []
+    for ref in refs:
+        parsed = _parse_issue_ref(ref)
+        if parsed is not None and parsed[0] is not None and reads.is_open(ref):
+            blockers.append(ref)
+    return tuple(blockers)
+
+
 def _active_adr_conflict(item: Item, body: str) -> tuple[str, str] | None:
     """Return `(adr, option)` when `item` records an ADR conflict matching `body` (#5514)."""
     raw = item.job_record.get(AlternativesRecordKey.ADR_CONFLICT)
@@ -5723,8 +5751,8 @@ def refine_one_item(
     a trusted person gave to the frame reaches the request of the item (#3077). `graph` is the
     declared dependencies of the open items of the round, which decides whether a cycle holds the
     item back, and which is read here when the caller gives none (#6449). `reads` gives the state
-    of each blocker of another `service.repos` repository that the body names, and one cache serves
-    the selection (#6519)."""
+    of each blocker of another `service.repos` repository that the body or the suspected block of
+    the proposal names, and one cache serves the selection (#6519, #9123)."""
     web = web or WebSearch()
     reads = _blocker_reads() if reads is None else reads
     current_body = store.read_issue_body(item.number)
@@ -5911,6 +5939,16 @@ def refine_one_item(
             repo=repo,
             comments_of=raw_comments_on,
             body_live_releases=body_live_releases,
+        )
+        # A suspected block that names an open issue of another `service.repos` repository is a
+        # blocker, so only its close ends the wait and the round asks no owner question (#9123).
+        effective_blockers = tuple(
+            dict.fromkeys(
+                [
+                    *effective_blockers,
+                    *_suspected_repository_blockers(proposal, item, repo=repo, reads=reads),
+                ]
+            )
         )
         proposal_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
         # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
