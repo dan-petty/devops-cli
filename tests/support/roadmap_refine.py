@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import subprocess
 from collections import Counter
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
@@ -42,7 +43,7 @@ from devops_cli.roadmap.stores.store import (
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.http import WebFake
-from tests.support.fakes.process import ProcessAnswer
+from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.llm_stream_fakes import serve_llm
 from tests.support.roadmap_jobs import due_job_runner
@@ -135,25 +136,41 @@ def _answer_grep_files(repo: Path, argv: list[str]) -> ProcessAnswer:
     return ProcessAnswer(stdout="\0".join(found) + "\0")
 
 
-def _answer_cat_file(repo: Path, argv: list[str]) -> ProcessAnswer:
+def _answer_cat_file(repo: Path, call: ProcessCall) -> ProcessAnswer:
+    argv = list(call.argv)
+    if "--batch" in argv:
+        return ProcessAnswer(side_effect=lambda given: _answer_batch(repo, given.stdin))
     p = repo / _clean_path_str(argv[-1])
     if "-e" in argv:
         return ProcessAnswer(returncode=0 if p.is_file() else 1)
-    if "-t" in argv:
-        if p.is_file():
-            return ProcessAnswer(returncode=0, stdout="blob\n")
-        if p.is_dir():
-            return ProcessAnswer(returncode=0, stdout="tree\n")
     return ProcessAnswer(returncode=1)
 
 
-def _answer_refine_git(repo: Path, argv: list[str]) -> ProcessAnswer:
+def _answer_batch(repo: Path, stdin: str | bytes | None) -> subprocess.CompletedProcess[bytes]:
+    """`git cat-file --batch`: a header with the byte size and then the content of each spec of
+    `stdin`, or `<spec> missing` for a spec that the checkout does not hold (#9476)."""
+    text = stdin.decode("utf-8") if isinstance(stdin, bytes) else (stdin or "")
+    out = b""
+    for spec in text.splitlines():
+        p = repo / _clean_path_str(spec)
+        if p.is_file():
+            content = p.read_bytes()
+            out += f"{REFINE_HEAD_SHA} blob {len(content)}\n".encode() + content + b"\n"
+        elif p.is_dir():
+            out += f"{REFINE_HEAD_SHA} tree 0\n\n".encode()
+        else:
+            out += f"{spec} missing\n".encode()
+    return subprocess.CompletedProcess(["git"], 0, out, b"")
+
+
+def _answer_refine_git(repo: Path, call: ProcessCall) -> ProcessAnswer:
+    argv = list(call.argv)
     if argv[1:] == ["remote", "get-url", "origin"]:
         return ProcessAnswer(stdout=f"https://example.com/{REPO}.git\n")
     if "rev-parse" in argv and "HEAD" in argv:
         return ProcessAnswer(stdout=f"{REFINE_HEAD_SHA}\n")
     if "cat-file" in argv:
-        return _answer_cat_file(repo, argv)
+        return _answer_cat_file(repo, call)
     if "show" in argv:
         return _answer_show(repo, argv[-1])
     if "ls-tree" in argv:
@@ -188,7 +205,7 @@ def git_repo(tmp_path: Path, git_fake: GitFake) -> Path:
 
     git_fake.answer(
         lambda call: bool(call.argv and call.argv[0] == "git"),
-        lambda call: _answer_refine_git(repo, list(call.argv)),
+        lambda call: _answer_refine_git(repo, call),
     )
     return repo
 

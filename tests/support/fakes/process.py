@@ -44,6 +44,8 @@ class ProcessCall:
     local_read: bool = False
     stdin: str | bytes | None = None
     check: bool = False
+    # Whether the caller reads the output as text, as `run_subprocess` gives it (#9476).
+    text: bool = True
     isolate_env: bool = True
     # Started with `spawn_detached`: in a session of its own, with nothing to wait for.
     detached: bool = False
@@ -539,6 +541,7 @@ class ProcessFake:
         local_read: bool = False,
         stdin: str | bytes | None = None,
         check: bool = False,
+        text: bool = True,
         isolate_env: bool = True,
         detached: bool = False,
         stdout: Path | Any = None,
@@ -561,6 +564,7 @@ class ProcessFake:
             local_read=local_read,
             stdin=stdin,
             check=check,
+            text=text,
             isolate_env=isolate_env,
             detached=detached,
             stdout=stdout,
@@ -602,6 +606,7 @@ class ProcessFake:
             local_read=local_read,
             stdin=stdin if stdin is not None else input,
             check=check,
+            text=kwargs.get("text", True),
             isolate_env=kwargs.get("isolate_env", True),
             extra_allowed_env=kwargs.get("extra_allowed_env"),
         )
@@ -636,11 +641,14 @@ class ProcessFake:
             self.children.append(ans.process)
             self._record_issued_child(ans.process)
 
+        # A child that the caller reads as bytes writes bytes, as a real child does (#9476).
+        out: Any = ans.stdout if call.text else ans.stdout.encode("utf-8")
+        err: Any = ans.stderr if call.text else ans.stderr.encode("utf-8")
         res = subprocess.CompletedProcess[str](
             args=list(call.argv),
             returncode=ans.returncode,
-            stdout=ans.stdout,
-            stderr=ans.stderr,
+            stdout=out,
+            stderr=err,
         )
         if check and res.returncode != 0:
             raise subprocess.CalledProcessError(

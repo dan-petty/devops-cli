@@ -1499,11 +1499,12 @@ class DocGenerator:
             "(#9266).",
             "- **Service Spans**: Each row of a round of the roadmap Service runs in a "
             "`service.row <name>` span, and each item of the refine row in a "
-            "`service.item refine` span. Each of these spans is the root of a trace of its own. "
-            "It has one span link to the span that started it: the `service.job <repo>` span of "
-            "the round, or the row span. Tempo refuses the spans of a trace past its size limit, "
-            "and a root span ends last. Thus a trace of a whole round lost its root span (#9266). "
-            "Follow the link in Grafana to go from a row to its round. A refine run of the "
+            "`service.item refine` span. Each item of the alternatives row runs in a "
+            "`service.item alternatives` span. Each of these spans is the root of a trace of its "
+            "own. It has one span link to the span that started it: the `service.job <repo>` span "
+            "of the round, or the row span. Tempo refuses the spans of a trace past its size "
+            "limit, and a root span ends last. Thus a trace of a whole round lost its root span "
+            "(#9266). Follow the link in Grafana to go from a row to its round. A run of the "
             "command line starts no item span. A row or an item that ends because the Service "
             "stops has `service.result` `stopped` and no error status, as the round span "
             "(#9282).",

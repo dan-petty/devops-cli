@@ -15,6 +15,7 @@ import pytest
 import time_machine
 
 from devops_cli.roadmap.body_hash import extract_section_and_outside
+from devops_cli.roadmap.git_blob import BlobReader
 from devops_cli.roadmap.refine.refine import (
     QuestionAnswer,
     RefinementProposal,
@@ -216,9 +217,9 @@ def test_cited_paths_sources_blocks_and_files_with_no_extension(tmp_path: Path) 
     )
 
     assert cited_paths("Read `Makefile:3`.") == ["Makefile"]
-    assert _is_valid_source("Dockerfile:2", set(), repo, sha) is True
-    assert _is_valid_source("Dockerfile:2", set(), empty_repo, empty_sha) is False
-    assert _is_valid_source("src", set(), repo, sha) is False
+    assert _is_valid_source("Dockerfile:2", set(), BlobReader(repo, sha)) is True
+    assert _is_valid_source("Dockerfile:2", set(), BlobReader(empty_repo, empty_sha)) is False
+    assert _is_valid_source("src", set(), BlobReader(repo, sha)) is False
     assert _block_paths(["Makefile"], repo, sha) == ["Makefile"]
     assert _collect_cited_files(repo, sha, "Check `Makefile` and `src`.") == {
         "Makefile": "test:\n\techo ok\n"
@@ -242,5 +243,5 @@ def test_is_valid_source_and_cited_proposal_names_handle_bracketed_url(tmp_path:
         ],
     )
 
-    assert _is_valid_source("https://[name]:6443/healthz", set(), repo, sha) is False
+    assert _is_valid_source("https://[name]:6443/healthz", set(), BlobReader(repo, sha)) is False
     assert _cited_proposal_names(proposal) == ["src/app.py"]

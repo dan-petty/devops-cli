@@ -136,7 +136,6 @@ acts as (`actor`) answers nothing.
 
 from __future__ import annotations
 
-import contextlib
 import fnmatch
 import itertools
 import json
@@ -211,8 +210,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
-    CONST_SERVICE_JOB_RESULT_ERROR,
-    CONST_SERVICE_JOB_RESULT_SUCCESS,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
@@ -263,6 +260,7 @@ from devops_cli.roadmap.failure import (
     first_violations,
     retry_after,
 )
+from devops_cli.roadmap.git_blob import BlobReader, read_blob
 from devops_cli.roadmap.intake.intake import (
     IntakePlan,
     NewCandidate,
@@ -271,6 +269,7 @@ from devops_cli.roadmap.intake.intake import (
     plan_intake,
 )
 from devops_cli.roadmap.intake.intake_model import IntakeModel, build_intake_model
+from devops_cli.roadmap.item_trace import end_item_span, item_span
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.owner_question import (
@@ -370,14 +369,12 @@ from devops_cli.roadmap.trust import (
     is_trusted,
     trusted_replies,
 )
-from devops_cli.roadmap.work_span import work_span
 from devops_cli.telemetry.instruments import ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, emit
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.dependencies import BlockerReads
     from devops_cli.roadmap.stage.stage import StageClient
     from devops_cli.security.code_scanning import CodeScanningAlert
-    from devops_cli.telemetry.tracer import SpanHandle
 
 logger = logging.getLogger(__name__)
 
@@ -1108,14 +1105,6 @@ def _path_match_parts(match: re.Match[str]) -> tuple[str, str | None, str | None
     return match.group(4), match.group(5), match.group(6)
 
 
-def _read_git_file(source: Path, sha: str, path: str) -> str | None:
-    code_type, obj_type = git_result(source, "cat-file", "-t", f"{sha}:{path}")
-    if code_type != 0 or obj_type.strip() != "blob":
-        return None
-    code_show, content = git_result(source, "show", f"{sha}:{path}")
-    return content if code_show == 0 else None
-
-
 def _slice_lines(content: str, start: int | None, end: int | None) -> str:
     lines = content.splitlines()
     if start is None:
@@ -1149,8 +1138,9 @@ def cited_identifiers(body: str) -> list[str]:
 
 def _collect_cited_files(source: Path, sha: str, body: str) -> dict[str, str]:
     found: dict[str, str] = {}
+    files = BlobReader(source, sha)
     for path, start_s, end_s in _cited_matches(body):
-        content = _read_git_file(source, sha, path)
+        content = files.read(path)
         if content is not None:
             start = int(start_s) if start_s else None
             end = int(end_s) if end_s else None
@@ -1332,7 +1322,7 @@ def _collect_spec_requirements(source: Path, sha: str, cited: Sequence[str]) -> 
     """For each spec that covers a cited file, the names of its requirements."""
     capabilities = _capabilities_of_files(source, sha, cited)[:CONST_ROADMAP_REFINE_MAX_SPECS]
     sections = (
-        _requirements_section(c, _read_git_file(source, sha, f"{_SPECS_DIR}/{c}/spec.md") or "")
+        _requirements_section(c, read_blob(source, sha, f"{_SPECS_DIR}/{c}/spec.md") or "")
         for c in capabilities
     )
     return [section for section in sections if section]
@@ -1379,7 +1369,7 @@ def _collect_adr_index(source: Path, sha: str) -> str | None:
     adr_items = adr_list.split("\0") if "\0" in adr_list else adr_list.splitlines()
     adrs: list[Adr] = []
     for adr_path in (path for path in adr_items if path):
-        adr_content = _read_git_file(source, sha, adr_path)
+        adr_content = read_blob(source, sha, adr_path)
         if not adr_content:
             continue
         parsed = adr_of(adr_path, adr_content)
@@ -1404,14 +1394,14 @@ def collect_context(
     # The rules of the repository at the item's commit: its AGENTS.md, or the generic rules of the
     # kit when that commit holds none. They come first, because the cut of the budget takes the
     # end of the text first (#4650).
-    agents = _read_git_file(source, sha, CONST_AGENTS_MD_FILENAME)
+    agents = read_blob(source, sha, CONST_AGENTS_MD_FILENAME)
     if agents:
         sections.append(rules_section(RULES_HEADING, agents.strip()))
     else:
         sections.append(rules_section(GENERIC_RULES_HEADING, generic_rules(source)))
 
     # CONTEXT.md
-    ctx = _read_git_file(source, sha, "CONTEXT.md")
+    ctx = read_blob(source, sha, "CONTEXT.md")
     if ctx:
         sections.append(f"### CONTEXT.md\n{ctx}")
 
@@ -2027,7 +2017,10 @@ def _url_allowed(url: str, allowed_urls: set[str]) -> bool:
     return any(normalize_url(candidate) == normalized for candidate in allowed_urls)
 
 
-def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -> bool:
+def _is_valid_source(src: str, allowed_urls: set[str], files: BlobReader) -> bool:
+    """Whether `src` is an allowed URL or a file that the item's commit holds at the line that it
+    names. `files` reads each cited file of the item one time, so a file that many sources cite
+    costs one git process (#9476)."""
     if _url_allowed(src, allowed_urls) or url_scheme(src) in {"http", "https"}:
         return _url_allowed(src, allowed_urls)
     match = _WHOLE_PATH_RE.match(src.strip())
@@ -2037,7 +2030,7 @@ def _is_valid_source(src: str, allowed_urls: set[str], source: Path, sha: str) -
     if ".." in path or path.startswith("/"):
         return False
     line_s = match.group(2)
-    content = _read_git_file(source, sha, path)
+    content = files.read(path)
     if content is None:
         return False
     if line_s:
@@ -2078,8 +2071,7 @@ def _marked(
 def _verified_resolve_quote(
     entry: ResolvedAnswerEntry | None,
     qa_sources: Sequence[str],
-    source: Path,
-    sha: str,
+    files: BlobReader,
     comments: Sequence[IssueComment],
 ) -> tuple[str, str] | None:
     """Return `(verified_ref, quote)` when `entry` carries a quote matching a tracked doc or
@@ -2090,9 +2082,7 @@ def _verified_resolve_quote(
     return verify_resolve_quote(
         entry.quote,
         candidate_sources,
-        read_git_file=_read_git_file,
-        source=source,
-        sha=sha,
+        read_blob=files.read,
         comments=comments,
     )
 
@@ -2109,19 +2099,34 @@ def _resolve_entry_for(
     return entry, hash_text(clean), hash_text(question)
 
 
+def _cited_paths_of(proposal: RefinementProposal, resolved: ResolvedInputs | None) -> list[str]:
+    """The files that the sources of the key questions of `proposal` and of the resolved answers of
+    `resolved` cite, each once, so one `git cat-file --batch` process reads them (#9476)."""
+    answers = resolved.answers if resolved is not None else ()
+    sources = [
+        *(src for qa in proposal.key_questions for src in qa.sources),
+        *(src for entry in answers for src in entry.sources),
+    ]
+    paths: list[str] = []
+    for src in sources:
+        match = _WHOLE_PATH_RE.match(src.strip())
+        if match is not None and ".." not in match.group(1) and not match.group(1).startswith("/"):
+            paths.append(match.group(1))
+    return list(dict.fromkeys(paths))
+
+
 def _valid_qa_sources(
     qa: QuestionAnswer,
     res_entry: ResolvedAnswerEntry | None,
     allowed_urls: set[str],
-    source: Path,
-    sha: str,
+    files: BlobReader,
 ) -> list[str]:
-    valid_srcs = [s for s in qa.sources if _is_valid_source(s, allowed_urls, source, sha)]
+    valid_srcs = [s for s in qa.sources if _is_valid_source(s, allowed_urls, files)]
     if res_entry is not None and res_entry.sources:
         valid_srcs.extend(
             s
             for s in res_entry.sources
-            if s not in valid_srcs and _is_valid_source(s, allowed_urls, source, sha)
+            if s not in valid_srcs and _is_valid_source(s, allowed_urls, files)
         )
     return valid_srcs
 
@@ -2131,8 +2136,7 @@ def _synthesized_resolve_qas(
     seen_question_hashes: set[str],
     owner_decisions: Sequence[str],
     allowed_urls: set[str],
-    source: Path,
-    sha: str,
+    files: BlobReader,
     comments: Sequence[IssueComment],
 ) -> list[QuestionAnswer]:
     if resolved is None:
@@ -2146,11 +2150,9 @@ def _synthesized_resolve_qas(
             or res_entry.question_hash in seen_question_hashes
         ):
             continue
-        verified_quote = _verified_resolve_quote(
-            res_entry, res_entry.sources, source, sha, comments
-        )
+        verified_quote = _verified_resolve_quote(res_entry, res_entry.sources, files, comments)
         valid_entry_srcs = [
-            s for s in res_entry.sources if _is_valid_source(s, allowed_urls, source, sha)
+            s for s in res_entry.sources if _is_valid_source(s, allowed_urls, files)
         ]
         if verified_quote is not None and verified_quote[0] not in valid_entry_srcs:
             valid_entry_srcs.append(verified_quote[0])
@@ -2177,14 +2179,13 @@ def _synthesized_resolve_qas(
 def _resolved_owner_decisions(
     proposal: RefinementProposal,
     resolved: ResolvedInputs,
-    source: Path,
-    sha: str,
+    files: BlobReader,
     comments: Sequence[IssueComment],
 ) -> list[tuple[str, str]]:
     items: list[tuple[str, str]] = []
     for qa in proposal.key_questions:
         res_e, _, _ = _resolve_entry_for(resolved, qa.question)
-        if vq := _verified_resolve_quote(res_e, qa.sources, source, sha, comments):
+        if vq := _verified_resolve_quote(res_e, qa.sources, files, comments):
             items.append((vq[1], vq[0]))
     return items
 
@@ -2268,6 +2269,7 @@ def validate_proposal(
     resolved: ResolvedInputs | None = None,
     comments: Sequence[IssueComment] = (),
     answered_hashes: Collection[str] = (),
+    files: BlobReader | None = None,
 ) -> tuple[RefinementProposal, list[str]]:
     """Deterministically validates proposal sources, key questions, decisions and block paths.
     Returns (validated_proposal, open_questions).
@@ -2282,8 +2284,12 @@ def validate_proposal(
     refine's own section, so a refined item's section never asks its own questions again (#1758).
     Only the block paths that the checkout holds are kept (#2005). A `covers` question (#2652) is
     numbered after the body's questions, and it is open, with no mark of a question for a person,
-    until a review of options (`_reviews_options`) names it (#8248).
+    until a review of options (`_reviews_options`) names it (#8248). `files` reads each cited file
+    at `sha` in one `git cat-file --batch` process and keeps it for the item (#9476); with no
+    reader, one reads the cited files of this call.
     """
+    files = BlobReader(source, sha) if files is None else files
+    files.prefetch(_cited_paths_of(proposal, resolved))
     open_questions: list[str] = []
     validated_qa: list[QuestionAnswer] = []
     skip_hashes = set(answered_hashes) | (
@@ -2302,7 +2308,7 @@ def validate_proposal(
 
     for qa in proposal.key_questions:
         res_entry, q_hash, raw_hash = _resolve_entry_for(resolved, qa.question)
-        valid_srcs = _valid_qa_sources(qa, res_entry, allowed_urls, source, sha)
+        valid_srcs = _valid_qa_sources(qa, res_entry, allowed_urls, files)
         if covers_number is not None and qa.body_question == covers_number:
             covers_decided = covers_decided or _reviews_options(qa, valid_srcs)
         if qa.kind == "fact" and not valid_srcs:
@@ -2323,7 +2329,7 @@ def validate_proposal(
             if not open_person:
                 continue
             open_questions.append(f"{qa.question} {_A_PERSON_DECIDES}")
-        verified_quote = _verified_resolve_quote(res_entry, qa.sources, source, sha, comments)
+        verified_quote = _verified_resolve_quote(res_entry, qa.sources, files, comments)
         if verified_quote is not None and verified_quote[0] not in valid_srcs:
             valid_srcs.append(verified_quote[0])
         validated_qa.append(
@@ -2338,7 +2344,7 @@ def validate_proposal(
 
     validated_qa.extend(
         _synthesized_resolve_qas(
-            resolved, seen_question_hashes, owner_decisions, allowed_urls, source, sha, comments
+            resolved, seen_question_hashes, owner_decisions, allowed_urls, files, comments
         )
     )
 
@@ -2476,7 +2482,7 @@ def _unrunnable_command_errors(
 def _hook_stages(source: Path, sha: str) -> HookStages | None:
     """The stages of the hooks of the `.pre-commit-config.yaml` at `sha`, or None when the commit
     holds no config or the config does not parse (#8932)."""
-    config = _read_git_file(source, sha, ".pre-commit-config.yaml")
+    config = read_blob(source, sha, ".pre-commit-config.yaml")
     if config is None:
         return None
     try:
@@ -5348,8 +5354,7 @@ def _fetch_cited_body_urls(
     proposal: RefinementProposal,
     body_pages: PageFetch | None,
     allowed_urls: set[str],
-    source: Path,
-    sha: str,
+    files: BlobReader,
     *,
     attempted: set[str],
 ) -> None:
@@ -5358,9 +5363,7 @@ def _fetch_cited_body_urls(
     if body_pages is None:
         return
     for qa in proposal.key_questions:
-        if qa.kind != "fact" or any(
-            _is_valid_source(s, allowed_urls, source, sha) for s in qa.sources
-        ):
+        if qa.kind != "fact" or any(_is_valid_source(s, allowed_urls, files) for s in qa.sources):
             continue
         for src in qa.sources:
             key = normalize_url(src.strip())
@@ -5392,6 +5395,7 @@ def _validate_and_investigate(
     resolved: ResolvedInputs | None = None,
     comments: Sequence[IssueComment] = (),
     answered_hashes: Collection[str] = (),
+    files: BlobReader | None = None,
 ) -> tuple[
     RefinementProposal,
     list[str],
@@ -5403,8 +5407,11 @@ def _validate_and_investigate(
     str | None,
     tuple[str, ...],
 ]:
-    """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266)."""
+    """Validate `raw_proposal` and run `_investigate` when needed (#2398, #7266). `files` reads the
+    cited files of the item in one `git cat-file --batch` process and keeps them (#9476)."""
     from devops_cli.roadmap.agent_run import tool_counts_by_run
+
+    files = BlobReader(source, sha) if files is None else files
 
     allowed_urls: set[str] = set(alert_urls)
     body_pages = (
@@ -5418,7 +5425,7 @@ def _validate_and_investigate(
     )
     attempted_body_urls: set[str] = set()
     _fetch_cited_body_urls(
-        raw_proposal, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+        raw_proposal, body_pages, allowed_urls, files, attempted=attempted_body_urls
     )
     raw_block_paths = tuple(raw_proposal.block_paths)
     proposal, open_questions = validate_proposal(
@@ -5432,6 +5439,7 @@ def _validate_and_investigate(
         resolved=resolved,
         comments=comments,
         answered_hashes=answered_hashes,
+        files=files,
     )
     pages = (
         PageFetch(
@@ -5474,7 +5482,7 @@ def _validate_and_investigate(
         else:
             allowed_urls = tools.allowed_urls | alert_urls
             _fetch_cited_body_urls(
-                revised, body_pages, allowed_urls, source, sha, attempted=attempted_body_urls
+                revised, body_pages, allowed_urls, files, attempted=attempted_body_urls
             )
             raw_block_paths = tuple(revised.block_paths)
             proposal, open_questions = validate_proposal(
@@ -5488,6 +5496,7 @@ def _validate_and_investigate(
                 resolved=resolved,
                 comments=comments,
                 answered_hashes=answered_hashes,
+                files=files,
             )
     tool_tuples = tuple(
         (run_idx, tuple(sorted(counts.items())))
@@ -5787,6 +5796,8 @@ def refine_one_item(
     the proposal names, and one cache serves the selection (#6519, #9123)."""
     web = web or WebSearch()
     reads = _blocker_reads() if reads is None else reads
+    # One reader for the whole item: each cited file costs at most one git process (#9476).
+    files = BlobReader(source, sha)
     current_body = store.read_issue_body(item.number)
     if (early := _early_result(item, current_body, on=web.on)) is not None:
         return early
@@ -5905,6 +5916,7 @@ def refine_one_item(
             resolved=resolved,
             comments=comments,
             answered_hashes=answered_hashes,
+            files=files,
         )
         if revised_cannot_build is not None:
             return _handle_cannot_build(
@@ -6048,7 +6060,7 @@ def refine_one_item(
         block_paths=block_paths,
         deferred=moved,
         cycle=cycle,
-        owner_decisions=_resolved_owner_decisions(proposal, resolved, source, sha, comments),
+        owner_decisions=_resolved_owner_decisions(proposal, resolved, files, comments),
         repository_dependencies=repository_dependencies,
     )
     # A block that the text outside leaves open gets its close before the section, so the markers
@@ -6609,13 +6621,14 @@ def _refine_selected_candidates(
     """Run per-candidate refinement, settling writes and skipping items that left (#7363).
     `reads` is the state of each blocker of another `service.repos` repository, which the caller
     gives so that the round reads each blocker one time (#6519). With `item_traces`, each item
-    runs in a trace of its own (`_item_span`)."""
+    runs in a `service.item refine` span, a trace of its own (`item_span`)."""
     refined: list[RefinedItem] = []
     failed: list[RefineFailure] = []
     reads = _blocker_reads() if reads is None else reads
     for cand in candidates:
         raise_if_service_stops(f"the refine of #{cand.number}")
-        with _item_span(repo, cand.number, own_trace=item_traces) as span, attempt_context():
+        span_of_item = item_span("refine", repo, cand.number, own_trace=item_traces)
+        with span_of_item as span, attempt_context():
             res, exc = _refine_candidate_safe(
                 store,
                 cand,
@@ -6638,14 +6651,14 @@ def _refine_selected_candidates(
                 reads=reads,
             )
             if exc is not None:
-                _end_item_span(span, type(exc).__name__)
+                end_item_span(span, type(exc).__name__)
                 failure = _failed_item(cand, repo, exc)
                 failed.append(failure)
                 if writer is not None:
                     writer.settle(failure)
                 continue
             if res is None:
-                _end_item_span(span, None)
+                end_item_span(span, None)
                 continue
             refined.append(res)
             if res.skip_reason is None:
@@ -6655,34 +6668,8 @@ def _refine_selected_candidates(
                 )
             if res.owner_question is not None:
                 frames.setdefault(res.owner_question.hash, cand)
-            _end_item_span(span, writer.settle(res) if writer is not None else None)
+            end_item_span(span, writer.settle(res) if writer is not None else None)
     return refined, failed
-
-
-def _item_span(
-    repo: str, number: int, *, own_trace: bool
-) -> contextlib.AbstractContextManager[SpanHandle | None]:
-    """The span of one refine item. With `own_trace`, the item runs in a `service.item refine`
-    span, the root of a trace of its own that links to the row span: one trace of a whole round
-    went past the trace size limit of Tempo (#9266). Else the item runs in no span of its own."""
-    if not own_trace:
-        return contextlib.nullcontext()
-    return work_span(
-        "service.item refine",
-        {"service.repo": repo, "service.row": "refine", "service.item": number},
-    )
-
-
-def _end_item_span(span: SpanHandle | None, error: str | None) -> None:
-    """Record the result of a refine item on its span. `error` is the class of the error of the
-    model call or of the write of the item, or None when the item is done (#9266)."""
-    if span is None:
-        return
-    if error is None:
-        span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_SUCCESS)
-        return
-    span.set_attribute("service.result", CONST_SERVICE_JOB_RESULT_ERROR)
-    span.set_status("ERROR", error)
 
 
 def _refine_candidate_safe(

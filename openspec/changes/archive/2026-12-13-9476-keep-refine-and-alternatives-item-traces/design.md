@@ -47,11 +47,11 @@ The source check of a refine item reads a cited file with `git cat-file -t` and 
 
 ### Decision 5: The reader belongs to the validation of one item
 
-`_validate_and_investigate` (`refine.py:5381-5511`) makes one `BlobReader` and gives it to the 2 `_fetch_cited_body_urls` calls and the 2 `validate_proposal` calls of the item, so the second validation reads no file again. The reader is a parameter of these functions:
+`refine_one_item` makes one `BlobReader` for the item. It gives the reader to `_validate_and_investigate`, which gives it to the 2 `_fetch_cited_body_urls` calls and the 2 `validate_proposal` calls, and to `_resolved_owner_decisions`, so no step of the item reads a file again. `_validate_and_investigate` makes its own reader when the caller gives none. The reader is a parameter of these functions:
 
 - `validate_proposal(..., files: BlobReader | None = None)`: with none, it makes one for its own call, so a test or another caller keeps its arguments.
 - `_is_valid_source(src, allowed_urls, files)`, `_valid_qa_sources(qa, res_entry, allowed_urls, files)`, `_synthesized_resolve_qas(..., allowed_urls, files, comments)` and `_verified_resolve_quote(entry, qa_sources, files, comments)`.
-- `_fetch_cited_body_urls(proposal, body_pages, allowed_urls, files, *, attempted)`.
+- `_fetch_cited_body_urls(proposal, body_pages, allowed_urls, files, *, attempted)` and `_resolved_owner_decisions(proposal, resolved, files, comments)`.
 - `verify_resolve_quote` and `_path_source_holds_quote` in `src/devops_cli/roadmap/refine/refine_resolve.py` take `read_blob: Callable[[str], str | None]` in place of `read_git_file`, `source` and `sha`, which the reader already holds.
 
 `_checkout_path` (`refine.py:1995-2005`) keeps `git cat-file -e`, because a block path may name a directory and the check of the tracked paths decides it (`_unknown_path_errors`, `:2414-2472`). The batch read covers the sources.
@@ -72,7 +72,7 @@ The parse of the batch output follows the header rules of `_parse_cat_file_batch
 
 ## Risks / Trade-offs
 
-- **A blob that is not UTF-8, or has CRLF line endings.** The batch output is read as bytes (`text=False`) and sliced by the size of the header, so a CRLF file or a binary blob before a valid file in the same batch cannot shift the entry of the valid file. Each slice is decoded with `errors="replace"`, so a blob that is not UTF-8 gives its text with replacement characters, as `git show` gives it today (`refine.py:1114`). The `_parse_cat_file_batch` of `docs/adr_path_history.py` receives text that `run_subprocess` has already decoded and has this shift (it is out of scope here; the issue of this change names the refine reads).
+- **A blob that is not UTF-8, or has CRLF line endings.** The batch output is read as bytes (`text=False`) and sliced by the size of the header, so a CRLF file or a binary blob before a valid file in the same batch cannot shift the entry of the valid file. Each slice is decoded with `errors="replace"`, so a blob that is not UTF-8 gives its text with replacement characters, as `git show` gives it today (`refine.py:1114`). The `_parse_cat_file_batch` of `docs/adr_path_history.py` receives text that `run_subprocess` has already decoded and has this shift (#9670).
 - **The prefetch reads a file that a later step rejects.** The same files are read today, one by one, by the same validation.
 - **A git failure rejects each source.** A source that the sha holds then gets a `(missing verified source)` question, as it does today when `cat-file -t` fails (`refine.py:1111-1113`).
 - **A failed check of one item records an error while the row passes.** The span describes the item, and the row span holds the result of the row.
