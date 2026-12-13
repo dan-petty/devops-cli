@@ -565,8 +565,9 @@ ROADMAP_TOOL_CUTS_TOTAL = Instrument(
     "Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer "
     "that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, "
     "chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for "
-    "CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, and map for "
-    "CONST_ROADMAP_STAGE_MAP_MAX_FILES. An answer that no cap cut adds nothing",
+    "CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, map for "
+    "CONST_ROADMAP_STAGE_MAP_MAX_FILES, and output_limits for the ToolOutputLimits of a Coder "
+    "run. An answer that no cap cut adds nothing",
 )
 ROADMAP_AGE_LABELS = ("repo", "phase")
 """The labels of `ROADMAP_ITEM_AGE` and `ROADMAP_OLDEST_ITEM`, in the order the dashboard names them."""

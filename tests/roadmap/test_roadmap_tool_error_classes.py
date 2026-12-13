@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry
-from pydantic_ai.capabilities import Hooks
+from pydantic_ai.capabilities import Hooks, LocalWorkspace
+from pydantic_ai_harness.coder import Coder
 from typer._click.exceptions import NoSuchOption
 
 from devops_cli import __version__
@@ -30,7 +31,13 @@ from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, i
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
 from devops_cli.roadmap.tool_metrics import emit_tool_call, observe_tool_calls, start_run
 from devops_cli.server.json_logs import JsonLogFormatter
-from devops_cli.telemetry.instruments import ROADMAP_TOOL_CALLS_TOTAL
+from devops_cli.telemetry.instruments import (
+    ROADMAP_TOOL_ANSWER_CHARS,
+    ROADMAP_TOOL_CALLS_PER_RUN,
+    ROADMAP_TOOL_CALLS_TOTAL,
+    ROADMAP_TOOL_CUTS_TOTAL,
+    ROADMAP_TOOL_LIMIT_HITS_TOTAL,
+)
 from devops_cli.telemetry.usage_errors import record_usage_error
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.loki import LokiFake
@@ -155,6 +162,145 @@ def test_nonzero_exit_emits_exit_nonzero(otlp: FakeCollector) -> None:
         and val == 1.0
         for attrs, val in points
     )
+
+
+def _coder(
+    script: ModelScript,
+    workspace: Path,
+    *,
+    tools: list[Any] | None = None,
+    hooks_lead: bool = False,
+) -> ModelScript:
+    """Run one Coder agent of the row `implement` over `workspace`, with the tool metrics of the
+    row. `hooks_lead` lists the hooks capability before `Coder`, which is not how a builder of the
+    Service lists them."""
+    hooks = observe_tool_calls(Hooks[None](), row="implement", toolset="coder")
+    coder = Coder[None](instructions="Go", repo_context=False, sub_agents=False)
+    order = [hooks, coder] if hooks_lead else [coder, hooks]
+    Agent(
+        script.model(),
+        output_type=str,
+        tools=list(tools or []),
+        capabilities=[LocalWorkspace(workspace), *order],
+    ).run_sync("go")
+    return script
+
+
+def _one_shell_count(otlp: FakeCollector) -> tuple[str, str]:
+    """The outcome and the error class of the one count of the tool `shell` of the row, which adds
+    up to 1 with the 0 that `start_run` adds for the tool."""
+    samples = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+        if attrs["tool"] == "shell" and attrs["row"] == "implement"
+    ]
+    assert sum(val for _attrs, val in samples) == 1
+    ((attrs, _val),) = [(attrs, val) for attrs, val in samples if val == 1]
+    return attrs["outcome"], attrs["error_class"]
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_two_is_exit_nonzero(tmp_path: Path, otlp: FakeCollector) -> None:
+    """A Coder shell call of `exit 2` is one count of outcome error and error_class exit_nonzero."""
+    _coder(ModelScript(tool_call("shell", command="exit 2"), say("Done.")), tmp_path)
+
+    assert _one_shell_count(otlp) == ("error", "exit_nonzero")
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_none_in_foreground_is_timeout(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A foreground Coder shell call that ran past its wait is one count of error and timeout."""
+    _coder(ModelScript(tool_call("shell", command="sleep 5", timeout=1), say("Done.")), tmp_path)
+
+    assert _one_shell_count(otlp) == ("error", "timeout")
+
+
+@pytest.mark.live("sh", "sleep", "test")
+def test_coder_shell_exit_none_in_background_is_ok(tmp_path: Path, otlp: FakeCollector) -> None:
+    """A background Coder shell call returns before its command ends, so it is one count of ok."""
+    _coder(
+        ModelScript(tool_call("shell", command="sleep 3", mode="background"), say("Done.")),
+        tmp_path,
+    )
+
+    assert _one_shell_count(otlp) == ("ok", "none")
+
+
+def big() -> str:
+    """A tool whose answer is longer than the band of `ToolOutputLimits`."""
+    return "x" * 70_000
+
+
+def _run_accounting_calls(otlp: FakeCollector) -> dict[tuple[str, str, str], float]:
+    """The value of each sample of the call counter, by tool, outcome and error class."""
+    return {
+        (attrs["tool"], attrs["outcome"], attrs["error_class"]): val
+        for attrs, val in otlp.points(ROADMAP_TOOL_CALLS_TOTAL.name)
+    }
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_accounting_sends_zeros_cut_answer_size_and_calls_per_run(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A Coder run adds 0 for each tool that no call used, the size that the model reads, one cut
+    of `output_limits`, one `calls_per_run` sample and one count for each call."""
+    script = _coder(
+        ModelScript(tool_call("shell", command="true"), tool_call("big"), say("Done.")),
+        tmp_path,
+        tools=[big],
+    )
+
+    assert _run_accounting_calls(otlp) == {
+        ("big", "ok", "none"): 1.0,
+        ("shell", "ok", "none"): 1.0,
+        ("edit_file", "ok", "none"): 0.0,
+        ("grep", "ok", "none"): 0.0,
+        ("list_files", "ok", "none"): 0.0,
+        ("read_file", "ok", "none"): 0.0,
+        ("write_file", "ok", "none"): 0.0,
+    }
+    (big_answer,) = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
+        if attrs["tool"] == "big"
+    ]
+    assert big_answer[1] == len(script.tool_answers()[-1])
+    assert big_answer[1] < 70_000
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == [
+        ({"tool": "big", "row": "implement", "toolset": "coder", "cap": "output_limits"}, 1.0)
+    ]
+    assert otlp.points(ROADMAP_TOOL_CALLS_PER_RUN.name) == [
+        ({"row": "implement", "toolset": "coder"}, 2.0)
+    ]
+    assert otlp.points(ROADMAP_TOOL_LIMIT_HITS_TOTAL.name) == []
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_accounting_sends_zeros_cut_answer_size_and_calls_per_run_when_hooks_lead(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A hooks capability before `Coder` reads the answer after the cut, so it counts no cut: the
+    order of the capabilities is part of the contract."""
+    script = _coder(
+        ModelScript(tool_call("shell", command="true"), tool_call("big"), say("Done.")),
+        tmp_path,
+        tools=[big],
+        hooks_lead=True,
+    )
+
+    (big_answer,) = [
+        (attrs, val)
+        for attrs, val in otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name)
+        if attrs["tool"] == "big"
+    ]
+    assert big_answer[1] == len(script.tool_answers()[-1]) == 64_000
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == []
+    assert otlp.points(ROADMAP_TOOL_CALLS_PER_RUN.name) == [
+        ({"row": "implement", "toolset": "coder"}, 2.0)
+    ]
 
 
 def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCollector) -> None:

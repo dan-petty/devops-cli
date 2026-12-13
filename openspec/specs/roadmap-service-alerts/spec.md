@@ -237,18 +237,18 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** the alert stays quiet
 
 ### Requirement: The planner tools have their own alert group
-The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, apart from the other groups of the Service, SHALL hold the warning alert `RoadmapServiceToolUnused`. Each `devops_cli_` selector of the group SHALL have `job="roadmap-service"`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert. promtool SHALL accept the rule.
+The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold the warning alerts `RoadmapServiceToolUnused` and `RoadmapToolErrorsRise`. The selectors of `RoadmapServiceToolUnused` SHALL match the jobs `roadmap-service`, `roadmap-stage`, `roadmap-implement` and `roadmap-fix-checks`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
 
 #### Scenario: The selectors of the group
 - **WHEN** `promtool check rules` validates `k8s/devops/monitoring/prometheus-rules-values.yaml`
-- **THEN** each `devops_cli_` selector uses `job="roadmap-service"`
+- **THEN** each selector of `RoadmapServiceToolUnused` matches the four jobs
 
 #### Scenario: The README section
 - **WHEN** a test reads the description of the alert and "Roadmap service" in `docs/CLUSTER.md`
 - **THEN** the description points to the section, and the section names the alert
 
 ### Requirement: A tool that no run called in 7 days warns
-`RoadmapServiceToolUnused` SHALL fire, by `row`, `tool` and `toolset`, when the calls of the tool in 7 days, of all outcomes, are 0, the series of the tool has a sample in the 7 days before that window, and the Service made plan runs of the same `row` and `toolset` in the 7 days. The summary SHALL name the tool and the toolset.
+`RoadmapServiceToolUnused` SHALL fire, by `row`, `tool` and `toolset`, when the calls of the tool in 7 days, of all outcomes, are 0, the series of the tool has a sample in the 7 days before that window, and a Job of the jobs `roadmap-service`, `roadmap-stage`, `roadmap-implement` and `roadmap-fix-checks` made runs of the same `row` and `toolset` in the 7 days. The summary SHALL name the tool and the toolset.
 
 #### Scenario: A tool is not called while runs happen
 - **WHEN** `promtool test rules` evaluates a counter that stays at 0 for `repo_map`, a counter that grows for `read_file`, and a histogram of calls per run that grows, all of the same `toolset`
@@ -281,6 +281,10 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 #### Scenario: A series of another job
 - **WHEN** `promtool test rules` evaluates the same series with `job="devops-cli"`
 - **THEN** the alert stays quiet
+
+#### Scenario: A tool of the implement and fix-checks Jobs
+- **WHEN** `promtool test rules` evaluates a counter that stays at 0 for one tool and a histogram of calls per run that grows, with `job="roadmap-implement"` and then with `job="roadmap-fix-checks"`
+- **THEN** the alert fires for each of the two Jobs
 
 ### Requirement: No alternatives search with unchecked items warns
 `RoadmapServiceAlternativesNotSearching` SHALL fire, by `repo`, after 1 hour in which the last value of `devops_cli_roadmap_alternatives_unchecked_items` in 7 days is above 0 and the Service has sent no web search in 3 days, of any `backend` and `result`, also when no search series exists. The count of searches SHALL add the first value of a series that starts in the 3 days. The summary SHALL name the repository and the count of items.

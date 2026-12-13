@@ -11,13 +11,22 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic_ai.capabilities import Hooks as CapabilityHooks
 from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai_harness.coder import Coder
 
 from devops_cli.config.settings import RoadmapImplementConfig
 from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.failure import FailureClass
-from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest, environment, run_agent
+from devops_cli.roadmap.phases.agent import (
+    AgentReport,
+    AgentRequest,
+    _build_agent,
+    _ToolLog,
+    environment,
+    run_agent,
+)
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
@@ -418,3 +427,35 @@ def test_implement_python_index_url_rejects_non_http_scheme() -> None:
     """`RoadmapImplementConfig.python_index_url` rejects non-HTTP(S) URLs."""
     with pytest.raises(ValueError, match="http"):
         RoadmapImplementConfig(python_index_url="file:///tmp/wheels")
+
+
+def _implement_capability_types() -> set[type[Any]]:
+    """The types of the capabilities that the `Coder` of the implement agent contributes."""
+    leaves: list[Any] = []
+    Coder[None](instructions="Go", autonomy="max", repo_context=True, sub_agents=False).apply(
+        leaves.append
+    )
+    return {type(leaf) for leaf in leaves}
+
+
+def test_the_implement_agent_lists_the_hooks_after_coder(tmp_path: Path) -> None:
+    """The tool call hooks follow `Coder`, so their `after_tool_execute` reads the answer before
+    `ToolOutputLimits` cuts it and their wrap reads the answer that the model reads (#9200). A
+    hooks capability before `Coder` counts no cut, with no error."""
+    agent = _build_agent(
+        ModelScript(say("done")).model(),
+        tmp_path,
+        {"HOME": str(tmp_path / "home")},
+        WINDOW,
+        _ToolLog(),
+        "implement",
+    )
+    top = list(agent.root_capability.capabilities)
+
+    coder_types = _implement_capability_types()
+    hooks_at = next(
+        index
+        for index, capability in enumerate(top)
+        if isinstance(capability, CapabilityHooks) and "wrap_tool_execute" in capability._registry
+    )
+    assert max(index for index, cap in enumerate(top) if type(cap) in coder_types) < hooks_at

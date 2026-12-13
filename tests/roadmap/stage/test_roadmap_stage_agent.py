@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from pydantic_ai import Agent
-from pydantic_ai.capabilities import LocalWorkspace
+from pydantic_ai.capabilities import Hooks, LocalWorkspace
 from pydantic_ai.models.test import TestModel
 from pydantic_ai_harness.coder import Coder
 from pydantic_ai_harness.repo_context import RepoContext
@@ -113,6 +113,29 @@ def test_only_openspec_validate_with_strict_counts_as_the_check(
     verification = _verification(tmp_path)
 
     assert verification._verifies(command) is counts
+
+
+def _coder_capability_types() -> set[type[Any]]:
+    """The types of the capabilities that the `Coder` of the stage agent contributes."""
+    leaves: list[Any] = []
+    Coder[None](instructions="Go", repo_context=False, sub_agents=False).apply(leaves.append)
+    return {type(leaf) for leaf in leaves}
+
+
+def test_the_stage_agent_lists_the_hooks_after_coder(tmp_path: Path) -> None:
+    """The tool call hooks follow `Coder`, so their `after_tool_execute` reads the answer before
+    `ToolOutputLimits` cuts it and their wrap reads the answer that the model reads (#9200). A
+    hooks capability before `Coder` counts no cut, with no error."""
+    (tmp_path / "clone").mkdir()
+    top = list(_agent(tmp_path, ModelScript(say("done"))).root_capability.capabilities)
+
+    coder_types = _coder_capability_types()
+    hooks_at = next(
+        index
+        for index, capability in enumerate(top)
+        if isinstance(capability, Hooks) and "wrap_tool_execute" in capability._registry
+    )
+    assert max(index for index, cap in enumerate(top) if type(cap) in coder_types) < hooks_at
 
 
 def test_build_stage_agent_records_spend_for_each_model_request(

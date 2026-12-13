@@ -38,6 +38,52 @@ tests:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
               description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
+  - name: A tool of the implement Job fires with its own row
+    interval: 1h
+    input_series:
+      # The implement Job sends its telemetry as job="roadmap-implement" (#9200).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="shell", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder", tool="read_file", outcome="ok"}'
+        values: '0+1x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-implement", instance="roadmap-implement", row="implement", toolset="coder"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+    alert_rule_test:
+      - eval_time: 390h
+        alertname: RoadmapServiceToolUnused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: implement
+              toolset: coder
+              tool: shell
+            exp_annotations:
+              summary: "Tool shell of the toolset coder had no call in 7 days"
+              description: "No run of the row implement called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+
+  - name: A tool of the fix-checks Job fires with its own row
+    interval: 1h
+    input_series:
+      # The fix-checks Job sends its telemetry as job="roadmap-fix-checks" (#9200).
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-fix-checks", instance="roadmap-fix-checks", row="fix_checks", toolset="coder", tool="shell", outcome="ok"}'
+        values: '0x400'
+      - series: 'devops_cli_roadmap_tool_calls_total{job="roadmap-fix-checks", instance="roadmap-fix-checks", row="fix_checks", toolset="coder", tool="read_file", outcome="ok"}'
+        values: '0+1x400'
+      - series: 'devops_cli_roadmap_tool_calls_per_run{job="roadmap-fix-checks", instance="roadmap-fix-checks", row="fix_checks", toolset="coder"}'
+        values: '{{schema:0 sum:0 count:1 buckets:[1]}}+{{schema:0 sum:3 count:1 buckets:[1]}}x400'
+    alert_rule_test:
+      - eval_time: 390h
+        alertname: RoadmapServiceToolUnused
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              row: fix_checks
+              toolset: coder
+              tool: shell
+            exp_annotations:
+              summary: "Tool shell of the toolset coder had no call in 7 days"
+              description: "No run of the row fix_checks called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+
   - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
     interval: 1h
     input_series:

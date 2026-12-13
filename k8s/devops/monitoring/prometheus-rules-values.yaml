@@ -483,11 +483,11 @@ serverFiles:
         rules:
           - alert: RoadmapServiceToolUnused
             expr: >-
-              sum by (row, tool, toolset) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage"}[7d])) == 0
+              sum by (row, tool, toolset) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d])) == 0
               and on (row, tool, toolset)
-              count by (row, tool, toolset) (count_over_time(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage"}[7d] offset 7d)) > 0
+              count by (row, tool, toolset) (count_over_time(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d] offset 7d)) > 0
               and on (row, toolset)
-              sum by (row, toolset) (histogram_count(increase(devops_cli_roadmap_tool_calls_per_run{job=~"roadmap-service|roadmap-stage"}[7d]))) > 0
+              sum by (row, toolset) (histogram_count(increase(devops_cli_roadmap_tool_calls_per_run{job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"}[7d]))) > 0
             for: 0m
             labels:
               severity: warning
