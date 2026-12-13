@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.5](https://github.com/dan-petty/devops-cli/compare/v0.340.4...v0.340.5) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.6 ([#9637](https://github.com/dan-petty/devops-cli/issues/9637)) ([2b7ea2c](https://github.com/dan-petty/devops-cli/commit/2b7ea2c7ccfbc676c059163575f7fff7056a10d5))
+* **roadmap:** make the maintenance pause skip scheduled roadmap ([#9627](https://github.com/dan-petty/devops-cli/issues/9627)) ([1e4d44d](https://github.com/dan-petty/devops-cli/commit/1e4d44d6f682533a9a88fd6a5151ce16d7b3f8f4))
+* **roadmap:** make the maintenance pause skip scheduled roadmap runs ([1e4d44d](https://github.com/dan-petty/devops-cli/commit/1e4d44d6f682533a9a88fd6a5151ce16d7b3f8f4))
+* **security:** renew the 4 Trivy config ignore entries to 2027-03-12 ([#9630](https://github.com/dan-petty/devops-cli/issues/9630)) ([5b69ea0](https://github.com/dan-petty/devops-cli/commit/5b69ea030243a4c2d6c6c99f461a11aeb1e9b3a5)), closes [#9386](https://github.com/dan-petty/devops-cli/issues/9386)
+* **telemetry:** drop cli.error, which repeats error.message ([#9629](https://github.com/dan-petty/devops-cli/issues/9629)) ([beebb37](https://github.com/dan-petty/devops-cli/commit/beebb3729b2aea317bea46576a16005391fd2701))
+
 ## [0.340.4](https://github.com/dan-petty/devops-cli/compare/v0.340.3...v0.340.4) (2026-12-12)
 
 
