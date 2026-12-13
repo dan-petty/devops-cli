@@ -145,7 +145,7 @@ dev = [
     "deptry==0.25.1",
     "mutmut==3.10.0",
     "syrupy==7.0.4",
-    "ast-grep-cli==0.51.3",
+    "ast-grep-cli==0.51.4",
     "time-machine==3.6.0",
     "fakeredis[valkey]==2.41.0",
     "types-docker==7.2.0.20261204",
