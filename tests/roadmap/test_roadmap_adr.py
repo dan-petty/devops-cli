@@ -670,6 +670,47 @@ def test_the_census_rejections_replay(
     assert rejects(_real_adr(number), *tool_names) is rejected
 
 
+# The tools that the chosen option of ADR 0071 or ADR 0072 uses, and the tools in use that the
+# reason of a rejected option names (#9643). "MCP server" keeps the subject of the option that
+# rejects the brain role in the existing server off the tool.
+_NEW_RECORD_TOOLS: dict[int, tuple[str, ...]] = {
+    71: (
+        "Valkey",
+        "valkey-devops",
+        "valkey-roadmap",
+        "gidgethub",
+        "deps.dev",
+        "SPDX",
+        "git",
+        "Argo Workflows",
+    ),
+    72: (
+        "valkey-roadmap",
+        "Valkey",
+        "MCP",
+        "MCP server",
+        "FastMCP",
+        "Qdrant",
+        "k8up",
+        "restic",
+        "gitleaks",
+        "LiteLLM",
+        "Open WebUI",
+        "Argo CD",
+        "Grafana",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("number", "tool"),
+    [(number, tool) for number, tools in _NEW_RECORD_TOOLS.items() for tool in tools],
+)
+def test_new_records_reject_no_tool_that_a_chosen_option_uses(number: int, tool: str) -> None:
+    """ADR 0071 and ADR 0072 refuse no tool that their chosen option uses (#9643)."""
+    assert not rejects(_real_adr(number), tool)
+
+
 @pytest.mark.parametrize(
     ("adr", "tool_names", "rejected"),
     [

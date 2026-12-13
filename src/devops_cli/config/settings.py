@@ -1966,12 +1966,12 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 
 
 class RoadmapBrainConfig(BaseModel):
-    """What the roadmap jobs read of the project brain (ADR 0023)."""
+    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     digest: Annotated[BrainDigestMode, Variable()] = Field(
-        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0023 section 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
+        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
         default=DEFAULT_ROADMAP_BRAIN_DIGEST,
     )
     mode: Annotated[RowMode, Variable()] = Field(

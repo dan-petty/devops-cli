@@ -1,5 +1,5 @@
 """The brain index of one repository in `valkey-roadmap`: its keys, its writes and its reads
-(#4676, ADR 0023 section 3).
+(#4676, ADR 0072 item 1).
 
 `RepoRef` builds each key (ADR 0022 section 5), so each holds the schema version `v1` and the
 repository, and the ACL pattern `roadmap:v1:brain-*` of the user `brain` matches each:
@@ -27,7 +27,7 @@ command and the entry stays: a late copy of an issue from before its last check 
 GitHub holds the durable copy, so in each other case the block replaces the entry.
 
 **Fail soft.** Each command goes through the breaker of the tier. While the store does not
-answer, a read gives None and a write does not occur, with no error (ADR 0023 section 2).
+answer, a read gives None and a write does not occur, with no error (ADR 0071 item 4).
 
 **Reads of entries.** `items` and `tools` read the hashes of items and tools whole, as the brain
 digest of the alternatives check reads them (#4682). `held_entry` reads one item whole, with the

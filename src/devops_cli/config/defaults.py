@@ -713,10 +713,9 @@ DEFAULT_VALKEY_CACHE_BREAKER_COOLDOWN_SECONDS: float = 60.0
 # 2026-10-29: a loopback connect took at most 0.6 ms, and a connect to a Service on another node
 # of the homelab took at most 0.4 ms, so the bound is more than 400 times the slowest connect.
 DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS: float = 0.25
-# The project brain in the cache Valkey (#4668, ADR 0023 section 2). A value whose encoded form is
-# over this bound stays in the in-process tier: ADR 0023 section 2 sets 1 MiB. A record of a
-# shared snapshot keeps both its JSON and its zlib form under it, so a reader expands no value
-# past it.
+# The project brain in the cache Valkey (#4668, ADR 0071 item 3). A value whose encoded form is
+# over this bound of 1 MiB stays in the in-process tier. A record of a shared snapshot keeps both
+# its JSON and its zlib form under it, so a reader expands no value past it.
 DEFAULT_BRAIN_VALUE_MAX_BYTES: int = 1_048_576
 # The entries of the in-process tier of one tiered mapping. A PyPI fact holds about 1 KB, so a
 # full tier holds about 1 MB.
@@ -1183,10 +1182,10 @@ DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
 DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS: RowMode = "plan"
 # Whether the alternatives check reads the brain digest of an item before its model call (#4682).
 # The digest makes no decision and a brain that does not answer gives an empty digest, so it
-# starts `on` (ADR 0023 section 1).
+# starts `on` (ADR 0071 item 1).
 BrainDigestMode = Literal["off", "on"]
 DEFAULT_ROADMAP_BRAIN_DIGEST: BrainDigestMode = "on"
-# Brain daily upkeep settings and hard ceilings (#4687, ADR 0023, ADR 0048).
+# Brain daily upkeep settings and hard ceilings (#4687, ADR 0072 item 6, ADR 0048).
 DEFAULT_ROADMAP_BRAIN_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD: float = 0.10
 DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD: float = 0.05

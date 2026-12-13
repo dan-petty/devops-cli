@@ -1,4 +1,4 @@
-"""The proposal queue of the project brain in `valkey-roadmap` (#4671, ADR 0023).
+"""The proposal queue of the project brain in `valkey-roadmap` (#4671, ADR 0072 item 3).
 
 The brain index (`devops_cli.roadmap.brain_index`) holds the findings of the alternatives check.
 An agent that finds a cross-item insight, a tool decision or a checked reference implementation
@@ -25,8 +25,10 @@ proposal with a source link is accepted and gets its durable insight. The transa
 and the reason on the proposal hash and one `brain-events` entry with the reason, which is the
 audit trail of the brain.
 
-**Fail soft.** Each command goes through the breaker of the tier. While the store does not
-answer, a write gives None and a read gives None, with no error (ADR 0023 section 2).
+**Fail soft.** Each command goes through the breaker of the tier (ADR 0071 item 3). While the
+store does not answer, a read gives None, with no error. A write also gives None, with no error,
+until #9691. ADR 0072 item 3 makes a failed write an error to the writer, and #9691 moves this
+queue to that rule.
 """
 
 from __future__ import annotations
