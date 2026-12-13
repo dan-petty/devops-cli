@@ -395,6 +395,10 @@ class ApplyReport(BaseModel):
     )
     started: datetime = Field(description="When the apply started, in UTC")
     duration_seconds: float = Field(description="How long the apply took")
+    changed: int = Field(
+        default=0, description="The tasks that changed on the hosts, over every run of the apply"
+    )
+    retries: int = Field(default=0, description="The retries that the apply made on the hosts")
     folder: str | None = Field(
         default=None,
         description="The folder of the runner artifacts of the apply; none when no run started",

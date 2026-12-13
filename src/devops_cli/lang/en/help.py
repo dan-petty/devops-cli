@@ -1816,11 +1816,29 @@ class RoadmapCommandHelp:
     step_infra_apply_commit: str = "Merge commit SHA of the pull request to apply."
     step_infra_apply_playbook: str = "Playbook to apply (default: site.yaml)."
     step_infra_apply_dry_run: str = "Make no network request and change nothing."
+    step_infra_apply_phase: str = (
+        "The phase of a runner Job, with --work: prepare (the clone and the check of the commit, "
+        "with no code of the clone), agent (the plan and the apply on the clone, with no GitHub "
+        "call) or publish (the comment, the failure issue and the result line). Without it, one "
+        "process runs the plan and the apply on the configured checkout."
+    )
+    step_infra_apply_work: str = (
+        "The run folder of a phase: work/ for the clone and the commit, out/ for the plan and the "
+        "apply report."
+    )
     step_infra_plan: str = (
         "Plan an open infra pull request and post or update its marked comment (#5129)."
     )
     step_infra_plan_pull: str = "Number of the pull request to plan."
     step_infra_plan_head: str = "Commit SHA of the pull request head."
+    step_infra_plan_phase: str = (
+        "The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), "
+        "agent (the plan on the clone, with no GitHub call) or publish (the marked comment). "
+        "Without it, one process runs the plan on the configured checkout."
+    )
+    step_infra_plan_work: str = (
+        "The run folder of a phase: work/ for the clone and the commit, out/ for the plan."
+    )
     step_pages_health: str = (
         "Inspect GitHub Pages deployment health and internal 404 links (#5154)."
     )

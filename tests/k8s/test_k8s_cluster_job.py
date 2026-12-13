@@ -315,3 +315,129 @@ def test_two_runner_jobs_carry_distinct_instance_ids_on_every_phase_container() 
         ids_by_job.append(expected)
 
     assert ids_by_job[0] != ids_by_job[1]
+
+
+INFRA_ROWS = [ServiceRow.INFRA_PLAN, ServiceRow.INFRA_APPLY]
+OTHER_ROWS = [
+    ServiceRow.DOCS_AUDIT,
+    ServiceRow.IMPLEMENT,
+    ServiceRow.FIX_CHECKS,
+    ServiceRow.FIX_CONFLICT,
+]
+
+
+def _unit(row: ServiceRow) -> RunnerUnit:
+    """A runner unit of `row` with the args of its command."""
+    command = {
+        ServiceRow.INFRA_PLAN: ("infra-plan", "--head", "main"),
+        ServiceRow.INFRA_APPLY: ("infra-apply", "--commit", "a" * 40),
+    }.get(row, (str(row),))
+    return RunnerUnit(
+        row=row,
+        repo=REPO,
+        item=42,
+        args=("roadmap", "step", *command, "--repo", REPO.display, "--pull", "42"),
+        size=RUNNER_SIZES[0],
+        name=f"devops-cli-{row}-job-x",
+        deadline=7200,
+    )
+
+
+def _infra_job(row: ServiceRow) -> dict[str, Any]:
+    return runner_job(phase_cronjob_template(RUNNER_TEMPLATE), _unit(row))
+
+
+@pytest.mark.parametrize("row", INFRA_ROWS, ids=[str(row) for row in INFRA_ROWS])
+def test_only_the_agent_of_an_infra_row_mounts_the_infra_ssh_key(row: ServiceRow) -> None:
+    """`runner_job` adds Secret `infra-ssh-key` with mode 0400, which is optional, mounts it read
+    only at `/home/devops/.ssh` in `agent`, and sets the key path on `agent` only (#9286)."""
+    job = _infra_job(row)
+    pod_spec = job["spec"]["template"]["spec"]
+    containers = _containers(job)
+
+    assert [volume for volume in pod_spec["volumes"] if volume["name"] == "infra-ssh-key"] == [
+        {
+            "name": "infra-ssh-key",
+            "secret": {"secretName": "infra-ssh-key", "defaultMode": 0o400, "optional": True},
+        }
+    ]
+    assert {
+        name: [
+            mount for mount in container.get("volumeMounts", []) if mount["name"] == "infra-ssh-key"
+        ]
+        for name, container in containers.items()
+    } == {
+        "prepare": [],
+        "agent": [{"name": "infra-ssh-key", "mountPath": "/home/devops/.ssh", "readOnly": True}],
+        "publish": [],
+    }
+    assert {
+        name: _env(container).get("ANSIBLE_SSH_PRIVATE_KEY_FILE", "")
+        for name, container in containers.items()
+    } == {
+        "prepare": "",
+        "agent": "/home/devops/.ssh/id_ed25519",
+        "publish": "",
+    }
+
+
+@pytest.mark.parametrize("row", OTHER_ROWS, ids=[str(row) for row in OTHER_ROWS])
+def test_another_row_holds_no_infra_ssh_key(row: ServiceRow) -> None:
+    """No other runner row has the key volume, a mount of it or the variable (#9286)."""
+    job = runner_job(phase_cronjob_template(RUNNER_TEMPLATE), _unit(row))
+    pod_spec = job["spec"]["template"]["spec"]
+
+    assert [volume["name"] for volume in pod_spec.get("volumes", [])] == []
+    assert [
+        mount["name"]
+        for container in _containers(job).values()
+        for mount in container.get("volumeMounts", [])
+    ] == []
+    assert [
+        entry["name"]
+        for container in _containers(job).values()
+        for entry in container.get("env", [])
+        if entry["name"] == "ANSIBLE_SSH_PRIVATE_KEY_FILE"
+    ] == []
+
+
+@pytest.mark.parametrize("row", INFRA_ROWS, ids=[str(row) for row in INFRA_ROWS])
+def test_the_pod_of_an_infra_row_carries_the_ssh_egress_label(row: ServiceRow) -> None:
+    """The pod of an infra row carries `roadmap.devops-cli/egress: infra-ssh`, and the pod of
+    another row carries no such label (#9286)."""
+    infra = _infra_job(row)
+    other = runner_job(phase_cronjob_template(RUNNER_TEMPLATE), _unit(ServiceRow.DOCS_AUDIT))
+
+    assert (
+        infra["spec"]["template"]["metadata"]["labels"]["roadmap.devops-cli/egress"],
+        "roadmap.devops-cli/egress" in other["spec"]["template"]["metadata"]["labels"],
+    ) == ("infra-ssh", False)
+
+
+def test_the_labels_of_the_infra_pod_match_the_ssh_egress_policy() -> None:
+    """The labels of the pod of an infra-plan Job match the `podSelector` of NetworkPolicy
+    `runner-infra-ssh-egress`, which admits TCP 22 to the nodes (#9286)."""
+    import yaml
+
+    from tests.support.paths import REPO_ROOT
+
+    policies = yaml.safe_load_all(
+        (REPO_ROOT / "k8s" / "devops" / "networkpolicy-infra.yaml").read_text(encoding="utf-8")
+    )
+    policy = next(
+        each for each in policies if each["metadata"]["name"] == "runner-infra-ssh-egress"
+    )
+    labels = _infra_job(ServiceRow.INFRA_PLAN)["spec"]["template"]["metadata"]["labels"]
+
+    assert policy["spec"]["podSelector"]["matchLabels"] == {
+        "roadmap.devops-cli/egress": "infra-ssh"
+    }
+    assert all(
+        labels[key] == value for key, value in policy["spec"]["podSelector"]["matchLabels"].items()
+    )
+    assert policy["spec"]["egress"] == [
+        {
+            "to": [{"ipBlock": {"cidr": "192.168.1.0/24"}}],
+            "ports": [{"protocol": "TCP", "port": 22}],
+        }
+    ]

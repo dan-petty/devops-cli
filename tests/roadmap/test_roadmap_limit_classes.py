@@ -176,6 +176,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "guard",
         "the most bytes of the docs-audit groups that publish reads as data (#9270)",
     ),
+    "CONST_ROADMAP_INFRA_OUTPUT_MAX_BYTES": (
+        "guard",
+        "the most bytes of the output of an infra row that publish reads as data (#9286)",
+    ),
     "CONST_ROADMAP_PAGES_HEALTH_LYCHEE_TIMEOUT_SECONDS": (
         "kept",
         "the lychee default for one request; a Pages server answers in less than 1 s (#8889)",

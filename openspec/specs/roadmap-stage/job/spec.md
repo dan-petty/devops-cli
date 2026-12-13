@@ -289,7 +289,7 @@ The job grade report and the panels of the job grades SHALL read the result line
 
 #### Scenario: The runner Jobs that write a result line
 - **WHEN** the runner Jobs of the namespace `devops` run
-- **THEN** of the runner Jobs, only the docs-audit Job writes a result line, from `prepare` and `publish` (#8889)
+- **THEN** of the runner Jobs, the docs-audit Job writes a result line from `prepare` and `publish`, and the infra-apply Job writes its `infra_apply` line from `publish` (#8889, #9286)
 
 ### Requirement: The stage Job writes one result line for its attempt after its check-in
 `devops roadmap stage --job-item` SHALL write the result line of its attempt as one JSON line to stderr. The Job SHALL write the line after its check-in, when the check-in found the check-out of the Job or no check-out named the Job at its start. An attempt that exits 75 SHALL write its line, when the check-out still names the Job or named none at its start. When the check-in of a Job that the check-out named at its start finds no check-out or fails, the Job SHALL write no result line.

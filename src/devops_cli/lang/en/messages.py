@@ -4557,6 +4557,8 @@ class RoadmapMessages:
         "and exits 0."
     )
     docs_audit_phase_needs_work: str = "A phase of docs-audit runs only with --work <folder>."
+    infra_plan_phase_needs_work: str = "A phase of infra-plan runs only with --work <folder>."
+    infra_apply_phase_needs_work: str = "A phase of infra-apply runs only with --work <folder>."
     # `devops roadmap inbox` (#2915).
     inbox_title: str = (
         "Waiting for an agent or a person in {repo}. The age is the time since the last update."

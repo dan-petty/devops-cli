@@ -25,7 +25,7 @@ from devops_cli.server.routes.webhooks import (
     roadmap_consumer,
 )
 from tests.support.fakes.kubernetes import FakeCluster
-from tests.support.job_templates import cronjob_template
+from tests.support.job_templates import phase_cronjob_template
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
@@ -44,7 +44,7 @@ def _sign(payload: bytes, secret: str = SECRET) -> str:
 
 @pytest.fixture
 def fake_cluster(cluster: FakeCluster) -> FakeCluster:
-    cluster.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
+    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
     return cluster
 
 

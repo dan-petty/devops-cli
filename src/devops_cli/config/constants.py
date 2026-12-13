@@ -4225,6 +4225,16 @@ CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
 # checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+# The phases of the infra rows (#9286): `prepare` clones the infra repository into `work/infra` and
+# writes the commit and the origin hold to `work/infra-state.json`. The agent phase writes
+# `out/infra-plan.json` or `out/infra-apply.json`, which `publish` reads as data.
+CONST_ROADMAP_INFRA_CLONE_DIRNAME: Final[str] = "infra"
+CONST_ROADMAP_INFRA_STATE_FILE: Final[str] = "infra-state.json"
+CONST_ROADMAP_INFRA_PLAN_OUTPUT_FILE: Final[str] = "infra-plan.json"
+CONST_ROADMAP_INFRA_APPLY_OUTPUT_FILE: Final[str] = "infra-apply.json"
+# The most bytes that `publish` of an infra row reads of its output. A plan record holds every host
+# and task, so the 1 MiB limit of the other JSON outputs is too small, as it is for docs-audit.
+CONST_ROADMAP_INFRA_OUTPUT_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The limits of the lychee run of `pages-health` (#8889). The run checks only the links of the site
 # host, and on 2026-12-12 lychee 0.24.2 checked the 165 sitemap pages of devops-cli in 17 s. A
 # request that gets no answer in the timeout is a lychee error, not a 404, so the retries only

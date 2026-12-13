@@ -32,7 +32,7 @@ from devops_cli.roadmap.job_launcher import launch
 from devops_cli.roadmap.job_probe import probe_units, run_job_probe
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.kubernetes import FakeCluster, api_exception
-from tests.support.job_templates import cronjob_template
+from tests.support.job_templates import cronjob_template, phase_cronjob_template
 
 REPO = "example-org/app"
 INFRA_REPO = "example-org/infra"
@@ -59,7 +59,7 @@ def gauges() -> None:
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
     cluster.custom_objects.objects[CRONJOBS] = [
-        cronjob_template(RUNNER_TEMPLATE),
+        phase_cronjob_template(RUNNER_TEMPLATE),
         cronjob_template(STAGE_TEMPLATE),
     ]
     return cluster
@@ -263,7 +263,7 @@ def test_a_failed_create_of_one_kind_does_not_stop_the_other_kinds(
 
 
 def test_a_missing_stage_cronjob_leaves_the_six_runner_kinds_probed(kube: FakeCluster) -> None:
-    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
+    kube.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
 
     with pytest.raises(ClusterJobError, match=STAGE_TEMPLATE.cronjob):
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
@@ -287,7 +287,7 @@ def test_a_stage_cronjob_with_no_deadline_leaves_the_six_runner_kinds_probed(
 ) -> None:
     stage = cronjob_template(STAGE_TEMPLATE)
     del stage["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
-    kube.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE), stage]
+    kube.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE), stage]
 
     with caplog.at_level(logging.ERROR), pytest.raises(ClusterJobError, match="activeDeadline"):
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
@@ -301,7 +301,7 @@ def test_a_stage_cronjob_with_no_deadline_leaves_the_six_runner_kinds_probed(
 def test_a_runner_cronjob_with_no_pod_template_fails_the_runner_kinds_only(
     kube: FakeCluster,
 ) -> None:
-    runner = cronjob_template(RUNNER_TEMPLATE)
+    runner = phase_cronjob_template(RUNNER_TEMPLATE)
     del runner["spec"]["jobTemplate"]["spec"]["template"]
     kube.custom_objects.objects[CRONJOBS] = [runner, cronjob_template(STAGE_TEMPLATE)]
 
