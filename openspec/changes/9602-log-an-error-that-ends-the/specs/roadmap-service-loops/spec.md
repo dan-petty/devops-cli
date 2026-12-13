@@ -26,21 +26,30 @@ The poll loop SHALL read the stop event before it polls, so a loop that starts w
 
 ### Requirement: The read of the rows state retries an unexpected error
 
-An `Exception` that the read of the state raises, other than a `DevOpsCLIError`, SHALL NOT end the Lease task at once. The Service SHALL log it at ERROR with its trace and its kind, SHALL read the state again after `lease.timing.retry`, and SHALL start no row until a read returns.
+An `Exception` that the read of the state raises, other than a `DevOpsCLIError`, SHALL NOT end the Lease task. The Service SHALL log it at ERROR with its trace and its kind, SHALL read the state again after `lease.timing.retry`, and SHALL start no row until a read returns.
 
 #### Scenario: A fake read raises RuntimeError once
 
 - **WHEN** a test runs the Lease task with a fake lease and a fake read of the state that raises `RuntimeError` on its first call, and sets the stop event and returns on its second call
 - **THEN** the log of `devops_cli.server.service` holds one ERROR record with `exc_info` set, the fake read was called twice, no row started, and the task ended at the stop event
 
-### Requirement: The read of the rows state ends the rows when its window passes
+### Requirement: The Lease is renewed while the read of the rows state runs
 
-A read that still fails when `lease.timing.renew_deadline` has passed since the first read started SHALL start no row, SHALL end the Lease task, and SHALL leave `/healthz` unhealthy until the container starts again. The last record of that read SHALL name that outcome.
+The Lease task SHALL renew the Lease from the time that the pod takes it, so the Lease stays renewed while the read of the state runs and while it is tried again.
 
-#### Scenario: The read keeps failing
+#### Scenario: The fake read fails and the fake keep runs
 
-- **WHEN** the fake read raises on every call, the fake clock moves by the seconds of each wait, and the `LeaseTiming` of the fake lease has a `renew_deadline` that the second wait reaches
-- **THEN** each failed read writes one ERROR record with `exc_info` set, the last record names that the rows do not start, the fake read was called twice, the Lease task ended, and `/healthz` reports unhealthy
+- **WHEN** the fake read raises on its first call and the fake `keep` of the lease records that it started
+- **THEN** the fake `keep` has started when the second read runs, and it is not done until the task ends
+
+### Requirement: A loss of the Lease during the read starts no row
+
+When the Lease is lost while the read of the state runs or is tried again, the Lease task SHALL start no row, SHALL log the loss of the Lease, and SHALL end, so `/healthz` reports unhealthy until the container starts again.
+
+#### Scenario: The fake keep returns while the read fails
+
+- **WHEN** the fake `keep` returns at once, and the fake read raises on every call
+- **THEN** no row started, the log holds the record of the loss of the Lease, the Lease task ended, and `/healthz` reports unhealthy
 
 ### Requirement: A DevOpsCLIError of the read is not retried
 

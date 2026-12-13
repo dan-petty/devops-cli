@@ -25,8 +25,11 @@ no record.
 
 - An error of the poll or of the read of the state leaves one ERROR record with its trace and its
   kind, and the loop runs again.
-- A loop that cannot go on ends the way the Service already ends it: the rows task ends, `/healthz`
-  fails, and the kubelet starts the container again.
+- The Lease task keeps running after an error of the read, and the Lease stays renewed while the
+  read is tried again, so no other pod takes the Lease and no pod starts a row without it.
+- A read that fails with a `DevOpsCLIError`, and a loss of the Lease, end the task the way the
+  Service already ends it: the rows task ends, `/healthz` fails, and the kubelet starts the
+  container again.
 
 ## Non-Goals
 
@@ -62,98 +65,98 @@ The poll at the start stays, because the stop is not set when `_start_rows` make
 (`:1044`). `_stop_rows` cancels the task (`:1107-1108`) and `drain_and_stop` cancels and awaits it
 (`:1259-1264`), so a stop still ends the loop at once.
 
-### 3. The read of the state retries for the window of the renew deadline
+### 3. The Lease is renewed while the read runs and is tried again
 
-The read runs again after `lease.timing.retry` for an error that is no `DevOpsCLIError`, and the
-attempts stop when `lease.timing.renew_deadline` has passed since the read started:
+`_hold_rows` starts `lease.keep()` as a child task right after `acquire`, so the Lease is renewed
+for as long as the task runs. The read of the state then runs in a worker thread, and a failure of it
+is logged and read again after `lease.timing.retry`:
 
 ```python
-async def _read_state_for_rows(self, lease: LeaseHolder) -> bool:
-    deadline = self.clock() + timedelta(seconds=lease.timing.renew_deadline)
-    while True:
+async def _read_state_for_rows(self, lease: LeaseHolder, keeper: asyncio.Task[None]) -> bool:
+    while not keeper.done() and not self._stop_event.is_set():
         try:
             await asyncio.to_thread(self._read_state)
-            return True
+            return not keeper.done()
         except DevOpsCLIError as error:
             logger.error(MESSAGES.serve.rows_start_failed.format(...), exc_info=True)
             return False
         except Exception as error:
-            if self.clock() >= deadline:
-                logger.error(MESSAGES.serve.rows_read_stopped.format(...), exc_info=True)
-                return False
             logger.error(MESSAGES.serve.rows_read_failed.format(...), exc_info=True)
         await self.sleep_func(lease.timing.retry)
-        if self._stop_event.is_set():
-            return False
+    return False
 ```
 
-`_hold_rows` keeps its shape and returns when the helper returns False:
+`_hold_rows` keeps the order of its steps:
 
 ```python
 await lease.acquire()
 if self._stop_event.is_set():
     return
-if not await self._read_state_for_rows(lease):
-    return
-if self._stop_event.is_set():
-    return
-self._start_rows()
-await lease.keep()
+keeper = asyncio.create_task(lease.keep(), name="service-rows-lease-keep")
+try:
+    if await self._read_state_for_rows(lease, keeper) and not self._stop_event.is_set():
+        self._start_rows()
+        await keeper
+finally:
+    keeper.cancel()
+if keeper.done():
+    await keeper  # raises the error of `keep`, if it ended with one
+    logger.error(MESSAGES.serve.rows_lease_lost.format(...))
+    self._stop_rows()
 ```
 
-The window is `renew_deadline` (10 s, `src/devops_cli/config/constants.py:2033`) and not `duration`
-(15 s, `:2034`) because `keep` already treats `renew_deadline` as the time after which the holder
-must stop its work (`src/devops_cli/k8s/lease.py:119-128`). So the read never starts a row after the
-time at which the Lease holder of this code gives up.
+The `finally` cancels `keep` when the task ends or an outer cancel arrives (`drain_and_stop` cancels
+the rows task, `:1259-1264`), so no renewal runs after the task. A `keep` that returns before the
+cancel means that the pod lost the Lease: the read loop stops, no row starts, and the task logs the
+loss and stops the rows, as it does today after `keep` returns. A `DevOpsCLIError` of the read ends
+the task with `keeper` still running, so the `finally` cancels it and the Lease ends 15 s after the
+last renewal, as it does today.
 
-`timedelta` joins the `datetime` import of the module (`:14`). `self.clock()` is the wall clock seam
-of the manager (`:888`), and a test moves it with a fake clock that its `sleep_func` advances. Each
-failed attempt writes one record: the retry record names the wait, and the last attempt writes
-`rows_read_stopped` in place of the retry record, so one failure gives one record.
+This also renews the Lease during the first read. Today `keep` starts after the read, and the read
+of a cluster volume takes tens of seconds (the comment at `:1076-1078`), so a slow read can already
+let another pod take the Lease. The change fixes that with the same child task.
 
-### 4. The three messages of `ServeMessages`
+### 4. The two messages of `ServeMessages`
 
-Beside `rows_start_failed` (`src/devops_cli/lang/en/messages.py:2743`):
+Beside `rows_start_failed` (`src/devops_cli/lang/en/messages.py`):
 
 - `poll_failed`: "A poll of the Service raised an error, so the next poll runs in {seconds} s:
   {kind}: {error}"
 - `rows_read_failed`: "The Service holds the Lease {lease} but could not read the state of its rows:
   {kind}: {error}. It reads the state again in {seconds} s."
-- `rows_read_stopped`: "The Service holds the Lease {lease} but could not read the state of its rows
-  for {seconds} s, so no row starts and /healthz reports unhealthy until the container starts again:
-  {kind}: {error}"
 
 Each call passes `exc_info=True`, so `TRY400` passes and the trace reaches the log.
 
 ## Rejected alternatives
 
-- **An unbounded retry of the read.** The issue asks the Lease task to keep running. Evidence
-  against it: `_start_rows` reads no field of the Lease (`:1034-1045`), the Lease lasts 15 s
-  (`src/devops_cli/config/constants.py:2034`), and another pod takes a Lease that its holder did not
-  renew for that time (`src/devops_cli/k8s/lease.py:8-15`). A retry with no window neither renews the
-  Lease nor starts a row, so the pod reports healthy with no row (`is_healthy` is True while
-  `_rows_task` runs and `_rows_started` is False, `:1221-1239`) while another pod runs the rows, and
-  a later read that returns would start the rows of a pod that holds no Lease. That breaks the
-  requirement "One pod of the Service holds the rows" of `roadmap-service-deployment`.
+- **A retry of the read with a time limit that ends the Lease task.** #9602 asks the Lease task to
+  keep running, and no owner comment chose a limit, so the plan builds no limit. The renewal in a
+  child task keeps the Lease with the pod during the retry, which the limit would protect.
+- **A retry of the read with no renewal.** `_start_rows` reads no field of the Lease, the Lease lasts
+  15 s, and another pod takes a Lease that its holder did not renew for that time
+  (`src/devops_cli/k8s/lease.py:8-15`). A later read that returns would start the rows of a pod
+  that holds no Lease. That breaks the requirement "One pod of the Service holds the rows" of
+  `roadmap-service-deployment`.
 - **Catch only `DevOpsCLIError` in the poll loop.** The plan probe showed that a `KeyError` from
   `_poll` ends the task with no record, so this keeps the defect.
 - **Start the rows after a read that failed.** The read removes the clone of each retired lane and
   reads the ledger of the failures (`:1076-1079`), so a row would run on a stale clone and a stale
   ledger.
 - **A supervisor task or a library.** The alternatives check of the issue gives the verdict `none`,
-  and the local guard is 2 `try`/`except` blocks with 3 messages.
+  and the local guard is 2 `try`/`except` blocks, 1 child task and 2 messages.
 
 ## Risks / Trade-offs
 
-- A read that fails on every attempt ends the rows task within 10 s, and the kubelet restarts the
-  container, so a volume that stays unreadable gives a restart loop → the ERROR records name the
-  error and the window, and a person repairs the volume. Today the same fault restarts the pod at
-  once with no record.
+- A read that fails on every attempt keeps the Lease with the pod and starts no row. `/healthz`
+  stays healthy for a pod that waits for its rows (`is_healthy` returns True while `_rows_started`
+  is False), so the kubelet does not restart the container. Each attempt logs one ERROR record with
+  its trace, each 2 s, so the cause is in the log. This is the behavior that #9602 asks for. A
+  person repairs the volume, and the next read starts the rows with no restart.
 - A poll that keeps failing logs one ERROR record for each interval (151 s by default), so the log
-  grows at the poll rate and not faster → the record names the kind and the error, so a repeat
-  reads as one cause.
-- The window counts from the start of the read, and a read that blocks in a worker thread uses it
-  up. A read that returns starts the rows, as today.
+  grows at the poll rate and not faster. The record names the kind and the error, so a repeat reads
+  as one cause.
+- A read that blocks in its worker thread blocks the Lease task, but not the renewal: `keep` runs
+  on the event loop in its own task.
 
 ## Migration Plan
 
@@ -162,7 +165,4 @@ setting or manifest changes, so no rollback step beyond the previous image.
 
 ## Open Questions
 
-- The issue asks the Lease task to keep running with no window. This plan bounds the retries at
-  `renew_deadline` for the reason under `## Rejected alternatives`. An owner who wants no window must
-  also decide how the pod renews the Lease while it reads, and that decision changes the two
-  requirements of `roadmap-service-loops` that name the retry and its window.
+None.
