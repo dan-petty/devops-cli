@@ -1799,10 +1799,7 @@ def _applied_proc(
 def _attempt_of(retry_state: RetryCallState) -> _GhAttempt | None:
     """The attempt that `retry_state` holds, or None when its call raised."""
     outcome = retry_state.outcome
-    if outcome is None or outcome.failed:
-        return None
-    attempt: _GhAttempt = outcome.result()
-    return attempt
+    return None if outcome is None or outcome.failed else outcome.result()
 
 
 def _attempt_wait(retry_state: RetryCallState) -> float:
