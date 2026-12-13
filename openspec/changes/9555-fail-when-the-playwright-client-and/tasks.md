@@ -19,7 +19,10 @@
 - [ ] 3.2 Replace the bullet "The release." of the Browser server section of `docs/CLUSTER.md` with the corrected text: the client and the server must have the same major and minor release of Playwright, the rule applies in the two directions, the two pins are the client in `pyproject.toml` and the server in `k8s/bases/browser` of `dan-petty/infra`, Renovate merges each client update also when it is a minor or major update (#9307), each update of one of them gives HTTP 428 until the other one is live, and CronJob `browser-release-check` runs `devops k8s browser-check --in-cluster` every 15 minutes with alert `BrowserReleaseCheckFailing`. Do not write `waits for a person` or `update the server first`.
   - Verification: `$ ! rg -n 'waits for a person|update the server first' docs/CLUSTER.md`
   - Verification: `$ rg -n 'browser-release-check|BrowserReleaseCheckFailing' docs/CLUSTER.md`
-- [ ] 3.3 Validate the change artifacts.
+- [ ] 3.3 Name the new pod in the three texts that list the pods with the label `browser-client: "true"`. In the Access bullet of the Browser server section of `docs/CLUSTER.md`, add the pod of CronJob `browser-release-check` to the sentence that starts "The pods of `roadmap-service`". In `k8s/devops/networkpolicy-research.yaml`, add the same pod to the comment on lines 1-7 (the pods that call the browser server, and the pods that get neither port) and to the comment on lines 56-59 (the pods that the egress policy `browser-check-client` selects). Change comments only: no policy, selector or rule changes. The CronJob pod gets TCP 3000 through the existing selector of `browser-check-client`, so the new pod needs no new policy.
+  - Verification: `$ rg -n 'browser-release-check' docs/CLUSTER.md k8s/devops/networkpolicy-research.yaml`
+  - Verification: `$ git diff origin/main...HEAD -- k8s/devops/networkpolicy-research.yaml` shows comment lines only.
+- [ ] 3.4 Validate the change artifacts.
   - Verification: `$ uv run devops openspec validate 9555-fail-when-the-playwright-client-and --strict`
 
 ## 4. Integration checks

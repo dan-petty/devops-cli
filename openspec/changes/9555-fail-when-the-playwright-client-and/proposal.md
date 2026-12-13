@@ -10,6 +10,7 @@ Renovate auto-merges each update of the Playwright client pin (#9307), and the b
 - Add alert `BrowserReleaseCheckFailing` to the group `browser` of `k8s/devops/monitoring/prometheus-rules-values.yaml`. It fires when `kube_job_status_failed{namespace="devops", job_name=~"browser-release-check-.+"}` is above 0, so it needs no page fetch and detects the mismatch in the two directions.
 - Add the promtool cases of the alert to `tests/fixtures/prometheus_rules/browser_tests.yaml`: a failed Job fires, a Job of another name stays quiet, a Job with 0 failures stays quiet, and the alert clears after the failed Job series ends.
 - Add the row of `BrowserReleaseCheckFailing` to the Alerting table of `k8s/README.md` and to the Alerts table of the Browser server section of `docs/CLUSTER.md`.
+- Name the pod of the CronJob in the three texts that list the pods with the label `browser-client: "true"`: the Access bullet of the Browser server section of `docs/CLUSTER.md`, and the two comments of `k8s/devops/networkpolicy-research.yaml` (the header and the comment above `browser-check-client`). These are comment and document edits only, and no policy changes: the existing selector of `browser-check-client` already admits the new pod.
 - Replace the bullet "The release." of the Browser server section of `docs/CLUSTER.md`. Renovate merges each client update, also a minor or major update (#9307). The client and the server must have the same major and minor release in the two directions, and each update of one of them gives HTTP 428 until the other one is live. The bullet names the new CronJob and its alert.
 - The change carries a spec delta because the CronJob and the Prometheus alert are behavior that a consumer observes. It fits one pull request. It changes no dependency, no workflow, no `.github/renovate.json` rule and no path under `src/`.
 
@@ -29,6 +30,7 @@ None.
 - `k8s/devops/monitoring/prometheus-rules-values.yaml`.
 - `tests/fixtures/prometheus_rules/browser_tests.yaml`.
 - `k8s/README.md` and `docs/CLUSTER.md`.
+- `k8s/devops/networkpolicy-research.yaml` (two comments only, no policy change).
 - No code under `src/`, no dependency, no image pin, no workflow and no Renovate rule changes. `.github/renovate.json` keeps `automerge: true` and `platformAutomerge: true`.
 
 ## Feasibility
