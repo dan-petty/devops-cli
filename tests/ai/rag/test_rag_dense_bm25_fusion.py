@@ -1,10 +1,10 @@
-"""Server-side Qdrant dense + BM25 RRF fusion, mandatory visibility, and eval-gated alias (#4971)."""
+"""Server-side Qdrant dense + BM25 RRF fusion and mandatory visibility (#4971)."""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from qdrant_client import models as qmodels
@@ -13,10 +13,12 @@ from devops_cli.ai.rag import indexer as indexer_mod
 from devops_cli.ai.rag import retriever as retriever_mod
 from devops_cli.ai.rag.indexer import _build_chunk_point, _extract_collection_vector_size
 from devops_cli.ai.rag.models import CodeChunk
-from devops_cli.ai.rag.qdrant import QdrantClient, QdrantClientError, switch_rag_alias
+from devops_cli.ai.rag.qdrant import QdrantClient
 from devops_cli.ai.rag.retriever import SemanticRetriever
+from devops_cli.config.constants import CONST_RAG_RESULT_PAYLOAD_FIELDS
 from devops_cli.exceptions import ValidationError
-from tests.support.fakes.qdrant import FakeQdrantClient, serving_qdrant
+from devops_cli.telemetry.repo_context import repo_scope
+from tests.support.fakes.qdrant import serving_qdrant
 
 pytestmark = [
     pytest.mark.usefixtures("keyring_store"),
@@ -41,16 +43,6 @@ def test_indexer_and_retriever_do_not_import_client_bm25_or_fastembed() -> None:
 
     assert all("fastembed" not in name and "lexical" not in name for name in indexer_imports)
     assert all("fastembed" not in name and "lexical" not in name for name in retriever_imports)
-
-
-def test_retriever_resolves_only_devops_rag_collection(
-    qdrant: FakeQdrantClient, embedder: Any
-) -> None:
-    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder)
-
-    assert retriever._resolve_collections(None, None) == ["devops_rag"]
-    assert retriever._resolve_collections(None, "docs") == ["devops_rag"]
-    assert retriever._resolve_collections(None, "code") == ["devops_rag"]
 
 
 def test_collection_schema_defines_dense_bm25_hnsw_quantization_and_indexes() -> None:
@@ -110,12 +102,10 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
     with serving_qdrant(collections=["devops_rag"]) as served:
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
         retriever = SemanticRetriever(
-            qdrant=client,
-            embedder=embedder,
-            default_top_k=5,
-            default_score_threshold=0.35,
+            qdrant=client, embedder=embedder, collection="devops_rag", default_top_k=5
         )
-        retriever.search("_set_cached", language="python", category="code")
+        with repo_scope("org/a"):
+            retriever.search("_set_cached", language="python", category="code")
 
     queries = [
         (path, body)
@@ -125,7 +115,7 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
     assert len(queries) == 1
     path, body = queries[0]
     assert path == "/collections/devops_rag/points/query"
-    assert body["limit"] == 50
+    assert body["limit"] == 5
     assert body.get("score_threshold") is None
     assert body["query"] == {"rrf": {"k": 61}}
 
@@ -140,32 +130,36 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
     assert prefetches[0]["filter"] == prefetches[1]["filter"]
 
 
-def test_switch_rag_alias_blocks_below_eval_bar_and_updates_when_passing() -> None:
-    fake = FakeQdrantClient()
-    fake.aliases["devops_rag"] = "devops_rag_old"
-
-    with pytest.raises(QdrantClientError, match=r"0\.50"):
-        switch_rag_alias(
-            fake,
-            "devops_rag_new",
-            eval_result={"ndcg_at_10": 0.49, "exact_identifier_ndcg_at_10": 0.70},
+def test_the_retriever_sends_the_access_rule_nested_in_each_prefetch_and_the_result_fields_only(
+    embedder: Any,
+) -> None:
+    """A search for the task repository `org/a` over the real client: the `should` of the access
+    rule sits inside `must` of both prefetches, the narrowing conditions beside it, and the answer
+    holds the payload keys that the reader uses, not the whole payload."""
+    with serving_qdrant(collections=["devops_rag"]) as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        retriever = SemanticRetriever(
+            qdrant=client, embedder=embedder, collection="devops_rag", default_top_k=5
         )
-    assert fake.aliases["devops_rag"] == "devops_rag_old"
+        with repo_scope("org/a"):
+            retriever.search("_set_cached", project="org/a", language="python")
 
-    with pytest.raises(QdrantClientError, match=r"0\.65"):
-        switch_rag_alias(
-            fake,
-            "devops_rag_new",
-            eval_result={"ndcg_at_10": 0.55, "exact_identifier_ndcg_at_10": 0.64},
-        )
-    assert fake.aliases["devops_rag"] == "devops_rag_old"
-
-    switch_rag_alias(
-        fake,
-        "devops_rag_new",
-        eval_result={"ndcg_at_10": 0.55, "exact_identifier_ndcg_at_10": 0.68},
-    )
-    assert fake.aliases["devops_rag"] == "devops_rag_new"
+    body = _fused_query_body(served)
+    expected_filter = {
+        "must": [
+            {
+                "should": [
+                    {"key": "visibility", "match": {"value": "public"}},
+                    {"key": "project_name", "match": {"value": "org/a"}},
+                ]
+            },
+            {"key": "project_name", "match": {"value": "org/a"}},
+            {"key": "language", "match": {"value": "python"}},
+        ],
+        "must_not": [{"key": "default_excluded", "match": {"value": True}}],
+    }
+    assert [prefetch["filter"] for prefetch in body["prefetch"]] == [expected_filter] * 2
+    assert body["with_payload"] == {"include": list(CONST_RAG_RESULT_PAYLOAD_FIELDS)}
 
 
 def test_extract_collection_vector_size_supports_legacy_and_named_dense() -> None:
@@ -211,15 +205,78 @@ def test_upsert_named_dense_and_bm25_points_over_rest() -> None:
     assert point_vec["bm25"]["model"] == "qdrant/bm25"
 
 
-def test_qdrant_client_update_alias_creates_reassigns_and_raises_on_error() -> None:
-    with serving_qdrant(collections=["devops_rag_v1", "devops_rag_v2"]) as served:
-        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
-        assert client.update_alias("devops_rag", "devops_rag_v1") is True
-        assert served.aliases["devops_rag"] == "devops_rag_v1"
+def _fused_query_body(served: Any) -> dict[str, Any]:
+    """The JSON body of the one fusion query that the server received."""
+    (body,) = [
+        body
+        for method, path, body in served.bodies
+        if method == "POST" and path.endswith("/points/query")
+    ]
+    return cast(dict[str, Any], body)
 
-        assert client.update_alias("devops_rag", "devops_rag_v2") is True
-        assert served.aliases["devops_rag"] == "devops_rag_v2"
 
-        served.error_statuses = [400, 400]
-        with pytest.raises(QdrantClientError, match="Error updating alias"):
-            client.update_alias("devops_rag", "devops_rag_v3")
+def test_the_access_filter_is_nested_inside_both_prefetches_of_the_fusion_query() -> None:
+    """A `should` beside a `must`, or on the root of the query, is OR-merged with the `should` of
+    a prefetch (qdrant/qdrant#10594), so each prefetch holds the `should` inside its `must`."""
+    access = {
+        "any_of": [{"visibility": "public"}, {"project_name": "org/a"}],
+        "language": "go",
+        "must_not": {"default_excluded": True},
+    }
+    with serving_qdrant() as served:
+        QdrantClient(served.url, api_key="test-key", timeout=5.0).search_points(
+            "devops_rag", [0.1, 0.2, 0.3, 0.4], limit=5, filter_payload=access, query_text="retry"
+        )
+
+    body = _fused_query_body(served)
+    expected = {
+        "must": [
+            {
+                "should": [
+                    {"key": "visibility", "match": {"value": "public"}},
+                    {"key": "project_name", "match": {"value": "org/a"}},
+                ]
+            },
+            {"key": "language", "match": {"value": "go"}},
+        ],
+        "must_not": [{"key": "default_excluded", "match": {"value": True}}],
+    }
+    assert [prefetch["filter"] for prefetch in body["prefetch"]] == [expected, expected]
+    assert [prefetch["using"] for prefetch in body["prefetch"]] == ["dense", "bm25"]
+    assert "should" not in body.get("filter", {})
+
+
+def test_a_dense_only_search_sends_the_access_filter_as_the_query_filter() -> None:
+    access = {"any_of": [{"visibility": "public"}]}
+    with serving_qdrant() as served:
+        QdrantClient(served.url, api_key="test-key", timeout=5.0).search_points(
+            "devops_rag", [0.1, 0.2, 0.3, 0.4], limit=5, filter_payload=access
+        )
+
+    body = _fused_query_body(served)
+    assert body["filter"] == {
+        "must": [{"should": [{"key": "visibility", "match": {"value": "public"}}]}]
+    }
+    assert "prefetch" not in body
+
+
+def test_a_search_asks_for_the_listed_payload_keys_only() -> None:
+    with serving_qdrant() as served:
+        QdrantClient(served.url, api_key="test-key", timeout=5.0).search_points(
+            "devops_rag",
+            [0.1, 0.2, 0.3, 0.4],
+            limit=5,
+            query_text="retry",
+            with_payload=["file_path", "content"],
+        )
+
+    assert _fused_query_body(served)["with_payload"] == {"include": ["file_path", "content"]}
+
+
+def test_a_search_asks_for_the_whole_payload_by_default() -> None:
+    with serving_qdrant() as served:
+        QdrantClient(served.url, api_key="test-key", timeout=5.0).search_points(
+            "devops_rag", [0.1, 0.2, 0.3, 0.4], limit=5, query_text="retry"
+        )
+
+    assert _fused_query_body(served)["with_payload"] is True

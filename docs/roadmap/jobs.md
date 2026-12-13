@@ -12,8 +12,8 @@
 | intake | One batch of at most 5 candidates | The sweep; a new issue (#4540) | [Intake](intake.md) |
 | scoped intake | One issue | The router, for an event with a scoped update | [ADR 0017](../adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) |
 | metrics and the two status pages | All repositories | A schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | [Job success](job-success.md) |
-| `brain-daily`: repair, signals, consolidate and evaluate | All repositories of the brain | A schedule at 02:30 UTC each day | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
-| `brain-weekly`: aggregate and improve | All repositories of the brain | A schedule at 01:00 UTC each Monday | [ADR 0023](../adr/0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) |
+| `brain-daily`: repair, signals, consolidate and evaluate | The repository that `--repo` of WorkflowTemplate `roadmap-brain` names | A schedule at 02:30 UTC each day | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #9640 adds accept and review, and it widens the run to every scope |
+| `brain-weekly`: aggregate and curate (planned) | All repositories of the brain | A weekly schedule (planned) | [ADR 0072](../adr/0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md), item 6. #4693 |
 | `resolve` | At most 5 items of the repositories of the row | The schedule `15 */4 * * *` (UTC) | `openspec/specs/roadmap-resolve/spec.md` |
 | `split` | At most 2 stalled items | The schedule `30 */6 * * *` (UTC) | #4819 |
 | sweep | All repositories, or one repository for a hint | A schedule every 5 minutes; the router | #4574 |

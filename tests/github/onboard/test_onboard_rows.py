@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 import yaml
 
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.config.constants import (
     CONST_OPENSPEC_CONFIG_PATH,
     CONST_ROADMAP_WEBHOOK_EVENTS,
@@ -31,8 +32,10 @@ from devops_cli.github.onboard.routes import ROUTES
 from devops_cli.github.onboard.run import onboard_repository, render_report
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
+from tests.support.fakes.embeddings import FakeEmbedder
 from tests.support.fakes.github import github_json
 from tests.support.fakes.process import ProcessAnswer
+from tests.support.fakes.qdrant import seed_chunk
 from tests.support.github_repository import (
     CHECK_NAME,
     CLIENT_ID,
@@ -1028,6 +1031,59 @@ def test_a_confirmed_run_starts_the_pass_of_an_index_that_is_not_current(
     started = onboard_github.calls("ls-remote")
     assert [call.argv[-2] for call in started] == [f"https://github.com/{REPO}.git"]
     assert (_row(report, 15).state, report.failing) == (RowState.FAILED, False)
+
+
+def _hold_points(harness: OnboardHarness, category: str, *paths: str) -> None:
+    """Hold one point of `category` in the one RAG collection for each of `paths`, for REPO."""
+    for path in paths:
+        seed_chunk(
+            harness.qdrant,
+            FakeEmbedder(),
+            f"text of {path}\n",
+            collection=rag_collection_name(),
+            file_path=path,
+            category=category,
+            project_name=REPO,
+            visibility="public",
+        )
+
+
+def test_the_index_line_counts_the_code_and_the_docs_points_apart(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """The collection holds two code points and one docs point of REPO, and a docs point of
+    another repository. Each count reads its own category and its own repository (#9636)."""
+    _onboarded(onboard_github, config)
+    _hold_points(onboard_github, "code", "src/extra.py")
+    seed_chunk(
+        onboard_github.qdrant,
+        FakeEmbedder(),
+        "text of other\n",
+        collection=rag_collection_name(),
+        file_path="docs/other.md",
+        category="docs",
+        project_name="owner/other",
+    )
+
+    report = _run(onboard_github, only=frozenset({15}))
+
+    assert _row(report, 15).changes[0] == "indexed: present (code 2, docs 1)", render_report(report)
+
+
+def test_an_index_with_code_points_and_no_docs_points_is_partial(
+    onboard_github: OnboardHarness, config: Any
+) -> None:
+    """A repository whose docs are not indexed is not current, whatever its code count is."""
+    _onboarded(onboard_github, config)
+    onboard_github.qdrant.collections[rag_collection_name()] = [
+        point
+        for point in onboard_github.qdrant.collections[rag_collection_name()]
+        if point["payload"]["category"] == "code"
+    ]
+
+    report = _run(onboard_github, only=frozenset({15}))
+
+    assert _row(report, 15).changes[0] == "indexed: partial (code 1, docs 0)", render_report(report)
 
 
 # The merge settings of the baseline, which GitHub gives only to a token with Contents write
