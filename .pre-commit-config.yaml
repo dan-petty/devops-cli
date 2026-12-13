@@ -105,7 +105,7 @@ repos:
       # blocks (PLR1702). Running via `uv run --no-sync` keeps `uv.lock` as the single Ruff pin (#4776).
       - id: ruff-check
         name: ruff check
-        entry: timeout 10 env UV_MALWARE_CHECK=0 uv run --no-sync ruff check --config pyproject.toml --fix
+        entry: timeout 4 env UV_MALWARE_CHECK=0 uv run --no-sync ruff check --config pyproject.toml --fix
         language: unsupported
         types_or: [python, pyi, jupyter]
         require_serial: true
@@ -413,5 +413,22 @@ repos:
     hooks:
       - id: commitizen
         args: [--allow-abort, --message-length-limit, "72", --commit-msg-file]
+
+  # `commitizen-branch` is a local hook, because the hook of the commitizen repository passes the text
+  # `$PRE_COMMIT_TO_REF` to git when pre-commit sets no range. pre-commit sets none for the first
+  # push of a whole history to a remote that holds no ref (the seed of a Gitea repository, #9774):
+  # the range is then `origin/main..HEAD`. A range that holds no commit ends with the exit code 3
+  # of commitizen (no commit found): there is no commit to check, so the hook passes. Every other
+  # exit code of `cz check` fails the hook. This includes the exit code 124 of `timeout 6`, which
+  # ends a `cz` that hangs. The pre-push limits add up to 94 s, and the 25 s of the rest of a push
+  # keep the push under the 120 s of the agent shell (`tests/invariants/test_workflow_contracts.py`).
+  # The 6 s of this hook come from `ruff-check`, which the owner lowered from 10 s to 4 s (#9774).
+  - repo: local
+    hooks:
       - id: commitizen-branch
-        args: [--message-length-limit, "72", --rev-range, "origin/main..$PRE_COMMIT_TO_REF"]
+        name: commitizen check branch
+        entry: bash -c 'timeout 6 env UV_MALWARE_CHECK=0 uv run --no-sync cz check --message-length-limit 72 --rev-range "origin/main..${PRE_COMMIT_TO_REF:-HEAD}"; rc=$?; [ "$rc" -eq 3 ] && exit 0; exit "$rc"' --
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
