@@ -79,26 +79,32 @@ Kind: other. Reads: `k8s/devops/cronjob-repos-drift.yaml`. Changes: `k8s/devops/
 
 Kind: other. Reads: `docs/repos/onboard.md`, `docs/CLUSTER.md`, `docs/commands/repos.md`, `k8s/README.md`, `README.md`. Changes: `docs/repos/onboard.md`, `docs/CLUSTER.md`, `docs/commands/repos.md`, `k8s/README.md`, `README.md`.
 
-- [ ] 10.1 Change the row table and the modes of `docs/repos/onboard.md`, the drift Job of `docs/CLUSTER.md` and `k8s/README.md`, `docs/commands/repos.md`, and `README.md`: a new repository starts with an entry in `tf/github/<owner>` of dan-petty/infra (or `tf/github/<owner>-private` of dan-petty/homelab) and the apply that the owner approves, then the command runs the rows that stay
+- [ ] 10.1 Change the row table and the modes of `docs/repos/onboard.md`, the drift Job of `docs/CLUSTER.md` and `k8s/README.md`, `docs/commands/repos.md`, and `README.md`: a new repository starts with an entry in `tf/github/<owner>` or `tf/github/<owner>-private` of dan-petty/homelab, the merge of that pull request and `devops tf converge`, then the command runs the rows that stay
   - Verification: `$ uv run devops docs check`
+
+## 11. Let converge apply the environment and the workflow permissions
+
+Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `tests/tf/test_converge.py`. Changes: `src/devops_cli/config/constants.py`, `tests/tf/test_converge.py`, `SECURITY.md`, `openspec/specs/tf-github-agent-guard/spec.md`, `docs/adr/0046-an-agent-applies-the-github-settings-root-after-the-merge.md`.
+
+- [x] 11.1 Write the failing tests first in `tests/tf/test_converge.py`: a plan with a `create` and an `update` of `github_repository_environment` and `github_workflow_repository_permissions` passes the counts check, a `delete` or a replace of each still stops the run, and a `create` of `github_repository_webhook` stops the run before the apply
+  - Verification: `$ uv run pytest tests/tf/test_converge.py` fails on the base
+- [x] 11.2 Add the two types to `CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES`, name them in `SECURITY.md` and in the requirement "Converge command applies only a checked plan with allowed resource types" of `tf-github-agent-guard`, and add the `Fact out of date` lines to the `Status History` of ADR 0046
+  - Verification: `$ uv run pytest tests/tf tests/invariants/test_adr_records.py`
 
 ## Workflow follow-up
 
-- #7534: `devops gh api` refuses an agent's review of a pending deployment, before the first apply.
+- #7534 (closed): `devops gh api` refuses an agent's review of a pending deployment.
 - dan-petty/infra#240: the module `tf/modules/github-repository` with `tofu test` (mock provider), `tflint`, `trivy config` and a release (design D1 to D4).
-- dan-petty/homelab#642: the runner scale set of infra and its access to `tofu-state` (design D7).
-- dan-petty/infra#241: the public root `tf/github/dan-petty`, its checks and its workflow: the plan comment on a pull request, and the apply in environment `github-settings` (design D7).
-- dan-petty/infra#242: the import of the probe dan-petty/dotfiles.
-- dan-petty/infra#243: the import of the other public repositories, devops-cli last.
-- dan-petty/homelab#643: the private root `tf/github/dan-petty-private`, applied by the job of dan-petty/infra#241.
+- dan-petty/infra#514: the variables of the environment and the workflow permissions in the module. It needs section 11 of this change.
+- dan-petty/homelab#1267: the root stacks of `tf/github/dan-petty` with their checks. No workflow of dan-petty/infra plans or applies a root (design D7).
+- dan-petty/infra#242 and dan-petty/infra#243: the imports of the public repositories (devops-cli last) now go into the root of dan-petty/homelab#1267 (ADR 0063).
+- dan-petty/homelab#643: the private root `tf/github/dan-petty-private`, applied by `devops tf converge`.
 - dan-petty/homelab#359: the CI check of the private root, with `tflint`, `trivy config` and the secret check of design D6.
 - dan-petty/homelab#523: the read-only identity of the drift job for namespace `tofu-state`.
 - #5328: the drift job runs `tofu plan -detailed-exitcode -lock=false` on each root with the token of `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS` (design D7).
-- dan-petty/github-workflows#11: delete `templates/repository/github/repository.yaml.jinja`, `templates/github-repository.schema.json` and the questions `required_checks` and `code_coverage`, after the build pull request of this change.
+- dan-petty/github-workflows#11: after the build pull request of this change and after dan-petty/github-workflows#213 merges, delete what #213 leaves unused. The scope of #11 changes with #213.
 - #5325, dan-petty/infra#175 and dan-petty/infra#188: the Pages site, `github-pages` and the collaborators of devops-cli go into the public root.
 - dan-petty/homelab#360: the roots of retric-ai, split by visibility as for dan-petty.
 - Pending a person: the owner judges Trivy-config GIT-0001 ("Repository is public", CRITICAL) for each public repository of the root.
-- Pending a person: the owner creates the App `devops-settings-writer`, environment `github-settings` of infra with the owner as the required reviewer and the branch policy `main`, the secrets of the two Apps, and the fork approval `all_external_contributors` of infra (dan-petty/infra#241).
-- Pending a person: the owner runs the one-time script that creates ruleset `quality` from the `code_quality` and `code_coverage` rules of each live `main` ruleset (design D5).
-- Pending a person: the owner approves the apply of each import in `github-settings` after its plan comment says `N to import, 0 to add, 0 to change, 0 to destroy` (design D9).
+- Pending a person: delete the left-over repository hook 692250036 of devops-cli (`devops gh api -X DELETE repos/dan-petty/devops-cli/hooks/692250036`). `devops gh api` refuses an agent's write to `hooks/**`. This is a cleanup, not a block of the build.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

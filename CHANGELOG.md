@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.0](https://github.com/dan-petty/devops-cli/compare/v0.341.3...v0.342.0) (2026-12-13)
+
+
+### Features
+
+* **terraform:** allow environments and workflow permissions in converge ([#9752](https://github.com/dan-petty/devops-cli/issues/9752)) ([dbd3db3](https://github.com/dan-petty/devops-cli/commit/dbd3db3176e5e72ab048b8339de74c551c2714a8)), closes [#7497](https://github.com/dan-petty/devops-cli/issues/7497)
+
+
+### Bug Fixes
+
+* **k8s:** open the blocked paths of the MCP server tools ([#9736](https://github.com/dan-petty/devops-cli/issues/9736)) ([e8c06b8](https://github.com/dan-petty/devops-cli/commit/e8c06b8c3b34502110f0823d4730de15380c8023))
+
+## [0.341.3](https://github.com/dan-petty/devops-cli/compare/v0.341.2...v0.341.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** correct 3 false statements the merged-PR audit found ([#9745](https://github.com/dan-petty/devops-cli/issues/9745)) ([c78af31](https://github.com/dan-petty/devops-cli/commit/c78af3194d3bd724c755cf0cb2589d5496434960))
+
 ## [0.341.2](https://github.com/dan-petty/devops-cli/compare/v0.341.1...v0.341.2) (2026-12-13)
 
 

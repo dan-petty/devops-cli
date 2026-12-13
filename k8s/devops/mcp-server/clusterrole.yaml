@@ -27,3 +27,36 @@ subjects:
   - kind: ServiceAccount
     name: mcp-server
     namespace: devops
+---
+# k8s_logs reads pods/log (#9732). The RoleBinding below grants it in namespace devops only,
+# because a log line goes into the context of the model of each client of /planning/mcp. To
+# read the logs of another namespace, an environment adds a RoleBinding of this ClusterRole
+# in that namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mcp-server-pod-logs
+  labels:
+    app.kubernetes.io/name: mcp-server
+    app.kubernetes.io/part-of: devops-cli-stack
+rules:
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mcp-server-pod-logs
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: mcp-server
+    app.kubernetes.io/part-of: devops-cli-stack
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mcp-server-pod-logs
+subjects:
+  - kind: ServiceAccount
+    name: mcp-server
+    namespace: devops

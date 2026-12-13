@@ -2827,8 +2827,10 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {
         "github_repository",
+        "github_repository_environment",
         "github_repository_ruleset",
         "github_repository_vulnerability_alerts",
+        "github_workflow_repository_permissions",
     }
 )
 # The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local

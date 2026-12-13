@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.lang import HELP
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.kubectl_calls import (
@@ -187,6 +188,14 @@ def test_the_deadline_stops_a_slow_probe(cli: Callable[..., Any], cluster: Proce
         True,
         "delete",
     )
+
+
+def test_the_timeout_help_does_not_count_the_start_of_the_pod() -> None:
+    """The deadline starts after the pod runs, so the help must not say the start is included (#9742)."""
+    assert (
+        "included" in HELP.k8s.probe_timeout,
+        "The count starts when the pod runs." in HELP.k8s.probe_timeout,
+    ) == (False, True)
 
 
 def test_a_dry_run_prints_the_plan_only(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
