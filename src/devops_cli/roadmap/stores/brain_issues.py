@@ -8,7 +8,7 @@ user reads (#4704). The mapping keeps no copy in the process: a webhook delivery
 from another process.
 
 The shared tier holds the issues of a private repository only for the process that sends
-`SWEEP_USER` (ADR 0023 section 8). A read and a write of an entry take the visibility of the
+`SWEEP_USER` (ADR 0071 item 8). A read and a write of an entry take the visibility of the
 repository from the one check of the module `visibility`, in this order:
 
 1. `private`, the answer that the caller holds, such as the `repository.private` of a signed

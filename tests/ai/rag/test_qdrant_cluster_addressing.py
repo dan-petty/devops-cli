@@ -60,7 +60,7 @@ def test_the_prefix_carries_no_leading_or_trailing_slash() -> None:
 
 def test_a_cluster_address_builds_a_client_for_the_proxy_endpoint(cluster: FakeCluster) -> None:
     """The defect this fixes: a cluster address was passed through as a plain URL."""
-    with serving_qdrant(prefix=f"/{PROXY_PREFIX}", collections=["devops_code"]) as served:
+    with serving_qdrant(prefix=f"/{PROXY_PREFIX}", collections=["devops_rag"]) as served:
         cluster.configuration.host = served.url
 
         create_native_qdrant_client(CLUSTER_URL).get_collections()
@@ -72,7 +72,7 @@ def test_a_cluster_address_builds_a_client_for_the_proxy_endpoint(cluster: FakeC
 
 def test_a_direct_address_is_unchanged() -> None:
     """Direct addressing keeps working for a Qdrant that is not in a cluster."""
-    with serving_qdrant(collections=["devops_code"]) as served:
+    with serving_qdrant(collections=["devops_rag"]) as served:
         create_native_qdrant_client(served.url).get_collections()
 
     assert [(method, path) for method, path, _ in served.requests] == [("GET", "/collections")]
@@ -108,7 +108,7 @@ def test_the_liveness_check_reaches_a_store_through_the_proxy(cluster: FakeClust
 
     A store that could list its collections still reported itself unreachable.
     """
-    with serving_qdrant(prefix=f"/{PROXY_PREFIX}", collections=["devops_code"]) as served:
+    with serving_qdrant(prefix=f"/{PROXY_PREFIX}", collections=["devops_rag"]) as served:
         cluster.configuration.host = served.url
         store = QdrantClient(base_url=CLUSTER_URL, api_key=None)
 

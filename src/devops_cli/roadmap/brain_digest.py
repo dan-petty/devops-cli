@@ -1,5 +1,5 @@
-"""The brain digest that the alternatives check reads before its one model call (#4682, ADR 0023
-section 1).
+"""The brain digest that the alternatives check reads before its one model call (#4682,
+ADR 0071 item 1).
 
 The digest gives the model the decisions of the near items of an item, so the check of one item
 can agree with the checks of the items that named the same tool. It comes from the entry of the

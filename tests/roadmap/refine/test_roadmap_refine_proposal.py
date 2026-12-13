@@ -47,7 +47,9 @@ from tests.support.roadmap_refine import (
     NO_OPEN_TOOL,
     PLACED,
     REPO,
+    ApprovingVerifier,
     MockLLMClient,
+    record_alternatives_check,
     require_item,
 )
 
@@ -245,6 +247,7 @@ def test_refining_twice_with_a_body_edit_between_leaves_only_the_second_section(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
     """A person's edit between two refines gets the section replaced, not a second one (#1470)."""
+    store.seed_visibility(is_private=True)
     num = store.seed_issue("Item", body="## Problem\nNeeds a design.", fields=PLACED)
     store.set_field(require_item(store, num), ItemField.STATUS, "New")
 
@@ -351,6 +354,7 @@ def test_refine_proposal_caps_context_at_job_constant(
     number = store.seed_issue("Item with large context", body=body, fields=PLACED)
     person = store.as_actor("alice")
     person.set_field(require_item(person, number), ItemField.STATUS, "New")
+    record_alternatives_check(store, number, "none")
 
     client = MockLLMClient()
     plan_refine(
@@ -359,6 +363,7 @@ def test_refine_proposal_caps_context_at_job_constant(
         source=git_repo,
         item_number=number,
         model=client,
+        verifier=ApprovingVerifier(),
     )
     assert len(client.calls) == 1
     req = json.loads(client.calls[0][1])

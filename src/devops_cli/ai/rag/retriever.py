@@ -12,16 +12,18 @@ from typing import TYPE_CHECKING, Any
 from devops_cli.ai.personas import Persona
 from devops_cli.ai.rag.embeddings import EmbedderProtocol, EmbeddingsError
 from devops_cli.ai.rag.models import CodeChunk, RAGContext, SearchResult
+from devops_cli.ai.rag.scope import task_repository
 
 if TYPE_CHECKING:
     from devops_cli.ai.rag.qdrant import QdrantClient
-from devops_cli.config.constants import CONST_EXIT_FAILURE
-from devops_cli.config.defaults import (
-    DEFAULT_RAG_COLLECTION,
-    DEFAULT_RAG_DOCS_COLLECTION,
-    DEFAULT_RAG_MAX_CHARS,
-    DEFAULT_RAG_MAX_CHUNKS_PER_FILE,
+from devops_cli.config.constants import (
+    CONST_EXIT_FAILURE,
+    CONST_RAG_MAX_TOP_K,
+    CONST_RAG_PREFETCH_LIMIT,
+    CONST_RAG_RESULT_PAYLOAD_FIELDS,
+    CONST_RAG_RRF_K,
 )
+from devops_cli.config.defaults import DEFAULT_RAG_MAX_CHARS, DEFAULT_RAG_MAX_CHUNKS_PER_FILE
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.telemetry import trace_span
 from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, emit
@@ -61,62 +63,40 @@ def _embed_search_query(embedder: Any, query: str) -> list[float]:
         return embedder.embed_query(query)  # type: ignore[no-any-return]
 
 
-def _build_rag_filter_payload(
-    file_filter: str | None,
+def build_rag_filter_payload(
+    *,
+    task_repo: str | None,
     project: str | None,
     language: str | None,
     category: str | None,
-    *,
-    include_excluded: bool = False,
-) -> dict[str, Any] | None:
-    """Build filter payload dict for Qdrant search."""
-    filter_payload: dict[str, Any] = {}
-    if file_filter:
-        filter_payload["file_path"] = file_filter
-    must_not: dict[str, Any] = {}
+    file_filter: str | None,
+    doc_classes: Sequence[str] | None,
+    include_excluded: bool,
+) -> dict[str, Any]:
+    """Build the filter payload of a search: the access rule, then the narrowing conditions.
+
+    The access rule lets a search see a public point, and a point of the task repository. A point
+    with no `visibility`, or with another value, is hidden unless it belongs to the task repository.
+    With no task repository only the public branch stays. Each narrowing condition joins the access
+    rule by AND, so `project` can never widen what a search sees.
+    """
+    access: list[dict[str, str]] = [{"visibility": "public"}]
+    if task_repo:
+        access.append({"project_name": task_repo})
+    filter_payload: dict[str, Any] = {"any_of": access}
     if project:
         filter_payload["project_name"] = project
-    else:
-        must_not["visibility"] = "private"
-    if not include_excluded:
-        must_not["default_excluded"] = True
-    if must_not:
-        filter_payload["must_not"] = must_not
+    if file_filter:
+        filter_payload["file_path"] = file_filter
     if language:
         filter_payload["language"] = language
     if category:
         filter_payload["category"] = category
-    return filter_payload if filter_payload else None
-
-
-def _search_collection(
-    collection: str,
-    *,
-    qdrant: Any,
-    query_vec: list[float],
-    fetch_limit: int,
-    threshold: float | None,
-    active_filter: dict[str, Any] | None,
-    query_text: str | None = None,
-    prefetch_limit: int = 100,
-    rrf_k: int = 61,
-) -> list[dict[str, Any]]:
-    """Query one collection's points; a collection whose search fails returns none."""
-    try:
-        points: list[dict[str, Any]] = qdrant.search_points(
-            collection,
-            query_vec,
-            limit=fetch_limit,
-            score_threshold=threshold,
-            filter_payload=active_filter,
-            query_text=query_text,
-            prefetch_limit=prefetch_limit,
-            rrf_k=rrf_k,
-        )
-        return points
-    except Exception as exc:  # noqa: BLE001
-        logger.debug("Failed searching collection %s: %s", collection, exc)
-        return []
+    if doc_classes is not None:
+        filter_payload["match_any"] = {"doc_class": list(doc_classes)}
+    if not include_excluded:
+        filter_payload["must_not"] = {"default_excluded": True}
+    return filter_payload
 
 
 def _optional_str(payload: dict[str, Any], key: str) -> str | None:
@@ -157,7 +137,6 @@ def _project_search_results(raw_results: list[dict[str, Any]]) -> list[SearchRes
                     content_hash=str(payload.get("content_hash", "")),
                 ),
                 score=float(point.get("score", 0.0)),
-                vector_score=float(point.get("score", 0.0)),
             )
         )
     return results
@@ -275,122 +254,98 @@ def _verify_single_collection_for_search(
     collection_name: str,
     configured_model: str,
 ) -> None:
-    """Check once per process that a collection's points were created with the configured model."""
-    key = _search_cache_key(qdrant, collection_name)
-    if key in _SEARCH_VERIFIED_MODELS:
-        verified_model = _SEARCH_VERIFIED_MODELS[key]
-        if verified_model and configured_model and verified_model != configured_model:
-            _raise_model_mismatch(collection_name, verified_model, configured_model)
-        return
+    """Check once per process that a collection's points were created with the configured model.
 
-    recorded_model = _inspect_collection_model(qdrant, collection_name)
-    _SEARCH_VERIFIED_MODELS[key] = recorded_model
-    if recorded_model and configured_model and recorded_model != configured_model:
-        _raise_model_mismatch(collection_name, recorded_model, configured_model)
+    The process keeps a model that the collection records. A collection that does not exist, or
+    that records no model, is checked again by the next search, because an index that is built
+    later can hold another model.
+    """
+    key = _search_cache_key(qdrant, collection_name)
+    recorded_model = _SEARCH_VERIFIED_MODELS.get(key) or _inspect_collection_model(
+        qdrant, collection_name
+    )
+    if recorded_model:
+        _SEARCH_VERIFIED_MODELS[key] = recorded_model
+        if configured_model and recorded_model != configured_model:
+            _raise_model_mismatch(collection_name, recorded_model, configured_model)
 
 
 class SemanticRetriever:
-    """Retrieves relevant code and documentation chunks to augment LLM prompts."""
+    """Retrieves relevant code and documentation chunks to augment LLM prompts.
+
+    A search reads the one `collection`, and sees the public points and the points of its task
+    repository (`ai.rag.scope`), nothing else.
+    """
 
     def __init__(
         self,
         qdrant: QdrantClient,
         embedder: EmbedderProtocol,
         *,
-        code_collection: str = DEFAULT_RAG_COLLECTION,
-        docs_collection: str = DEFAULT_RAG_DOCS_COLLECTION,
+        collection: str,
         default_top_k: int | None = None,
-        default_score_threshold: float | None = None,
     ) -> None:
-        """A default that is not given is `ai.rag.top_k` or `ai.rag.score_threshold` of the
-        loaded settings (#2447)."""
-        if default_top_k is None or default_score_threshold is None:
+        """A default that is not given is `ai.rag.top_k` of the loaded settings (#2447)."""
+        if default_top_k is None:
             from devops_cli.config.settings import load_settings
 
-            rag = load_settings().ai.rag
-            default_top_k = rag.top_k if default_top_k is None else default_top_k
-            default_score_threshold = (
-                rag.score_threshold if default_score_threshold is None else default_score_threshold
-            )
+            default_top_k = load_settings().ai.rag.top_k
         self.qdrant = qdrant
         self.embedder = embedder
-        self.code_collection = code_collection
-        self.docs_collection = docs_collection
+        self.collection = collection
         self.default_top_k = default_top_k
-        self.default_score_threshold = default_score_threshold
 
-    def _resolve_collections(self, collection: str | None, category: str | None) -> list[str]:
-        """Select the single collection a query targets."""
-        if collection:
-            return [collection]
-        if self.code_collection == self.docs_collection:
-            return [self.code_collection]
-        if category == "docs":
-            return [self.docs_collection]
-        return [self.code_collection]
-
-    def _rank_results(
-        self,
-        results: list[SearchResult],
-        k: int,
-        *,
-        hybrid: bool,
-    ) -> list[SearchResult]:
-        """Produce the final ordering from the candidate pool."""
-        if hybrid:
-            return results[:k]
-        return sorted(results, key=lambda r: r.score, reverse=True)[:k]
-
-    def _search_limits(
-        self, top_k: int | None, score_threshold: float | None, *, hybrid: bool
-    ) -> tuple[int, int, float | None]:
-        """The result count, the server fetch limit, and the score threshold."""
-        k = max(1, min(top_k if top_k is not None else self.default_top_k, 100))
-        if hybrid:
-            return k, 50, None
-        raw_threshold = (
-            score_threshold if score_threshold is not None else self.default_score_threshold
-        )
-        threshold = max(0.0, min(raw_threshold, 1.0)) if raw_threshold is not None else None
-        return k, k, threshold
-
-    def _verify_collections_for_search(self, collections: Sequence[str]) -> None:
-        """Verify once per process that collections' points match active query model."""
+    def _verify_collection_for_search(self) -> None:
+        """Verify once per process that the points of the collection match the query model."""
         raw_model = getattr(self.embedder, "model", getattr(self.embedder, "model_name", None))
         configured_model = raw_model if isinstance(raw_model, str) else ""
-        if not configured_model:
-            return
-        for coll_name in collections:
-            _verify_single_collection_for_search(self.qdrant, coll_name, configured_model)
+        if configured_model:
+            _verify_single_collection_for_search(self.qdrant, self.collection, configured_model)
 
     def search(
         self,
         query: str,
         *,
         top_k: int | None = None,
-        score_threshold: float | None = None,
-        collection: str | None = None,
         project: str | None = None,
         language: str | None = None,
         category: str | None = None,
         file_filter: str | None = None,
+        doc_classes: Sequence[str] | None = None,
         hybrid: bool = True,
         include_excluded: bool = False,
     ) -> list[SearchResult]:
-        """Search vector collections with faceted filters and hybrid fusion.
+        """Search the collection with the access rule, faceted filters and hybrid fusion.
 
-        `hybrid` additionally scores the dense candidate pool lexically and fuses the two
-        rankings, so exact symbol and identifier matches are not lost to embedding
-        smoothing. Set it to False for purely semantic retrieval.
+        The search sees public points and the points of the repository of the run
+        (`task_repository`), read at each call. With no repository it sees public points only.
+        `project` narrows the result to one project and never widens it, and `doc_classes` keeps
+        the points of those document classes, both decided by Qdrant.
 
-        The RAG histogram times each stage, embedding the query, searching the collections and
-        ranking the pool, beside the whole query as `total`, so a slow query's time can be
+        `hybrid` asks Qdrant for dense and BM25 rankings fused by RRF, so exact symbol and
+        identifier matches are not lost to embedding smoothing. The results keep the fused order.
+        Set it to False for purely semantic retrieval. Qdrant gets `top_k` as its limit, and a
+        score threshold has no meaning for a fused score, so there is none.
+
+        The RAG histogram times each stage, embedding the query, searching the collection and
+        projecting the points, beside the whole query as `total`, so a slow query's time can be
         attributed (#975).
 
-        Raises EmbeddingsError when the query cannot be embedded.
+        Raises:
+            EmbeddingsError: The query cannot be embedded.
+            QdrantCollectionNotFoundError: The collection does not exist, so no index was built.
+            QdrantClientError: Qdrant refused or failed the search. No failure reads as no hit.
         """
-        target_collections = self._resolve_collections(collection, category)
-        k, fetch_limit, threshold = self._search_limits(top_k, score_threshold, hybrid=hybrid)
+        k = max(1, min(top_k if top_k is not None else self.default_top_k, CONST_RAG_MAX_TOP_K))
+        active_filter = build_rag_filter_payload(
+            task_repo=task_repository(),
+            project=project,
+            language=language,
+            category=category,
+            file_filter=file_filter,
+            doc_classes=doc_classes,
+            include_excluded=include_excluded,
+        )
 
         with (
             _timed_stage("total"),
@@ -405,42 +360,29 @@ class SemanticRetriever:
         ):
             with _timed_stage("embedding"):
                 query_vec = _embed_search_query(self.embedder, query)
-            search_span.set_attribute("rag.collections", target_collections)
+            search_span.set_attribute("rag.collection", self.collection)
+            search_span.set_attribute("rag.hybrid", hybrid)
 
-            active_filter = _build_rag_filter_payload(
-                file_filter,
-                project,
-                language,
-                category,
-                include_excluded=include_excluded,
-            )
-            self._verify_collections_for_search(target_collections)
+            self._verify_collection_for_search()
             with _timed_stage("search"):
-                raw_results = _search_collection(
-                    target_collections[0],
-                    qdrant=self.qdrant,
-                    query_vec=query_vec,
-                    fetch_limit=fetch_limit,
-                    threshold=threshold,
-                    active_filter=active_filter,
+                raw_results: list[dict[str, Any]] = self.qdrant.search_points(
+                    self.collection,
+                    query_vec,
+                    limit=k,
+                    filter_payload=active_filter,
                     query_text=query if hybrid else None,
-                    prefetch_limit=100,
-                    rrf_k=61,
+                    prefetch_limit=CONST_RAG_PREFETCH_LIMIT,
+                    rrf_k=CONST_RAG_RRF_K,
+                    with_payload=CONST_RAG_RESULT_PAYLOAD_FIELDS,
                 )
 
             with _timed_stage("ranking"):
                 results = _project_search_results(raw_results)
-                if hybrid:
-                    for item in results:
-                        item.fused_score = item.score
-                    search_span.set_attribute("rag.hybrid", True)
-                final_results = self._rank_results(results, k, hybrid=hybrid)
 
-            search_span.set_attribute("rag.results_count", len(final_results))
-            if final_results:
-                search_span.set_attribute("rag.top_score", final_results[0].score)
-                search_span.set_attribute("rag.top_vector_score", final_results[0].vector_score)
-            return final_results
+            search_span.set_attribute("rag.results_count", len(results))
+            if results:
+                search_span.set_attribute("rag.top_score", results[0].score)
+            return results
 
     def filter_and_validate_results(
         self,
@@ -501,28 +443,26 @@ class SemanticRetriever:
         query: str,
         *,
         top_k: int | None = None,
-        score_threshold: float | None = None,
-        collection: str | None = None,
         project: str | None = None,
         language: str | None = None,
         category: str | None = None,
         file_filter: str | None = None,
+        doc_classes: Sequence[str] | None = None,
         max_chars: int = DEFAULT_RAG_MAX_CHARS,
         include_excluded: bool = False,
     ) -> RAGContext:
         """Search and format results into a validated, structured prompt context block.
 
-        Raises EmbeddingsError when the query cannot be embedded.
+        Raises what `search` raises.
         """
         results = self.search(
             query,
             top_k=top_k,
-            score_threshold=score_threshold,
-            collection=collection,
             project=project,
             language=language,
             category=category,
             file_filter=file_filter,
+            doc_classes=doc_classes,
             include_excluded=include_excluded,
         )
 
@@ -533,11 +473,6 @@ class SemanticRetriever:
             formatted_parts.append("<rag_context>")
             for idx, res in enumerate(valid_results, 1):
                 chunk = res.chunk
-                display_score = (
-                    f"{res.rerank_score:.3f}"
-                    if res.rerank_score is not None
-                    else f"{res.score:.3f}"
-                )
                 symbols_info = (
                     f" symbols={','.join(chunk.symbol_names)}" if chunk.symbol_names else ""
                 )
@@ -556,7 +491,7 @@ class SemanticRetriever:
                     f'<chunk index="{idx}" project="{chunk.project_name}" '
                     f'file="{chunk.file_path}" language="{chunk.language}" '
                     f'lines="{chunk.start_line}-{chunk.end_line}" '
-                    f'score="{display_score}"{commit_info}{doc_class_info}'
+                    f'score="{res.score:.3f}"{commit_info}{doc_class_info}'
                     f"{generated_from_info}{adr_status_info}"
                     f"{symbols_info}{section_info}{sec_info}>\n"
                     f"{chunk.content}\n"
@@ -577,7 +512,6 @@ class SemanticRetriever:
         persona: str,
         *,
         top_k: int | None = None,
-        score_threshold: float | None = None,
         project: str | None = None,
         language: str | None = None,
     ) -> RAGContext:
@@ -586,7 +520,6 @@ class SemanticRetriever:
         return self.retrieve_context(
             expanded_query,
             top_k=top_k,
-            score_threshold=score_threshold,
             project=project,
             language=language,
             category=category,

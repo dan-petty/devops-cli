@@ -1,4 +1,4 @@
-"""The entry of the brain index that one issue gives (#4676, ADR 0023 section 3).
+"""The entry of the brain index that one issue gives (#4676, ADR 0072 item 1).
 
 The alternatives check keeps its result in two places of an issue: the block between the two
 markers of the job in the body, and the keys `alternatives.*` of the job record. They are the
@@ -85,7 +85,7 @@ def _key_id(text: str) -> str:
 
 def tool_key_id(tool_id: str) -> str:
     """The id of a tool in a key of the index: 16 hex characters of the hash of its canonical id
-    (ADR 0023 section 6), which holds no `/` and no glob character."""
+    (ADR 0071 item 6), which holds no `/` and no glob character."""
     return _key_id(tool_id)
 
 
