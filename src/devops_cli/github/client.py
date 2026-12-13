@@ -255,7 +255,8 @@ class CreatedPull(BaseModel):
 
 class IssueSearchHit(BaseModel):
     """One issue that an issue search found: its number, its state, why it was closed (None while
-    it is open), timestamps when returned, and its body, which GitHub gives as null when empty."""
+    it is open), timestamps when returned, its body, which GitHub gives as null when empty, and
+    the logins of its assignees (#9613)."""
 
     number: int
     state: str
@@ -263,6 +264,12 @@ class IssueSearchHit(BaseModel):
     body: str | None = None
     created_at: datetime | None = None
     closed_at: datetime | None = None
+    assignees: tuple[str, ...] = ()
+
+    @field_validator("assignees", mode="before")
+    @classmethod
+    def _turn_assignees(cls, value: Any) -> tuple[str, ...]:
+        return _extract_field_tuple(value, "login")
 
 
 class _IssueSearchPage(BaseModel):
@@ -1156,6 +1163,13 @@ class GitHubClient:
         return _read_as(
             _CreatedIssue, self._session.rest("POST", path, body=payload), path=path
         ).number
+
+    def add_assignees(self, repo: str, number: int, logins: Sequence[str]) -> None:
+        """Add `logins` to the assignees of the issue `number` in `repo` in one `POST` ("Add
+        assignees to an issue"). GitHub keeps the assignees that the issue has. A caller checks
+        each login with `can_be_assigned` first (#9613)."""
+        path = _repo_path(repo, f"issues/{number}/assignees")
+        self._session.rest("POST", path, body={"assignees": list(logins)})
 
     def update_issue_body(self, repo: str, number: int, body: str) -> None:
         """Replace the body of the issue `number` with `body` in one `PATCH` of the issue. The
