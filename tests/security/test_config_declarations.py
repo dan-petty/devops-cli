@@ -136,6 +136,7 @@ _VARIABLES_ADDED = frozenset(
 _VARIABLES_OF_LATER_SETTINGS = frozenset(
     {
         "DEVOPS_CLI_GITEA_URL",  # #1090
+        "DEVOPS_CLI_ARGOCD_MCP_TOKEN",  # #9750
         "DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS",  # #5327
         "DEVOPS_CLI_GITEA_USERNAME",  # #1090
         "DEVOPS_CLI_GITEA_GITHUB_BRANCHES",  # #1090
@@ -460,6 +461,7 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "mcp.token": "mcp_token",  # #3219
     "mcp.stage_token": "mcp_stage_token",  # #3221
     "mcp.implement_token": "mcp_implement_token",  # #3221
+    "argocd.mcp_token": "argocd_mcp_token",  # #9750
     "gemini.api_key": "gemini_api_key",  # #3113
     "anthropic.api_key": "anthropic_api_key",  # #3113
     "openrouter.api_key": "openrouter_api_key",  # #3144

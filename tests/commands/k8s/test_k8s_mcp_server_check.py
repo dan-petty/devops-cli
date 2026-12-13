@@ -185,14 +185,19 @@ def test_mcp_server_check_dry_run_exits_zero(cli: Callable[..., Any]) -> None:
 
 
 def test_mcp_server_secrets_and_manifest_registration() -> None:
-    """Cluster secrets include the mcp-server tokens."""
+    """Secret devops/mcp-server takes its Argo CD token from `argocd.mcp_token` (#9750).
+
+    The token of the read-only Argo CD account `mcp-server`, never `argocd.token`: that is the
+    admin session of the person who runs the push, and each client of /planning/mcp acts with it.
+    """
     from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS
 
     server_secret = next(s for s in CLUSTER_SECRETS if s.ref == "devops/mcp-server")
-    keys = {e.key: e.required for e in server_secret.entries}
-    assert keys["DEVOPS_CLI_MCP_TOKEN"] is True
-    assert keys["DEVOPS_CLI_ARGOCD_TOKEN"] is False
-    assert keys["DEVOPS_CLI_GRAFANA_TOKEN"] is False
+    assert {e.key: (e.source.label, e.required) for e in server_secret.entries} == {
+        "DEVOPS_CLI_MCP_TOKEN": ("keyring mcp_token", True),
+        "DEVOPS_CLI_ARGOCD_TOKEN": ("keyring argocd_mcp_token", False),
+        "DEVOPS_CLI_GRAFANA_TOKEN": ("keyring grafana_token", False),
+    }
 
 
 def test_mcp_server_check_live_session_and_error_edges(

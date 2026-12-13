@@ -76,6 +76,11 @@ CREDENTIALS: tuple[Credential, ...] = (
     Credential("argocd.token", "ArgoCD API token (stored in OS keyring)"),
     Credential("argocd.password", "ArgoCD admin password (stored in OS keyring)"),
     Credential(
+        "argocd.mcp_token",
+        "API token of the read-only Argo CD account mcp-server, which `devops k8s push-secrets` "
+        "writes to key DEVOPS_CLI_ARGOCD_TOKEN of Secret devops/mcp-server (stored in OS keyring)",
+    ),
+    Credential(
         "argocd.github_app_private_key",
         "PEM private key of the GitHub App that Argo CD's GitHub notifier acts as (stored in OS "
         "keyring)",

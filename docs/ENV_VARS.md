@@ -109,6 +109,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ARGOCD_GITHUB_APP_ID` | `argocd.github_app_id` | No | ID of the GitHub App that Argo CD's GitHub notifier acts as |
 | `DEVOPS_CLI_ARGOCD_GITHUB_APP_INSTALLATION_ID` | `argocd.github_app_installation_id` | No | ID of the installation of Argo CD's notifier App on the managed repositories |
 | `DEVOPS_CLI_ARGOCD_GITHUB_APP_PRIVATE_KEY` | `argocd.github_app_private_key` | 🔒 Yes | PEM private key of the GitHub App that Argo CD's GitHub notifier acts as (stored in OS keyring) |
+| `DEVOPS_CLI_ARGOCD_MCP_TOKEN` | `argocd.mcp_token` | 🔒 Yes | API token of the read-only Argo CD account mcp-server, which `devops k8s push-secrets` writes to key DEVOPS_CLI_ARGOCD_TOKEN of Secret devops/mcp-server (stored in OS keyring) |
 | `DEVOPS_CLI_ARGOCD_PASSWORD` | `argocd.password` | 🔒 Yes | ArgoCD admin password (stored in OS keyring) |
 | `DEVOPS_CLI_ARGOCD_ROOT_APPLICATIONS` | `argocd.root_applications` | No | The Argo CD Applications that sync the other Applications (app of apps), the outer one first. A volume move pauses them before the Applications of the claim, and the last one is the Application that 'devops argo cd gitops watch' and 'sync' sync when no --app-name is given |
 | `DEVOPS_CLI_ARGOCD_TOKEN` | `argocd.token` | 🔒 Yes | ArgoCD API token (stored in OS keyring) |
