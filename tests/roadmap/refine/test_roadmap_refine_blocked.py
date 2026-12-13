@@ -344,6 +344,7 @@ def test_a_complete_proposal_whose_body_names_an_open_blocker_of_another_reposit
     the next step is `blocked` and not `person`, and the record holds `dan-petty/infra#7`. The
     round before that issue closes keeps the item waiting with no model call, and the round after
     it closes refines the item again (#6519)."""
+    store.seed_visibility(is_private=True)
     number = store.seed_issue(
         "fix(roadmap): hold the item",
         body=f"### Dependencies\n\n{INFRA}#7\n",

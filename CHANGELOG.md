@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.341.0](https://github.com/dan-petty/devops-cli/compare/v0.340.11...v0.341.0) (2026-12-13)
+
+
+### Features
+
+* **rag:** scope RAG search by repository and drop legacy layers ([#9654](https://github.com/dan-petty/devops-cli/issues/9654)) ([87625f8](https://github.com/dan-petty/devops-cli/commit/87625f8d36004eb60a0494be41bd01f0fba09a64)), closes [#9636](https://github.com/dan-petty/devops-cli/issues/9636)
+
+## [0.340.11](https://github.com/dan-petty/devops-cli/compare/v0.340.10...v0.340.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* **github:** keep the comment page URL on the client IssueComment ([#9673](https://github.com/dan-petty/devops-cli/issues/9673)) ([ba6ceec](https://github.com/dan-petty/devops-cli/commit/ba6ceec28165d06d67d081014818e124925a6409)), closes [#9663](https://github.com/dan-petty/devops-cli/issues/9663)
+* **roadmap:** wait for the alternatives check before refine ([#9653](https://github.com/dan-petty/devops-cli/issues/9653)) ([feff159](https://github.com/dan-petty/devops-cli/commit/feff159fa770a041f261c5dd446d4e083d5edaad))
+
+
+### Code Refactoring
+
+* **roadmap:** record the hosted shared brain that agents keep ([#9704](https://github.com/dan-petty/devops-cli/issues/9704)) ([0a3d727](https://github.com/dan-petty/devops-cli/commit/0a3d727e15f8977ffc4407946bac9d994892bdcf)), closes [#9643](https://github.com/dan-petty/devops-cli/issues/9643)
+
+## [0.340.10](https://github.com/dan-petty/devops-cli/compare/v0.340.9...v0.340.10) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.9 ([#9706](https://github.com/dan-petty/devops-cli/issues/9706)) ([a1e00dd](https://github.com/dan-petty/devops-cli/commit/a1e00dd9b1b8232434ce7c1220f182252f353fba))
+
 ## [0.340.9](https://github.com/dan-petty/devops-cli/compare/v0.340.8...v0.340.9) (2026-12-13)
 
 

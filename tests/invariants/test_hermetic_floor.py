@@ -1068,12 +1068,11 @@ def test_a_support_helper_called_outside_pytest_writes_nothing(tmp_path: Path) -
 
 
 def test_test_modules_repeat_no_floor_resets() -> None:
-    """None of the 15 autouse fixtures repeating floor resets remain in test modules (#2173)."""
+    """None of the 14 autouse fixtures repeating floor resets remain in test modules (#2173)."""
     target_fixtures = {
         ("tests/k8s/test_k8s_service_proxy.py", "clear_configuration_cache"),
         ("tests/security/test_secret_resolution.py", "_reset_resolver_singleton"),
         ("tests/telemetry/test_telemetry_logfire.py", "_clean_logfire_state"),
-        ("tests/ai/rag/test_knowledge_base_sync.py", "clean_kb_sync_state"),
         ("tests/core/test_gitignore_evaluation.py", "clear_indexes"),
         ("tests/ai/client/test_ai_request_priority.py", "_clean_state"),
         ("tests/k8s/test_k8s_service.py", "reset_k8s_service"),

@@ -1,6 +1,6 @@
-"""Refine gates Ready on the alternatives check's verdict (#2951): an item whose proposal is ready
-but whose check recorded no verdict stays New and waits for the row. A repository that the check
-is off for, and a Ready label that a person set, are exempt.
+"""Refine gates Ready on the alternatives check's verdict (#2951): an item whose check recorded no
+verdict stays New and waits for the row, before refine calls a model (#9646). A repository that
+the check is off for, and a Ready label that a person set, are exempt.
 """
 
 from __future__ import annotations
@@ -60,9 +60,8 @@ def _record_check(store: InMemoryRoadmapStore, number: int, verdict: str) -> Non
 def test_an_item_with_no_verdict_stays_new_and_waits_for_the_check(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: ModelFake
 ) -> None:
-    """A ready proposal with no alternatives verdict leaves the item New, with the wait comment
-    and the `alternatives` next step. The next round calls no model until the check writes a
-    verdict (#2951)."""
+    """An item with no alternatives verdict stays New, with the wait comment and the `alternatives`
+    next step. No round calls a model until the check writes a verdict (#9646, #2951)."""
     number = seed_item(store, "New", "P1-High")
     model_fake.answer(READY)
 

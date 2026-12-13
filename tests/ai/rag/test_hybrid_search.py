@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from devops_cli.ai.rag.models import SearchResult
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from tests.support.fakes.qdrant import seed_scored_chunk
 
@@ -32,25 +33,33 @@ def _retriever_with(qdrant: Any, embedder: Any) -> SemanticRetriever:
         file_path="src/exact.py",
     )
     return SemanticRetriever(
-        qdrant=qdrant, embedder=embedder, default_top_k=5, default_score_threshold=0.0
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", default_top_k=5
     )
 
 
 def test_hybrid_of_empty_store_is_empty(qdrant: Any, embedder: Any) -> None:
-    """Searching an empty store returns an empty list."""
-    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder)
+    """Searching a collection with no point returns an empty list."""
+    qdrant.ensure_collection("devops_rag", 4)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
     assert retriever.search("_set_cached") == []
 
 
-def test_search_records_fused_score_when_hybrid_enabled(qdrant: Any, embedder: Any) -> None:
-    """Hybrid search forwards query_text and populates fused_score from RRF."""
+def test_a_hybrid_search_forwards_the_query_text_and_the_fusion_settings(
+    qdrant: Any, embedder: Any
+) -> None:
+    """Hybrid search sends `query_text` for the server-side BM25 prefetch and the RRF settings."""
     results = _retriever_with(qdrant, embedder).search("_set_cached")
 
-    assert results[0].fused_score == results[0].score
+    assert {round(result.score, 6) for result in results} != {0.0}
     search_call = next(c for c in qdrant.calls if c[0] == "search_points")
     assert search_call[2]["query_text"] == "_set_cached"
     assert search_call[2]["rrf_k"] == 61
     assert search_call[2]["prefetch_limit"] == 100
+    assert search_call[2]["limit"] == 5
+
+
+def test_a_result_holds_its_chunk_and_its_score_only() -> None:
+    assert set(SearchResult.model_fields) == {"chunk", "score"}
 
 
 def test_search_applies_hybrid_fusion_by_default(qdrant: Any, embedder: Any) -> None:

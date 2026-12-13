@@ -101,7 +101,6 @@ class _Case:
     deferred: tuple[int, ...] = ()
     blockers: tuple[int, ...] = ()
     is_ready: bool = False
-    waiting_for_alternatives: bool = False
 
 
 _CASES = {
@@ -110,7 +109,6 @@ _CASES = {
     "suspected-block": _Case(block_in_code(None), block_paths=(CITED_PATH,)),
     "split": _Case(SPLIT),
     "blocked": _Case(block_in_code(12), block_paths=(CITED_PATH,), blockers=(12,)),
-    "alternatives": _Case(READY, waiting_for_alternatives=True),
 }
 
 
@@ -135,7 +133,6 @@ def test_no_line_of_the_section_is_in_the_comment_of_the_same_result(
         case.open_questions,
         case.blockers,
         is_ready=case.is_ready,
-        waiting_for_alternatives=case.waiting_for_alternatives,
     )
     parts = refine.section_parts(
         step, case.open_questions, block_paths=case.block_paths, moved=bool(case.deferred)
