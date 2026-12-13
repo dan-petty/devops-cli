@@ -5,12 +5,12 @@
 Kind: manifests. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`, `CONTRIBUTING.md`
 (Quality limits). Changes: `k8s/devops/roadmap-service/admissionpolicy.yaml`.
 
-- [ ] 1.1 Wrap the comment lines `:139` (101 characters), `:270` (103) and `:293` (101) of
+- [x] 1.1 Wrap the comment lines `:150` (101 characters), `:290` (103) and `:316` (101) of
   `k8s/devops/roadmap-service/admissionpolicy.yaml` at a space, so that each comment line has at
   most 100 characters. Move whole words to a new comment line at the indent `    # `. Keep every
   word, and change no CEL expression and no `message`. Leave line 16 (91 characters) as it is.
-  - Verification: `$ awk '/^[[:space:]]*#/ && length > 100 { print FNR ":" length }' k8s/devops/roadmap-service/admissionpolicy.yaml` prints no line (on the base it prints `139:101`, `270:103` and `293:101`)
-- [ ] 1.2 Prove that the manifest still renders and matches the schema of `ValidatingAdmissionPolicy`.
+  - Verification: `$ awk '/^[[:space:]]*#/ && length > 100 { print FNR ":" length }' k8s/devops/roadmap-service/admissionpolicy.yaml` prints no line (on the base it prints `150:101`, `290:103` and `316:101`)
+- [x] 1.2 Prove that the manifest still renders and matches the schema of `ValidatingAdmissionPolicy`.
   - Verification: `$ uv run devops k8s lint k8s/devops`
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files`
 
@@ -21,7 +21,7 @@ Kind: documents. Reads: `openspec/specs/roadmap-stage/job/spec.md`,
 `openspec/changes/9521-make-the-admission-policy-texts-name/specs/roadmap-stage/job/spec.md`, and
 `openspec/specs/roadmap-stage/job/spec.md` through `openspec archive`.
 
-- [ ] 2.1 Write `specs/roadmap-stage/job/spec.md` under the change folder. It starts with the
+- [x] 2.1 Write `specs/roadmap-stage/job/spec.md` under the change folder. It starts with the
   heading `## MODIFIED Requirements`, then holds the whole requirement "The admission policy admits
   a stage Job of the Service with its own rules", copied from
   `openspec/specs/roadmap-stage/job/spec.md:19-32`. Rewrite only the scenario "A stage Job that
@@ -32,7 +32,7 @@ Kind: documents. Reads: `openspec/specs/roadmap-stage/job/spec.md`,
   MCP server key as the example of a key that the rule refuses. Keep the requirement text and the
   other 2 scenarios as they are.
   - Verification: `$ openspec validate 9521-make-the-admission-policy-texts-name --strict`
-- [ ] 2.2 Census the 7 keys in the delta and prove that the old phrases are gone.
+- [x] 2.2 Census the 7 keys in the delta and prove that the old phrases are gone.
   - Verification: `$ grep -n 'DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY.*DEVOPS_CLI_VALKEY_PASSWORD.*VALKEY_SWEEP_PASSWORD.*VALKEY_BRAIN_PASSWORD.*VALKEY_AGENT_PASSWORD.*sweep.*api-key' openspec/changes/9521-make-the-admission-policy-texts-name/specs/roadmap-stage/job/spec.md` prints one line, the `WHEN` line of the scenario "A stage Job that breaks one rule" (on the base the delta does not exist)
   - Verification: `$ ! grep -q -e 'a third key' -e 'another Secret' openspec/changes/9521-make-the-admission-policy-texts-name/specs/roadmap-stage/job/spec.md`
 
@@ -40,7 +40,7 @@ Kind: documents. Reads: `openspec/specs/roadmap-stage/job/spec.md`,
 
 Kind: other. Reads: `.pre-commit-config.yaml`. Changes: none.
 
-- [ ] 3.1 Run the lint target of the repository, which also runs `openspec validate --all --strict`.
+- [x] 3.1 Run the lint target of the repository, which also runs `openspec validate --all --strict`.
   - Verification: `$ make lint`
 
 ## Workflow follow-up

@@ -147,9 +147,9 @@ spec:
       message: A container of a runner Job on the three containers must not set lifecycle, livenessProbe, readinessProbe, startupProbe or workingDir, because each runs a program or changes the folder of the phase.
       reason: Forbidden
     # A plain value can make a program load code or read a file of the run folder, such as
-    # PYTHONPATH, LD_PRELOAD, GIT_CONFIG_GLOBAL or HOME. So each container sets only the plain values
-    # of the template and of the Service (`RunnerUnit.env`), and the configuration and the data
-    # folder keep the paths of the template.
+    # PYTHONPATH, LD_PRELOAD, GIT_CONFIG_GLOBAL or HOME. So each container sets only the plain
+    # values of the template and of the Service (`RunnerUnit.env`), and the configuration and
+    # the data folder keep the paths of the template.
     - expression: >-
         !variables.phases || variables.containers.all(c, !has(c.env) || c.env.all(e,
         has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG", "DEVOPS_CLI_CONFIG_OVERRIDE",
@@ -287,7 +287,8 @@ spec:
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
     # state, and `publish` reads both. The tmp and the home of a container are its own, so no
-    # writable volume of `agent` reaches `publish`. The rule of the layout refuses any other container.
+    # writable volume of `agent` reaches `publish`. The rule of the layout refuses any other
+    # container.
     - expression: >-
         !variables.phases || variables.containers.all(c,
         !(c.name in ["prepare", "agent", "publish"]) || has(c.volumeMounts) &&
@@ -313,9 +314,9 @@ spec:
       message: The pod must not use the host namespaces hostNetwork, hostPID or hostIPC.
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
-    # the Service to the API server), so the label of a Job pod stays the label of a Job. This policy
-    # gives the component `roadmap-stage` to the pod of a stage Job and to no other pod, so only the
-    # pod of a stage Job carries it. The component `project-review` (Argo project-review
+    # the Service to the API server), so the label of a Job pod stays the label of a Job. This
+    # policy gives the component `roadmap-stage` to the pod of a stage Job and to no other pod, so
+    # only the pod of a stage Job carries it. The component `project-review` (Argo project-review
     # workflow, Prometheus/Loki egress in homelab#276) is refused on non-stage Service Jobs (#7402),
     # and so is `grade-check`, which CronWorkflow grade-check carries and
     # `grade-check-loki-egress` admits to every log of the cluster (networkpolicy-grade-check.yaml).
