@@ -269,6 +269,49 @@ def test_scan_osv_lists_the_advisories_that_osv_answers(web: WebFake) -> None:
     }
 
 
+def test_scan_osv_names_the_fixed_version_and_the_aliases_of_each_advisory(web: WebFake) -> None:
+    """Old vs new (#9770): the reply gives the fixed version of each advisory one time, with the ids
+    of its other records. Before, each record said `Fixed: None`, and an advisory that two
+    databases publish showed two times."""
+    affected = [
+        {
+            "package": {"ecosystem": "PyPI", "name": "idna"},
+            "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "3.7"}]}],
+        }
+    ]
+    web.respond(
+        "POST",
+        OSVClient.BASE_URL,
+        200,
+        {
+            "vulns": [
+                {
+                    "id": "GHSA-jjg7-2v4v-x38h",
+                    "aliases": ["CVE-2024-3651", "PYSEC-2024-60"],
+                    "summary": "Internationalized Domain Names in Applications (IDNA) DoS",
+                    "database_specific": {"severity": "MODERATE"},
+                    "affected": affected,
+                },
+                {
+                    "id": "PYSEC-2024-60",
+                    "aliases": ["CVE-2024-3651", "GHSA-jjg7-2v4v-x38h"],
+                    "details": "A vulnerability was identified in the idna package.",
+                    "affected": affected,
+                },
+            ]
+        },
+    )
+
+    reply = scan_osv("idna", version="3.6")
+
+    assert reply == (
+        "Found 1 vulnerability record(s) for idna:\n"
+        "- [GHSA-jjg7-2v4v-x38h] Severity: MEDIUM | Fixed: 3.7"
+        " | Aliases: CVE-2024-3651, PYSEC-2024-60\n"
+        "  Summary: Internationalized Domain Names in Applications (IDNA) DoS"
+    )
+
+
 def test_check_threat_intel_replies_with_what_shodan_knows_about_a_public_address(
     web: WebFake,
 ) -> None:

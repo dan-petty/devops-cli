@@ -415,7 +415,8 @@ def _osv_records_reply(
     lines = [f"Found {len(records)} vulnerability record(s) for {package_name}:"]
     for record in records:
         fixed = record.fixed_version or "None"
-        lines.append(f"- [{record.id}] Severity: {record.severity} | Fixed: {fixed}")
+        aliases = f" | Aliases: {', '.join(record.aliases)}" if record.aliases else ""
+        lines.append(f"- [{record.id}] Severity: {record.severity} | Fixed: {fixed}{aliases}")
         if record.summary:
             lines.append(f"  Summary: {record.summary[:150]}")
     return "\n".join(lines)
