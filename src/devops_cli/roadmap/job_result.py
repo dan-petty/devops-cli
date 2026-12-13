@@ -700,7 +700,8 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         counts_and_names=(
             "`plan_calls`, `model_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`). "
             "`model_calls` is the count of the model requests of the agent run, and an attempt "
-            "with no such count leaves it out (#8205). The agent run of the three-container Job "
+            "with no such count leaves it out (#8205). A request that fails before any output is "
+            "not counted, as the spend ledger does not count it. The agent run of the three-container Job "
             "is one plan call, whatever its count of model requests, so a staged attempt with no "
             "fix round is a first pass. An attempt that starts from a kept plan has no "
             "`plan_calls` (#5166). The line of an agent run that the spend ledger counted holds "
