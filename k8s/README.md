@@ -379,7 +379,7 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
     | jq '{apiVersion: "v1", kind: "Config", contexts: [{name: "argocd-core", context: (.contexts[0].context + {namespace: "argocd"})}]}' >"$overlay" &&
     argocd_core account generate-token --account mcp-server --id "$id" \
     | tr -d '\n' | devops config set argocd.mcp_token --from-file - &&
-    devops k8s push-secrets --only devops/mcp-server $rotate &&
+    devops k8s push-secrets --only devops/mcp-server ${rotate} &&
     kubectl --context "$ctx" -n devops rollout status deployment/mcp-server --timeout=10m &&
     devops k8s mcp-server-check &&
     argocd_core account get --account mcp-server -o json \
