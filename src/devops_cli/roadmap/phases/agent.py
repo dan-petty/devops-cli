@@ -50,7 +50,6 @@ from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, Usage
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
-from pydantic_ai_harness.compaction import WarnNearLimits
 
 # `Coder` adds this threshold and the package does not export it. It is the only threshold that
 # `Coder` adds, and `windowed` swaps it.
@@ -235,8 +234,6 @@ def windowed(window: int) -> Any:
                 capability=leaf.capability,
                 fallback=leaf.fallback,
             )
-        if isinstance(leaf, WarnNearLimits):
-            return replace(leaf, context_window=window)
         return leaf
 
     return visit
