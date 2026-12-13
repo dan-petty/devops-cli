@@ -45,7 +45,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.13.9@sha256:eed2636bd1497294c797ac4c77b7a5db4011ba99ac7346a452fbcfb1258ee3df
+      image: ghcr.io/dan-petty/devtools:1.14.0@sha256:355a52757f66dbc7df4041ffb21c8c0a6dfdddaed4ae075ce1914790a0d017c2
     timeout-minutes: 5
     permissions:
       contents: read
