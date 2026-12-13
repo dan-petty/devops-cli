@@ -189,10 +189,13 @@ def push_for_stacks(
     stacks: Sequence[str], context: str | None, table: tuple[ClusterSecret, ...]
 ) -> None:
     """deploy-stack's push: the rows of its stacks in `table`, with `--stack` semantics, no
-    rotation, restarts on."""
+    rotation, restarts on and no wait for the rollouts.
+
+    The push comes before the Helm and manifest steps of the run, so a wait there would stop the
+    run before the step that can repair an unhealthy workload (#9210)."""
     run_push(
         secrets_for_stacks(stacks, table=table),
-        PushOptions(context=context),
+        PushOptions(context=context, wait=False),
         mode=PushMode.PUSH,
     )
 

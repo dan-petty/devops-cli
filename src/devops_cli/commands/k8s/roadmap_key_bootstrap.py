@@ -231,8 +231,8 @@ def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:
 
 
 # The steps of a run, as the dry run prints them. In a key replacement the old key works until
-# the Secret holds the new key and the restart of the Service has started, so the delete comes
-# after the push. The alias is unique, so it comes last.
+# the Secret holds the new key and the rollout of the Service passes, so the delete comes after
+# the push. The alias is unique, so it comes last.
 _READ_NAMES = "read the model names of the stored key"
 _ADD_NAMES = "add each model name that the key does not hold"
 _MINT = "mint a key with no alias"
@@ -353,7 +353,8 @@ def bootstrap_roadmap_key(
             "-f",
             help=(
                 "Replace the key: mint a new key, write it to the keyring and the Secret, "
-                "restart the Service, then delete the old key on the gateway."
+                "restart the Service and wait for the rollout, then delete the old key on the "
+                "gateway."
             ),
         ),
     ] = False,

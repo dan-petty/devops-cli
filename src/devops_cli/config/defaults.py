@@ -1276,6 +1276,9 @@ DEFAULT_THREAT_INTEL_BATCH_SIZE: int = 25
 # ── Kubernetes Service Defaults ──────────────────────────────────────────────
 DEFAULT_K8S_CACHE_TTL_SECONDS: float = 5.0
 DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS: float = 5.0
+# How long a restarted workload may take to finish its rollout before the push that restarted it
+# fails (#9210).
+DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS: int = 180
 
 # ── Kubernetes Doctor Diagnostic Defaults ─────────────────────────────────────
 DEFAULT_K8S_DOCTOR_LOG_TAIL_LINES: int = 20

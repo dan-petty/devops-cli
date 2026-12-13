@@ -19,8 +19,9 @@ import typer
 from click.testing import CliRunner
 from keyring.backends.fail import Keyring as FailKeyring
 
-from devops_cli.commands.k8s.cluster_secret_push import push_secrets, run_push
+from devops_cli.commands.k8s.cluster_secret_push import push_for_stacks, push_secrets, run_push
 from devops_cli.config.settings import reset_settings_cache
+from devops_cli.exceptions.k8s import ClusterSecretWriteError
 from devops_cli.k8s.cluster_secrets import (
     CLUSTER_SECRETS,
     DEVOPS_CACHE_VALKEY_AGENT_KEY,
@@ -36,6 +37,7 @@ from devops_cli.k8s.cluster_secrets import (
     SecretEntry,
     SecretGenerator,
     load_cluster_secrets_table,
+    secrets_by_ref,
 )
 from devops_cli.k8s.secret_push import (
     PushMode,
@@ -370,6 +372,24 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
         [
             ["kubectl", "rollout", "restart", "deployment/llm-gateway", "-n", "llm"],
             ["kubectl", "rollout", "restart", "statefulset/qdrant", "-n", "llm"],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "deployment/llm-gateway",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "statefulset/qdrant",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
         ],
     )
 
@@ -399,7 +419,25 @@ def test_a_key_added_to_an_existing_secret_restarts_its_workloads_once(
         0,
         [
             ["kubectl", "rollout", "restart", "statefulset/qdrant", "-n", "llm"],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "statefulset/qdrant",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
             ["kubectl", "rollout", "restart", "statefulset/open-webui", "-n", "llm"],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "statefulset/open-webui",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
         ],
     )
 
@@ -568,7 +606,18 @@ def test_rotate_applies_the_keyring_value_and_restarts_each_workload_once(
     ) == (
         0,
         {"master-key": GATEWAY_KEY},
-        [["kubectl", "rollout", "restart", "deployment/llm-gateway", "-n", "llm"]],
+        [
+            ["kubectl", "rollout", "restart", "deployment/llm-gateway", "-n", "llm"],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "deployment/llm-gateway",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
+        ],
         True,
     )
 
@@ -584,6 +633,92 @@ def test_no_restart_prints_the_commands_and_runs_none(
         cluster.commands("kubectl", "rollout"),
         "kubectl rollout restart deployment/llm-gateway -n llm --context test-ctx" in result.output,
     ) == (0, [], True)
+
+
+def test_a_rollout_status_that_fails_raises_a_write_error_that_names_the_workload(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """A restarted workload that does not finish its rollout fails the push, so no run reports
+    success while the new pod does not start (#9210)."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    cluster.fail_rollout_status = True
+    selected, _ = secrets_by_ref(["llm/valkey-devops-auth"])
+    options = PushOptions(context="test-ctx", strict_namespaces=True)
+
+    with pytest.raises(ClusterSecretWriteError) as raised:
+        execute_push(plan_push(selected, options), options)
+
+    done = "; ".join(raised.value.completed)
+    assert (
+        "deployment/valkey-devops" in str(raised.value),
+        "Secrets applied: llm/valkey-devops-auth" in done,
+        "llm/valkey-devops-auth workloads restarted: deployment/valkey-devops" in done,
+    ) == (True, True, True)
+
+
+def test_a_rollout_status_that_passes_waits_with_the_timeout_of_the_constant(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """The push waits for each workload it restarts, with `--timeout` from
+    `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS`."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    result = _push("--only", "llm/valkey-devops-auth")
+    assert (result.exit_code, cluster.commands("kubectl", "rollout")) == (
+        0,
+        [
+            ["kubectl", "rollout", "restart", "deployment/valkey-devops", "-n", "llm"],
+            [
+                "kubectl",
+                "rollout",
+                "status",
+                "deployment/valkey-devops",
+                "-n",
+                "llm",
+                "--timeout=180s",
+            ],
+        ],
+    ), result.output
+
+
+def test_a_plan_and_a_no_restart_push_run_no_rollout_status(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """A plan restarts nothing, and `--no-restart` prints the commands instead, so neither runs a
+    wait."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    planned = _push("--only", "llm/valkey-devops-auth", "--plan")
+    no_restart = _push("--only", "llm/valkey-devops-auth", "--no-restart")
+    assert (
+        planned.exit_code,
+        no_restart.exit_code,
+        cluster.commands("kubectl", "rollout"),
+    ) == (0, 0, []), f"{planned.output}{no_restart.output}"
+
+
+def test_a_push_for_stacks_run_restarts_with_no_rollout_status(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """`deploy-stack` pushes before its Helm and manifest steps, so its push restarts the
+    workloads and returns without a wait."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    cluster.fail_rollout_status = True
+    push_for_stacks(["llm"], "test-ctx", CLUSTER_SECRETS)
+    assert cluster.commands("kubectl", "rollout") == [
+        ["kubectl", "rollout", "restart", "deployment/valkey-devops", "-n", "llm"]
+    ]
+
+
+def test_a_push_for_stacks_run_passes_when_a_rollout_status_fails(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """A rollout that a `deploy-stack` push cannot wait for shows in its later steps or in the
+    next `push-secrets` run, not in the push."""
+    cluster.workloads = {("llm", "deployment/valkey-devops")}
+    cluster.fail_rollout_status = True
+
+    push_for_stacks(["llm"], "test-ctx", CLUSTER_SECRETS)
+
+    assert cluster.live_data("llm", "valkey-devops-auth")["password"] == DEVOPS_CACHE_PASSWORD
 
 
 def test_missing_required_sources_are_named_together_and_nothing_is_written(

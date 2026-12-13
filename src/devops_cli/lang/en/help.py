@@ -368,7 +368,9 @@ class K8sCommandHelp:
         "Kubernetes with Helm and Kustomize.\n\n"
         "Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every "
         "detached stack whose namespace exists (`devops k8s push-secrets`), before anything that "
-        "reads them. A locked or missing keyring stops it before it applies anything."
+        "reads them. A locked or missing keyring stops it before it applies anything. That push "
+        "restarts the workloads of a created or changed Secret and does not wait for their "
+        "rollout."
     )
     push_secrets: str = (
         "Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the "
