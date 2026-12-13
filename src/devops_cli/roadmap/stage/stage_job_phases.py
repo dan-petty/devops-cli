@@ -82,7 +82,7 @@ from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
-from devops_cli.roadmap.job_result import item_effort
+from devops_cli.roadmap.job_result import AttemptContext, attempt_context, item_effort
 from devops_cli.roadmap.phases.agent import (
     environment,
     pre_commit,
@@ -567,6 +567,14 @@ class StageOutcome(_Model):
     output_tokens: NonNegativeInt = 0
     seconds: NonNegativeInt = 0
     facts: RunFacts | None = None
+    # What the spend ledger tallied for the run, as the result line of refine holds it (#9645).
+    # A run with no counted model request leaves each of them None.
+    cost_usd_micros: NonNegativeInt | None = None
+    models: NonNegativeInt | None = None
+    input_tokens_p50: NonNegativeInt | None = None
+    input_tokens_max: NonNegativeInt | None = None
+    model: str | None = None
+    route: str | None = None
 
 
 def _refuse_credentials() -> None:
@@ -691,6 +699,19 @@ def _counts(messages: list[ModelMessage]) -> dict[str, int]:
     }
 
 
+def _usage(context: AttemptContext) -> dict[str, Any]:
+    """The fields of the outcome that the spend ledger tallied in `context`, with the names that the
+    result line of refine uses. A run with no counted model request gives none (#9645)."""
+    if not context.model_calls:
+        return {}
+    counts = context.counts()
+    names = context.names()
+    keys = ("cost_usd_micros", "models", "input_tokens_p50", "input_tokens_max")
+    return {key: counts[key] for key in keys if key in counts} | {
+        key: names[key] for key in ("model", "route") if key in names
+    }
+
+
 def _hand_over(folders: RunFolders, clone: Path, inputs: StageAgentInput) -> None:
     """Write the patch of the change folder from the base to `out/`."""
     write_patch(
@@ -735,6 +756,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
         with (
             sigterm_raises(),
             capture_run_messages() as messages,
+            attempt_context() as spend,
             ensure_agent_run_context("stage", inputs.item, 1),
         ):
             try:
@@ -797,7 +819,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             folders.out / CONST_ROADMAP_PHASE_SUMMARY_FILE,
             AgentSummary(counts={**counts, "seconds": elapsed_seconds}),
         )
-    outcome = StageOutcome(end=end, seconds=elapsed_seconds, facts=facts, **counts)
+    outcome = StageOutcome(end=end, seconds=elapsed_seconds, facts=facts, **counts, **_usage(spend))
     write_json(folders.out / CONST_ROADMAP_PHASE_OUTCOME_FILE, outcome)
     return outcome
 
@@ -994,6 +1016,12 @@ class _Publish:
             engine=self.state.engine.value,
             phase_seconds={"agent": float(outcome.seconds)},
             facts=outcome.facts,
+            cost_usd_micros=outcome.cost_usd_micros,
+            models=outcome.models,
+            input_tokens_p50=outcome.input_tokens_p50,
+            input_tokens_max=outcome.input_tokens_max,
+            model=outcome.model,
+            route=outcome.route,
         )
         at = self.now or datetime.now(UTC)
         end = outcome.end

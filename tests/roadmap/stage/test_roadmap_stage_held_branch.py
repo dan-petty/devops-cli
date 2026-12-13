@@ -55,3 +55,36 @@ def test_the_counts_of_an_attempt_hold_no_gate_and_no_verification_round() -> No
         "seconds": 2,
     }
     assert StageAttempt(1, plan_calls=None).counts() == {"tokens": 0, "seconds": 0}
+
+
+def test_the_usage_of_an_attempt_reaches_its_counts_and_names_when_the_run_gave_it() -> None:
+    attempt = StageAttempt(
+        1,
+        plan_calls=1,
+        tokens=5,
+        seconds=2,
+        cost_usd_micros=1200,
+        models=1,
+        input_tokens_p50=40,
+        input_tokens_max=40,
+        model="served-model",
+        route="gateway/route",
+    )
+
+    assert attempt.counts() == {
+        "plan_calls": 1,
+        "tokens": 5,
+        "seconds": 2,
+        "cost_usd_micros": 1200,
+        "models": 1,
+        "input_tokens_p50": 40,
+        "input_tokens_max": 40,
+    }
+    assert attempt.names() == {"model": "served-model", "route": "gateway/route"}
+
+
+def test_an_attempt_with_no_usage_gets_no_invented_zero() -> None:
+    attempt = StageAttempt(1, plan_calls=None)
+
+    assert "cost_usd_micros" not in attempt.counts()
+    assert attempt.names() == {}
