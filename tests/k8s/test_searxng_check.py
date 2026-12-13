@@ -141,6 +141,10 @@ def test_an_engine_that_the_caller_names_is_a_problem_in_the_hits() -> None:
 
 
 _ARTICLE = {**_HIT, "url": "https://en.wikipedia.org/wiki/Python", "engine": "wikipedia"}
+_NO_WEB_HIT = (
+    "the reply holds no hit of a web engine, only articles of wikipedia or wikidata: "
+    "the settings keep no general web engine that the pod loads and that answers"
+)
 
 
 @pytest.mark.parametrize("engine", ["wikipedia", "wikidata"])
@@ -149,10 +153,10 @@ def test_a_reply_whose_hits_are_all_articles_needs_a_web_engine_hit(engine: str)
     # query `python` still got one hit: the article of `wikipedia` (dan-petty/homelab#1414).
     body = _body(_reply(results=[{**_ARTICLE, "engine": engine}]))
 
-    assert (
-        [("web engine" in problem) for problem in reply_problems(200, body, need_web_hit=True)],
-        reply_problems(200, body),
-    ) == ([True], [])
+    assert (reply_problems(200, body, need_web_hit=True), reply_problems(200, body)) == (
+        [_NO_WEB_HIT],
+        [],
+    )
 
 
 def test_a_reply_with_a_hit_of_a_web_engine_and_an_article_passes_the_web_rule() -> None:
@@ -161,11 +165,27 @@ def test_a_reply_with_a_hit_of_a_web_engine_and_an_article_passes_the_web_rule()
     assert reply_problems(200, body, need_web_hit=True) == []
 
 
+@pytest.mark.parametrize(
+    "hit",
+    [{"url": "https://example.com/a"}, {**_HIT, "engine": None}, "https://example.com/a"],
+)
+def test_a_hit_with_no_engine_name_is_no_web_hit(hit: object) -> None:
+    body = _body(_reply(results=[hit]))
+
+    assert reply_problems(200, body, need_web_hit=True) == [_NO_WEB_HIT]
+
+
+def test_a_reply_with_no_hit_that_needs_none_has_no_web_problem() -> None:
+    body = _body(_reply(results=[]))
+
+    assert reply_problems(200, body, expect_hits=False, need_web_hit=True) == []
+
+
 def test_the_general_row_fails_on_an_article_alone_and_the_it_row_does_not() -> None:
     specs = {spec.name: spec for spec in search_specs()}
     body = _body(_reply(results=[_ARTICLE]))
 
     assert (
-        bool(judge_search(specs["json-general"], 200, body).problems),
+        judge_search(specs["json-general"], 200, body).problems,
         judge_search(specs["json-it"], 200, body).problems,
-    ) == (True, ())
+    ) == ((_NO_WEB_HIT,), ())

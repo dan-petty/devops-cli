@@ -10,6 +10,7 @@
 - `reply_problems` takes `need_web_hit`, and `SearchSpec` takes the judge `web` for the row of `general`.
 - `docs/CLUSTER.md` (SearXNG, "The engines" and "The check") and the comment of `OFF_ENGINES` name `duckduckgo` and `yahoo` as the `general` web engines, with the evidence of 2026-12-13.
 - The spec `k8s-searxng-check` gets the web rule, and its scenario of the kept `general` engine names `duckduckgo`.
+- The spec `searxng-service` names the engine set of dan-petty/homelab#1414.
 - The change fits one pull request.
 
 ## Capabilities
@@ -21,11 +22,12 @@ None.
 ### Modified Capabilities
 
 - `k8s-searxng-check`: the requirement "Kept categories" adds the web rule of the row `json-general`, and the requirement "Engines that stay off" names `duckduckgo` in its scenario of the kept `general` engine.
+- `searxng-service`: the requirement "The settings keep only keyless engines" names the seven kept engines of dan-petty/homelab#1414, with `duckduckgo` and `yahoo` for `general`.
 
 ## Impact
 
-- `src/devops_cli/k8s/searxng_check.py`, `tests/k8s/test_searxng_check.py`, `docs/CLUSTER.md`.
-- The live check on the cluster fails until dan-petty/homelab#1414 is live, and passes after it.
+- `src/devops_cli/k8s/searxng_check.py`, `tests/k8s/test_searxng_check.py`, `tests/commands/k8s/test_k8s_searxng_check.py`, `docs/CLUSTER.md`.
+- The live check on the cluster passes with the settings of dan-petty/homelab#1414, which keep `duckduckgo` and `yahoo`.
 - No new request: the check still sends six queries.
 
 ## Feasibility

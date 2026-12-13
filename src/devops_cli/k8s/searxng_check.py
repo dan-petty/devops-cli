@@ -89,10 +89,11 @@ OFF_ENGINES: Final = (
     "askubuntu",
     "superuser",
 )
-# The engines that give an article of an encyclopedia for a title that matches the query, and no web
-# result. A `general` reply with hits of these engines alone means that no web engine answered: on
-# 2026-12-13 the pod loaded no `general` web engine, and the query `python` got one hit, the article
-# of `wikipedia` (dan-petty/homelab#1414, #9728).
+# The engines of an encyclopedia. They give no web result: `wikipedia` gives an infobox, and a
+# result entry only for some pages, such as a disambiguation page. A `general` reply with hits of
+# these engines alone means that no web engine answered. On 2026-12-13 the pod loaded no `general`
+# web engine, and the query `python` got one hit: the disambiguation page of `wikipedia`
+# (dan-petty/homelab#1414, #9728).
 ARTICLE_ENGINES: Final = ("wikipedia", "wikidata")
 
 ROLE_UNLABELED_POD = "<unlabeled-pod>"
@@ -186,7 +187,8 @@ def _hit_problems(
     engines = [h.get("engine") for h in results if isinstance(h, dict)]
     if expect_hits and not results:
         return ["the reply holds no hit"], engines
-    if need_web_hit and all(e in ARTICLE_ENGINES for e in engines):
+    web_hits = [e for e in engines if isinstance(e, str) and e not in ARTICLE_ENGINES]
+    if need_web_hit and results and not web_hits:
         return [
             "the reply holds no hit of a web engine, only articles of "
             + " or ".join(ARTICLE_ENGINES)
