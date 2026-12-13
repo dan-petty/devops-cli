@@ -42,8 +42,9 @@ _IMPLEMENTATION: Final[frozenset[str]] = frozenset({HOLDER_IMPLEMENTATION})
 
 @dataclass(frozen=True)
 class ToolEntry:
-    """One tool of the registry: the one-line purpose that a person reads, the holders that name
-    the tool, and whether it changes anything. The key of `TOOLS` is the name of the tool."""
+    """One tool of the registry: the one-line purpose, the holders that name the tool, and whether
+    it changes anything. The key of `TOOLS` is the name of the tool. A role endpoint publishes the
+    purpose as the description of the tool, so a person and the model of a chat client read it."""
 
     purpose: str
     holders: frozenset[str]
@@ -73,9 +74,6 @@ TOOLS: Final[dict[str, ToolEntry]] = {
     "gh_pages_status": _read(
         "Shows the state of the GitHub Pages site of the repository.", _EVERY_JOB_ROLE
     ),
-    "gh_project_list": _read(
-        "Lists the GitHub Projects boards of the repository.", _EVERY_JOB_ROLE
-    ),
     "gh_rate_limit": _read("Shows the rate limit of the GitHub API.", _EVERY_JOB_ROLE),
     "gh_run_list": _read(
         "Lists the recent workflow runs of the repository on GitHub.", _EVERY_JOB_ROLE
@@ -104,23 +102,19 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         "Looks up the advisories of a package in OSV.dev.", _PLANNING_AND_REVIEW
     ),
     # The reads of the cluster, which the planning role holds.
-    "argo_cd_applications_list": _read("Lists the applications of Argo CD.", _PLANNING),
+    "argo_cd_applications_list": _read(
+        "Lists the applications of Argo CD, with their sync and health state.", _PLANNING
+    ),
     "argo_cd_applications_get": _read(
-        "Shows the synchronization state of the applications of Argo CD.", _PLANNING
+        "Shows the sync and health state of one application of Argo CD, and checks each image "
+        "that it pins.",
+        _PLANNING,
     ),
     "grafana_dashboards_list": _read("Lists the Grafana dashboards.", _PLANNING),
-    "k8s_audit": _read("Audits the cluster for security problems.", _PLANNING),
-    "k8s_logs": _read("Shows the recent logs of a pod or a namespace of the cluster.", _PLANNING),
+    "k8s_logs": _read("Shows the recent log lines of one pod of the cluster.", _PLANNING),
     "k8s_pods": _read("Lists the pods of a namespace of the cluster.", _PLANNING),
     "k8s_status": _read("Shows the status of the cluster.", _PLANNING),
-    "k8s_tempo_info": _read(
-        "Shows the address of the Tempo API and its trace endpoints.", _PLANNING
-    ),
     "prometheus_query": _read("Runs a PromQL query on Prometheus.", _PLANNING),
-    "telemetry_logfire": _read(
-        "Shows the state of the Logfire bridge and its token counts.", _PLANNING
-    ),
-    "telemetry_profile": _read("Profiles one command of the CLI and shows its trace.", _PLANNING),
     "telemetry_status": _read("Shows the state of the telemetry pipeline.", _PLANNING),
     # The one tool that only the implementation role holds.
     "pr_describe": _read(
