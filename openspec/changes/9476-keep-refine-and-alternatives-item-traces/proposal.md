@@ -27,8 +27,8 @@ None.
 
 ## Impact
 
-- Code: `src/devops_cli/roadmap/item_trace.py` (new), `src/devops_cli/roadmap/git_blob.py` (new), `src/devops_cli/roadmap/alternatives.py`, `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cli/roadmap/refine/refine_resolve.py`, `src/devops_cli/roadmap/run.py`.
-- Tests: `tests/roadmap/test_roadmap_alternatives_item_trace.py` (new), `tests/roadmap/refine/test_roadmap_refine_source_reads.py` (new), and the test files that call `validate_proposal`, `_is_valid_source` or `_read_git_file`.
+- Code: `src/devops_cli/roadmap/item_trace.py` (new), `src/devops_cli/roadmap/git_blob.py` (new), `src/devops_cli/roadmap/alternatives.py`, `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cli/roadmap/refine/refine_resolve.py`, `src/devops_cli/roadmap/run.py`, `src/devops_cli/core/process.py` (the runner encodes a text `input` when `text` is False).
+- Tests: `tests/roadmap/test_roadmap_alternatives_item_trace.py` (new), `tests/roadmap/refine/test_roadmap_refine_source_reads.py` (new), `tests/core/test_process.py`, and the test files that call `validate_proposal`, `_is_valid_source` or `_read_git_file`.
 - Documents: `src/devops_cli/docs/generator.py`, `docs/TELEMETRY.md`, `openspec/specs/roadmap-service-spans/spec.md` (its Purpose only).
 - No dependency, no manifest and no setting.
 

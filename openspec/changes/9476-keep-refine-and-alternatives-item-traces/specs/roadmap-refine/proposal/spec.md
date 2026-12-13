@@ -18,3 +18,8 @@ The source check of one refine item SHALL read each cited file at the item's sha
 
 - **WHEN** the source check of one refine item validates the cited path `src`, and `src` is a tree at the item's sha
 - **THEN** the source check rejects the cited path
+
+#### Scenario: A CRLF file or a binary blob before a valid file in one batch
+
+- **WHEN** the batch read of one refine item holds a cited file with CRLF line endings, a cited blob that is not UTF-8 and a valid cited file, in that order
+- **THEN** the batch read gives the valid cited file its own content, and the source check accepts a source that the valid cited file holds
