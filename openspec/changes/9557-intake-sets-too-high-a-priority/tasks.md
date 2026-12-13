@@ -4,12 +4,14 @@
 
 - [ ] 1.1 Add a failing test in `tests/roadmap/intake/test_roadmap_intake_priority.py`: an agent-filed proposal holds a P0 fact whose quote is not in the title or body and a P1 fact whose quote is in the body. Intake refuses the P0 fact, records the refusal, sets `P1-High`, and the reason comment names the P1 quote and the refusal reason.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k quote`
-- [ ] 1.2 Add a failing test in the same file: a fact with a criterion that is not a written key is refused and recorded, and a P0 fact with a quote in the body sets `P0-Critical`.
+- [ ] 1.2 Add a failing test in the same file: a fact with a criterion that is not a written key is refused and recorded, and a P0 fact with a quote in the body sets `P0-Critical`. A `ci_slow` fact whose quote is in the body (a required check that averages over 6 minutes) also sets `P0-Critical`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k criterion`
 - [ ] 1.3 Add a failing test in `tests/roadmap/intake/test_roadmap_intake_model_reply.py`: the reply schema requires `priority_facts`, and its `criterion` is an enum of the written keys.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_model_reply.py -k facts`
 - [ ] 1.4 Add `ModelPriorityFact` and `ModelProposal.priority_facts` to `src/devops_cli/roadmap/intake/intake_model.py`, and make `proposal_schema` set `priority_facts` to a required list whose `criterion` is a `Literal` of the keys. Add `src/devops_cli/roadmap/intake/priority.py` with the criterion table, `check_facts` for the criterion and quote checks, and `compute_priority`. Make `validate_proposal` carry the facts into `Proposal`, and make `_priority` in `intake.py` compute the Priority from the passing facts. Add the refusal and cap messages to `src/devops_cli/lang/en/messages.py`.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py tests/roadmap/intake/test_roadmap_intake_model_reply.py`
+- [ ] 1.5 Update the test fixtures that build a proposal for the schema that intake sends, because that schema requires `priority_facts`. Add `"priority_facts": []` to `DEFAULT_PROPOSAL` in `tests/support/roadmap_intake.py` and to the `_PROPOSAL` dicts of `tests/research/test_sweep.py`, `tests/research/test_sweep_judge.py`, `tests/commands/test_survey_cmd.py`, `tests/review/test_review_intake_handoff.py` and `tests/roadmap/test_roadmap_duplicate_eval.py` (the dict `PROPOSAL`). Without this change, 47 tests of `tests/roadmap`, `tests/research`, `tests/commands`, `tests/review` and `tests/ai` fail once task 1.4 is done, most with a `ValidationError` of `ModelProposal`. Make `ModelPriorityFact` a subclass of `StructuredReply` in task 1.4.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/intake tests/research/test_sweep.py tests/research/test_sweep_judge.py tests/commands/test_survey_cmd.py tests/review/test_review_intake_handoff.py tests/roadmap/test_roadmap_duplicate_eval.py tests/ai/client/test_ai_client_structured.py`
 
 ## 2. The blocker check, P0 parity and the cap (behavior)
 
@@ -36,9 +38,9 @@
 
 ## 4. The model prompt (behavior)
 
-- [ ] 4.1 Add a failing test in `tests/roadmap/intake/test_roadmap_intake_priority.py`: the intake system prompt holds the required-check definition, the production-job definition, the four counterexamples, and the statement that a manual after-merge check is not a CI failure.
+- [ ] 4.1 Add a failing test in `tests/roadmap/intake/test_roadmap_intake_priority.py`: the intake system prompt holds the required-check definition, the slow-check definition (the 5 minute limit and the 1 minute tolerance), the production-job definition, the four counterexamples, and the statement that a manual after-merge check is not a CI failure.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k prompt`
-- [ ] 4.2 Replace the priority block at `src/devops_cli/ai/tasks/roadmap_intake_system.md:23-41` with `priority_facts` and the fallback `priority`. Add the two exact definitions and the four counterexamples. Say that `priority` is `P2-Medium` or `P3-Low` when no fact holds.
+- [ ] 4.2 Replace the priority block at `src/devops_cli/ai/tasks/roadmap_intake_system.md:23-41` with `priority_facts` and the fallback `priority`. Add the three exact definitions (`ci_fails`, `ci_slow`, `service_jobs_fail`) and the four counterexamples. Say that `priority` is `P2-Medium` or `P3-Low` when no fact holds.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k prompt`
 
 ## 5. The regression fixture and the evaluation (behavior)
@@ -60,9 +62,9 @@
 
 - [ ] 6.1 Correct the module docstring at `src/devops_cli/roadmap/intake/intake.py:40-52` and its Writes paragraph at `:63-65` (which says that the reason comment gives "the reason of a Priority other than P2-Medium or of a P0 decision on evidence"), and the docstring of `_reason_lines`: the model returns urgency facts and a fallback Priority, code checks each fact, confirmed evidence grants P0, and a model P0 without a checked fact or confirmed evidence caps at P1.
   - Verification: `$ ! git grep -n -e "from P1 to P3" -e "P0 needs evidence" -e "reason of a Priority other than P2-Medium" src/devops_cli/roadmap/intake/intake.py docs/roadmap/intake.md`
-- [ ] 6.2 Update the Priority criteria section of `docs/roadmap/intake.md`: the fact rule, the priority order, the two exact definitions and the four counterexamples. Replace the sentence of the Priority criteria section that says that evidence "from a trusted author" can confirm P0 with the rule of `design.md` (an agent-filed item needs no trust test, any other item needs write access). Say that the reason comment names the checked and refused facts, and correct step 4 of "What intake writes" (`docs/roadmap/intake.md:27`), which says that the reason comment holds "the reason of a Priority other than P2-Medium or of a P0 decision on evidence": the comment also holds a checked or refused fact and a cap. Update the Jev section for a proposal with no urgency facts. Add the `roadmap-intake-priority` row to the "Where the rules are" table.
+- [ ] 6.2 Update the Priority criteria section of `docs/roadmap/intake.md`: the fact rule, the priority order, the three exact definitions (the page keeps the criterion "It causes CI to fail or be very slow" and says what `ci_fails` and `ci_slow` mean) and the four counterexamples. Replace the sentence of the Priority criteria section that says that evidence "from a trusted author" can confirm P0 with the rule of `design.md` (an agent-filed item needs no trust test, any other item needs write access). Say that the reason comment names the checked and refused facts, and correct step 4 of "What intake writes" (`docs/roadmap/intake.md:27`), which says that the reason comment holds "the reason of a Priority other than P2-Medium or of a P0 decision on evidence": the comment also holds a checked or refused fact and a cap. Update the Jev section for a proposal with no urgency facts. Add the `roadmap-intake-priority` row to the "Where the rules are" table.
   - Verification: `$ uv run devops docs check`
-- [ ] 6.3 Add a test in `tests/roadmap/intake/test_roadmap_intake_priority.py` that reads `docs/roadmap/intake.md` and finds the two definitions and the four counterexamples.
+- [ ] 6.3 Add a test in `tests/roadmap/intake/test_roadmap_intake_priority.py` that reads `docs/roadmap/intake.md` and finds the three definitions and the four counterexamples.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/intake/test_roadmap_intake_priority.py -k page`
 
 ## 7. Run the integration checks (checks)
@@ -70,7 +72,7 @@
 - [ ] 7.1 Run the lint target of the repository.
   - Verification: `$ make lint`
 - [ ] 7.2 Run the test files of the change together.
-  - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_body_blocks.py tests/roadmap/intake/test_roadmap_intake_priority.py tests/roadmap/intake/test_roadmap_intake_evidence.py tests/roadmap/intake/test_roadmap_intake_reason_comment.py tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_priority_eval.py tests/commands/test_roadmap_eval_intake.py tests/roadmap/intake`. The directory `tests/roadmap/intake` holds the tests of task 2.5.
+  - Verification: `$ uv run pytest -n 4 tests/roadmap/refine/test_roadmap_refine_body_blocks.py tests/roadmap/intake/test_roadmap_intake_priority.py tests/roadmap/intake/test_roadmap_intake_evidence.py tests/roadmap/intake/test_roadmap_intake_reason_comment.py tests/roadmap/intake/test_roadmap_intake_model_reply.py tests/roadmap/test_roadmap_priority_eval.py tests/commands/test_roadmap_eval_intake.py tests/roadmap/intake tests/research/test_sweep.py tests/research/test_sweep_judge.py tests/commands/test_survey_cmd.py tests/review/test_review_intake_handoff.py tests/roadmap/test_roadmap_duplicate_eval.py tests/ai/client/test_ai_client_structured.py`. The directory `tests/roadmap/intake` holds the tests of task 2.5.
 - [ ] 7.3 Check that the generated CLI reference is current.
   - Verification: `$ uv run devops docs generate --check`
 

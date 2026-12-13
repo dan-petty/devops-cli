@@ -44,13 +44,14 @@ The 13 devops-cli cases are in `/run/roadmap/work/github/issues/`, and their cur
 | `service_jobs_fail` | `P0-Critical` |
 | `blocks_p0` | `P0-Critical` |
 | `ci_fails` | `P0-Critical` |
+| `ci_slow` | `P0-Critical` |
 | `error_rate_degradation` | `P1-High` |
 | `retries` | `P1-High` |
 | `ai_spend` | `P1-High` |
 | `blocks_p1` | `P1-High` |
 | `live_high_security` | `P1-High` |
 
-`proposal_schema` builds a nested `ModelPriorityFact` whose `criterion` is a `Literal` of the keys, and sets `priority_facts` to a required list of it. `ModelProposal` keeps a default empty list, so an existing reply without the key still validates. `validate_proposal` copies the facts into `Proposal.facts`. `priority` stays the model's fallback Priority, and `priority_reason` stays its one-line reason.
+`proposal_schema` builds a nested `ModelPriorityFact` whose `criterion` is a `Literal` of the keys, and sets `priority_facts` to a required list of it. `ModelProposal` keeps a default empty list, but the schema that intake sends requires the key, so a model reply or a test reply that holds no `priority_facts` fails the schema. Each test fixture that builds a proposal for that schema holds `"priority_facts": []`: `DEFAULT_PROPOSAL` in `tests/support/roadmap_intake.py` and the `_PROPOSAL` dicts of `tests/research/test_sweep.py`, `tests/research/test_sweep_judge.py`, `tests/commands/test_survey_cmd.py`, `tests/review/test_review_intake_handoff.py` and `tests/roadmap/test_roadmap_duplicate_eval.py` (`PROPOSAL`) (task 1.5). `ModelPriorityFact` subclasses `StructuredReply`, as `ModelEvidence` does, so each of its keys is required in the JSON schema (the test `test_every_structured_reply_key_is_required` in `tests/ai/client/test_ai_client_structured.py` fails for a nested model that does not). `validate_proposal` copies the facts into `Proposal.facts`. `priority` stays the model's fallback Priority, and `priority_reason` stays its one-line reason.
 
 ### Code checks each fact against the title, the body and the blocked issue
 
@@ -97,16 +98,16 @@ The live requirement "Contract check of intake comment against body" stays true:
 
 ### The 17 cases and their model replies
 
-The fixture holds these cases. The recorded Priority of the six devops-cli P1 cases and the four homelab cases is the first `priority/*` label event. The implementation reads that event from GitHub. The table gives the expected value. A mismatch is recorded as the event shows.
+The fixture holds these cases. The recorded Priority of each case is the first `priority/*` label event, and the implementation reads that event from GitHub. The table gives the expected value. For #9555 the first event is `p1-high`, then `p2-medium`, so the table shows P1-High. A mismatch is recorded as the event shows.
 
 | Repository | Number | Recorded | Corrected |
 | --- | --- | --- | --- |
 | dan-petty/devops-cli | 9476 | P0-Critical | P2-Medium |
 | dan-petty/homelab | 1325 | P0-Critical | P1-High |
-| dan-petty/devops-cli | 9555 | P0-Critical | P2-Medium |
 | dan-petty/homelab | 1335 | P0-Critical | P2-Medium |
 | dan-petty/homelab | 1341 | P0-Critical | P1-High |
 | dan-petty/devops-cli | 9548 | P0-Critical | P2-Medium |
+| dan-petty/devops-cli | 9555 | P1-High | P2-Medium |
 | dan-petty/devops-cli | 9537 | P1-High | P3-Low |
 | dan-petty/devops-cli | 9556 | P1-High | P2-Medium |
 | dan-petty/devops-cli | 9518 | P1-High | P2-Medium |
@@ -144,9 +145,10 @@ The model reply of each case is the reply that the corrected prompt should give,
 
 ### The prompt and page make the criteria exact
 
-The prompt replaces the priority list at `roadmap_intake_system.md:23-41` with the fact list and the two definitions:
+The prompt replaces the priority list at `roadmap_intake_system.md:23-41` with the fact list and the three definitions:
 
 - `ci_fails`: a required check fails on `main` or on a pull request.
+- `ci_slow`: a required check averages more than 6 minutes, the 5 minute limit and the 1 minute tolerance of rule 5 in `AGENTS.md`. One slow run is not an average. This key keeps the slow-CI half of the live P0 criterion ("It causes CI to fail or be very slow"), so a slow check can still get a passing P0 fact.
 - `service_jobs_fail`: a Service job or a production CronJob does not do its task. An audit job that reports a finding is not a failed job.
 
 The prompt adds the four counterexamples: a latent risk is not live, a feature that never worked is not a regression, the severity of an incident does not move to its fix item, and a working fallback is not a degradation. The page's Priority criteria section gets the same rule, the same definitions and the same counterexamples. The page's Jev section says that a Jev proposal holds no urgency facts, so its Priority is P2 unless evidence is confirmed.

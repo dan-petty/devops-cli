@@ -102,14 +102,19 @@ On an agent-filed item, intake SHALL set a model `P0-Critical` with evidence tha
 - **WHEN** a test reads the text of the granted-P0 message
 - **THEN** the text holds no `trusted source`
 
-### Requirement: The prompt and page define the two broad criteria
+### Requirement: The prompt and page define the broad criteria
 
-The intake system prompt and `docs/roadmap/intake.md` SHALL define a CI failure as a required check failure on `main` or a pull request, and a service-job failure as a Service job or production CronJob that does not do its task, not an audit job that reports a finding.
+The intake system prompt and `docs/roadmap/intake.md` SHALL define a CI failure as a required check failure on `main` or a pull request, slow CI as a required check that averages more than 6 minutes (the 5 minute limit and the 1 minute tolerance of `AGENTS.md`), and a service-job failure as a Service job or production CronJob that does not do its task, not an audit job that reports a finding.
 
 #### Scenario: Read the prompt and the page
 
 - **WHEN** a test reads the intake system prompt and the intake page
-- **THEN** both hold the required-check definition and the production-job definition
+- **THEN** both hold the required-check definition, the slow-check definition and the production-job definition
+
+#### Scenario: A slow check is a P0 fact
+
+- **WHEN** a proposal holds a `ci_slow` fact whose quote is in the body
+- **THEN** the fact passes and intake sets `P0-Critical`
 
 #### Scenario: A manual check is not CI
 
