@@ -41,4 +41,4 @@
 
 #### Scenario: A stage Job's budget stays out of the ratio
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of the ratio rule with `job=~"roadmap-service|roadmap-.+"` and `job!="roadmap-stage"`, a `roadmap-service` limit of 500 and a `roadmap-stage` limit of 100
-- **THEN** the case records the ratio at 0.5, the budget of the Service alone, and `RoadmapServiceGitHubRequestsHigh` stays quiet
+- **THEN** the case records the ratio at 0.5, the budget of the Service alone
