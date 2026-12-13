@@ -33,6 +33,8 @@ rules:
   design:
     - >-
       Record each rejected alternative with the evidence that rejected it. A plan with a decision gives at least one rejected alternative under `## Rejected alternatives`, and its evidence holds a cited path or symbol, a `path:line`, a quoted command output or a number.
+    - >-
+      Name the proof of each claim about how code, a library or the live system behaves: the command or the `path:line` that shows it. Run the proof before you write the claim, and write the claim as the proof shows it. A claim with no proof that you can run is a guess: state it as an open question, not as a fact.
   tasks:
     - >-
       Write the tasks of the one pull request in "## <n>. <Group title>" groups. The pull request that closes the issue leaves no task unticked.
