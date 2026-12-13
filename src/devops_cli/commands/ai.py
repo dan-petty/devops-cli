@@ -232,22 +232,7 @@ def retrieve_rag_context(
 ) -> str | None:
     """Attempt to retrieve relevant semantic context from RAG vector store."""
     try:
-        from devops_cli.config.settings import load_settings
-
-        if not load_settings().ai.rag.enabled:
-            return None
-
-        from devops_cli.ai.rag.indexer import resolve_rag_components
         from devops_cli.ai.rag.investigator import investigate_rag_context
-        from devops_cli.ai.rag.kb_sync import ensure_knowledge_base_ready
-
-        components = resolve_rag_components()
-        ensure_knowledge_base_ready(
-            components.qdrant,
-            components.embedder,
-            components.docs_collection,
-            components.code_collection,
-        )
 
         ctx = investigate_rag_context(
             query,
@@ -269,9 +254,6 @@ def retrieve_rag_context(
     ) as exc:
         logger.debug("RAG context retrieval failed: %s", exc)
     return None
-
-
-_try_retrieve_rag_context = retrieve_rag_context
 
 
 def _agent_prompt(context: str, target_file: str) -> str:
@@ -1367,6 +1349,7 @@ def chat(
         system_prompt=system,
         tools=agent_tools,
         settings=settings,
+        name="chat",
     )
     message_history: list[Any] = []
 

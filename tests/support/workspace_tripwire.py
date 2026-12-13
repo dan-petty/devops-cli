@@ -5,6 +5,13 @@ The xdist controller snapshots the project when the session starts and compares 
 session finishes, so parallel workers do not race. The project is pytest's root directory, read
 from the session's config rather than from `tests.support.paths`: a hook module that imported
 the paths would make every change to them reach every test (#1312).
+
+A session that started a test with the `record` mark may change a tracked file under
+`tests/fixtures/`, because each recorder writes its fixture there and a default run deselects the
+mark (#9510). Every other tracked file fails a record run as it fails a normal one. The worker
+that starts the test writes the marker `.record_run` in the run's temporary root, which the
+controller reads at its finish: a worker's flag on its own config cannot reach the controller,
+and the controller holds no item at its finish (#9510).
 """
 
 from __future__ import annotations
@@ -88,16 +95,29 @@ def _is_snapshot_path(rel_path: str, snapshot_dirname: str) -> bool:
     )
 
 
+_RECORD_FIXTURE_PARTS: tuple[str, ...] = ("tests", "fixtures")
+_RECORD_RUN_MARKER = ".record_run"
+
+
+def _is_record_fixture_path(rel_path: str) -> bool:
+    """Whether `rel_path` sits in the fixture tree that a record run writes (#9510)."""
+    return Path(rel_path).parts[:2] == _RECORD_FIXTURE_PARTS
+
+
 def check_tracked_diff(
     repo_root: Path,
     snapshot: dict[str, tuple[int, int]],
     *,
     update_snapshots: bool = False,
     snapshot_dirname: str = "__snapshots__",
+    record_run: bool = False,
 ) -> list[str]:
-    """Detect modifications or deletions in git-tracked files."""
+    """Detect modifications or deletions in git-tracked files. A record run skips each path of
+    the fixture tree, which its recorder writes (#9510)."""
     diffs: list[str] = []
     for rel_path, (init_mtime, init_size) in snapshot.items():
+        if record_run and _is_record_fixture_path(rel_path):
+            continue
         if update_snapshots and _is_snapshot_path(rel_path, snapshot_dirname):
             continue
         full = repo_root / rel_path
@@ -181,8 +201,9 @@ def check_worker_home_leaks(snapshot: dict[str, Any]) -> list[str]:
     return diffs
 
 
-def evaluate_workspace_tripwire(snapshot: dict[str, Any]) -> list[str]:
-    """Evaluate all workspace isolation tripwire checks against initial session snapshot."""
+def evaluate_workspace_tripwire(snapshot: dict[str, Any], *, record_run: bool = False) -> list[str]:
+    """Evaluate all workspace isolation tripwire checks against initial session snapshot. A
+    record run may change a tracked fixture (#9510)."""
     repo_root = snapshot["repo_root"]
     failures: list[str] = []
     cfg_diff = check_config_diff(repo_root, snapshot.get("config_state"))
@@ -194,11 +215,31 @@ def evaluate_workspace_tripwire(snapshot: dict[str, Any]) -> list[str]:
             snapshot.get("tracked_snapshot", {}),
             update_snapshots=bool(snapshot.get("update_snapshots", False)),
             snapshot_dirname=str(snapshot.get("snapshot_dirname", "__snapshots__")),
+            record_run=record_run,
         )
     )
     failures.extend(check_forbidden_test_paths(repo_root))
     failures.extend(check_worker_home_leaks(snapshot))
     return failures
+
+
+def _record_run_marker(config: pytest.Config) -> bool:
+    """Whether a test with the `record` mark started in this run (#9510)."""
+    basetemp = getattr(config, "_tripwire_basetemp", None)
+    return basetemp is not None and (Path(basetemp) / _RECORD_RUN_MARKER).exists()
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Mark the run of a test with the `record` mark, whose fixtures may change (#9510)."""
+    if item.get_closest_marker("record") is None:
+        return
+    basetemp = getattr(item.config, "_tripwire_basetemp", None)
+    if basetemp is None:
+        return
+    try:
+        (Path(basetemp) / _RECORD_RUN_MARKER).touch()
+    except OSError:
+        pass
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -228,13 +269,14 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int | pytest.ExitCode) -> None:
-    """Verify no tests wrote to workspace config, tracked files, or left test paths."""
+    """Verify no tests wrote to workspace config, tracked files, or left test paths. A record run
+    may change a tracked fixture (#9510)."""
     if is_xdist_worker(session.config):
         return
     snapshot = getattr(session.config, "_tripwire_snapshot", None)
     if snapshot is None:
         return
-    failures = evaluate_workspace_tripwire(snapshot)
+    failures = evaluate_workspace_tripwire(snapshot, record_run=_record_run_marker(session.config))
     if failures:
         session.config._tripwire_failures = failures  # type: ignore[attr-defined]
         session.exitstatus = pytest.ExitCode.TESTS_FAILED

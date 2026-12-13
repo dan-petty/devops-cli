@@ -146,7 +146,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\",outcome=\"rejected\"}[$__rate_interval])) or sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 0) / sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval]))",
+          "expr": "(sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",outcome=\"rejected\"}[$__rate_interval])) or sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 0) / sum(rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval]))",
           "legendFormat": "rejected webhooks",
           "refId": "B"
         }
@@ -1143,7 +1143,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
+          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end()))",
           "legendFormat": "{{outcome}}",
           "refId": "A"
         },
@@ -1152,7 +1152,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) and on (outcome) (topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "(sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600) and on (outcome) (topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())) unless on (outcome) topk(1, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "{{outcome}}",
           "refId": "B"
         },
@@ -1161,7 +1161,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600) unless on (outcome) topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\",repo=~\"$repo\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600) unless on (outcome) topk(2, sum_over_time((sum by (outcome) (rate(devops_cli_service_webhook_deliveries_total{job=~\"$job\"}[$__rate_interval])) * 3600)[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }

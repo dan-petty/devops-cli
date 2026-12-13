@@ -36,7 +36,7 @@ jobs:
     name: Rule Pack Tests
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.13.7@sha256:fca91e653f59345bd9905122b74b4708be63d2396913b372ca85a87579402562
+      image: ghcr.io/dan-petty/devtools:1.14.0@sha256:355a52757f66dbc7df4041ffb21c8c0a6dfdddaed4ae075ce1914790a0d017c2
     timeout-minutes: 5
     permissions:
       contents: read

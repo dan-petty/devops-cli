@@ -992,7 +992,8 @@ def track_request_spend(
     price (#4403). ``cache_write_tokens``, the part that the provider wrote to its cache, costs the
     cache write rate of a genai-prices price, and the prompt rate of a price that names none. The
     ledger row keeps both counts (#3658). The metrics carry `row`, the job row of the Service whose
-    work sent the request, or `other` outside a row (#4475).
+    work sent the request, or `other` outside a row (#4475), and `request_type`, the kind of call
+    that the ledger stores, such as `judge` or `agent_run` (#9215).
     """
     from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import (
         GenAiOperationNameValues,
@@ -1093,6 +1094,7 @@ def track_request_spend(
         "backend": backend,
         "operation": operation.value,
         "row": request_labels()["row"],
+        "request_type": request_type,
     }
     emit(AI_REQUESTS_TOTAL, max(request_count, 1), source | {"cached": str(cached).lower()})
     tokens = source | {"local": str(pricing_source == CONST_PRICING_SOURCE_LOCAL).lower()}
@@ -1107,7 +1109,7 @@ def track_request_spend(
     from devops_cli.roadmap.job_result import record_attempt_ai
 
     record_attempt_ai(
-        prompt_tokens + completion_tokens + reasoning_tokens,
+        prompt_tokens + completion_tokens,
         cost,
         model=served_model or model,
         route=model,
@@ -1120,15 +1122,18 @@ def track_request_spend(
     return rec
 
 
-def model_answer_labels(asked: str, answered: str) -> dict[str, str]:
+def model_answer_labels(asked: str, answered: str, *, served: str) -> dict[str, str]:
     """The labels of one count of `devops_cli_ai_model_answers_total`: the model that the client
-    asked for, the model that the reply names, whether they differ, and the job row that sent the
-    request, as on the token and spend series. A gateway may name the asked model under a provider
-    prefix (`ollama_chat/<asked>`), which is no fallback (#4205)."""
+    asked for, the model that the reply names, the deployment that the gateway named (`served`),
+    whether they differ, and the job row that sent the request, as on the token and spend series. A
+    gateway may name the asked model under a provider prefix (`ollama_chat/<asked>`), which is no
+    fallback (#4205). `served` keeps `fallback` false when a gateway serves a group from another
+    deployment of the same group (#9215)."""
     fallback = answered != asked and not answered.endswith(f"/{asked}")
     return {
         "asked": asked,
         "answered": answered,
+        "served": served,
         "fallback": str(fallback).lower(),
         "row": request_labels()["row"],
     }

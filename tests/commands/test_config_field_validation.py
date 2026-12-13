@@ -38,7 +38,6 @@ _NUMERIC_CASES = [
     ("ai.max_retries", "3", int, 3, ["-1", "inf", "x"]),
     ("ai.tasks.embedding.timeout", "15.5", float, 15.5, ["0", "-1", "inf", "nan", "x"]),
     ("ai.rag.top_k", "5", int, 5, ["0", "-1", "inf", "x"]),
-    ("ai.rag.score_threshold", "0.7", float, 0.7, ["-1", "inf", "nan", "x"]),
     ("qdrant.timeout", "20.0", float, 20.0, ["0", "-1", "inf", "nan", "x"]),
     ("valkey.timeout", "5.0", float, 5.0, ["0", "-1", "inf", "nan", "x"]),
     ("service.poll_interval_seconds", "120", int, 120, ["0", "-1", "inf", "x", "59"]),

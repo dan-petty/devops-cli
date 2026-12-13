@@ -1,5 +1,5 @@
 """The brain service: the ranked search of the project brain, the read of one entry, and the local
-tier that answers while `valkey-roadmap` does not (#4671, ADR 0023).
+tier that answers while `valkey-roadmap` does not (#4671, ADR 0072 item 4).
 
 The brain index of the alternatives results (`devops_cli.roadmap.brain_index`) holds one hash for
 the check of each item of a repository. The CLI, the MCP domain and the job toolsets read it
@@ -19,11 +19,12 @@ through this module, so the rank, the fallback and the repository scope live in 
   `roadmap.state.url`, as on a workstation, has no shared tier and reads the local tier alone.
 
 **Fail soft.** Each read of the index gives None while the store does not answer, and no command
-raises (ADR 0023 section 2).
+raises (ADR 0071 item 4).
 """
 
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from collections import OrderedDict
@@ -43,10 +44,13 @@ from devops_cli.config.constants import (
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import _repo_root_candidates, get_repo_origin_name
 from devops_cli.docs.inventory import document_class
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_index import BrainIndex, HeldEntry, item_entry_id
 from devops_cli.roadmap.stores.store import GitHubState, Verdict
 from devops_cli.valkey.cache import roadmap_state_tier
+
+logger = logging.getLogger(__name__)
 
 # The tier that answered a search: the shared `valkey-roadmap`, the local tier of the process, and
 # none, which marks the brain index unavailable.
@@ -375,16 +379,26 @@ def _digest_records(text: str, repo: str, root: Path | None) -> tuple[BrainRecor
     return tuple(hits[:_CHECKOUT_MAX_HITS])
 
 
+def _is_allowed_path(path: str) -> bool:
+    """Whether a path is no path that the index leaves out by default."""
+    return bool(path) and not path.startswith(CONST_RAG_DEFAULT_EXCLUDED_PREFIXES)
+
+
 def _is_allowed_doc(path: str, doc_class: str) -> bool:
-    if not path or path.startswith(CONST_RAG_DEFAULT_EXCLUDED_PREFIXES):
-        return False
-    return doc_class in _ALLOWED_DOC_CLASSES
+    return _is_allowed_path(path) and doc_class in _ALLOWED_DOC_CLASSES
 
 
 def _docs_records(
     text: str, repo: str, retriever: Any | None
 ) -> tuple[tuple[BrainRecord, ...], bool]:
-    """Query the RAG docs collection; return `(records, answered)`."""
+    """Query the docs of the RAG collection; return `(records, answered)`.
+
+    Qdrant decides the visibility, the document class and the excluded points, so the search
+    returns the allowed hits only. The repository narrows the search to its project. It is no
+    task repository: `repo` comes from the `--repo` option and the `brain_search` tool, which a
+    model sets, so the task repository is the one of the run (`ai.rag.scope`). A failed search, or
+    a store with no index, gives `answered = False`.
+    """
     if not text.strip():
         return (), True
     try:
@@ -395,21 +409,25 @@ def _docs_records(
             st = load_settings()
             if not st.ai.rag.enabled:
                 return (), False
-            retriever = _get_or_create_retriever(st, top_k=None, score_threshold=None)
+            retriever = _get_or_create_retriever(st)
         if retriever is None:
             return (), False
-        raw = retriever.search(text, project=repo, category="docs")
-    except Exception:  # noqa: BLE001
+        raw = retriever.search(
+            text,
+            project=repo,
+            category="docs",
+            doc_classes=sorted(_ALLOWED_DOC_CLASSES),
+        )
+    except (DevOpsCLIError, OSError) as exc:
+        logger.debug("The docs search of the project brain failed: %s", exc)
         return (), False
 
     records: list[BrainRecord] = []
     for item in raw:
         chunk = item.chunk
-        if chunk.default_excluded:
+        if not _is_allowed_path(chunk.file_path):
             continue
         doc_class = chunk.doc_class or document_class(chunk.file_path)
-        if not _is_allowed_doc(chunk.file_path, doc_class):
-            continue
         commit = chunk.commit or ""
         lines = (chunk.start_line, chunk.end_line)
         cit = StructuredCitation(
@@ -504,7 +522,7 @@ def _index_search(text: str, repo: str) -> BrainSearch:
 
 
 def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> BrainSearch:
-    """Merge digest, docs collection, brain index, and git checkout fallback in fixed order (#8888)."""
+    """Merge digest, RAG docs, brain index, and git checkout fallback in fixed order (#8888)."""
     root = _checkout_root(repo)
     digest_recs = _digest_records(text, repo, root)
     docs_recs, docs_ok = _docs_records(text, repo, retriever)

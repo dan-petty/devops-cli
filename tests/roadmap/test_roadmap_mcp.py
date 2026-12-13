@@ -263,6 +263,7 @@ def test_investigate_with_mcp_toolset() -> None:
         _OutputSchema,
         toolsets=[mcp_toolset],
         trace=trace,
+        name="test_agent",
     )
     assert not isinstance(result, type(None))
     assert len(trace.tool_calls) == 1

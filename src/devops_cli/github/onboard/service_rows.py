@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 import yaml
 from pydantic import ValidationError
 
-from devops_cli.ai.rag.indexer import rag_collection_names, resolve_qdrant_client
+from devops_cli.ai.rag.indexer import rag_collection_name, resolve_qdrant_client
 from devops_cli.ai.rag.ingest import visibility_from_payload
 from devops_cli.config.constants import (
     CONST_CANONICAL_OCI_SOURCE,
@@ -742,20 +742,11 @@ def _first_point(qdrant: QdrantClient, collection: str, repo: str) -> dict[str, 
 
 
 def _count_points(qdrant: QdrantClient, settings: Settings, repo: str) -> tuple[int, int]:
-    """The points of `repo` by code and docs category."""
-    code_collection, docs_collection = rag_collection_names(settings)
-    if code_collection == docs_collection:
-        return (
-            qdrant.count_points(
-                code_collection, filter_payload={"project_name": repo, "category": "code"}
-            ),
-            qdrant.count_points(
-                docs_collection, filter_payload={"project_name": repo, "category": "docs"}
-            ),
-        )
+    """The points of `repo` by code and docs category, in the one RAG collection."""
+    collection = rag_collection_name(settings)
     return (
-        qdrant.count_points(code_collection, filter_payload={"project_name": repo}),
-        qdrant.count_points(docs_collection, filter_payload={"project_name": repo}),
+        qdrant.count_points(collection, filter_payload={"project_name": repo, "category": "code"}),
+        qdrant.count_points(collection, filter_payload={"project_name": repo, "category": "docs"}),
     )
 
 
@@ -763,8 +754,8 @@ def _index_lines(
     repo: str, settings: Settings, payload: dict[str, Any] | None
 ) -> tuple[list[str], bool]:
     """The `indexed`, `rag visibility` and `rag schedule` lines, and whether the index is current:
-    both collections hold points with the visibility that GitHub returns (#3771). A count raises
-    `DevOpsCLIError` when the store cannot be read."""
+    the collection holds points of both categories with the visibility that GitHub returns
+    (#3771). A count raises `DevOpsCLIError` when the store cannot be read."""
     qdrant = resolve_qdrant_client(settings=settings)
     code, docs = _count_points(qdrant, settings, repo)
     counts = f"code {code}, docs {docs}"
@@ -772,8 +763,7 @@ def _index_lines(
     lines = [f"indexed: {indexed}" + (f" ({counts})" if code or docs else "")]
     current = indexed == "present"
     if code or docs:
-        code_collection, docs_collection = rag_collection_names(settings)
-        point = _first_point(qdrant, code_collection if code else docs_collection, repo)
+        point = _first_point(qdrant, rag_collection_name(settings), repo)
         value = ((point or {}).get("payload") or {}).get("visibility")
         recorded = str(value).lower() if value else None
         published = visibility_from_payload(payload) if payload else None

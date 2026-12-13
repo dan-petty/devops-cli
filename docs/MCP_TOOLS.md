@@ -84,7 +84,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 | [`k8s_chaos`](#k8s_chaos) | `false` | Run resilience and chaos experiments against Kubernetes workloads. |
 | [`k8s_create_tls_secret`](#k8s_create_tls_secret) | `false` | Create or update a kubernetes.io/tls secret from certificate and private key files. |
-| [`k8s_deploy_stack`](#k8s_deploy_stack) | `false` | Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.  Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. |
+| [`k8s_deploy_stack`](#k8s_deploy_stack) | `false` | Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.  Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout. |
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
@@ -508,9 +508,8 @@ Scan and index workspace code and documentation into Qdrant vector database.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | `string` | No | `.` | Directory or file to index into vector store. |
-| `project` | `string` | No | - | Project / repository name override. |
+| `project` | `string` | No | - | Project name that the index stores with each chunk. Default: the name of the project folder. A search shows private points only to a task whose repository equals the project name. For a private repository, give owner/name. |
 | `force` | `boolean` | No | `False` | Force execution ignoring non-blocking warnings. |
-| `collection` | `string` | No | - | Target collection override. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
@@ -525,12 +524,10 @@ Perform semantic search across indexed workspace code and documentation.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `query` | `string` | Yes | - | Natural language query or code search term. |
-| `project` | `string` | No | - | Project / repository name override. |
+| `project` | `string` | No | - | Narrow the search to one project. A private repository stays hidden, unless it is the repository of the task. |
 | `language` | `string` | No | - | Filter or target specific programming language. |
-| `category` | `string` | No | - | Filter by category (code, docs, topics, tasks). |
+| `category` | `string` | No | - | Filter by category (code, docs, iac, config). |
 | `top_k` | `integer` | No | - | Number of results to return. The default is the `ai.rag.top_k` setting. |
-| `min_score` | `number` | No | - | Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting. |
-| `collection` | `string` | No | - | Target collection override. |
 | `file_filter` | `string` | No | - | Filter by filepath glob pattern. |
 | `explain` | `boolean` | No | `False` | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
@@ -1381,7 +1378,7 @@ Create or update a kubernetes.io/tls secret from certificate and private key fil
 
 Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.
 
-Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything.
+Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout.
 
 **Annotations:** `readOnlyHint: false`
 

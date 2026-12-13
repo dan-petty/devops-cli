@@ -16,7 +16,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 
 ### `brain.reference_relevance`
 
-- **Resolver chain.** `model`, `fallback` (runs only on public repositories; private repositories skip per ADR 0023 section 7).
+- **Resolver chain.** `model`, `fallback` (runs only on public repositories; private repositories skip per ADR 0071 item 7).
 - **Questions.** Single `Noul` question `off_need` (`src/devops_cli/roadmap/references/relevance.py`).
 - **Evidence.** Length-capped item need, candidate path, description, license, and matched symbols.
 - **Cuts file.** `src/devops_cli/roadmap/references/reference_relevance_cuts.json`.
@@ -62,6 +62,7 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Cuts file.** `src/devops_cli/roadmap/brain_merge_same_need_cuts.json`.
 - **Bands.** `continue` keeps entries apart; `review` forwards to consolidate judge; `flag` forwards and logs.
 - **Mode now.** `shadow`.
+- **Record.** No record in force keeps this point: ADR 0071, item 7, keeps only `brain.reference_relevance`. No production caller asks the point, and #9689 removes it.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
 
 ### `brain.entry_quality`
@@ -72,15 +73,16 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Cuts file.** `src/devops_cli/roadmap/brain_entry_quality_cuts.json`.
 - **Bands.** `continue` keeps deterministic score outcome; `review` flags for weekly improve; `flag` flags and logs.
 - **Mode now.** `shadow`.
+- **Record.** No record in force keeps this point: ADR 0071, item 7, keeps only `brain.reference_relevance`. No production caller asks the point, and #9689 removes it.
 - **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#4687`, `#4847`).
 
 ### `implement.repair_rounds`
 
 - **Resolver chain.** `rule`, `fallback` (`asks_model: False`).
-- **Questions.** None. The rule is the soft cap of the job, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`).
+- **Questions.** None. The rule is the soft cap of the step `fix-checks`, in `src/devops_cli/roadmap/soft_cap_points.py` (`#9116`, `#9492`).
 - **Evidence.** Counts only: `rounds`, `current` and `previous` (the errors of the failed check).
 - **Cuts file.** `src/devops_cli/roadmap/soft_cap_repair_rounds_cuts.json`. It holds no cut.
-- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.implement.repair_rounds` rounds ran); `flag` stops at the soft cap; `review` is not used by the rule.
+- **Bands.** `continue` extends the cap by one round when the count fell (`roadmap.fix_checks.soft_cap_rounds` rounds ran, 3 by default); `flag` stops at the soft cap; `review` is not used by the rule.
 - **Mode now.** `rule`, the default of `roadmap.decisions`.
 - **Bar.** The rule of the job before it became a point (`#9116`). Each extension writes a `decision` line, and the run that ends the work writes one `decision outcome` line with the same id: `success` when the check turns green, else `failure`.
 

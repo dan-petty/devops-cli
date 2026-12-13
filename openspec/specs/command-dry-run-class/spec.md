@@ -510,8 +510,8 @@ The `dashboard` command SHALL carry the `request-plan` dry-run class. Under dry 
 - **THEN** no external requests are made and the planned status queries are printed
 
 ### Requirement: grafana-request-plans
-Seven commands in `grafana` SHALL carry the `request-plan` dry-run class:
-`grafana alert-rules list`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources list`, and `grafana search`.
+Eight commands in `grafana` SHALL carry the `request-plan` dry-run class:
+`grafana alert-rules list`, `grafana dashboards export`, `grafana dashboards import`, `grafana dashboards lint`, `grafana dashboards list`, `grafana dashboards sync`, `grafana datasources list`, and `grafana search`.
 Under dry run, each command makes zero HTTP or network requests and outputs its planned requests.
 
 #### Scenario: Dry run on grafana alert-rules list
@@ -526,12 +526,9 @@ Under dry run, each command makes zero HTTP or network requests and outputs its 
 - **WHEN** user executes `devops grafana datasources list --dry-run`
 - **THEN** no external request is made and the planned datasources query is printed
 
-### Requirement: grafana-no-external-request
-The `grafana dashboards lint` command SHALL carry the `no-external-request` dry-run class. Under dry run, the command executes normally and inspects local JSON files.
-
-#### Scenario: Dry run on grafana dashboards lint
-- **WHEN** user executes `devops --dry-run grafana dashboards lint tests/fixtures/`
-- **THEN** the command executes locally and lints dashboard files without making external requests
+#### Scenario: Dry run on grafana dashboards lint with the live option
+- **WHEN** `uv run pytest tests/commands/test_telemetry_monitoring_dry_run.py tests/grafana/test_dashboards_live_label.py -k "dashboards_lint or dry_run_flag"` runs `devops grafana dashboards lint --live --dry-run` on a test dashboard
+- **THEN** the command declares `--dry-run`, lints the local files, makes no external request, and prints one planned `GET /api/v1/labels` request for each distinct `devops_cli_` metric
 
 ### Requirement: prometheus-request-plans
 Five commands in `prometheus` SHALL carry the `request-plan` dry-run class:

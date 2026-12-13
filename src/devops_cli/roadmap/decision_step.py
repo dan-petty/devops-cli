@@ -229,6 +229,7 @@ def _agent_for(
         output_type=structured_output_type(resolved_output),
         settings=settings,
         request_type="decision",
+        name="decision",
     )
     return agent, prompt_for_state(request.state)
 

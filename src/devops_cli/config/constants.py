@@ -834,6 +834,9 @@ CONST_WORKTREE_REGENERABLE_PATHSPECS: Final[tuple[str, ...]] = (
     ":(exclude,glob)**/node_modules/**",
 )
 CONST_GIT_REMOTE_ORIGIN: Final[str] = "origin"
+# The number of lines of git output (standard output and standard error together) that
+# `devops repos remotes` prints when a git call of a clone fails.
+CONST_GITEA_GIT_OUTPUT_TAIL_LINES: Final[int] = 12
 CONST_LLM_CACHE_DIR_NAME = "llm"
 # The prefix of an LLM response cache key.
 CONST_LLM_CACHE_KEY_PREFIX: Final[str] = "llm_"
@@ -986,6 +989,12 @@ CONST_BINARY_EXTENSIONS: frozenset[str] = frozenset(
 )
 # ── Network & Remote Services ─────────────────────────────────────────────────
 CONST_GITHUB_HOST = "github.com"
+# The host names of GitHub in a git remote: the web host, its `www` form and the SSH-over-443 host.
+CONST_GITHUB_HOSTS: Final[frozenset[str]] = frozenset(
+    {CONST_GITHUB_HOST, f"www.{CONST_GITHUB_HOST}", f"ssh.{CONST_GITHUB_HOST}"}
+)
+# The time that `ssh -G` has to print the settings of a host. The command uses no network.
+CONST_SSH_RESOLVE_TIMEOUT_SECONDS: Final[float] = 5.0
 CONST_URL_SCHEME_HTTP = "http://"
 CONST_URL_SCHEME_HTTPS = "https://"
 CONST_GITHUB_SSH_PREFIX = "git@github.com:"
@@ -2792,6 +2801,24 @@ CONST_TF_NON_RESOURCE_NAMESPACES: Final[frozenset[str]] = frozenset(
 )
 # Meta-node heads emitted by `tofu graph` that are internal execution vertices rather than resources.
 CONST_TF_GRAPH_META_NODES: Final[frozenset[str]] = frozenset({"root"})
+# The refresh drift that `devops tf drift` and the drift check of `devops tf converge` do not count:
+# for each provider, the attributes that can change alone. A `resource_drift` entry of the provider
+# is ignored when it has at least one changed top-level attribute and the set holds each one. An
+# entry with no changed attribute counts. The provider integrations/github (v6.13.0, legacy client)
+# keeps the HTTP ETag in the computed attribute `etag` of `github_repository_ruleset`. GitHub gives
+# each installation token its own ETag, so each new token refreshes `etag` with no change on GitHub
+# (integrations/terraform-provider-github#3694). #9771 removes this rule in this sequence (#9748):
+# 1. A provider release of integrations/github holds integrations/terraform-provider-github#3693.
+# 2. In dan-petty/homelab, the Renovate update to that release also sets `legacy_client = false` in
+#    the provider block of each `tf/github` root (dan-petty/homelab#1436).
+# 3. A `github-settings-drift` run with a new token exits 0 and lists no ignored entry. Then delete
+#    this constant and its rule, and keep the changed-attribute names.
+CONST_TF_DRIFT_IGNORED_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        "registry.opentofu.org/integrations/github": frozenset({"etag"}),
+        "registry.terraform.io/integrations/github": frozenset({"etag"}),
+    }
+)
 
 # ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
 # Default roots that `devops tf converge` runs on, each with the repository that holds it.
@@ -2821,8 +2848,10 @@ CONST_TF_CONVERGE_MAIN_RULESET: Final[str] = "main"
 CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES: Final[frozenset[str]] = frozenset(
     {
         "github_repository",
+        "github_repository_environment",
         "github_repository_ruleset",
         "github_repository_vulnerability_alerts",
+        "github_workflow_repository_permissions",
     }
 )
 # The only host of the origin of a checkout, over https or ssh. A clone of another host, or a local
@@ -3038,14 +3067,14 @@ CONST_VALKEY_TLS_SCHEME: Final[str] = "valkeys"
 # The one query key that a Valkey URL can hold: the database, as in `valkey://example.com/?db=2`
 CONST_VALKEY_URL_QUERY_KEYS: Final[frozenset[str]] = frozenset({"db"})
 
-# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0023 section 6): the tool
-# facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is part of
-# the prefix, so a reader of a new version never reads a key of an older one.
+# The key prefixes of the project brain in the cache Valkey (#4668, ADR 0071 items 3 and 6): the
+# tool facts under `valkey:brain`, the listing snapshots under `valkey:roadmap`. The version is
+# part of the prefix, so a reader of a new version never reads a key of an older one.
 CONST_VALKEY_BRAIN_PREFIX: Final[str] = "valkey:brain:v1"
 CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
 
-# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0023 section 3).
+# The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0072 item 1).
 # Each item, tool and reference entry and the audit stream expire 45 days after their last write.
 # One sync copies at most 500 changed issues, and the stream keeps about 10,000 entries. An item
 # entry holds at most 3 references, 5 near items and 10 used entries.
@@ -3056,7 +3085,7 @@ CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
 CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
-# (#4682, ADR 0023 section 1). The cut takes whole entries.
+# (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
 # Hidden marker placed on the per-repository project brain tracker issue (#4687).
 CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
@@ -3206,6 +3235,41 @@ CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "adr_status", "field_schema": "keyword"},
     {"field_name": "default_excluded", "field_schema": "bool"},
 )
+
+# The payload fields that a RAG search asks Qdrant to return: each field that
+# `ai/rag/retriever.py` reads from a hit, and no other, so a hit does not carry the file hash, the
+# embedding model or the time of indexing across the network.
+CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
+    "file_path",
+    "start_line",
+    "end_line",
+    "content",
+    "language",
+    "doc_type",
+    "category",
+    "project_name",
+    "commit",
+    "doc_class",
+    "generated_from",
+    "adr_status",
+    "default_excluded",
+    "section_path",
+    "symbol_names",
+    "metadata",
+    "content_hash",
+)
+
+# The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each
+# of the dense and the BM25 prefetch holds, the `k` of the reciprocal rank fusion, and the most
+# results that a search returns. The request plan of `devops ai rag query` shows the same values.
+CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
+CONST_RAG_RRF_K: Final[int] = 61
+CONST_RAG_MAX_TOP_K: Final[int] = 100
+
+# The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
+# of the request, so a facet that returns this many values may hold more. It is far above the
+# count of the projects that one collection holds.
+CONST_RAG_FACET_LIMIT: Final[int] = 10_000
 
 # Helm releases that deploy DaemonSets across all cluster nodes
 CONST_HELM_DAEMONSET_RELEASES: Final[frozenset[str]] = frozenset(
@@ -3867,8 +3931,10 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # (#8185), after the rule of the question resolver (#8248), so each open item that older rules left
 # failed gets one round, and so does each wait on a person that they set.
 # This one gives a Ready item whose section names a deleted `devops` command its new round (#8932).
+# This one gives each item that waits under the older rules its new round, so a suspected block that
+# names an open issue of another `service.repos` repository records that issue as a blocker (#9123).
 # The version of refine's rules for waits (#8455, #8936, #8934, #8932).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 9, 13, 0, 0, tzinfo=UTC)
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 13, 0, 0, 0, tzinfo=UTC)
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).
@@ -4020,7 +4086,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 44 ADRs in force keep newest ADR 0069 at 143 tokens of options; the cap keeps at least a 1000-token margin.
+# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,058 tokens in total; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4184,6 +4250,16 @@ CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE: Final[str] = "groups.json"
 # gave 123 groups with 2730 findings in 409062 bytes, and the rumdl, code-doc, stale and drift
 # checks less than 4 KB together (#9270). The 1 MiB limit of the other JSON outputs is too small.
 CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES: Final[int] = 16 * 1024 * 1024
+# The phases of the infra rows (#9286): `prepare` clones the infra repository into `work/infra` and
+# writes the commit and the origin hold to `work/infra-state.json`. The agent phase writes
+# `out/infra-plan.json` or `out/infra-apply.json`, which `publish` reads as data.
+CONST_ROADMAP_INFRA_CLONE_DIRNAME: Final[str] = "infra"
+CONST_ROADMAP_INFRA_STATE_FILE: Final[str] = "infra-state.json"
+CONST_ROADMAP_INFRA_PLAN_OUTPUT_FILE: Final[str] = "infra-plan.json"
+CONST_ROADMAP_INFRA_APPLY_OUTPUT_FILE: Final[str] = "infra-apply.json"
+# The most bytes that `publish` of an infra row reads of its output. A plan record holds every host
+# and task, so the 1 MiB limit of the other JSON outputs is too small, as it is for docs-audit.
+CONST_ROADMAP_INFRA_OUTPUT_MAX_BYTES: Final[int] = 16 * 1024 * 1024
 # The limits of the lychee run of `pages-health` (#8889). The run checks only the links of the site
 # host, and on 2026-12-12 lychee 0.24.2 checked the 165 sitemap pages of devops-cli in 17 s. A
 # request that gets no answer in the timeout is a lychee error, not a 404, so the retries only

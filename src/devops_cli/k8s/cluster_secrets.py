@@ -81,7 +81,7 @@ ROADMAP_STATE_VALKEY_ROUTER_KEY = "valkey_roadmap_router"
 ROADMAP_STATE_VALKEY_SWEEP_KEY = "valkey_roadmap_sweep"
 # The aclfile of `valkey-roadmap`, built from the five passwords (#7294, #4563). The instance has no old
 # client, so the user `default` is off from the first start. `brain` reads and writes the keys of
-# the brain index (`roadmap:v1:brain-*`, ADR 0023 section 3) and reads the maintenance pause
+# the brain index (`roadmap:v1:brain-*`, ADR 0072 item 1) and reads the maintenance pause
 # (`roadmap:pause`), and `agent` reads the brain index with read commands only and reads the pause
 # key, so a scheduled run can stop during a maintenance window (#8979). `metrics` holds no key
 # pattern and each command that redis_exporter sends
@@ -675,6 +675,10 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The bearer token of the MCP server, which refuses to start without it. The pod reads the
     # token at start, so a change restarts it. The server accepts one token, so the keys of the
     # stage and implement clients in Secret devops/devops-cli read the same keyring entry.
+    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750), never
+    # from `argocd.token` or `grafana.token`: those give the admin access of the person who runs
+    # the push, and each client of /planning/mcp acts with the tokens of the pod. Without
+    # `grafana.mcp_token` the pod reads Grafana as the anonymous user.
     ClusterSecret(
         namespace="devops",
         name="mcp-server",
@@ -687,24 +691,26 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             ),
             SecretEntry(
                 "DEVOPS_CLI_ARGOCD_TOKEN",
-                KeyringSource.for_credential("argocd.token"),
+                KeyringSource.for_credential("argocd.mcp_token"),
                 required=False,
             ),
             SecretEntry(
                 "DEVOPS_CLI_GRAFANA_TOKEN",
-                KeyringSource.for_credential("grafana.token"),
+                KeyringSource.for_credential("grafana.mcp_token"),
                 required=False,
             ),
         ),
         restarts=(Workload("deployment", "mcp-server"),),
         labels={"app.kubernetes.io/name": "mcp-server"},
     ),
-    # The SSH key of the Ansible runs of WorkflowTemplate `infra-drift` (#5129, #7428). The pod
-    # mounts the Secret read-only at /secrets/ssh and reads key `id_ed25519`. A person stores the
-    # private key with `devops config set infra.ssh_private_key --from-file`, which keeps its last
-    # newline: OpenSSH refuses a key without it. Each Workflow pod mounts the Secret at its start,
-    # so no workload restarts. A push with no key skips it, and it writes the other Secrets of
-    # the stack.
+    # The SSH key of the Ansible runs of WorkflowTemplate `infra-drift` and of the `agent`
+    # container of the infra rows (#5129, #7428, #9286). The drift pod mounts the Secret read-only
+    # at /secrets/ssh, and `agent` of a runner Job of the rows infra-plan and infra-apply mounts it
+    # read-only at /home/devops/.ssh and reads key `id_ed25519` in
+    # ANSIBLE_SSH_PRIVATE_KEY_FILE. A person stores the private key with
+    # `devops config set infra.ssh_private_key --from-file`, which keeps its last newline: OpenSSH
+    # refuses a key without it. Each pod mounts the Secret at its start, so no workload restarts.
+    # A push with no key skips it, and it writes the other Secrets of the stack.
     ClusterSecret(
         namespace="devops",
         name="infra-ssh-key",

@@ -103,6 +103,7 @@ class ValkeyCacheTier:
 
     def __init__(self, client: ValkeyClient) -> None:
         self.client = client
+        self._logged_failures: set[tuple[str, str]] = set()
         self._breaker = CircuitBreaker(
             fail_max=DEFAULT_VALKEY_CACHE_BREAKER_FAILURES,
             reset_timeout=DEFAULT_VALKEY_CACHE_BREAKER_COOLDOWN_SECONDS,
@@ -225,9 +226,30 @@ class ValkeyCacheTier:
             _count_error(op, ValkeyCacheError.OPEN)
             return None
         except ValkeyError as exc:
-            logger.debug("A command of the Valkey cache tier failed: %s", exc)
-            _count_error(op, _error_of(exc))
+            error = _error_of(exc)
+            self._log_failure(op, error, exc)
+            _count_error(op, error)
             return None
+
+    def _log_failure(self, op: str, error: ValkeyCacheError, exc: ValkeyError) -> None:
+        """Log the first failure of each op and error label at WARNING, and each later one at
+        debug.
+
+        A failure that lasts is a degraded state, so its first record warns at the default level
+        and the next ones do not flood the log (#9210).
+        """
+        if (op, error.value) in self._logged_failures:
+            logger.debug(
+                "A %s command of the Valkey cache tier failed again with error=%s: %s",
+                op,
+                error.value,
+                exc,
+            )
+            return
+        self._logged_failures.add((op, error.value))
+        logger.warning(
+            "A %s command of the Valkey cache tier failed with error=%s: %s", op, error.value, exc
+        )
 
 
 def _error_of(exc: ValkeyError) -> ValkeyCacheError:
@@ -394,7 +416,7 @@ def roadmap_state_tier() -> ValkeyCacheTier | None:
     roadmap jobs (ADR 0047), built from the loaded settings on first use.
 
     Its client sends the ACL user of `roadmap.state.username` with the password of
-    `roadmap.state.password`. A reader fails soft (ADR 0023 section 2). This returns None when
+    `roadmap.state.password`. A reader fails soft (ADR 0071 item 4). This returns None when
     `roadmap.state.url` names no Valkey, as on a workstation, and the reader then has a miss. It
     also returns None, after one warning, when the tier cannot be built, for example because the
     URL is not valid. While the instance does not answer, the breaker of the tier is open: a

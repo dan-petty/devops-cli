@@ -31,7 +31,6 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_AI_OLLAMA_URLS",
         "DEVOPS_CLI_AI_PROVIDER",
         "DEVOPS_CLI_AI_RAG_ENABLED",
-        "DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD",
         "DEVOPS_CLI_AI_RAG_TOP_K",
         "DEVOPS_CLI_AI_REASONING_EFFORT",
         "DEVOPS_CLI_AI_TASK_ANALYSIS_MODEL",
@@ -137,6 +136,8 @@ _VARIABLES_ADDED = frozenset(
 _VARIABLES_OF_LATER_SETTINGS = frozenset(
     {
         "DEVOPS_CLI_GITEA_URL",  # #1090
+        "DEVOPS_CLI_ARGOCD_MCP_TOKEN",  # #9750
+        "DEVOPS_CLI_GRAFANA_MCP_TOKEN",  # #9750
         "DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS",  # #5327
         "DEVOPS_CLI_GITEA_USERNAME",  # #1090
         "DEVOPS_CLI_GITEA_GITHUB_BRANCHES",  # #1090
@@ -205,6 +206,7 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_ALTERNATIVES_EVALUATE_SAMPLE",  # #5525
         "DEVOPS_CLI_ROADMAP_FIX_CHECKS_EVALUATE",  # #5525
         "DEVOPS_CLI_ROADMAP_FIX_CHECKS_EVALUATE_SAMPLE",  # #5525
+        "DEVOPS_CLI_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS",  # #9492
         "DEVOPS_CLI_ROADMAP_FIX_CONFLICT_EVALUATE",  # #5525
         "DEVOPS_CLI_ROADMAP_FIX_CONFLICT_EVALUATE_SAMPLE",  # #5525
         "DEVOPS_CLI_ROADMAP_IMPLEMENT_EVALUATE",  # #5525
@@ -461,6 +463,8 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "mcp.token": "mcp_token",  # #3219
     "mcp.stage_token": "mcp_stage_token",  # #3221
     "mcp.implement_token": "mcp_implement_token",  # #3221
+    "argocd.mcp_token": "argocd_mcp_token",  # #9750
+    "grafana.mcp_token": "grafana_mcp_token",  # #9750
     "gemini.api_key": "gemini_api_key",  # #3113
     "anthropic.api_key": "anthropic_api_key",  # #3113
     "openrouter.api_key": "openrouter_api_key",  # #3144
@@ -515,7 +519,7 @@ def test_the_keyring_entries_and_the_secret_keys_are_those_before_and_later_ones
 
 
 def test_config_env_lists_every_variable_that_sets_a_setting_or_a_credential() -> None:
-    """The four task reasoning efforts and the three `ai.rag` variables had no spec (#2444)."""
+    """The four task reasoning efforts and the `ai.rag` variables had no spec (#2444)."""
     listed = {spec.env_var for spec in env.get_all_env_var_specs()}
     expected = set(env.setting_variables().values()) | {
         credential.env_vars[0] for credential in env.CREDENTIALS
@@ -525,7 +529,6 @@ def test_config_env_lists_every_variable_that_sets_a_setting_or_a_credential() -
         {
             "DEVOPS_CLI_AI_TASK_CHAT_REASONING_EFFORT",
             "DEVOPS_CLI_AI_RAG_TOP_K",
-            "DEVOPS_CLI_AI_RAG_SCORE_THRESHOLD",
         }
         <= listed,
     ) == ([], True)

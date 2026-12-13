@@ -529,6 +529,34 @@ class PrometheusErrorMessages:
 class RAGErrorMessages:
     cannot_connect_store: str = "Cannot connect to Qdrant vector store at {url}"
     path_not_found: str = "Path not found: {path}"
+    collection_not_found: str = (
+        "Qdrant answered 404 for the collection {collection}. The collection does not exist, "
+        "or the Qdrant address is wrong. To build the RAG index, run `devops ai rag index`. "
+        "To build the library index, run `devops ai ingest index-libraries`. "
+        "To check the address, read the setting `qdrant.url`."
+    )
+    origin_path_no_repository: str = "The path {path} of a GitHub origin is no owner/name."
+    git_remote_failed: str = "git remote exited with status {status}."
+    origin_host_not_plain: str = (
+        "The host {host!r} of the origin is no plain host name, so ssh -G does not run for it."
+    )
+    ssh_resolve_failed: str = "ssh -G failed for the host {host} (status {status}): {reason}."
+    ssh_resolve_no_hostname: str = "ssh -G printed no host name for the host {host}."
+    filter_any_of_empty: str = (
+        "A RAG filter `any_of` needs a list of one or more mappings that each name a field."
+    )
+    filter_match_any_empty: str = "A RAG filter `match_any` needs one or more values for {field}."
+    filter_match_any_shape: str = (
+        "A RAG filter `match_any` needs a mapping of each field to a list of values. "
+        "The value of {field} has another shape."
+    )
+    filter_must_not_shape: str = (
+        "A RAG filter `must_not` needs a mapping of each field to the value that it must not hold."
+    )
+    filter_must_range_shape: str = (
+        "A RAG filter `must_range` needs a mapping of each field to a mapping of bounds, "
+        "with one or more of gt, gte, lt and lte. The value of {field} has another shape."
+    )
     fetch_details_failed: str = "Could not fetch collection details: {exc}"
     embedding_failed: str = "Embedding model {model} produced no embeddings: {failures}"
     embedding_endpoint_status: str = "{endpoint} answered HTTP {status}: {body}"
@@ -620,6 +648,9 @@ class TfErrorMessages:
     converge_step_failed: str = "The step {step} stopped with exit code {code}: {detail}"
     child_failed: str = "{command} stopped with exit code {code}: {detail}"
     child_no_output: str = "it wrote no output"
+    drift_plan_not_json: str = (
+        "{command} wrote no JSON object, so the drift of the saved plan cannot be read"
+    )
     converge_counts_refused: str = (
         "The plan holds {add} to add, {change} to change and {destroy} to destroy. The command "
         "allows 0 to destroy, 0 replaces, and create/update changes only on resource types: "
@@ -688,8 +719,14 @@ class InfraErrorMessages:
         "and its folder with --path."
     )
     ref_not_found: str = (
-        "The remote origin of the checkout at {path} holds no ref {ref}. Give a branch of origin or "
-        "pull/<number>/head. {reason}"
+        "The remote origin of the checkout at {path} holds no ref {ref}. Give a branch of origin, "
+        "pull/<number>/head or a commit SHA. {reason}"
+    )
+    clone_failed: str = "The clone of the infra repo {repo} into {path} failed: {detail}"
+    phase_key_missing: str = (
+        "The agent phase has no SSH key for the infra repo {repo}: no file of {folder} has the "
+        "prefix {prefix}, and ANSIBLE_SSH_PRIVATE_KEY_FILE names no file. Store the key in Secret "
+        "devops/infra-ssh-key (key id_ed25519), or make one with devops ssh."
     )
     playbook_not_found: str = (
         "{playbook} is not a playbook file of the infra repo. Give its path from the repo root, "

@@ -368,7 +368,9 @@ class K8sCommandHelp:
         "Kubernetes with Helm and Kustomize.\n\n"
         "Right after the namespaces, it pushes the Secrets of the base rows, its stacks and every "
         "detached stack whose namespace exists (`devops k8s push-secrets`), before anything that "
-        "reads them. A locked or missing keyring stops it before it applies anything."
+        "reads them. A locked or missing keyring stops it before it applies anything. That push "
+        "restarts the workloads of a created or changed Secret and does not wait for their "
+        "rollout."
     )
     push_secrets: str = (
         "Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the "
@@ -576,7 +578,8 @@ class K8sCommandHelp:
         "connection, until kube-router programs the policy of the new pod."
     )
     probe_timeout: str = (
-        "Seconds after which the whole probe stops with a timeout, the start of the pod included."
+        "Seconds after which the probe stops with a timeout. The count starts when the pod runs. "
+        "The start of the pod has its own limit."
     )
     k8s_version: str = "Target Kubernetes OpenAPI version."
     strict_schema: str = "Disallow additional undeclared properties."
@@ -1187,6 +1190,7 @@ class DockerCommandHelp:
 class GrafanaCommandHelp:
     app: str = "Grafana dashboard and alert management."
     lint_path: str = "Dashboard JSON files or directories to lint. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it."
+    lint_live: str = "Read the label names of each devops_cli_ metric from Prometheus and report each `=` or `=~` matcher on a label that the metric does not have. Needs prometheus.url. Sends no request under --dry-run."
     dashboards: str = "Manage Grafana dashboards."
     search: str = "Search Grafana dashboards and folders by query string."
     datasources: str = "Inspect Grafana datasources."
@@ -1816,11 +1820,29 @@ class RoadmapCommandHelp:
     step_infra_apply_commit: str = "Merge commit SHA of the pull request to apply."
     step_infra_apply_playbook: str = "Playbook to apply (default: site.yaml)."
     step_infra_apply_dry_run: str = "Make no network request and change nothing."
+    step_infra_apply_phase: str = (
+        "The phase of a runner Job, with --work: prepare (the clone and the check of the commit, "
+        "with no code of the clone), agent (the plan and the apply on the clone, with no GitHub "
+        "call) or publish (the comment, the failure issue and the result line). Without it, one "
+        "process runs the plan and the apply on the configured checkout."
+    )
+    step_infra_apply_work: str = (
+        "The run folder of a phase: work/ for the clone and the commit, out/ for the plan and the "
+        "apply report."
+    )
     step_infra_plan: str = (
         "Plan an open infra pull request and post or update its marked comment (#5129)."
     )
     step_infra_plan_pull: str = "Number of the pull request to plan."
     step_infra_plan_head: str = "Commit SHA of the pull request head."
+    step_infra_plan_phase: str = (
+        "The phase of a runner Job, with --work: prepare (the clone, with no code of the clone), "
+        "agent (the plan on the clone, with no GitHub call) or publish (the marked comment). "
+        "Without it, one process runs the plan on the configured checkout."
+    )
+    step_infra_plan_work: str = (
+        "The run folder of a phase: work/ for the clone and the commit, out/ for the plan."
+    )
     step_pages_health: str = (
         "Inspect GitHub Pages deployment health and internal 404 links (#5154)."
     )
@@ -2887,26 +2909,23 @@ class PrometheusCommandHelp:
 @dataclass(frozen=True)
 class RAGCommandHelp:
     app: str = "Manage RAG vector embeddings, indexing, and semantic search (Qdrant)."
-    index: str = "Index codebase files into Qdrant vector database."
-    search: str = "Search indexed codebase using semantic similarity."
-    collections: str = "List Qdrant vector collections and metrics."
-    clear: str = "Clear a Qdrant vector collection."
-    reset_cache: str = "Reset local RAG indexing cache."
     target: str = "Directory or file to index into vector store."
-    project: str = "Project / repository name override."
-    collection: str = "Target collection override."
-    query: str = "Natural language query or code search term."
-    category: str = "Filter by category (code, docs, topics, tasks)."
-    top_k: str = "Number of results to return. The default is the `ai.rag.top_k` setting."
-    min_score: str = (
-        "Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting."
+    project: str = (
+        "Project name that the index stores with each chunk. Default: the name of the project "
+        "folder. A search shows private points only to a task whose repository equals the project "
+        "name. For a private repository, give owner/name."
     )
+    query_project: str = (
+        "Narrow the search to one project. A private repository stays hidden, unless it is the "
+        "repository of the task."
+    )
+    query: str = "Natural language query or code search term."
+    category: str = "Filter by category (code, docs, iac, config)."
+    top_k: str = "Number of results to return. The default is the `ai.rag.top_k` setting."
     file_filter: str = "Filter by filepath glob pattern."
     explain: str = "Explain RAG vector embeddings, Qdrant indexing, and terminology."
-    drift: str = "Detect staleness and drift between the working tree and the Qdrant vector index."
     auto_sync: str = "Automatically re-index stale and newly added files."
     fail_on_drift: str = "Exit with code 1 if index drift or git commit divergence is detected."
-    ingest: str = "Index managed git repositories into the RAG vector collection."
     repo: str = "Managed repository in owner/name form to ingest. Repeat to specify more than one repository."
 
 

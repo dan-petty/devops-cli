@@ -39,6 +39,7 @@ WRITES = frozenset(
         f"keyring-write {KEYRING_KEY}",
         "kubectl apply --server-side",
         "kubectl rollout restart",
+        "kubectl rollout status",
         "POST /key/delete",
         "POST /key/update",
     }
@@ -665,8 +666,8 @@ def test_force_replaces_the_key_that_holds_the_alias(
 def test_the_old_key_works_until_the_secret_holds_the_new_key(
     events: list[str], gateway: KeyGateway, old_key: str, product_base: Path
 ) -> None:
-    """The delete requests come after the apply of the Secret and the restart of the
-    Deployment, so the Secret never holds a key that the gateway deleted."""
+    """The delete requests come after the apply of the Secret, the restart of the Deployment and
+    its rollout, so the Secret never holds a key that the gateway deleted."""
     _replace()
 
     assert [event for event in events if event in WRITES] == [
@@ -674,10 +675,33 @@ def test_the_old_key_works_until_the_secret_holds_the_new_key(
         f"keyring-write {KEYRING_KEY}",
         "kubectl apply --server-side",
         "kubectl rollout restart",
+        "kubectl rollout status",
         "POST /key/delete",
         "POST /key/delete",
         "POST /key/update",
     ]
+
+
+def test_a_failed_rollout_status_stops_the_replacement_before_the_delete(
+    fake_cluster: FakeCluster,
+    keyring_store: FakeKeyring,
+    web: WebFake,
+    gateway: KeyGateway,
+    old_key: str,
+    product_base: Path,
+) -> None:
+    """The new pod does not start, so the Service still reads the old key: the run stops before
+    it deletes that key and before it gives the alias to a key that no pod reads."""
+    fake_cluster.fail_rollout_status = True
+
+    result = _replace()
+
+    message = _message(result)
+    assert result.exit_code != 0
+    assert "stopped at the step `push the Secret`" in message
+    assert "deployment/roadmap-service" in message
+    assert (_requests(web, "/key/delete"), _requests(web, "/key/update")) == ([], [])
+    assert (keyring_store.values[KEYRING_KEY], gateway.holders(ALIAS)) == (FIRST_MINT, [STORED_KEY])
 
 
 def test_force_replaces_a_live_secret_that_differs_from_the_keyring(

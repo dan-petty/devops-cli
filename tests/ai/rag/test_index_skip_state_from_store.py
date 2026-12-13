@@ -22,8 +22,7 @@ def _indexer(cache_dir: Path, qdrant: Any, embedder: Any) -> WorkspaceIndexer:
     return WorkspaceIndexer(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection="test_code",
-        docs_collection="test_docs",
+        collection="test_rag",
         cache_dir=cache_dir,
     )
 
@@ -62,15 +61,9 @@ def _chunks(indexer: WorkspaceIndexer, repo: Path, name: str) -> list[Any]:
 def _unchanged_run(skipped: int, removed: int = 0) -> dict[str, Any]:
     return {
         "indexed_files": 0,
-        "files_indexed": 0,
         "total_chunks": 0,
-        "chunks_indexed": 0,
-        "code_chunks": 0,
-        "doc_chunks": 0,
         "removed_files": removed,
-        "pruned_chunks": removed,
         "skipped_files": skipped,
-        "collections": ["test_code", "test_docs"],
     }
 
 
@@ -84,7 +77,7 @@ def test_each_point_holds_the_hash_and_the_chunk_count_of_its_file(
         repo, project=_PROJECT, visibility="public"
     )
 
-    points = qdrant.collections["test_code"]
+    points = qdrant.collections["test_rag"]
     assert [(p["payload"]["file_hash"], p["payload"]["file_chunks"]) for p in points] == [
         (hashlib.sha256(text.encode("utf-8")).hexdigest(), 2)
     ] * 2
@@ -219,3 +212,24 @@ def test_a_run_with_its_cache_file_reads_no_store_state(
 
     reads = [call for call in qdrant.calls[requests:] if call[0] == "scroll_payloads"]
     assert (second, reads) == (_unchanged_run(skipped=1), [])
+
+
+def test_the_stored_state_is_read_in_pages_of_10000_points_with_three_payload_keys(
+    tmp_path: Path, qdrant: Any, embedder: Any
+) -> None:
+    """The state of the largest repository holds about 150,000 points: a page of 1,000 took 150
+    requests, and a page of 10,000 takes 15 (#9636)."""
+    repo = _repo(tmp_path, {"main.py": "def main():\n    return 1\n"})
+    _indexer(tmp_path / "pod-1", qdrant, embedder).index_workspace(
+        repo, project=_PROJECT, visibility="public"
+    )
+    start = len(qdrant.calls)
+
+    _indexer(tmp_path / "pod-2", qdrant, embedder).index_workspace(
+        repo, project=_PROJECT, visibility="public"
+    )
+
+    reads = [call[2] for call in qdrant.calls[start:] if call[0] == "scroll_payloads"]
+    assert [(read["page_size"], read["keys"]) for read in reads] == [
+        (10_000, ["file_path", "file_hash", "file_chunks"])
+    ]

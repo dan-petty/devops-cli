@@ -19,7 +19,6 @@ from devops_cli.ai.kb import (
     get_knowledge_base_stats,
     kb_metadata_problems,
     list_knowledge_base_articles,
-    load_kb_article,
     load_matched_kb_manuals,
     parse_manual_front_matter,
     reset_uv_lock_cache,
@@ -37,12 +36,6 @@ def test_get_knowledge_base_dir() -> None:
     assert (kb_dir / "it_domains" / "tools").is_dir()
 
 
-def test_load_kb_article_missing_or_invalid() -> None:
-    assert load_kb_article("nonexistent/article.md") is None
-    # Path traversal protection
-    assert load_kb_article("../../outside.md") is None
-
-
 def test_kb_missing_directory_and_invalid_category(tmp_path: Path, monkeypatch) -> None:
     """Verify list_knowledge_base_articles and stats when directory is missing."""
     import devops_cli.ai.kb as kb_mod
@@ -53,7 +46,6 @@ def test_kb_missing_directory_and_invalid_category(tmp_path: Path, monkeypatch) 
     # Missing directory
     monkeypatch.setattr(kb_mod, "_KB_DIR", tmp_path / "nonexistent_kb")
     assert list_knowledge_base_articles() == []
-    assert load_kb_article("any.md") is None
     stats = get_knowledge_base_stats()
     assert stats.exists is False
     assert stats.total_articles == 0
@@ -372,7 +364,6 @@ def test_decision_models_page_exists() -> None:
     fm, _body, err = parse_manual_front_matter(text)
     assert err is None, f"{page}: {err}"
     assert fm is not None
-    assert load_kb_article("devops_cli/libraries/decision_models.md") is not None
 
 
 def test_knowledge_base_readme_lists_decision_models_page() -> None:

@@ -67,7 +67,6 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import InfraRepoConfig, Settings
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import resolve_store_path
-from devops_cli.crypto.ssh_keys import find_newest_key
 from devops_cli.exceptions.infra import InfraReadError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.infra.access import AgentAccess, require_agent_level
@@ -83,9 +82,10 @@ from devops_cli.infra.ansible_facts import (
     read_inventory,
     read_play_hosts,
 )
+from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.repo_content import find_collection_requirements
-from devops_cli.infra.repo_tree import export_commit, render_read
+from devops_cli.infra.repo_tree import export_commit, export_tree, render_read
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.infra import (
     ChangedTask,
@@ -595,9 +595,16 @@ def run_plan(
     entry: InfraRepoConfig,
     settings: Settings,
     request: PlanRequest,
+    *,
+    commit: str | None = None,
+    read: ReadCommit | None = None,
 ) -> tuple[InfraPlan, ReadCommit]:
     """Plan the playbook of `request` in check mode, keep the plan record, and give it with the
     commit that it read.
+
+    With `commit`, the phased form names the commit that `prepare` resolved: the plan exports that
+    commit from the checkout with no fetch of `origin`, and names the read that `prepare` wrote.
+    With no `commit`, the plan fetches `origin` and resolves `request.ref` itself, as one run does.
 
     Raises:
         InfraReadError: no Ansible tool environment is installed, a read of the repo fails, the
@@ -612,8 +619,17 @@ def run_plan(
     folder = Path(tempfile.mkdtemp(prefix=_RUN_PREFIX, dir=plans))
     try:
         project = folder / PROJECT_FOLDER
-        read = export_commit(target.path, project, ref=request.ref)
-        content, ident = _run(target, entry, settings, request, tool, folder, read)
+        if commit is None:
+            prepared = export_commit(target.path, project, ref=request.ref)
+        else:
+            export_tree(target.path, project, commit)
+            prepared = read or ReadCommit(
+                ref=request.ref or commit,
+                commit=commit,
+                checkout_branch=None,
+                checkout_commit=commit,
+            )
+        content, ident = _run(target, entry, settings, request, tool, folder, prepared)
         shutil.rmtree(project)
         kept = _keep(folder, plans / plan_id(content))
     except BaseException:
@@ -627,7 +643,7 @@ def run_plan(
         folder=str(kept),
     )
     (kept / PLAN_FILE).write_text(plan.model_dump_json(indent=2) + "\n", encoding="utf-8")
-    return plan, read
+    return plan, prepared
 
 
 def _run(
@@ -665,7 +681,7 @@ def _run(
         playbook=playbook,
         sources=sources,
         tags=request.tags,
-        key=find_newest_key(settings.ssh.key_dir, prefix=entry.ssh_key_prefix),
+        key=infra_private_key(settings, entry.ssh_key_prefix),
         collections=collections,
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),

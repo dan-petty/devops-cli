@@ -1,5 +1,5 @@
 """`brain-sync`: the step of an alternatives round that copies the checks of the listing snapshot
-into the brain index (#4676, ADR 0023 section 3).
+into the brain index (#4676, ADR 0072 item 1).
 
 The alternatives row of the Service reads the listing of a repository, checks its items and
 writes each result to GitHub. `sync_alternatives_round` then copies the results into the index of

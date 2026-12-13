@@ -123,7 +123,6 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_CHUNK_SIZE,
     DEFAULT_RAG_DATA_DIR,
     DEFAULT_RAG_EMBEDDING_MODEL,
-    DEFAULT_RAG_SCORE_THRESHOLD,
     DEFAULT_RAG_TOP_K,
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
@@ -153,6 +152,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_FINDING_ISSUES_WEEKLY_ISSUE_LIMIT,
     DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
     DEFAULT_ROADMAP_FIX_CHECKS_MODE,
+    DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS,
     DEFAULT_ROADMAP_FIX_CONFLICT_HARD_CAP,
     DEFAULT_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES,
@@ -807,13 +807,6 @@ class AIRAGConfig(BaseModel):
         default=DEFAULT_RAG_TOP_K,
         gt=0,
     )
-    score_threshold: Annotated[float, Variable()] = Field(
-        description="Lowest score, from 0 to 1, of a result that a RAG retrieval keeps",
-        default=DEFAULT_RAG_SCORE_THRESHOLD,
-        ge=0.0,
-        le=1.0,
-        allow_inf_nan=False,
-    )
     chunk_size: int = Field(
         description="Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk",
         default=DEFAULT_RAG_CHUNK_SIZE,
@@ -1363,7 +1356,8 @@ class GitHubAppConfig(BaseModel):
         description=(
             "owner/name of the one repository that an installation token may name. Set on a "
             "runner Job by the Service, so a step cannot push to another repository. With it "
-            "unset, a token covers every repository of the installation"
+            "unset, a token covers every repository of the installation. It also names the task "
+            "repository of the RAG search of the process"
         ),
     )
 
@@ -1654,7 +1648,7 @@ class RoadmapImplementConfig(_EvaluateSettingsMixin):
         default=False,
     )
     repair_rounds: Annotated[int, Variable()] = Field(
-        description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round. It is also the soft cap of the rounds of the step fix-checks",
+        description="The most times that the agent of an implement or fix-checks Job gets the output of a failed hook of the repository back, to fix the cause in the same conversation. When no round is left, the run stops. 0 gives the agent no repair round",
         default=DEFAULT_ROADMAP_IMPLEMENT_REPAIR_ROUNDS,
         ge=0,
     )
@@ -1966,12 +1960,12 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
 
 
 class RoadmapBrainConfig(BaseModel):
-    """What the roadmap jobs read of the project brain (ADR 0023)."""
+    """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     digest: Annotated[BrainDigestMode, Variable()] = Field(
-        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0023 section 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
+        description="Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index",
         default=DEFAULT_ROADMAP_BRAIN_DIGEST,
     )
     mode: Annotated[RowMode, Variable()] = Field(
@@ -2121,6 +2115,12 @@ class RoadmapFixChecksConfig(_EvaluateSettingsMixin):
     max_wait_minutes: Annotated[int, Variable()] = Field(
         description="The longest time that a fix-checks Job waits suspended for a place of `roadmap.model_jobs` (#6018). The watch row of each repository deletes a waiting fix Job that is older, also the Job of a repository that left `service.repos`, and writes a log line. Such a Job holds no place. Keep it above 240, the cap of the deadline of a running model Job, so that a working watch row resumes each fix Job first",
         default=DEFAULT_ROADMAP_FIX_CHECKS_MAX_WAIT_MINUTES,
+        ge=1,
+    )
+
+    soft_cap_rounds: Annotated[int, Variable()] = Field(
+        description="The soft cap of the rounds of the step fix-checks (#9492). The decision point `implement.repair_rounds` extends a round while the errors of the failed check fall. No value passes the hard cap of 5 rounds",
+        default=DEFAULT_ROADMAP_FIX_CHECKS_SOFT_CAP_ROUNDS,
         ge=1,
     )
 

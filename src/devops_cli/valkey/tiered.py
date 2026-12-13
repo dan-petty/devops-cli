@@ -1,6 +1,6 @@
 """The tiered mapping of the project brain: an in-process tier over the shared Valkey tier (#4668).
 
-ADR 0023 section 2 sets the tiers of a fact that each process reads the same: the memory of the
+ADR 0071 item 3 sets the tiers of a fact that each process reads the same: the memory of the
 process, then the cache Valkey `valkey-devops`, then the source. `TieredMapping` is a
 `MutableMapping`, so `cachetools.cached` takes it as its cache and the decorated read stays as it
 is. The keys are text, so `cached` gets a `key` function that gives the text of the key, such as

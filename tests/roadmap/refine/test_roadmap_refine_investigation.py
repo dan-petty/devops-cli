@@ -436,7 +436,9 @@ def test_web_search_adds_each_url_and_stops_at_its_cap(
 
 def _investigate(git_repo: Path, script: Script, model: Any = None) -> Any:
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
-    return investigate(model or script.model(), "Instructions.", "{}", tools, RefinementProposal)
+    return investigate(
+        model or script.model(), "Instructions.", "{}", tools, RefinementProposal, name="test_agent"
+    )
 
 
 @pytest.mark.parametrize(
@@ -814,11 +816,12 @@ def test_a_round_on_a_public_repository_with_a_browser_url_offers_fetch_page(
     tool reaches the model inside the frame of outside data, and the request says that the tool
     is there."""
     public = InMemoryRoadmapStore(repo=REPO, is_private=False)
-    public.seed_issue(
+    number = public.seed_issue(
         "Item",
         body="See https://example.com/docs/flags.",
         fields={ItemField.STATUS: "New", ItemField.PRIORITY: "P1-High"},
     )
+    record_alternatives_check(public, number, "none")
     script = Script(call("fetch_page", url="https://example.com/docs/flags"), _SETTLED)
 
     _round(public, git_repo, _FIRST, script)
@@ -845,6 +848,7 @@ def test_a_round_with_no_browser_url_offers_no_fetch_page(
     git_repo: Path, store: InMemoryRoadmapStore
 ) -> None:
     store.seed_visibility(is_private=False)
+    record_alternatives_check(store, 1, "none")
     script = Script(_SETTLED)
 
     _round(store, git_repo, _FIRST, script)
@@ -895,6 +899,7 @@ def test_each_model_request_of_the_run_counts_its_answer_one_time_under_its_row(
                 {
                     "asked": model.model_name,
                     "answered": model.model_name,
+                    "served": model.model_name,
                     "fallback": "false",
                     "row": "refine",
                 },
@@ -942,7 +947,12 @@ def test_the_alternatives_tools_run_in_the_same_agent_run() -> None:
     script = Script(call("shout", text="hello"), _SETTLED)
 
     result = investigate(
-        script.model(), "Instructions.", "{}", _ShoutingTools(), RefinementProposal
+        script.model(),
+        "Instructions.",
+        "{}",
+        _ShoutingTools(),
+        RefinementProposal,
+        name="test_agent",
     )
 
     assert (result, script.tool_returns(), script.tools_offered[0]) == (
@@ -968,7 +978,13 @@ def test_an_answer_with_no_mark_and_no_text_is_empty_and_an_answer_with_text_is_
     trace = RunTrace()
     script = Script(call("blank"), _SETTLED)
     investigate(
-        script.model(), "Instructions.", "{}", _BlankTools(), RefinementProposal, trace=trace
+        script.model(),
+        "Instructions.",
+        "{}",
+        _BlankTools(),
+        RefinementProposal,
+        trace=trace,
+        name="test_agent",
     )
     shout = RunTrace()
     investigate(
@@ -978,6 +994,7 @@ def test_an_answer_with_no_mark_and_no_text_is_empty_and_an_answer_with_text_is_
         _ShoutingTools(),
         RefinementProposal,
         trace=shout,
+        name="test_agent",
     )
 
     assert (
@@ -996,7 +1013,14 @@ def _run(
     not refine, as the stage job gives them (#3037)."""
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
     return investigate(
-        script.model(), "Instructions.", "{}", tools, RefinementProposal, limits=limits, **options
+        script.model(),
+        "Instructions.",
+        "{}",
+        tools,
+        RefinementProposal,
+        limits=limits,
+        **options,
+        name="test_agent",
     )
 
 
@@ -1078,7 +1102,9 @@ def test_a_reply_cut_by_the_output_token_limit_stops_the_run_and_is_not_a_broken
     model, _sent = length_stopped_model(web, monkeypatch)
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
 
-    stopped = investigate(model, "Instructions.", "{}", tools, RefinementProposal)
+    stopped = investigate(
+        model, "Instructions.", "{}", tools, RefinementProposal, name="test_agent"
+    )
 
     assert (
         stopped.reason,
@@ -1372,7 +1398,9 @@ def test_a_stopped_run_records_failed_tool_and_registered_tools_with_function_mo
     tools = InvestigationTools(source=git_repo, sha=inspect_checkout(git_repo, REPO))
     model = Script(call("<text>")).model()
 
-    stopped = investigate(model, "Instructions.", "{}", tools, RefinementProposal)
+    stopped = investigate(
+        model, "Instructions.", "{}", tools, RefinementProposal, name="test_agent"
+    )
 
     assert not isinstance(stopped, RefinementProposal)
     reason = stopped.stop_reason
@@ -1398,6 +1426,7 @@ def test_a_stopped_run_with_native_output_records_output_mode_and_part_kinds(
         "{}",
         tools,
         NativeOutput(RefinementProposal),
+        name="test_agent",
     )
 
     assert not isinstance(stopped, RefinementProposal)
@@ -1557,6 +1586,7 @@ def test_investigate_carries_style_request(git_repo: Path) -> None:
         "Investigate item.",
         InvestigationTools(source=git_repo, sha=sha),
         RefinementProposal,
+        name="test_agent",
     )
 
     assert len(seen) >= 1

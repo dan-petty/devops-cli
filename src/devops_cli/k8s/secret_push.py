@@ -25,7 +25,10 @@ from devops_cli.config.constants import (
     CONST_KEYRING_SERVICE,
     CONST_KEYRING_UNLOCK_PROBE_KEY,
 )
-from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
+from devops_cli.config.defaults import (
+    DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS,
+    DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+)
 from devops_cli.config.os_keyring import (
     SecretStorageError,
     keyring_read,
@@ -93,11 +96,14 @@ ROTATE_HINT = (
 class PushOptions:
     """How a push runs. `strict_namespaces` (`--only`) fails on a missing namespace.
     `differs_hint` ends the message of a live value that differs: a command with no option
-    `--rotate` gives the action in its own words."""
+    `--rotate` gives the action in its own words. `wait` waits for the rollout of each restarted
+    workload: `deploy-stack` turns it off, because its push comes before the Helm and manifest
+    steps that can repair an unhealthy workload (#9210)."""
 
     context: str | None = None
     rotate: bool = False
     restart: bool = True
+    wait: bool = True
     strict_namespaces: bool = False
     differs_hint: str = ROTATE_HINT
 
@@ -615,6 +621,18 @@ def _rollout_args(workload: str, namespace: str) -> list[str]:
     return ["rollout", "restart", workload, "-n", namespace]
 
 
+def _rollout_status_args(workload: str, namespace: str) -> list[str]:
+    """The wait for one restarted workload, under `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS`."""
+    return [
+        "rollout",
+        "status",
+        workload,
+        "-n",
+        namespace,
+        f"--timeout={DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS}s",
+    ]
+
+
 def _existing_workloads(plan: SecretPlan, context: str | None) -> list[str]:
     """The Secret's restart targets that exist, read with `kubectl get` only."""
     namespace = plan.secret.namespace
@@ -628,7 +646,9 @@ def _existing_workloads(plan: SecretPlan, context: str | None) -> list[str]:
 def _restart(plan: SecretPlan, options: PushOptions, *, preview: bool = False) -> None:
     """Restart the existing workloads of a created or changed Secret, or list the commands.
 
-    A preview (`--plan`) lists the workloads it would restart and runs no restart.
+    A preview (`--plan`) lists the workloads it would restart and runs no restart and no wait.
+    A restart is followed by a wait for the rollout of that workload, unless `options.wait` is
+    off.
     """
     for workload in _existing_workloads(plan, options.context):
         args = _rollout_args(workload, plan.secret.namespace)
@@ -639,6 +659,18 @@ def _restart(plan: SecretPlan, options: PushOptions, *, preview: bool = False) -
         if not preview:
             _kubectl(args, options.context)
         plan.restarted.append(workload)
+        if not preview and options.wait:
+            _wait_for_rollout(workload, plan.secret.namespace, options.context)
+
+
+def _wait_for_rollout(workload: str, namespace: str, context: str | None) -> None:
+    """Wait for a restarted workload to finish its rollout, naming it when the wait fails."""
+    try:
+        _kubectl(_rollout_status_args(workload, namespace), context)
+    except ClusterSecretPushError as exc:
+        raise ClusterSecretPushError(
+            f"The rollout of {workload} in namespace {namespace} did not finish: {exc}"
+        ) from exc
 
 
 def _needs_restart(plan: SecretPlan) -> bool:
@@ -812,9 +844,16 @@ def _plan_writes(requests: _RequestPlan, selected: Sequence[ClusterSecret]) -> N
         changed = (*present, f"the push creates or changes live {secret.ref}'s data")
         for workload in map(str, secret.restarts):
             requests.kubectl(_workload_args(workload, secret.namespace), workload, changed)
-        for workload in map(str, secret.restarts) if options.restart else ():
+        restarting = tuple(map(str, secret.restarts)) if options.restart else ()
+        for workload in restarting:
             requests.kubectl(
                 _rollout_args(workload, secret.namespace),
+                workload,
+                (*changed, f"{workload} exists"),
+            )
+        for workload in restarting if options.wait else ():
+            requests.kubectl(
+                _rollout_status_args(workload, secret.namespace),
                 workload,
                 (*changed, f"{workload} exists"),
             )

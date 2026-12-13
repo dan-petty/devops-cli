@@ -2,6 +2,96 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.3](https://github.com/dan-petty/devops-cli/compare/v0.342.2...v0.342.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** pass commitizen-branch on a first push ([#9776](https://github.com/dan-petty/devops-cli/issues/9776)) ([5331ada](https://github.com/dan-petty/devops-cli/commit/5331ada10152ba3a0a0f6e5d503c38d533d4237d)), closes [#9774](https://github.com/dan-petty/devops-cli/issues/9774)
+
+## [0.342.2](https://github.com/dan-petty/devops-cli/compare/v0.342.1...v0.342.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **cli:** make repos remotes safe to repeat and report a failed seed ([#9761](https://github.com/dan-petty/devops-cli/issues/9761)) ([7897909](https://github.com/dan-petty/devops-cli/commit/7897909cabe3c579cdfe70cd55a91fca2a2b1f1e)), closes [#1090](https://github.com/dan-petty/devops-cli/issues/1090)
+* **k8s:** give the MCP server read-only Argo CD and Grafana tokens ([#9764](https://github.com/dan-petty/devops-cli/issues/9764)) ([e142bdd](https://github.com/dan-petty/devops-cli/commit/e142bdd22fb9fb0556d45135d6a735ce10d666ae))
+
+## [0.342.1](https://github.com/dan-petty/devops-cli/compare/v0.342.0...v0.342.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.0 ([#9759](https://github.com/dan-petty/devops-cli/issues/9759)) ([910429a](https://github.com/dan-petty/devops-cli/commit/910429a4667e8367b89397fe241178157595bbae))
+
+## [0.342.0](https://github.com/dan-petty/devops-cli/compare/v0.341.3...v0.342.0) (2026-12-13)
+
+
+### Features
+
+* **terraform:** allow environments and workflow permissions in converge ([#9752](https://github.com/dan-petty/devops-cli/issues/9752)) ([dbd3db3](https://github.com/dan-petty/devops-cli/commit/dbd3db3176e5e72ab048b8339de74c551c2714a8)), closes [#7497](https://github.com/dan-petty/devops-cli/issues/7497)
+
+
+### Bug Fixes
+
+* **k8s:** open the blocked paths of the MCP server tools ([#9736](https://github.com/dan-petty/devops-cli/issues/9736)) ([e8c06b8](https://github.com/dan-petty/devops-cli/commit/e8c06b8c3b34502110f0823d4730de15380c8023))
+
+## [0.341.3](https://github.com/dan-petty/devops-cli/compare/v0.341.2...v0.341.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **docs:** correct 3 false statements the merged-PR audit found ([#9745](https://github.com/dan-petty/devops-cli/issues/9745)) ([c78af31](https://github.com/dan-petty/devops-cli/commit/c78af3194d3bd724c755cf0cb2589d5496434960))
+
+## [0.341.2](https://github.com/dan-petty/devops-cli/compare/v0.341.1...v0.341.2) (2026-12-13)
+
+
+### Bug Fixes
+
+* **k8s:** fail searxng-check with no general web engine ([#9731](https://github.com/dan-petty/devops-cli/issues/9731)) ([c233445](https://github.com/dan-petty/devops-cli/commit/c23344529966d1bd9f9f8d2c8ea289ecfa7f45f7))
+
+## [0.341.1](https://github.com/dan-petty/devops-cli/compare/v0.341.0...v0.341.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **telemetry:** count a command when SIGTERM follows its claim ([1cd29d8](https://github.com/dan-petty/devops-cli/commit/1cd29d807ab42cd8baa939a80b0cdd32dba6b0d9))
+* **telemetry:** count a command when SIGTERM follows its claim ([#9722](https://github.com/dan-petty/devops-cli/issues/9722)) ([1cd29d8](https://github.com/dan-petty/devops-cli/commit/1cd29d807ab42cd8baa939a80b0cdd32dba6b0d9))
+
+## [0.341.0](https://github.com/dan-petty/devops-cli/compare/v0.340.11...v0.341.0) (2026-12-13)
+
+
+### Features
+
+* **rag:** scope RAG search by repository and drop legacy layers ([#9654](https://github.com/dan-petty/devops-cli/issues/9654)) ([87625f8](https://github.com/dan-petty/devops-cli/commit/87625f8d36004eb60a0494be41bd01f0fba09a64)), closes [#9636](https://github.com/dan-petty/devops-cli/issues/9636)
+
+## [0.340.11](https://github.com/dan-petty/devops-cli/compare/v0.340.10...v0.340.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* **github:** keep the comment page URL on the client IssueComment ([#9673](https://github.com/dan-petty/devops-cli/issues/9673)) ([ba6ceec](https://github.com/dan-petty/devops-cli/commit/ba6ceec28165d06d67d081014818e124925a6409)), closes [#9663](https://github.com/dan-petty/devops-cli/issues/9663)
+* **roadmap:** wait for the alternatives check before refine ([#9653](https://github.com/dan-petty/devops-cli/issues/9653)) ([feff159](https://github.com/dan-petty/devops-cli/commit/feff159fa770a041f261c5dd446d4e083d5edaad))
+
+
+### Code Refactoring
+
+* **roadmap:** record the hosted shared brain that agents keep ([#9704](https://github.com/dan-petty/devops-cli/issues/9704)) ([0a3d727](https://github.com/dan-petty/devops-cli/commit/0a3d727e15f8977ffc4407946bac9d994892bdcf)), closes [#9643](https://github.com/dan-petty/devops-cli/issues/9643)
+
+## [0.340.10](https://github.com/dan-petty/devops-cli/compare/v0.340.9...v0.340.10) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.9 ([#9706](https://github.com/dan-petty/devops-cli/issues/9706)) ([a1e00dd](https://github.com/dan-petty/devops-cli/commit/a1e00dd9b1b8232434ce7c1220f182252f353fba))
+
+## [0.340.9](https://github.com/dan-petty/devops-cli/compare/v0.340.8...v0.340.9) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.8 ([#9681](https://github.com/dan-petty/devops-cli/issues/9681)) ([f0ff254](https://github.com/dan-petty/devops-cli/commit/f0ff25467710d77f665cc895c495d1882b53d325))
+
 ## [0.340.8](https://github.com/dan-petty/devops-cli/compare/v0.340.7...v0.340.8) (2026-12-13)
 
 

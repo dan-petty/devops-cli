@@ -141,20 +141,23 @@ AI_REQUESTS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "LLM calls and embedding requests, by operation (chat or embeddings), provider, model, server, "
-    "serving backend, whether the cache answered and row: the job row that sent the request",
+    "serving backend, whether the cache answered, request_type: the kind of call, such as judge or "
+    "agent_run, and row: the job row that sent the request",
 )
 AI_TOKENS_TOTAL = Instrument(
     "devops_cli_ai_tokens_total",
     InstrumentKind.COUNTER,
     "1",
     "LLM and embedding tokens, by operation (chat or embeddings), type (prompt or completion), "
-    "provider, model, server, backend, row and local: true when a local model ran them",
+    "provider, model, server, backend, request_type: the kind of call, such as judge or agent_run, "
+    "row and local: true when a local model ran them",
 )
 AI_SPEND_USD_TOTAL = Instrument(
     "devops_cli_ai_spend_usd_total",
     InstrumentKind.COUNTER,
     "USD",
-    "Approximate LLM and embedding spend, by operation, provider, model, server, backend and row. "
+    "Approximate LLM and embedding spend, by operation, provider, model, server, backend, "
+    "request_type: the kind of call, such as judge or agent_run, and row. "
     "Each request that a model answers adds to it, and a local request adds 0. A hosted gateway "
     "call is priced at the deployment model that the gateway names, and its model label is the "
     "model that the client asked for, such as the route name. A prompt token that the provider "
@@ -165,7 +168,8 @@ AI_MODEL_ANSWERS_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Model replies of an agent run, one for each model request, by the model that the client asked "
-    "for (asked), the model that the reply names (answered), whether they differ (fallback: true "
+    "for (asked), the model that the reply names (answered), the deployment model that the gateway "
+    "names, else the reply group (served), whether they differ (fallback: true "
     "when a gateway fallback answered) and the job row that sent the request (row). A slot that "
     "reads one model while another answers shows as fallback true",
 )
@@ -279,12 +283,6 @@ QDRANT_RETRIES_TOTAL = Instrument(
     InstrumentKind.COUNTER,
     "1",
     "Qdrant requests retried after a transient error, by operation and error type",
-)
-RAG_POINTS = Instrument(
-    "devops_cli_rag_points",
-    InstrumentKind.GAUGE,
-    "1",
-    "Points stored in RAG vector collections, by collection",
 )
 GITHUB_REQUESTS_TOTAL = Instrument(
     "devops_cli_github_requests_total",
@@ -1119,7 +1117,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_LENS_TOTAL,
     RAG_QUERY_DURATION,
     QDRANT_RETRIES_TOTAL,
-    RAG_POINTS,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     GITHUB_GRAPHQL_POINTS_TOTAL,
@@ -1374,7 +1371,6 @@ __all__ = [
     "RAG_INGEST_LAST_SUCCESS_TIMESTAMP",
     "RAG_INGEST_RUNS_TOTAL",
     "RAG_INVESTIGATIONS_TOTAL",
-    "RAG_POINTS",
     "RAG_QUERY_DURATION",
     "RAG_STOPS_TOTAL",
     "REPOS_DRIFT_ROWS",

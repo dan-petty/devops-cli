@@ -94,17 +94,21 @@ serverFiles:
             annotations:
               summary: "The Kubernetes API refuses to create a Job of the row {{ $labels.row }} for {{ $labels.repo }}"
               description: "The API server refused the last create of a {{ $labels.row }} Job of {{ $labels.repo }} with HTTP 403 or 422, so no Job of the row starts. Read the message of the API server in the Service log, then compare the Job with the admission policy roadmap-service-jobs (docs/CLUSTER.md, Roadmap service, Admission policy)."
-          # Each sample is a throttle, so one sample in 15 minutes fires. increase() needs two
-          # samples in its window and does not see one throttle alone. A stage Job (job
-          # roadmap-stage, #4559) acts as the same GitHub App, so its throttles count.
+          # The budget that remains, not a wait (#9201): a pacing wait happens while the budget is
+          # healthy, and one wait of 2.35 s paged at a remaining ratio of 0.161. Each gauge is read
+          # with last_over_time over 30 minutes, because a series of the Service gets about 4
+          # samples an hour and a plain selector finds no sample past 5 minutes, so a wait of 10
+          # minutes would never hold. `code_search` stays out, because its normal low is 0.1. A
+          # stage Job (job roadmap-stage, #4559) acts as the same GitHub App, so its budget counts.
           - alert: RoadmapServiceGitHubThrottled
-            expr: sum by (resource) (count_over_time(devops_cli_github_throttle_wait_seconds{job=~"roadmap-service|roadmap-stage"}[15m])) > 0
-            for: 0m
+            expr: >-
+              min by (job, resource) (last_over_time(devops_cli_github_rate_limit_remaining{job=~"roadmap-service|roadmap-stage", resource=~"core|graphql"}[30m]) / last_over_time(devops_cli_github_rate_limit_limit{job=~"roadmap-service|roadmap-stage", resource=~"core|graphql"}[30m])) < 0.1
+            for: 10m
             labels:
-              severity: critical
+              severity: warning
             annotations:
-              summary: "GitHub throttled {{ $labels.resource }} requests of the roadmap Service or a stage Job"
-              description: "In the last 15 minutes GitHub refused a {{ $labels.resource }} request of the roadmap Service or a stage Job with a rate limit, or gave a 5xx for a read or a safe write. The process waited and sent the request again (docs/CLUSTER.md, Roadmap service)."
+              summary: "Less than 10% of the GitHub {{ $labels.resource }} budget remains for {{ $labels.job }}"
+              description: "The remaining GitHub budget of the resource {{ $labels.resource }} for {{ $labels.job }} stayed under 10% of its limit for 10 minutes, so the requests of the roadmap Service or of a stage Job wait or fail. Lower service.github_requests_per_hour or remove a repository from service.repos, then run devops k8s deploy-stack --stack devops (docs/CLUSTER.md, Roadmap service)."
           # When all jobs of one row of a repository fail in one hour, alert after 30 minutes. A
           # round counts each of its rows, so a join on the lane hides a row that fails while
           # another row of its lane succeeds (#3495). The recorded series holds the increase of the
@@ -496,6 +500,10 @@ serverFiles:
             annotations:
               summary: "Tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} had no call in 7 days"
               description: "No run of the row {{ $labels.row }} called the tool {{ $labels.tool }} of the toolset {{ $labels.toolset }} in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+          # A rise of 2 times the 7-day ratio needs an absolute floor: a row that refuses 3 calls
+          # of 313 doubles a ratio of 0.48 % and needs no action (#9201). The 24 hours need at
+          # least 10 errors and a ratio of at least 0.05 beside the 50 calls, and the condition
+          # holds for 1 hour, so a short spike ends before the alert fires.
           - alert: RoadmapToolErrorsRise
             expr: >-
               (
@@ -506,15 +514,20 @@ serverFiles:
                 / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[7d] offset 1d))
               )
               and on (row, tool)
-              sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])) > 0
+              sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h])) >= 10
+              and on (row, tool)
+              (
+                sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+", outcome=~"error|refused"}[24h]))
+                / sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h]))
+              ) >= 0.05
               and on (row, tool)
               sum by (row, tool) (increase(devops_cli_roadmap_tool_calls_total{job=~"roadmap-service|roadmap-.+"}[24h])) >= 50
-            for: 0m
+            for: 1h
             labels:
               severity: warning
             annotations:
               summary: "Error rate rose for tool {{ $labels.tool }} in row {{ $labels.row }}"
-              description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
+              description: "The 24-hour error ratio of tool {{ $labels.tool }} in row {{ $labels.row }} is at least 2 times its 7-day ratio of the day before across at least 50 calls, at least 10 errors and a ratio of at least 0.05, and it held for 1 hour. Read the tool error rows in devops roadmap eval grades and docs/CLUSTER.md."
       # The page text of the browser server (#8050). The Service counts each fetch that reaches the
       # server in devops_cli_page_text_fetches_total{result} (ok, the HTTP error status of a page,
       # or error). A page that answers with an error status is not a fault of the server, so only
@@ -603,18 +616,24 @@ serverFiles:
             annotations:
               summary: "The scheduled research sweep sent no sample in 1 day"
               description: "CronJob research-sweep sent a sample of devops_cli_research_open_findings in the last 7 days but none in the last day. Read the status and the log of its last Job with `kubectl -n devops get jobs -l app.kubernetes.io/name=research-sweep` (k8s/README.md, Alerting)."
-      # The USD spend of the model calls in devops_cli_ai_spend_usd_total (#4222). The counter
-      # prices a hosted call by the model that the client asked for, and a local call adds 0, so
-      # the sum over all models is the hosted spend. increase() keeps the spend of a series that
-      # resets at a pod restart, and sum() adds a workstation (job="devops-cli") to the Service.
-      # The highest normal day of the owner is 5.59 USD, and a failed stage burst on
-      # claude-sonnet-5-5 spent 21 USD per hour, so both rules fire at once: the window of 24
-      # hours is the smoothing. Set the thresholds again with the data of a month.
+      # The spend of the model calls (#4222, #9201). The gateway counter litellm_spend_metric_total
+      # holds every call through the gateway, with the `end_user` label of its caller, and the
+      # counter devops_cli_ai_spend_usd_total holds the spend that devops-cli records, with the
+      # `provider` label: `gateway` for a gateway call, and the local providers for the rest. The
+      # daily alerts read the gateway counter, so a day whose devops-cli series is missing still
+      # alerts, and the hosted sum adds the local spend with `provider!="gateway"`, which the
+      # gateway does not count. increase() keeps the spend of a series that resets at a pod restart,
+      # and sum() adds a workstation (job="devops-cli") to the Service. The highest normal day of
+      # the owner is 5.59 USD, and a failed stage burst on claude-sonnet-5-5 spent 21 USD per hour,
+      # so both daily rules fire at once: the window of 24 hours is the smoothing. Set the
+      # thresholds again with the data of a month. The coverage rule watches the ratio of the two
+      # counters of a gateway call, which fell to 0.52 while the devops-cli series of the stage Jobs
+      # were missing (#9034).
       - name: ai-spend
         rules:
           - alert: ClaudeSpendDailyHigh
             expr: >-
-              sum(increase(devops_cli_ai_spend_usd_total{model="claude-sonnet-5-5"}[24h])) > 15
+              sum(increase(litellm_spend_metric_total{model="claude-sonnet-5-5"}[24h])) > 15
             for: 0m
             labels:
               severity: warning
@@ -623,13 +642,29 @@ serverFiles:
               description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
           - alert: HostedSpendDailyHigh
             expr: >-
-              sum(increase(devops_cli_ai_spend_usd_total[24h])) > 25
+              (sum(increase(litellm_spend_metric_total[24h])) or vector(0))
+              + (sum(increase(devops_cli_ai_spend_usd_total{provider!="gateway"}[24h])) or vector(0)) > 25
             for: 0m
             labels:
               severity: warning
             annotations:
               summary: 'The spend of the hosted models in the last 24 hours is {{ printf "%.2f" $value }} USD'
               description: "The hosted calls of all models cost more than 25 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+          # A missing devops-cli series is the defect that this alert exists for, so the numerator
+          # falls back to 0 and the ratio fires. A missing gateway series gives no ratio, which is
+          # right: with no gateway spend there is nothing to cover. The floor of 0.5 USD keeps the
+          # alert quiet while the gateway spends almost nothing.
+          - alert: AiSpendTelemetryCoverageLow
+            expr: >-
+              (sum(increase(devops_cli_ai_spend_usd_total{provider="gateway"}[6h])) or vector(0))
+              / sum(increase(litellm_spend_metric_total[6h])) < 0.8
+              and sum(increase(litellm_spend_metric_total[6h])) >= 0.5
+            for: 1h
+            labels:
+              severity: warning
+            annotations:
+              summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
+              description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
       # Daily OpenRouter vs gateway spend reconciliation (#6165).
       - name: openrouter-reconcile
         rules:
@@ -1244,6 +1279,26 @@ serverFiles:
             annotations:
               summary: "valkey-roadmap holds no sentinel key roadmap:v1:sentinel"
               description: "The roadmap Service found no roadmap:v1:sentinel in valkey-roadmap, so each round fails closed, and a surge release of the Service waits at the start gate of its new pod (ADR 0068). Find the case first. (1) The key never existed: nobody set up the store. A missing sentinel right after a rollout is this case. (2) The key existed and is gone: the store lost its data. To find the case, count sentinel and roadmap:v1:halt with grep -a -c in each file of appendonlydir (the base file and each incr file) in the valkey container, and read the manifest. A count of 0 shows that the key never existed only when the AOF was not rewritten or made again since the first write of the store. As a second signal, read redis_commands_total for del, unlink, flushdb and flushall, and the time of the first set. Write the sentinel only after the owner names the write: devops k8s valkey-roadmap-check --init-sentinel. The command starts a probe pod in namespace default and a Job in namespace devops, and the Job writes and deletes probe keys under roadmap:v1:limits:. A held rollout then completes by itself. (3) When the check says did not answer (exit 75), follow ValkeyRoadmapDown (k8s/README.md, ValkeyRoadmapSentinelMissing; docs/CLUSTER.md, valkey-roadmap)."
+      # The cache tier of the roadmap Service (#9201). devops_cli_valkey_cache_errors_total counts
+      # each command that Valkey refused, by `error`: `reply` for an error reply of the server, such
+      # as the refusal of a stale ACL, and `auth` for a refused authentication. A `connection` error
+      # or an open breaker means that the store does not answer, which ValkeyRoadmapDown and
+      # BrainValkeyFallback report, and a `budget` error is the end of a snapshot load, which the
+      # brain handles. The normal rate is 10 to 20 reply errors an hour, and a stale ACL refused
+      # 278,000 commands in 4 days with no alert. The window of 30 minutes reads several samples of
+      # a series that the Service sends each 15 minutes, and the wait of 15 minutes needs the burst
+      # to hold.
+      - name: valkey-cache
+        rules:
+          - alert: ValkeyCacheCommandsRefused
+            expr: >-
+              sum by (job, error) (increase(devops_cli_valkey_cache_errors_total{error=~"reply|auth"}[30m])) > 100
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'Valkey refused {{ printf "%.0f" $value }} commands of {{ $labels.job }} in the last 30 minutes'
+              description: "Valkey refused more than 100 commands of {{ $labels.job }} with the error {{ $labels.error }} in the last 30 minutes, and the rate held for 15 minutes. Check the secret of the cache first: run devops k8s push-secrets --plan, and push the keys that it reports as stale. The normal rate is 10 to 20 reply errors an hour (k8s/README.md, Alerting)."
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the

@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
-from devops_cli.ai.rag.investigator import investigate_rag_context
+from devops_cli.ai.rag.indexer import rag_collection_name
+from devops_cli.ai.rag.investigator import clear_investigation_cache, investigate_rag_context
 from devops_cli.config.settings import Settings
+from devops_cli.lang import ERRORS
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.qdrant import seed_chunk
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until
@@ -36,6 +38,17 @@ def _count_embeddings(embedder: Any) -> list[str]:
     requests: list[str] = []
     embedder.before_embed = lambda texts, is_query: requests.extend(texts)
     return requests
+
+
+def _fail_with_a_value_error(embedder: Any, *queries: str) -> None:
+    """Make the embedding request of each of `queries` raise a ValueError, a failure that is no
+    embedding error and no missing index. The other requests answer."""
+
+    def raise_for_listed(texts: list[str], is_query: bool) -> None:
+        if texts[0] in queries:
+            raise ValueError("Embedding payload is broken")
+
+    embedder.before_embed = raise_for_listed
 
 
 def _timeout(text: str) -> EmbeddingsError:
@@ -169,3 +182,154 @@ def test_a_failed_probe_pauses_lookups_for_60_seconds_more(
         "RAG lookups paused for 60s after 3 failures: Timeout embedding query 3.",
         "RAG lookups paused for 60s after 3 failures: Timeout embedding probe 1.",
     ]
+
+
+def _investigator_records(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.ai.rag.investigator" and record.levelno == level
+    ]
+
+
+def test_a_missing_index_is_remembered_for_the_pause_time_and_then_tried_again(
+    qdrant: Any, embedder: Any, clock: ClockFake
+) -> None:
+    """The lookup that finds no index sends one embedding request and one search. The lookups of the
+    next 60 seconds send none. The first lookup after the pause tries the store again (#9636)."""
+    settings = _settings()
+    requests = _count_embeddings(embedder)
+
+    first = investigate_rag_context("query 1", settings=settings)
+    clock.shift(30.0)
+    during = [investigate_rag_context(f"query {n}", settings=settings) for n in (2, 3, 4)]
+    clock.shift(29.0)
+    last_second = investigate_rag_context("query 5", settings=settings)
+    sent_during_the_pause = len(requests)
+    searches_during_the_pause = len([c for c in qdrant.calls if c[0] == "search_points"])
+    clock.shift(1.0)
+    after = investigate_rag_context("query 6", settings=settings)
+
+    assert (first, during, last_second, after) == (None, [None] * 3, None, None)
+    assert (sent_during_the_pause, searches_during_the_pause) == (1, 1)
+    assert requests == ["query 1", "query 6"]
+
+
+def test_a_missing_index_never_opens_the_breaker_and_warns_once_at_warning_level(
+    qdrant: Any, embedder: Any, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Four lookups each find no index after a pause. The failure counter of the breaker stays at
+    zero, so no lookup pause starts, and the run warns once. The later reports go to debug."""
+    settings = _settings()
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        for number in range(4):
+            investigate_rag_context(f"query {number}", settings=settings)
+            clock.shift(60.0)
+
+    warnings = _investigator_records(caplog, logging.WARNING)
+    debugs = _investigator_records(caplog, logging.DEBUG)
+    assert [("devops ai rag index" in message, "paused" in message) for message in warnings] == [
+        (True, False)
+    ]
+    assert len([message for message in debugs if "does not exist" in message]) == 3
+
+
+def test_a_lookup_after_the_pause_finds_an_index_that_was_built_meanwhile(
+    qdrant: Any, embedder: Any, clock: ClockFake
+) -> None:
+    investigate_rag_context("def hello(): pass", settings=_settings())
+    seed_chunk(qdrant, embedder, "def hello(): pass")
+    clock.shift(60.0)
+
+    found = investigate_rag_context("def hello(): pass", settings=_settings())
+
+    assert found is not None
+    assert found.has_results
+
+
+def test_clearing_the_investigation_cache_forgets_a_missing_index(
+    qdrant: Any, embedder: Any
+) -> None:
+    requests = _count_embeddings(embedder)
+    settings = _settings()
+    investigate_rag_context("query 1", settings=settings)
+
+    clear_investigation_cache()
+    investigate_rag_context("query 2", settings=settings)
+
+    assert requests == ["query 1", "query 2"]
+
+
+def test_a_missing_index_warns_with_the_whole_text_after_another_failure(
+    qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A lookup fails with a ValueError, and the next lookup finds no index. Each one warns once.
+    The warning of the missing index names `devops ai rag index` and ends with the hint about
+    `qdrant.url`: the log line does not cut that text (#9636)."""
+    settings = _settings()
+    _fail_with_a_value_error(embedder, "query 1")
+    whole_text = ERRORS.rag.collection_not_found.format(collection=rag_collection_name())
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        investigate_rag_context("query 1", settings=settings)
+        investigate_rag_context("query 2", settings=settings)
+
+    warnings = _investigator_records(caplog, logging.WARNING)
+    assert len(warnings) == 2
+    assert "Embedding payload is broken" in warnings[0]
+    assert whole_text in warnings[1]
+    assert "devops ai rag index" in warnings[1]
+    assert "read the setting `qdrant.url`." in warnings[1]
+
+
+def test_a_failure_after_a_missing_index_warning_still_warns_once(
+    qdrant: Any, embedder: Any, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning of a missing index does not use up the warning of a failure of another kind:
+    that failure warns once, and a second failure of that kind logs at debug level (#9636)."""
+    settings = _settings()
+    _fail_with_a_value_error(embedder, "query 2", "query 3")
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        investigate_rag_context("query 1", settings=settings)
+        clock.shift(60.0)
+        investigate_rag_context("query 2", settings=settings)
+        investigate_rag_context("query 3", settings=settings)
+
+    warnings = _investigator_records(caplog, logging.WARNING)
+    assert [("devops ai rag index" in message, "broken" in message) for message in warnings] == [
+        (True, False),
+        (False, True),
+    ]
+    assert len([m for m in _investigator_records(caplog, logging.DEBUG) if "broken" in m]) == 1
+
+
+def test_two_missing_index_errors_warn_once_with_the_whole_text(
+    qdrant: Any, embedder: Any, clock: ClockFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = _settings()
+    whole_text = ERRORS.rag.collection_not_found.format(collection=rag_collection_name())
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.ai.rag.investigator"):
+        investigate_rag_context("query 1", settings=settings)
+        clock.shift(60.0)
+        investigate_rag_context("query 2", settings=settings)
+
+    warnings = _investigator_records(caplog, logging.WARNING)
+    assert len(warnings) == 1
+    assert whole_text in warnings[0]
+    assert "read the setting `qdrant.url`." in warnings[0]
+
+
+def test_clearing_the_investigation_cache_lets_a_missing_index_warn_again(
+    qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = _settings()
+
+    with caplog.at_level(logging.WARNING, logger="devops_cli.ai.rag.investigator"):
+        investigate_rag_context("query 1", settings=settings)
+        clear_investigation_cache()
+        investigate_rag_context("query 2", settings=settings)
+
+    assert len(_investigator_records(caplog, logging.WARNING)) == 2

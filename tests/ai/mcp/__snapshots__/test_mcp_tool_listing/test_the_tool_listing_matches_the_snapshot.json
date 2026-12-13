@@ -902,18 +902,6 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
-        "collection": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target collection override."
-        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -944,7 +932,7 @@
             }
           ],
           "default": null,
-          "description": "Project / repository name override."
+          "description": "Project name that the index stores with each chunk. Default: the name of the project folder. A search shows private points only to a task whose repository equals the project name. For a private repository, give owner/name."
         }
       },
       "type": "object"
@@ -965,19 +953,7 @@
             }
           ],
           "default": null,
-          "description": "Filter by category (code, docs, topics, tasks)."
-        },
-        "collection": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target collection override."
+          "description": "Filter by category (code, docs, iac, config)."
         },
         "dry_run": {
           "default": false,
@@ -1013,18 +989,6 @@
           "default": null,
           "description": "Filter or target specific programming language."
         },
-        "min_score": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Minimum similarity score (0.0 - 1.0). The default is the `ai.rag.score_threshold` setting."
-        },
         "project": {
           "anyOf": [
             {
@@ -1035,7 +999,7 @@
             }
           ],
           "default": null,
-          "description": "Project / repository name override."
+          "description": "Narrow the search to one project. A private repository stays hidden, unless it is the repository of the task."
         },
         "query": {
           "description": "Natural language query or code search term.",
@@ -3794,7 +3758,7 @@
     }
   },
   "k8s_deploy_stack": {
-    "description": "Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.\n\nRight after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything.",
+    "description": "Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize.\n\nRight after the namespaces, it pushes the Secrets of the base rows, its stacks and every detached stack whose namespace exists (`devops k8s push-secrets`), before anything that reads them. A locked or missing keyring stops it before it applies anything. That push restarts the workloads of a created or changed Secret and does not wait for their rollout.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

@@ -326,6 +326,7 @@ def run_structured_output[T: StructuredReply](
         capabilities=[Hooks(prepare_model_request=_track_retries)],
         request_type="chat_structured",
         stage=resolve_spend_stage(None, getattr(config, "task_name", None)),
+        name="structured",
     )
 
     try:

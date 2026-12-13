@@ -625,6 +625,7 @@ class AgentAnswerer:
                 window=task_window("refine"),
                 record_metrics=False,
                 capabilities=(self.cap.hooks(),),
+                name="resolve_answer",
             )
         if self.cap.stopped:
             raise SpendCapReachedError(spent_usd=self.cap.spent_usd, limit_usd=self.cap.limit_usd)
@@ -643,6 +644,7 @@ class AgentAnswerer:
             instructions=load_task_prompt("roadmap_resolve_refute.md"),
             capabilities=[self.cap.hooks()],
             stage="analysis",
+            name="resolve_refute",
         )
         document = json.dumps({"answer": answer, "quotes": list(quotes)}, ensure_ascii=False)
         with observe_llm_calls(self.cap.observe):
