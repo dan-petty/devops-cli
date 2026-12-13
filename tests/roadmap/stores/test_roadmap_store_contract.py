@@ -652,6 +652,15 @@ def test_a_body_with_no_record_is_written_as_given(world: World) -> None:
     assert world.raw_body(number) == "New text"
 
 
+STORE_LOGGER = "devops_cli.roadmap.stores.store"
+
+
+def store_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The warnings of the store's own logger. The log of another logger, such as the
+    best-effort Valkey tier that the test floor leaves unserved, is no warning of a store read."""
+    return [record.getMessage() for record in caplog.records if record.name == STORE_LOGGER]
+
+
 @pytest.mark.parametrize(
     "block",
     [
@@ -667,12 +676,12 @@ def test_a_broken_record_block_reads_as_an_empty_record(
     """A person's edit of the block stops no job: the Item reads with an empty record, a
     warning names the issue, and the next write replaces the block."""
     number = world.seed("edited by hand", labels=("priority/p2-medium",), body=f"Text\n\n{block}")
-    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.stores.store"):
+    with caplog.at_level(logging.WARNING, logger=STORE_LOGGER):
         item = read(world, number)
     world.store.set_marks(item, {RefineRecordKey.BODY_HASH: "abc"})
     assert (
         (item.body, item.job_record),
-        any(f"#{number}" in message for message in caplog.messages),
+        any(f"#{number}" in message for message in store_warnings(caplog)),
         read(world, number).job_record,
     ) == (("Text", {}), True, {RefineRecordKey.BODY_HASH: "abc"})
 
@@ -693,12 +702,12 @@ def test_a_quote_of_the_record_format_stays_in_the_body_and_is_no_record(
     format, or a comment that more text follows, stays in the body, gives no warning, and
     survives the next write of the record."""
     number = world.seed("quotes", labels=("priority/p2-medium",), body=quote)
-    with caplog.at_level(logging.WARNING, logger="devops_cli.roadmap.stores.store"):
+    with caplog.at_level(logging.WARNING, logger=STORE_LOGGER):
         item = read(world, number)
     world.store.set_marks(item, {RefineRecordKey.BODY_HASH: "abc"})
     assert (
         (item.body, item.job_record),
-        caplog.messages,
+        store_warnings(caplog),
         world.raw_body(number).startswith(f"{quote}\n\n{RECORD} "),
         read(world, number).body,
     ) == ((quote, {}), [], True, quote)
