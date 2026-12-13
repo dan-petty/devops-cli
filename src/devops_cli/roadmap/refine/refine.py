@@ -555,8 +555,9 @@ class NextStep(StrEnum):
 
     `READY`: refine set it to Ready. `PERSON`: a person answers the questions refine asked in a
     comment. `SPLIT`: an agent splits it as refine proposed in a comment. `BLOCKED`: the open
-    items it depends on close. `ALTERNATIVES`: the alternatives row records a verdict, which a
-    proposal that is ready waits on (#2951). A reply after refine's last comment, a body edit, or
+    items it depends on close. `ALTERNATIVES`: an item with no recorded check waits for the
+    alternatives row while the check is on. Refine sets this wait at the start of the round,
+    before it calls a model (#9646, #2951). A reply after refine's last comment, a body edit, or
     a commit on the default branch after that comment that changes a path the block cites (#2005)
     ends each of these waits, and a closed blocker ends `BLOCKED`. `EDIT`: refine cannot write a design
     for the body, and only a body edit ends the wait. `RETRY`: the job failed (the proposal failed
@@ -2609,15 +2610,13 @@ def next_step_of(
     blockers: tuple[BlockerRef, ...],
     *,
     is_ready: bool,
-    waiting_for_alternatives: bool = False,
     cycle: Sequence[int] | None = None,
     now: datetime | None = None,
 ) -> tuple[NextStep, tuple[str, ...], tuple[BlockerRef, ...]]:
     """The next step a validated proposal gives its item, with its details and the open items
     that block it, which are `blockers` (#1758): an item that a dependency leads back to waits for
-    an agent to remove one edge of the cycle (`cycle`, #6449), else an item whose proposal is
-    ready waits on the alternatives check when it holds no verdict (#2951), else the open
-    questions go to a person first, then the split, then the open dependencies, then an active
+    an agent to remove one edge of the cycle (`cycle`, #6449), else a ready item is Ready, else
+    the open questions go to a person first, then the split, then the open dependencies, then an active
     `wait_until` date wait (#8936), then a suspected block, and last a proposal that fails a form
     check, which is a job failure that a later round tries again (#3632). A blocker of another
     repository names its issue as `owner/name#<n>` (#6519)."""
@@ -2627,8 +2626,6 @@ def next_step_of(
             (MESSAGES.roadmap.dependency_cycle.format(cycle=cycle_text(cycle)),),
             (),
         )
-    if waiting_for_alternatives:
-        return NextStep.ALTERNATIVES, (), ()
     if is_ready:
         return NextStep.READY, (), ()
     if open_questions:
@@ -5654,6 +5651,41 @@ def _adr_conflict_edit(item: Item, current_body: str) -> RefinedItem | None:
     )
 
 
+def _early_result(item: Item, current_body: str, *, on: bool) -> RefinedItem | None:
+    """The result of a round that needs no model call: the wait for a confirmed ADR conflict, or
+    else the wait for the alternatives check (#9646)."""
+    return _adr_conflict_edit(item, current_body) or alternatives_wait(item, current_body, on=on)
+
+
+def alternatives_wait(item: Item, current_body: str, *, on: bool) -> RefinedItem | None:
+    """The early result of a round that waits for the alternatives check, with no model call, or
+    None (#9646). The wait holds when the check is `on` for the repository and the item holds no
+    recorded check: `due_jobs` makes both jobs due in one pass, so a proposal made now ends in the
+    same wait. A repository with the check off never waits. A failed check leaves no verdict, so
+    the wait holds until the job's retry records one (`roadmap.alternatives.retry_days`). The
+    item's section and body stay as they are."""
+    if alternatives_gate(recorded_check(item, current_body), on=on):
+        return None
+    seen_body_hash, seen_section_hash = body_hashes(current_body)
+    step = NextStep.ALTERNATIVES
+    repeated = not _result_changed(item, current_body, current_body, step, None)
+    return RefinedItem(
+        item=item,
+        proposal=RefinementProposal(problem_statement="", existing_tool=""),
+        open_questions=[],
+        is_ready=False,
+        needs_split=False,
+        reason_comment=None if repeated else step_comment(item, step, ()),
+        new_body=current_body,
+        body_hash=seen_body_hash,
+        section_hash=seen_section_hash,
+        next_step=step,
+        repeated=repeated,
+        read_body_hash=hash_text(current_body),
+        read_at=datetime.now(UTC),
+    )
+
+
 def _frame_comments_for_check(
     store: RoadmapStore,
     item: Item,
@@ -5728,8 +5760,8 @@ def refine_one_item(
     web = web or WebSearch()
     reads = _blocker_reads() if reads is None else reads
     current_body = store.read_issue_body(item.number)
-    if (adr_edit := _adr_conflict_edit(item, current_body)) is not None:
-        return adr_edit
+    if (early := _early_result(item, current_body, on=web.on)) is not None:
+        return early
     repository_dependencies = _repository_dependencies(current_body, reads.service_repos)
 
     # Step 1: Context minimization
@@ -5912,12 +5944,9 @@ def refine_one_item(
             comments_of=raw_comments_on,
             body_live_releases=body_live_releases,
         )
-        proposal_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
-        # Refine gates Ready on the alternatives check's verdict (#2951): an item with no check stays
-        # New and waits for the row, unless the check is off for the repository.
-        gate = alternatives_gate(check, on=web.on)
-        is_ready = proposal_ready and gate
-        waiting_for_alternatives = proposal_ready and not gate
+        # The alternatives gate (#2951) already held at the start of the round: `alternatives_wait`
+        # returned early for an item with no check, so a proposal here has a check or no wait.
+        is_ready = check_ready(proposal, open_questions, effective_blockers, cycle=cycle)
         judge: JudgeVerdict | None = None
         findings: tuple[str, ...] = ()
         if is_ready:
@@ -5940,7 +5969,6 @@ def refine_one_item(
             open_questions,
             effective_blockers,
             is_ready=is_ready,
-            waiting_for_alternatives=waiting_for_alternatives,
             cycle=cycle,
         )
         refusal: JobFailure | None = None

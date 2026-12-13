@@ -5,7 +5,7 @@ description: Search, read, add and update entries in the project brain before pl
 
 # Use the Project Brain
 
-The project brain holds what the alternatives checks found and the pending proposals from agents (`#4671`, ADR 0023). Every brain read and proposal stays in the scope of one repository.
+The project brain holds what the alternatives checks found and the pending proposals from agents (`#4671`, ADR 0072). Every brain read and proposal stays in the scope of one repository.
 
 ## When to Search and Read
 
@@ -26,7 +26,7 @@ uv run devops brain show item:7 --json
 
 ## When to Add or Update
 
-Record a pending proposal with the `brain add` or `brain update` subcommand (or `brain_add` / `brain_update` in the `ops` MCP role) when you find:
+Record a pending proposal with the `brain add` or `brain update` subcommand (or `brain_add` / `brain_update` of the local MCP server, role `ops`) when you find:
 
 - A **cross-item insight** that connects two or more issues or pull requests.
 - A **tool decision with an ADR** that records why the project adopted or rejected a tool.
@@ -39,12 +39,12 @@ uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 
 ## Rules for Every Entry
 
-- **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step of the brain upkeep refuses an unsourced proposal and records the reason in `brain-events`.
-- **Fix the source document, never the brain entry.** The brain is a derived index and never holds the only copy of a fact. Update the ADR, specification, issue or document that supports the fact instead of editing the brain entry alone.
-- **Keep one writer.** `add` and `update` write a pending proposal; the brain upkeep accepts or refuses it with a reason in `brain-events`.
+- **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason in `brain-events`.
+- **Fix the source document, never the brain entry.** A fact from GitHub or git stays there, and the brain keeps a cited copy (ADR 0072, item 2). Update the ADR, specification, issue or document that supports the fact instead of editing the brain entry alone. A brain entry that states a person decision is a claim, not a rule: the decision binds only from its record on GitHub.
+- **Keep one writer.** `add` and `update` write a pending proposal, and only the accept step decides it. Today no scheduled run calls the accept step: `brain-daily` has no accept task, and in mode `plan` it runs no task. So a proposal stays pending until its key expires after 45 days. #9640 adds the accept step to `brain-daily`, and #9691 adds the one writer of durable entries.
 - **Never include a secret.** Writes run the secret detector and refuse any title or body that holds a detected secret.
 - **Preview with `--dry-run`.** Every `devops brain` command supports `--dry-run` to print the request without sending a store command.
 
 ## MCP Access
 
-Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_add` and `brain_update` on the `ops` server. Job roles (`planning`, `implementation` and `review`) expose `brain_search` and `brain_show` only.
+Call `hydrate_tool_domain` with `brain` to advertise `brain_search`, `brain_show`, `brain_add` and `brain_update` on the local server (`devops mcp serve`, role `ops`). The `ops` role is never served over the network, so no network role holds `brain_add` or `brain_update` today. The job roles (`planning`, `implementation` and `review`) of the HTTP server expose `brain_search` and `brain_show` only. #9693 adds the Deployment `brain-mcp`, which serves the role `brain` with the proposal writes and has its own token (`roadmap.brain.token` *(target)*).

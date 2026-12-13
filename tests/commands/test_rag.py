@@ -98,7 +98,7 @@ def test_rag_ingest_with_repo_filter(
         lambda call: "ls-remote" in call.argv and "org/repo-a" in " ".join(call.argv),
         ProcessAnswer(stdout="ref: refs/heads/main\tHEAD\nabc123456789\tHEAD\n"),
     )
-    result = runner.invoke(app, ["ingest", "--repo", "org/repo-a", "-c", "custom-code"])
+    result = runner.invoke(app, ["ingest", "--repo", "org/repo-a"])
     assert result.exit_code == 0
     assert "org/repo-a" in result.stdout
     assert "org/repo-b" not in result.stdout

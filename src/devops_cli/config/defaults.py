@@ -256,8 +256,6 @@ DEFAULT_HOMELAB_IPS: tuple[IPv4Address | IPv6Address, ...] = (
 
 # ── RAG & Vector Store Defaults ───────────────────────────────────────────────
 DEFAULT_QDRANT_URL = "http://localhost:6333"
-DEFAULT_RAG_COLLECTION = "devops_rag"
-DEFAULT_RAG_DOCS_COLLECTION = "devops_rag"
 DEFAULT_RAG_LIBRARIES_COLLECTION = "devops_libraries"
 DEFAULT_RAG_RESEARCH_COLLECTION = "devops_research"
 DEFAULT_RESEARCH_EXPIRY_DAYS = 30
@@ -301,7 +299,6 @@ DEFAULT_RAG_EMBEDDING_INCREASE_LATENCY_RATIO: float = 0.5
 DEFAULT_RAG_EMBEDDING_INCREASE_COOLDOWN_SECONDS: float = DEFAULT_RAG_EMBEDDING_TIMEOUT
 DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS: int = 604800  # 7 days TTL for cached chunk embeddings
 DEFAULT_RAG_TOP_K: int = 5
-DEFAULT_RAG_SCORE_THRESHOLD: float = 0.35
 DEFAULT_RAG_CHUNK_SIZE: int = 2400
 DEFAULT_RAG_CHUNK_OVERLAP: int = 240
 DEFAULT_RAG_CACHE_DIR = DEFAULT_RAG_DATA_DIR
@@ -470,9 +467,6 @@ DEFAULT_TRUNCATION_SUFFIX: str = "\n...[truncated due to context budget]"
 DEFAULT_RAG_MAX_CHARS: int = 32000
 DEFAULT_RAG_INVESTIGATION_MAX_CHARS: int = 24000
 DEFAULT_RAG_INVESTIGATION_MAX_QUERY_CHARS: int = 2048  # Longer lookup queries are cut
-DEFAULT_RAG_KB_SYNC_FAILURE_COOLDOWN_SECONDS: Final[float] = (
-    1800.0  # 30-minute cooldown on KB rebuild failure
-)
 # `qdrant.timeout`: how long each Qdrant request, a search or an indexing upsert or delete, waits
 # per attempt. 60 s is too short for a homelab Qdrant search; 300 to 600 s suits one (#975).
 DEFAULT_QDRANT_TIMEOUT_SECONDS: float = 300.0
@@ -713,10 +707,9 @@ DEFAULT_VALKEY_CACHE_BREAKER_COOLDOWN_SECONDS: float = 60.0
 # 2026-10-29: a loopback connect took at most 0.6 ms, and a connect to a Service on another node
 # of the homelab took at most 0.4 ms, so the bound is more than 400 times the slowest connect.
 DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS: float = 0.25
-# The project brain in the cache Valkey (#4668, ADR 0023 section 2). A value whose encoded form is
-# over this bound stays in the in-process tier: ADR 0023 section 2 sets 1 MiB. A record of a
-# shared snapshot keeps both its JSON and its zlib form under it, so a reader expands no value
-# past it.
+# The project brain in the cache Valkey (#4668, ADR 0071 item 3). A value whose encoded form is
+# over this bound of 1 MiB stays in the in-process tier. A record of a shared snapshot keeps both
+# its JSON and its zlib form under it, so a reader expands no value past it.
 DEFAULT_BRAIN_VALUE_MAX_BYTES: int = 1_048_576
 # The entries of the in-process tier of one tiered mapping. A PyPI fact holds about 1 KB, so a
 # full tier holds about 1 MB.
@@ -1183,10 +1176,10 @@ DEFAULT_ROADMAP_ALTERNATIVES_REFERENCES: RowMode = "plan"
 DEFAULT_ROADMAP_ALTERNATIVES_ADR_CONFLICTS: RowMode = "plan"
 # Whether the alternatives check reads the brain digest of an item before its model call (#4682).
 # The digest makes no decision and a brain that does not answer gives an empty digest, so it
-# starts `on` (ADR 0023 section 1).
+# starts `on` (ADR 0071 item 1).
 BrainDigestMode = Literal["off", "on"]
 DEFAULT_ROADMAP_BRAIN_DIGEST: BrainDigestMode = "on"
-# Brain daily upkeep settings and hard ceilings (#4687, ADR 0023, ADR 0048).
+# Brain daily upkeep settings and hard ceilings (#4687, ADR 0072 item 6, ADR 0048).
 DEFAULT_ROADMAP_BRAIN_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD: float = 0.10
 DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD: float = 0.05

@@ -12,14 +12,13 @@ from typing import Any
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer, resolve_rag_components
-from devops_cli.ai.rag.qdrant import QdrantClientError
+from devops_cli.ai.rag.qdrant import QdrantClientError, is_transient_qdrant_failure
 from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_GH_CLI, CONST_GIT_CLI
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.paths import is_forbidden_system_path, safe_resolve_subpath
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.exceptions import (
     ConfigurationError,
-    DevOpsCLIError,
     GitOperationError,
 )
 from devops_cli.exceptions.ai import RagIngestError
@@ -68,9 +67,6 @@ def resolve_repo_paths(data_dir: Path, repo: str) -> tuple[Path, Path]:
     return repo_dir, tree_dir
 
 
-_resolve_repo_paths = resolve_repo_paths
-
-
 def visibility_from_payload(data: dict[str, Any]) -> str:
     """The visibility that a repository payload records: `public`, or `private`.
 
@@ -98,9 +94,6 @@ def read_repo_visibility(repo: str, gh_runner: Any) -> str:
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         logger.debug("Failed to parse GitHub repo payload for %s: %s", repo, exc)
     return "private"
-
-
-_read_repo_visibility = read_repo_visibility
 
 
 def _parse_ls_remote(output: str) -> tuple[str, str]:
@@ -167,15 +160,11 @@ def cleanup_removed_repos(
     for proj in sorted(stored_repos - configured_repos):
         logger.info("Cleaning up removed repository '%s'", proj)
         try:
-            for coll in dict.fromkeys((indexer.code_collection, indexer.docs_collection)):
-                indexer.qdrant.delete_points_by_project(coll, proj, wait=True)
-        except (QdrantClientError, DevOpsCLIError) as exc:
+            indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
+        except QdrantClientError as exc:
             logger.warning("Failed to delete points for removed repository '%s': %s", proj, exc)
         owner, name = proj.split("/", 1)
         shutil.rmtree(repos_dir / owner / name, ignore_errors=True)
-
-
-_cleanup_removed_repos = cleanup_removed_repos
 
 
 def update_points_visibility(
@@ -183,20 +172,17 @@ def update_points_visibility(
     repo: str,
     visibility: str,
 ) -> None:
-    """Rewrite visibility payload field on project points."""
-    for coll in dict.fromkeys((indexer.code_collection, indexer.docs_collection)):
-        try:
-            indexer.qdrant.set_payload(
-                coll,
-                {"visibility": visibility},
-                filter_payload={"project_name": repo},
-                wait=True,
-            )
-        except (QdrantClientError, DevOpsCLIError) as exc:
-            logger.warning("Failed rewriting visibility for %s in %s: %s", repo, coll, exc)
+    """Rewrite the visibility payload field on the points of `repo`.
 
-
-_update_points_visibility = update_points_visibility
+    A failed write raises `QdrantClientError`: points that keep the old label `public` stay
+    visible to every task, so the pass of the repository fails and the next pass tries again.
+    """
+    indexer.qdrant.set_payload(
+        indexer.collection,
+        {"visibility": visibility},
+        filter_payload={"project_name": repo},
+        wait=True,
+    )
 
 
 def ingest_repository(
@@ -224,8 +210,7 @@ def ingest_repository(
         indexer = WorkspaceIndexer(
             qdrant=components.qdrant,
             embedder=components.embedder,
-            code_collection=components.code_collection,
-            docs_collection=components.docs_collection,
+            collection=components.collection,
             cache_dir=data_dir,
         )
 
@@ -234,8 +219,7 @@ def ingest_repository(
     repo_indexer = WorkspaceIndexer(
         qdrant=indexer.qdrant,
         embedder=indexer.embedder,
-        code_collection=indexer.code_collection,
-        docs_collection=indexer.docs_collection,
+        collection=indexer.collection,
         cache_dir=repo_dir,
     )
 
@@ -310,28 +294,27 @@ def _validate_target_repos(
     return configured_repos, targets
 
 
-def _build_default_indexer(
-    settings: Settings,
-    rag_dir: Path,
-    code_collection: str | None,
-) -> WorkspaceIndexer:
+def _build_default_indexer(settings: Settings, rag_dir: Path) -> WorkspaceIndexer:
     """Build default WorkspaceIndexer with resolved RAG components."""
     components = resolve_rag_components(settings=settings)
     return WorkspaceIndexer(
         qdrant=components.qdrant,
         embedder=components.embedder,
-        code_collection=code_collection or components.code_collection,
-        docs_collection=code_collection or components.docs_collection,
+        collection=components.collection,
         cache_dir=rag_dir,
     )
 
 
 def _is_transient_failure(exc: Exception) -> bool:
     """Whether a repository failed with a typed transient error, which a later run gets past: an
-    embedding fault that sets `is_transient`, a GitHub answer that could not be read, or a rate
-    limit. Each other error, such as a configuration fault, fails the next run again (#9373)."""
+    embedding fault that sets `is_transient`, a Qdrant failure with a transient cause, such as a
+    cut connection or a 429, 502, 503 or 504 answer, a GitHub answer that could not be read, or a
+    rate limit. Each other error, such as a configuration fault, fails the next run again (#9373).
+    """
     if isinstance(exc, EmbeddingsError):
         return exc.is_transient
+    if isinstance(exc, QdrantClientError):
+        return is_transient_qdrant_failure(exc)
     return isinstance(exc, GitHubUnreadError | GitHubRateLimitError)
 
 
@@ -345,7 +328,6 @@ def run_ingest_pass(
     git_runner: Any = None,
     gh_runner: Any = None,
     indexer: WorkspaceIndexer | None = None,
-    code_collection: str | None = None,
 ) -> list[IngestResult]:
     """Execute complete ingestion pass over configured repositories."""
     settings = settings or load_settings()
@@ -353,7 +335,7 @@ def run_ingest_pass(
     rag_dir = data_dir or resolve_data_path(settings.data.rag_dir)
 
     if indexer is None:
-        indexer = _build_default_indexer(settings, rag_dir, code_collection)
+        indexer = _build_default_indexer(settings, rag_dir)
 
     cleanup_removed_repos(rag_dir, set(configured_repos), indexer)
 

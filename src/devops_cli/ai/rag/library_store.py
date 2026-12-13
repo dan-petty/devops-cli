@@ -226,19 +226,11 @@ class LibraryVectorStore:
         if info:
             return True
 
-        dim = self._resolve_dimension()
-        if hasattr(self.qdrant_client, "ensure_collection"):
-            self.qdrant_client.ensure_collection(
-                name=self.collection_name,
-                vector_size=dim,
-                distance=DEFAULT_QDRANT_DISTANCE,
-            )
-        elif hasattr(self.qdrant_client, "create_collection"):
-            self.qdrant_client.create_collection(
-                collection_name=self.collection_name,
-                vector_size=dim,
-                distance=DEFAULT_QDRANT_DISTANCE,
-            )
+        self.qdrant_client.ensure_collection(
+            name=self.collection_name,
+            vector_size=self._resolve_dimension(),
+            distance=DEFAULT_QDRANT_DISTANCE,
+        )
         return True
 
     def _embed_single_text(self, text: str) -> list[float]:

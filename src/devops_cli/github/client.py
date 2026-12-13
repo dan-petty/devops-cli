@@ -367,7 +367,11 @@ class CommentView(BaseModel):
 
 class IssueComment(BaseModel):
     """One comment on an issue or pull request: its ID, its text and the login of its author, which
-    is empty when GitHub reports the author as null (a deleted account) (#3199)."""
+    is empty when GitHub reports the author as null (a deleted account) (#3199). `html_url` is the
+    page of the comment, None when GitHub gives none, as for a comment that a caller builds after
+    its own post. `url` gives that page, as the store `IssueComment` does. Thus the job-comment
+    writer reads a page from both records. The record does not keep the API address that GitHub
+    sends as `url` (#9663)."""
 
     model_config = ConfigDict(validate_by_name=True, validate_by_alias=True)
 
@@ -375,6 +379,12 @@ class IssueComment(BaseModel):
     body: str = ""
     author: str = Field(default="", validation_alias=AliasPath("user", "login"))
     created_at: datetime | None = None
+    html_url: str | None = None
+
+    @property
+    def url(self) -> str | None:
+        """The page of the comment, or None when GitHub gave none."""
+        return self.html_url
 
 
 class PullReview(BaseModel):

@@ -2,7 +2,7 @@
 
 The shared tier of the cache Valkey `valkey-devops` holds the data of a public repository. It
 holds the data of a private repository only for the process that sends the `sweep` ACL user, which
-holds `~valkey:roadmap:*` (#4704, ADR 0023 section 8). The listing snapshot (`listing_shared`) and
+holds `~valkey:roadmap:*` (#4704, ADR 0071 item 8). The listing snapshot (`listing_shared`) and
 the issue cache (`brain_issues`) use this one check, so the two stores give one answer for a
 repository and send one read of GitHub for it.
 
@@ -45,8 +45,8 @@ logger = logging.getLogger(__name__)
 class Visibility(StrEnum):
     """The answer of the visibility check of a repository: public, private, or unknown when the
     read of GitHub failed or no read was possible. The shared tier holds the data of a public
-    repository, and of a private one while the process sends the `sweep` ACL user (ADR 0023
-    section 8)."""
+    repository, and of a private one while the process sends the `sweep` ACL user (ADR 0071
+    item 8)."""
 
     PUBLIC = "public"
     PRIVATE = "private"
@@ -107,7 +107,7 @@ def visibility_of(repo: str, is_private: Callable[[], bool]) -> Visibility:
     """The visibility of `repo`: the answer that the process holds, else the answer of
     `is_private`, the read of GitHub of the caller, which the process then keeps for its time to
     live (`_expiry`). A read that fails with a `DevOpsCLIError` gives `Visibility.UNKNOWN`: the
-    shared tier gets no data that could be private (ADR 0023 section 8)."""
+    shared tier gets no data that could be private (ADR 0071 item 8)."""
     held = held_visibility(repo)
     if held is not None:
         return held

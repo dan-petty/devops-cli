@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
+import pytest
 from fakeredis import FakeServer, FakeValkey
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RequestUsage
 
+from devops_cli.ai.rag.indexer import rag_collection_name
 from devops_cli.config.settings import AIConfig
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.research.judge import JudgeLimits, JudgeVerdict
@@ -396,6 +399,62 @@ def test_sweep_corpus_reads_records_inventory_and_rag_search() -> None:
     assert len(corpus.stored_texts("pyyaml.*loader", regex=True)) == 1
     assert corpus.components() == [comp]
     assert corpus.search("yaml", limit=5) == search_hits
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_default_corpus_search_returns_the_hits_of_the_index(
+    qdrant: Any, embedder: Any
+) -> None:
+    from devops_cli.research.sweep_judge import _default_rag_search
+    from tests.support.fakes.qdrant import seed_chunk
+
+    seed_chunk(qdrant, embedder, "yaml.safe_load(data)", file_path="src/app.py")
+
+    hits = _default_rag_search("yaml.safe_load(data)", limit=3)
+
+    assert [(hit["file"], hit["content"]) for hit in hits] == [
+        ("src/app.py", "yaml.safe_load(data)")
+    ]
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_default_corpus_search_reads_a_store_that_is_down_as_no_hit(
+    qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The judge may answer "unknown", so a store that is down is no hit and no failure. The
+    search sends no embedding request."""
+    from devops_cli.research.sweep_judge import _default_rag_search
+
+    qdrant.refusing = True
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.research.sweep_judge"):
+        hits = _default_rag_search("yaml.safe_load")
+
+    assert (hits, embedder.calls, caplog.records) == ([], [], [])
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize("failure", ["failed-search", "missing-index"])
+def test_the_default_corpus_search_warns_when_the_search_fails_and_reads_no_hit(
+    qdrant: Any, embedder: Any, caplog: pytest.LogCaptureFixture, failure: str
+) -> None:
+    """A failed search and a missing index are logged at warning level, so the operator sees that
+    the judge works without the index. The search still returns no hit (#9636)."""
+    from devops_cli.research.sweep_judge import _default_rag_search
+
+    if failure == "failed-search":
+        qdrant.ensure_collection(rag_collection_name(), embedder.dimension)
+        qdrant.fail_operation("search_points")
+
+    with caplog.at_level(logging.DEBUG, logger="devops_cli.research.sweep_judge"):
+        hits = _default_rag_search("yaml.safe_load")
+
+    assert hits == []
+    assert [
+        (record.levelno, "Sweep corpus RAG search unavailable" in record.getMessage())
+        for record in caplog.records
+        if record.name == "devops_cli.research.sweep_judge"
+    ] == [(logging.WARNING, True)]
 
 
 def test_citation_check_accepts_valid_yes_finding_and_digest_has_record_verdict_reason_issue(

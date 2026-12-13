@@ -24,6 +24,7 @@ from devops_cli.github.client import (
     CommitRef,
     CompareFiles,
     GhCliClient,
+    IssueComment,
     PullRequest,
     PullRequestFile,
     RepoInfo,
@@ -472,6 +473,52 @@ def test_an_issue_comment_is_posted_once_with_the_text_as_its_body(
         for request in github_api.sent
     ] == [("POST /repos/octocat/Hello-World/issues/158/comments", {"body": "Looks fine."})]
     assert _carried(github_api) == {f"token {pin_github_session}"}
+
+
+def test_each_comment_of_an_issue_gives_its_page_as_its_url(github_api: GitHubApiFake) -> None:
+    """GitHub gives each issue comment its API address as `url` and its page as `html_url`. The
+    client comment keeps the page and gives it as `url`, as the store comment does. Thus the
+    job-comment writer reads a page from both records (#9663)."""
+    pages = [f"https://github.com/octocat/Hello-World/issues/2#issuecomment-{n}" for n in (1, 2)]
+    github_api.route(
+        "GET",
+        "/repos/octocat/Hello-World/issues/2/comments?per_page=100",
+        github_json(
+            [
+                {
+                    "id": n,
+                    "body": f"comment {n}",
+                    "user": {"login": "octocat"},
+                    "url": f"{API}/repos/octocat/Hello-World/issues/comments/{n}",
+                    "html_url": page,
+                }
+                for n, page in enumerate(pages, start=1)
+            ]
+        ),
+    )
+
+    comments = _client().list_issue_comments("octocat/Hello-World", 2)
+
+    assert [(comment.html_url, comment.url) for comment in comments] == [
+        (page, page) for page in pages
+    ]
+
+
+def test_an_issue_comment_with_no_page_gives_no_url() -> None:
+    """A comment that the step target builds after its own post holds no page. A payload with the
+    API address `url` and no `html_url` holds no page either. Thus `url` is always the page and
+    never the API address (#9663)."""
+    built = IssueComment(id=7, body="Step 1 passed.", author="octocat")
+    read = IssueComment.model_validate(
+        {
+            "id": 8,
+            "body": "x",
+            "user": {"login": "octocat"},
+            "url": f"{API}/repos/octocat/Hello-World/issues/comments/8",
+        }
+    )
+
+    assert (built.html_url, built.url, read.html_url, read.url) == (None, None, None, None)
 
 
 @pytest.mark.parametrize(

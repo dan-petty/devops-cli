@@ -94,7 +94,6 @@ _PROCESS_STATE_RESETS: dict[str, tuple[str, ...]] = {
     "devops_cli.ai.personas.lens": ("reset_lens_caches",),
     "devops_cli.ai.rag.embeddings": ("reset_model_dimension_cache", "reset_embedder"),
     "devops_cli.ai.rag.investigator": ("clear_investigation_cache",),
-    "devops_cli.ai.rag.kb_sync": ("reset_kb_sync_state",),
     "devops_cli.ai.rag.qdrant": ("reset_qdrant_client",),
     "devops_cli.ai.rag.retriever": ("reset_search_verified_models",),
     "devops_cli.ai.response_cache": ("reset_llm_response_cache",),

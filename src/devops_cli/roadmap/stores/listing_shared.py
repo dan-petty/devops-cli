@@ -1,7 +1,7 @@
 """The listing snapshot shared through the cache Valkey, over the local file of each process (#4668).
 
 A process with no local snapshot, such as an intake pod that starts with an empty home, reads the
-whole listing: one request for each 100 issues. ADR 0023 section 2 adds a shared tier in the cache
+whole listing: one request for each 100 issues. ADR 0071 item 3 puts a shared tier in the cache
 Valkey `valkey-devops`, so a cold process starts from the newest copy and reads only the changes
 since its watermark. GitHub stays the source of truth (ADR 0042): each copy can be dropped and read
 again in full.
@@ -28,7 +28,7 @@ and 14 MB with zlib. The key lives `DEFAULT_BRAIN_SNAPSHOT_TTL_SECONDS` after it
 - A write of records whose JSON passes the total bound of one load writes nothing and counts
   `oversize`, so no writer of the store stores a copy that no load accepts.
 - A write is made only when its watermark is not older than the stored one, or when the stored
-  copy has another schema key (ADR 0023 section 4). The check and the write are one WATCH and
+  copy has another schema key (ADR 0071 item 3). The check and the write are one WATCH and
   MULTI/EXEC; a writer whose EXEC fails writes nothing and does not try again, because the other
   writer is as new or newer.
 - A save of the records that the stored copy already holds, with no newer full read or
@@ -46,8 +46,8 @@ local and the shared copy, drops a copy with another schema key or a full read o
 `DEFAULT_ROADMAP_INTAKE_SNAPSHOT_MAX_AGE_HOURS`, and takes the copy with the newer watermark. It
 saves the shared copy first and then the local file. While Valkey fails, it reads and writes the
 local file only. The shared tier holds the data of a private repository only for the process that
-sends the `sweep` ACL user of `valkey-devops` (#4704), which holds `~valkey:roadmap:*` (ADR 0023
-section 8): the store reads the visibility of a repository only after Valkey answered, and uses
+sends the `sweep` ACL user of `valkey-devops` (#4704), which holds `~valkey:roadmap:*` (ADR 0071
+item 8): the store reads the visibility of a repository only after Valkey answered, and uses
 and writes the shared copy for a public answer, and for a private answer only under `SWEEP_USER`.
 The module `visibility` holds the check and its answers, which the issue cache also uses (#7292).
 A private answer under any other user or none removes the shared copy of a repository that became
@@ -666,8 +666,8 @@ def shared_snapshot_store() -> ValkeySnapshotStore | None:
 def repository_visibility(repo: str, *, runner: GhRunner | None = None) -> Visibility:
     """The visibility of `repo` that GitHub gives, through the one check of the shared tier
     (`visibility_of`): read once for each repository and the time to live of its answer. A failed
-    read gives `Visibility.UNKNOWN`: the shared tier gets no data that could be private (ADR 0023
-    section 8), keeps only a copy saved in the last `DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS` and
+    read gives `Visibility.UNKNOWN`: the shared tier gets no data that could be private (ADR 0071
+    item 8), keeps only a copy saved in the last `DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS` and
     removes an older one."""
     store = GitHubRoadmapStore(repo) if runner is None else GitHubRoadmapStore(repo, runner=runner)
     return visibility_of(repo, store.repository_is_private)
