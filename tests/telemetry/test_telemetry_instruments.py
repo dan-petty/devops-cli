@@ -1006,6 +1006,41 @@ def test_github_rate_limit_gauges_are_declared_and_documented() -> None:
     assert 'devops_cli_github_rate_limit_used{resource="graphql"}' in document
 
 
+def test_the_parked_items_gauge_is_declared_and_documented() -> None:
+    """The parked items gauge is a gauge of unit 1, its description names its labels and the parked
+    item, and docs/TELEMETRY.md lists it (#9202)."""
+    from devops_cli.telemetry.instruments import ROADMAP_PARKED_ITEMS
+
+    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
+
+    assert declared["devops_cli_roadmap_parked_items"] is ROADMAP_PARKED_ITEMS
+    assert (ROADMAP_PARKED_ITEMS.kind, ROADMAP_PARKED_ITEMS.unit) == (InstrumentKind.GAUGE, "1")
+    assert all(label in ROADMAP_PARKED_ITEMS.description for label in ("repo", "phase", "parked"))
+    assert "stage row" in ROADMAP_PARKED_ITEMS.description
+    assert "implement row" in ROADMAP_PARKED_ITEMS.description
+
+    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
+    assert f"| `{ROADMAP_PARKED_ITEMS.name}` | Gauge | `1` |" in document
+
+
+def test_the_stalled_items_description_names_the_parked_item() -> None:
+    """The stalled items description says that a parked item is not stalled, and
+    docs/TELEMETRY.md holds the same text (#9202)."""
+    from devops_cli.telemetry.instruments import ROADMAP_STALLED_ITEMS
+
+    declared = {instrument.name: instrument for instrument in INSTRUMENTS}
+
+    assert declared["devops_cli_roadmap_stalled_items"] is ROADMAP_STALLED_ITEMS
+    assert "parked" in ROADMAP_STALLED_ITEMS.description
+
+    document = (REPO_ROOT / "docs" / "TELEMETRY.md").read_text(encoding="utf-8")
+    row = (
+        f"| `{ROADMAP_STALLED_ITEMS.name}` | Gauge | `{ROADMAP_STALLED_ITEMS.unit}` | "
+        f"{ROADMAP_STALLED_ITEMS.description}. |"
+    )
+    assert row in document
+
+
 def test_prime_counter_emits_zero_before_first_increment(otlp: FakeCollector) -> None:
     """`prime_counter` exports a zero sample with matching attributes before the first increment (#5210)."""
     from devops_cli.telemetry.instruments import COMMAND_TOTAL, prime_counter
