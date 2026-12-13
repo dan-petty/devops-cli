@@ -516,6 +516,175 @@ def test_a_sigterm_after_the_command_counted_its_exit_adds_no_second_count(
     )
 
 
+def _copies_at_stop(
+    otlp: FakeCollector, signal_recorder: _Recorder
+) -> tuple[Callable[[int], None], list[list[dict[str, Any]]]]:
+    """A replacement for `signal.raise_signal` that keeps the metrics of the collector at the stop,
+    and then records the call as the recorder does (#9487)."""
+    at_stop: list[list[dict[str, Any]]] = []
+
+    def raise_signal(signum: int) -> None:
+        at_stop.append(otlp.received(OtlpSignal.METRICS))
+        signal_recorder.raise_signal(signum)
+
+    return raise_signal, at_stop
+
+
+@pytest.mark.usefixtures("failing_stub_commands")
+def test_a_sigterm_after_claim_still_counts_the_command_once(
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A SIGTERM that comes after `main.py` claimed the exit of the command waits for the two
+    metric points. The command then counts once with its own status, and its span ends with the
+    status `terminated` (#9487)."""
+    from devops_cli.telemetry import sigterm_export
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    claim = sigterm_export.claim_command_exit
+    raise_at_stop, stopped = _copies_at_stop(otlp, signal_recorder)
+
+    def claim_then_sigterm() -> bool:
+        claimed = claim()
+        SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+        return claimed
+
+    monkeypatch.setattr(sigterm_export, "claim_command_exit", claim_then_sigterm)
+    monkeypatch.setattr(signal, "raise_signal", raise_at_stop)
+
+    result = cli("stub", "succeed")
+
+    metrics = otlp.payloads(OtlpSignal.METRICS)
+    assert (
+        result.exit_code,
+        metric_points(metrics, COMMAND_TOTAL.name),
+        _duration_observations(metrics),
+        [
+            (span.name, span.attributes.get("cli.status"))
+            for span in otlp.spans
+            if span.name == "cli.stub"
+        ],
+        [metric_points(payloads, COMMAND_TOTAL.name) for payloads in stopped],
+        [_duration_observations(payloads) for payloads in stopped],
+    ) == (
+        0,
+        [(dict(_command_labels("stub", "ok")), 1.0)],
+        [({"command": "stub"}, 1)],
+        [("cli.stub", "terminated")],
+        [[(dict(_command_labels("stub", "ok")), 1.0)]],
+        [[({"command": "stub"}, 1)]],
+    )
+
+
+@pytest.mark.usefixtures("failing_stub_commands")
+def test_a_sigterm_between_emits_still_counts_the_command_once(
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A SIGTERM that comes after the first of the two command metric points waits for the second.
+    The collector then holds both points, and the handler stops the process after them (#9487)."""
+    from devops_cli.telemetry import instruments
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    emit = instruments.emit
+    raise_at_stop, stopped = _copies_at_stop(otlp, signal_recorder)
+
+    def emit_then_sigterm(
+        instrument: Any, value: float, attributes: dict[str, Any] | None = None
+    ) -> None:
+        emit(instrument, value, attributes)
+        if instrument is instruments.COMMAND_TOTAL:
+            SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+
+    monkeypatch.setattr(instruments, "emit", emit_then_sigterm)
+    monkeypatch.setattr(signal, "raise_signal", raise_at_stop)
+
+    result = cli("stub", "succeed")
+
+    metrics = otlp.payloads(OtlpSignal.METRICS)
+    assert (
+        result.exit_code,
+        metric_points(metrics, COMMAND_TOTAL.name),
+        _duration_observations(metrics),
+        [metric_points(payloads, COMMAND_TOTAL.name) for payloads in stopped],
+        [_duration_observations(payloads) for payloads in stopped],
+        signal_recorder.kinds(),
+    ) == (
+        0,
+        [(dict(_command_labels("stub", "ok")), 1.0)],
+        [({"command": "stub"}, 1)],
+        [[(dict(_command_labels("stub", "ok")), 1.0)]],
+        [[({"command": "stub"}, 1)]],
+        ["signal", "raise"],
+    )
+
+
+@pytest.mark.usefixtures("stub_commands")
+def test_a_sigterm_before_claim_counts_the_terminated_command_once(
+    cli: Callable[..., Any], otlp: FakeCollector, signal_recorder: _Recorder
+) -> None:
+    """A SIGTERM that comes before `main.py` claims the exit counts the command once with the
+    status `terminated`, and the later claim adds no point (#9487)."""
+    from devops_cli.telemetry.sigterm_export import command_exit_recorded
+
+    result = cli("stub", "terminate")
+
+    metrics = otlp.payloads(OtlpSignal.METRICS)
+    assert (
+        result.exit_code,
+        metric_points(metrics, COMMAND_TOTAL.name),
+        _duration_observations(metrics),
+        command_exit_recorded(),
+    ) == (
+        0,
+        [(dict(_command_labels("stub", "terminated")), 1.0)],
+        [({"command": "stub"}, 1)],
+        False,
+    )
+
+
+@pytest.mark.usefixtures("failing_stub_commands")
+def test_a_later_sigterm_adds_no_second_count(
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deferral ends before the deferred handler runs, so a SIGTERM that comes after it takes
+    the normal stop path and adds no second count (#9487). Here the signal comes after
+    `run_deferred_sigterm()` cleared the deferral and before `_delegate` clears the record."""
+    from devops_cli.telemetry import sigterm_export
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    clear = sigterm_export.clear_command_in_flight
+
+    def run_deferred_then_sigterm() -> None:
+        sigterm_export.run_deferred_sigterm()
+        SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+        clear()
+
+    monkeypatch.setattr(sigterm_export, "clear_command_in_flight", run_deferred_then_sigterm)
+
+    result = cli("stub", "succeed")
+
+    metrics = otlp.payloads(OtlpSignal.METRICS)
+    assert (
+        result.exit_code,
+        metric_points(metrics, COMMAND_TOTAL.name),
+        _duration_observations(metrics),
+        signal_recorder.kinds(),
+    ) == (
+        0,
+        [(dict(_command_labels("stub", "ok")), 1.0)],
+        [({"command": "stub"}, 1)],
+        ["signal", "raise"],
+    )
+
+
 class _Collector(BaseHTTPRequestHandler):
     """Records each OTLP/HTTP POST as its decoded payload, and answers 200."""
 

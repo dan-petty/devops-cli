@@ -24,8 +24,8 @@ The process then stops inside the handler, and `main.py` never counts the comman
 before it is the default action. The export thread counts the command with the status
 `terminated`, ends its open span, and then exports. When `main.py` claimed the count of its exit
 before the signal, the export thread only ends the span, so the command counts once. A signal
-between the claim and the end of the two `emit` calls of `main.py` leaves the command with no count
-(#9470, #9487).
+between the claim and the two `emit` calls of `main.py` defers this handler: `main.py` runs it
+after both calls, so the command counts once and its span ends with `terminated` (#9470, #9487).
 
 A signal handler runs in the main thread between two bytecodes, and that thread can hold a lock
 that the export needs. So the export runs in a thread of its own, and the handler waits for it for
@@ -73,10 +73,14 @@ class CommandInFlight:
 
 
 # The command of `_delegate` that runs now, whether this handler took it, and whether `main.py`
-# claimed the count of its exit first (#9470).
+# claimed the count of its exit first (#9470). `_DEFER_SIGTERM` holds a signal that came while
+# `main.py` counts, and `_PENDING_SIGTERM` holds the handler that `main.py` runs after both points
+# (#9487).
 _COMMAND_IN_FLIGHT: CommandInFlight | None = None
 _COMMAND_EXIT_RECORDED = False
 _COMMAND_EXIT_COUNTED = False
+_DEFER_SIGTERM = False
+_PENDING_SIGTERM: tuple[SigtermExport, int, FrameType | None] | None = None
 
 
 def command_labels(name: str, status: str) -> dict[str, str]:
@@ -104,6 +108,7 @@ def record_command_in_flight(name: str, start_time: float, span: Any) -> None:
     _COMMAND_IN_FLIGHT = CommandInFlight(name=name, start_time=start_time, span=span)
     _COMMAND_EXIT_RECORDED = False
     _COMMAND_EXIT_COUNTED = False
+    _reset_sigterm_deferral()
 
 
 def take_command_in_flight() -> CommandInFlight | None:
@@ -122,13 +127,33 @@ def take_command_in_flight() -> CommandInFlight | None:
 def claim_command_exit() -> bool:
     """Claim the count of the command in flight for its own exit. False when the SIGTERM handler
     counted it first. After a claim the handler still ends the open span and counts nothing
-    (#9470)."""
-    global _COMMAND_EXIT_COUNTED
-    # No call and no loop between the read and the write: CPython runs a Python signal handler
-    # only at such a point, so the handler cannot take the record between them.
+    (#9470). The claim defers a SIGTERM until `run_deferred_sigterm()` (#9487)."""
+    global _COMMAND_EXIT_COUNTED, _DEFER_SIGTERM
+    # No call and no loop between the flag, the read and the write: CPython runs a Python signal
+    # handler only at such a point, so the handler cannot take the record between them.
+    _DEFER_SIGTERM = True
     claimed = not _COMMAND_EXIT_RECORDED
     _COMMAND_EXIT_COUNTED = claimed
     return claimed
+
+
+def run_deferred_sigterm() -> None:
+    """Run the SIGTERM handler that waited while `main.py` counted the exit (#9487). The deferral
+    ends first, so a later signal takes the normal stop path."""
+    global _DEFER_SIGTERM, _PENDING_SIGTERM
+    _DEFER_SIGTERM = False
+    pending = _PENDING_SIGTERM
+    _PENDING_SIGTERM = None
+    if pending is not None:
+        handler, signum, frame = pending
+        handler(signum, frame)
+
+
+def _reset_sigterm_deferral() -> None:
+    """Forget the deferral and the handler that waited for it."""
+    global _DEFER_SIGTERM, _PENDING_SIGTERM
+    _DEFER_SIGTERM = False
+    _PENDING_SIGTERM = None
 
 
 def command_exit_recorded() -> bool:
@@ -142,6 +167,7 @@ def clear_command_in_flight() -> None:
     _COMMAND_IN_FLIGHT = None
     _COMMAND_EXIT_RECORDED = False
     _COMMAND_EXIT_COUNTED = False
+    _reset_sigterm_deferral()
 
 
 def _export_buffered_telemetry() -> None:
@@ -209,7 +235,12 @@ class SigtermExport:
     previous: Callable[[int, FrameType | None], Any] | int | None
 
     def __call__(self, signum: int, frame: FrameType | None) -> None:
+        global _PENDING_SIGTERM
         stop = self.previous is None or self.previous == signal.SIG_DFL
+        if stop and _DEFER_SIGTERM:
+            # `main.py` counts the exit now, so this handler waits for both points (#9487).
+            _PENDING_SIGTERM = (self, signum, frame)
+            return
         if stop:
             _refuse_new_children()
         # The record is taken here, on the main thread, so a second signal finds none (#9219).
@@ -258,6 +289,7 @@ def install_sigterm_export() -> None:
 
 def uninstall_sigterm_export() -> None:
     """Set back the handler that `install_sigterm_export` replaced, when its handler is in place."""
+    _reset_sigterm_deferral()
     if threading.current_thread() is not threading.main_thread():
         return
     current = signal.getsignal(signal.SIGTERM)
@@ -275,6 +307,7 @@ __all__ = [
     "command_labels",
     "install_sigterm_export",
     "record_command_in_flight",
+    "run_deferred_sigterm",
     "take_command_in_flight",
     "uninstall_sigterm_export",
 ]

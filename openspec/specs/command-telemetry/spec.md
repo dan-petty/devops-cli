@@ -528,11 +528,9 @@ When a command ends with an exit that wraps no error, the spans of the command a
 
 ### Requirement: A SIGTERM that ends the process counts the command in flight once
 
-When SIGTERM ends the process with the default action and a command is in flight, the CLI SHALL export one `devops_cli_command_total` point with `status="terminated"` and one `devops_cli_command_duration_seconds` point for that command. The CLI SHALL export both before the process stops.
+When SIGTERM ends the process with the default action and a command is in flight, the CLI SHALL export one `devops_cli_command_total` point and one `devops_cli_command_duration_seconds` point for that command. The CLI SHALL export both before the process stops. When the handler counts the exit, the total point SHALL have `status="terminated"`.
 
 A command whose exit that handler recorded, or that counted its own exit before that handler ran, SHALL add no second count.
-
-A SIGTERM while `main.py` counts the exit can drop that count (#9487).
 
 #### Scenario: The streamable HTTP MCP server
 
@@ -647,3 +645,44 @@ The descriptions of `devops_cli_command_total` and `devops_cli_subcommand_durati
 
 - **WHEN** `uv run devops docs generate` runs
 - **THEN** `docs/TELEMETRY.md` names each status in the description of each instrument, and `git diff --exit-code docs/` exits 0
+
+### Requirement: A SIGTERM after the claim defers the count
+
+When SIGTERM arrives with the default action after `main.py` claims the exit of the command in flight and before both command metric points are emitted, the SIGTERM handler SHALL defer its work. `main.py` SHALL run the deferred handler after both points are emitted.
+
+#### Scenario: The signal comes after the claim
+
+- **WHEN** a command in flight claims its exit and SIGTERM arrives with the default action before the command emits both points
+- **THEN** the collector holds exactly one `devops_cli_command_total` point with the status of the command's own exit and one `devops_cli_command_duration_seconds` observation for it
+- **AND** the collector holds the span `cli.<command>` with `cli.status` set to `terminated`
+- **AND** the handler stops the process after both points are exported
+
+### Requirement: SIGTERM between the two emits waits for the second emit
+
+When SIGTERM arrives with the default action after the first of the two command metric points is emitted and before the second, the SIGTERM handler SHALL defer its work until both points are emitted.
+
+#### Scenario: The signal comes between the two emits
+
+- **WHEN** SIGTERM arrives with the default action after the first command metric point is emitted and before the second
+- **THEN** the collector holds exactly one `devops_cli_command_total` point and one `devops_cli_command_duration_seconds` observation for the command
+- **AND** the handler stops the process only after the second point
+
+### Requirement: SIGTERM before the claim counts the terminated command
+
+A SIGTERM that arrives before `main.py` claims the exit of the command in flight SHALL count the command once with the status `terminated` and SHALL add one `devops_cli_command_duration_seconds` observation. The later claim SHALL add no point.
+
+#### Scenario: The signal comes before the claim
+
+- **WHEN** SIGTERM arrives with the default action while a command is in flight and before the command claims its exit
+- **THEN** the collector holds exactly one `devops_cli_command_total` point with `status="terminated"` and one `devops_cli_command_duration_seconds` observation for the command
+- **AND** the later claim adds no point
+
+### Requirement: The deferred handler ends before a later signal
+
+The deferral SHALL end before the deferred handler runs, so a later SIGTERM takes the normal stop path and adds no second count.
+
+#### Scenario: The signal comes after the deferred handler
+
+- **WHEN** SIGTERM arrives with the default action after the deferred handler ran and before `_delegate` clears the command in flight
+- **THEN** the collector holds no second `devops_cli_command_total` point and no second `devops_cli_command_duration_seconds` observation for the command
+- **AND** the handler takes the normal stop path
