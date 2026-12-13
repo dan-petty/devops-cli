@@ -127,7 +127,7 @@ The intake system prompt and `docs/roadmap/intake.md` SHALL list four counterexa
 
 ### Requirement: The priority regression fixture
 
-The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 agent-filed cases of devops-cli and homelab. Each case SHALL hold the repository, number, title, full body, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence. The `about` text SHALL name the repositories and say that the corrected priority is the priority after an agent check.
+The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 17 agent-filed cases of devops-cli and homelab. Each case SHALL hold the repository, number, title, full body as filed, model priority, model facts, recorded priority, corrected priority, blocked priorities and confirmed evidence. The `about` text SHALL say that the cases are agent-filed items of devops-cli and homelab, open or closed, and that the corrected priority is the priority after an agent check.
 
 #### Scenario: Load the priority fixture
 
@@ -137,7 +137,21 @@ The package SHALL hold `src/devops_cli/roadmap/intake_priority_cases.json` with 
 #### Scenario: Read the about text
 
 - **WHEN** a test reads the `about` text of the file
-- **THEN** it names devops-cli and homelab, and says that the corrected priority is the priority after an agent check
+- **THEN** it says that the cases are agent-filed items of devops-cli and homelab, open or closed, and that the corrected priority is the priority after an agent check
+
+#### Scenario: Read the case text
+
+- **WHEN** a test reads the title and body of each case
+- **THEN** no body holds a job-record block, and each model fact quote is a substring of the title or body
+
+### Requirement: The fixture holds no private data
+
+The priority regression fixture SHALL hold no data of rule 10 of `AGENTS.md` (an internal hostname, a private address, a device path or a secret), also in the bodies that come from the private repository homelab. A body SHALL be the oldest version of the body, as filed.
+
+#### Scenario: Scan the case text
+
+- **WHEN** a test reads the body of each case
+- **THEN** no body holds a private address or an address outside RFC 5737
 
 ### Requirement: The priority evaluation command
 

@@ -53,7 +53,7 @@ Confirmed against the source of this checkout. `_priority` at `src/devops_cli/ro
 
 `devops roadmap eval intake` at `src/devops_cli/commands/roadmap_eval_intake.py:18` scores only the duplicate judgement. `evaluate_labels` at `src/devops_cli/roadmap/jev_eval.py:178` scores the model proposal before `_priority`, one total for each field. `intake_label_cases.json` holds 25 cases, and its longest body is 400 characters. `LabelCase` at `jev_eval.py:57` requires the type, priority, Value and Effort that a person set.
 
-The 13 devops-cli cases are in the read-only snapshot at `/run/roadmap/work/github/issues/`: their current labels are the corrected priorities of the issue body. The 4 homelab cases are not in that snapshot. This plan run did not read their bodies or their first priority label event. The implementation reads them from `dan-petty/homelab` with `devops gh issue view` and the events API. The issue's sample counts (372 issues, 49 P0, 84 P1 and 19 changes) come from the issue data and are not re-run here.
+The 13 devops-cli cases are in the read-only snapshot at `/run/roadmap/work/github/issues/`: their current labels are the corrected priorities of the issue body. The 4 homelab cases are not in that snapshot. This plan run did not read their bodies or their first priority label event. The implementation reads them from `dan-petty/homelab`, a private repository, with the GraphQL edit history and the events API, and scrubs each body for the private data of rule 10 of `AGENTS.md` before the commit. For all 17 cases it takes the title and body as filed (the oldest body version), not the current text. The issue's sample counts (372 issues, 49 P0, 84 P1 and 19 changes) come from the issue data and are not re-run here.
 
 ## Existing Tool Considered
 

@@ -28,16 +28,16 @@ The intake reason comment SHALL give only a scope with no declared label, the re
 
 ### Requirement: The Priority line drops the label value
 
-The Priority line of the reason comment SHALL name each checked urgency fact that set P0 or P1 and each refused fact with its refusal reason. It SHALL keep the priority reason when the priority is P2-Medium or P3-Low and the proposal names no fact, and any P0 granted or refused text. It MUST NOT copy the `priority/*` label value (`P0-Critical`, `P1-High`, `P2-Medium`, `P3-Low`). It SHALL show `an issue` in place of each `#N` that the candidate body holds, in a quote or a refusal reason.
+The Priority line of the reason comment SHALL name each checked urgency fact that set P0 or P1 and each refused fact with its refusal reason. With a fact, it SHALL drop the model's priority reason. With no fact, it SHALL keep that reason and any P0 granted or refused text. It MUST NOT copy the `priority/*` label value (`P0-Critical`, `P1-High`, `P2-Medium`, `P3-Low`). It SHALL show `an issue` in place of each `#N` that the candidate body holds, in a quote or a refusal reason.
 
 #### Scenario: P1 priority omits label value
 
 - **WHEN** intake plans an issue with a checked P1 fact and reason `users wait.`
-- **THEN** the posted comment line names the P1 quote and holds no `P1-High`
+- **THEN** the posted comment line names the P1 quote, holds no `P1-High` and does not hold `users wait.`
 
 #### Scenario: P0 grant keeps reason and shows one P0
 
-- **WHEN** intake grants P0 from confirmed evidence with a priority reason
+- **WHEN** intake grants P0 from confirmed evidence with a priority reason and the proposal names no fact
 - **THEN** the Priority line keeps the reason and granted text and contains `P0` once
 
 #### Scenario: A blocker quote holds an issue number of the body
@@ -48,4 +48,4 @@ The Priority line of the reason comment SHALL name each checked urgency fact tha
 #### Scenario: A refused P0 fact with a passing P1 fact
 
 - **WHEN** a proposal has a refused P0 fact and a passing P1 fact
-- **THEN** the Priority line names the P1 quote and the refusal reason, and it does not call the refused fact a CI failure
+- **THEN** the Priority line names the P1 quote and the refusal reason, drops the model's priority reason, and does not call the refused fact a CI failure, also when that reason says `which is a CI failure`
