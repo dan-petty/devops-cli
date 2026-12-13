@@ -151,7 +151,7 @@ def write_job_comment(
         if not comment.allow_repeat:
             earlier = refused_repeat(target_number, rendered, lambda: existing_comments, now=now)
             if earlier is not None:
-                return make_result(earlier.url, False)
+                return make_result(getattr(earlier, "url", None), False)
         return make_result(create_comment(rendered), True)
 
     facts_hash = _event_facts_hash(comment)
@@ -163,7 +163,7 @@ def write_job_comment(
     if not comment.allow_repeat:
         earlier = refused_repeat(target_number, rendered, lambda: existing_comments, now=now)
         if earlier is not None:
-            return make_result(earlier.url, False)
+            return make_result(getattr(earlier, "url", None), False)
     return make_result(create_comment(rendered), True)
 
 
