@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.7](https://github.com/dan-petty/devops-cli/compare/v0.340.6...v0.340.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **openspec:** name the proof of each claim in design.md ([#9648](https://github.com/dan-petty/devops-cli/issues/9648)) ([2d07f5a](https://github.com/dan-petty/devops-cli/commit/2d07f5a88767a28983318f156c08a2b7c22fcd75))
+* **roadmap:** put the model and cost on stage and implement lines ([#9650](https://github.com/dan-petty/devops-cli/issues/9650)) ([85eab43](https://github.com/dan-petty/devops-cli/commit/85eab43b44c37403faad80908054efaeef8121c2))
+
+## [0.340.6](https://github.com/dan-petty/devops-cli/compare/v0.340.5...v0.340.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.13.7 ([#9655](https://github.com/dan-petty/devops-cli/issues/9655)) ([ec12e37](https://github.com/dan-petty/devops-cli/commit/ec12e37f453806caa60a7f5d295e40cf913d45c1))
+* **roadmap:** assign the commander on an open incident issue ([#9651](https://github.com/dan-petty/devops-cli/issues/9651)) ([1dc2c12](https://github.com/dan-petty/devops-cli/commit/1dc2c125886cb7f4ba6c69bbe84a44c69a750389)), closes [#9613](https://github.com/dan-petty/devops-cli/issues/9613)
+
 ## [0.340.5](https://github.com/dan-petty/devops-cli/compare/v0.340.4...v0.340.5) (2026-12-13)
 
 

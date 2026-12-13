@@ -221,6 +221,20 @@ def test_a_run_with_no_commit_stops_with_the_last_message(
     assert report.reason
 
 
+def test_a_run_reports_the_model_and_the_cost_of_its_requests(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """The report holds the cost of the run, from the same tally as the refine line (#9645)."""
+    Hooks(process_fake)
+
+    report = _run(ModelScript(say("The premise is false.")), repo)
+
+    assert report.tools.models == 1
+    assert report.tools.model
+    assert report.tools.cost_usd_micros is not None
+    assert report.tools.cost_usd_micros >= 0
+
+
 def test_a_process_with_a_credential_installs_no_git_hook(
     repo: Path, process_fake: ProcessFake
 ) -> None:
