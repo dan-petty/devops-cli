@@ -36,9 +36,9 @@ class SeedResult(NamedTuple):
     """The outcome of the seed push of one clone."""
 
     state: Literal["pushed", "current", "planned", "failed"]
-    # The last lines of git stderr, set when the push failed.
+    # The last lines of the output of git, set when the push failed.
     error: str = ""
-    # True when the stderr shows that a hook of the clone stopped the push.
+    # True when the output of git shows that a hook of the clone stopped the push.
     hook_failed: bool = False
 
     @property
@@ -227,24 +227,29 @@ def _ensure_remote_git_config(
     return remote_action
 
 
-def _stderr_tail(stderr: str) -> str:
-    """The last lines of git stderr, with secrets masked."""
-    lines = [line.rstrip() for line in stderr.splitlines() if line.strip()]
+def _output_tail(stdout: str, stderr: str) -> str:
+    """The last lines of the output of a failed git push, with secrets masked.
+
+    A pre-push hook writes to standard output, and git writes its own errors to standard error.
+    So the cause of a failed hook is in `stdout` and the last line is in `stderr`.
+    """
+    lines = [line.rstrip() for line in (stdout + "\n" + stderr).splitlines() if line.strip()]
     return mask_secrets("\n".join(lines[-CONST_GITEA_SEED_STDERR_TAIL_LINES:]))
 
 
 def _local_hook_failed(stderr: str) -> bool:
     """True when git stderr shows that a hook of the clone stopped the push.
 
-    Git runs the pre-push hook before it sends anything. A failed hook prints its own output
-    and then "failed to push some refs" with no `To <url>` line, no `remote:` line and no
-    `fatal:` line. A refusal by Gitea or a network error prints at least one of them.
+    Git runs the pre-push hook before it sends anything. A failed hook leaves only "failed to push
+    some refs" in stderr. A refusal by Gitea prints a `To <url>` line, a `remote:` line or a `! [`
+    status line. A network error prints `fatal:`. A missing source ref prints `src refspec`.
     """
     lines = [line for line in stderr.splitlines() if line.strip()]
     if not any("failed to push some refs" in line for line in lines):
         return False
     return not any(
-        line.startswith(("To ", "remote:", "fatal:")) or line.lstrip().startswith("! [")
+        line.startswith(("To ", "remote:", "fatal:", "error: src refspec", "error: dst refspec"))
+        or line.lstrip().startswith("! [")
         for line in lines
     )
 
@@ -321,9 +326,10 @@ def _seed_remote_branches(
     )
     if push_res.returncode == 0:
         return SeedResult("pushed")
-    stderr = push_res.stderr or push_res.stdout
     return SeedResult(
-        "failed", error=_stderr_tail(stderr), hook_failed=_local_hook_failed(push_res.stderr)
+        "failed",
+        error=_output_tail(push_res.stdout, push_res.stderr),
+        hook_failed=_local_hook_failed(push_res.stderr),
     )
 
 
@@ -355,7 +361,7 @@ def ensure_clone_remotes(
 
 
 def seed_failure_message(label: str, seed: SeedResult) -> str:
-    """The error text for a failed seed: the cause first, then the last lines of git stderr."""
+    """The error text for a failed seed: the cause first, then the last lines of the git output."""
     cause = (
         "a git hook of the clone failed on the push to gitea"
         if seed.hook_failed

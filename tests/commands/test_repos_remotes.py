@@ -363,12 +363,14 @@ def test_remotes_helper_functions(tmp_path: Path, git_fake: GitFake) -> None:
 
 # --- a second run, the seed and the helper entries (#1090) ---------------------------------------
 
-HOOK_STDERR = (
+# A pre-push hook writes to standard output. Git writes its own errors to standard error.
+HOOK_STDOUT = (
     "ansible-lint..................................................................Failed\n"
     "- hook id: ansible-lint\n"
     "- exit code: 2\n"
-    "error: failed to push some refs to 'https://git.example.com/myorg/myrepo.git'\n"
+    "make: *** [Makefile:46: ansible-lint] Error 1\n"
 )
+HOOK_STDERR = "error: failed to push some refs to 'https://git.example.com/myorg/myrepo.git'\n"
 REFUSED_STDERR = (
     "remote: Gitea: protected branch\n"
     "To https://git.example.com/myorg/myrepo.git\n"
@@ -377,6 +379,10 @@ REFUSED_STDERR = (
 )
 UNREACHABLE_STDERR = (
     "fatal: unable to access 'https://git.example.com/myorg/myrepo.git/': could not resolve host\n"
+)
+NO_SOURCE_STDERR = (
+    "error: src refspec refs/remotes/origin/main does not match any\n"
+    "error: failed to push some refs to 'https://git.example.com/myorg/myrepo.git'\n"
 )
 
 
@@ -474,11 +480,12 @@ def test_remotes_second_run_keeps_one_helper_pair_and_pushes_nothing(
 
 
 @pytest.mark.parametrize(
-    ("stderr", "hook_failed"),
+    ("stdout", "stderr", "hook_failed", "last_stdout_line"),
     [
-        pytest.param(HOOK_STDERR, True, id="pre-push-hook-failed"),
-        pytest.param(REFUSED_STDERR, False, id="gitea-refused"),
-        pytest.param(UNREACHABLE_STDERR, False, id="unreachable"),
+        pytest.param(HOOK_STDOUT, HOOK_STDERR, True, "- exit code: 2", id="pre-push-hook-failed"),
+        pytest.param("", REFUSED_STDERR, False, "protected branch", id="gitea-refused"),
+        pytest.param("", UNREACHABLE_STDERR, False, "could not resolve", id="unreachable"),
+        pytest.param("", NO_SOURCE_STDERR, False, "src refspec", id="no-source-ref"),
     ],
 )
 def test_remotes_failed_seed_exits_1_with_cause(
@@ -487,14 +494,18 @@ def test_remotes_failed_seed_exits_1_with_cause(
     keyring_store: FakeKeyring,
     git_fake: GitFake,
     tmp_path: Path,
+    stdout: str,
     stderr: str,
     hook_failed: bool,
+    last_stdout_line: str,
 ) -> None:
-    """A failed seed shows failed in the table, prints the stderr and exits 1."""
+    """A failed seed shows failed in the table, prints the git output and exits 1."""
     _setup_config(keyring_store)
     clone_dir = _new_clone(tmp_path)
     clone = ScriptedClone(
-        git_fake, clone_dir, push_failure=ProcessAnswer(returncode=1, stderr=stderr)
+        git_fake,
+        clone_dir,
+        push_failure=ProcessAnswer(returncode=1, stdout=stdout, stderr=stderr),
     ).install()
     _gitea_api([])
 
@@ -503,8 +514,8 @@ def test_remotes_failed_seed_exits_1_with_cause(
     assert result.exit_code == 1
     assert len(clone.pushes) == 1
     assert "failed" in result.output
-    last_line = stderr.strip().splitlines()[-1].split(":")[0]
-    assert last_line in result.output
+    assert last_stdout_line in result.output
+    assert "failed to push some refs" in result.output or "fatal:" in result.output
     assert ("a git hook of the clone failed" in result.output) is hook_failed
     assert ("git push to gitea failed" in result.output) is not hook_failed
 
@@ -516,7 +527,7 @@ def test_remotes_failed_seed_prints_only_the_last_lines(
     git_fake: GitFake,
     tmp_path: Path,
 ) -> None:
-    """The message holds the last lines of git stderr, not the whole output of a long hook."""
+    """The message holds the last lines of the git output, not the whole output of a long hook."""
     _setup_config(keyring_store)
     clone_dir = _new_clone(tmp_path)
     noise = "".join(f"hook line {n:02d}\n" for n in range(1, 31))
@@ -524,7 +535,7 @@ def test_remotes_failed_seed_prints_only_the_last_lines(
         git_fake,
         clone_dir,
         push_failure=ProcessAnswer(
-            returncode=1, stderr=noise + "error: failed to push some refs to 'x'\n"
+            returncode=1, stdout=noise, stderr="error: failed to push some refs to 'x'\n"
         ),
     ).install()
     _gitea_api([])
@@ -552,7 +563,7 @@ def test_remotes_failed_seed_does_not_stop_the_other_clones(
         git_fake,
         bad_dir,
         origin_url="https://github.com/myorg/aaa.git",
-        push_failure=ProcessAnswer(returncode=1, stderr=HOOK_STDERR),
+        push_failure=ProcessAnswer(returncode=1, stdout=HOOK_STDOUT, stderr=HOOK_STDERR),
     ).install()
     good = ScriptedClone(
         git_fake, good_dir, origin_url="https://github.com/myorg/zzz.git"

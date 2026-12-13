@@ -408,7 +408,8 @@ def test_repos_clone_failed_seed_warns_and_keeps_clone(
         origin_url="https://github.com/myorg/hookrepo.git",
         push_failure=ProcessAnswer(
             returncode=1,
-            stderr="ansible-lint....Failed\n- exit code: 2\nerror: failed to push some refs\n",
+            stdout="ansible-lint....Failed\n- exit code: 2\n",
+            stderr="error: failed to push some refs\n",
         ),
     ).install()
 
