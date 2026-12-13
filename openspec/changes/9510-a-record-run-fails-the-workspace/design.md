@@ -110,13 +110,19 @@ write guards allow.
 registers the tripwire from its `pytest_configure` (`tests/support/bootstrap.py:266-271`). When it
 is absent, the record skip is off, as the worker-home check is off (`get_snapshot_homes`, `:158-170`).
 
-### Decision 3: The three document edits carry no requirement
+### Decision 3: The three document edits carry a requirement each
 
-`docs/TESTING.md:260` and `:273`, `k8s/README.md:554` and the docstring of
-`tests/valkey/test_roadmap_state_acl_contract.py:7-9` are prose. `CONTRIBUTING.md:11` gives such a
-change no test and a command that proves it, and the rule `proposal` of `openspec/config.yaml` gives
-a document no spec delta. So the change adds four requirements for the tripwire only, and each
-document edit is a task with `uv run devops docs check` and its lint command.
+Issue #9510 lists seven requirements: four for the tripwire and three for the documents
+(`docs/TESTING.md:260` and `:273`, `k8s/README.md:554` and the docstring of
+`tests/valkey/test_roadmap_state_acl_contract.py:7-9`). The spec delta carries all seven with the
+names of the issue, so the acceptance criteria of the issue and of the change stay the same. A
+document requirement has no test that reads the prose (`CONTRIBUTING.md:11`), so the task of each
+document edit proves it with a command: a `git grep` that matches only the new text, plus
+`uv run devops docs check`.
+
+The delta adds two scenarios that the issue does not list: a removed fixture in a record run, and a
+record test under xdist. Task 1.1 holds a test for each, and the xdist scenario guards Decision 1. The
+names of the four tripwire requirements are the names of the issue.
 
 ### Decision 4: Both places of `docs/TESTING.md` name the invariant test
 
@@ -151,9 +157,6 @@ states the rule of this change (AGENTS.md rule 8).
 - **Skip a fixed list of recorded fixture files.** The four recorders write several files, and
   `write_all` removes a transcript by name (`tests/support/git_recording.py:256-257`). The list
   would drift at the next recorder, and the tree already has one owner.
-- **Write a requirement for each document edit.** `CONTRIBUTING.md:11` gives a document change no
-  test, so a scenario of a document would need a test that reads the prose. No test of this tree
-  asserts a sentence of a hand-written document.
 
 ## Risks / Trade-offs
 

@@ -38,9 +38,9 @@ the same pull request.
   gate. The module docstring of `tests/valkey/test_roadmap_state_acl_contract.py:7-9` names the start
   gate of ADR 0068 in place of the release gate.
 - The tripwire behaves differently, so the change carries a spec delta on the capability
-  `test-workspace-tripwire`: four ADDED requirements. The three document edits carry no requirement,
-  because a document change has no test (`CONTRIBUTING.md:11`) and no behavior that a consumer
-  observes (`openspec/config.yaml`, rule `proposal`), so a task with a command proves each one.
+  `test-workspace-tripwire`: seven ADDED requirements, four for the tripwire and one for each of
+  the three document edits, as issue #9510 lists them. A document has no test (`CONTRIBUTING.md:11`), so a task with a command
+  proves each document requirement.
 
 ## Capabilities
 
@@ -50,10 +50,11 @@ None.
 
 ### Modified Capabilities
 
-- `test-workspace-tripwire`: four ADDED requirements. The first lets a record run skip a changed
+- `test-workspace-tripwire`: seven ADDED requirements. The first lets a record run skip a changed
   fixture of `tests/fixtures/`. The second keeps the failure of every other tracked file in a record
   run. The third keeps the failure of a changed fixture in a run that started no `record` test. The
-  fourth keeps the session exit status at 0 when a record run changed only fixtures.
+  fourth keeps the session exit status at 0 when a record run changed only fixtures. The fifth, sixth
+  and seventh state the three document edits.
 
 ## Impact
 

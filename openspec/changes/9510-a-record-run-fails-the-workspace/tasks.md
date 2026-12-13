@@ -69,7 +69,7 @@ Kind: documents. Reads: `tests/conftest.py`, `tests/invariants/test_hermetic_flo
   `devops k8s valkey-roadmap-check` and the option `--init-sentinel` unchanged, so the flag check of
   `devops docs check` still resolves them, and keep any link to `docs/CLUSTER.md` free of a
   fragment, because `A missing sentinel` is a list item and not a heading.
-  - Verification: `$ git grep -c "only after the owner names the write" k8s/README.md && uv run devops docs check && uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md`
+  - Verification: `$ sed -n 554p k8s/README.md | grep -c "only after the owner names the write" && uv run devops docs check && uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md`
 - [ ] 2.3 In the module docstring of `tests/valkey/test_roadmap_state_acl_contract.py:7-9`, replace
   `the release gate of the Service (ADR 0068): sweep reads the sentinel under its read selector, and
   router writes it` with `router writes and reads the sentinel, which the start gate of the Service
