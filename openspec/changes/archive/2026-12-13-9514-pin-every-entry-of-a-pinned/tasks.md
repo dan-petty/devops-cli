@@ -4,7 +4,7 @@
 
 Kind: other. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`. Changes: none.
 
-- [ ] 1.1 Run the census and record the set. The output has 3 `c.env.exists` lines and 3
+- [x] 1.1 Run the census and record the set. The output has 3 `c.env.exists` lines and 3
   `c.env.all` lines. The `exists` lines are the token repository pin (line 231), the stage
   `agent` worker count (line 438) and the runner `agent` worker count (line 449). The `all`
   lines are the runner plain env (line 143), the `valueFrom` rule (line 191) and the stage plain
@@ -17,12 +17,12 @@ Kind: other. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`. Changes: 
 Kind: manifests. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`. Changes: the same
 file.
 
-- [ ] 2.1 In the stage rule, keep `c.env.exists` at lines 230-231 and add to the existing
+- [x] 2.1 In the stage rule, keep `c.env.exists` at lines 230-231 and add to the existing
   `c.env.all(e, ...)` at line 233, next to the `DEVOPS_CLI_CONFIG_OVERRIDE` pin, the clause
   `(e.name != "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" || (has(e.value) && has(c.args) &&
   size(c.args) > 3 && e.value == c.args[3])) &&`.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
-- [ ] 2.2 In the resources rule, add `c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
+- [x] 2.2 In the resources rule, add `c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
   (has(e.value) && e.value == c.resources.limits.cpu))` after the stage `agent` `c.env.exists`
   at lines 438-439 and after the runner `agent` `c.env.exists` at lines 449-450. Keep the closing
   parentheses of the surrounding ternaries.
@@ -33,11 +33,11 @@ file.
 Kind: other. Reads: the policy, the two spec deltas and `docs/CLUSTER.md` line 112. Changes:
 none.
 
-- [ ] 3.1 Validate the change strictly.
+- [x] 3.1 Validate the change strictly.
   - Verification: `$ openspec validate 9514-pin-every-entry-of-a-pinned --strict`
-- [ ] 3.2 Run the repository lint target.
+- [x] 3.2 Run the repository lint target.
   - Verification: `$ make lint`
-- [ ] 3.3 Read the policy header (lines 34-35) and `docs/CLUSTER.md` line 112. Both say that the
+- [x] 3.3 Read the policy header (lines 34-35) and `docs/CLUSTER.md` line 112. Both say that the
   stage rule pins the token repository and the resources rule pins the worker count of `agent`.
   The fix makes each statement true for every entry. Change no document.
   - Verification: a manual read of `k8s/devops/roadmap-service/admissionpolicy.yaml` lines 34-35
