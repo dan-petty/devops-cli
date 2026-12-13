@@ -377,6 +377,11 @@ def _missing_hint(secret: ClusterSecret, entry: SecretEntry, reason: str) -> str
     source = entry.source
     if reason:
         return f"{secret.ref} {entry.key}: {reason}"
+    if isinstance(source, KeyringSource) and not entry.adopt:
+        return (
+            f"{secret.ref} {entry.key}: keyring {source.key} is empty, and the push does not "
+            f"adopt the live value{_store_hint(source)}"
+        )
     if isinstance(source, KeyringSource):
         adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
         return (
@@ -445,8 +450,8 @@ def _plan_entry(
     lives: _LiveSecrets,
     rotate: bool,
 ) -> EntryPlan:
-    """Resolve one key: the source's value, else adopt the live one, else generate, else fail.
-    A derived key is built from its inputs."""
+    """Resolve one key: the source's value, else adopt the live one (when the entry allows it),
+    else generate, else fail. A derived key is built from its inputs."""
     source = entry.source
     live_value = live.data.get(entry.key) if live else None
     if isinstance(source, (DerivedSource, QdrantJwtSource)):
@@ -457,7 +462,8 @@ def _plan_entry(
     if not isinstance(source, KeyringSource):
         return _absent(entry, _missing_hint(secret, entry, reason))
     adopt_ref = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
-    adopted, state, origin = lives.value(adopt_ref), EntryState.ADOPTED, f"live {adopt_ref}"
+    adopted = lives.value(adopt_ref) if entry.adopt else None
+    state, origin = EntryState.ADOPTED, f"live {adopt_ref}"
     if adopted is not None and not _is_text(adopted):
         problem = f"{secret.ref} {entry.key}: {origin} is not UTF-8 text, so it is not adopted"
         return EntryPlan(entry, EntryState.INVALID, problem=problem)
@@ -794,6 +800,8 @@ def _plan_reads(requests: _RequestPlan, secret: ClusterSecret, present: tuple[st
         match entry.source:
             case KeyringSource(key=key):
                 requests.keyring("read", key, present)
+                if not entry.adopt:
+                    continue
                 adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
                 requests.kubectl(
                     _secret_args(adopt.namespace, adopt.name),
@@ -823,7 +831,9 @@ def _plan_writes(requests: _RequestPlan, selected: Sequence[ClusterSecret]) -> N
     options = requests.options
     for secret in selected:
         for entry in secret.entries:
-            if isinstance(entry.source, KeyringSource):
+            if isinstance(entry.source, KeyringSource) and (
+                entry.adopt or entry.generator is not None
+            ):
                 key = entry.source.key
                 stored = f"keyring {key} was empty and a value was adopted or generated"
                 requests.keyring("write", key, (*_when_present(secret, options), stored))

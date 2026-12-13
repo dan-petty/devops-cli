@@ -473,6 +473,44 @@ def test_a_missing_keyring_value_is_adopted_from_the_live_secret(
     )
 
 
+def test_the_token_keys_of_the_mcp_server_never_adopt_a_live_value(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A push older than #9750 wrote the admin tokens `argocd.token` and `grafana.token` to the
+    token keys of Secret devops/mcp-server. With empty keyring entries for the MCP tokens, the
+    push stores nothing, leaves both keys out of the apply and restarts the pod, so server-side
+    apply removes the old values (#9778)."""
+    backend = _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {
+            "DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN,
+            "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-admin-session-0001",
+            "DEVOPS_CLI_GRAFANA_TOKEN": "glsa_admin_0001",
+        },
+        manager="devops-cli",
+    )
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server")
+
+    assert (
+        result.exit_code,
+        backend.writes,
+        [sorted(item["data"]) for item in cluster.applied_items()],
+        cluster.commands("kubectl", "rollout", "restart"),
+        "keyring argocd_mcp_token is empty, and the push does not adopt the live value"
+        in result.output,
+    ) == (
+        0,
+        {},
+        [["DEVOPS_CLI_MCP_TOKEN"]],
+        [["kubectl", "rollout", "restart", "deployment/mcp-server", "-n", "devops"]],
+        True,
+    )
+
+
 def test_a_generated_value_is_stored_in_the_keyring_before_the_apply(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:

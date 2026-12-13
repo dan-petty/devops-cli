@@ -1286,6 +1286,15 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
     )
 
 
+def test_the_dry_run_lists_no_keyring_write_for_a_key_that_never_adopts() -> None:
+    """The token keys of devops/mcp-server never adopt a live value and have no generator, so a
+    push never writes their keyring entries (#9778). A push can generate the MCP token, so its
+    write stays in the list."""
+    selected, _ = secrets_by_ref(["devops/mcp-server"])
+    requests = dry_run_push(selected, PushOptions(context="test-ctx")).requests
+    assert [r.target for r in requests if r.method == "keyring write"] == ["devops-cli/mcp_token"]
+
+
 def test_the_dry_run_lists_the_rollout_status_of_each_restart_it_lists(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:

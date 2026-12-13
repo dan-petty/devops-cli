@@ -275,8 +275,9 @@ class SecretEntry:
 
     A keyring value the keyring lacks is adopted from the live `adopt_from` key (the entry's
     own key when None), else made by `generator`; otherwise a required entry fails and an
-    optional one is skipped. A derived value is never adopted or generated. Every value must
-    start with `value_prefix`.
+    optional one is skipped. With `adopt` False, the push never takes a live value into the
+    keyring. A derived value is never adopted or generated. Every value must start with
+    `value_prefix`.
     """
 
     key: str
@@ -285,6 +286,7 @@ class SecretEntry:
     generator: SecretGenerator | None = None
     adopt_from: SecretKeyRef | None = None
     value_prefix: str = ""
+    adopt: bool = True
 
 
 @dataclass(frozen=True)
@@ -678,7 +680,9 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750), never
     # from `argocd.token` or `grafana.token`: those give the admin access of the person who runs
     # the push, and each client of /planning/mcp acts with the tokens of the pod. Without
-    # `grafana.mcp_token` the pod reads Grafana as the anonymous user.
+    # `grafana.mcp_token` the pod reads Grafana as the anonymous user. The two token keys never
+    # adopt a live value: a push older than #9750 wrote the admin tokens there, and the next
+    # push leaves an empty key out of the apply, so server-side apply removes it (#9778).
     ClusterSecret(
         namespace="devops",
         name="mcp-server",
@@ -693,11 +697,13 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 "DEVOPS_CLI_ARGOCD_TOKEN",
                 KeyringSource.for_credential("argocd.mcp_token"),
                 required=False,
+                adopt=False,
             ),
             SecretEntry(
                 "DEVOPS_CLI_GRAFANA_TOKEN",
                 KeyringSource.for_credential("grafana.mcp_token"),
                 required=False,
+                adopt=False,
             ),
         ),
         restarts=(Workload("deployment", "mcp-server"),),
