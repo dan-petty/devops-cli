@@ -29,8 +29,11 @@ spec:
           port: 8001
 ---
 # Egress policy for Deployment mcp-server (#7348): allows TCP 6443 to the Kubernetes API server
-# for k8s_status/k8s_pods plus cluster HTTP(S) to Argo CD and Grafana, adding to
-# `devops-default-perimeter-egress`.
+# for k8s_status/k8s_pods/k8s_logs plus the cluster tools, adding to
+# `devops-default-perimeter-egress`. A NetworkPolicy port is the port of the pod after the Service
+# translation, not the port of the Service (#9732): `argocd-server` listens on 8080 (Service ports
+# 80 and 443), Grafana on 3000 (Service port 80) and `prometheus-server` on 9090. The ingress side
+# of `monitoring` is `monitoring-default-perimeter-ingress` of dan-petty/homelab.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -59,15 +62,13 @@ spec:
               kubernetes.io/metadata.name: argocd
       ports:
         - protocol: TCP
-          port: 80
-        - protocol: TCP
-          port: 443
+          port: 8080
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
       ports:
         - protocol: TCP
-          port: 80
-        - protocol: TCP
           port: 3000
+        - protocol: TCP
+          port: 9090
