@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.11](https://github.com/dan-petty/devops-cli/compare/v0.340.10...v0.340.11) (2026-12-13)
+
+
+### Bug Fixes
+
+* **github:** keep the comment page URL on the client IssueComment ([#9673](https://github.com/dan-petty/devops-cli/issues/9673)) ([ba6ceec](https://github.com/dan-petty/devops-cli/commit/ba6ceec28165d06d67d081014818e124925a6409)), closes [#9663](https://github.com/dan-petty/devops-cli/issues/9663)
+* **roadmap:** wait for the alternatives check before refine ([#9653](https://github.com/dan-petty/devops-cli/issues/9653)) ([feff159](https://github.com/dan-petty/devops-cli/commit/feff159fa770a041f261c5dd446d4e083d5edaad))
+
+
+### Code Refactoring
+
+* **roadmap:** record the hosted shared brain that agents keep ([#9704](https://github.com/dan-petty/devops-cli/issues/9704)) ([0a3d727](https://github.com/dan-petty/devops-cli/commit/0a3d727e15f8977ffc4407946bac9d994892bdcf)), closes [#9643](https://github.com/dan-petty/devops-cli/issues/9643)
+
 ## [0.340.10](https://github.com/dan-petty/devops-cli/compare/v0.340.9...v0.340.10) (2026-12-13)
 
 
