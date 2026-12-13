@@ -242,6 +242,45 @@ def test_step_dry_run_names_the_assignee_check_of_the_commander(
     assert f"/repos/{_REPO}/assignees/octocat" in result.output
 
 
+def test_step_dry_run_names_the_assignee_write_on_an_open_issue_with_no_assignee(
+    cli: Cli, web: WebFake, config: Callable[..., Any]
+) -> None:
+    """With `roadmap.incident.commander` set in mode `on`, `--dry-run` names the assignee check
+    and the assignee write that a run sends to an open incident issue with no assignee, each with
+    its condition, and sends no request (#9613)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL, "commander": "octocat"}},
+    )
+
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    (check,) = [line for line in result.output.splitlines() if "/assignees/octocat" in line]
+    (write,) = [line for line in result.output.splitlines() if "/<number>/assignees" in line]
+    assert ("the open issue has no assignee" in check, f"/repos/{_REPO}/assignees" in check) == (
+        True,
+        True,
+    )
+    assert (
+        "the open issue has no assignee, and GitHub can assign the commander" in write,
+        write.strip().startswith(f"POST 'https://api.github.com/repos/{_REPO}/issues/"),
+    ) == (True, True)
+
+
+@pytest.mark.usefixtures("incident_on")
+def test_step_dry_run_names_no_assignee_write_without_a_commander(cli: Cli, web: WebFake) -> None:
+    """With no `roadmap.incident.commander`, `--dry-run` in mode `on` names no assignee check and
+    no assignee write (#9613)."""
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert f"/repos/{_REPO}/issues" in result.output
+    assert "/assignees" not in result.output
+
+
 def test_step_dry_run_in_mode_plan_gives_the_confirm_condition_and_no_write(
     cli: Cli, web: WebFake, config: Callable[..., Any]
 ) -> None:

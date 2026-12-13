@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,12 @@ import pytest
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.capabilities import Hooks, LocalWorkspace
+from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.messages import ToolCallPart
+from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness.coder import Coder
+from pydantic_ai_harness.shell import CommandFinishedEvent
+from pydantic_ai_harness.wrap_up_at_limits import WrapUpAtLimits
 from typer._click.exceptions import NoSuchOption
 
 from devops_cli import __version__
@@ -29,7 +35,12 @@ from devops_cli.roadmap.job_result import (
 )
 from devops_cli.roadmap.refine.refine_investigation import InvestigationTools, investigate
 from devops_cli.roadmap.stage.stage_agent import StageRunLog, build_stage_agent
-from devops_cli.roadmap.tool_metrics import emit_tool_call, observe_tool_calls, start_run
+from devops_cli.roadmap.tool_metrics import (
+    _ToolMetrics,
+    emit_tool_call,
+    observe_tool_calls,
+    start_run,
+)
 from devops_cli.server.json_logs import JsonLogFormatter
 from devops_cli.telemetry.instruments import (
     ROADMAP_TOOL_ANSWER_CHARS,
@@ -170,19 +181,21 @@ def _coder(
     *,
     tools: list[Any] | None = None,
     hooks_lead: bool = False,
+    limits: UsageLimits | None = None,
 ) -> ModelScript:
     """Run one Coder agent of the row `implement` over `workspace`, with the tool metrics of the
     row. `hooks_lead` lists the hooks capability before `Coder`, which is not how a builder of the
-    Service lists them."""
+    Service lists them. `limits` also adds `WrapUpAtLimits`, as the builder of the Service does."""
     hooks = observe_tool_calls(Hooks[None](), row="implement", toolset="coder")
     coder = Coder[None](instructions="Go", repo_context=False, sub_agents=False)
     order = [hooks, coder] if hooks_lead else [coder, hooks]
+    wrap_up = [WrapUpAtLimits[None]()] if limits is not None else []
     Agent(
         script.model(),
         output_type=str,
         tools=list(tools or []),
-        capabilities=[LocalWorkspace(workspace), *order],
-    ).run_sync("go")
+        capabilities=[LocalWorkspace(workspace), *wrap_up, *order],
+    ).run_sync("go", usage_limits=limits)
     return script
 
 
@@ -301,6 +314,91 @@ def test_coder_run_accounting_sends_zeros_cut_answer_size_and_calls_per_run_when
     assert otlp.points(ROADMAP_TOOL_CALLS_PER_RUN.name) == [
         ({"row": "implement", "toolset": "coder"}, 2.0)
     ]
+
+
+def _limit_hits(otlp: FakeCollector) -> list[tuple[dict[str, str], float]]:
+    return otlp.points(ROADMAP_TOOL_LIMIT_HITS_TOTAL.name)
+
+
+@pytest.mark.live("sh", "test")
+@pytest.mark.parametrize(
+    ("limits", "limit"),
+    [
+        (UsageLimits(request_limit=4), "requests"),
+        (UsageLimits(tool_calls_limit=3), "calls"),
+    ],
+)
+def test_coder_run_that_wrapped_up_at_a_limit_sends_one_limit_hit(
+    tmp_path: Path, otlp: FakeCollector, limits: UsageLimits, limit: str
+) -> None:
+    """A Coder run that `WrapUpAtLimits` ended at a request or a tool call limit sends one limit hit
+    of that limit, and the calls of the run."""
+    shell = tool_call("shell", command="true")
+    _coder(ModelScript(shell, shell, shell, say("Done.")), tmp_path, limits=limits)
+
+    assert _limit_hits(otlp) == [({"row": "implement", "toolset": "coder", "limit": limit}, 1.0)]
+
+
+@pytest.mark.live("sh", "test")
+def test_coder_run_under_a_limit_that_it_did_not_reach_sends_no_limit_hit(
+    tmp_path: Path, otlp: FakeCollector
+) -> None:
+    """A Coder run that ends before its limit sends no limit hit."""
+    _coder(
+        ModelScript(tool_call("shell", command="true"), say("Done.")),
+        tmp_path,
+        limits=UsageLimits(request_limit=10),
+    )
+
+    assert _limit_hits(otlp) == []
+
+
+_NO_CONTEXT: Any = None  # the listener of the finished event reads no run context
+
+
+def _finished(call_id: str) -> CommandFinishedEvent:
+    return CommandFinishedEvent(
+        tool_call_id=call_id,
+        pid=1,
+        output_path="out",
+        status_path="status",
+        exit_code=2,
+        truncated=False,
+    )
+
+
+def test_shell_call_that_raises_after_its_finished_event_counts_once(
+    otlp: FakeCollector,
+) -> None:
+    """The finished event counts a shell call. If the call raises after that event, the count of the
+    raise adds none, so the call is 1 count and not 2."""
+    seen: list[tuple[str, ToolOutcome, ToolErrorClass]] = []
+    metrics = _ToolMetrics(row="implement", toolset="coder", seen=lambda *args: seen.append(args))
+    metrics.reset()
+    asyncio.run(metrics.on_finished(_NO_CONTEXT, _finished("c1")))
+
+    metrics.count_raised(
+        ToolCallPart("shell", {}, tool_call_id="c1"), ToolFailed("failed"), usage_before=0
+    )
+    metrics.count_raised(
+        ToolCallPart("shell", {}, tool_call_id="c2"), ToolFailed("failed"), usage_before=0
+    )
+
+    assert [(tool, outcome) for tool, outcome, _cls in seen] == [
+        ("shell", ToolOutcome.ERROR),
+        ("shell", ToolOutcome.ERROR),
+    ]
+    assert metrics.calls == 2
+
+
+def test_call_without_an_answer_sends_no_answer_size(otlp: FakeCollector) -> None:
+    """A call with no answer adds no sample of the answer size and no cut."""
+    metrics = _ToolMetrics(row="implement", toolset="coder")
+
+    metrics.emit_answer("shell", "c1", None)
+
+    assert otlp.points(ROADMAP_TOOL_ANSWER_CHARS.name) == []
+    assert otlp.points(ROADMAP_TOOL_CUTS_TOTAL.name) == []
 
 
 def test_invalid_arguments_counted_in_tool_wrapper(tmp_path: Path, otlp: FakeCollector) -> None:
@@ -594,7 +692,7 @@ def test_tool_error_classification_helpers_and_edge_cases(
     def value_tool() -> str:
         raise ValueError("bad value")
 
-    from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart
+    from pydantic_ai.messages import ModelRequest, ModelResponse
 
     toolset = RoadmapMcpToolset(server, timeout_seconds=5.0)
     cli_res = Agent(TestModel(call_tools=["cli_tool"]), toolsets=[toolset]).run_sync("go")

@@ -36,7 +36,7 @@ tests:
               tool: repo_map
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: A tool of the implement Job fires with its own row
     interval: 1h
@@ -59,7 +59,7 @@ tests:
               tool: shell
             exp_annotations:
               summary: "Tool shell of the toolset coder had no call in 7 days"
-              description: "No run of the row implement called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No run of the row implement called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: A tool of the fix-checks Job fires with its own row
     interval: 1h
@@ -82,7 +82,7 @@ tests:
               tool: shell
             exp_annotations:
               summary: "Tool shell of the toolset coder had no call in 7 days"
-              description: "No run of the row fix_checks called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No run of the row fix_checks called the tool shell of the toolset coder in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
     interval: 1h
@@ -210,7 +210,7 @@ tests:
               tool: repo_map
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row implement called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No run of the row implement called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: A series of another job stays quiet
     interval: 1h
@@ -245,7 +245,7 @@ tests:
               tool: repo_map
             exp_annotations:
               summary: "Tool repo_map of the toolset base had no call in 7 days"
-              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli Telemetry dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
+              description: "No run of the row stage called the tool repo_map of the toolset base in 7 days, and the Service made runs of that row in that time. Read the Planner Tools row of the devops-cli AI & RAG Operations dashboard, and decide to change the tool description or to remove the tool (docs/CLUSTER.md, Roadmap service)."
 
   - name: RoadmapToolErrorsRise fires on a 3 times rise with 60 calls
     interval: 1h
