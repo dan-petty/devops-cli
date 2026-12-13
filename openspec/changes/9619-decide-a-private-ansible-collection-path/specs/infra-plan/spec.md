@@ -18,7 +18,7 @@
 
 ### Requirement: A failed install of a Git collection names the supported sources
 
-A `type: git` collection SHALL install only when its remote needs no credential. When the install fails or times out and the requirements file holds a `type: git` requirement, `install_collections` SHALL raise `InfraReadError` whose message names the identifier of each such requirement, ADR 0061, `type: galaxy`, `type: file`, `type: dir`, `type: subdirs` and `type: url`.
+A Git collection SHALL install only when its remote needs no credential. When the install fails or times out and the requirements file holds a Git requirement, `install_collections` SHALL raise `InfraReadError` whose message names the identifier of each Git requirement, ADR 0061, `type: galaxy`, `type: file`, `type: dir`, `type: subdirs` and `type: url`.
 
 #### Scenario: A private Git remote fails
 
@@ -32,7 +32,7 @@ A `type: git` collection SHALL install only when its remote needs no credential.
 
 ### Requirement: A failed install with no Git collection keeps its error
 
-`install_collections` SHALL raise an `InfraReadError` when the install fails or times out and the requirements file holds no `type: git` requirement: the error of the failed install, or the timeout in seconds. It SHALL name no collection source.
+`install_collections` SHALL raise an `InfraReadError` when the install fails or times out and the requirements file holds no Git requirement: the error of the failed install, or the timeout in seconds. It SHALL name no collection source.
 
 #### Scenario: A Galaxy collection fails
 
@@ -55,7 +55,12 @@ A `type: git` collection SHALL install only when its remote needs no credential.
 
 ### Requirement: The requirements file gives the Git collections
 
-`git_collection_names` SHALL return the identifier of each `type: git` requirement of the top-level `collections:` list of a collection requirements file, and of no other requirement: its `name`, else its `source`. A file that does not read as that mapping SHALL give no name.
+`git_collection_names` SHALL return the identifier of each Git requirement of the top-level `collections:` list of a collection requirements file, as `ansible-galaxy` resolves it, and of no other requirement. It SHALL skip an entry that is neither a mapping nor a string, and give no name for a file that does not read as that mapping.
+
+#### Scenario: What a Git requirement is
+
+- **WHEN** the test reads the identifiers
+- **THEN** a mapping with `type: git` gives its `name`, else its `source`; a mapping with no `type` gives its `name` when it starts with `git+` or `git@`; a plain string entry gives the string when it starts with `git+` or `git@`
 
 #### Scenario: A mixed requirements file
 
@@ -66,3 +71,13 @@ A `type: git` collection SHALL install only when its remote needs no credential.
 
 - **WHEN** a `type: git` requirement holds a `source` and no `name`
 - **THEN** `git_collection_names` returns the `source` as its identifier
+
+#### Scenario: A Git requirement with no type
+
+- **WHEN** the requirements file holds a mapping with no `type` and the `name` `git+https://example.com/org/priv.git`, and a plain string entry `git+https://example.com/org/other.git,main`
+- **THEN** `git_collection_names` returns both identifiers
+
+#### Scenario: An entry that is no Git requirement
+
+- **WHEN** the requirements file holds a mapping with no `type` and a `source` that starts with `git+`, a mapping with `type: galaxy` and a `git+` name, and an entry that is a number
+- **THEN** `git_collection_names` returns no name and raises no error
