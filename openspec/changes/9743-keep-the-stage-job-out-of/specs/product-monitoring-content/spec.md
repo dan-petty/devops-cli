@@ -1,0 +1,16 @@
+## MODIFIED Requirements
+
+### Requirement: The shared row work series have a recording group
+The group `roadmap-service-recording` of `serverFiles.devops_cli_alerting_rules.yml` SHALL hold one recording rule for each covered row work selector: the failed jobs of the last hour, the budget used ratio and the suspended rows. Each of these rules SHALL select `job=~"roadmap-service|roadmap-.+"`. The budget used ratio SHALL also select `job!="roadmap-stage"`, so the ratio leaves out the budget of the stage Job.
+
+#### Scenario: The recording group holds one rule for each covered selector
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool cases of the group `roadmap-service-recording`
+- **THEN** the command exits 0, and the group holds one rule for the failed jobs of the last hour, one rule for the budget used ratio and one rule for the suspended rows
+
+#### Scenario: A stage Job's budget does not change the ratio
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of a spent count of 250 requests of a limit of 500 for job `roadmap-service`, beside 100 requests of a limit of 100 for job `roadmap-stage`
+- **THEN** the command exits 0, and the case records `service:devops_cli_service_budget_requests_per_limit:ratio` at 0.5, the budget of the Service alone, and not 0.583333
+
+#### Scenario: Each rule carries its own name and expression
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, the failed jobs rule is `repo_lane_row:devops_cli_service_jobs_total:increase1h` and keeps the `result` label, the suspended rows rule is `repo_row_class:devops_cli_service_job_suspended:max`, and the budget rule is `service:devops_cli_service_budget_requests_per_limit:ratio` and divides the sum of `devops_cli_service_budget_spent_requests` by the sum of `devops_cli_service_budget_limit_requests`

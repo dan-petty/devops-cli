@@ -1,0 +1,69 @@
+# Design
+
+## Context
+
+See `proposal.md` for the defect and its evidence. Five facts of this tree shape the approach:
+
+- The ratio rule and its comment are in the group `roadmap-service-recording` of `k8s/devops/monitoring/prometheus-rules-values.yaml`. The comment at `:20-29` says each rule matches `job=~"roadmap-service|roadmap-.+"`, and the ratio rule at `:45-49` sums `devops_cli_service_budget_spent_requests` and `devops_cli_service_budget_limit_requests` with that matcher.
+- The stage Job keeps a budget of its own: the comment of `RoadmapServiceGitHubRequestsHigh` at `:237-239` names `job roadmap-stage`, and the alert `RoadmapStageGitHubRequestsHigh` at `:251-257` divides the stage requests by `devops_cli_service_budget_limit_requests{job="roadmap-stage"}`.
+- `tests/prometheus/test_k8s_monitoring_alerting.py:525` (`test_promtool_accepts_every_alert_rule`) writes each group to the rule file that the case file names, copies the case file beside it, and runs `promtool test rules`. `MAX_PROMTOOL_ROUNDS` at `:228` caps a case at 1,000 evaluations of its group.
+- The matcher literal is in 32 lines of 7 files outside `openspec/changes/archive/`. The two requirements that state it as the selector of the ratio are in `openspec/specs/product-monitoring-content/spec.md:30-34` and `openspec/specs/roadmap-service-telemetry-dashboard/spec.md:33`. The runbook sentences are `docs/CLUSTER.md:144` and `k8s/README.md:235`.
+- No check of this tree enforces the matcher. `git grep -n 'ROADMAP_SERVICE_RECORDING_JOB_MATCHER'` prints nothing, and `git log -S` names `f1bacfff8` (#7234), which removed the test that held it. So a rule with a second matcher fails no test today, and nothing fails when the second matcher goes.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- The recorded ratio holds the budget of the Service and of its `roadmap-<row>` pods, and no series of job `roadmap-stage`.
+- A promtool case fails on the rule of today and passes on the rule of this change, so the exclusion has a proof that runs offline.
+- Each live text that states the selector states the second matcher, and the runbook sentence of `RoadmapServiceGitHubRequestsHigh` becomes true.
+
+**Non-Goals:**
+
+- No change of the other recording rules. The jobs, suspended, tools, person-cause, decision-point and brain rules keep their selector, because they divide no limit and the issue names the ratio only.
+- No change of a threshold, of an alert expression, of a dashboard or of a series name. The recorded name stays `service:devops_cli_service_budget_requests_per_limit:ratio`, so a panel or a silence that names it keeps working.
+- No test that asserts the matcher literal. #7234 removed such tests by owner decision, and `openspec/config.yaml` says a scenario of a manifest names a validator command and never a test that reads the file.
+- No code under `src/`, no dependency and no new command.
+
+## Decisions
+
+1. **Add the second matcher `job!="roadmap-stage"` to both selectors of the ratio rule, after `job=~"roadmap-service|roadmap-.+"`.** Both sides of the division need it: with the spent side alone, the limit would still hold the stage Job's limit and the ratio would fall; with the limit side alone, it would rise. The matcher keeps the row pods in the sum, because `roadmap-<row>` is not `roadmap-stage`, and it needs no edit when a row is added. `promtool check rules` accepts the expression, and `pint --offline lint` reports the same 6 warnings and 38 information findings as on the rule of today.
+
+2. **Add one sentence to the group comment, and no other comment of the rule file.** The comment at `:23-24` says each rule matches the old matcher, so the ratio rule's second matcher would contradict it. The sentence sits on one line: `The budget used ratio leaves out the budget of the stage Job (job roadmap-stage, #4559).` It names the excluded job and the issue that gave the stage Job its budget, so a reader of the rule sees why the second matcher is there.
+
+3. **The case is `roadmap-service` spent 250 of a limit of 500 beside `roadmap-stage` spent 100 of a limit of 100, at 1 minute for 61 samples, evaluated at 60 minutes.** The two limits differ, so a sum of the two series gives 0.5833333333333334 and the Service alone gives 0.5. A rule that kept the stage spent series and dropped only its limit series would give 0.7, and one that kept the stage limit series alone would give 0.416667, so the case fails on either partial edit too. The 500 is the default `service.github_requests_per_hour` that the comment at `:231-232` names. The shape follows the first case of the file (`tests/fixtures/prometheus_rules/roadmap_service_recording_tests.yaml:21-63`): `x61` at `interval: 1m`, one `promql_expr_test` at `eval_time: 60m`, and no `alert_rule_test`, because the case proves the recorded series. The case makes 60 evaluations, under `MAX_PROMTOOL_ROUNDS`.
+
+4. **The case comes first and the rule second.** On the rule of today the case exits 1 with `got: ... 5.833333333333334E-01`; with the second matcher it exits 0. So the case is the failing-first test of the behavior group, and it stays as the guard of the exclusion: a later edit that drops the second matcher fails it.
+
+5. **No test reads the matcher, so no check code changes.** The issue asks to update "the check code that enforces the matcher", but `git grep -n 'ROADMAP_SERVICE_RECORDING_JOB_MATCHER'` prints nothing: `f1bacfff8` (#7234) removed `test_every_alert_rule_selects_only_series_the_stack_serves` with the constant, by the owner decision of 2026-11-25 that a test holds no value of a real manifest. A new test that asserted the literal would be such a test, and it could pass by an edit of the test alone. The promtool case asserts the behavior instead: the stage Job's 100 requests of its limit of 100 add nothing to the ratio.
+
+6. **The `roadmap-service-alerts` requirement gains a scenario and no sentence in its description.** The description is 478 characters, and `openspec validate roadmap-service-alerts --type spec --strict` exits 1 on a description above 500 characters, so a sentence of 100 characters there would break `openspec validate --all --strict` after the archive. The scenario names the matcher and the 0.5 result, so the live text still states the exclusion.
+
+7. **The deltas carry the new spec text, and the archive writes it to `openspec/specs/`.** `openspec/config.yaml` has the pull request archive its own change as the last commit, and `openspec archive` replaces each MODIFIED requirement with the delta's block. A hand edit of `openspec/specs/` beside the delta would be overwritten or conflict, so the tasks edit no live spec by hand. The two documents, `k8s/README.md` and `docs/CLUSTER.md`, are hand-written and change in the pull request.
+
+8. **The selector scenario of `product-monitoring-content` becomes the promtool case.** The old scenario (`openspec/specs/product-monitoring-content/spec.md:34`) said that a row work rule "whose matcher is not `job=~"roadmap-service|roadmap-.+"` fails the check", and no check does that since #7234. The requirement is modified anyway, so the scenario states what the promtool case proves and the false claim goes with it.
+
+## Rejected alternatives
+
+- **A negative lookahead, `job=~"roadmap-(?!stage$).+"`.** Prometheus reads a matcher with RE2, which has no lookahead. `promtool check rules` refuses it: `could not parse expression: 1:46: parse error: error parsing regexp: invalid or unsupported Perl syntax: `(?!`` (promtool 3.17.0, on a scratch rule file). The rule would not load.
+- **List each row job in the regex, as `job=~"roadmap-service|roadmap-1|roadmap-2"`.** Each new row needs an edit of the rule, and the comment at `:20-24` says a move of the row work changes one name there and no consumer. The second matcher needs no edit for a row.
+- **Change only the spent selector or only the limit selector.** The stage Job's limit is 100 of the 600 in the case: a spent-side-only matcher gives 250 of 600, and a limit-side-only matcher gives 350 of 500. Both are wrong, and both differ from the Service's 0.5.
+- **Keep the stage Job in the ratio and rely on `RoadmapStageGitHubRequestsHigh`.** That is the defect: the stage Job's requests raise `RoadmapServiceGitHubRequestsHigh` at 0.9 of the Service budget, and the runbook row of `docs/CLUSTER.md:161` says that the requests of the stage Jobs do not count there.
+- **Add a test that asserts the literal `job!="roadmap-stage"` in the rule file.** #7234 removed 162 test functions across 95 files by the owner decision of 2026-11-25, and a test that reads the literal passes when the rule and the test change together. The promtool case asserts the recorded value instead.
+- **Hand edit `openspec/specs/product-monitoring-content/spec.md` and the other two specs.** The archive applies the delta to the same requirement, so the two edits collide; the delta is the single source of the new text.
+- **Add a sentence to the description of "A high request volume warns".** The description is 478 characters, and a strict validation exits 1 above 500 (measured: 618 characters, exit 1). The scenario carries the exclusion instead.
+
+## Risks / Trade-offs
+
+- **[Risk] The stage Job's spend leaves the Service ratio, so a stage Job that burns the shared GitHub budget raises only the stage alert.** → That is the intended split: `RoadmapStageGitHubRequestsHigh` (`k8s/devops/monitoring/prometheus-rules-values.yaml:251-257`) watches the stage Job against its own limit, and the runbook row of `docs/CLUSTER.md:162` reads it. The Service ratio keeps the budget of the Service and of its row pods.
+- **[Risk] A rename of the stage Job would leave the second matcher behind, because the case names `roadmap-stage` and would still pass with the old job's series.** → The name comes from the CronJob template `roadmap-stage` (`src/devops_cli/k8s/cluster_job.py:79`), and it is a literal in 22 lines of the rule file, 15 of `docs/CLUSTER.md` and 3 of `k8s/README.md`, so a rename is a searchable edit. The case keeps the name visible beside the ratio it guards.
+- **[Risk] A series with no `job` label would satisfy `job!="roadmap-stage"`.** → The same selector requires `job=~"roadmap-service|roadmap-.+"`, and a series with no `job` label matches neither alternative, so it stays out as it does today.
+- **[Risk] The ratio is a recorded series that a dashboard panel and a silence name.** → The record name does not change, so the panel and the silence keep working; only the value changes, and it changes to the Service budget alone, which is what the name and the runbook say.
+
+## Migration Plan
+
+The rule reaches the cluster through the values of the monitoring release: `devops k8s deploy-stack` gives `helm upgrade` the environment values and this file, and the chart writes the rule into the ConfigMap `prometheus-server`. No data migrates, and the recorded series keeps its name. A rollback is a revert of the commit and the same deploy. Until the deploy, the cluster keeps the old rule and the old ratio; the promtool case proves the new rule before the merge, with no request to the cluster.
+
+## Open Questions
+
+None. The issue's request to update the check code that enforces the matcher is answered by the evidence above: the check does not exist since #7234, so there is nothing to update, and this change adds no test that holds the literal.
