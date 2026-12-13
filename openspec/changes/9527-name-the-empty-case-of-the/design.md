@@ -2,10 +2,10 @@
 
 ## Context
 
-- `devops grafana dashboards lint` loads each dashboard file into the typed schema (`src/devops_cli/grafana/linter.py:771`) and runs `lint_dashboard` (`:750`): the identity, panel id, layout and target checks, then `_check_structure` and `_check_design` for a dashboard that is not an upstream copy, then `_check_datasources`. `_check_design` calls `_check_panel_design` (`:668`), which returns before the color and override checks when a panel has no `field_config`.
+- `devops grafana dashboards lint` loads each dashboard file into the typed schema (`src/devops_cli/grafana/linter.py:778`) and runs `lint_dashboard` (`:750`): the identity, panel id, layout and target checks, then `_check_structure` and `_check_design` for a dashboard that is not an upstream copy, then `_check_datasources`. `_check_design` calls `_check_panel_design` (`:672`), which returns before the color and override checks when a panel has no `field_config`.
 - The panel schema has no `noValue`: `FieldDefaults` (`src/devops_cli/grafana/schema.py:99-106`) holds `color`, `custom`, `mappings`, `thresholds` and `unit`. Grafana writes the key as a string, for example `"noValue": "0"`.
-- A warning keeps exit 0: the command raises exit 1 only on an error (`src/devops_cli/commands/grafana.py:453`) and prints the summary line `Linted {dashboards} dashboard(s), {panels} panel(s): {errors} error(s), {warnings} warning(s).` (`src/devops_cli/lang/en/messages.py:2528`).
-- The seven dashboards pass today: `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).` A probe of the plan run, with `selectors()` and `has_identifier()` of `src/devops_cli/prometheus/promql.py`, counts 31 `stat`, `barchart` and `bargauge` panels that apply `increase()` or `rate()` to a `_total` metric, 6 `table` panels (1 of them on a counter) and 12 panels whose target selects a metric that #9153, `dan-petty/homelab#293` or #9228 blocks.
+- A warning keeps exit 0: the command raises exit 1 only on an error (`src/devops_cli/commands/grafana.py:454`) and prints the summary line `Linted {dashboards} dashboard(s), {panels} panel(s): {errors} error(s), {warnings} warning(s).` (`src/devops_cli/lang/en/messages.py:2534`).
+- The seven dashboards pass today: `uv run devops grafana dashboards lint k8s/devops/dashboards` prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).` A probe of the plan run, with `selectors()` and `has_identifier()` of `src/devops_cli/prometheus/promql.py`, counts 31 `stat`, `barchart` and `bargauge` panels that apply `increase()` or `rate()` to a `_total` metric, 6 `table` panels (1 of them on a counter) and 8 panels whose target selects a metric that `dan-petty/homelab#293` or #9228 blocks.
 - The plan run has no live Prometheus. The measurement of 2026-12-12 in #9527 is the only evidence of which panels are empty.
 
 ## Goals / Non-Goals
@@ -13,22 +13,22 @@
 **Goals:**
 
 - The lint reads the text that a panel shows when its query returns no series, and asks for one on a counter panel.
-- Each panel that one of the four causes of #9527 names states its empty case, or names the issue that blocks it in its description.
+- Each panel that one of the four causes of #9527 names states its empty case, or names the open issue that blocks it in its description. A panel whose series #9647 now writes needs neither.
 - The seven dashboards and a generated service dashboard pass the lint with 0 warnings.
 
 **Non-Goals:**
 
-- Write the four absent series or the six `devops_cli:job_*` recording rules. #9153 and `dan-petty/homelab#293` own them.
+- Write the six `devops_cli:job_*` recording rules. `dan-petty/homelab#293` owns them. #9153 is closed and #9647 started the series that a task start can write, so the change does not write the three event counters of cause 1 either: a counter has no series before its first event, and the text of the panel covers that case.
 - Drop the label filters of the two panels of #9228.
 - Set a `noValue` on every panel of the seven dashboards. The change covers the panels of the causes, not all 161 panels.
 - A lint rule for a `timeseries` panel. The refine block of the issue keeps the rule to the panels that show one value.
-- Move the lint messages into `src/devops_cli/lang/en/`. The other panel warnings are inline English in `linter.py` (`:691`).
+- Move the lint messages into `src/devops_cli/lang/en/`. The other panel warnings are inline English in `linter.py` (`:666`).
 
 ## Decisions
 
 ### The rules extend `devops grafana dashboards lint`
 
-The command already walks the dashboard tree, reads the PromQL text and prints a warning per panel. The rule hooks into `_check_panel_design` (`src/devops_cli/grafana/linter.py:668`), so it skips an upstream copy as the other design rules do.
+The command already walks the dashboard tree, reads the PromQL text and prints a warning per panel. The rule hooks into `_check_panel_design` (`src/devops_cli/grafana/linter.py:672`), so it skips an upstream copy as the other design rules do.
 
 - Rejected: adopt `grafana/dashboard-linter`. Its rules read the dashboard JSON and set no `noValue` and read no query text, so the empty-case rule would be new code in a new tool with a new dependency. The `alternatives` block of the issue body records `partly` for it.
 - Rejected: a new `devops grafana dashboards empty-case` command. A second command would repeat the discovery, the parse and the summary line of the lint.
@@ -54,6 +54,7 @@ A count shows `0`. A share shows a text that names the denominator that no serie
 | `devops-cli.json` | 2, 68 | `0` |
 | `devops-cli.json` | 11, 18, 24 (table) | `No events in range` |
 | `project-brain.json` | 5 `Valkey fallback share` | `No reads in range` |
+| `project-brain.json` | 10 `Entries changed by task and kind`, 22 `Keys removed and maintenance entry changes` (time series) | `No events in range` |
 | `roadmap-pipeline.json` | 5, 7, 11 | `0` |
 | `roadmap-pipeline.json` | 4 `Implement success by class` | `No implement rounds in range` |
 | `roadmap-pipeline.json` | 6 `Tokens per delivered item` | `No delivered items in range` |
@@ -64,25 +65,25 @@ A count shows `0`. A share shows a text that names the denominator that no serie
 | `roadmap-service-telemetry.json` | 46, 60, 61, 76, 77 (time series) | `No events in range` |
 | `project-metrics.json` | none | — |
 
-That is 28 `0`, 7 texts, 6 tables and 5 time series, 46 panels in all.
+That is 28 `0`, 7 texts, 6 tables and 7 time series, 48 panels in all. Panel 3 `Undurable entries` of `project-brain.json` is not in the table: #9647 starts its series at 0, so it shows data from the start of the process.
 
 - The 4 bar panels 54, 80, 914 and 915 of `roadmap-service-telemetry.json` do not apply `increase()` or `rate()` to a counter: 54 reads `last_over_time` of a duration, and 80, 914 and 915 count Loki lines. #9527 names them in cause 4 (retry-after by class, the soft-cap and decision panels), so the change sets their text by hand.
 - Rejected: `0` on every panel. `Steward useful share` would read 0 % when no answer was measured, and the refine block of the issue rejects that.
 - Rejected: `No events in range` on every panel. A count of no events reads better as `0`.
 - Rejected: one text for every share. The refine block gives `No measured answers in range` for `Steward useful share`, where the denominator is a measured answer; `Valkey fallback share` measures reads, and the same words would be wrong there.
 
-### The five time series panels of cause 4 get the text, and no rule
+### The seven time series panels of causes 1 and 4 get the text, and no rule
 
-`46`, `60` and `61` of `roadmap-service-telemetry.json` show webhook deliveries, and `76` and `77` show the decision points. #9527 names both groups in cause 4, and all five are `timeseries` panels, so the counter rule does not reach them. The change sets `No events in range` on them so that each panel of the cause list states its empty case.
+`46`, `60` and `61` of `roadmap-service-telemetry.json` show webhook deliveries, and `76` and `77` show the decision points. #9527 names both groups in cause 4. Panels `10` and `22` of `project-brain.json` read `devops_cli_brain_entries_changed_total` and `devops_cli_brain_keys_removed_total`, which #9527 names in cause 1 and which have no series before the first event (#9153 is closed and #9647 does not start them). All seven are `timeseries` panels, so the counter rule does not reach them. The change sets `No events in range` on them so that each panel of the cause list states its empty case.
 
 - Rejected: leave them blank. The acceptance of #9527 asks that each of the 36 panels states its case, and the two groups are in the cause list.
 - Rejected: a rule over a `timeseries` panel. The refine block of the issue rejects it.
 
 ### The blocked-panel table is a constant of the linter
 
-`_BLOCKED_PANEL_ISSUES` in `src/devops_cli/grafana/linter.py` maps a metric name to the issue text: `#9153` for `devops_cli_brain_undurable_entries`, `devops_cli_brain_entries_changed_total`, `devops_cli_brain_keys_removed_total` and `devops_cli_roadmap_resolve_useful_total`; `dan-petty/homelab#293` for `devops_cli:job_point_grade:grade7d`, `devops_cli:job_success_ratio:ratio7d`, `devops_cli:job_attempts:sum7d`, `devops_cli:job_first_pass_ratio:ratio7d`, `devops_cli:job_infra_share:ratio7d` and `devops_cli:job_tokens_per_success:ratio7d`; `#9228` for `devops_cli_upstream_service_status`. The rule reads the metric of each selector with `selectors()`, which reads a recording-rule name as one metric.
+`_BLOCKED_PANEL_ISSUES` in `src/devops_cli/grafana/linter.py` maps a metric name to the issue text: `dan-petty/homelab#293` for `devops_cli:job_point_grade:grade7d`, `devops_cli:job_success_ratio:ratio7d`, `devops_cli:job_attempts:sum7d`, `devops_cli:job_first_pass_ratio:ratio7d`, `devops_cli:job_infra_share:ratio7d` and `devops_cli:job_tokens_per_success:ratio7d`; `#9228` for `devops_cli_upstream_service_status`. The rule reads the metric of each selector with `selectors()`, which reads a recording-rule name as one metric.
 
-- Rejected: a separate JSON file. It adds a second file to keep in step with the rule, and the list is a closed set of 11 names.
+- Rejected: a separate JSON file. It adds a second file to keep in step with the rule, and the list is a closed set of 7 names.
 - Rejected: a panel tag. A tag is not visible in the panel, and the description is where a reader looks.
 
 ### A generated service dashboard states its empty case too
@@ -100,8 +101,8 @@ The four stat tiles of `_tile` (`src/devops_cli/grafana/service_dashboard.py:525
 
 ## Risks / Trade-offs
 
-- The set of panels is by rule, not by measurement. The plan run has no live Prometheus, so a panel of the issue's table that none of the four causes names keeps Grafana's "No data" text. The causes name 46 panels and 12 blocked panels; the issue measures 36 empty panels. `project-brain.json` is the file where the two sets do not meet: the issue measures 9 empty panels and the causes reach 4 of them (panels 3, 10, 22 for #9153 and panel 5 for the counter rule).
-- The 46 panels include panels that show data today. A `noValue` shows only when the query returns no series, so the text costs nothing on a panel that has data, but the diff is larger than the 36 panels of the issue.
-- The issue says 5 panels depend on #9153. The probe finds 4: panels 3, 10 and 22 of `project-brain.json` and panel 12 of `roadmap-pipeline.json`. The lint rule makes the set exact, so the change follows the rule and not the number.
+- The set of panels is by rule, not by measurement. The plan run has no live Prometheus, so a panel of the issue's table that none of the four causes names keeps Grafana's "No data" text. The causes name 48 panels and 8 blocked panels; the issue measures 36 empty panels. `project-brain.json` is the file where the two sets do not meet: the issue measures 9 empty panels and the causes reach 3 of them (panels 10 and 22 for the text of an event counter, and panel 5 for the counter rule). Panel 3 has a series since #9647.
+- The 48 panels include panels that show data today. A `noValue` shows only when the query returns no series, so the text costs nothing on a panel that has data, but the diff is larger than the 36 panels of the issue.
+- The issue says 5 panels depend on #9153, and #9153 is closed. #9647 gave the undurable gauge a start value, so the text and the lint rule cover only the three event counters of cause 1 (panels 10 and 22 of `project-brain.json`, panel 12 of `roadmap-pipeline.json`).
 - The new rule reads `increase()` or `rate()` as a word of the query. A query that names such a function in a label value would be read as a counter query; no dashboard of the tree does that today.
 - The fixtures are extra committed JSON. The `check-json` and end-of-file hooks apply to them like any other file.

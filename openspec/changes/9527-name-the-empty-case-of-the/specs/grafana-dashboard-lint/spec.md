@@ -41,21 +41,21 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 #### Scenario: The table names the issue of each blocked metric
 
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_issues` reads `_BLOCKED_PANEL_ISSUES`
-- **THEN** it holds 11 entries: `#9153` for `devops_cli_brain_undurable_entries`, `devops_cli_brain_entries_changed_total`, `devops_cli_brain_keys_removed_total` and `devops_cli_roadmap_resolve_useful_total`, `dan-petty/homelab#293` for the six `devops_cli:job_*` recording rules, and `#9228` for `devops_cli_upstream_service_status`
+- **THEN** it holds 7 entries: `dan-petty/homelab#293` for the six `devops_cli:job_*` recording rules, and `#9228` for `devops_cli_upstream_service_status`
 
 #### Scenario: A blocked panel without its issue in the description
 
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k blocked_panel_without_issue` runs the command `devops grafana dashboards lint tests/fixtures/dashboards/blocked_panel_without_issue/`
-- **THEN** the command exits 0 and prints a warning that names the panel and `#9153`
+- **THEN** the command exits 0 and prints a warning that names the panel `GitHub published service status` and `#9228`
 
 ### Requirement: Each counter panel states its empty case
 
-Each panel of the seven dashboards that the change names SHALL set `fieldConfig.defaults.noValue` to `0` when it shows a count, to a text that names the missing measurement when it shows a share, and to `No events in range` when it shows a table or a time series. A panel that `#9153`, `dan-petty/homelab#293` or `#9228` blocks SHALL name that issue in its description instead.
+Each panel of the seven dashboards that the change names SHALL set `fieldConfig.defaults.noValue` to `0` when it shows a count, to a text that names the missing measurement when it shows a share, and to `No events in range` when it shows a table or a time series. A panel that `dan-petty/homelab#293` or `#9228` blocks SHALL name that issue in its description instead.
 
 #### Scenario: The counter panels of the seven dashboards
 
 - **WHEN** `grep -c '"noValue"' k8s/devops/dashboards/*.json` runs
-- **THEN** the counts are `ai-spend.json` 9, `devops-ai-rag.json` 10, `devops-cli.json` 5, `project-brain.json` 1, `roadmap-pipeline.json` 6, `roadmap-service-telemetry.json` 15 and `project-metrics.json` 0, which sums to 46
+- **THEN** the counts are `ai-spend.json` 9, `devops-ai-rag.json` 10, `devops-cli.json` 5, `project-brain.json` 3, `roadmap-pipeline.json` 6, `roadmap-service-telemetry.json` 15 and `project-metrics.json` 0, which sums to 48
 
 ### Requirement: The seven dashboards pass every empty-case rule
 

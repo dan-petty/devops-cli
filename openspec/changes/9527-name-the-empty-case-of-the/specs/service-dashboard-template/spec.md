@@ -8,5 +8,5 @@ The stat tile of a generated service dashboard that reads a counter SHALL set `f
 
 #### Scenario: A generated dashboard passes the empty-case rule
 
-- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k stat_tiles_state_their_empty_case` lints the dashboard that `service_dashboard()` builds from the test spec
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k stat_tiles_state_their_empty_case` lints the dashboard that `service_dashboard()` builds from the test spec with the field `repo` set
 - **THEN** the report holds no warning, and each stat tile of the dashboard that reads a counter holds a `noValue` text
