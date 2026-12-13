@@ -597,7 +597,17 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "1",
     "Stalled open roadmap items counted by repo and phase. An item is stalled when its phase "
     "age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker "
-    "is never stalled",
+    "is never stalled. A Ready or Planned item that neither the stage row nor the implement row "
+    "selects is parked and is not stalled",
+)
+ROADMAP_PARKED_ITEMS = Instrument(
+    "devops_cli_roadmap_parked_items",
+    InstrumentKind.GAUGE,
+    "1",
+    "Parked open roadmap items counted by repo and phase. A parked item is one that neither the "
+    "stage row nor the implement row takes: it is Ready or Planned, and the stage filter and the "
+    "implement filter of the settings select it for neither row. No row can move it, so it is "
+    "not stalled. A label set that goes away gets 0 once",
 )
 ROADMAP_ISSUE_BRANCHES = Instrument(
     "devops_cli_roadmap_issue_branches",
@@ -1142,6 +1152,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_OLDEST_ITEM,
     ROADMAP_ITEMS,
     ROADMAP_STALLED_ITEMS,
+    ROADMAP_PARKED_ITEMS,
     ROADMAP_ISSUE_BRANCHES,
     ROADMAP_CLAIM_AGE,
     ROADMAP_CLAIMS,
@@ -1382,6 +1393,7 @@ __all__ = [
     "ROADMAP_OLDEST_ITEM",
     "ROADMAP_P0_INFLOW_TOTAL",
     "ROADMAP_PAGE_FETCHES_TOTAL",
+    "ROADMAP_PARKED_ITEMS",
     "ROADMAP_PERSON_CAUSE_AGE",
     "ROADMAP_PERSON_CAUSE_INFLOW_TOTAL",
     "ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL",

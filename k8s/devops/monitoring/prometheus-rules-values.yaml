@@ -455,17 +455,19 @@ serverFiles:
               description: "The roadmap Service made no web search for 3 days, while {{ $labels.repo }} has open items with no alternatives check. A search of refine counts too. The check can be off, suspended or failing (docs/CLUSTER.md, Roadmap service)."
       # Stalled roadmap items in each phase (#5495). The metrics row derives the phase of each
       # item and emits devops_cli_roadmap_stalled_items. An alert fires when a phase holds stalled
-      # items for 1 hour.
+      # items for 1 hour. A Ready or Planned item that neither the stage row nor the implement row
+      # takes is parked, and it does not count (#9202). The rule takes the max of the series of a
+      # repository and phase, so the old and the new pod of a roll give the count once.
       - name: roadmap-service-items
         rules:
           - alert: RoadmapServiceItemStuck
-            expr: sum by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service"}[30m])) > 0
+            expr: max by (repo, phase) (last_over_time(devops_cli_roadmap_stalled_items{job="roadmap-service"}[30m])) > 0
             for: 1h
             labels:
               severity: warning
             annotations:
-              summary: 'Item {{ with printf "max by (repo, phase) (last_over_time(devops_cli_roadmap_oldest_item_number{job=\"roadmap-service\", repo=%q, phase=%q}[30m]))" $labels.repo $labels.phase | query }}#{{ . | first | value | printf "%.0f" }} {{ end }}of {{ $labels.repo }} has been stalled in phase {{ $labels.phase }}'
-              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. Run devops roadmap inbox to see the item (docs/CLUSTER.md, Roadmap service)."
+              summary: 'Count of stalled items of {{ $labels.repo }} in phase {{ $labels.phase }}: {{ printf "%.0f" $value }}'
+              description: "An item of the roadmap stayed in one phase for more than 24 hours with no unit running and no person cause. An item that neither the stage row nor the implement row takes is parked and does not count. Run devops roadmap inbox to see the item (docs/CLUSTER.md, Roadmap service)."
           # Two branches of one issue on origin (#5026). The cleanup row counts the branches of
           # each issue in devops_cli_roadmap_issue_branches.
           - alert: RoadmapIssueTwoBranches

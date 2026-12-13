@@ -56,6 +56,7 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.roadmap.phase import (
     ACTIVE_PHASES,
+    Phase,
     find_running_units,
     is_stalled,
 )
@@ -65,6 +66,7 @@ from devops_cli.roadmap.phase import (
 from devops_cli.roadmap.phase import (
     phase_age as derive_phase_age,
 )
+from devops_cli.roadmap.stage.stage import StageFilter, parse_filters
 from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import (
     Change,
@@ -94,6 +96,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ITEM_AGE,
     ROADMAP_ITEMS,
     ROADMAP_OLDEST_ITEM,
+    ROADMAP_PARKED_ITEMS,
     ROADMAP_STALLED_ITEMS,
     emit,
 )
@@ -219,11 +222,12 @@ class ItemAgeMetric(BaseModel):
 
 
 class ItemPhaseMetric(BaseModel):
-    """The item count and stalled count for one pipeline phase (#5495)."""
+    """The item count, stalled count and parked count for one pipeline phase (#5495, #9202)."""
 
     phase: str
     count: int = 0
     stalled_count: int = 0
+    parked_count: int = 0
 
 
 class ProjectMetricsReport(BaseModel):
@@ -241,7 +245,7 @@ class ProjectMetricsReport(BaseModel):
     traffic: TrafficSummaryMetric = Field(default_factory=TrafficSummaryMetric)
     # The age of the oldest Item of each phase. Empty when the report did not read the label events.
     item_ages: list[ItemAgeMetric] = Field(default_factory=list)
-    # The item count and stalled count of each phase (#5495).
+    # The item count, stalled count and parked count of each phase (#5495, #9202).
     item_phases: list[ItemPhaseMetric] = Field(default_factory=list)
     # The age of the oldest claim, or None when the report did not read the label events.
     claim_age_seconds: float | None = None
@@ -714,6 +718,21 @@ def _phase_age_metric(
     return ItemAgeMetric(phase=phase_name, number=number, age_seconds=age_seconds)
 
 
+_PARKABLE_PHASES: Final[frozenset[str]] = frozenset({Phase.READY.value, Phase.PLANNED.value})
+"""The phases whose Items a row can move: the stage row takes Ready Items and the implement row
+takes Ready and Planned Items. An Item of another phase is never parked (#9202)."""
+
+
+def _is_parked(
+    item: Item, item_phase: str, stage_filter: StageFilter, implement_filter: StageFilter
+) -> bool:
+    """Whether an open Ready or Planned Item is parked: neither the stage filter nor the
+    implement filter selects it, so no row can move it (#9202)."""
+    return item_phase in _PARKABLE_PHASES and not (
+        stage_filter.matches(item) or implement_filter.matches(item)
+    )
+
+
 def _drafted_pulls(store: RoadmapStore, items: Iterable[Item]) -> dict[int, PullStatus] | None:
     """The draft state of the pull request of each drafted delivery in `items`, by its number
     (#6559). The record cannot say whether such a pull request is still a draft: the watch row or
@@ -747,12 +766,15 @@ def get_item_age_metrics(
     label_times_record: Path | None = None,
 ) -> tuple[list[ItemAgeMetric], float, list[ItemPhaseMetric], dict[str, int]]:
     """The age of the oldest open roadmap Item in each pipeline phase, with its number, the age
-    of the oldest claim, the item and stalled counts of each phase, and the open items of each
-    claimant kind, all at the time `clock` gives (#2919, #4579, #5495).
+    of the oldest claim, the item, stalled and parked counts of each phase, and the open items of
+    each claimant kind, all at the time `clock` gives (#2919, #4579, #5495, #9202).
 
     The phase age of an Item is the clock minus the time of the event that set its phase. The
     store gives that time through `label_changes` or record timestamps. Raises when the label
     events of an Item cannot be read.
+
+    A Ready or Planned Item that neither the stage filter nor the implement filter of the settings
+    selects is parked: no row can move it, so it is not stalled (#9202).
 
     With `label_times_record`, the round keeps the `updated_at` and the label times of each open
     Item in that file, reads no label events of an Item whose entry holds its current `updated_at`,
@@ -768,35 +790,40 @@ def get_item_age_metrics(
         pulls = _drafted_pulls(store, items)
     held = read_item_label_times(label_times_record) if label_times_record is not None else None
     times, record = _label_times(store, items, held)
+    settings = load_settings()
     hours = (
         stall_hours
         if stall_hours is not None
         else getattr(
-            getattr(load_settings().roadmap, "stall", None),
+            getattr(settings.roadmap, "stall", None),
             "hours",
             int(setting_default("roadmap.stall.hours")),
         )
     )
+    stage_filter = parse_filters((), settings.roadmap.stage.filter)
+    implement_filter = parse_filters((), settings.roadmap.implement.filter)
     units = running_units if running_units is not None else find_running_units(repo)
 
     oldest: dict[str, tuple[float, int]] = {}
     counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
     stalled_counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
+    parked_counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
     claims: list[datetime.datetime] = []
 
     for item in items:
         item_phase = derive_phase(item, pulls=pulls).value
         counts[item_phase] = counts.get(item_phase, 0) + 1
         age = derive_phase_age(item, times=times, pulls=pulls, now=now)
-        stalled = is_stalled(
+        if _is_parked(item, item_phase, stage_filter, implement_filter):
+            parked_counts[item_phase] = parked_counts.get(item_phase, 0) + 1
+        elif is_stalled(
             item,
             running_units=units,
             stall_hours=hours,
             times=times,
             pulls=pulls,
             now=now,
-        )
-        if stalled:
+        ):
             stalled_counts[item_phase] = stalled_counts.get(item_phase, 0) + 1
 
         if item_phase in oldest:
@@ -818,6 +845,7 @@ def get_item_age_metrics(
             phase=p.value,
             count=counts.get(p.value, 0),
             stalled_count=stalled_counts.get(p.value, 0),
+            parked_count=parked_counts.get(p.value, 0),
         )
         for p in ACTIVE_PHASES
         if counts.get(p.value, 0) > 0
@@ -1254,16 +1282,18 @@ def _emit_item_counts(repo: dict[str, str], items: list[ItemCountMetric]) -> Non
 
 
 def _emit_item_phases(repo: dict[str, str], phases: list[ItemPhaseMetric]) -> None:
-    """Send the item count and stalled count of each phase that holds open items, and 0 once for
-    each phase that emptied (#5495)."""
+    """Send the item, stalled and parked counts of each phase that holds open items, and 0 once
+    for each phase that emptied (#5495, #9202)."""
     current_phases = {p.phase for p in phases if p.count > 0}
     for gone in _sent_phase_series.get(repo["repo"], set()) - current_phases:
         emit(ROADMAP_ITEMS, 0.0, {**repo, "phase": gone})
         emit(ROADMAP_STALLED_ITEMS, 0.0, {**repo, "phase": gone})
+        emit(ROADMAP_PARKED_ITEMS, 0.0, {**repo, "phase": gone})
     for p in phases:
         if p.count > 0:
             emit(ROADMAP_ITEMS, float(p.count), {**repo, "phase": p.phase})
             emit(ROADMAP_STALLED_ITEMS, float(p.stalled_count), {**repo, "phase": p.phase})
+            emit(ROADMAP_PARKED_ITEMS, float(p.parked_count), {**repo, "phase": p.phase})
     _sent_phase_series[repo["repo"]] = current_phases
 
 
