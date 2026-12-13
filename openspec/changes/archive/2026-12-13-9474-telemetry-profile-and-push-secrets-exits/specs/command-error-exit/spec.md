@@ -18,7 +18,7 @@
 
 #### Scenario: Telemetry export is off
 
-- **WHEN** a person runs `devops telemetry profile devops version` with `telemetry.enabled` false
+- **WHEN** a person runs `devops telemetry profile 'devops version'` with `telemetry.enabled` false
 - **THEN** the command exits with status 1, prints one error line that names `telemetry.enabled`, and starts no child process
 
 #### Scenario: No Tempo URL is configured

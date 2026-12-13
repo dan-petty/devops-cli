@@ -6,7 +6,7 @@ import json
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx2
 import pytest
@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from devops_cli.commands import telemetry
 from devops_cli.commands.telemetry import app
+from devops_cli.lang import MESSAGES
 from devops_cli.telemetry.tracer import (
     build_span_waterfall_tree,
     clear_span_buffer,
@@ -24,6 +25,9 @@ from devops_cli.telemetry.tracer import (
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.http import WebFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
+
+if TYPE_CHECKING:
+    from tests.support.fakes.otlp import FakeCollector
 
 runner = CliRunner()
 
@@ -130,6 +134,90 @@ def _tempo_payload(spans: list[dict[str, Any]]) -> dict[str, Any]:
 def no_poll_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(telemetry, "DEFAULT_TELEMETRY_PROFILE_POLL_SECONDS", 0.0)
     monkeypatch.setattr(telemetry, "DEFAULT_TELEMETRY_PROFILE_POLL_INTERVAL_SECONDS", 0.0)
+
+
+_PROFILE_SPANS = ("cli.telemetry-profile-cmd", "cli.telemetry")
+
+
+def _refusal_errors(otlp: FakeCollector) -> list[tuple[str, Any, Any]]:
+    """The `error.type` and `error.message` of the command span and of its group span."""
+    spans = {span.name: span for span in otlp.spans}
+    return [
+        (
+            name,
+            spans[name].attributes.get("error.type"),
+            spans[name].attributes.get("error.message"),
+        )
+        for name in _PROFILE_SPANS
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "tempo_url", "tempo_holds", "error", "exit_code", "message"),
+    [
+        (
+            ["telemetry", "profile", "ls"],
+            "http://localhost:3200",
+            None,
+            "ConfigurationError",
+            1,
+            MESSAGES.telemetry.profile_devops_only,
+        ),
+        (
+            ["telemetry", "profile"],
+            "http://localhost:3200",
+            None,
+            "ValidationError",
+            2,
+            "Pass a command to profile, or --trace-id to show a trace already in Tempo.",
+        ),
+        (
+            ["telemetry", "profile", "--trace-id", _TRACE],
+            None,
+            None,
+            "ConfigurationError",
+            1,
+            "No Tempo URL configured. Run: devops config set tempo.url <url>",
+        ),
+        (
+            ["telemetry", "profile", "--trace-id", _TRACE],
+            "http://localhost:3200",
+            [],
+            "TelemetryError",
+            1,
+            f"No spans for trace {_TRACE} reached Tempo at http://localhost:3200 within 0s; "
+            "check the collector and Tempo are running.",
+        ),
+    ],
+    ids=["not-a-devops-command", "no-command-and-no-trace", "no-tempo-url", "tempo-holds-no-span"],
+)
+def test_the_span_of_each_profile_refusal_names_the_error(
+    args: list[str],
+    tempo_url: str | None,
+    tempo_holds: list[dict[str, Any]] | None,
+    error: str,
+    exit_code: int,
+    message: str,
+    cli: Callable[..., Any],
+    config: Callable[..., Path],
+    web: WebFake,
+    otlp: FakeCollector,
+    no_poll_wait: None,
+) -> None:
+    """A refusal that the command printed and exited with no cause gave the spans of the command
+    and of its group the `error.type` `_OTHER` and no `error.message` (#9474). The command raises
+    the error, and the exit seam records its class and its masked message."""
+    config(telemetry={"enabled": True}, tempo={"url": tempo_url})
+    if tempo_holds is not None:
+        web.respond("GET", f"{tempo_url}/api/v2/traces/{_TRACE}", 200, _tempo_payload(tempo_holds))
+
+    result = cli(*args)
+
+    assert (result.exit_code, message in result.output) == (exit_code, True)
+    assert _refusal_errors(otlp) == [
+        ("cli.telemetry-profile-cmd", error, message),
+        ("cli.telemetry", error, None),
+    ]
 
 
 def test_profile_without_a_command_or_trace_exits_with_usage() -> None:
