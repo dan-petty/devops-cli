@@ -30,18 +30,18 @@ file.
 
 ## 3. Checks
 
-Kind: other. Reads: the policy, the two spec deltas and `docs/CLUSTER.md` line 111. Changes:
+Kind: other. Reads: the policy, the two spec deltas and `docs/CLUSTER.md` line 112. Changes:
 none.
 
 - [ ] 3.1 Validate the change strictly.
   - Verification: `$ openspec validate 9514-pin-every-entry-of-a-pinned --strict`
 - [ ] 3.2 Run the repository lint target.
   - Verification: `$ make lint`
-- [ ] 3.3 Read the policy header (lines 34-35) and `docs/CLUSTER.md` line 111. Both say that the
+- [ ] 3.3 Read the policy header (lines 34-35) and `docs/CLUSTER.md` line 112. Both say that the
   stage rule pins the token repository and the resources rule pins the worker count of `agent`.
   The fix makes each statement true for every entry. Change no document.
   - Verification: a manual read of `k8s/devops/roadmap-service/admissionpolicy.yaml` lines 34-35
-    and `docs/CLUSTER.md` line 111.
+    and `docs/CLUSTER.md` line 112.
 
 ## Workflow follow-up
 

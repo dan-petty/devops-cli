@@ -21,7 +21,7 @@ the stage plain env rule (lines 233-243). The `exists()` checks on the volume mo
 
 - Every entry of a pinned env name must match the pinned value.
 - The 3 `exists()` checks stay, so each name is still required.
-- The policy header and `docs/CLUSTER.md` line 111 stay correct with no edit.
+- The policy header and `docs/CLUSTER.md` line 112 stay correct with no edit.
 - Standard CEL macros only, with no new dependency, test or evaluator.
 
 **Non-Goals:**
@@ -88,7 +88,7 @@ surrounding ternaries stay as they are.
 ### 4. The header and `docs/CLUSTER.md` need no edit
 
 The policy header (lines 34-35) says that the stage rule pins the token repository and that the
-resources rule pins the worker count of `agent`. `docs/CLUSTER.md` line 111 says the same. After
+resources rule pins the worker count of `agent`. `docs/CLUSTER.md` line 112 says the same. After
 decisions 1 to 3, every entry must match, so both statements are true for every entry. The runner
 rule still does not pin the token repository, and the header does not say that it does. So no
 document changes.

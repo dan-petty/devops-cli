@@ -5,7 +5,7 @@
 The admission policy `roadmap-service-jobs` (`k8s/devops/roadmap-service/admissionpolicy.yaml`)
 uses `c.env.exists(...)` for 3 value pins. A container with two entries of the same env name
 passes a pin when one entry has the pinned value, and the API server keeps both entries. The
-policy header (lines 34-35) and `docs/CLUSTER.md` line 111 say that the pins cover the token
+policy header (lines 34-35) and `docs/CLUSTER.md` line 112 say that the pins cover the token
 repository and the worker count. That statement is true only for the matching entry (#9514).
 
 The trigger is a compromised roadmap-service: code execution in its pod, or a theft of its
@@ -25,7 +25,7 @@ another repository. The severity is low, and the fix is hardening.
   `PYTEST_XDIST_AUTO_NUM_WORKERS` after the existing `c.env.exists(...)` in the stage `agent`
   branch and in the runner `agent` branch. The 3 `exists()` checks stay, so each name is still
   required.
-- No document changes. The policy header (lines 34-35) and `docs/CLUSTER.md` line 111 become true
+- No document changes. The policy header (lines 34-35) and `docs/CLUSTER.md` line 112 become true
   for every entry after the fix, as they read today.
 - The runner rule still does not pin `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY`, because
   the policy does not pin the args of a runner Job. The in-image guard stays the control there.
@@ -60,7 +60,7 @@ None.
 
 ## Feasibility
 
-Confirmed against this checkout at commit `cd58105d9`, the branch of the change.
+Confirmed against this checkout at base commit `dabc48c88` of `main`.
 
 - `grep -n "c\.env\.exists\|c\.env\.all" k8s/devops/roadmap-service/admissionpolicy.yaml` prints
   3 `c.env.exists` lines: 231 (`DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY`), 438 (stage
