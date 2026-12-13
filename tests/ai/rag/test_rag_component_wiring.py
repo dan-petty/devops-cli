@@ -1,4 +1,4 @@
-"""One public function builds the Qdrant client, the embedder and the collection names (#1329).
+"""One public function builds the Qdrant client, the embedder and the collection name (#1329).
 
 Qdrant and the embedder come from their seams, so each test installs the fake of the edge and
 no test patches a devops_cli name.
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from devops_cli.ai.rag.indexer import RagComponents, resolve_rag_components
+from devops_cli.ai.rag.indexer import RagComponents, rag_collection_name, resolve_rag_components
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import ConfigurationError
 
@@ -32,35 +32,29 @@ def test_the_components_are_the_clients_of_the_seams(qdrant: Any, embedder: Any)
     assert (components.qdrant is qdrant, components.embedder is embedder) == (True, True)
 
 
-def test_the_collections_take_the_default_prefix(qdrant: Any, embedder: Any) -> None:
+def test_the_collection_takes_the_default_prefix(qdrant: Any, embedder: Any) -> None:
     components = resolve_rag_components()
 
-    assert (components.code_collection, components.docs_collection) == (
-        "devops_rag",
-        "devops_rag",
-    )
+    assert (components.collection, rag_collection_name()) == ("devops_rag", "devops_rag")
 
 
-def test_the_collections_take_the_configured_prefix(
+def test_the_collection_takes_the_configured_prefix(
     qdrant: Any, embedder: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEVOPS_CLI_QDRANT_COLLECTION_PREFIX", "team")
 
     components = resolve_rag_components()
 
-    assert (components.code_collection, components.docs_collection) == ("team_rag", "team_rag")
+    assert (components.collection, rag_collection_name()) == ("team_rag", "team_rag")
 
 
-def test_an_empty_prefix_gives_the_default_names(qdrant: Any, embedder: Any) -> None:
+def test_an_empty_prefix_gives_the_default_name(qdrant: Any, embedder: Any) -> None:
     settings = load_settings()
     settings.qdrant.collection_prefix = ""
 
     components = resolve_rag_components(settings)
 
-    assert (components.code_collection, components.docs_collection) == (
-        "devops_rag",
-        "devops_rag",
-    )
+    assert (components.collection, rag_collection_name(settings)) == ("devops_rag", "devops_rag")
 
 
 def test_the_components_follow_the_settings_that_the_caller_gives(
@@ -77,7 +71,7 @@ def test_the_components_follow_the_settings_that_the_caller_gives(
     assert (
         components.qdrant.base_url,
         components.qdrant.timeout,
-        components.code_collection,
+        components.collection,
     ) == ("http://127.0.0.1:6334", 42.0, "given_rag")
 
 

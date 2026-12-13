@@ -51,8 +51,10 @@ from tests.support.roadmap_refine import (
     REPO,
     SCHEMA_MISS,
     Answer,
+    ApprovingVerifier,
     BodyReadCountingStore,
     MockLLMClient,
+    record_alternatives_check,
     refine_round,
     require_item,
     run_refine_adapter,
@@ -78,6 +80,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[ClockFake]:
 def test_too_big_needs_split(git_repo: Path, store: InMemoryRoadmapStore) -> None:
     """A proposal that does not fit one pull request leaves the item New and records it as
     needing a split; no job moves it out of its milestone."""
+    store.seed_visibility(is_private=True)
     num = store.seed_issue("Heavy task", body="Big work", milestone=FIRST, fields=PLACED)
     item = require_item(store, num)
     store.set_field(item, ItemField.STATUS, "New")
@@ -109,6 +112,7 @@ def test_size_limit_guard(git_repo: Path, store: InMemoryRoadmapStore) -> None:
     num = store.seed_issue("Item", body="Initial", fields=PLACED)
     item = require_item(store, num)
     store.set_field(item, ItemField.STATUS, "New")
+    record_alternatives_check(store, num, "none")
 
     # Proposal with massive text pushing past 65,536 chars
     huge_text = "A" * 70000
@@ -119,7 +123,14 @@ def test_size_limit_guard(git_repo: Path, store: InMemoryRoadmapStore) -> None:
     )
     llm = MockLLMClient(proposal=huge_proposal)
 
-    plan = plan_refine(store, repo=REPO, source=git_repo, item_number=num, model=llm)
+    plan = plan_refine(
+        store,
+        repo=REPO,
+        source=git_repo,
+        item_number=num,
+        model=llm,
+        verifier=ApprovingVerifier(),
+    )
     refined = plan.refined_items[0]
     assert (
         plan.has_writes,
@@ -415,6 +426,7 @@ def test_only_a_failure_the_items_own_text_caused_marks_the_item_as_at_fault(
     """A reply the model gave about the item that never validated or was refused records the
     body it was about (#1539). A failure that says nothing about the item, such as a timeout,
     records no body: it records its class, its step and its time, and the item waits (#4061)."""
+    store.seed_visibility(is_private=True)
     person = store.as_actor("alice")
     number = person.seed_issue("Item", body="Body", fields=PLACED)
     person.set_field(require_item(store, number), ItemField.STATUS, "New")

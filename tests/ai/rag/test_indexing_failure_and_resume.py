@@ -139,7 +139,7 @@ def test_a_query_that_cannot_be_embedded_fails_the_search(qdrant: Any) -> None:
     An empty result would read as "nothing relevant is indexed", and Qdrant is never asked.
     """
     engine = _engine_with_no_endpoint()
-    retriever = SemanticRetriever(qdrant=qdrant, embedder=engine)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=engine, collection="devops_rag")
 
     with pytest.raises(EmbeddingsError) as from_search:
         retriever.search("how to run app")
@@ -163,13 +163,15 @@ def test_indexing_text_the_model_cannot_embed_raises_and_stores_nothing(
     (tmp_path / "app.py").write_text("def run_app():\n    print('app running')\n", "utf-8")
     engine = _engine_with_no_endpoint()
     cache_dir = tmp_path / ".cache"
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=engine, cache_dir=cache_dir)
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=engine, collection="devops_rag", cache_dir=cache_dir
+    )
 
     with pytest.raises(EmbeddingsError) as raised:
         indexer.index_workspace(tmp_path, visibility="public")
-    retry = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir).index_workspace(
-        tmp_path, visibility="public"
-    )
+    retry = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=cache_dir
+    ).index_workspace(tmp_path, visibility="public")
 
     assert raised.value.details["model"] == engine.model
     assert (retry["indexed_files"], retry["skipped_files"]) == (1, 0)
@@ -185,13 +187,17 @@ def test_a_batch_that_fails_each_try_is_skipped_and_the_run_exits_75_naming_its_
     embedder.batch_size = 1
     tries = _fail_on_batch(embedder, 2, status=status)
     cache_dir = tmp_path / ".cache"
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=cache_dir
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
     stored_after_failure = _code_files(qdrant)
     embedder.before_embed = None
-    resumed = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
+    resumed = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=cache_dir
+    )
     result = resumed.index_workspace(tmp_path, force=False, visibility="public")
 
     error = exc_info.value
@@ -215,7 +221,9 @@ def test_a_batch_whose_input_the_endpoint_refuses_is_skipped_with_no_retry(
     _three_files(tmp_path)
     embedder.batch_size = 1
     tries = _fail_on_batch(embedder, number, status=status, transient=False)
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -238,7 +246,9 @@ def test_two_refused_batches_before_an_embedded_batch_end_the_run(
     _three_files(tmp_path)
     embedder.batch_size = 1
     requests = _fail_each_batch(embedder, 400)
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -254,7 +264,9 @@ def test_a_batch_that_the_retry_embeds_is_indexed(
     _three_files(tmp_path)
     embedder.batch_size = 1
     tries = _fail_on_batch(embedder, 2, failures=1)
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     result = indexer.index_workspace(tmp_path, visibility="public")
 
@@ -262,16 +274,18 @@ def test_a_batch_that_the_retry_embeds_is_indexed(
     assert _code_files(qdrant) == {"file_a.py", "file_b.py", "file_c.py"}
 
 
-def test_a_skipped_code_batch_does_not_stop_the_docs_collection(
+def test_a_skipped_code_batch_does_not_stop_the_docs_that_follow_it(
     tmp_path: Path, qdrant: Any, embedder: Any, clock: Any
 ) -> None:
-    """The symptom of #6717: a code batch that timed out ended the run before the docs phase, so
-    `devops_docs` stayed empty."""
+    """The symptom of #6717: a code batch that timed out ended the run before the docs, so no
+    document was stored."""
     _files(tmp_path, 2)
     (tmp_path / "guide.md").write_text("# Guide\n\nRun the app.\n", encoding="utf-8")
     embedder.batch_size = 1
     _fail_files(embedder, _time_out("b", status=None))
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -297,7 +311,9 @@ def test_a_transient_failure_of_the_first_batch_ends_the_run(
     _three_files(tmp_path)
     embedder.batch_size = 1
     requests = _fail_files(embedder, _time_out("a", "b", "c", status=status))
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -316,7 +332,9 @@ def test_three_batches_in_a_row_that_fail_end_the_run(
     _files(tmp_path, 6)
     embedder.batch_size = 1
     requests = _fail_files(embedder, _time_out("b", "c", "d", "e", "f"))
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -339,7 +357,9 @@ def test_a_batch_that_the_endpoint_answers_sets_the_count_of_failed_batches_to_0
     if between == "refused":
         errors["file_d"] = _reply_error(400, transient=False)
     _fail_files(embedder, errors)
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -360,7 +380,9 @@ def test_a_permanent_failure_ends_the_run_with_no_retry(
     _three_files(tmp_path)
     embedder.batch_size = 1
     requests = _fail_each_batch(embedder, status)
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, visibility="public")
@@ -388,7 +410,9 @@ def _interrupted_index(tmp_path: Path, qdrant: Any, embedder: Any) -> tuple[Path
     embedder.batch_size = 1
     _fail_on_batch(embedder, 3)
     cache_dir = tmp_path / ".cache"
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=cache_dir
+    )
     with pytest.raises(EmbeddingsError) as raised:
         indexer.index_workspace(tmp_path, project="p", visibility="public")
     assert raised.value.error_code == "EMBEDDINGS_ERROR"
@@ -397,7 +421,9 @@ def _interrupted_index(tmp_path: Path, qdrant: Any, embedder: Any) -> tuple[Path
 
 
 def _resume(tmp_path: Path, qdrant: Any, embedder: Any, cache_dir: Path) -> WorkspaceIndexer:
-    resumed = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=cache_dir)
+    resumed = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=cache_dir
+    )
     resumed.index_workspace(tmp_path, project="p", visibility="public")
     return resumed
 

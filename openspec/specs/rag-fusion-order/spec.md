@@ -13,16 +13,16 @@ Defines final RAG retrieval hit ordering so reciprocal-rank hybrid fusion sets t
 - **WHEN** a hybrid query runs with `hybrid=True` over a fixed candidate hit set
 - **THEN** the returned hits follow the fused order without weighted-score resorting
 
-### Requirement: No weighted reranker in the source
-The module `devops_cli.ai.rag.reranker` SHALL hold no `SearchReranker` attribute and `devops_cli.config.defaults` SHALL hold no `DEFAULT_RERANKER_` or `DEFAULT_RANKER_` attribute.
-
-#### Scenario: The reranker names are absent
-- **WHEN** a test imports `devops_cli.ai.rag.reranker` and `devops_cli.config.defaults`
-- **THEN** `SearchReranker` and any `DEFAULT_RERANKER_` / `DEFAULT_RANKER_` constants are absent
-
 ### Requirement: Retriever takes no rerank flag
 `SemanticRetriever` SHALL NOT accept `rerank` or `reranker` parameters and SHALL keep `hybrid`.
 
 #### Scenario: Retriever refuses rerank
 - **WHEN** a caller passes `rerank=True` or `reranker=...`
 - **THEN** Python raises `TypeError` while `hybrid=True` without `rerank` succeeds
+
+### Requirement: A search result holds its chunk and its score only
+`SearchResult` SHALL hold the fields `chunk` and `score` and no other field. The `score` SHALL be the fused score of the hybrid search, and no weighted score SHALL stand beside it.
+
+#### Scenario: The fields of a result
+- **WHEN** a test reads `SearchResult.model_fields`
+- **THEN** the names are `chunk` and `score`

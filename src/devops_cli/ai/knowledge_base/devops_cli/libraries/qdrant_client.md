@@ -4,7 +4,7 @@ applies_to:
 sources:
   - "https://qdrant.tech/documentation/"
   - "https://github.com/qdrant/qdrant-client-python"
-reviewed: "2026-10-15"
+reviewed: "2026-12-13"
 tags:
   - "qdrant"
   - "rag"
@@ -29,7 +29,7 @@ tags:
 **Qdrant Client** is the official Python client library for Qdrant, a high-performance vector search engine written in Rust. It supports dense vector indexing, exact and Approximate Nearest Neighbors (ANN) via HNSW (Hierarchical Navigable Small World), payload filtering, and remote server connections.
 
 In `devops-cli`:
-- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index.
+- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index. One collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), holds the chunks of every repository, with the named vectors `dense` and `bm25`.
 - **Knowledge Base Indexing**: Chunks and embeds repository documentation, architecture guides, and code symbols for semantic retrieval during code reviews.
 - **Server Connection**: Connects to a Qdrant server by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
 
@@ -48,10 +48,13 @@ In `devops-cli`:
 
 ## 4. Key Concepts & Core Patterns
 
-1. **Collections**: Named vector spaces configured with distance metrics (e.g. `Distance.COSINE`, `Distance.DOT`).
-2. **PointStruct**: Represents a document chunk with unique ID, dense embedding vector (`list[float]`), and metadata payload (`path`, `text`, `category`).
-3. **Payload Filtering**: Combines semantic similarity with structured metadata filters (e.g., filter by file extension or document category).
-4. **Server Connection**: `QdrantClient(url=settings.qdrant.url)`
+1. **Collections**: Named vector spaces. `devops_rag` has a named dense vector `dense` (cosine distance) and a named sparse vector `bm25` (the `IDF` modifier). The server builds the BM25 vector from the text of a chunk.
+2. **PointStruct**: Represents a document chunk with a unique ID, its named vectors, and a metadata payload (`file_path`, `content`, `project_name`, `visibility`, `category`).
+3. **Payload Filtering**: Combines semantic similarity with structured metadata filters. A `Filter` holds `must`, `should` and `must_not` lists. A payload index of the keyword type on a field makes its filter fast.
+4. **Query API**: `query_points` is the one search call. `QdrantClient` has no `search`, `recommend` or `discover` method in `qdrant-client` 1.20. A `Prefetch` runs one sub-query, and a fusion query such as `RrfQuery` merges the ranked lists of the prefetches on the server.
+5. **Filter Placement**: In a fusion query, the filter goes inside each `Prefetch`. Qdrant merges the root filter with the filter of each prefetch. It concatenates the `should` lists of the two, so two flat `should` groups join by OR (qdrant/qdrant#10594). Put an access rule that uses `should` inside a `must` of its own. A nested group joins by AND, and the root of the fusion query holds no `should`.
+6. **Facet**: `facet` counts the points of each value of a keyword field, so a list of distinct values needs no scan of every point.
+7. **Server Connection**: `QdrantClient(url=settings.qdrant.url)`
 
 ---
 
@@ -59,40 +62,79 @@ In `devops-cli`:
 
 ### Indexing Document Chunks in Qdrant
 ```python
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams, PointStruct
+from qdrant_client import QdrantClient, models
 
-client = QdrantClient(url="http://example.internal:6333")
-collection_name = "knowledge_base"
+client = QdrantClient(url="https://qdrant.example.com:6333")
+collection_name = "devops_rag"
 
-# Create collection if absent
+# Create the collection if absent: a dense vector and a sparse BM25 vector.
 if not client.collection_exists(collection_name):
     client.create_collection(
         collection_name=collection_name,
-        vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+        vectors_config={"dense": models.VectorParams(size=1024, distance=models.Distance.COSINE)},
+        sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
+    client.create_payload_index(collection_name, "visibility", models.PayloadSchemaType.KEYWORD)
 
-# Upsert vector points
-points = [
-    PointStruct(
-        id=1,
-        vector=[0.05] * 384,
-        payload={"file": "docs/architecture.md", "text": "Microservice topology..."},
-    )
-]
-client.upsert(collection_name=collection_name, points=points)
+# Upsert vector points. A `Document` makes the server build the BM25 vector.
+text = "Microservice topology..."
+client.upsert(
+    collection_name=collection_name,
+    points=[
+        models.PointStruct(
+            id=1,
+            vector={
+                "dense": [0.05] * 1024,
+                "bm25": models.Document(text=text, model="qdrant/bm25"),
+            },
+            payload={
+                "file_path": "docs/architecture.md",
+                "content": text,
+                "project_name": "owner/repo",
+                "visibility": "public",
+            },
+        )
+    ],
+)
 ```
 
 ### Querying Relevant Context for Code Review
+A hybrid query merges a dense ranking and a BM25 ranking with reciprocal rank fusion (RRF). The access filter is in each prefetch. It lets the query read public points and the points of one task repository.
 ```python
-def search_knowledge_base(client: QdrantClient, query_vector: list[float], top_k: int = 3):
-    results = client.search(
-        collection_name="knowledge_base",
-        query_vector=query_vector,
+def search_knowledge_base(
+    client: QdrantClient,
+    query_vector: list[float],
+    query_text: str,
+    task_repository: str | None,
+    top_k: int = 3,
+) -> list[str]:
+    public = models.FieldCondition(key="visibility", match=models.MatchValue(value="public"))
+    allowed = [public]
+    if task_repository:
+        allowed.append(
+            models.FieldCondition(
+                key="project_name", match=models.MatchValue(value=task_repository)
+            )
+        )
+    access = models.Filter(must=[models.Filter(should=allowed)])
+    response = client.query_points(
+        collection_name="devops_rag",
+        prefetch=[
+            models.Prefetch(query=query_vector, using="dense", limit=100, filter=access),
+            models.Prefetch(
+                query=models.Document(text=query_text, model="qdrant/bm25"),
+                using="bm25",
+                limit=100,
+                filter=access,
+            ),
+        ],
+        query=models.RrfQuery(rrf=models.Rrf(k=61)),
         limit=top_k,
+        with_payload=["file_path", "content"],
     )
-    return [hit.payload["text"] for hit in results if hit.payload]
+    return [point.payload["content"] for point in response.points if point.payload]
 ```
+A fused RRF score has no absolute meaning, so the query sets no `score_threshold`. A query on a collection that a Qdrant server does not hold raises `UnexpectedResponse` with status 404. devops-cli turns that status into `QdrantCollectionNotFoundError`. A caller reads that error as no index. A caller reads an empty `points` list as no match.
 
 ---
 
@@ -101,3 +143,8 @@ def search_knowledge_base(client: QdrantClient, query_vector: list[float], top_k
 1. **Lazy Client Initialization**: Import `qdrant_client` only inside RAG command paths to keep general CLI cold-start latency low.
 2. **Cache Directory Isolation**: Local index cache lives under `.data/rag/` and is ignored by git.
 3. **Connection Handling**: Handle network and connection exceptions gracefully if the Qdrant service is unreachable.
+4. **Scope by Filter, Inside Each Prefetch**: The task repository comes from the run and never from a model or a tool argument. A check after the search drops private hits after Qdrant ranked them, so it is no boundary.
+5. **Ask for What You Read**: Set `limit` to the number of results that you use, and name the payload fields that you read in `with_payload`.
+6. **Keep "No Index" Apart from "No Match"**: An error status is an error, and an empty list is an answer. Do not turn a failed search into an empty list. Decide that a collection does not exist on the HTTP 404 status, and never on the words of the answer: an answer 400 or 500 can hold the words "not found". The local mode of the client has no status. It raises a `ValueError` with those words, so a scroll of devops-cli accepts that exact class.
+7. **Let a Failed Write Raise**: `set_payload` of devops-cli raises `QdrantCollectionNotFoundError` on HTTP 404 and `QdrantClientError` on any other failure. A write that hides its failure leaves points with the wrong `visibility`. A failed read of the project state raises `QdrantClientError` too, and a missing collection gives an empty state.
+8. **Name the Limit of a Facet**: `facet` returns at most `limit` values. Pass a limit that is larger than the count of values that you expect, and log a warning when the answer reaches the limit.
