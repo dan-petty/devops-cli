@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.8](https://github.com/dan-petty/devops-cli/compare/v0.340.7...v0.340.8) (2026-12-13)
+
+
+### Bug Fixes
+
+* **config:** refuse an unknown reasoning_effort at load ([#9638](https://github.com/dan-petty/devops-cli/issues/9638)) ([1c3f887](https://github.com/dan-petty/devops-cli/commit/1c3f8878c651f63dca40ad35f89629b20bcd7db3))
+* **k8s:** keep the pv-migrate failure reason in volume move ([#9633](https://github.com/dan-petty/devops-cli/issues/9633)) ([081f02c](https://github.com/dan-petty/devops-cli/commit/081f02ce5d1748c782565fdf2b2cfaad79fa83c8))
+* **monitoring:** give 5 product metrics a series at start ([#9647](https://github.com/dan-petty/devops-cli/issues/9647)) ([3f34d25](https://github.com/dan-petty/devops-cli/commit/3f34d2521977c43003b7f413a4285b107fd975eb))
+* **roadmap:** classify shell exits and size Coder tool answers ([#9652](https://github.com/dan-petty/devops-cli/issues/9652)) ([6410469](https://github.com/dan-petty/devops-cli/commit/6410469d26b177387300245a834dec8678aad696))
+
 ## [0.340.7](https://github.com/dan-petty/devops-cli/compare/v0.340.6...v0.340.7) (2026-12-13)
 
 
