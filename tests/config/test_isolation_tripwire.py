@@ -27,6 +27,7 @@ from tests.support.workspace_tripwire import (
     evaluate_workspace_tripwire,
     find_location_leaks,
     get_git_tracked_files,
+    pytest_runtest_setup,
     pytest_sessionfinish,
     pytest_sessionstart,
     pytest_terminal_summary,
@@ -408,6 +409,69 @@ def test_check_tracked_diff_compares_content_in_a_linked_worktree(
     )
 
 
+def _snapshot_of(repo_root: Path, rel_path: str) -> dict[str, tuple[int, int]]:
+    """The stamp of `rel_path` under `repo_root`, as the session start snapshots it."""
+    stamp = (repo_root / rel_path).stat()
+    return {rel_path: (stamp.st_mtime_ns, stamp.st_size)}
+
+
+def _write_tracked_fixture(repo_root: Path) -> Path:
+    """A tracked file under `tests/fixtures/`, which a record run may change (#9510)."""
+    fixture = repo_root / "tests" / "fixtures" / "recorded.json"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text('{"version": 1}\n', encoding="utf-8")
+    return fixture
+
+
+def test_check_tracked_diff_skips_a_fixture_of_a_record_run(tmp_path: Path) -> None:
+    """A record test rewrites the tracked fixture that it records, so the tripwire reports no
+    change of a file under `tests/fixtures/` in a record run (#9510)."""
+    fixture = _write_tracked_fixture(tmp_path)
+    snapshot = _snapshot_of(tmp_path, "tests/fixtures/recorded.json")
+
+    fixture.write_text('{"version": 2}\n', encoding="utf-8")
+
+    assert check_tracked_diff(tmp_path, snapshot, record_run=True) == []
+
+
+def test_check_tracked_diff_skips_a_removed_fixture_of_a_record_run(tmp_path: Path) -> None:
+    """`write_all` of the git recorder removes a transcript that the record no longer holds, so
+    the tripwire reports no removal of a file under `tests/fixtures/` in a record run (#9510)."""
+    fixture = _write_tracked_fixture(tmp_path)
+    snapshot = _snapshot_of(tmp_path, "tests/fixtures/recorded.json")
+
+    fixture.unlink()
+
+    assert check_tracked_diff(tmp_path, snapshot, record_run=True) == []
+
+
+def test_check_tracked_diff_reports_a_source_file_of_a_record_run(tmp_path: Path) -> None:
+    """A record run may change only the fixture tree, so a changed source file still fails it
+    (#9510)."""
+    source = tmp_path / "source_mod.py"
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    snapshot = _snapshot_of(tmp_path, "source_mod.py")
+
+    source.write_text("VALUE = 2\n", encoding="utf-8")
+
+    assert check_tracked_diff(tmp_path, snapshot, record_run=True) == [
+        "source_mod.py (modified by tests)"
+    ]
+
+
+def test_check_tracked_diff_reports_a_fixture_of_a_normal_run(tmp_path: Path) -> None:
+    """A run that starts no record test fails on a changed fixture, so a normal test cannot write
+    the record of a recorder (#9510)."""
+    fixture = _write_tracked_fixture(tmp_path)
+    snapshot = _snapshot_of(tmp_path, "tests/fixtures/recorded.json")
+
+    fixture.write_text('{"version": 2}\n', encoding="utf-8")
+
+    assert check_tracked_diff(tmp_path, snapshot, record_run=False) == [
+        "tests/fixtures/recorded.json (modified by tests)"
+    ]
+
+
 def test_check_forbidden_test_paths_detects_test_artifacts(tmp_path: Path) -> None:
     """Verify check_forbidden_test_paths identifies test artifacts created in project root."""
     repo_dir = tmp_path / "custom_repo"
@@ -483,6 +547,83 @@ def test_session_hooks_lifecycle(tmp_path: Path) -> None:
         pytest.ExitCode.TESTS_FAILED,
         ["config.yaml (deleted by tests)"],
     )
+
+
+def test_session_finish_passes_a_record_run_that_changed_only_a_fixture(tmp_path: Path) -> None:
+    """A session that started a record test, which writes the marker under the run's temporary
+    root, keeps its exit status when the only tracked change is a fixture (#9510)."""
+    repo_dir = tmp_path / "record_repo"
+    fixture = _write_tracked_fixture(repo_dir)
+    tracked_snapshot = _snapshot_of(repo_dir, "tests/fixtures/recorded.json")
+    basetemp = tmp_path / "run"
+    basetemp.mkdir()
+    (basetemp / ".record_run").touch()
+    config = SimpleNamespace(
+        _tripwire_basetemp=basetemp,
+        _tripwire_snapshot={
+            "repo_root": repo_dir,
+            "config_state": None,
+            "tracked_snapshot": tracked_snapshot,
+        },
+    )
+    fixture.write_text('{"version": 2}\n', encoding="utf-8")
+    session = SimpleNamespace(exitstatus=0, config=config)
+
+    pytest_sessionfinish(session, 0)  # type: ignore[arg-type]
+
+    assert (getattr(config, "_tripwire_failures", []), session.exitstatus) == ([], 0)
+
+
+def test_record_setup_writes_the_marker_of_the_run(tmp_path: Path) -> None:
+    """The setup of a test with the `record` mark writes the marker in the run's temporary root,
+    which the tripwire reads at the session finish (#9510)."""
+    item = SimpleNamespace(
+        config=SimpleNamespace(_tripwire_basetemp=tmp_path),
+        get_closest_marker=lambda name: pytest.mark.record,
+    )
+
+    pytest_runtest_setup(item)  # type: ignore[arg-type]
+
+    assert (tmp_path / ".record_run").exists()
+
+
+def test_record_setup_writes_no_marker_without_a_temporary_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A config that holds no temporary root writes no marker, so the record skip stays off, as
+    the worker-home check is (#9510)."""
+    monkeypatch.chdir(tmp_path)
+    item = SimpleNamespace(
+        config=SimpleNamespace(), get_closest_marker=lambda name: pytest.mark.record
+    )
+
+    pytest_runtest_setup(item)  # type: ignore[arg-type]
+
+    assert list(tmp_path.rglob(".record_run")) == []
+
+
+def test_session_finish_fails_a_fixture_of_a_run_with_no_temporary_root(tmp_path: Path) -> None:
+    """A run whose config holds no temporary root reports the changed fixture, because the record
+    skip is off when no marker can be read (#9510)."""
+    repo_dir = tmp_path / "record_repo"
+    fixture = _write_tracked_fixture(repo_dir)
+    tracked_snapshot = _snapshot_of(repo_dir, "tests/fixtures/recorded.json")
+    config = SimpleNamespace(
+        _tripwire_snapshot={
+            "repo_root": repo_dir,
+            "config_state": None,
+            "tracked_snapshot": tracked_snapshot,
+        }
+    )
+    fixture.write_text('{"version": 2}\n', encoding="utf-8")
+    session = SimpleNamespace(exitstatus=0, config=config)
+
+    pytest_sessionfinish(session, 0)  # type: ignore[arg-type]
+
+    assert (
+        getattr(config, "_tripwire_failures", []),
+        session.exitstatus,
+    ) == (["tests/fixtures/recorded.json (modified by tests)"], pytest.ExitCode.TESTS_FAILED)
 
 
 def test_terminal_summary_reporting() -> None:
@@ -709,3 +850,84 @@ def test_it(snapshot):
     assert "TRIPWIRE FAILURE: Workspace mutated during test run" in with_other_mod.stdout.str()
     assert "source_mod.py (modified by tests)" in with_other_mod.stdout.str()
     assert "__snapshots__/test_snap.ambr" not in with_other_mod.stdout.str()
+
+
+_RECORD_INI = """[pytest]
+markers =
+    record: live fixture recording tests
+"""
+
+
+def _run_pytester_record(pytester: pytest.Pytester, *extra: str) -> pytest.RunResult:
+    """Run a pytester test in a subprocess with xdist loaded, since only a real worker process
+    carries the `record` mark to the controller's tripwire (#9510)."""
+    return pytester.runpytest_subprocess(
+        "-o",
+        f"pythonpath={REPO_ROOT}",
+        "-o",
+        "asyncio_default_fixture_loop_scope=function",
+        "-p",
+        "no:cov",
+        "-p",
+        "no:hypothesis",
+        "-p",
+        "no:logfire",
+        "-p",
+        "no:pytest_logfire",
+        "-p",
+        "no:randomly",
+        *extra,
+    )
+
+
+def _record_pytester_repo(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source: str
+) -> None:
+    """A committed repository with a tracked fixture under `tests/fixtures/` and one test that
+    rewrites it (#9510)."""
+    fixture = pytester.path / "tests" / "fixtures" / "recorded.json"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text('{"version": 1}\n', encoding="utf-8")
+    pytester.makeini(_RECORD_INI)
+    pytester.makepyfile(test_record=source)
+    _init_git_pytester(pytester, monkeypatch, tmp_path)
+
+
+def _fixture_writer_source(*, record: bool) -> str:
+    """The source of a test that rewrites the committed fixture, with the `record` mark when
+    `record` is set (#9510)."""
+    decorator = "@pytest.mark.record\n" if record else ""
+    return (
+        "import pytest\nfrom pathlib import Path\n\n\n"
+        f"{decorator}def test_writes_the_fixture():\n"
+        "    Path('tests/fixtures/recorded.json').write_text('{\"version\": 2}\\n', "
+        "encoding='utf-8')\n"
+    )
+
+
+@pytest.mark.live("python")
+def test_a_record_test_that_writes_a_tracked_fixture_passes_the_tripwire(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A record test rewrites the tracked fixture that it records, which the tripwire allows in a
+    record run, so the session exits 0 with no failure line. The run takes one real xdist worker,
+    because the worker is the process that reads the mark of the test (#9510)."""
+    _record_pytester_repo(pytester, monkeypatch, tmp_path, _fixture_writer_source(record=True))
+
+    res = _run_pytester_record(pytester, "-m", "record", "-n", "1")
+
+    assert (res.ret, "TRIPWIRE FAILURE" in res.stdout.str()) == (pytest.ExitCode.OK, False)
+
+
+@pytest.mark.live("python")
+def test_a_normal_test_that_writes_a_tracked_fixture_fails_the_tripwire(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A run that starts no record test fails on the fixture that a test rewrites, so the skip of
+    a record run covers no normal run (#9510)."""
+    _record_pytester_repo(pytester, monkeypatch, tmp_path, _fixture_writer_source(record=False))
+
+    res = _run_pytester_record(pytester, "-n", "1")
+
+    assert res.ret == pytest.ExitCode.TESTS_FAILED
+    assert "tests/fixtures/recorded.json (modified by tests)" in res.stdout.str()
