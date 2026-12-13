@@ -1188,6 +1188,7 @@ class DockerCommandHelp:
 class GrafanaCommandHelp:
     app: str = "Grafana dashboard and alert management."
     lint_path: str = "Dashboard JSON files or directories to lint. Default: monitoring/dashboards of the environment tree, and dashboards of the product base k8s/devops when the current repository holds it."
+    lint_live: str = "Read the label names of each devops_cli_ metric from Prometheus and report each `=` or `=~` matcher on a label that the metric does not have. Needs prometheus.url. Sends no request under --dry-run."
     dashboards: str = "Manage Grafana dashboards."
     search: str = "Search Grafana dashboards and folders by query string."
     datasources: str = "Inspect Grafana datasources."
