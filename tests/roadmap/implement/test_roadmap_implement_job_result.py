@@ -320,6 +320,7 @@ def test_implement_job_result_logs_model_route_and_input_token_percentiles(
         models=2,
         input_tokens_p50=3000,
         input_tokens_max=8000,
+        cost_usd_micros=4200,
     ).model_dump(exclude_none=True)
     tools_payload["class"] = tools_payload.pop("error_class")
     store.set_field(
@@ -346,10 +347,12 @@ def test_implement_job_result_logs_model_route_and_input_token_percentiles(
         line["models"],
         line["input_tokens_p50"],
         line["input_tokens_max"],
+        line["cost_usd_micros"],
     ) == (
         "deepseek-v4.1-flash-1017",
         "openrouter/deepseek/deepseek-v4.1-flash-1017",
         "2",
         "3000",
         "8000",
+        "4200",
     )
