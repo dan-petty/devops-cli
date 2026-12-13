@@ -32,6 +32,9 @@ None.
 
 ### Modified Capabilities
 
+- `roadmap-implement-runner`: the requirement "A lost run of a runner Job gets its next attempt
+  only from its row" says that a lost `docs-audit` Job gets a new attempt from the weekly
+  CronWorkflow, or from the next push after the Job is gone.
 - `docs-audit-schedule`: the requirement "Docs push webhook launches one DOCS_AUDIT runner Job"
   changes to at most one Job of a repository, and a new requirement fixes the docs-audit push Job
   name to the repository.
@@ -45,7 +48,8 @@ None.
   `tests/roadmap/test_roadmap_job_probe.py` (a new test: the docs-audit probe name differs from
   the push Job name). No change to `tests/roadmap/test_runner_unit_args.py`; it calls the builder
   with no head.
-- Documents: `docs/ROUTINE_TASKS.md` (the push trigger text).
+- Documents: `docs/ROUTINE_TASKS.md` (the push trigger text) and `docs/CLUSTER.md` (**A lost
+  run**: after a lost run, the next push gets a new Job only when the old Job is gone).
 - No dependency, manifest or cluster change. The Job size stays `RUNNER_SIZES[0]`.
 
 ## Feasibility
