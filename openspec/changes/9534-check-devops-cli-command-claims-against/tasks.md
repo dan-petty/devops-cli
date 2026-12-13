@@ -10,7 +10,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `src
 - [ ] 1.2 Add `check_commands: bool = True` as a keyword-only parameter of `collect_claim_groups` (`src/devops_cli/roadmap/steps/docs_audit_claims.py:341`) and `_audit_span` (`:276`), forward it from the loop at `:373`, and make `_audit_span` return `[]` for a `_DEVOPS_CMD_RE` span when the flag is false, before the `describe_unresolved_references` call at `:289`. Keep the default `True`, so each existing caller keeps the runner resolver.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k "claims_skip_command_spans or claims_resolve_command_spans"`
 
-- [ ] 1.3 In `_collect_groups` (`src/devops_cli/roadmap/steps/docs_audit.py:668`), compute `holds_cli = (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir()` once. Call `collect_claim_groups(repo, clone_dir, markdown_files, check_commands=False)` when `holds_cli` is true, and `collect_claim_groups(repo, clone_dir, markdown_files)` otherwise. Use `holds_cli` for the `if` at `:678` too, and keep the order of the groups.
+- [ ] 1.3 In `_collect_groups` (`src/devops_cli/roadmap/steps/docs_audit.py:671`), compute `holds_cli = (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir()` once. Call `collect_claim_groups(repo, clone_dir, markdown_files, check_commands=False)` when `holds_cli` is true, and `collect_claim_groups(repo, clone_dir, markdown_files)` otherwise. Use `holds_cli` for the `if` at `:678` too, and keep the order of the groups.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k "passes_the_command_flag"`
 
 - [ ] 1.4 Run the test file and confirm every test passes.
