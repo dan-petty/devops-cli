@@ -1,24 +1,47 @@
 # promtool rule unit tests of the alert group ai-spend in
-# k8s/devops/monitoring/prometheus-rules-values.yaml (#4222). ClaudeSpendDailyHigh fires when the 24
-# hour increase of the spend of claude-sonnet-5-5 is above 15 USD. HostedSpendDailyHigh fires when
-# the 24 hour increase of the spend of all models is above 25 USD, and a local model adds 0 to the
-# counter.
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4222, #9201). The group reads two counters.
+# The gateway counter litellm_spend_metric_total holds the spend of every call through the gateway,
+# with the labels `api_provider`, `model` and `end_user`. The counter devops_cli_ai_spend_usd_total
+# holds the spend that devops-cli records, with the `provider` label: `gateway` for a gateway call
+# and the local providers for the rest. ClaudeSpendDailyHigh fires when the 24 hour increase of the
+# gateway series of claude-sonnet-5-5 is above 15 USD. HostedSpendDailyHigh fires when the 24 hour
+# increase of every gateway series plus the increase of the local devops-cli series is above 25 USD.
+# AiSpendTelemetryCoverageLow fires when the 6 hour increase of the devops-cli series of the gateway
+# calls is under 0.8 of the 6 hour increase of the gateway counter, and that increase is at least
+# 0.5 USD.
 #
 # tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
 # names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
-# series at time 0, with one sample each `interval`. The label sets are those of the counter
-# devops_cli_ai_spend_usd_total: `job` and `instance` from the resource, and the attributes `model`,
-# `operation`, `provider` and `server`. Each test evaluates at 24h, the end of the window.
+# series at time 0, with one sample each `interval`. The daily cases evaluate at 24h, the end of the
+# window, and the coverage cases at the 2nd and the 3rd hour of their 6 hour window.
 rule_files:
   - ai_spend.rules.yaml
 
 evaluation_interval: 1h
 
 tests:
-  - name: A Claude spend of 1 USD per hour fires
+  - name: A Claude spend of 16 USD in 24 hours fires the Claude alert only
     interval: 1h
     input_series:
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
+        values: '0+0.6666666667x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ClaudeSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 16.00 USD"
+              description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+      - eval_time: 24h
+        alertname: HostedSpendDailyHigh
+        exp_alerts: []
+
+  - name: A Claude spend of 1 USD per hour fires the Claude alert only
+    interval: 1h
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
         values: '0+1x24'
     alert_rule_test:
       - eval_time: 24h
@@ -33,27 +56,12 @@ tests:
         alertname: HostedSpendDailyHigh
         exp_alerts: []
 
-  - name: A normal day of 5.59 USD stays quiet
-    interval: 1h
-    input_series:
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
-        values: '0+0.233x24'
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="qwen3.8:27b", operation="chat", provider="gateway"}'
-        values: '0x24'
-    alert_rule_test:
-      - eval_time: 24h
-        alertname: ClaudeSpendDailyHigh
-        exp_alerts: []
-      - eval_time: 24h
-        alertname: HostedSpendDailyHigh
-        exp_alerts: []
-
   - name: A counter that resets in the window keeps the sum of the increases
     interval: 1h
     input_series:
-      # 10 USD, a pod restart (the counter starts at 0 again), then 13 USD. The last value minus the
-      # first value is under 15 USD, so only the sum of the increases fires the alert.
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
+      # 10 USD, a restart of the gateway (the counter starts at 0 again), then 13 USD. The last value
+      # minus the first value is under 15 USD, so only the sum of the increases fires the alert.
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
         values: '0+1x10 0+1x13'
     alert_rule_test:
       - eval_time: 24h
@@ -68,13 +76,13 @@ tests:
         alertname: HostedSpendDailyHigh
         exp_alerts: []
 
-  - name: A workstation and the Service add up
+  - name: Two callers of 11 USD add up
     interval: 1h
     input_series:
-      - series: 'devops_cli_ai_spend_usd_total{job="devops-cli", instance="workstation", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
-        values: '0+0.45x24'
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
-        values: '0+0.45x24'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
+        values: '0+0.4583333333x24'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="devops-cli"}'
+        values: '0+0.4583333333x24'
     alert_rule_test:
       - eval_time: 24h
         alertname: ClaudeSpendDailyHigh
@@ -82,16 +90,31 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
-              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 21.60 USD"
+              summary: "The spend of claude-sonnet-5-5 in the last 24 hours is 22.00 USD"
               description: "The hosted calls of claude-sonnet-5-5 cost more than 15 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+
+  - name: A normal day of 5.59 USD stays quiet
+    interval: 1h
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
+        values: '0+0.2329166667x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
+        values: '0+0.2329166667x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ClaudeSpendDailyHigh
+        exp_alerts: []
       - eval_time: 24h
         alertname: HostedSpendDailyHigh
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: AiSpendTelemetryCoverageLow
         exp_alerts: []
 
   - name: Another hosted model of 30 USD fires only the hosted alert
     interval: 1h
     input_series:
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="gemini-3-pro", operation="chat", provider="gateway"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="google", model="gemini-3-pro", end_user="roadmap-service"}'
         values: '0+1.25x24'
     alert_rule_test:
       - eval_time: 24h
@@ -106,10 +129,47 @@ tests:
         alertname: ClaudeSpendDailyHigh
         exp_alerts: []
 
-  - name: No series stays quiet
+  - name: 26 USD in the gateway counter with no devops-cli series fires the hosted alert
     interval: 1h
     input_series:
-      - series: 'devops_cli_ai_requests_total{job="roadmap-service"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-stage"}'
+        values: '0+1.0833333333x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: HostedSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The spend of the hosted models in the last 24 hours is 26.00 USD"
+              description: "The hosted calls of all models cost more than 25 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+
+  - name: A local call adds to the gateway spend
+    interval: 1h
+    input_series:
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="google", model="gemini-3-pro", end_user="roadmap-service"}'
+        values: '0+0.875x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="qwen3.8:27b", operation="chat", provider="ollama"}'
+        values: '0+0.1875x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-stage", instance="roadmap-stage", model="qwen3.8:27b", operation="chat", provider="ollama"}'
+        values: '0+0.1875x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: HostedSpendDailyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The spend of the hosted models in the last 24 hours is 30.00 USD"
+              description: "The hosted calls of all models cost more than 25 USD in the last 24 hours. Read the cost page of the AI spend dashboard, find the caller by the `end_user` label, and stop the job (k8s/README.md, Alerting)."
+      - eval_time: 24h
+        alertname: ClaudeSpendDailyHigh
+        exp_alerts: []
+
+  - name: No spend series stays quiet
+    interval: 1h
+    input_series:
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway"}'
         values: '0+1x24'
     alert_rule_test:
       - eval_time: 24h
@@ -117,4 +177,57 @@ tests:
         exp_alerts: []
       - eval_time: 24h
         alertname: HostedSpendDailyHigh
+        exp_alerts: []
+      - eval_time: 24h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts: []
+
+  - name: Half of the gateway spend is counted after 1 hour
+    interval: 1h
+    input_series:
+      # 2 USD of gateway spend over 6 hours, and 1 USD of it in the devops-cli counter: a ratio of
+      # 0.5. The gateway increase passes 0.5 USD at the 2nd hour, and the rule waits 1 hour.
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-service"}'
+        values: '0+0.3333333333x24'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", instance="roadmap-service", model="claude-sonnet-5-5", operation="chat", provider="gateway"}'
+        values: '0+0.1666666667x24'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
+              description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
+
+  - name: The devops-cli series is absent
+    interval: 1h
+    input_series:
+      # 2 USD of gateway spend over 6 hours and no devops-cli series, so the numerator is 0.
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-stage"}'
+        values: '0+0.3333333333x24'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AiSpendTelemetryCoverageLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "The devops-cli spend counter holds under 80% of the gateway spend of the last 6 hours"
+              description: "The 6 hour increase of devops_cli_ai_spend_usd_total with provider gateway is under 0.8 of the 6 hour increase of the gateway counter litellm_spend_metric_total, and the gateway spent at least 0.5 USD. The devops-cli series of a path is missing or lags. Read the counter by the provider and job labels, and the stage path that #9034 fixed (k8s/README.md, Alerting)."
+
+  - name: A small gateway spend of 0.3 USD stays quiet
+    interval: 1h
+    input_series:
+      # 0.1 USD per hour, so the 6 hour window holds 0.3 USD at the 3rd hour: under the 0.5 USD
+      # floor of the rule, and no devops-cli series.
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="anthropic", model="claude-sonnet-5-5", end_user="roadmap-stage"}'
+        values: '0+0.1x24'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: AiSpendTelemetryCoverageLow
         exp_alerts: []
