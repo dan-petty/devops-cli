@@ -703,7 +703,10 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
             "with no such count leaves it out (#8205). The agent run of the three-container Job "
             "is one plan call, whatever its count of model requests, so a staged attempt with no "
             "fix round is a first pass. An attempt that starts from a kept plan has no "
-            "`plan_calls` (#5166)."
+            "`plan_calls` (#5166). The line of an agent run that the spend ledger counted holds "
+            "`cost_usd_micros`, `models`, `input_tokens_p50`, `input_tokens_max`, `model` and "
+            "`route`, as the line of refine does; a run with no counted request has none of them "
+            "(#9645)."
         ),
     ),
     JobResultContract(
@@ -714,7 +717,9 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
             "`repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop). "
             "A `stopped` line names `step` (the key of the step, such as `pull_request`) and "
             "`error` (the class name of the error), or `none` for a stop that the runner did not "
-            "record (#9275)."
+            "record (#9275). When the runner counted the cost of the run, the line also holds "
+            "`cost_usd_micros`, next to `models`, `input_tokens_p50`, `input_tokens_max`, "
+            "`model` and `route` (#9645)."
         ),
     ),
     JobResultContract(
