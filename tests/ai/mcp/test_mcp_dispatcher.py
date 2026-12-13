@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import sys
+import threading
 
 import pytest
 from fastmcp import Client
@@ -14,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_DEVOPS_CLI_ENTRY_MODULE,
     CONST_MCP_EXPOSURE_TABLE,
 )
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
@@ -95,6 +98,27 @@ def test_a_tool_argv_names_its_command_and_its_timeout_comes_from_the_exposure_t
     timeout = next(row[1] for row in CONST_MCP_EXPOSURE_TABLE if row[0] == ("config", "show"))
     words = call.argv[call.argv.index("config") :]
     assert (tuple(words[:2]), call.timeout) == (("config", "show"), timeout)
+
+
+def test_two_calls_run_at_the_same_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A slow call does not hold back a second call (#9765): each child waits on a barrier that
+    opens only when both children run, so with one command slot the barrier breaks."""
+    both_run = threading.Barrier(2, timeout=5)
+    dispatcher = SubprocessDispatcher()
+
+    def run_child(sub_args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        both_run.wait()
+        return subprocess.CompletedProcess(sub_args, 0, stdout=" ".join(sub_args), stderr="")
+
+    monkeypatch.setattr(dispatcher, "_run_child", run_child)
+    with ContextPropagatingThreadPoolExecutor(max_workers=2) as pool:
+        calls = [
+            pool.submit(dispatcher.dispatch, ["devops", "gh", "issue", "triage"]),
+            pool.submit(dispatcher.dispatch, ["devops", "k8s", "status"]),
+        ]
+        results = [call.result() for call in calls]
+
+    assert results == [(0, "gh issue triage"), (0, "k8s status")]
 
 
 def test_a_timed_out_call_returns_exit_code_124_and_names_the_tool(

@@ -304,6 +304,11 @@ CONST_MCP_LAZY_DOMAINS: Final[frozenset[str]] = frozenset(
 # MCP read bound, and `constants.py` cannot import it from `defaults.py`, which imports this module.
 CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS: Final[float] = 300.0
 CONST_MCP_ROADMAP_CONSOLIDATE_TIMEOUT_SECONDS: Final[float] = 900.0
+# The termination grace of Deployment `mcp-server` (#9765). On SIGTERM the server takes no new
+# request and waits for the calls in flight, so the grace outlasts the longest timeout of a tool
+# that a role endpoint serves (300 s) and gives 30 s for the exit. `roadmap consolidate` is in no
+# role, so its timeout of 900 s does not count.
+CONST_MCP_SERVER_STOP_GRACE_SECONDS: Final[int] = 330
 
 # Command exposure table: (command_path, timeout_seconds, read_only, format_json)
 # A role server and a client choose tools by the read-only flag. A tool whose command writes local

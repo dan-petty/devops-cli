@@ -30,6 +30,9 @@ spec:
         app.kubernetes.io/name: mcp-server
         app.kubernetes.io/part-of: devops-cli-stack
     spec:
+      # CONST_MCP_SERVER_STOP_GRACE_SECONDS: on SIGTERM the server waits for the tool calls in
+      # flight, and the longest tool of a role endpoint stops after 300 s (#9765).
+      terminationGracePeriodSeconds: 330
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -158,14 +161,16 @@ spec:
               port: 8001
             initialDelaySeconds: 5
             periodSeconds: 10
+          # DEFAULT_MCP_MAX_CONCURRENT_COMMANDS: two tool children run at once. The server holds
+          # about 355 MiB and a `gh issue triage` child about 400 MiB (#9765).
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
               ephemeral-storage: 256Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 1536Mi
               ephemeral-storage: 1Gi
       volumes:
         - name: tmp

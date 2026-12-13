@@ -176,3 +176,22 @@ def test_the_remote_transport_refuses_a_non_loopback_host_without_allow_remote(
 def test_the_token_comes_from_the_mcp_token_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", f"  {_TOKEN}\n")
     assert resolve_token() == _TOKEN
+
+
+def test_the_stop_grace_outlasts_each_tool_of_a_role_endpoint() -> None:
+    """Deployment `mcp-server` waits `CONST_MCP_SERVER_STOP_GRACE_SECONDS` for the calls in
+    flight before Kubernetes kills the pod, so each tool that a role endpoint serves must stop at
+    its own timeout first (#9765). A tool with no row of the exposure table is a tool of the
+    server module, whose longest timeout is `DEFAULT_MCP_TOOL_TIMEOUT_SECONDS`."""
+    from devops_cli.ai.mcp.roles import named_job_tools
+    from devops_cli.config.constants import (
+        CONST_MCP_EXPOSURE_TABLE,
+        CONST_MCP_SERVER_STOP_GRACE_SECONDS,
+    )
+    from devops_cli.config.defaults import DEFAULT_MCP_TOOL_TIMEOUT_SECONDS
+
+    table = {
+        "_".join(path).replace("-", "_"): timeout for path, timeout, *_ in CONST_MCP_EXPOSURE_TABLE
+    }
+    longest = max(table.get(name, DEFAULT_MCP_TOOL_TIMEOUT_SECONDS) for name in named_job_tools())
+    assert CONST_MCP_SERVER_STOP_GRACE_SECONDS > longest
