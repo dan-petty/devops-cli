@@ -23,3 +23,14 @@ An item whose check failed SHALL end its `service.item alternatives` span with `
 
 - **WHEN** the alternatives adapter checks two items inside the `service.row alternatives` span over `FakeCollector`, and the check of the first item fails
 - **THEN** the `service.item alternatives` span of the first item has `service.result` `error` and `STATUS_CODE_ERROR`, and the span of the second item has `service.result` `success` and `STATUS_CODE_OK`
+
+## MODIFIED Requirements
+
+### Requirement: Row span parent of model requests
+
+The `service.row <name>` span SHALL remain the active OpenTelemetry span while `row.runner` executes, except in the `service.item refine` span of a refine item and in the `service.item alternatives` span of an alternatives item, so child model request spans inherit the row span or the item span as their parent.
+
+#### Scenario: a refine row with a model request
+
+- **WHEN** a `refine` row executes an `LLMClient` request over `FakeCollector`
+- **THEN** the exported model request span carrying `gen_ai.usage.input_tokens` has the `service.row refine` span as its `parent_span_id`
