@@ -920,3 +920,76 @@ def test_a_run_in_mode_on_needs_the_store_and_the_edges() -> None:
             REPO, mode="on", tier=tier, store=InMemoryRoadmapStore(), edges=None
         )
     assert judge.cases == []
+
+
+_TASK_RESULT_PAIRS = {
+    ("repair", "ok"),
+    ("repair", "stopped"),
+    ("repair", "tempfail"),
+    ("repair", "off"),
+    ("consolidate", "ok"),
+    ("consolidate", "partial"),
+    ("consolidate", "tempfail"),
+    ("consolidate", "off"),
+    ("evaluate", "ok"),
+    ("evaluate", "partial"),
+    ("evaluate", "tempfail"),
+    ("evaluate", "off"),
+    ("daily", "ok"),
+    ("daily", "partial"),
+    ("daily", "stopped"),
+    ("daily", "tempfail"),
+    ("daily", "off"),
+}
+"""The (task, result) pairs that `brain_upkeep` records, a closed set (#9153)."""
+
+
+def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> None:
+    """Test first for #9153: the brain command starts a zero run counter for each of the 17
+    (task, result) pairs that it records, the last success gauge at the process start time for
+    each task of the command, and the undurable gauge at 0 for its repository."""
+    from devops_cli.roadmap import brain_audit
+
+    brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
+
+    runs = {
+        (attributes["task"], attributes["result"]): value
+        for attributes, value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+    }
+    last_success = {
+        attributes["task"]: value
+        for attributes, value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
+    }
+    undurable = {
+        attributes["repo"]: value for attributes, value in otlp.points(BRAIN_UNDURABLE_ENTRIES.name)
+    }
+
+    assert (
+        set(runs),
+        set(runs.values()),
+        set(last_success),
+        all(abs(value - NOW.timestamp()) <= 5 and value != 0 for value in last_success.values()),
+        undurable,
+    ) == (
+        _TASK_RESULT_PAIRS,
+        {0.0},
+        {"repair", "consolidate", "evaluate", "daily"},
+        True,
+        {REPO_REF.key: 0.0},
+    )
+
+
+def test_a_consolidate_run_starts_no_undurable_series(otlp: FakeCollector) -> None:
+    """Test first for #9153: only `repair` and `daily` run the repair scan, so a `consolidate`
+    command starts no undurable series and one last success series for its own task."""
+    from devops_cli.roadmap import brain_audit
+
+    brain_audit.prime_brain_task_series(REPO, "consolidate", now=NOW)
+
+    assert (
+        otlp.points(BRAIN_UNDURABLE_ENTRIES.name),
+        {
+            attributes["task"]
+            for attributes, _value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
+        },
+    ) == ([], {"consolidate"})

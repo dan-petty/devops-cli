@@ -28,6 +28,7 @@ from devops_cli.roadmap.consolidate_judge import (
 )
 from devops_cli.roadmap.stores.store import ItemField
 from tests.support.fakes.model import deterministic_embedding
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 runner = CliRunner()
@@ -163,6 +164,32 @@ def test_brain_repair_dry_run_sends_zero_requests(monkeypatch: pytest.MonkeyPatc
     assert result.exit_code == 0, result.output
     assert not called
     assert "repair" in result.output.lower()
+
+
+def test_brain_command_starts_the_task_series_before_the_task(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """Test first for #9153: `devops roadmap brain repair` starts the zero run counter of each
+    (task, result) pair before its task runs."""
+    from devops_cli.roadmap import brain_audit
+    from devops_cli.telemetry.instruments import BRAIN_TASK_RUNS_TOTAL
+
+    monkeypatch.setattr(brain_upkeep, "open_brain_tiers", lambda: ("b", "d"))
+    seen: list[set[tuple[str, str]]] = []
+
+    def _stub(repo: str, **_kw: Any) -> brain_audit.BrainRunResult:
+        seen.append(
+            {
+                (attributes["task"], attributes["result"])
+                for attributes, _value in otlp.points(BRAIN_TASK_RUNS_TOTAL.name)
+            }
+        )
+        return brain_audit.BrainRunResult(task="repair", mode="plan", result="ok")
+
+    monkeypatch.setattr(brain_upkeep, "run_repair", _stub)
+    result = runner.invoke(roadmap_app, ["brain", "repair", "--repo", "acme/widgets", "--confirm"])
+
+    assert (result.exit_code, seen) == (0, [set(brain_audit.TASK_RESULT_PAIRS)])
 
 
 def test_brain_repair_valkey_refused_exits_75(

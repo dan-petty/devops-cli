@@ -24,6 +24,7 @@ from devops_cli.lang import HELP
 from devops_cli.output import print_success, write_stdout
 from devops_cli.output.serialization import TableJsonFormat
 from devops_cli.roadmap import brain_upkeep
+from devops_cli.roadmap.brain_audit import prime_brain_task_series
 from devops_cli.roadmap.request_plan import render_dry_run
 
 if TYPE_CHECKING:
@@ -64,6 +65,7 @@ def _execute_brain_task(
         return
     _skip_scheduled_run_if_paused(skip_if_paused)
     mode: RowMode = load_settings().roadmap.brain.mode if confirm else "plan"
+    prime_brain_task_series(target, task)
     try:
         brain_tier, devops_tier = brain_upkeep.open_brain_tiers()
     except ValkeyError as exc:
