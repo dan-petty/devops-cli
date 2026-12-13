@@ -26,7 +26,7 @@ Four of the five metrics are OTLP instruments declared in `INSTRUMENTS` and sent
 
 ### Emit the gauges at start, then flush with `prime_counter`
 
-`prime_brain_task_series` emits `BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS` with the process start time for each task that the command runs, and `BRAIN_UNDURABLE_ENTRIES` with 0 for the repository. It calls `prime_counter` last, so the flush of that helper exports the gauges too. A start time, and not 0, keeps `BrainTaskLate` quiet until its 26-hour threshold.
+`prime_brain_task_series` emits `BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS` with the process start time for each task that the command runs, and `BRAIN_UNDURABLE_ENTRIES` with 0 for the repository. It calls `prime_counter` last, so the flush of that helper exports the gauges too. A start time, and not 0, keeps `BrainTaskLate` quiet until its 26-hour threshold. The command sets the gauges only after it opens the Valkey tiers. A start with no Valkey primes the counters only, counts one `tempfail` run for the task, and exits 75, so the gauge keeps the time of the last start or success.
 
 ### Prime only the label sets that the process can emit
 
@@ -50,7 +50,7 @@ The gauge now holds the process start time when no task has succeeded. So the in
 
 ## Risks / Trade-offs
 
-- **A failing-but-running brain task no longer fires `BrainTaskLate`.** The gauge resets at each start. → `BrainTaskFailing` reads the run counter and fires on a result outside `ok` or `partial`, and the `BrainTaskLate` text says "started or succeeded".
+- **A failing-but-running brain task no longer fires `BrainTaskLate`.** The gauge resets at each start that reaches Valkey. A start that cannot reach Valkey does not reset it, and it counts a `tempfail` run. A task that raises an error after the reset also counts a `tempfail` run, and then the error ends the command. → `BrainTaskFailing` reads the run counter and fires on a result outside `ok` or `partial`, and the `BrainTaskLate` text says "started or succeeded".
 - **The zero samples add series.** The brain pod adds 17 counter series (the closed table above), 4 timestamp series and 1 undurable series; the premise and watch rows add 1 series each; the Service adds 1 series. These stay under the short-pod budget of 100/150 OTLP series and the Service limit of 2,000 primed label sets per counter (`openspec/specs/telemetry-series-budget/spec.md`).
 - **The gauges need a flush to exist before the first event.** → `prime_brain_task_series` calls `prime_counter` last, whose flush exports the gauges.
 - **The homelab watch config is outside this repository.** → The `ignoreMetrics` removal and the pint missing-series proof are dan-petty/homelab#1369; the post-merge Prometheus query in `tasks.md` proves that the five series exist.

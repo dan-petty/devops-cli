@@ -78,9 +78,8 @@ the last sample of its series is refused. The `/metrics` scrape gets no such sam
 The Service starts each label set of its counters at zero (#3495), and disables
 `_created` series at start through `prometheus_client.disable_created_metrics()`
 (#8023). So the first count of a label set is in its series, and `/metrics` exports
-no `_created` line. The exception is
-`devops_cli_service_identity_refused_total`: its label set starts with the
-first refusal. A pod loses a count that it makes before its first scrape, because
+no `_created` line. The identity refusal counter starts at zero for the identity of
+the App (#9153). A pod loses a count that it makes before its first scrape, because
 `increase()` does not count the first sample of a series. The labels of
 `devops_cli_service_implement_failures_total` are `class` and `repo`. The labels of
 `devops_cli_service_jobs_total` are `repo`, `lane`, `row` and `result`.
@@ -199,7 +198,7 @@ writes by name.
 | `devops_cli_roadmap_tool_answer_chars` | Histogram | `{char}` | Characters in the answer of each tool call of the roadmap agents that run tools, after the cut of the tool, by tool, row and toolset. The text of a refusal counts. A call that got no answer adds no observation. |
 | `devops_cli_roadmap_tool_calls_per_run` | Histogram | `{call}` | Tool calls of each run of the roadmap agents that run tools, by row and toolset. A run that raised because a model call failed adds no observation. |
 | `devops_cli_roadmap_tool_limit_hits_total` | Counter | `1` | Runs of the roadmap agents that run tools whose tools ended on a limit, by row, toolset and limit. The limit calls means fewer tool calls were left than a turn needs. The limit requests means one model request was left. The limit window means the messages filled the context window. One count for each run. |
-| `devops_cli_roadmap_tool_cuts_total` | Counter | `1` | Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, and map for CONST_ROADMAP_STAGE_MAP_MAX_FILES. An answer that no cap cut adds nothing. |
+| `devops_cli_roadmap_tool_cuts_total` | Counter | `1` | Tool answers that a cap of a roadmap agent that runs tools cut, one count for each answer that lost text, by tool, row, toolset and cap: lines for CONST_ROADMAP_REFINE_TOOL_MAX_LINES, chars for CONST_ROADMAP_REFINE_TOOL_MAX_CHARS, spec for CONST_ROADMAP_STAGE_SPEC_MAX_CHARS, log for CONST_ROADMAP_STAGE_LOG_MAX_COUNT, map for CONST_ROADMAP_STAGE_MAP_MAX_FILES, and output_limits for the ToolOutputLimits of a Coder run. An answer that no cap cut adds nothing. |
 | `devops_cli_roadmap_item_age_seconds` | Gauge | `s` | Age of the oldest open roadmap item in each phase, by repo and phase. The age is the time since the event that set the phase. Zero when no item is in the phase. |
 | `devops_cli_roadmap_oldest_item_number` | Gauge | `1` | Issue number of the oldest open roadmap item in each pair of repo and phase. The pair is the one that devops_cli_roadmap_item_age_seconds reports. Zero when no item is in the phase. |
 | `devops_cli_roadmap_items` | Gauge | `1` | Open roadmap items counted by repo and phase, from the listing snapshot. A label set that goes away gets 0 once. |
@@ -232,7 +231,7 @@ writes by name.
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
 | `devops_cli_brain_first_reads_total` | Counter | `1` | First brain reads of alternatives checks (#7388) and items whose first entry brain-sync wrote (#4676), by row and result (answered, partial or none for a check read; no result label for a sync count). |
 | `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
-| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. |
+| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. Before the first successful run of the task, the gauge holds the process start time (#9153). |
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
 | `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
 | `devops_cli_brain_undurable_entries` | Gauge | `1` | Missing insights observed in tracker comments but absent from Valkey (#4687), by repo. |

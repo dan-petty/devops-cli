@@ -117,7 +117,6 @@ DEFAULT_AI_REFERENCE_MODEL: str = "gpt-4o"
 DEFAULT_AI_REFERENCE_EMBEDDING_MODEL: str = "text-embedding-3-small"
 DEFAULT_AI_REFERENCE_PROVIDER: str = "openai"
 DEFAULT_AI_HARDWARE_COST_USD: float = 0.0
-DEFAULT_AI_REASONING_EFFORT: str | None = None
 DEFAULT_AI_SUPPORTS_REASONING: Final[bool] = False
 DEFAULT_THINKING_MAX_THOUGHT_CHARS: Final[int] = 65_536
 DEFAULT_THINKING_INITIAL_STATE: Final[str] = "emitting"
@@ -1313,7 +1312,7 @@ DEFAULT_K8S_VOLUME_MOVE_COPY_TIMEOUT_SECONDS: float = 3600.0
 # How long a volume move waits for a sync operation of a paused Argo CD Application to end: an
 # operation retries up to 5 times with a backoff of up to 3 minutes (#7464).
 DEFAULT_K8S_VOLUME_MOVE_SYNC_WAIT_SECONDS: int = 600
-# The characters of kubectl's error output that a failure message keeps.
+# The characters of kubectl's or pv-migrate's error output that a failure message keeps.
 DEFAULT_K8S_VOLUME_MOVE_DETAIL_CHARS: int = 400
 # Bounded wait and poll interval after deleting `<claim>-move` for an Immediate provisioner (#7452).
 DEFAULT_K8S_VOLUME_MOVE_LATE_VOLUME_WAIT_SECONDS: float = 10.0

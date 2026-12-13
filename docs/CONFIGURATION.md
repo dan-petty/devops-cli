@@ -243,7 +243,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `price_overrides.completion_usd_per_million` | `float` | - | - | Price of 1,000,000 completion tokens (Bounds: >= 0.0) |
 | `price_overrides.cache_read_usd_per_million` | `Union` | - | - | Price of 1,000,000 prompt tokens that the provider reads from its cache. Unset, they cost the prompt price (Bounds: >= 0.0) |
 | `hardware_cost_usd` | `float` | `0.0` | `DEVOPS_CLI_AI_HARDWARE_COST_USD` | Cost in USD of the local AI hardware, which `devops ai cost` compares with the savings (Bounds: >= 0.0) |
-| `reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_REASONING_EFFORT` | AI reasoning effort level (low | medium | high) |
+| `reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_REASONING_EFFORT` | AI reasoning effort level (none, minimal, low, medium, high, xhigh or max) |
 | `supports_reasoning` | `bool` | `False` | - | - |
 | `use_model_sampling` | `bool` | `False` | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
 | `temperature` | `float` | `0.1` | - | - (Bounds: >= 0.0) |

@@ -16,6 +16,14 @@
 - **WHEN** a test primes the brain task series at a known time and reads the exporter
 - **THEN** each `devops_cli_brain_task_last_success_timestamp_seconds` sample is within 5 seconds of that time and is not 0
 
+#### Scenario: Valkey is not reachable at the start
+- **WHEN** a test runs `devops roadmap brain daily` and the Valkey tiers do not open
+- **THEN** the command exits 75, the exporter holds one `devops_cli_brain_task_runs_total` sample with the result `tempfail` and the value 1 for the task, and holds no `devops_cli_brain_task_last_success_timestamp_seconds` sample
+
+#### Scenario: A task raises an error
+- **WHEN** a test runs a brain task that raises an error after the Valkey tiers open
+- **THEN** the error ends the command and the exporter holds one `devops_cli_brain_task_runs_total` sample with the result `tempfail` and the value 1 for the task
+
 ### Requirement: Brain undurable entries starts at zero
 `devops roadmap brain repair` and `devops roadmap brain daily` SHALL set `devops_cli_brain_undurable_entries` to 0 for the repository of the command, before the first task runs.
 
