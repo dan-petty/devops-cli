@@ -32,7 +32,7 @@ from devops_cli.config.defaults import (
 )
 from devops_cli.core import clock
 from devops_cli.core.binaries import check_binary
-from devops_cli.core.cli import new_typer
+from devops_cli.core.cli import VerdictExit, new_typer
 from devops_cli.core.passthrough import owner_repo_option_callback
 from devops_cli.core.polling import poll
 from devops_cli.core.process import run_subprocess
@@ -658,7 +658,7 @@ def pr_checks(
     verdict = read_pr_checks(number, repo, required=required, runner=run_gh)
     _render_check_verdict_table(number, verdict)
     if verdict.exit_code != 0:
-        raise typer.Exit(verdict.exit_code)
+        raise VerdictExit(verdict.exit_code)
 
 
 # =============================================================================
@@ -750,21 +750,21 @@ def _render_unresolved_threads_summary(threads: list[Any]) -> None:
 
 def _report_terminal_monitor_result(result: PRMonitorResult) -> None:
     """Report a pull request that merged or closed while the monitor waited, with no check count
-    and no ready line, and exit with its code (#2530)."""
+    and no ready line, and exit with its verdict code (#2530, #9220)."""
     if result.status.merged:
         print_success(result.message)
     else:
         print_error(result.message, safe=True)
-    raise typer.Exit(result.exit_code)
+    raise VerdictExit(result.exit_code)
 
 
 def _handle_monitor_exit(result: PRMonitorResult, pr_number: int) -> None:
     """Print every blocker the monitor found, with the hint for each kind, and exit with its
-    code: 1 for a failed or unread check, 2 for any other blocker, 3 on the timeout."""
+    verdict code: 1 for a failed or unread check, 2 for any other blocker, 3 on the timeout."""
     status = result.status
     if result.exit_code == 3:
         print_error(result.message, safe=True)
-        raise typer.Exit(3)
+        raise VerdictExit(3)
     for blocker in status.blockers:
         print_error(blocker, prefix=False, safe=True)
     if status.unresolved_threads:
@@ -781,7 +781,7 @@ def _handle_monitor_exit(result: PRMonitorResult, pr_number: int) -> None:
         print_warning(
             f"PR #{pr_number} is still a draft. Mark it ready with 'devops pr ready {pr_number}'."
         )
-    raise typer.Exit(result.exit_code)
+    raise VerdictExit(result.exit_code)
 
 
 def _sanitize_threads_for_output(status_dict: dict[str, Any]) -> dict[str, Any]:
@@ -899,7 +899,7 @@ def _emit_structured_monitor_result(output_format: str, result: Any, pr_number: 
         print_out(_format_markdown_monitor_summary(result, pr_number))
 
     if result.exit_code != 0:
-        raise typer.Exit(result.exit_code)
+        raise VerdictExit(result.exit_code)
 
 
 def _handle_monitor_dry_run(
@@ -957,6 +957,10 @@ def monitor_pr_command(
         bool,
         typer.Option("--require-reviews/--no-require-reviews", help=HELP.pr.require_reviews),
     ] = True,
+    allow_draft: Annotated[
+        bool,
+        typer.Option("--allow-draft", help=HELP.pr.readiness_allow_draft),
+    ] = False,
     output_format: Annotated[
         MonitorFormat,
         typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
@@ -1017,6 +1021,7 @@ def monitor_pr_command(
         interval=interval,
         settle_timeout=settle_timeout,
         require_reviews=require_reviews,
+        allow_draft=allow_draft,
         status_callback=_status_cb if output_format == "table" else None,
     )
 

@@ -14,6 +14,7 @@ are declared in the config constants and are no instrument of this module.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
@@ -79,8 +80,10 @@ COMMAND_TOTAL = Instrument(
     "devops_cli_command_total",
     InstrumentKind.COUNTER,
     "1",
-    "Commands run, by command and status: ok, error or terminated. A command that SIGTERM ends "
-    "with the default action counts as terminated (#9219)",
+    "Commands run, by command, status, caller and version. The status is ok, verdict for a "
+    "command that reports a check result, usage for a usage error of Typer, error, or terminated "
+    "for a command that SIGTERM ends with the default action (#9219, #9220). The caller is "
+    "person, agent, ci or mcp, and the version is the release of the running build",
 )
 COMMAND_DURATION = Instrument(
     "devops_cli_command_duration_seconds",
@@ -104,7 +107,10 @@ SUBCOMMAND_DURATION = Instrument(
     "devops_cli_subcommand_duration_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Sub-command wall time, by command group, sub-command (the command path below devops, such as pr threads reply) and status: ok or error",
+    "Sub-command wall time, by command group, sub-command (the command path below devops, such as "
+    "pr threads reply), status and caller. The status is ok, verdict for a command that reports a "
+    "check result, usage for a usage error of Typer, or error. The caller is person, agent, ci or "
+    "mcp",
 )
 SUBPROCESS_DURATION = Instrument(
     "devops_cli_subprocess_duration_seconds",
@@ -1212,6 +1218,18 @@ INSTRUMENTS: tuple[Instrument, ...] = (
 )
 
 
+@functools.cache
+def caller_label() -> str:
+    """The caller of this process for the command metrics: `person`, `agent`, `ci` or `mcp`.
+
+    `usage_caller()` reads only the environment, so the process reads it once and keeps the value
+    (#9220). A test that changes the environment clears the cache.
+    """
+    from devops_cli.telemetry.usage_errors import usage_caller
+
+    return usage_caller().value
+
+
 def emit(instrument: Instrument, value: float, attributes: dict[str, Any] | None = None) -> None:
     """Add to a counter, record a gauge, or observe a histogram value."""
     from devops_cli.telemetry.tracer import get_tracer
@@ -1427,6 +1445,7 @@ __all__ = [
     "backend_name",
     "bounded_label",
     "bounded_model_label",
+    "caller_label",
     "emit",
     "prime_counter",
     "sent_series",

@@ -57,6 +57,22 @@ if TYPE_CHECKING:
 
 _TOKENS = {"operation": "chat", "type": "prompt"}
 
+
+def _command_labels(command: str, status: str) -> dict[str, str]:
+    """The labels of a `devops_cli_command_total` point of this process: its caller and its
+    version, as `command_labels` sets them (#9220). A child process inherits the environment, so
+    it reads the same caller."""
+    from devops_cli import __version__
+    from devops_cli.telemetry.instruments import caller_label
+
+    return {
+        "command": command,
+        "status": status,
+        "caller": caller_label(),
+        "version": __version__,
+    }
+
+
 # The child records the signal of each export request in the file that its first argument names,
 # then waits for a signal. It runs with no OTLP collector: the recorder is its exporter.
 #
@@ -444,7 +460,7 @@ def test_the_handler_takes_the_command_in_flight_once_so_the_exit_counts_one_ter
         list(RECORDED),
         command_exit_recorded(),
         metric_points(otlp.payloads(OtlpSignal.METRICS), COMMAND_TOTAL.name),
-    ) == (0, [False, True], False, [({"command": "stub", "status": "terminated"}, 1.0)])
+    ) == (0, [False, True], False, [(dict(_command_labels("stub", "terminated")), 1.0)])
 
 
 def _duration_observations(payloads: list[dict[str, Any]]) -> list[tuple[dict[str, Any], int]]:
@@ -493,7 +509,7 @@ def test_a_sigterm_after_the_command_counted_its_exit_adds_no_second_count(
         signal_recorder.kinds(),
     ) == (
         1,
-        [({"command": "stub", "status": "error"}, 1.0)],
+        [(dict(_command_labels("stub", "error")), 1.0)],
         [({"command": "stub"}, 1)],
         [("cli.stub", "terminated")],
         ["signal", "raise"],
@@ -660,7 +676,7 @@ def test_sigterm_of_the_streamable_http_mcp_server_records_a_terminated_command_
         otlp_collector.command_duration_labels(),
     ) == (
         -signal.SIGTERM,
-        [({"command": "mcp", "status": "terminated"}, 1.0)],
+        [(dict(_command_labels("mcp", "terminated")), 1.0)],
         [{"command": "mcp"}],
     )
 
@@ -691,7 +707,7 @@ def test_sigterm_of_the_service_serve_path_records_a_terminated_command_total(
         otlp_collector.command_duration_labels(),
     ) == (
         -signal.SIGTERM,
-        [({"command": "serve", "status": "terminated"}, 1.0)],
+        [(dict(_command_labels("serve", "terminated")), 1.0)],
         [{"command": "serve"}],
     )
 
@@ -725,6 +741,6 @@ def test_sigterm_of_the_stdio_mcp_server_records_one_terminated_command_total(
         otlp_collector.command_duration_labels(),
     ) == (
         -signal.SIGTERM,
-        [({"command": "mcp", "status": "terminated"}, 1.0)],
+        [(dict(_command_labels("mcp", "terminated")), 1.0)],
         [{"command": "mcp"}],
     )

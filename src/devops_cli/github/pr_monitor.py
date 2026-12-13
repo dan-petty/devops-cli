@@ -34,6 +34,7 @@ from devops_cli.github.check_verdict import CheckBucket, PRCheckItem
 from devops_cli.github.merge_readiness import (
     CHECK_FAILURE_KINDS,
     BlockerKind,
+    ReadinessOptions,
     assess_merge_readiness,
 )
 from devops_cli.github.pr_threads import GhRun, ReviewThread
@@ -530,11 +531,12 @@ def get_pr_monitoring_status(
     repo: str,
     pr_number: int,
     require_reviews: bool = True,
+    allow_draft: bool = False,
     *,
     runner: GhRun = run_gh,
 ) -> PRMonitorStatus:
     """Read pull request `pr_number` once, judge it through the merge-readiness verdict, and add
-    the review gate's blockers."""
+    the review gate's blockers. With `allow_draft`, a draft is an advisory and not a blocker."""
     repo_name = repo.split("/")[-1]
     pr_data = fetch_pr_details(owner, repo_name, pr_number, runner=runner)
     head_sha = str(pr_data.get("head", {}).get("sha", ""))
@@ -551,7 +553,14 @@ def get_pr_monitoring_status(
     )
     if status.terminal:
         return status
-    verdict = assess_merge_readiness(pr_data, owner, repo_name, pr_number, runner=runner)
+    verdict = assess_merge_readiness(
+        pr_data,
+        owner,
+        repo_name,
+        pr_number,
+        options=ReadinessOptions(allow_draft=allow_draft),
+        runner=runner,
+    )
     threads_read = BlockerKind.THREADS_UNREAD not in verdict.kinds
     raw_reviews = fetch_raw_reviews(owner, repo_name, pr_number)
     copilot_status = detect_copilot_status(
@@ -659,6 +668,7 @@ def monitor_pr(
     interval: int = 60,
     settle_timeout: int = 60,
     require_reviews: bool = True,
+    allow_draft: bool = False,
     status_callback: Callable[[PRMonitorStatus, int], None] | None = None,
 ) -> PRMonitorResult:
     """Poll a pull request until no check runs and no Copilot review is active, then report every
@@ -666,7 +676,8 @@ def monitor_pr(
 
     While a check runs the monitor waits, whatever other blockers it sees, so a blocker that
     comes later is not left for a second run (#998). With `require_reviews`, it also waits out
-    `settle_timeout`, so a Copilot review that starts late is seen.
+    `settle_timeout`, so a Copilot review that starts late is seen. With `allow_draft`, a draft
+    is an advisory and not a blocker (#9220).
     """
     valid_interval = max(1, interval)
     valid_timeout = max(1, timeout)
@@ -680,7 +691,9 @@ def monitor_pr(
     def read_status() -> PRMonitorStatus:
         nonlocal now
         now = clock.monotonic()
-        return get_pr_monitoring_status(owner, repo, pr_number, require_reviews=require_reviews)
+        return get_pr_monitoring_status(
+            owner, repo, pr_number, require_reviews=require_reviews, allow_draft=allow_draft
+        )
 
     def wait_for_next_read(_state: RetryCallState) -> float:
         return max(0.0, min(float(valid_interval), max_deadline - clock.monotonic()))

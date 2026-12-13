@@ -1328,6 +1328,12 @@ class DocGenerator:
             "`terminated`, and its command span ends with `cli.status` set to `terminated` (#9219).",
             "A command that counted its own exit before the signal keeps that one count, and its",
             "span still ends with `cli.status` set to `terminated` (#9470).",
+            "The command metrics label each command with the status `ok`, `verdict`, `usage` or",
+            "`error`, and with the `caller` of the process (`person`, `agent`, `ci` or `mcp`).",
+            "`devops_cli_command_total` also holds the `version` of the running build (#9220).",
+            "A verdict command reports a check result and is not a command error: `pr monitor`",
+            "exits 1 for a failed or unread check, 2 for any other blocker and 3 on the timeout,",
+            "and `pr checks` exits 1 for a failed or unread check and 8 for a pending check.",
             "A CLI usage error also flushes active tracer metrics before exiting with code 2 (#5220).",
             "`devops serve --service` is one long process, so it also flushes when each lane batch",
             "ends. One flush runs at a time, so the deltas reach the collector in the order they",
@@ -1574,7 +1580,7 @@ class DocGenerator:
             "that a command raises. Thus the command spans record the class of the error "
             "(`error.type`) and the exit code (`cli.exit_code`), and not the message. The person "
             "sees the error box of Typer, and `devops_cli_command_total` counts the command with "
-            "the status `error`.",
+            "the status `usage`, so a usage error is not a command error (#9220).",
             "- **Usage-Error Record**: The root group of the CLI records each usage error, also "
             "of a help query, a dry run and an MCP tool, and then Typer shows it as before. Click's "
             "error types give the kind, such as `unknown_command`, `unknown_option` or "
@@ -1599,7 +1605,9 @@ class DocGenerator:
             "descriptions.",
             "- **Reported Failures**: A command that prints its own error and exits with a "
             "non-zero code is counted one time in `devops_cli_command_total`, with the status "
-            "`error`. Its command span records the exit code in `cli.exit_code`. A command can "
+            "`error`, unless it is a verdict command: a command that raises `VerdictExit` counts "
+            "with the status `verdict` (#9220). Its command span records the exit code in "
+            "`cli.exit_code`. A command can "
             "exit from an error that it handled (`raise typer.Exit(1) from error`). Then the "
             "command span records the class of that error in `error.type`, and its masked "
             "message in `error.message`. The span of the command group records the same "

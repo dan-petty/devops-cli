@@ -484,6 +484,47 @@ def test_the_pending_work_series_are_served() -> None:
     assert {ARGO_WORKFLOWS_GAUGE, ROADMAP_PENDING_WORK_RECORD} <= SERVED_SERIES
 
 
+def _alert(group: str, name: str) -> dict[str, Any]:
+    """The alert `name` of the rule group `group` of the product rules."""
+    for rules in _rule_files().values():
+        for candidate in rules["groups"]:
+            if candidate["name"] == group:
+                (found,) = [rule for rule in candidate["rules"] if rule["alert"] == name]
+                return found
+    raise ConfigurationError(f"{PRODUCT_RULES_VALUES} holds no rule group {group}")
+
+
+def _comment_above(text: str, marker: str) -> str:
+    """The comment lines that stand directly above `marker` in `text`, as one line."""
+    above: list[str] = []
+    for line in reversed(text[: text.index(marker)].splitlines()):
+        if not line.strip().startswith("#"):
+            break
+        above.append(line.strip())
+    return " ".join(reversed(above))
+
+
+def test_the_command_failure_rule_counts_error_exits_alone() -> None:
+    """DevopsCommandFailuresHigh counts `status="error"` alone, so the verdict exits of `pr
+    monitor` and `pr checks` and the usage errors of Typer stay out of it. Its comment states that
+    split, because a reader would otherwise take a verdict exit for a command error (#9220)."""
+    rule = _alert(DEVOPS_CLI_COMMANDS_GROUP, "DevopsCommandFailuresHigh")
+    comment = _comment_above(
+        PRODUCT_RULES_VALUES.read_text(encoding="utf-8"),
+        f"      - name: {DEVOPS_CLI_COMMANDS_GROUP}",
+    )
+
+    assert (
+        rule["expr"],
+        'status="error"' in rule["expr"],
+        [word in comment for word in ("verdict exit", "usage error", 'status="error"')],
+    ) == (
+        'sum by (job, command) (increase(devops_cli_command_total{status="error"}[1h])) > 1000',
+        True,
+        [True, True, True],
+    )
+
+
 @cache
 def _alerting_rows() -> tuple[tuple[str, tuple[str, ...]], ...]:
     """Each body row of the Alerting table of `k8s/README.md`: its source line, and its cells as

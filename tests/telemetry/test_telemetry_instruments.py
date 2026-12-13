@@ -554,9 +554,16 @@ def test_a_piped_command_still_emits_its_subcommand_duration(
         if metric["name"] == "devops_cli_subcommand_duration_seconds"
     ]
     (point,) = metric["exponentialHistogram"]["dataPoints"]
+    from devops_cli.telemetry.instruments import caller_label
+
     assert (result.exit_code, plain_attributes(point["attributes"])) == (
         0,
-        {"command": "config", "sub_command": "config show", "status": "ok"},
+        {
+            "command": "config",
+            "sub_command": "config show",
+            "status": "ok",
+            "caller": caller_label(),
+        },
     )
 
 
