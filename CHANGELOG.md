@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.340.7](https://github.com/dan-petty/devops-cli/compare/v0.340.6...v0.340.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **openspec:** name the proof of each claim in design.md ([#9648](https://github.com/dan-petty/devops-cli/issues/9648)) ([2d07f5a](https://github.com/dan-petty/devops-cli/commit/2d07f5a88767a28983318f156c08a2b7c22fcd75))
+* **roadmap:** put the model and cost on stage and implement lines ([#9650](https://github.com/dan-petty/devops-cli/issues/9650)) ([85eab43](https://github.com/dan-petty/devops-cli/commit/85eab43b44c37403faad80908054efaeef8121c2))
+
 ## [0.340.6](https://github.com/dan-petty/devops-cli/compare/v0.340.5...v0.340.6) (2026-12-13)
 
 
