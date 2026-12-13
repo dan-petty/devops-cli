@@ -23,7 +23,7 @@ The intake reason comment SHALL give only a scope with no declared label, the re
 
 #### Scenario: A P2 with a refused fact
 
-- **WHEN** the model proposes P0-Critical with a fact that intake refuses, and intake sets P2-Medium
+- **WHEN** the model proposes P1-High with a P1 fact that intake refuses, no other fact passes, and intake sets P2-Medium
 - **THEN** the reason comment holds the Priority line with the refusal reason
 
 ### Requirement: The Priority line drops the label value
