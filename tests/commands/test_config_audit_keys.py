@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 38)
+    ) == (True, True, True, 40)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -83,8 +83,10 @@ def test_config_audit_keys_json_output() -> None:
         "gitea.argocd_token" in keys,
         "grafana.token" in keys,
         "grafana.password" in keys,
+        "grafana.mcp_token" in keys,
         "argocd.token" in keys,
         "argocd.password" in keys,
+        "argocd.mcp_token" in keys,
         "argocd.github_app_private_key" in keys,
         "renovate.github_app_private_key" in keys,
         "ai.api_key" in keys,
@@ -107,7 +109,7 @@ def test_config_audit_keys_json_output() -> None:
         "openrouter.management_key" in keys,
         "roadmap.state.sweep_password" in keys,
         "roadmap.state.metrics_password" in keys,
-    ) == (True,) * 29
+    ) == (True,) * 31
 
 
 def test_config_audit_keys_table_rendering() -> None:
