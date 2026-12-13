@@ -1,4 +1,4 @@
-"""The proposal queue of the project brain in `valkey-roadmap` (#4671, ADR 0023).
+"""The proposal queue of the project brain in `valkey-roadmap` (#4671, ADR 0072 item 3).
 
 An add or an update writes a pending proposal with its author, its time, its source links and its
 repository scope, and it refuses a title or a body that holds a secret. The accept step of the

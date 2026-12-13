@@ -1,4 +1,4 @@
-"""The decision point `brain.reference_relevance` (ADR 0044, ADR 0023 section 7, #4672).
+"""The decision point `brain.reference_relevance` (ADR 0044, ADR 0071 item 7, #4672).
 
 The reference step picks its links with the gates and the rank, which is the fallback of the
 point. The point asks the decision model one closed question about each link that the fallback
@@ -9,7 +9,7 @@ it out and logs it.
 The point runs in `shadow` only: the chain writes the decision record and the count, and the step
 changes no link and no rank for a band. Its cuts file holds start cuts with no labelled case, and
 the fit bar refuses the mode `on` until a fit. The digest holds text of a public repository, so the
-step does not run the point for a private repository (ADR 0023 section 7).
+step does not run the point for a private repository (ADR 0071 item 7).
 """
 
 from __future__ import annotations

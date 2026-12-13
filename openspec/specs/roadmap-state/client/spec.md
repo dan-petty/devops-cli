@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How a devops-cli process reaches `valkey-roadmap`, the Valkey of the shared state of the roadmap jobs: the settings that name the store, its ACL user and the credential of that user, and the one tier of a process that sends them and fails soft (ADR 0023 section 2).
+How a devops-cli process reaches `valkey-roadmap`, the Valkey of the shared state of the roadmap jobs: the settings that name the store, its ACL user and the credential of that user, and the one tier of a process that sends them and fails soft (ADR 0071 item 4).
 
 ## Requirements
 

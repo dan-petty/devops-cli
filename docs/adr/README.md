@@ -103,7 +103,7 @@ A record has one `Considered Options` section. Each option is a bullet that ends
 - `deferred until <condition>.`
 - `adopted.`
 
-The alternatives check reads this section. It reads each option that names a tool and does not say `chosen` or `adopted` as a tool that the project refused. So an option that says `rejected` and an option that says `deferred` both refuse the tool that they name, and the check stops a refusal when the premise changes.
+The alternatives check reads this section. It reads each option whose subject names a tool and that does not say `chosen`, `adopted` or `deferred until` as a tool that the project refused. An option that says `deferred until <condition>.` refuses no tool (#8529). So an option that says `rejected` refuses the tool that it names, and an option that says `deferred until` keeps the tool open. No option refuses a tool that the title of its record names.
 
 A record has a `Confirmation` section. It names the test, the hook or the metric that shows that the code keeps the decision.
 
@@ -199,9 +199,9 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0020](0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md) | A decision point is a unit of a workflow with a resolver chain, and a rule goes before a decision model | superseded | 2026-11-10 | superseded by 0044; amends 0019; amended by 0023 |
 | [0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md) | The roadmap Service is a webhook router, cluster pods run the roadmap jobs, and Valkey holds their shared state | superseded | 2026-11-11 | supersedes 0003; superseded by 0047, 0048, 0049; amends 0008, 0009, 0017; amended by 0023 |
 | [0022](0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md) | One repository reference names the objects, labels and keys of each repository | accepted | 2026-11-11 | amended by 0023 |
-| [0023](0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) | The project brain is a derived index in two cache tiers, and two scheduled runs keep it | accepted | 2026-11-11 | amends 0020, 0021, 0022; amended by 0025, 0047, 0048 |
+| [0023](0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) | The project brain is a derived index in two cache tiers, and two scheduled runs keep it | superseded | 2026-11-11 | superseded by 0071, 0072; amends 0020, 0021, 0022; amended by 0025, 0047, 0048 |
 | [0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) | The project owns its design tokens in the DTCG format, and Style Dictionary builds them | accepted | 2026-11-12 |  |
-| [0025](0025-generated-documents-stay-in-git-and-the-project-brain-cites-them.md) | Generated documents stay in git, and the project brain cites them | accepted | 2026-11-11 | amends 0012, 0023; amended by 0048 |
+| [0025](0025-generated-documents-stay-in-git-and-the-project-brain-cites-them.md) | Generated documents stay in git, and the project brain cites them | accepted | 2026-11-11 | amends 0012, 0023; amended by 0048, 0072 |
 | [0026](0026-github-settings-are-opentofu-code-the-owner-applies.md) | GitHub settings are OpenTofu code the owner applies | accepted | 2026-11-15 | amended by 0032, 0035, 0041 |
 | [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | superseded | 2026-11-16 | superseded by 0060; amended by 0032 |
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | superseded | 2026-11-17 | superseded by 0066; amended by 0045 |
@@ -247,5 +247,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0068](0068-releases-of-the-roadmap-service-wait-for-the-store-sentinel.md) | Releases of the roadmap Service wait for the store sentinel | accepted | 2026-12-12 | amends 0047 |
 | [0069](0069-the-incident-step-runs-outside-the-service-rounds.md) | The incident step runs outside the Service rounds | accepted | 2026-12-12 | amends 0047 |
 | [0070](0070-retry-a-truncated-reply-after-a-read-back.md) | Retry a truncated reply after a read-back | accepted | 2026-12-12 | supersedes 0065 |
+| [0071](0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md) | The check reads a brain digest through two cache tiers | accepted | 2026-12-13 | supersedes 0023 |
+| [0072](0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md) | Agents keep a hosted shared project brain in valkey-roadmap | accepted | 2026-12-13 | supersedes 0023; amends 0025 |
 
 <!-- ADR_INDEX_END -->

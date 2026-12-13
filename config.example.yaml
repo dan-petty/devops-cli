@@ -157,7 +157,6 @@ ai:
   rag:
     enabled: true
     top_k: 5
-    score_threshold: 0.35
 
   # Per-task model & server overrides (chat, metadata, analysis, compose, embedding, implement,
   # and one task for each model role of a roadmap job, such as refine)

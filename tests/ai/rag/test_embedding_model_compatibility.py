@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ import pytest
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
+from devops_cli.ai.rag.qdrant import QdrantCollectionNotFoundError
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.config.constants import CONST_EXIT_FAILURE
 from tests.support.fakes.qdrant import seed_chunk, seed_scored_chunk
@@ -20,7 +22,7 @@ NEW_MODEL = "qwen3-embedding:0.6b"
 
 
 def _store_indexed_with(qdrant: Any, embedder: Any, model: str) -> None:
-    """Hold a point of `model` in the code collection, and give the embedder another model."""
+    """Hold a point of `model` in the collection, and give the embedder another model."""
     seed_chunk(qdrant, embedder, "def old(): pass", file_path="existing.py", embedding_model=model)
     embedder.model = NEW_MODEL
 
@@ -31,7 +33,9 @@ def test_a_collection_refuses_an_index_run_with_a_different_model_and_keeps_its_
     (tmp_path / "main.py").write_text("def hello(): pass\n", encoding="utf-8")
     _store_indexed_with(qdrant, embedder, OLD_MODEL)
     qdrant.calls.clear()
-    indexer = WorkspaceIndexer(qdrant=qdrant, embedder=embedder, cache_dir=tmp_path / ".cache")
+    indexer = WorkspaceIndexer(
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", cache_dir=tmp_path / ".cache"
+    )
 
     with pytest.raises(EmbeddingsError) as exc_info:
         indexer.index_workspace(tmp_path, project="p", visibility="public")
@@ -57,8 +61,7 @@ def test_search_checks_the_model_of_a_collection_once_per_process(
     retriever = SemanticRetriever(
         qdrant=qdrant,
         embedder=embedder,
-        code_collection="devops_rag",
-        docs_collection="devops_rag",
+        collection="devops_rag",
     )
 
     with pytest.raises(EmbeddingsError) as exc_info:
@@ -72,6 +75,24 @@ def test_search_checks_the_model_of_a_collection_once_per_process(
     assert [call[0] for call in qdrant.calls].count("scroll_points") == 1
 
 
+@pytest.mark.parametrize("held", ["no collection", "empty collection"])
+def test_a_search_that_finds_no_recorded_model_checks_the_model_again_on_the_next_search(
+    qdrant: Any, embedder: Any, held: str
+) -> None:
+    """A collection that is missing or empty records no model, so the check holds nothing back:
+    a process that lives on, such as the Service, reports the mismatch after the index is built
+    with another model."""
+    if held == "empty collection":
+        qdrant.ensure_collection("devops_rag", 4)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+    with contextlib.suppress(QdrantCollectionNotFoundError):
+        retriever.search("test query")
+    _store_indexed_with(qdrant, embedder, OLD_MODEL)
+
+    with pytest.raises(EmbeddingsError, match="embedding model mismatch"):
+        retriever.search("test query")
+
+
 def test_two_servers_with_one_label_are_checked_against_their_own_model(
     qdrant: Any, embedder: Any
 ) -> None:
@@ -83,9 +104,9 @@ def test_two_servers_with_one_label_are_checked_against_their_own_model(
     seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=embedder.model)
     seed_chunk(other, embedder, "def a(): pass", embedding_model="other-model")
 
-    SemanticRetriever(qdrant=qdrant, embedder=embedder).search("query")
+    SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag").search("query")
     with pytest.raises(EmbeddingsError, match="embedding model mismatch"):
-        SemanticRetriever(qdrant=other, embedder=embedder).search("query")
+        SemanticRetriever(qdrant=other, embedder=embedder, collection="devops_rag").search("query")
 
 
 def test_hybrid_query_returns_fusion_order_without_weighted_reranking(
@@ -112,35 +133,25 @@ def test_hybrid_query_returns_fusion_order_without_weighted_reranking(
         embedding_model=embedder.model,
     )
     retriever = SemanticRetriever(
-        qdrant=qdrant, embedder=embedder, default_top_k=2, default_score_threshold=0.0
+        qdrant=qdrant, embedder=embedder, collection="devops_rag", default_top_k=2
     )
 
     ranked = retriever.search("target_symbol_name", hybrid=True)
 
     assert [r.chunk.id for r in ranked] == ["exact_symbol", "high_dense"]
-    assert all(r.rerank_score is None for r in ranked)
-
-
-def test_no_weighted_reranker_or_constants_in_source() -> None:
-    """`SearchReranker` and `DEFAULT_RERANKER_*` / `DEFAULT_RANKER_*` constants are removed (#4965)."""
-    from devops_cli.ai.rag import reranker
-    from devops_cli.config import defaults
-
-    assert not hasattr(reranker, "SearchReranker")
-    assert [
-        name for name in vars(defaults) if name.startswith(("DEFAULT_RERANKER_", "DEFAULT_RANKER_"))
-    ] == []
 
 
 def test_retriever_refuses_rerank_and_keeps_hybrid(qdrant: Any, embedder: Any) -> None:
     """`SemanticRetriever` rejects removed `rerank`/`reranker` arguments and keeps `hybrid` (#4965)."""
-    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, default_score_threshold=0.0)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
     seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=embedder.model)
 
     reranker_kwargs: dict[str, Any] = {"reranker": object()}
     rerank_kwargs: dict[str, Any] = {"rerank": True}
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'reranker'"):
-        SemanticRetriever(qdrant=qdrant, embedder=embedder, **reranker_kwargs)
+        SemanticRetriever(
+            qdrant=qdrant, embedder=embedder, collection="devops_rag", **reranker_kwargs
+        )
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'rerank'"):
         retriever.search("a", **rerank_kwargs)
     with pytest.raises(TypeError, match=r"unexpected keyword argument 'rerank'"):

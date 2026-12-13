@@ -280,12 +280,6 @@ QDRANT_RETRIES_TOTAL = Instrument(
     "1",
     "Qdrant requests retried after a transient error, by operation and error type",
 )
-RAG_POINTS = Instrument(
-    "devops_cli_rag_points",
-    InstrumentKind.GAUGE,
-    "1",
-    "Points stored in RAG vector collections, by collection",
-)
 GITHUB_REQUESTS_TOTAL = Instrument(
     "devops_cli_github_requests_total",
     InstrumentKind.COUNTER,
@@ -312,7 +306,8 @@ GITHUB_THROTTLE_WAIT = Instrument(
     "s",
     "Time devops-cli waited before it sent a refused GitHub request again, by resource: one "
     "observation for each throttle. GitHub refused the request with a rate limit, or the GitHub "
-    "session got a 5xx for a read or a safe write",
+    "session got a 5xx for a read or a safe write, or the reply of a safe write ended early and the "
+    "read-back showed that GitHub did not apply the write",
 )
 GITHUB_GRAPHQL_POINTS_TOTAL = Instrument(
     "devops_cli_github_graphql_points_total",
@@ -1109,7 +1104,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_LENS_TOTAL,
     RAG_QUERY_DURATION,
     QDRANT_RETRIES_TOTAL,
-    RAG_POINTS,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     GITHUB_GRAPHQL_POINTS_TOTAL,
@@ -1363,7 +1357,6 @@ __all__ = [
     "RAG_INGEST_LAST_SUCCESS_TIMESTAMP",
     "RAG_INGEST_RUNS_TOTAL",
     "RAG_INVESTIGATIONS_TOTAL",
-    "RAG_POINTS",
     "RAG_QUERY_DURATION",
     "RAG_STOPS_TOTAL",
     "REPOS_DRIFT_ROWS",

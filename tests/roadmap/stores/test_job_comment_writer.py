@@ -13,6 +13,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_PRE_MERGE_MARKER,
     CONST_ROADMAP_STATUS_BLOCKED,
 )
+from devops_cli.github.client import IssueComment as ClientIssueComment
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.item_comments import held_comments
 from devops_cli.roadmap.refine.refine import comments_without_jobs
@@ -25,7 +26,11 @@ from devops_cli.roadmap.stores.comment_registry import (
     is_registered_job_comment,
 )
 from devops_cli.roadmap.stores.comment_repeat import COMMENT_JOBS, comment_job
-from devops_cli.roadmap.stores.job_comments import format_job_comment, post_client_job_comment
+from devops_cli.roadmap.stores.job_comments import (
+    format_job_comment,
+    post_client_job_comment,
+    write_job_comment,
+)
 from devops_cli.roadmap.stores.store import (
     CommentKind,
     CommentTarget,
@@ -298,8 +303,8 @@ def test_a_state_comment_that_repeats_the_comment_of_another_login_writes_nothin
     github_api: GitHubApiFake,
 ) -> None:
     """The writer through `GitHubClient` finds no state comment of its own login, and the repeat
-    guard gives the same text that another login wrote. The client comment holds no URL, so the
-    write returns False and sends no POST and no PATCH (#9613, #6194)."""
+    guard gives the same text that another login wrote. The client writer tells only whether it
+    wrote, so the write returns False and sends no POST and no PATCH (#9613, #6194)."""
     comment = JobComment(
         job=CommentJob.FINDING_ISSUES, key="k", kind=CommentKind.STATE, body="same text"
     )
@@ -329,3 +334,69 @@ def test_a_state_comment_that_repeats_the_comment_of_another_login_writes_nothin
     )
 
     assert (posted, github_api.requested) == (False, [f"GET {API}{listing}"])
+
+
+_PAGE = "https://github.com/octocat/Hello-World/issues/7#issuecomment-3"
+_STATE = JobComment(
+    job=CommentJob.FINDING_ISSUES, key="k", kind=CommentKind.STATE, body="same text"
+)
+_EPISODE_1 = JobComment(
+    job=CommentJob.INCIDENT, key="k", kind=CommentKind.EVENT, body="same text", facts={"e": "1"}
+)
+_EPISODE_2 = JobComment(
+    job=CommentJob.INCIDENT, key="k", kind=CommentKind.EVENT, body="same text", facts={"e": "2"}
+)
+
+
+def _write_as_bot(
+    comment: JobComment, existing: list[ClientIssueComment]
+) -> tuple[list[tuple[str | None, bool]], list[str]]:
+    """Write `comment` as the login `bot` over the client comments `existing`. Return the URL and
+    the posted flag that the writer gives to `make_result`, and the text of each create or edit.
+    """
+    results: list[tuple[str | None, bool]] = []
+    written: list[str] = []
+    write_job_comment(
+        7,
+        comment,
+        list_comments=lambda: existing,
+        create_comment=written.append,
+        edit_comment=lambda _cid, rendered: written.append(rendered),
+        actor="bot",
+        now=NOW,
+        make_result=lambda url, posted: results.append((url, posted)),
+    )
+    return results, written
+
+
+@pytest.mark.parametrize(
+    ("earlier", "login", "later"),
+    [
+        pytest.param(_STATE, "bot", _STATE, id="equal-state-comment"),
+        pytest.param(_STATE, "other", _STATE, id="refused-state-repeat"),
+        pytest.param(_EPISODE_1, "bot", _EPISODE_1, id="event-with-the-same-facts"),
+        pytest.param(_EPISODE_1, "bot", _EPISODE_2, id="refused-event-repeat"),
+    ],
+)
+def test_a_write_over_a_client_comment_gives_the_page_of_the_matched_comment(
+    earlier: JobComment, login: str, later: JobComment
+) -> None:
+    """The writer finds `later` written in the client comment of `earlier`. GitHub lists that
+    comment with its API address as `url` and its page as `html_url`. In each of 4 cases, the
+    writer writes nothing and gives the page of that comment. Case 1 is an equal state comment.
+    Case 2 is a state repeat of another login, which the repeat guard refuses. Case 3 is an
+    event with the same facts. Case 4 is an event with other facts and the same text, which the
+    repeat guard refuses (#9663)."""
+    _, (text,) = _write_as_bot(earlier, [])
+    listed = ClientIssueComment.model_validate(
+        {
+            "id": 3,
+            "body": text,
+            "user": {"login": login},
+            "created_at": NOW.isoformat(),
+            "url": f"{API}/repos/octocat/Hello-World/issues/comments/3",
+            "html_url": _PAGE,
+        }
+    )
+
+    assert _write_as_bot(later, [listed]) == ([(_PAGE, False)], [])

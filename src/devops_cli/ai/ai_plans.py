@@ -13,6 +13,10 @@ from typing import Any
 from devops_cli.ai.endpoints import resolve_ai_plan_base
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
+    CONST_RAG_MAX_TOP_K,
+    CONST_RAG_PREFETCH_LIMIT,
+    CONST_RAG_RESULT_PAYLOAD_FIELDS,
+    CONST_RAG_RRF_K,
     CONST_RUNS_INDEX_AUTH_OBJECT,
 )
 from devops_cli.config.defaults import (
@@ -202,10 +206,10 @@ def parse_keep_alive(raw: str | int) -> str | int:
         return raw
 
 
-def _rag_collection_names() -> tuple[str, str]:
-    from devops_cli.ai.rag.indexer import rag_collection_names
+def _rag_collection_name() -> str:
+    from devops_cli.ai.rag.indexer import rag_collection_name
 
-    return rag_collection_names()
+    return rag_collection_name()
 
 
 def plan_ai_gateway_model_info(gateway_url: str | None = None) -> list[PlannedRequest]:
@@ -436,22 +440,15 @@ def plan_ai_ingest_query_library(query: str, package: str | None = None) -> list
 
 
 def plan_ai_rag_clear(
-    collection: str | None = None,
     force: bool = False,
     **kwargs: Any,
 ) -> list[PlannedRequest]:
-    """Plan Qdrant vector collection deletion requests."""
-    if collection:
-        cols = [col.strip() for col in collection.split(",") if col.strip()]
-    else:
-        code_col, docs_col = _rag_collection_names()
-        cols = list(dict.fromkeys((code_col, docs_col)))
+    """Plan the deletion request of the Qdrant RAG collection."""
     return [
         PlannedRequest(
             method="DELETE",
-            target=_get_qdrant_target(f"/collections/{col}"),
+            target=_get_qdrant_target(f"/collections/{_rag_collection_name()}"),
         )
-        for col in cols
     ]
 
 
@@ -462,11 +459,10 @@ def plan_ai_rag_drift(
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan RAG drift detection requests comparing Qdrant vectors with local files."""
-    code_col, _ = _rag_collection_names()
     return [
         PlannedRequest(
             method="POST",
-            target=_get_qdrant_target(f"/collections/{code_col}/points/scroll"),
+            target=_get_qdrant_target(f"/collections/{_rag_collection_name()}/points/scroll"),
             stdin='{"limit": 100, "with_payload": true}',
         )
     ]
@@ -474,12 +470,11 @@ def plan_ai_rag_drift(
 
 def plan_ai_rag_ingest(
     repo: Sequence[str] | None = None,
-    collection: str | None = None,
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan managed repository RAG ingestion requests."""
     settings = load_settings()
-    col = collection or _rag_collection_names()[0]
+    col = _rag_collection_name()
     target_repos = list(repo) if repo else list(settings.service.repos or ["<owner>/<repo>"])
     requests: list[PlannedRequest] = []
     for item in target_repos:
@@ -496,7 +491,9 @@ def plan_ai_rag_ingest(
                 PlannedRequest(
                     method="POST",
                     target=_get_qdrant_target(f"/collections/{col}/points/count"),
-                    stdin=f'{{"filter": {{"must": [{{"key": "project", "match": {{"value": "{item}"}}}}]}}}}',
+                    stdin=json.dumps(
+                        {"filter": {"must": [{"key": "project_name", "match": {"value": item}}]}}
+                    ),
                 ),
                 PlannedRequest(
                     method="PUT",
@@ -512,11 +509,10 @@ def plan_ai_rag_index(
     path: Path | str = ".",
     project: str | None = None,
     force: bool = False,
-    collection: str | None = None,
     **kwargs: Any,
 ) -> list[PlannedRequest]:
     """Plan workspace codebase scanning and Qdrant indexing requests."""
-    col = collection or _rag_collection_names()[0]
+    col = _rag_collection_name()
     return [
         PlannedRequest(
             method="POST",
@@ -531,25 +527,66 @@ def plan_ai_rag_index(
     ]
 
 
+def _rag_query_filter(
+    project: str | None, language: str | None, category: str | None, file_filter: str | None
+) -> dict[str, Any] | None:
+    """The filter of a RAG search in the JSON form that Qdrant takes.
+
+    The plan builds the filter with the code that a search runs, so the plan cannot show another
+    filter than the one that a search sends. The task repository is the one of the run, or none.
+    """
+    from devops_cli.ai.rag.qdrant import build_payload_filter
+    from devops_cli.ai.rag.retriever import build_rag_filter_payload
+    from devops_cli.ai.rag.scope import task_repository
+
+    payload = build_rag_filter_payload(
+        task_repo=task_repository(),
+        project=project,
+        language=language,
+        category=category,
+        file_filter=file_filter,
+        doc_classes=None,
+        include_excluded=False,
+    )
+    query_filter = build_payload_filter(payload)
+    return query_filter.model_dump(exclude_none=True) if query_filter else None
+
+
 def plan_ai_rag_query(
     query: str,
     project: str | None = None,
     language: str | None = None,
     category: str | None = None,
     top_k: int | None = None,
-    min_score: float | None = None,
-    collection: str | None = None,
     file_filter: str | None = None,
     **kwargs: Any,
 ) -> list[PlannedRequest]:
-    """Plan semantic search requests over Qdrant collections."""
-    col = collection or _rag_collection_names()[0]
-    search_payload: dict[str, Any] = {
-        "vector": "<query-vector>",
-        "limit": 10 if top_k is None else top_k,
+    """Plan the embedding request and the hybrid search request over the RAG collection.
+
+    The search request has a dense prefetch and a BM25 prefetch with the same filter, the RRF
+    fusion, the include-list of the payload and no score threshold.
+    """
+    limit = load_settings().ai.rag.top_k if top_k is None else top_k
+    query_filter = _rag_query_filter(project, language, category, file_filter)
+    search_body: dict[str, Any] = {
+        "prefetch": [
+            {
+                "query": "<query-vector>",
+                "using": "dense",
+                "limit": CONST_RAG_PREFETCH_LIMIT,
+                "filter": query_filter,
+            },
+            {
+                "query": {"text": query, "model": "qdrant/bm25"},
+                "using": "bm25",
+                "limit": CONST_RAG_PREFETCH_LIMIT,
+                "filter": query_filter,
+            },
+        ],
+        "query": {"rrf": {"k": CONST_RAG_RRF_K}},
+        "limit": max(1, min(limit, CONST_RAG_MAX_TOP_K)),
+        "with_payload": {"include": list(CONST_RAG_RESULT_PAYLOAD_FIELDS)},
     }
-    if min_score is not None:
-        search_payload["score_threshold"] = min_score
     return [
         PlannedRequest(
             method="POST",
@@ -558,8 +595,8 @@ def plan_ai_rag_query(
         ),
         PlannedRequest(
             method="POST",
-            target=_get_qdrant_target(f"/collections/{col}/points/query"),
-            stdin=json.dumps(search_payload),
+            target=_get_qdrant_target(f"/collections/{_rag_collection_name()}/points/query"),
+            stdin=json.dumps(search_body),
         ),
     ]
 
