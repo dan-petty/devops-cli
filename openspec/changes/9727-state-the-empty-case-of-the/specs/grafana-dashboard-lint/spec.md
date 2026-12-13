@@ -33,3 +33,14 @@ Each panel with a query target in the seven dashboards of `k8s/devops/dashboards
 
 - **WHEN** `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k product_dashboards` runs the test that holds every warning of the seven dashboards
 - **THEN** the test passes and the lint reports no panel with a missing or empty `noValue`
+
+## MODIFIED Requirements
+
+### Requirement: Each counter panel states its empty case
+
+Each panel of the seven dashboards that has one or more query targets SHALL set a non-empty `fieldConfig.defaults.noValue`. The 48 panels that #9527 names keep their own text: `0` when the panel shows a count, a text that names the missing measurement when it shows a share, and `No events in range` when it shows a table or a time series. Each other panel with a target SHALL set `No data in the selected range.` A panel that `dan-petty/homelab#293` blocks SHALL name that issue in its description and SHALL also state its empty case.
+
+#### Scenario: The panels of the seven dashboards state the empty case
+
+- **WHEN** `grep -c '"noValue"' k8s/devops/dashboards/*.json` runs
+- **THEN** the counts are `ai-spend.json` 19, `devops-ai-rag.json` 12, `devops-cli.json` 16, `project-brain.json` 20, `project-metrics.json` 18, `roadmap-pipeline.json` 22 and `roadmap-service-telemetry.json` 54, one for each panel with a query target

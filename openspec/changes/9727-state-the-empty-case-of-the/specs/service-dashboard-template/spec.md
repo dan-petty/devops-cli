@@ -8,7 +8,7 @@ Each visualisation panel that `src/devops_cli/grafana/service_dashboard.py` buil
 
 #### Scenario: A generated dashboard states the empty case of every panel
 
-- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k empty_case` runs `test_every_generated_panel_states_its_empty_case` on the dashboard that `service_dashboard()` builds from the test spec with the field `repo` set
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k test_every_generated_panel_states_its_empty_case` runs `test_every_generated_panel_states_its_empty_case` on the dashboard that `service_dashboard()` builds from the test spec with the field `repo` set
 - **THEN** the test passes, the report holds no warning, and each visualisation panel of the dashboard holds a non-empty `fieldConfig.defaults.noValue`
 
 ## MODIFIED Requirements

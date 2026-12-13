@@ -30,7 +30,7 @@ Kind: behavior. Reads: `src/devops_cli/grafana/schema.py`, `src/devops_cli/grafa
 Kind: behavior. Reads: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`. Changes: `src/devops_cli/grafana/service_dashboard.py`, `tests/grafana/test_service_dashboard.py`.
 
 - [ ] 2.1 Write `test_every_generated_panel_states_its_empty_case` in `tests/grafana/test_service_dashboard.py`. It builds `service_dashboard(_spec(repo="shop"))`, loads it with `load_dashboard`, lints it with `lint_dashboard`, asserts that the report holds no warning, and asserts that each panel from `_panels(dashboard["panels"])` holds a non-empty `fieldConfig.defaults.noValue`. The field `repo` gives the dashboard its folder link and tag, so the structure rule gives no warning; the empty-case rule is the one under test. The test also builds `service_dashboard(_spec(repo="shop", jobs=True))` and asserts that the jobs table and the work log hold a non-empty text, because those two panels are optional and the default spec does not build them.
-  - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k empty_case` fails 1 test on the base: no panel holds the key.
+  - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py -k test_every_generated_panel_states_its_empty_case` fails 1 test on the base: no panel holds the key. The full name keeps `test_stat_tiles_state_their_empty_case` of #9527 out of the selection, because the substring `empty_case` is in both names and group 1 makes that test fail until task 2.3.
 - [ ] 2.2 Add `_NO_VALUE: Final = "No data in the selected range."` to `src/devops_cli/grafana/service_dashboard.py` and call `.no_value(...)` in `_chart` (`:469`), `_tile` (`:524`), `_log_panel` (`:884`), `_profiles` (`:921`) and `_jobs_table` (`:1062`). A tile that #9527 gives a text keeps it; each other visualisation panel gets `_NO_VALUE`, the headroom tile of the memory resource and the SLO target tile included, because the rule of 1.3 warns on each panel with a target. A row is a `dashboard_builders.Row` and gets no call.
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_service_dashboard.py` passes.
 - [ ] 2.3 Edit `test_stat_tiles_state_their_empty_case` of #9527 in `tests/grafana/test_service_dashboard.py`. Its assertion that the tile `Headroom: memory under the limit` holds no `noValue` text becomes an assertion that it holds `_NO_VALUE`, and if it asserts no text on the SLO target tile, that assertion becomes the same. The CPU, SLI, error budget and burn rate texts of #9527 stay. The spec delta of this change holds the matching MODIFIED requirement.
@@ -47,7 +47,7 @@ Kind: data. Reads: `k8s/devops/dashboards/ai-spend.json`, `k8s/devops/dashboards
 
 Kind: data. Reads: `k8s/devops/dashboards/project-metrics.json`, `k8s/devops/dashboards/roadmap-pipeline.json`, `k8s/devops/dashboards/roadmap-service-telemetry.json`, `tests/grafana/test_grafana_dashboards.py`. Changes: the same four files.
 
-- [ ] 4.1 Set `"noValue": "No data in the selected range."` on each panel with a query target that holds no `fieldConfig.defaults.noValue`: 18 panels of `project-metrics.json`, 16 of `roadmap-pipeline.json` and 39 of `roadmap-service-telemetry.json`. Keep every value that #9527 sets, and keep the description that names the blocking issue on the 8 panels of `dan-petty/homelab#293` and #9228. The text states the empty case next to the issue name.
+- [ ] 4.1 Set `"noValue": "No data in the selected range."` on each panel with a query target that holds no `fieldConfig.defaults.noValue`: 18 panels of `project-metrics.json`, 16 of `roadmap-pipeline.json` and 39 of `roadmap-service-telemetry.json`. Keep every value that #9527 sets, and keep the description that names the blocking issue on the 6 panels of `dan-petty/homelab#293` (panels 903 to 908 of `roadmap-service-telemetry.json`). The text states the empty case next to the issue name.
   - Verification: `$ grep -c '"noValue"' k8s/devops/dashboards/project-metrics.json k8s/devops/dashboards/roadmap-pipeline.json k8s/devops/dashboards/roadmap-service-telemetry.json` prints 18, 22 and 54.
 - [ ] 4.2 Extend the test that holds every warning of the product dashboards. At the base it is `test_product_dashboards_have_sentence_case_titles_and_descriptions` (`tests/grafana/test_grafana_dashboards.py:1721`); #9527 renames it to `test_product_dashboards_have_no_warning`. Its docstring says that it holds every warning of the seven files, the `noValue` rule included, and its assertion stays `findings == []`.
   - Verification: `$ uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py -k product_dashboards`
@@ -64,6 +64,9 @@ Kind: documents. Reads: `k8s/README.md`, `docs/DESIGN.md`, `tests/grafana/test_g
   - Verification: `$ uv run devops docs check`
   - Verification: `$ uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md docs/DESIGN.md`
 
+- [ ] 5.3 Check that the MODIFIED requirement `Each counter panel states its empty case` of `specs/grafana-dashboard-lint/spec.md` replaces the grep scenario of #9527 (the counts 9, 10, 5, 3, 6 and 15, which sum to 48), because tasks 3.1 and 4.1 raise each count to the number of panels with a target.
+  - Verification: `$ uv run devops openspec validate 9727-state-the-empty-case-of-the --strict`
+
 ## 6. Integration checks
 
 Kind: other. Changes: none.
@@ -78,7 +81,7 @@ Kind: other. Changes: none.
 ## Workflow follow-up
 
 - Pending an agent: work `dan-petty/homelab#1426` after the release that holds this change. It sets `noValue` on the hand-written homelab panels that have a target, and regenerates the service dashboards. `dan-petty/homelab#1413` covers only the 13 warnings of #9527.
-- The MODIFIED requirement of the `service-dashboard-template` delta needs the requirement of #9527 in `openspec/specs/`. `devops openspec validate` prints an INFO line for it until #9527 is archived; archive #9527 first, then this change.
+- The two MODIFIED requirements of this change (`The stat tiles state their empty case` in `service-dashboard-template` and `Each counter panel states its empty case` in `grafana-dashboard-lint`) need the requirements of #9527 in `openspec/specs/`. `devops openspec validate` prints an INFO line for each until #9527 is archived; archive #9527 first, then this change.
 - Archive the change as the last commit of the pull request: `uv run devops openspec archive 9727-state-the-empty-case-of-the`.
 - Pending an agent: run `uv run devops grafana dashboards lint k8s/devops/dashboards` after the merge and post in one comment on #9727 that it prints `Linted 7 dashboard(s), 194 panel(s): 0 error(s), 0 warning(s).`
 - Pending an agent: run `uv run pytest -n 4 tests/grafana/test_grafana_dashboards.py tests/grafana/test_service_dashboard.py` after the merge and post in the same comment that both files pass.

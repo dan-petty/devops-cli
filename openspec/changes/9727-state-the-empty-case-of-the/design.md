@@ -8,7 +8,7 @@ See `proposal.md` for the defect and its evidence. The change touches three plac
 - `FieldDefaults` (`src/devops_cli/grafana/schema.py:99-106`) holds `color`, `custom`, `mappings`, `thresholds` and `unit`. #9527 adds `no_value` with the alias `noValue`.
 - `service_dashboard.py` builds its panels in `_chart` (`:469`), `_tile` (`:524`), `_log_panel` (`:884`), `_profiles` (`:921`) and `_jobs_table` (`:1062`). A row is a `dashboard_builders.Row` and holds no field configuration.
 
-The seven dashboards hold 161 panels with a query target and 33 rows. #9527 sets a `noValue` on 48 panels and names a blocking issue on 8 panels; this change fills the other 113. The test spec of the generator holds 17 visualisation panels; #9527 sets the text of its 4 counter tiles.
+The seven dashboards hold 161 panels with a query target and 33 rows. #9527 sets a `noValue` on 48 panels and names a blocking issue on 6 panels; this change fills the other 113. The test spec of the generator holds 17 visualisation panels; #9527 sets the text of its 4 counter tiles.
 
 ## Goals / Non-Goals
 
@@ -55,7 +55,7 @@ The seven dashboards hold 161 panels with a query target and 33 rows. #9527 sets
 
 ## Risks / Trade-offs
 
-- **The set is by rule, not by measurement.** The plan run has no live Prometheus, so the text proves the empty case exists, not that a given panel was empty. → Every panel with a target states the text, so the 10 named panels and the other 26 of the issue are covered without a measurement. The 8 panels that #9527 blocks name the issue and also state the text.
+- **The set is by rule, not by measurement.** The plan run has no live Prometheus, so the text proves the empty case exists, not that a given panel was empty. → Every panel with a target states the text, so the 10 named panels and the other 26 of the issue are covered without a measurement. The 6 panels that #9527 blocks (`dan-petty/homelab#293`) name the issue and also state the text.
 - **#9527 is not merged at the plan run.** Its 48 values do not exist on the default branch today. → The change is implemented after #9527 merges and keeps its values. The first task runs the lint as a census; a panel that still lacks a text is in the 113 of this change.
 - **The warning adds 113 findings on the base tree.** → The dashboards and the test change in the same pull request, and the census names each panel before the full test runs.
 - **The shared text does not name the missing measurement.** A reader sees the range but not which series is absent. → The panel title and description name the measurement, and the text states the empty case that the issue asks for. A per-panel text is a separate improvement.
