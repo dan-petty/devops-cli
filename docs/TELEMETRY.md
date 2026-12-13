@@ -231,7 +231,7 @@ writes by name.
 | `devops_cli_brain_sync_lag_seconds` | Gauge | `s` | Time from the end of a brain-sync of a repository to the next one, which copies the alternatives results into the brain index (#4676), by store (brain_index) and repo. The bound is the interval of the alternatives row and the time of one round; a sync that does not complete records no value. |
 | `devops_cli_brain_first_reads_total` | Counter | `1` | First brain reads of alternatives checks (#7388) and items whose first entry brain-sync wrote (#4676), by row and result (answered, partial or none for a check read; no result label for a sync count). |
 | `devops_cli_brain_task_runs_total` | Counter | `1` | Completed runs of project brain upkeep tasks (#4687), by task and result. |
-| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. The gauge holds the process start time until the first successful run of the task (#9153). |
+| `devops_cli_brain_task_last_success_timestamp_seconds` | Gauge | `s` | Unix timestamp of the last successful run of each project brain upkeep task (#4687), by task. Before the first successful run of the task, the gauge holds the process start time (#9153). |
 | `devops_cli_brain_entries_changed_total` | Counter | `1` | Brain entries changed by upkeep tasks (#4687), by task and kind. |
 | `devops_cli_brain_keys_removed_total` | Counter | `1` | Stale or orphan brain keys removed by repair (#4687), by reason. |
 | `devops_cli_brain_undurable_entries` | Gauge | `1` | Missing insights observed in tracker comments but absent from Valkey (#4687), by repo. |
