@@ -36,6 +36,29 @@ Each panel with a query target in the seven dashboards of `k8s/devops/dashboards
 
 ## MODIFIED Requirements
 
+### Requirement: The lint reports a stat or bar counter panel with no noValue
+
+For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL report a warning when a `stat`, `barchart` or `bargauge` panel has a target that applies `increase()` or `rate()` to a metric name that ends in `_total` and its `fieldConfig.defaults.noValue` is unset or empty. The warning SHALL name the panel and `noValue`. The rule of the requirement `A panel with a target and no text is reported` also warns on such a panel, so a counter panel with no `noValue` holds two warnings. A panel of that kind with a `noValue` SHALL give no warning.
+
+#### Scenario: A counter stat panel without a noValue
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k counter_without_no_value` runs the command `devops grafana dashboards lint --json tests/fixtures/dashboards/counter_without_no_value/`
+- **THEN** the command exits 0 and the `issues` of its JSON output hold two warnings whose `panel` is `Commands in the range`: the warning of the counter rule, whose `message` holds `counts a counter with no noValue`, and the warning of the broad rule, whose `message` holds `has a query target and no noValue`
+
+#### Scenario: A counter stat panel with a noValue
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k counter_with_no_value` lints the payload of that fixture with `"noValue": "0"` added to the defaults of its panel
+- **THEN** the report holds no warning
+
+### Requirement: The lint reports a table counter panel without the no-events text
+
+For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL report a warning when a `table` panel has a target that applies `increase()` or `rate()` to a metric name that ends in `_total` and its `fieldConfig.defaults.noValue` is not `No events in range`. The warning SHALL name the panel and `No events in range`. When the `noValue` of such a panel is unset or empty, the rule of the requirement `A panel with a target and no text is reported` also warns, so the panel holds two warnings.
+
+#### Scenario: A counter table panel without the no-events text
+
+- **WHEN** `uv run pytest -n 4 tests/grafana/test_dashboards_no_value.py -k counter_table_without_no_value` runs the command `devops grafana dashboards lint --json tests/fixtures/dashboards/counter_table_without_no_value/`
+- **THEN** the command exits 0 and the `issues` of its JSON output hold two warnings whose `panel` is `Commands in the range`: the warning of the table rule, whose `message` holds `No events in range`, and the warning of the broad rule, whose `message` holds `has a query target and no noValue`
+
 ### Requirement: Each counter panel states its empty case
 
 Each panel of the seven dashboards that has one or more query targets SHALL set a non-empty `fieldConfig.defaults.noValue`. The 48 panels that #9527 names keep their own text: `0` when the panel shows a count, a text that names the missing measurement when it shows a share, and `No events in range` when it shows a table or a time series. Each other panel with a target SHALL set `No data in the selected range.` A panel that `dan-petty/homelab#293` blocks SHALL name that issue in its description and SHALL also state its empty case.
