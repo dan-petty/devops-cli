@@ -314,6 +314,25 @@ def test_a_category_of_the_provider_with_no_hit_fails_the_check_and_names_it(
     assert "science" in result.output
 
 
+def test_a_general_reply_with_only_an_article_fails_the_check_and_names_the_article_engines(
+    cli: Callable[..., Any], cluster: ProcessFake, service: _Service
+) -> None:
+    article = {"url": "https://example.com/w", "title": "W", "content": "W", "engine": "wikipedia"}
+    service.answer = lambda search: (
+        (200, {}, _reply(search, results=[article]))
+        if search.kind == "plain" and search.categories == "general"
+        else None
+    )
+
+    result = _check(cli)
+
+    assert (
+        result.exit_code,
+        _lines(result, "json-general", "FAILED") != [],
+        "wikipedia or wikidata" in result.output,
+    ) == (1, True, True)
+
+
 def test_a_service_that_refuses_json_fails_the_check_and_names_the_formats_setting(
     cli: Callable[..., Any], cluster: ProcessFake, service: _Service
 ) -> None:
