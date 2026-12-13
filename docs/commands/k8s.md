@@ -757,7 +757,7 @@ devops k8s probe [OPTIONS]
 | `--namespace` | `string` | `devops` | Kubernetes namespace. |
 | `--image` | `string` | `curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93` | Image of the probe pod, pinned by digest: a value without @sha256: is refused before any kubectl call. The image must hold curl. Default: the pinned curlimages/curl. |
 | `--wait` | `float` | `20` | Seconds to send the request again while the pod's curl exits 7, the code of a refused connection, until kube-router programs the policy of the new pod. |
-| `--timeout` | `float` | `60` | Seconds after which the whole probe stops with a timeout, the start of the pod included. |
+| `--timeout` | `float` | `60` | Seconds after which the probe stops with a timeout. The count starts when the pod runs. The start of the pod has its own limit. |
 | `--context` | `string` | - | Kubernetes cluster context name. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
