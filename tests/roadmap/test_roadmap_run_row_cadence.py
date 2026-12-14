@@ -86,9 +86,9 @@ def _round(
 
 
 def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
-    """The rows metrics, incident, intake, stage, open, refine and alternatives have a cadence,
-    and no other row has one. Each row reads the section of `roadmap` that has its name. A change
-    that builds a row again, such as the stage row of #4559, must keep its cadence."""
+    """The rows metrics, implement, incident, intake, stage, open, refine and alternatives have a
+    cadence, and no other row has one. Each row reads the section of `roadmap` that has its name.
+    A change that builds a row again, such as the stage row of #4559, must keep its cadence."""
     roadmap = RoadmapConfig()
 
     found = {
@@ -100,6 +100,7 @@ def test_each_row_with_a_cadence_reads_the_section_of_its_name() -> None:
     assert found == dict.fromkeys(
         (
             "metrics",
+            "implement",
             "incident",
             "intake",
             "stage",

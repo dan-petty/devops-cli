@@ -13,7 +13,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -194,6 +194,7 @@ def test_the_row_follows_metrics_on_the_status_lane_runs_on_a_clone_and_is_due_e
         IMPLEMENT_ROW.needs_clone,
         IMPLEMENT_ROW.first_run_due,
         IMPLEMENT_ROW.interval,
+        IMPLEMENT_ROW.cadence is not None,
     ) == (
         [
             "recover",
@@ -216,7 +217,8 @@ def test_the_row_follows_metrics_on_the_status_lane_runs_on_a_clone_and_is_due_e
         ["refine", "alternatives"],
         True,
         True,
-        timedelta(minutes=7),
+        None,
+        True,
     )
 
 
@@ -246,7 +248,7 @@ def test_a_round_creates_one_job_for_a_staged_item_with_its_args_and_a_token_for
         "implement.job_state" in record and record["implement.job_state"] is not None,
         kube.custom_objects.objects.get(JOBS, []),
     ) == (
-        JobOutcome(),
+        JobOutcome(queue=1),
         "Workflow",
         "argoproj.io/v1alpha1",
         {"workflowTemplateRef", "arguments"},
@@ -1760,7 +1762,7 @@ def test_a_person_who_claims_after_the_plan_gets_no_job_and_the_round_does_not_f
 
     assert f"Left #{number}: an agent or a person claimed it since the plan." in caplog.messages
     assert (outcome, _creates(kube), _owner(store, number), _record(store, number)) == (
-        JobOutcome(),
+        JobOutcome(queue=0),
         [],
         ("Human", ["owner/human"]),
         {"stage.branch": "fix/1-the-job-drops-a-comment", "stage.pr": "5"},

@@ -233,7 +233,7 @@ def test_a_comment_delivery_runs_the_row_that_its_text_wakes(
         JobOutcome(set_ready=False, queue=0),
         0,
         JobOutcome(),
-        JobOutcome(),
+        JobOutcome(queue=0),
         ("Ready", None),
         {"refine": True, "implement": True},
     )
