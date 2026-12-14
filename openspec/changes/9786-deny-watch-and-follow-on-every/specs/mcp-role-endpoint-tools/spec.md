@@ -4,7 +4,7 @@
 
 ### Requirement: A role tool publishes no option that gives a chat client no data
 
-A tool of a job role endpoint SHALL NOT publish `dry_run`, `json_fields`, `jq_expr`, `template`, `color`, `json_output`, `follow`, `watch` or `interval`. A call on a role endpoint that gives one of these options SHALL be refused before a command runs.
+A tool of a job role endpoint SHALL NOT publish `dry_run`, `json_fields`, `jq_expr`, `template`, `color`, `json_output`, `follow`, `watch` or `interval`. A call on a role endpoint that gives one of these options SHALL be refused before a command runs. The stdio server SHALL keep these options, except `follow` and `watch`, which no generated tool publishes.
 
 #### Scenario: The schemas of each job role
 
@@ -19,4 +19,4 @@ A tool of a job role endpoint SHALL NOT publish `dry_run`, `json_fields`, `jq_ex
 #### Scenario: The stdio server keeps the options
 
 - **WHEN** A test reads `gh_issue_view`, `brain_search` and `k8s_logs` of the stdio server.
-- **THEN** the stdio server keeps `dry_run`, `json_fields`, `jq_expr`, `template` and `json_output`, and `k8s_logs` publishes neither `follow` nor `watch`.
+- **THEN** `gh_issue_view` publishes `dry_run`, `json_fields`, `jq_expr` and `template` and an optional `repo`, `brain_search` publishes `json_output`, and `k8s_logs` publishes its LogQL options and an optional `pod`, and neither `follow` nor `watch`.

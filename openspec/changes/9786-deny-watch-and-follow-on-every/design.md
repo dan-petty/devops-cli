@@ -4,12 +4,12 @@
 
 See proposal.md for motivation.
 
-- `generate_mcp_tools` (`src/devops_cli/ai/mcp/generator.py:849-863`) builds one tool for each row of `CONST_MCP_EXPOSURE_TABLE`, and `_create_tool_function` (`generator.py:803-811`) gives each tool the parameters from `_introspect_command_parameters`.
-- `_introspect_command_parameters` (`generator.py:578-626`) skips an option when the per-path `_PATH_PARAM_RESTRICTIONS` denies it or when its `allowed` set omits it (`generator.py:584-593`). `generator.py:584` is the only read of `_PATH_PARAM_RESTRICTIONS` in `src/`.
-- The only deny of `watch` is `("k8s", "pods")` (`generator.py:287-288`). The `allowed` set of `("k8s", "security-stream")` names `follow` (`generator.py:403-420`), and so does the set of `("k8s", "logs")` (`generator.py:446-461`).
-- A probe of `published_schemas()` on this checkout lists 154 tools, and 5 publish `watch` or `follow`. The issue names 4 of them; `argo_cd_applications_get` is the fifth.
-- A published schema has `additionalProperties: false` (`tests/ai/mcp/test_mcp_tool_schemas.py:66-78`), and `ArgumentContractMiddleware` checks each call against the published schema before the handler runs (`src/devops_cli/ai/mcp/server.py:480`).
-- Tests read the generated schema: `tests/ai/mcp/test_mcp_exposure_table.py:18-49` computes the expected parameters with the same restriction logic, `tests/ai/mcp/test_k8s_logql.py:541-552` lists the parameters of `k8s_logs`, and `tests/ai/mcp/test_mcp_roles.py:335-346` reads the options of the stdio server.
+- `generate_mcp_tools` in `src/devops_cli/ai/mcp/generator.py` builds one tool for each row of `CONST_MCP_EXPOSURE_TABLE`, and `_create_tool_function` gives each tool the parameters from `_introspect_command_parameters`.
+- `_introspect_command_parameters` skips an option when the per-path `_PATH_PARAM_RESTRICTIONS` denies it or when its `allowed` set omits it. It is the only reader of `_PATH_PARAM_RESTRICTIONS` in `src/`.
+- The only deny of `watch` is the `("k8s", "pods")` entry. The `allowed` sets of `("k8s", "security-stream")` and `("k8s", "logs")` name `follow`.
+- A probe of `published_schemas()` on this checkout lists 152 tools, and 5 publish `watch` or `follow`. The issue names 4 of them; `argo_cd_applications_get` is the fifth.
+- A published schema has `additionalProperties: false` (test `test_every_published_schema_forbids_undeclared_parameters` in `tests/ai/mcp/test_mcp_tool_schemas.py`), and `ArgumentContractMiddleware` in `src/devops_cli/ai/mcp/server.py` checks each call against the published schema before the handler runs.
+- Tests read the generated schema: `test_mcp_tool_schema_and_argv_parsing` in `tests/ai/mcp/test_mcp_exposure_table.py` computes the expected parameters with the same restriction logic, `LOGS_TOOL_PARAMETERS` in `tests/ai/mcp/test_k8s_logql.py` lists the parameters of `k8s_logs`, and `test_the_stdio_server_keeps_the_options_that_a_role_endpoint_leaves_out` in `tests/ai/mcp/test_mcp_roles.py` reads the options of the stdio server.
 
 ## Goals / Non-Goals
 
@@ -30,9 +30,9 @@ See proposal.md for motivation.
 
 ### One module-level deny set in the parameter builder
 
-Add `_GLOBALLY_DENIED_PARAM_NAMES: frozenset[str] = frozenset({"watch", "follow"})` beside `_IGNORED_PARAM_NAMES` (`generator.py:25`). In `_introspect_command_parameters`, skip a parameter when its name is in that set, before the per-path restriction. Remove the `("k8s", "pods")` entry and the comment above it. Remove `follow` from the `allowed` sets of `("k8s", "security-stream")` and `("k8s", "logs")`, and the comment that gives the follow budget of `security-stream`.
+Add `_GLOBALLY_DENIED_PARAM_NAMES: frozenset[str] = frozenset({"watch", "follow"})` beside `_IGNORED_PARAM_NAMES`. In `_introspect_command_parameters`, skip a parameter when its name is in that set, before the per-path restriction. Remove the `("k8s", "pods")` entry and the comment above it. Remove `follow` from the `allowed` sets of `("k8s", "security-stream")` and `("k8s", "logs")`, and the comment that gives the follow budget of `security-stream`.
 
-The guard sits in the one function that every generated tool calls, so the stdio server and each role server lose the options together. The argument contract then refuses a call that gives one, because the option is absent from the schema and the schema sets `additionalProperties: false` (`server.py:518-522`). The command keeps its option for a person.
+The guard sits in the one function that every generated tool calls, so the stdio server and each role server lose the options together. The argument contract then refuses a call that gives one, because the option is absent from the schema and the schema sets `additionalProperties: false`. The command keeps its option for a person.
 
 ### The companion options leave with the denied options
 
@@ -40,7 +40,7 @@ Three options act only together with `watch` or `follow`. With the denied option
 
 - `interval` of `argo_cd_applications_list` and `argo_cd_applications_get` is the polling interval of `--watch`. Add `("argo", "cd", "applications", "list")` and `("argo", "cd", "applications", "get")` to `_PATH_PARAM_RESTRICTIONS` with `{"denied": frozenset({"interval"})}`.
 - `debounce_ms` of `review_path` is the debounce of the `--watch` file watcher. Add `("review", "path"): {"denied": frozenset({"debounce_ms"})}`.
-- `duration` of `k8s_security_stream` is read only when `follow` is true (`src/devops_cli/k8s/security_stream.py:176-180`). Remove `duration` from its `allowed` set and remove its `bounds` entry. Remove the argument-refusal row `("k8s_security_stream", {"duration": 31}, "duration", "OUT_OF_RANGE")` from `tests/ai/mcp/test_mcp_argument_refusal.py`; the other rows of that test keep covering `OUT_OF_RANGE`.
+- `duration` of `k8s_security_stream` is read only when `follow` is true (function `security_stream_argv` in `src/devops_cli/k8s/security_stream.py`). Remove `duration` from its `allowed` set and remove its `bounds` entry. Remove the argument-refusal row `("k8s_security_stream", {"duration": 31}, "duration", "OUT_OF_RANGE")` from `tests/ai/mcp/test_mcp_argument_refusal.py`; the other rows of that test keep covering `OUT_OF_RANGE`.
 
 These are per-path entries and not names in the global set, because `interval` is a live option of `pr_monitor` and `duration` is a live option of `k8s_chaos`. The probe of `published_schemas()` shows only the three listed tools publish a companion option that depends on `watch` or `follow`.
 
@@ -56,13 +56,13 @@ The test `test_no_tool_text_names_a_flag_that_the_tool_does_not_publish` (`tests
 
 ### Tests that name the removed options change with the rule
 
-`tests/ai/mcp/test_k8s_logql.py` drops `follow` from `LOGS_TOOL_PARAMETERS`. `tests/ai/mcp/test_mcp_roles.py` keeps its assertion on `dry_run`, `json_fields`, `jq_expr`, `template` and `json_output`, drops `follow` from the stdio assertion, and asserts that `follow` is absent. `tests/commands/k8s/test_k8s.py` keeps the `--interval` refusal and drops only its `_PATH_PARAM_RESTRICTIONS` assertion and the import that it used. The listing snapshot is regenerated with `--snapshot-update`.
+`tests/ai/mcp/test_k8s_logql.py` drops `follow` from `LOGS_TOOL_PARAMETERS`. `test_the_stdio_server_keeps_the_options_that_a_role_endpoint_leaves_out` in `tests/ai/mcp/test_mcp_roles.py` keeps its assertion on `dry_run`, `json_fields`, `jq_expr`, `template` and `json_output`, drops `follow` from the `_LOGQL_OPTIONS | {"follow"}` check, and asserts that `follow` is absent. `test_k8s_pods_rejects_removed_interval_option` in `tests/commands/k8s/test_k8s.py` keeps the `--interval` refusal and drops its `_PATH_PARAM_RESTRICTIONS` assertion, the import that it used and the words "and its MCP deny entry" of its docstring. The listing snapshot is regenerated with `--snapshot-update`.
 
 ## Rejected alternatives
 
-- **A FastMCP argument transform on each server.** `Tool.from_tool(..., transform_args=...)` belongs to one server (`src/devops_cli/ai/mcp/remote.py:158-178`), so the stdio server and each role server would each need the transform list, and the generator schema would keep the option. A new server would need the list again. The generator rule reaches all of them from one place.
-- **Keep the per-command deny and add an entry for each command.** The single entry at `generator.py:288` shows the pattern: a new command that takes `watch` or `follow` publishes it until a person adds another entry. The 5 tools come from 4 rows of `CONST_MCP_EXPOSURE_TABLE` (`src/devops_cli/config/constants.py:353-354,406,408,437`), so this option adds 4 more entries and keeps the failure mode.
-- **Deny only `watch`, as the issue title says.** A `follow` call of `k8s_logs` holds a client for up to its 300 s timeout (`constants.py:406`), and `k8s_security_stream` for up to 60 s (`constants.py:408`). The same failure remains.
+- **A FastMCP argument transform on each server.** `Tool.from_tool(..., transform_args=...)` in `role_tool` of `src/devops_cli/ai/mcp/remote.py` belongs to one server, so the stdio server and each role server would each need the transform list, and the generator schema would keep the option. A new server would need the list again. The generator rule reaches all of them from one place.
+- **Keep the per-command deny and add an entry for each command.** The single `("k8s", "pods")` entry shows the pattern: a new command that takes `watch` or `follow` publishes it until a person adds another entry. The 5 tools come from 5 rows of `CONST_MCP_EXPOSURE_TABLE` in `src/devops_cli/config/constants.py`, so this option adds 5 more entries and keeps the failure mode.
+- **Deny only `watch`, as the issue title says.** A `follow` call of `k8s_logs` holds a client for up to its 300 s timeout in `CONST_MCP_EXPOSURE_TABLE`, and `k8s_security_stream` for up to 60 s. The same failure remains.
 - **Remove the tools from the exposure table.** The commands give data to a person and to a model without the long-running option. The issue asks to keep each tool and remove only the option.
 
 ## Risks / Trade-offs
