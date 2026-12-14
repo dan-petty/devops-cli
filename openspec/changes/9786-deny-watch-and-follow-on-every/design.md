@@ -4,12 +4,12 @@
 
 See proposal.md for motivation.
 
-- `generate_mcp_tools` (`src/devops_cli/ai/mcp/generator.py:849-867`) builds one tool for each row of `CONST_MCP_EXPOSURE_TABLE`, and `_create_tool_function` (`generator.py:805-811`) gives each tool the parameters from `_introspect_command_parameters`.
-- `_introspect_command_parameters` (`generator.py:578-620`) skips an option when the per-path `_PATH_PARAM_RESTRICTIONS` denies it or when its `allowed` set omits it (`generator.py:584-592`). `generator.py:584` is the only read of `_PATH_PARAM_RESTRICTIONS` in `src/`.
-- The only deny of `watch` is `("k8s", "pods")` (`generator.py:287-288`). The `allowed` set of `("k8s", "security-stream")` names `follow` (`generator.py:401-415`), and so does the set of `("k8s", "logs")` (`generator.py:450-465`).
+- `generate_mcp_tools` (`src/devops_cli/ai/mcp/generator.py:849-863`) builds one tool for each row of `CONST_MCP_EXPOSURE_TABLE`, and `_create_tool_function` (`generator.py:803-811`) gives each tool the parameters from `_introspect_command_parameters`.
+- `_introspect_command_parameters` (`generator.py:578-626`) skips an option when the per-path `_PATH_PARAM_RESTRICTIONS` denies it or when its `allowed` set omits it (`generator.py:584-593`). `generator.py:584` is the only read of `_PATH_PARAM_RESTRICTIONS` in `src/`.
+- The only deny of `watch` is `("k8s", "pods")` (`generator.py:287-288`). The `allowed` set of `("k8s", "security-stream")` names `follow` (`generator.py:403-420`), and so does the set of `("k8s", "logs")` (`generator.py:446-461`).
 - A probe of `published_schemas()` on this checkout lists 154 tools, and 5 publish `watch` or `follow`. The issue names 4 of them; `argo_cd_applications_get` is the fifth.
-- A published schema has `additionalProperties: false` (`tests/ai/mcp/test_mcp_tool_schemas.py:76-89`), and `ArgumentContractMiddleware` checks each call against the published schema before the handler runs (`src/devops_cli/ai/mcp/server.py:480`).
-- Tests read the generated schema: `tests/ai/mcp/test_mcp_exposure_table.py:31-61` computes the expected parameters with the same restriction logic, `tests/ai/mcp/test_k8s_logql.py:541-552` lists the parameters of `k8s_logs`, and `tests/ai/mcp/test_mcp_roles.py:334-345` reads the options of the stdio server.
+- A published schema has `additionalProperties: false` (`tests/ai/mcp/test_mcp_tool_schemas.py:66-78`), and `ArgumentContractMiddleware` checks each call against the published schema before the handler runs (`src/devops_cli/ai/mcp/server.py:480`).
+- Tests read the generated schema: `tests/ai/mcp/test_mcp_exposure_table.py:18-49` computes the expected parameters with the same restriction logic, `tests/ai/mcp/test_k8s_logql.py:541-552` lists the parameters of `k8s_logs`, and `tests/ai/mcp/test_mcp_roles.py:335-346` reads the options of the stdio server.
 
 ## Goals / Non-Goals
 
@@ -17,7 +17,8 @@ See proposal.md for motivation.
 
 - One rule denies `watch` and `follow` for every generated tool.
 - The `("k8s", "pods")` deny entry and the `follow` entries of the two `allowed` sets are gone.
-- A call that gives `watch` or `follow` fails with `HALLUCINATED_PARAM` before the dispatcher runs.
+- The options that act only with `watch` or `follow` (`interval` of the two argo tools, `debounce_ms` of `review_path`, `duration` of `k8s_security_stream`) leave the schema with them.
+- A call that gives `watch`, `follow` or one of those options fails with `HALLUCINATED_PARAM` before the dispatcher runs.
 
 **Non-Goals:**
 
@@ -31,7 +32,21 @@ See proposal.md for motivation.
 
 Add `_GLOBALLY_DENIED_PARAM_NAMES: frozenset[str] = frozenset({"watch", "follow"})` beside `_IGNORED_PARAM_NAMES` (`generator.py:25`). In `_introspect_command_parameters`, skip a parameter when its name is in that set, before the per-path restriction. Remove the `("k8s", "pods")` entry and the comment above it. Remove `follow` from the `allowed` sets of `("k8s", "security-stream")` and `("k8s", "logs")`, and the comment that gives the follow budget of `security-stream`.
 
-The guard sits in the one function that every generated tool calls, so the stdio server and each role server lose the options together. The argument contract then refuses a call that gives one, because the option is absent from the schema and the schema sets `additionalProperties: false` (`server.py:480`). The command keeps its option for a person.
+The guard sits in the one function that every generated tool calls, so the stdio server and each role server lose the options together. The argument contract then refuses a call that gives one, because the option is absent from the schema and the schema sets `additionalProperties: false` (`server.py:518-522`). The command keeps its option for a person.
+
+### The companion options leave with the denied options
+
+Three options act only together with `watch` or `follow`. With the denied option gone, each stays in the schema and does nothing, so a model sees an option that it can set to no effect.
+
+- `interval` of `argo_cd_applications_list` and `argo_cd_applications_get` is the polling interval of `--watch`. Add `("argo", "cd", "applications", "list")` and `("argo", "cd", "applications", "get")` to `_PATH_PARAM_RESTRICTIONS` with `{"denied": frozenset({"interval"})}`.
+- `debounce_ms` of `review_path` is the debounce of the `--watch` file watcher. Add `("review", "path"): {"denied": frozenset({"debounce_ms"})}`.
+- `duration` of `k8s_security_stream` is read only when `follow` is true (`src/devops_cli/k8s/security_stream.py:176-180`). Remove `duration` from its `allowed` set and remove its `bounds` entry. Remove the argument-refusal row `("k8s_security_stream", {"duration": 31}, "duration", "OUT_OF_RANGE")` from `tests/ai/mcp/test_mcp_argument_refusal.py`; the other rows of that test keep covering `OUT_OF_RANGE`.
+
+These are per-path entries and not names in the global set, because `interval` is a live option of `pr_monitor` and `duration` is a live option of `k8s_chaos`. The probe of `published_schemas()` shows only the three listed tools publish a companion option that depends on `watch` or `follow`.
+
+### The purpose text of a tool keeps its words about the removed options
+
+The purpose of a generated tool is the help text of its command. The text of `argo_cd_applications_get` and `argo_cd_applications_list` names `--watch`, and the `tail` parameter of `k8s_security_stream` says that it applies only without `--follow`. The CLI keeps both options and the text is correct for the command, so the plan does not change a docstring, which would change the help of the command for a person. A model that reads `--watch` cannot set it: a call that gives `watch` is refused with `HALLUCINATED_PARAM` and the reply names the valid parameters. The `duration` row and the `follow` row of the parameter tables in `docs/MCP_TOOLS.md` go away with the options.
 
 ### The exposure-table test applies the same rule
 
@@ -51,6 +66,8 @@ The guard sits in the one function that every generated tool calls, so the stdio
 ## Risks / Trade-offs
 
 - A `k8s_logs` call without `follow` reads the last `tail` lines at once. A model loses streaming, but the CLI keeps `--follow` and the tool keeps `tail`.
-- A `k8s_security_stream` call without `follow` reads the last `tail` lines at once, so the bounded follow window is gone from the tool. The CLI keeps `--follow`, and `duration` keeps its 1 to 30 bound.
-- A `review_path` call without `watch` reviews once. The CLI keeps `--watch`.
+- A `k8s_security_stream` call without `follow` reads the last `tail` lines at once, so the bounded follow window and its `duration` option are gone from the tool. The CLI keeps `--follow` and `--duration`.
+- A `review_path` call without `watch` reviews once, and `debounce_ms` is gone with it. The CLI keeps `--watch` and `--debounce-ms`.
+- An `argo_cd_applications_list` or `argo_cd_applications_get` call without `watch` reads once, and `interval` is gone with it. The CLI keeps `--watch` and `--interval`.
+- The purpose text of a tool still names `--watch` or `--follow`, as the decision above says.
 - The exposure-table test can fail for the wrong reason if it does not apply the new rule. The test change above removes that risk.
