@@ -352,6 +352,8 @@ and excessive permissions fail it, and every other finding is shown. |
 and draft readiness. |
 |  | `devops pr update-branch [OPTIONS] <number>` | Merge the base branch into a pull request only when a required check failed on its head. |
 |  | `devops pr hardening-report [OPTIONS]` | Audit merged defect pull requests for guardrail additions to declared hardening surfaces. |
+|  | `devops pr review-record [OPTIONS] <number>` | Record a clean or defective review bound to the pull request head SHA. |
+|  | `devops pr review-records [OPTIONS] <number>` | List current-head review records and distinct clean lenses for a pull request. |
 |  | `devops pr threads COMMAND [ARGS]...` | Manage and programmatically resolve PR review discussion threads. |
 | [**gh**](commands/gh.md) | `devops gh api [OPTIONS] <endpoint>` | Execute a GitHub API request with quota-derived spacing and rate-limit backoff. Agent callers are refused on mutating requests (POST, PATCH, PUT, DELETE) targeting repository settings, rulesets, secrets, organization settings, repository transfer, or deployment review (`pending_deployments`, `deployment_protection_rule`; `--dry-run` still previews the request). Issue, pull request, label, and workflow dispatch routes stay open. |
 |  | `devops gh rate-limit [OPTIONS]` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
