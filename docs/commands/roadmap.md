@@ -91,6 +91,8 @@ devops roadmap alternatives [OPTIONS]
 | `--plan` | `boolean` | - | Run the checks and print them, and write nothing. This is the default. |
 | `--confirm` | `boolean` | - | Write each check to GitHub: its comment, its body block and its job record. |
 | `--source` | `path` | - | Path to a clone of the repository. The check reads the files of its deployed paths (roadmap.alternatives.inventory_paths) for the tools that the repository uses. Without it, the check reads the SBOM only. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
 

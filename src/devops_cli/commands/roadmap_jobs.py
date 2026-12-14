@@ -277,6 +277,91 @@ def refine_cmd(
         raise_for_failed_items(plan)
 
 
+def _run_alternatives_phase(
+    *,
+    phase: StagePhase,
+    work: Path,
+    target: str,
+    item: int | None,
+    job_item: int | None,
+    source: Path | None,
+    confirm: bool,
+) -> None:
+    """Run one phase (`prepare`, `agent`, or `publish`) of the alternatives unit (#5506)."""
+    from contextlib import ExitStack
+
+    from devops_cli.github.app_installation import row_token_permissions
+    from devops_cli.github.repo_ref import ServiceRow
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.roadmap import alternatives as job
+    from devops_cli.roadmap import alternatives_phases as alt_phases
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    selected_item = job_item if job_item is not None else item
+    assert selected_item is not None
+    if phase is StagePhase.AGENT:
+        with _exit_on_failure("Could not run alternatives agent phase"):
+            report = alt_phases.agent_alternatives(work_dir=work)
+        write_stdout(report.to_json() + "\n")
+        return
+    with _exit_on_failure("Could not check for alternatives"), ExitStack() as stack:
+        perms = (
+            CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS
+            if phase is StagePhase.PREPARE
+            else row_token_permissions(ServiceRow.ALTERNATIVES)
+        )
+        stack.enter_context(token_permissions_scope(perms))
+        if job_item is not None:
+            from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
+
+            _set_runner_row("alternatives")
+            stack.enter_context(job_lines_to_stderr())
+            stack.enter_context(request_scope(repo=target, row="alternatives"))
+            stack.enter_context(repo_scope(target))
+            if install_shared_windows(target, optional=True) is not None:
+                stack.callback(set_request_gate, None)
+                stack.callback(disable_quota_ledger, disabled=False)
+        _, store = _open_store(target)
+        if phase is StagePhase.PREPARE:
+            report = alt_phases.prepare_alternatives(
+                store,
+                repo=target,
+                item_number=selected_item,
+                work_dir=work,
+                source=source,
+                job_item=job_item is not None,
+            )
+            write_stdout(report.to_json() + "\n")
+            return
+        plan = alt_phases.publish_alternatives(
+            store,
+            repo=target,
+            work_dir=work,
+            confirm=confirm,
+        )
+    write_stdout(job.render_alternatives_plan(plan) + "\n")
+    with _exit_on_failure("The check is incomplete"):
+        job.raise_for_failed_checks(plan)
+
+
+def _validate_alternatives_phase(
+    phase: StagePhase | None,
+    work: Path | None,
+    item: int | None,
+    job_item: int | None,
+) -> bool:
+    """Validate `--phase` and `--work` on `devops roadmap alternatives`; return True when phased."""
+    if (phase is None) != (work is None):
+        _refuse("--phase and --work must be passed together.")
+    if phase is None:
+        return False
+    if item is None and job_item is None:
+        _refuse("--phase requires --item or --job-item.")
+    return True
+
+
 def alternatives_cmd(
     repo: RepoOption = None,
     item: Annotated[
@@ -298,17 +383,38 @@ def alternatives_cmd(
     source: Annotated[
         Path | None, typer.Option("--source", help=HELP.roadmap.alternatives_source)
     ] = None,
+    phase: Annotated[
+        StagePhase | None, typer.Option("--phase", help=HELP.roadmap.stage_phase)
+    ] = None,
+    work: Annotated[
+        Path | None,
+        typer.Option("--work", file_okay=False, help=HELP.roadmap.stage_work),
+    ] = None,
 ) -> None:
     """Check open items for an open, maintained tool that already covers their need."""
     _one_mode(dry_run=dry_run, plan=plan_only, confirm=confirm)
     if item is not None and job_item is not None:
         _refuse(MESSAGES.roadmap.alternatives_item_and_job_item)
+    phased = _validate_alternatives_phase(phase, work, item, job_item)
     target = _target(repo)
     from devops_cli.roadmap import alternatives as job
 
     if dry_run or is_dry_run():
         planned = job.dry_run_alternatives(target, item=item or job_item, limit=limit)
         render_dry_run("alternatives", target, planned.requests, planned.write_requests)
+        return
+    if phased:
+        assert phase is not None
+        assert work is not None
+        _run_alternatives_phase(
+            phase=phase,
+            work=work,
+            target=target,
+            item=item,
+            job_item=job_item,
+            source=source,
+            confirm=confirm,
+        )
         return
     from contextlib import ExitStack
 

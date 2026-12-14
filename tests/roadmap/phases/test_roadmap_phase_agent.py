@@ -700,3 +700,174 @@ def test_implement_agent_runs_a_tool_turn_on_the_gateway_model(
     turn = conversation.turn("Read note.txt and reply done.")
 
     assert (turn.reason, turn.last_message, len(calls)) == ("", "done", 2)
+
+
+def test_alternatives_agent_phase_refuses_app_key_and_github_token(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The alternatives `agent` phase stops before its model call when the GitHub App private key
+    or a GitHub token is in its environment, and names the credential variable (#5506)."""
+    from devops_cli.exceptions.roadmap import RoadmapAlternativesError
+    from devops_cli.roadmap.alternatives_phases import agent_alternatives
+
+    monkeypatch.setenv("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "fake-key")
+    monkeypatch.setenv("GH_TOKEN", "ghs_fake")
+
+    called = False
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        nonlocal called
+        called = True
+        raise AssertionError("Model must not be called")
+
+    with pytest.raises(
+        RoadmapAlternativesError,
+        match=r"DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY.*GH_TOKEN",
+    ):
+        agent_alternatives(work_dir=tmp_path / "run", investigator=_boom)
+
+    assert called is False
+
+
+def test_alternatives_agent_phase_writes_typed_result_and_makes_no_github_request(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    web: Any,
+    keyring_store: Any,
+) -> None:
+    """The alternatives `agent` phase reads `work/input.json`, runs with no GitHub store or
+    credential, writes a typed `AlternativesReply` result to `out/result.json`, and makes no
+    GitHub request (#5506)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+    from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
+    from devops_cli.roadmap.alternatives import AlternativesReply, Verdict
+    from devops_cli.roadmap.alternatives_phases import (
+        ALTERNATIVES_RESULT_FILE,
+        AlternativesAgentResult,
+        AlternativesInput,
+        agent_alternatives,
+    )
+    from devops_cli.roadmap.phases.files import RunFolders
+    from tests.support.scripted_model import Script, call
+
+    for name in (
+        "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "DEVOPS_CLI_FIRECRAWL_API_KEY",
+        "FIRECRAWL_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    config(search={"providers": ["firecrawl"]}, firecrawl={"api_key": "fc-test"})
+    url = "https://github.com/example/scanner"
+    web.content(
+        DEFAULT_FIRECRAWL_SEARCH_URL,
+        json.dumps(
+            {
+                "success": True,
+                "data": {"web": [{"title": "Scanner", "url": url, "description": "Scanner"}]},
+            }
+        ).encode(),
+    )
+
+    work_dir = tmp_path / "run"
+    folders = RunFolders(work_dir).make()
+    (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).write_text(
+        AlternativesInput(
+            repo="example/roadmap",
+            item=7,
+            title="feat(cli): scan directories",
+            body="Scan a directory.",
+            prompt="Check alternatives.",
+            request="Check item #7.",
+            fetch=False,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    reply = AlternativesReply(
+        verdict=Verdict.COVERS,
+        reason="Scanner covers directory scans.",
+        tool_url=url,
+        tool_name="scanner",
+        covers=["Scans directories"],
+        lacks=[],
+        sources=[url],
+    )
+    model = Script(call("search_web", query="directory scanner"), reply).model()
+
+    report = agent_alternatives(
+        work_dir=work_dir,
+        investigator=model,
+        now=datetime(2026, 12, 14, 12, 0, tzinfo=UTC),
+    )
+
+    assert report.status == "ok"
+    result_path = folders.out / ALTERNATIVES_RESULT_FILE
+    assert result_path.is_file()
+    written = AlternativesAgentResult.model_validate_json(result_path.read_text(encoding="utf-8"))
+    assert written.status == "ok"
+    assert written.reply == reply
+    assert not any("api.github.com" in str(req.url) for req in getattr(web, "requests", ()))
+
+
+def test_alternatives_agent_phase_handles_skip_and_client_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Any],
+    keyring_store: Any,
+) -> None:
+    """When `work/input.json` is absent, `agent_alternatives` returns `skipped`; when the model
+    raises `AIClientError`, it writes a `failed` result file (#5506)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.ai.client.models import AIClientError
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+    from devops_cli.roadmap.alternatives_phases import (
+        ALTERNATIVES_RESULT_FILE,
+        AlternativesAgentResult,
+        AlternativesInput,
+        agent_alternatives,
+    )
+    from devops_cli.roadmap.phases.files import RunFolders
+    from tests.support.scripted_model import Script
+
+    for name in ("DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+    empty_dir = tmp_path / "empty"
+    RunFolders(empty_dir).make()
+    skipped = agent_alternatives(work_dir=empty_dir)
+    assert skipped.status == "skipped"
+    assert skipped.to_json()
+
+    err_dir = tmp_path / "err"
+    folders = RunFolders(err_dir).make()
+    (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).write_text(
+        AlternativesInput(
+            repo="example/roadmap",
+            item=8,
+            title="feat(cli): failing run",
+            body="Body.",
+            prompt="Check.",
+            request="Check item #8.",
+            fetch=False,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    boom_model = Script(AIClientError("provider down")).model()
+    failed = agent_alternatives(
+        work_dir=err_dir,
+        investigator=boom_model,
+        now=datetime(2026, 12, 14, 12, 0, tzinfo=UTC),
+    )
+    assert failed.status == "failed"
+    written = AlternativesAgentResult.model_validate_json(
+        (folders.out / ALTERNATIVES_RESULT_FILE).read_text(encoding="utf-8")
+    )
+    assert written.status == "failed"
+    assert written.error_class == "AIClientError"

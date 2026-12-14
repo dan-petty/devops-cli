@@ -119,7 +119,7 @@ The decision point `brain.reference_relevance` (ADR 0071, item 7) asks the decis
 
 ## What a check writes
 
-In the cluster, the Service `alternatives` row submits one Argo Workflow of WorkflowTemplate `roadmap-alternatives` for each selected item without waiting and makes no model call in the Service pod (#4573). Each pod runs `devops roadmap alternatives --repo <owner/name> --job-item <n> --confirm`, makes a temporary depth-1 shallow clone when `--source` is omitted to read deployed inventory paths, reads the brain digest before its model call, counts GitHub requests in the shared request windows of `valkey-roadmap`, and uses a token with only the permissions of `ServiceRow.ALTERNATIVES`.
+In the cluster, the Service `alternatives` row submits one Argo Workflow of WorkflowTemplate `roadmap-alternatives` for each selected item without waiting and makes no model call in the Service pod (#4573, #5506). Each pod runs three ordered containers (ADR 0061): init container `prepare` (GitHub App key, writes `state/state.json` and `work/input.json`), init container `agent` (`DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key` only, no GitHub credential, no `state/` mount, writes `out/result.json`), and main container `publish` (GitHub App key, mounts `run` and `state` read-only, validates `out/result.json` against `AlternativesReply`, and applies only declared write kinds for the item within per-kind caps). ValidatingAdmissionPolicy `roadmap-service-jobs` refuses any `roadmap-*` WorkflowTemplate whose `agent` container uses `envFrom` or reads a Secret key other than `DEVOPS_CLI_AI_API_KEY` from `devops-jobs-llm-key`.
 
 With `--confirm`, a check does these things:
 

@@ -90,3 +90,65 @@ def test_admission_policy_pins_agent_ai_key_to_devops_jobs_llm_key() -> None:
     assert 'e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key"' in expressions
     assert 'e.valueFrom.secretKeyRef.key == "api-key"' in expressions
     assert '"DEVOPS_CLI_AI_API_KEY"' in expressions
+
+
+def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workflowtemplate_agent() -> (
+    None
+):
+    """ValidatingAdmissionPolicy `roadmap-service-jobs` admits valid `roadmap-*` WorkflowTemplates
+    (`workflowtemplate-roadmap-alternatives.yaml`, `workflowtemplate-stage.yaml`) and refuses any
+    `roadmap-*` WorkflowTemplate whose `agent` container reads a GitHub credential or uses
+    `envFrom` (#5506)."""
+    import copy
+
+    import celpy
+    from celpy.adapter import json_to_cel
+
+    docs = list(
+        yaml.safe_load_all(
+            (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
+        )
+    )
+    policy = next(
+        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
+    )
+    env = celpy.Environment()
+    rule = next(
+        v["expression"]
+        for v in policy["spec"]["validations"]
+        if 'object.kind != "WorkflowTemplate"' in v["expression"]
+    )
+    program = env.program(env.compile(rule))
+
+    def _admits(doc: dict[str, Any]) -> bool:
+        return bool(program.evaluate({"object": json_to_cel(doc)}))
+
+    for rel in ("workflowtemplate-roadmap-alternatives.yaml", "workflowtemplate-stage.yaml"):
+        template_doc = yaml.safe_load((DEVOPS_K8S / rel).read_text(encoding="utf-8"))
+        assert _admits(template_doc) is True, rel
+
+    bad_secret = yaml.safe_load(
+        (DEVOPS_K8S / "workflowtemplate-roadmap-alternatives.yaml").read_text(encoding="utf-8")
+    )
+    agent = next(
+        c for c in bad_secret["spec"]["templates"][0]["initContainers"] if c["name"] == "agent"
+    )
+    bad_envfrom = copy.deepcopy(bad_secret)
+    agent["env"].append(
+        {
+            "name": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+            "valueFrom": {
+                "secretKeyRef": {
+                    "name": "devops-cli",
+                    "key": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+                }
+            },
+        }
+    )
+    assert _admits(bad_secret) is False
+
+    bad_agent = next(
+        c for c in bad_envfrom["spec"]["templates"][0]["initContainers"] if c["name"] == "agent"
+    )
+    bad_agent["envFrom"] = [{"secretRef": {"name": "devops-cli"}}]
+    assert _admits(bad_envfrom) is False

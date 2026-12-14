@@ -526,7 +526,7 @@ class AlternativesTools(ResearchToolset):
     by URL, and the answered searches.
     """
 
-    store: RoadmapStore
+    store: RoadmapStore | None = None
     allowed_urls: set[str] = field(default_factory=set)
     # Each URL that a search returned, as the provider gave it, by its normalized form (#4672).
     given_urls: dict[str, str] = field(default_factory=dict)
@@ -596,6 +596,8 @@ class AlternativesTools(ResearchToolset):
             name: The repository as `owner/name`.
         """
         texts = MESSAGES.roadmap
+        if self.store is None:
+            return texts.alternatives_read_failed.format(error="NoGitHubStore")
         if not is_repository_name(name):
             return texts.alternatives_bad_repository
         if self._spent():
@@ -719,7 +721,13 @@ class AlternativesTools(ResearchToolset):
         Args:
             number: The ADR number from `decisions`.
         """
-        records = read_adrs(self.store) if self.adrs is None else self.adrs
+        records: Sequence[Adr]
+        if self.adrs is not None:
+            records = self.adrs
+        elif self.store is not None:
+            records = read_adrs(self.store)
+        else:
+            records = ()
         adr = next((candidate for candidate in records if candidate.number == number), None)
         if adr is None:
             return error_answer(f"ADR {number:04d} is not in force.")
@@ -729,10 +737,11 @@ class AlternativesTools(ResearchToolset):
         """The core tools of the run, plus `fetch_page` and research tools when enabled (#3890, #6203, #8544)."""
         methods: list[Callable[..., str | ToolReturn]] = [
             self.search_web,
-            self.github_repository,
             self.deps_dev_package,
             self.read_adr,
         ]
+        if self.store is not None:
+            methods.insert(1, self.github_repository)
         if self.comments_indexed:
             methods.insert(3, self.read_comment)
         if self.pages is not None:
