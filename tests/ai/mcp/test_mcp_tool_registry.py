@@ -170,8 +170,7 @@ def test_fastmcp_tools_registration() -> None:
         "vault_health",
         "vault_read",
         "vault_sync",
-        # GitHub Projects, Pages, Issues & Views
-        "gh_views_sync",
+        # GitHub Projects, Pages & Issues
         "gh_pages_status",
         "gh_pages_verify",
         "gh_issue_list",
@@ -181,8 +180,6 @@ def test_fastmcp_tools_registration() -> None:
         "gh_issue_status",
         "gh_issue_edit",
         "gh_project_list",
-        "gh_project_audit",
-        "gh_views_audit",
         "gh_rate_limit",
         "gh_run_list",
         "gh_run_view",
@@ -200,6 +197,14 @@ def test_fastmcp_tools_registration() -> None:
         assert expected in tool_names, (
             f"Expected tool '{expected}' to be registered on FastMCP server"
         )
+    for removed in (
+        "gh_project_audit",
+        "gh_project_status",
+        "gh_views_audit",
+        "gh_views_spec",
+        "gh_views_sync",
+    ):
+        assert removed not in tool_names, f"Removed tool '{removed}' is still registered"
 
 
 def test_fastmcp_tool_docstrings_and_parameters() -> None:

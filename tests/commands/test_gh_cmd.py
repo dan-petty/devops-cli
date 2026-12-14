@@ -13,7 +13,6 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from devops_cli.commands.gh import app, milestones_app
-from devops_cli.github.projects import load_project_template
 from devops_cli.roadmap.stores.store import GitHubState
 from devops_cli.telemetry.instruments import GITHUB_REQUESTS_TOTAL
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
@@ -28,19 +27,6 @@ if TYPE_CHECKING:
     from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 
 runner = CliRunner()
-
-
-def _board_with_every_view() -> str:
-    """`gh api graphql`'s reply for a repository that links the template's board, which has
-    every view the template names."""
-    template = load_project_template()
-    board = {
-        "id": "PVT_2",
-        "number": 2,
-        "title": template.name,
-        "views": {"nodes": [{"name": view.name} for view in template.views]},
-    }
-    return json.dumps({"data": {"repository": {"projectsV2": {"nodes": [board]}}}})
 
 
 def test_gh_labels_list(gh_edge: ProcessFake) -> None:
@@ -103,17 +89,27 @@ def test_gh_milestones_list(roadmap_store: InMemoryRoadmapStore) -> None:
     )
 
 
-def test_gh_views_list() -> None:
-    """devops gh views list displays the views of the project template."""
-    result = runner.invoke(app, ["views", "list"])
-    assert result.exit_code == 0
+def test_gh_help_omits_removed_views_and_project_template_commands() -> None:
+    """`devops gh --help` lists no views group and `devops gh project --help` lists no removed
+    template commands (#7803)."""
+    import re
+
+    gh_help = runner.invoke(app, ["--help"])
+    assert gh_help.exit_code == 0
+    assert re.search(r"\bviews\b", gh_help.output) is None
+    assert runner.invoke(app, ["views", "--help"]).exit_code == 2
+
+    project_help = runner.invoke(app, ["project", "--help"])
+    assert project_help.exit_code == 0
+    for removed in ("status", "audit", "template"):
+        assert runner.invoke(app, ["project", removed, "--help"]).exit_code == 2
 
 
-def test_gh_views_spec() -> None:
-    """devops gh views spec outputs JSON schema for GitHub Projects v2 views."""
-    result = runner.invoke(app, ["views", "spec"])
-    assert result.exit_code == 0
-    assert "layout" in result.output
+def test_gh_project_workflows_list_requires_project_number(gh_edge: ProcessFake) -> None:
+    """`devops gh project workflows list` without `--project-number` exits 1 and names it (#7803)."""
+    result = runner.invoke(app, ["project", "workflows", "list", "--repo", "dan-petty/devops-cli"])
+    assert result.exit_code == 1
+    assert "--project-number" in result.output
 
 
 def _pages_status_output(gh_edge: ProcessFake, build_type: str, path: str) -> Result:
@@ -435,22 +431,6 @@ def test_gh_project_list(gh_edge: ProcessFake) -> None:
     assert result.exit_code == 0
     assert "Roadmap Board" in result.output
     assert "OPEN" in result.output
-
-
-def test_gh_project_audit(gh_edge: ProcessFake) -> None:
-    """devops gh project audit outputs alignment results."""
-    gh_edge.answer(["gh", "api", "graphql"], ProcessAnswer(stdout=_board_with_every_view()))
-    result = runner.invoke(app, ["project", "audit", "--repo", "dan-petty/devops-cli"])
-    assert result.exit_code == 0
-    assert "COMPLIANT" in result.output
-
-
-def test_gh_views_audit(gh_edge: ProcessFake) -> None:
-    """devops gh views audit displays view compliance table."""
-    gh_edge.answer(["gh", "api", "graphql"], ProcessAnswer(stdout=_board_with_every_view()))
-    result = runner.invoke(app, ["views", "audit", "--repo", "dan-petty/devops-cli"])
-    assert result.exit_code == 0
-    assert "Project Views Compliance" in result.output
 
 
 def _flat(output: str) -> str:
@@ -1241,21 +1221,6 @@ def test_gh_issues_list_reports_a_refresh_that_timed_out_as_the_unread_error(
     ) == (1, SystemExit, True, False)
 
 
-def test_views_sync_prints_gh_s_scope_list_as_gh_wrote_it(gh_edge: ProcessFake) -> None:
-    """gh names the missing scope as `[read:project]`, which Rich would read as a markup tag and
-    drop; the warning prints gh's text as written (#983)."""
-    gh_edge.answer(
-        ["gh", "project", "list"],
-        ProcessAnswer(
-            returncode=1,
-            stderr="error: your authentication token is missing required scopes [read:project]\n"
-            "To request it, run:  gh auth refresh -s read:project",
-        ),
-    )
-    result = runner.invoke(app, ["views", "sync", "-R", "octo/repo"])
-    assert (result.exit_code, "[read:project]" in _flat(result.output)) == (0, True)
-
-
 # The command names of gh 2.x that a `devops gh` command mirrors (#4835, #5323).
 GH_NOUNS = (
     "issue",
@@ -1336,7 +1301,6 @@ def test_help_has_no_board_sync_or_reconcile() -> None:
         ("label", "label_app"),
         ("milestones", "milestones_app"),
         ("project", "project_app"),
-        ("views", "views_app"),
         ("pages", "pages_app"),
         ("issue", "issue_app"),
         ("run", "run_app"),

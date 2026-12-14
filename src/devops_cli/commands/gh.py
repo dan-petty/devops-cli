@@ -6,7 +6,6 @@ import datetime
 import json
 import logging
 import re
-import urllib.parse
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from enum import StrEnum
@@ -117,20 +116,12 @@ from devops_cli.github.pages import (
     verify_pages_configuration,
 )
 from devops_cli.github.projects import (
-    audit_project_drift,
-    audit_project_requests,
-    audit_remote_project_views,
-    audit_views_requests,
     get_project_workflows,
     link_project_requests,
     link_project_to_repository,
     list_remote_projects,
-    load_project_template,
     project_list_requests,
-    project_template_path,
     project_workflows_requests,
-    sync_remote_project_views,
-    sync_views_requests,
 )
 from devops_cli.github.rate_limit_view import (
     format_rate_limit_rows,
@@ -149,7 +140,6 @@ from devops_cli.github.status import (
 )
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
-    print,
     print_error,
     print_info,
     print_panel,
@@ -175,7 +165,6 @@ app = new_typer(help=HELP.gh.app, no_args_is_help=True)
 label_app = new_typer(help=HELP.gh.label_app, no_args_is_help=True)
 milestones_app = new_typer(help=HELP.gh.milestones_app, no_args_is_help=True)
 project_app = new_typer(help=HELP.gh.project_app, no_args_is_help=True)
-views_app = new_typer(help=HELP.gh.views_app, no_args_is_help=True)
 pages_app = new_typer(help=HELP.gh.pages_app, no_args_is_help=True)
 issue_app = new_typer(help=HELP.gh.issue_app, no_args_is_help=True)
 run_app = new_typer(help=HELP.gh.run_app, no_args_is_help=True)
@@ -190,7 +179,6 @@ org_app = new_typer(help=HELP.gh.org_app, no_args_is_help=True)
 app.add_typer(label_app, name="label", help=HELP.gh.label_app)
 app.add_typer(milestones_app, name="milestones", help=HELP.gh.milestones_app)
 app.add_typer(project_app, name="project", help=HELP.gh.project_app)
-app.add_typer(views_app, name="views", help=HELP.gh.views_app)
 app.add_typer(pages_app, name="pages", help=HELP.gh.pages_app)
 app.add_typer(issue_app, name="issue", help=HELP.gh.issue_app)
 app.add_typer(run_app, name="run", help=HELP.gh.run_app)
@@ -654,40 +642,12 @@ def edit_milestone_cmd(
 # =============================================================================
 
 
-@project_app.command("status")
-@dry_run_class("no-external-request")
-def status_project(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-) -> None:
-    """Inspect the declarative GitHub Projects v2 template structure and views."""
-    template = load_project_template(template_file)
-    print_panel(
-        f"Project Name: {template.name}\n"
-        f"Short Name: {template.short_name}\n"
-        f"Custom Fields ({len(template.fields)}): {', '.join(f.name for f in template.fields)}\n"
-        f"Configured Views ({len(template.views)}): {', '.join(v.name for v in template.views)}",
-        title="GitHub Projects v2 Configuration",
-    )
-
-
-def _resolve_project_number(owner: str, target_repo: str, project_number: int | None) -> int:
-    """Return the board number given, or the template board's, never a guessed one."""
-    if project_number:
-        return project_number
-    from devops_cli.github.projects import find_project_by_template, load_project_template
-
-    template = load_project_template()
-    number = find_project_by_template(owner, target_repo, template)
-    if number is None:
-        print_error(
-            f"No project board named '{template.name}' found for {owner}; "
-            "pass --project-number to choose one."
-        )
+def _resolve_project_number(project_number: int | None) -> int:
+    """Return the explicit board number, or exit 1 naming `--project-number`."""
+    if project_number is None:
+        print_error("Pass --project-number to select a GitHub Projects v2 board.")
         raise typer.Exit(1)
-    return number
+    return project_number
 
 
 @project_app.command("link", help=HELP.gh.project_link)
@@ -756,7 +716,7 @@ def list_project_workflows(
             return
         render_request_plan(f"Plan for listing workflows of project #{proj_num} ({owner})", planned)
         return
-    proj_num = _resolve_project_number(owner, target_repo, project_number)
+    proj_num = _resolve_project_number(project_number)
 
     workflows = get_project_workflows(proj_num, owner, repo=target_repo)
     resolved = resolve_format(output_format, json_output=json_output)
@@ -833,222 +793,6 @@ def list_projects(
     columns = ["#", "Project Title", "State", "ID", "URL"]
     rows = [[str(p["number"]), p["title"], p["state"].upper(), p["id"], p["url"]] for p in projects]
     print_table(f"GitHub Projects v2 Boards ({resolved_owner})", columns, rows)
-
-
-@project_app.command("audit", help=HELP.gh.project_audit)
-@dry_run_class("request-plan")
-def audit_project(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-    repo: Annotated[
-        str | None,
-        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Audit project board health and alignment against standardized template."""
-    target_repo = repo or _resolve_repo()
-    owner = target_repo.split("/")[0] if "/" in target_repo else "@me"
-    repo_name = target_repo.split("/")[1] if "/" in target_repo else target_repo
-    template = load_project_template(template_file)
-    if dry_run or is_dry_run():
-        planned = audit_project_requests(owner, repo_name, template)
-        render_request_plan(f"Plan for auditing project drift ({owner}/{repo_name})", planned)
-        return
-    res = audit_project_drift(owner, repo_name, template)
-    if not res.get("project_found"):
-        print_warning(f"No active project board found for repository '{target_repo}'.")
-        return
-    proj_num = res.get("project_number")
-    status_str = (
-        "[status.ok]COMPLIANT[/status.ok]"
-        if res.get("views_compliant")
-        else "[status.warn]DRIFT DETECTED[/status.warn]"
-    )
-    print_panel(
-        f"Project #{proj_num} Status: {status_str}\n"
-        f"Matching Views: {', '.join(res.get('matching_views', [])) or 'none'}\n"
-        f"Missing Views: {', '.join(res.get('missing_views', [])) or 'none'}",
-        title="Project Board Audit",
-    )
-
-
-@project_app.command("template")
-@dry_run_class("no-external-request")
-def show_template(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-) -> None:
-    """Display the raw GitHub Projects v2 declarative JSON template."""
-    path = project_template_path(template_file)
-    load_project_template(path)
-    print(path.read_text(encoding="utf-8"))
-
-
-# =============================================================================
-# Views Subcommands
-# =============================================================================
-
-
-@views_app.command("list")
-@dry_run_class("no-external-request")
-def list_views(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-) -> None:
-    """List all standardized GitHub Projects v2 views configured for this workspace."""
-    template = load_project_template(template_file)
-    columns = ["View Name", "Layout", "Group By", "Visible Fields", "Description"]
-    rows = [
-        [
-            v.name,
-            v.layout.upper(),
-            v.group_by or "—",
-            ", ".join(v.visible_fields),
-            v.description,
-        ]
-        for v in template.views
-    ]
-    print_table("GitHub Projects v2 Standardized Views", columns, rows)
-
-
-@views_app.command("spec")
-@dry_run_class("no-external-request")
-def spec_views(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-) -> None:
-    """Output JSON schema specification for all configured project views."""
-    template = load_project_template(template_file)
-    views_dicts = [v.model_dump() for v in template.views]
-    print(json.dumps(views_dicts, indent=2))
-
-
-def _display_issues_saved_views(target_repo: str) -> None:
-    """Output reference URLs for GitHub Issues saved views."""
-    columns = ["View Name", "Issues Filter Query", "Direct Link"]
-    views_specs = [
-        ("Sprint Kanban", "is:issue state:open milestone:current"),
-        (
-            "Triage & Quality Table",
-            "is:issue state:open label:status/new,status/blocked,type/bug",
-        ),
-        ("Roadmap Timeline", "is:issue state:open sort:milestone-desc"),
-        ("Value vs Effort Priority Matrix", "is:issue state:open sort:priority-desc"),
-    ]
-    rows = [
-        [
-            name,
-            query,
-            f"https://github.com/{target_repo}/issues?q={urllib.parse.quote_plus(query)}",
-        ]
-        for name, query in views_specs
-    ]
-    print_table(
-        f"Repository Issues Views (Save via https://github.com/{target_repo}/issues/views)",
-        columns,
-        rows,
-    )
-
-
-@views_app.command("sync", help=HELP.gh.views_sync)
-@dry_run_class("request-plan")
-def sync_views(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-    repo: Annotated[
-        str | None,
-        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Synchronize standardized views with remote GitHub Projects v2 board."""
-    target_repo = repo or _resolve_repo()
-    owner = target_repo.split("/")[0] if "/" in target_repo else "@me"
-    repo_name = target_repo.split("/")[1] if "/" in target_repo else target_repo
-    template = load_project_template(template_file)
-
-    if dry_run or is_dry_run():
-        planned = sync_views_requests(owner, repo_name, template)
-        render_request_plan(f"Plan for syncing project views ({owner}/{repo_name})", planned)
-        _display_issues_saved_views(target_repo)
-        return
-
-    try:
-        res = sync_remote_project_views(owner, repo_name, template)
-        proj_num = res.get("project_number")
-        if proj_num:
-            print_success(
-                f"Project #{proj_num} views synchronized: "
-                f"{len(res.get('existing', []))} existing, {len(res.get('created', []))} created "
-                f"({', '.join(res.get('views', []))})."
-            )
-        else:
-            print_warning(f"Could not sync views: {res.get('status', 'Project not found')}")
-    except Exception as exc:  # noqa: BLE001
-        print_warning(f"Views sync skipped or failed: {exc}", safe=True)
-
-    _display_issues_saved_views(target_repo)
-
-
-@views_app.command("audit", help=HELP.gh.views_audit)
-@dry_run_class("request-plan")
-def audit_views(
-    template_file: Annotated[
-        Path | None,
-        typer.Option("--template", "-t", help=HELP.gh.project_template_file),
-    ] = None,
-    repo: Annotated[
-        str | None,
-        typer.Option("--repo", "-R", help="Target repository", callback=owner_repo_option_callback),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Audit remote project views against standardized view template specifications."""
-    target_repo = repo or _resolve_repo()
-    owner = target_repo.split("/")[0] if "/" in target_repo else "@me"
-    repo_name = target_repo.split("/")[1] if "/" in target_repo else target_repo
-    template = load_project_template(template_file)
-    if dry_run or is_dry_run():
-        planned = audit_views_requests(owner, repo_name, template)
-        render_request_plan(f"Plan for auditing project views ({owner}/{repo_name})", planned)
-        return
-    res = audit_remote_project_views(owner, repo_name, template)
-    if not res.get("project_number"):
-        print_warning(f"No linked project board found for repository '{target_repo}'.")
-        return
-    columns = ["View Name", "Required", "Remote Status"]
-    matching = set(res.get("matching_views", []))
-    rows = [
-        [
-            v.name,
-            "YES",
-            "[status.ok]FOUND[/status.ok]"
-            if v.name in matching
-            else "[status.error]MISSING[/status.error]",
-        ]
-        for v in template.views
-    ]
-    print_table(f"Project Views Compliance (Project #{res.get('project_number')})", columns, rows)
 
 
 # =============================================================================

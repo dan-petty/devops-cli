@@ -307,25 +307,11 @@ devops gh milestones edit [OPTIONS] <name>
 
 ## `devops gh project`
 
-**Manage the GitHub Projects v2 board: its template, fields, and views.**
+**Manage GitHub Projects v2 boards and built-in workflows.**
 
 ```bash
 devops gh project COMMAND [ARGS]...
 ```
-
-### `devops gh project status`
-
-**Inspect the declarative GitHub Projects v2 template structure and views.**
-
-```bash
-devops gh project status [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
 
 ### `devops gh project link`
 
@@ -363,36 +349,6 @@ devops gh project list [OPTIONS]
 | `--owner`, `-o` | `string` | - | Target user or organization |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
-### `devops gh project audit`
-
-**Audit the project board's views against the template.**
-
-```bash
-devops gh project audit [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
-### `devops gh project template`
-
-**Display the raw GitHub Projects v2 declarative JSON template.**
-
-```bash
-devops gh project template [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
 ### `devops gh project workflows`
 
 **Inspect and audit GitHub Projects v2 built-in workflows and automations.**
@@ -417,76 +373,6 @@ devops gh project workflows list [OPTIONS]
 | `--repo`, `-R` | `string` | - | Target repository |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format type (json, table, yaml, yml). |
 | `--json` | `boolean` | - | Output findings or metrics as JSON. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
----
-
-## `devops gh views`
-
-**Inspect standardized GitHub Projects v2 views.**
-
-```bash
-devops gh views COMMAND [ARGS]...
-```
-
-### `devops gh views list`
-
-**List all standardized GitHub Projects v2 views configured for this workspace.**
-
-```bash
-devops gh views list [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
-### `devops gh views spec`
-
-**Output JSON schema specification for all configured project views.**
-
-```bash
-devops gh views spec [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
-### `devops gh views sync`
-
-**Synchronize standardized views with the remote GitHub Projects v2 board.**
-
-```bash
-devops gh views sync [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `--repo`, `-R` | `string` | - | Target repository |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
-### `devops gh views audit`
-
-**Audit remote project views against standardized template specifications.**
-
-```bash
-devops gh views audit [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--template`, `-t` | `path` | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `--repo`, `-R` | `string` | - | Target repository |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
