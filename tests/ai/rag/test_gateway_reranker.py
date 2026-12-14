@@ -226,7 +226,7 @@ def test_reranker_selection_and_raised_hybrid_fetch_limit(
     ol_retriever.search("how does auth work", top_k=5)
 
     assert qdrant_gw.search_calls[0]["limit"] == 80
-    assert qdrant_ol.search_calls[0]["limit"] == 5
+    assert qdrant_ol.search_calls[0]["limit"] == 7
     assert len(seen["rerank"]) == 1
 
     # Also covers provider=litellm and gateway_enabled=True

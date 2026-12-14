@@ -206,7 +206,12 @@ def test_a_later_lookup_with_no_top_k_uses_the_setting_and_not_the_first_top_k(
     investigate_rag_context("first query", settings=settings, top_k=1)
     investigate_rag_context(QUERY, settings=settings)
 
-    assert [call[2]["limit"] for call in _searches(qdrant)] == [1, settings.ai.rag.top_k]
+    from devops_cli.config.constants import CONST_RAG_RRF_TIE_MARGIN
+
+    assert [call[2]["limit"] for call in _searches(qdrant)] == [
+        1 + CONST_RAG_RRF_TIE_MARGIN,
+        settings.ai.rag.top_k + CONST_RAG_RRF_TIE_MARGIN,
+    ]
 
 
 def test_a_transient_failure_is_not_cached(qdrant: Any, embedder: Any) -> None:
