@@ -58,12 +58,10 @@ def test_rag_ingest_success(
         data={"rag_dir": str(tmp_path / "rag")},
     )
     gh_edge.answer(
-        "gh api repos/org/repo-a",
-        ProcessAnswer(stdout=json.dumps({"visibility": "public"})),
-    )
-    gh_edge.answer(
-        "gh api repos/org/repo-b",
-        ProcessAnswer(stdout=json.dumps({"visibility": "private"})),
+        lambda call: "graphql" in call.argv,
+        ProcessAnswer(
+            stdout=json.dumps({"data": {"r0": {"isPrivate": False}, "r1": {"isPrivate": True}}})
+        ),
     )
     gh_edge.answer(
         lambda call: "ls-remote" in call.argv and "org/repo-a" in " ".join(call.argv),
@@ -91,8 +89,8 @@ def test_rag_ingest_with_repo_filter(
         data={"rag_dir": str(tmp_path / "rag")},
     )
     gh_edge.answer(
-        "gh api repos/org/repo-a",
-        ProcessAnswer(stdout=json.dumps({"visibility": "public"})),
+        lambda call: "graphql" in call.argv,
+        ProcessAnswer(stdout=json.dumps({"data": {"r0": {"isPrivate": False}}})),
     )
     gh_edge.answer(
         lambda call: "ls-remote" in call.argv and "org/repo-a" in " ".join(call.argv),
@@ -115,8 +113,8 @@ def test_rag_ingest_json_output(
         data={"rag_dir": str(tmp_path / "rag")},
     )
     gh_edge.answer(
-        "gh api repos/org/repo-a",
-        ProcessAnswer(stdout=json.dumps({"visibility": "public"})),
+        lambda call: "graphql" in call.argv,
+        ProcessAnswer(stdout=json.dumps({"data": {"r0": {"isPrivate": False}}})),
     )
     gh_edge.answer(
         lambda call: "ls-remote" in call.argv and "org/repo-a" in " ".join(call.argv),
