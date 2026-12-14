@@ -671,17 +671,25 @@ def _check_drift(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
     ]
 
 
-def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingIssueGroup]:
+def _collect_groups(
+    repo: str,
+    clone_dir: Path,
+    work_dir: Path,
+    *,
+    now: datetime | None = None,
+) -> list[FindingIssueGroup]:
     groups: list[FindingIssueGroup] = []
     markdown_files = _collect_markdown_files(clone_dir)
     if markdown_files:
         groups.extend(_groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files)))
     groups.extend(_run_vale_style(repo, clone_dir))
     holds_cli = (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir()
+    claim_kwargs: dict[str, Any] = {}
     if holds_cli:
-        groups.extend(collect_claim_groups(repo, clone_dir, markdown_files, check_commands=False))
-    else:
-        groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
+        claim_kwargs["check_commands"] = False
+    if now is not None:
+        claim_kwargs["now"] = now
+    groups.extend(collect_claim_groups(repo, clone_dir, markdown_files, **claim_kwargs))
     if holds_cli:
         groups.extend(_check_stale_docs(repo, clone_dir))
         groups.extend(_check_code_with_no_doc(repo, clone_dir, work_dir))
@@ -780,7 +788,7 @@ def _audit_docs_audit(
     with TemporaryDirectory(prefix="devops-docs-audit-") as tmp:
         work_dir = Path(tmp)
         target_clone = clone_dir if clone_dir is not None else _clone_repo(repo, work_dir, recorded)
-        groups = _collect_groups(repo, target_clone, work_dir)
+        groups = _collect_groups(repo, target_clone, work_dir, now=now)
 
     return _reconcile(
         repo,
@@ -833,13 +841,19 @@ def prepare_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None =
         _clone_repo(repo, folders.make().work, [])
 
 
-def collect_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None = None) -> None:
+def collect_docs_audit(
+    repo: str,
+    folders: RunFolders,
+    *,
+    mode: RowMode | None = None,
+    now: datetime | None = None,
+) -> None:
     """The agent phase (#9270): run the checks on the clone that `prepare` made, and write the
     finding groups to `out/`. The checks run code of the clone, so the phase makes no GitHub
     request. In mode `off` it runs no check."""
     if _active_mode(mode) == "off":
         return
-    groups = _collect_groups(repo, folders.work / _CLONE_DIRNAME, folders.work)
+    groups = _collect_groups(repo, folders.work / _CLONE_DIRNAME, folders.work, now=now)
     path = folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
     path.write_bytes(_GROUPS.dump_json(tuple(groups)))
     path.chmod(0o600)

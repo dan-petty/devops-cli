@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path, PurePosixPath
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import yaml
 
@@ -21,6 +22,10 @@ from devops_cli.roadmap.finding_issues import (
     FindingIssueGroup,
     FindingKind,
 )
+
+if TYPE_CHECKING:
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_point import Registry
 
 _CLAIMS_CHECK: Final[str] = "claims"
 _SPEC_FIX: Final[str] = (
@@ -347,8 +352,13 @@ def collect_claim_groups(
     guide_rel_paths: tuple[str, ...],
     *,
     check_commands: bool = True,
+    now: datetime | None = None,
+    settings: Settings | None = None,
+    registry: Registry | None = None,
 ) -> list[FindingIssueGroup]:
-    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158)."""
+    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158, #8648)."""
+    from devops_cli.roadmap.steps.docs_audit_prose_claim import collect_prose_claim_groups
+
     claim_docs = _collect_claim_documents(clone_dir, guide_rel_paths)
     if not claim_docs:
         return []
@@ -364,42 +374,53 @@ def collect_claim_groups(
         parsed_spans.append((doc, req_headings, spans))
         needs_repo_index = needs_repo_index or _doc_needs_repo_index(spans)
 
-    if not parsed_spans:
-        return []
-
-    repo_index = _load_repo_index(clone_dir) if needs_repo_index else (frozenset(), frozenset(), [])
-    ident_cache: dict[str, bool] = {}
     groups: list[FindingIssueGroup] = []
-    for doc, req_headings, spans in parsed_spans:
-        entries = [
-            entry
-            for line_no, span, marked in spans
-            if not marked and span
-            for entry in _audit_span(
-                span,
-                line_no,
-                doc=doc,
-                req_headings=req_headings,
-                repo_index=repo_index,
-                clone_dir=clone_dir,
-                ident_cache=ident_cache,
-                check_commands=check_commands,
-            )
-        ]
-        if entries:
-            verb = "implement" if doc.kind is FindingKind.FEAT else "fix"
-            groups.append(
-                FindingIssueGroup(
-                    repo=repo,
-                    job="docs-audit",
-                    check=_CLAIMS_CHECK,
-                    key=doc.rel_path,
-                    kind=doc.kind,
-                    category=doc.category,
-                    title=f"{verb} missing claim in {doc.rel_path}",
-                    findings=tuple(entries),
+    if parsed_spans:
+        repo_index = (
+            _load_repo_index(clone_dir) if needs_repo_index else (frozenset(), frozenset(), [])
+        )
+        ident_cache: dict[str, bool] = {}
+        for doc, req_headings, spans in parsed_spans:
+            entries = [
+                entry
+                for line_no, span, marked in spans
+                if not marked and span
+                for entry in _audit_span(
+                    span,
+                    line_no,
+                    doc=doc,
+                    req_headings=req_headings,
+                    repo_index=repo_index,
+                    clone_dir=clone_dir,
+                    ident_cache=ident_cache,
+                    check_commands=check_commands,
                 )
-            )
+            ]
+            if entries:
+                verb = "implement" if doc.kind is FindingKind.FEAT else "fix"
+                groups.append(
+                    FindingIssueGroup(
+                        repo=repo,
+                        job="docs-audit",
+                        check=_CLAIMS_CHECK,
+                        key=doc.rel_path,
+                        kind=doc.kind,
+                        category=doc.category,
+                        title=f"{verb} missing claim in {doc.rel_path}",
+                        findings=tuple(entries),
+                    )
+                )
+
+    groups.extend(
+        collect_prose_claim_groups(
+            repo,
+            clone_dir,
+            claim_docs,
+            settings=settings,
+            now=now,
+            registry=registry,
+        )
+    )
     return groups
 
 

@@ -144,6 +144,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
     DEFAULT_ROADMAP_ERROR_BUDGET_MODE,
     DEFAULT_ROADMAP_EVALUATE,
     DEFAULT_ROADMAP_EVALUATE_SAMPLE,
@@ -2463,6 +2464,14 @@ class RoadmapDocsAuditConfig(BaseModel):
             "`on` reconciles finding issues when `--confirm` is passed"
         ),
         default=DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    )
+    prose_claim_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "Maximum number of prose-only documentation claims evaluated per docs-audit run "
+            "through the `docs.prose_claim` decision point; the window rotates weekly (#8648)"
+        ),
+        default=DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
+        ge=1,
     )
 
 

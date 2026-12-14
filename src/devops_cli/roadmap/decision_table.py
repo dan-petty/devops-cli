@@ -31,6 +31,7 @@ FIT_BAR_POINTS: Final[frozenset[str]] = frozenset(
         "brain.merge_same_need",
         "brain.reference_relevance",
         "premise.verdict",
+        "docs.prose_claim",
         "intake.proposal",
     }
 )
@@ -44,6 +45,7 @@ POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
             _ROADMAP_DIR / "references" / "reference_relevance_cuts.json"
         ),
         "premise.verdict": _ROADMAP_DIR / "steps" / "premise_cuts.json",
+        "docs.prose_claim": _ROADMAP_DIR / "steps" / "docs_audit_prose_claim_cuts.json",
         "resolve.question_class": _ROADMAP_DIR / "question_class_cuts.json",
         "intake.proposal": _ROADMAP_DIR / "intake" / "intake_proposal_cuts.json",
         "implement.repair_rounds": _ROADMAP_DIR / "soft_cap_repair_rounds_cuts.json",
