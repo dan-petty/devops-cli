@@ -267,10 +267,10 @@ def _extract_loki_fields(
 
 
 def _field(fields: dict[str, Any], name: str) -> Any:
-    prefixed = f"usage.{name}"
-    if prefixed in fields:
-        return fields[prefixed]
-    return fields.get(name)
+    for key in (f"usage.{name}", f"usage_{name}", name):
+        if key in fields:
+            return fields[key]
+    return None
 
 
 def _stream_loki_entries(
