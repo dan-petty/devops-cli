@@ -249,5 +249,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0070](0070-retry-a-truncated-reply-after-a-read-back.md) | Retry a truncated reply after a read-back | accepted | 2026-12-12 | supersedes 0065 |
 | [0071](0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md) | The check reads a brain digest through two cache tiers | accepted | 2026-12-13 | supersedes 0023 |
 | [0072](0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md) | Agents keep a hosted shared project brain in valkey-roadmap | accepted | 2026-12-13 | supersedes 0023; amends 0025 |
+| [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 |  |
 
 <!-- ADR_INDEX_END -->
