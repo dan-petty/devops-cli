@@ -598,7 +598,8 @@ def test_a_live_key_that_no_row_writes_restarts_the_workloads(
 ) -> None:
     """Server-side apply removes a live key that the push owns alone and no longer writes, such
     as the key of a removed row. The push reads the owners with `--show-managed-fields`, so it
-    sees the change and restarts the workloads (#9827)."""
+    sees the change, names the removed key in both plan and push output, and restarts the
+    workloads (#9827, #9836)."""
     _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
     cluster.add_secret(
         "devops",
@@ -608,12 +609,54 @@ def test_a_live_key_that_no_row_writes_restarts_the_workloads(
     )
     cluster.workloads = {("devops", "deployment/mcp-server")}
 
-    result = _push("--only", "devops/mcp-server")
+    plan_result = _push("--only", "devops/mcp-server", "--plan")
+    plan_output = " ".join(plan_result.output.split())
+    assert (
+        plan_result.exit_code,
+        "DEVOPS_CLI_RETIRED_KEY (no row) would remove" in plan_output,
+        "would restart: deployment/mcp-server" in plan_output,
+        "retired-value-0001" in plan_output,
+    ) == (0, True, True, False)
 
-    assert (result.exit_code, cluster.commands("kubectl", "rollout", "restart")) == (
+    result = _push("--only", "devops/mcp-server")
+    push_output = " ".join(result.output.split())
+
+    assert (
+        result.exit_code,
+        "DEVOPS_CLI_RETIRED_KEY (no row) removed" in push_output,
+        "retired-value-0001" in push_output,
+        cluster.commands("kubectl", "rollout", "restart"),
+    ) == (
         0,
+        True,
+        False,
         [["kubectl", "rollout", "restart", "deployment/mcp-server", "-n", "devops"]],
     )
+
+
+def test_a_foreign_live_key_with_no_row_is_not_listed_as_removed(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A live key owned by another field manager is left alone by server-side apply, so neither
+    plan nor push lists it as removed or restarts workloads (#9836)."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "ESO_OWNED_KEY": "eso-value-0001"},
+        manager="external-secrets",
+    )
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    plan_result = _push("--only", "devops/mcp-server", "--plan")
+    plan_output = " ".join(plan_result.output.split())
+
+    assert (
+        plan_result.exit_code,
+        "ESO_OWNED_KEY" in plan_output,
+        "would remove" in plan_output,
+        "would restart: none" in plan_output,
+    ) == (0, False, False, True)
 
 
 def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(

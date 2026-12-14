@@ -113,3 +113,10 @@ The push SHALL read each live Secret with `--show-managed-fields`. So a key that
 #### Scenario: The dry run lists the read with the flag
 - **WHEN** `uv run pytest -q tests/k8s/test_cluster_secret_plan.py -k dry_run_makes_no_request_and_prints_the_requests_in_order` lists the requests of a push
 - **THEN** the read of each Secret has `--show-managed-fields`.
+
+### Requirement: Push plan and output name removed live keys
+`devops k8s push-secrets` SHALL list each live key that `devops-cli` owns alone and no longer writes in both `--plan` (`<key> (no row) would remove`) and push output (`<key> (no row) removed`), without printing its value. Live keys owned by another manager SHALL NOT be listed as removed.
+
+#### Scenario: Plan and push name an owned retired key and ignore a foreign key
+- **WHEN** `devops k8s push-secrets` runs `--plan` and push on a Secret that holds an owned retired key and a foreign-owned key with no table row
+- **THEN** the output names the owned retired key as `would remove` in `--plan` and `removed` in push output, omits the foreign-owned key, and prints neither value
