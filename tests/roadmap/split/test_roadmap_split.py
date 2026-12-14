@@ -592,3 +592,119 @@ def test_validation_edges_daily_bound_and_cli_plan_coverage(
         lambda *_a, **_k: SplitResult(repo=REPO),
     )
     assert cli(["roadmap", "split", "--plan", "-R", REPO]).exit_code == 0
+
+
+def _install_fake_github_split_repo(
+    repo: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    """Install a `GitHubFake`-backed store with one stalled milestone issue (#8629)."""
+    from devops_cli.roadmap.stores import listing_snapshot
+    from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
+    from devops_cli.roadmap.stores.listing_shared import reset_shared_snapshots
+    from devops_cli.roadmap.stores.listing_snapshot import reset_held_listings
+    from devops_cli.roadmap.stores.store import install_roadmap_store
+    from tests.support.fakes.github import RunnerSession
+    from tests.support.fakes.github_repository import GitHubFake
+
+    reset_held_listings()
+    reset_shared_snapshots()
+    monkeypatch.setattr(listing_snapshot, "snapshot_root", lambda *_a, **_kw: tmp_path / "snaps")
+    github = GitHubFake(repo)
+    github.seed_issue(
+        1,
+        title="feat(cli): stalled split",
+        body=_body_with_criteria("Crit A", "Crit B", "Crit C"),
+        labels=(
+            "status/new",
+            "priority/p2-medium",
+            "value/medium",
+            "effort/medium",
+            "needs-split",
+        ),
+    )
+    store = GitHubRoadmapStore(repo, runner=github, session=RunnerSession(github))
+    install_roadmap_store(lambda _repo, **_: store)
+    return github
+
+
+def test_split_mode_off_makes_zero_github_requests(
+    cli: Any,
+    config: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mode `off` sends zero GitHub requests, logs a line, and exits 0 (#8629)."""
+    config(service={"repos": [REPO]}, roadmap={"split": {"mode": "off"}})
+    github = _install_fake_github_split_repo(REPO, tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split"])
+
+    assert result.exit_code == 0, result.output
+    assert "roadmap.split.mode" in result.output
+    assert github.calls == []
+
+
+def test_split_mode_plan_makes_zero_write_requests(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mode `plan` reads GitHub and sends zero write requests (#8629)."""
+    config(service={"repos": [REPO]}, roadmap={"split": {"mode": "plan"}})
+    github = _install_fake_github_split_repo(REPO, tmp_path, monkeypatch)
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split"])
+
+    assert result.exit_code == 0, result.output
+    assert len(github.calls) > 0
+    assert github.writes() == []
+
+
+def test_split_mode_on_makes_expected_write_requests(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mode `on` sends the expected GitHub write requests (#8629)."""
+    config(service={"repos": [REPO]}, roadmap={"split": {"mode": "on"}})
+    github = _install_fake_github_split_repo(REPO, tmp_path, monkeypatch)
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split"])
+
+    assert result.exit_code == 0, result.output
+    writes = [" ".join(args) for args in github.writes()]
+    assert any(f"repos/{REPO}/issues" in call and "POST" in call for call in writes)
+    assert any(f"repos/{REPO}/issues/1/comments" in call and "POST" in call for call in writes)
+
+
+@pytest.mark.parametrize("mode", ["on", "off"])
+def test_split_plan_flag_wins_over_setting(
+    cli: Any,
+    config: Any,
+    model_fake: ModelFake,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    """`--plan` runs in plan mode for every value of `roadmap.split.mode` (#8629)."""
+    config(service={"repos": [REPO]}, roadmap={"split": {"mode": mode}})
+    github = _install_fake_github_split_repo(REPO, tmp_path, monkeypatch)
+    model_fake.answer(_three_part_plan())
+    monkeypatch.chdir(tmp_path)
+
+    result = cli(["roadmap", "split", "--plan"])
+
+    assert result.exit_code == 0, result.output
+    assert len(github.calls) > 0
+    assert github.writes() == []

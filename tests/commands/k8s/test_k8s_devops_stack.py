@@ -530,7 +530,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
         [{"name": "split"}],
         [{"configMapKeyRef": {"name": "roadmap-limits", "key": "steward"}}],
         "asInt(lastRetry.exitCode) == 75",
-        ["roadmap", "split", "--plan", "--limit", "2", "--skip-if-paused"],
+        ["roadmap", "split", "--limit", "2", "--skip-if-paused"],
         {
             ("devops-jobs-llm-key", "api-key"),
             ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
@@ -556,6 +556,9 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
         cron["spec"]["concurrencyPolicy"],
         cron["spec"]["workflowSpec"]["workflowTemplateRef"]["name"],
     ) == ("CronWorkflow", "roadmap-split", ["30 */6 * * *"], "UTC", "Forbid", "roadmap-split")
+    configmap = yaml.safe_load((devops_dir / "configmap.yaml").read_text(encoding="utf-8"))
+    settings_yaml = yaml.safe_load(configmap["data"]["devops-cli.yaml"])
+    assert settings_yaml["roadmap"]["split"]["mode"] == "plan"
 
 
 def test_roadmap_docs_manifests_and_configmap_modes() -> None:

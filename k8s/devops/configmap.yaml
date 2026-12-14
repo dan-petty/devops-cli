@@ -293,6 +293,10 @@ data:
       resolve:
         mode: plan
         limit: 5
+      # Scheduled stalled-item splitter (#8629): starts in `plan` (ADR 0021 rule 5); a ConfigMap
+      # edit sets `on`.
+      split:
+        mode: plan
       # Scheduled docs-audit and pages-health step modes (#5159): start in `plan`.
       docs_audit:
         mode: plan
