@@ -37,3 +37,10 @@ Decision-model failures SHALL leave job results, records, issues, and branches u
 #### Scenario: Five evaluated stage attempts vs four implement attempts
 - **WHEN** Loki holds 5 evaluated stage attempts (3 `unclear_issue`, 2 `missing_context`) and 4 evaluated implement attempts
 - **THEN** `eval grades` prints stage shares `unclear_issue` `0.6` and `missing_context` `0.4` and prints no cause share for implement
+
+### Requirement: Offline calibration report of attempt evaluation questions
+`devops roadmap eval calibrate --cases <folder>` SHALL read `bar.json` and one JSON file per attempt offline with no model request, split cases into failure-class stratified halves via `decision_fit.halves`, fit a probability floor cut per half, compare unfloored held-out agreement against failure-class and run-facts baselines via `pydantic_evals`, and print one JSON object with `attempts`, `retained`, and `removed` (#8496).
+
+#### Scenario: Calibrating the labelled offline fixture
+- **WHEN** `uv run devops roadmap eval calibrate --cases tests/fixtures/roadmap_eval/calibration` runs with the network floor active
+- **THEN** the command exits 0 and prints JSON with `attempts: 12`, retained `cause` (`name`, `agreement`, `cut`), and removed entries with reasons `no fitted cut`, `no gain over the failure class`, and `no gain over the run facts`

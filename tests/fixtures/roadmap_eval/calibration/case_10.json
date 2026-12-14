@@ -1,0 +1,36 @@
+{
+  "job": "stage",
+  "repo": "example/devops-cli",
+  "item": 9010,
+  "attempt": 1,
+  "failure_class": "tool_error",
+  "run_facts": {
+    "repeat_reads": 2,
+    "repeat_searches": 0,
+    "tool_errors": 0,
+    "context_tokens": 12000,
+    "open_findings": 0
+  },
+  "questions": {
+    "cause": {
+      "answer": "external_gate",
+      "probability": 0.9,
+      "label": "external_gate"
+    },
+    "open_findings_scope": {
+      "answer": "none",
+      "probability": 0.85,
+      "label": "outside_issue"
+    },
+    "failure_class_echo": {
+      "answer": "tool_error",
+      "probability": 0.92,
+      "label": "tool_error"
+    },
+    "repeated_common_info": {
+      "answer": "yes",
+      "probability": 0.91,
+      "label": "yes"
+    }
+  }
+}

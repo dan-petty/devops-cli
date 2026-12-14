@@ -1,0 +1,5 @@
+{
+  "min_agreement": 0.8,
+  "min_coverage": 0.5,
+  "seed": 0
+}

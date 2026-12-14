@@ -697,6 +697,20 @@ devops roadmap eval alternatives [OPTIONS]
 | `--cases-dir` | `path` | - | Directory holding alternatives eval YAML case files (defaults to packaged eval set). |
 | `--dry-run` | `boolean` | - | Make no model or web request: list the cases and their expected verdict and tool only. |
 
+### `devops roadmap eval calibrate`
+
+**Calibrate attempt evaluation questions offline from a folder of labelled case JSON files and print one JSON report with attempts, retained, and removed.**
+
+```bash
+devops roadmap eval calibrate [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--cases` | `path` | - | Folder holding bar.json and one JSON case file per labelled failed attempt. |
+
 ---
 
 ## `devops roadmap review`

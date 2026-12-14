@@ -726,3 +726,111 @@ def test_kilo_outcome_and_stage_error_end_emit_unknown_trace_facts(
         "tool_errors=unknown",
     ):
         assert token in err_lines[0]
+
+
+def test_calibration_cli_reports_retained_and_removed_offline() -> None:
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from devops_cli.main import app
+    from devops_cli.roadmap.attempt_calibration import (
+        REASON_NO_FITTED_CUT,
+        REASON_NO_GAIN_FAILURE_CLASS,
+        REASON_NO_GAIN_RUN_FACTS,
+    )
+
+    fixture_dir = Path("tests/fixtures/roadmap_eval/calibration")
+    result = CliRunner().invoke(
+        app,
+        ["roadmap", "eval", "calibrate", "--cases", str(fixture_dir)],
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert set(payload) == {"attempts", "retained", "removed"}
+    assert payload["attempts"] == 12
+    assert len(payload["retained"]) == 1
+    retained = payload["retained"][0]
+    assert set(retained) == {"name", "agreement", "cut"}
+    assert retained["name"] == "cause"
+    assert 0.0 <= retained["agreement"] <= 1.0
+    assert retained["agreement"] >= 0.80
+    assert retained["cut"] == pytest.approx(0.9)
+
+    removed_by_name = {entry["name"]: entry["reason"] for entry in payload["removed"]}
+    assert removed_by_name == {
+        "open_findings_scope": REASON_NO_FITTED_CUT,
+        "failure_class_echo": REASON_NO_GAIN_FAILURE_CLASS,
+        "repeated_common_info": REASON_NO_GAIN_RUN_FACTS,
+    }
+
+
+def test_calibration_baseline_tie_names_failure_class_and_unseen_falls_back() -> None:
+    from devops_cli.roadmap.attempt_calibration import (
+        REASON_NO_GAIN_FAILURE_CLASS,
+        CalibrationBar,
+        CalibrationCase,
+        CalibrationRunFacts,
+        QuestionRecord,
+        calibrate_cases,
+    )
+
+    # Every case has the same failure class and run-facts pattern, so both baselines tie at 1.0.
+    # Also add one unique failure_class + unique run_facts pattern so held-out halves hit fallback.
+    cases: list[tuple[str, CalibrationCase]] = []
+    for idx in range(1, 9):
+        fc = "rare_only_once" if idx == 8 else "plan_defect"
+        rr = 5 if idx == 8 else 0
+        cases.append(
+            (
+                f"c{idx:02d}",
+                CalibrationCase(
+                    job="stage",
+                    repo="example/repo",
+                    item=idx,
+                    attempt=1,
+                    failure_class=fc,
+                    run_facts=CalibrationRunFacts(repeat_reads=rr, tool_errors=0),
+                    questions={
+                        "tied_question": QuestionRecord(
+                            answer="same_label", probability=0.95, label="same_label"
+                        )
+                    },
+                ),
+            )
+        )
+    report = calibrate_cases(cases, CalibrationBar(min_agreement=0.80, min_coverage=0.50, seed=0))
+    assert report.attempts == 8
+    assert report.retained == []
+    assert [(r.name, r.reason) for r in report.removed] == [
+        ("tied_question", REASON_NO_GAIN_FAILURE_CLASS)
+    ]
+
+
+def test_calibration_folder_validation_errors(tmp_path: Path) -> None:
+    from devops_cli.roadmap.attempt_calibration import BAR_FILENAME, load_calibration_folder
+
+    missing_dir = tmp_path / "does-not-exist"
+    with pytest.raises(ConfigurationError, match="does not exist"):
+        load_calibration_folder(missing_dir)
+
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    with pytest.raises(ConfigurationError, match=BAR_FILENAME):
+        load_calibration_folder(empty_dir)
+
+    (empty_dir / BAR_FILENAME).write_text("{bad json", encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="Could not read calibration JSON"):
+        load_calibration_folder(empty_dir)
+
+    (empty_dir / BAR_FILENAME).write_text(json.dumps({"min_agreement": 2.0}), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="Invalid calibration bar"):
+        load_calibration_folder(empty_dir)
+
+    (empty_dir / BAR_FILENAME).write_text(json.dumps({"min_agreement": 0.8}), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="No calibration case JSON"):
+        load_calibration_folder(empty_dir)
+
+    (empty_dir / "bad_case.json").write_text(json.dumps({"job": "stage"}), encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="Invalid calibration case"):
+        load_calibration_folder(empty_dir)
