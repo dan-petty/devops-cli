@@ -20,11 +20,11 @@ Where the monitoring content of the devops-cli product lives: the Grafana dashbo
 - **THEN** the render holds no ConfigMap with the label `grafana_dashboard: "1"`
 
 ### Requirement: The product alert rules have their own values file
-The product rule file `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold, under `serverFiles.devops_cli_alerting_rules.yml`, each rule group that selects a `devops_cli_` series and the four `slo-` groups of this change.
+The product rule file `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL hold, under `serverFiles.devops_cli_alerting_rules.yml`, each rule group that selects a `devops_cli_` series and the 12 `sloth-slo-*` groups rendered from the four SLO specs.
 
 #### Scenario: The product file holds the groups that watch a devops_cli series
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
-- **THEN** the command exits 0, the product file holds each group that selects a `devops_cli_` series and the four `slo-` groups
+- **THEN** the command exits 0, and the product file holds each group that selects a `devops_cli_` series and the 12 `sloth-slo-*` groups
 
 ### Requirement: The shared row work series have a recording group
 The group `roadmap-service-recording` of `serverFiles.devops_cli_alerting_rules.yml` SHALL hold one recording rule for each covered row work selector: the failed jobs of the last hour, the budget used ratio and the suspended rows. Each of these rules SHALL select `job=~"roadmap-service|roadmap-.+"`.
@@ -52,7 +52,7 @@ The alert-rule checks of the monitoring tests SHALL count only the rules that ho
 - **THEN** the command exits 0, and a recording rule that reaches the alert-rule list or the baseline rule set fails the check
 
 ### Requirement: The monitoring tests count each recorded series as served
-`SERVED_SERIES` SHALL hold each `record` name of every group of the product rule file, including the four `slo-` groups, and each metric that their rules select.
+`SERVED_SERIES` SHALL hold each `record` name of every group of the product rule file, including the 12 `sloth-slo-*` groups, and each metric that their rules select.
 
 #### Scenario: A recorded series that nothing serves fails
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
@@ -65,27 +65,12 @@ The promtool test file of `roadmap-service-recording` SHALL hold a `promql_expr_
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
 - **THEN** the command exits 0, each record value has a case, and a case that evaluates more rounds than `MAX_PROMTOOL_ROUNDS` fails the check
 
-### Requirement: Each burn-rate alert needs 20 events in its long window
-Each burn-rate alert of the four SLOs SHALL require at least 20 events in its long window, and SHALL hold the long window, the short window, the burn rate and the severity of its row of Table 2 of the SRE guideline.
-
-#### Scenario: A quiet row fires no page alert
-- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs a case of fewer than 20 events in the 1-hour and the 6-hour long windows at a burn rate above the page line
-- **THEN** the command exits 0 and the case shows no page alert for that row
-
-#### Scenario: The ticket windows see a low-traffic row
-- **WHEN** the command runs a case of at most 5 events in the last hour and at least 20 events in the 1-day window at a burn rate above the ticket line
-- **THEN** the command exits 0, the 1-day and the 3-day ticket alerts fire, and the two page alerts stay quiet
-
-#### Scenario: Fewer than 20 events in the long window fires no alert
-- **WHEN** the command runs a case of fewer than 20 events in the long window of every row
-- **THEN** the command exits 0 and no alert of the SLO fires
-
 ### Requirement: One promtool case file for each SLO
-`promtool check rules` and `promtool test rules` MUST pass on the four SLO groups, with one case file for each SLO, and each case MUST end within the rounds bound of the monitoring tests.
+`promtool check rules` and `promtool test rules` MUST pass on the four Sloth SLO rule sets, with one case file for each SLO, and each case MUST end within the rounds bound of the monitoring tests.
 
 #### Scenario: Each SLO has a case file
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
-- **THEN** the command exits 0, `promtool check rules` and `promtool test rules` exit 0, and each alert of the four groups has a case
+- **THEN** the command exits 0, `promtool check rules` and `promtool test rules` exit 0, and each alert of the four Sloth SLO sets has a case
 
 #### Scenario: A case of days keeps its short window
 - **WHEN** the command runs the case of a 1-day or a 3-day long window
@@ -99,11 +84,11 @@ The four SLO rows of the Service levels section of `k8s/README.md` that this cha
 - **THEN** the command exits 0, each of the four SLO rows of this change names its spec, none of the four holds an objective percentage or a window, and the SLO 5 row keeps its objective
 
 ### Requirement: A runbook row for each SLO alert
-The Alerting table of `k8s/README.md` SHALL give a row for each alert of the four SLO groups, and each row SHALL render every cell of the header.
+The Alerting table of `k8s/README.md` SHALL give a row for each alert of the four Sloth SLO alert groups, and each row SHALL render every cell of the header.
 
 #### Scenario: Each SLO alert has a row
-- **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs
-- **THEN** the command exits 0, and each alert name of the four `slo-` groups has a row that renders every column of the `Alert | Fires when | For | Severity | Do this` header
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs
+- **THEN** the command exits 0, and each alert name of the four `sloth-slo-alerts-*` groups has a row that renders every column of the `Alert | Fires when | For | Severity | Do this` header
 
 ### Requirement: Each row of the Alerting table fits its header
 Each row of the Alerting table of `k8s/README.md` SHALL have no more cells than its header.
@@ -120,11 +105,11 @@ The product SHALL hold one Sloth `prometheus/v1` spec under `k8s/devops/monitori
 - **THEN** the command exits 0, and the four specs of the folder load and render
 
 ### Requirement: Duplicate Job series collapse before the duration join and total count
-The `slo-runner-jobs-duration` spec SHALL collapse duplicate time series per `job_name` with `max by (job_name)` on each side of the `error_query` subtraction and on the completion metric inside `total_query`.
+The `runner-jobs-duration` spec SHALL collapse duplicate time series per `job_name` with `max by (job_name)` on each side of the `error_query` subtraction and on the completion metric inside `total_query`.
 
 #### Scenario: Duplicate Job series do not fail the ratio or inflate the count
 - **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs with two `kube_job_status_start_time` and two `kube_job_status_completion_time` series for the same `job_name`
-- **THEN** the command exits 0, the recorded error ratio equals the ratio over distinct Jobs, and 10 duplicated Jobs stay below the 20-event guard
+- **THEN** the command exits 0 and the recorded error ratio equals the ratio over distinct Jobs
 
 ### Requirement: Each alert row gives a Do this step
 Each row of the alert table under `## Alerting` in `k8s/README.md` and `### Alerts` in `docs/CLUSTER.md` SHALL include a `Do this` column with a non-empty action step, and every product alert rule in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL have a row with a non-empty `Do this` step.
@@ -172,13 +157,6 @@ The group `roadmap-person-cause` of `serverFiles.devops_cli_alerting_rules.yml` 
 - **WHEN** `pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs
 - **THEN** All alerting table, case-budget, and promtool rule checks pass for all five project brain alerts
 
-### Requirement: Event guard matches outer aggregation grouping labels
-`SloSpec.grouping` SHALL derive its labels from the outermost aggregation of `total_query`, returning an empty label set when the outer aggregation has no `by (...)` clause so `_event_guard` emits `and on ()`.
-
-#### Scenario: Outer ungrouped aggregation over inner by clause
-- **WHEN** `total_query` wraps an inner `max by (job_name) (...)` inside an ungrouped `count(...)`
-- **THEN** `SloSpec.grouping` is empty, the generated `RunnerJobsDuration*` alerts emit `and on ()`, and `pint --offline lint k8s/devops/monitoring/prometheus-rules-values.yaml` reports zero `promql/impossible` findings
-
 ### Requirement: The BrainTaskLate text names the last start or success
 The summary and the description of `BrainTaskLate` in `k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL say that the task has not started or succeeded within 26 hours.
 
@@ -213,3 +191,14 @@ The monitoring tests SHALL hold in `SERVED_SERIES` each `record` name of every g
 #### Scenario: The recorded series of the product groups
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py -k test_each_recorded_product_series_is_served` runs over the product rule files of main
 - **THEN** the command exits 0 and every `record` name in the product rule files is present in `SERVED_SERIES`.
+
+### Requirement: Sloth renders the SLO rule groups
+`devops_cli.prometheus.slo_render` SHALL invoke `sloth generate --default-slo-period 28d` over `k8s/devops/monitoring/slos/` via `run_subprocess` and splice the 12 `sloth-slo-*` groups into `k8s/devops/monitoring/prometheus-rules-values.yaml`. The manual pre-commit hook `sloth-render` SHALL fail on drift.
+
+#### Scenario: Rendered rules match committed values
+- **WHEN** `uv run pre-commit run sloth-render --hook-stage manual --all-files` runs
+- **THEN** the hook exits 0 and `k8s/devops/monitoring/prometheus-rules-values.yaml` holds the 12 `sloth-slo-*` groups rendered by `sloth generate`
+
+#### Scenario: Missing sloth binary reports devtools image
+- **WHEN** `resolve_sloth_binary` runs without `sloth` on `PATH`
+- **THEN** it raises `ConfigurationError` naming `sloth` and `ghcr.io/dan-petty/devtools`

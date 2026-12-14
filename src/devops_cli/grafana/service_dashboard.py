@@ -56,7 +56,7 @@ from devops_cli.k8s.cluster_job import (
     REPO_LABEL,
     WORKTREE_ANNOTATION,
 )
-from devops_cli.prometheus.slo_rules import SLO_BURN_RATE_ROWS, SLO_MIN_EVENTS
+from devops_cli.prometheus.slo_burn_rates import SLO_BURN_RATE_ROWS, SLO_MIN_EVENTS
 
 with warnings.catch_warnings():
     # The classic builder is the one whose JSON the dashboard sidecar provisions.

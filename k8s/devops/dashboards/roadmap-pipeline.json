@@ -121,7 +121,7 @@
       "id": 103,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"})[28d:1h]))",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"})[28d:1h]))",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -192,7 +192,7 @@
       "id": 104,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"})[28d:1h])) / max(slo:error_budget:ratio{service=\"roadmap-service\", slo=\"rounds\"})",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\"})",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -263,7 +263,7 @@
       "id": 105,
       "targets": [
         {
-          "expr": "max(slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{service=\"roadmap-service\", slo=\"rounds\"})",
+          "expr": "max(slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\"})",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -334,12 +334,12 @@
       "id": 106,
       "targets": [
         {
-          "expr": "max(slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{service=\"roadmap-service\", slo=\"rounds\"})",
+          "expr": "max(slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\"})",
           "legendFormat": "1 h burn rate",
           "refId": "A"
         },
         {
-          "expr": "max(slo:sli_error:ratio_rate6h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate6h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{service=\"roadmap-service\", slo=\"rounds\"})",
+          "expr": "max(slo:sli_error:ratio_rate6h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate6h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"}) / max(slo:error_budget:ratio{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\"})",
           "legendFormat": "6 h burn rate",
           "refId": "B"
         },
@@ -551,7 +551,7 @@
       "id": 107,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{service=\"roadmap-service\", slo=\"rounds\", repo=~\"$repo\"})[28d:1h])) / max(slo:error_budget:ratio{service=\"roadmap-service\", slo=\"rounds\"})",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"} == slo:sli_error:ratio_rate1h{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\", repo=~\"$repo\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"roadmap-service\", sloth_slo=\"rounds\"})",
           "legendFormat": "Budget left",
           "refId": "A"
         },
@@ -778,7 +778,7 @@
       "id": 110,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"})[28d:1h]))",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h]))",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -849,7 +849,7 @@
       "id": 111,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{service=\"runner-jobs\", slo=\"duration\"})",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -920,7 +920,7 @@
       "id": 112,
       "targets": [
         {
-          "expr": "max(slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"}) / max(slo:error_budget:ratio{service=\"runner-jobs\", slo=\"duration\"})",
+          "expr": "max(slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"}) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -991,12 +991,12 @@
       "id": 113,
       "targets": [
         {
-          "expr": "max(slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"}) / max(slo:error_budget:ratio{service=\"runner-jobs\", slo=\"duration\"})",
+          "expr": "max(slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"}) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "legendFormat": "1 h burn rate",
           "refId": "A"
         },
         {
-          "expr": "max(slo:sli_error:ratio_rate6h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate6h{service=\"runner-jobs\", slo=\"duration\"}) / max(slo:error_budget:ratio{service=\"runner-jobs\", slo=\"duration\"})",
+          "expr": "max(slo:sli_error:ratio_rate6h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate6h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"}) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "legendFormat": "6 h burn rate",
           "refId": "B"
         },
@@ -1208,7 +1208,7 @@
       "id": 114,
       "targets": [
         {
-          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"} == slo:sli_error:ratio_rate1h{service=\"runner-jobs\", slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{service=\"runner-jobs\", slo=\"duration\"})",
+          "expr": "1 - max(avg_over_time((slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"} == slo:sli_error:ratio_rate1h{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})[28d:1h])) / max(slo:error_budget:ratio{sloth_service=\"runner-jobs\", sloth_slo=\"duration\"})",
           "legendFormat": "Budget left",
           "refId": "A"
         },

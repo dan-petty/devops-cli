@@ -20,7 +20,7 @@ from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.k8s.catalog import CatalogServiceEntry
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.environment import EnvironmentTree
-from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, SloSpec
+from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.project_review.data import (
     QueriedNumber,

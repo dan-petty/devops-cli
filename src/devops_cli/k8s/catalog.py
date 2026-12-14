@@ -28,7 +28,7 @@ from devops_cli.k8s.argocd_gate import discover_argocd_applications
 from devops_cli.k8s.environment import EnvironmentTree
 from devops_cli.k8s.image_pins import application_chart_commands, application_renders
 from devops_cli.k8s.workers import map_stopping_at_failure, render_worker_count
-from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
+from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
 from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor as ThreadPoolExecutor
 
 CATALOG_TOML_NAME: Final[str] = "catalog.toml"

@@ -74,7 +74,7 @@ jobs:
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint pint
+          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint pint sloth
 
       - name: Put the tools of the devtools image on PATH
         env:
