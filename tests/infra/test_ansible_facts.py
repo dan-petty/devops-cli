@@ -145,3 +145,34 @@ def test_read_play_hosts_passes_sources_limit_tags_and_refuses_failure(
             "ansible/playbooks/07_cluster_upgrade.yaml",
             ("inv/hosts.yaml",),
         )
+
+
+def test_install_requirements_merges_optional_env_keeping_target_collections_path(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Without `env`, `install_requirements` sets no `GIT_TERMINAL_PROMPT`; with it, it passes
+    `GIT_TERMINAL_PROMPT=0` while preserving `ANSIBLE_COLLECTIONS_PATH` (#9619)."""
+    tool = AnsibleTool(bin_dir=tmp_path / "bin")
+    galaxy_bin = str(tmp_path / "bin" / "ansible-galaxy")
+    req = tmp_path / "collections" / "requirements.yml"
+    req.parent.mkdir()
+    req.write_text("collections: []\n", encoding="utf-8")
+    target = tmp_path / "installed"
+    process_fake.answer([galaxy_bin], ProcessAnswer(returncode=0))
+
+    ansible_facts.install_requirements(tool, tmp_path, target, requirements=req)
+    ansible_facts.install_requirements(
+        tool,
+        tmp_path,
+        target,
+        requirements=req,
+        env={"GIT_TERMINAL_PROMPT": "0", "ANSIBLE_COLLECTIONS_PATH": "/wrong"},
+    )
+
+    calls = [c for c in process_fake.calls if c.argv and c.argv[0] == galaxy_bin]
+    assert len(calls) == 2
+    assert calls[0].env is not None
+    assert "GIT_TERMINAL_PROMPT" not in calls[0].env
+    assert calls[1].env is not None
+    assert calls[1].env["GIT_TERMINAL_PROMPT"] == "0"
+    assert calls[1].env["ANSIBLE_COLLECTIONS_PATH"] == str(target)

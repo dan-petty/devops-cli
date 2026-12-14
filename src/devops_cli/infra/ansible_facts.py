@@ -171,7 +171,12 @@ def galaxy_argv(tool: AnsibleTool, requirements: Path, target: Path) -> list[str
 
 
 def install_requirements(
-    tool: AnsibleTool, project: Path, target: Path, requirements: Path | None = None
+    tool: AnsibleTool,
+    project: Path,
+    target: Path,
+    requirements: Path | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
 ) -> None:
     """Install the collections of the requirements file of the repo in `project` into the
     folder `target`, with the repo's `ansible.cfg`.
@@ -180,10 +185,13 @@ def install_requirements(
         InfraReadError: the install fails.
     """
     req_file = requirements if requirements is not None else project / REQUIREMENTS_FILE
+    merged_env = (
+        config_env(project) | (dict(env) if env else {}) | {"ANSIBLE_COLLECTIONS_PATH": str(target)}
+    )
     result = run_subprocess(
         galaxy_argv(tool, req_file, target),
         cwd=project,
-        env=config_env(project) | {"ANSIBLE_COLLECTIONS_PATH": str(target)},
+        env=merged_env,
         quiet=True,
         timeout=DEFAULT_INFRA_GALAXY_TIMEOUT_SECONDS,
     )

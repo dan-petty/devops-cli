@@ -50,6 +50,7 @@ import hashlib
 import json
 import shlex
 import shutil
+import subprocess
 import tempfile
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -60,7 +61,9 @@ from typing import Any, Final
 
 from jinja2 import Environment, TemplateSyntaxError, nodes
 
+from devops_cli.config.constants import CONST_GIT_NONINTERACTIVE_ENV
 from devops_cli.config.defaults import (
+    DEFAULT_INFRA_GALAXY_TIMEOUT_SECONDS,
     DEFAULT_INFRA_PLAN_TIMEOUT_MARGIN_SECONDS,
     DEFAULT_INFRA_PLAN_TIMEOUT_SECONDS,
 )
@@ -85,7 +88,7 @@ from devops_cli.infra.ansible_facts import (
 from devops_cli.infra.host_keys import write_known_hosts
 from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.onboard import OnboardTarget
-from devops_cli.infra.repo_content import find_collection_requirements
+from devops_cli.infra.repo_content import find_collection_requirements, git_collection_names
 from devops_cli.infra.repo_tree import export_commit, export_tree, render_read
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.infra import (
@@ -503,8 +506,38 @@ def install_collections(tool: AnsibleTool, project: Path) -> Path | None:
     target.parent.mkdir(parents=True, exist_ok=True, mode=_PRIVATE)
     staging = Path(tempfile.mkdtemp(prefix=_INSTALL_PREFIX, dir=target.parent))
     try:
-        install_requirements(tool, project, staging, requirements=requirements)
+        install_requirements(
+            tool,
+            project,
+            staging,
+            requirements=requirements,
+            env=dict(CONST_GIT_NONINTERACTIVE_ENV),
+        )
         staging.rename(target)
+    except subprocess.TimeoutExpired as exc:
+        seconds = (
+            exc.timeout
+            if isinstance(exc.timeout, (int, float))
+            else DEFAULT_INFRA_GALAXY_TIMEOUT_SECONDS
+        )
+        cause = ERRORS.infra.collection_install_timed_out.format(seconds=seconds)
+        git_names = git_collection_names(requirements)
+        if git_names:
+            raise InfraReadError(
+                ERRORS.infra.collection_git_unsupported.format(
+                    cause=cause, collections=", ".join(git_names)
+                )
+            ) from exc
+        raise InfraReadError(cause) from exc
+    except InfraReadError as exc:
+        git_names = git_collection_names(requirements)
+        if git_names:
+            raise InfraReadError(
+                ERRORS.infra.collection_git_unsupported.format(
+                    cause=exc.message, collections=", ".join(git_names)
+                )
+            ) from exc
+        raise
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return target

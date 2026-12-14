@@ -693,6 +693,14 @@ class InfraErrorMessages:
         "{path} is not a folder. Give the folder of the checkout of the infra repo."
     )
     read_failed: str = "{command} stopped with exit code {code}: {detail}"
+    collection_install_timed_out: str = (
+        "ansible-galaxy collection install timed out after {seconds:g} s."
+    )
+    collection_git_unsupported: str = (
+        "{cause} The requirements file names Git collections ({collections}), and the runner "
+        "agent holds no Git credential (ADR 0061). Use a public Git remote or a source that "
+        "needs no credential: type: galaxy, type: file, type: dir, type: subdirs, or type: url."
+    )
     no_default_branch: str = (
         "The checkout at {path} records no default branch of origin ({ref}). Run git -C {path} "
         "remote set-head origin --auto, then run the command again."
