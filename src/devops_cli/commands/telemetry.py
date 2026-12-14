@@ -192,8 +192,7 @@ def telemetry_connect_cmd(
         timeout=3.0
     )
     if not reachable:
-        print_error(f"The collector at {endpoint} does not answer: {health}", prefix=False)
-        raise typer.Exit(1)
+        raise TelemetryError(f"The collector at {endpoint} does not answer: {health}")
     if not save:
         print_success(f"Collector at {endpoint} answers ({format_latency(latency_ms)})")
         return
@@ -656,8 +655,7 @@ def telemetry_freshness_cmd(
         return
 
     if report is None:
-        print_error("--report is required.", prefix=False)
-        raise typer.Exit(1)
+        raise ValidationError("--report is required.", field="--report")
 
     from devops_cli.telemetry.renovate_freshness import (
         RenovateReportError,
