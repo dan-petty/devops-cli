@@ -26,18 +26,47 @@ spec:
     resourceRules:
       - apiGroups: ["argoproj.io"]
         apiVersions: ["v1alpha1"]
-        operations: ["CREATE"]
+        operations: ["CREATE", "UPDATE"]
         resources: ["workflows"]
   matchConditions:
     - name: made-by-the-roadmap-service
       expression: request.userInfo.username == "system:serviceaccount:devops:roadmap-service"
   validations:
     - expression: >-
+        request.operation != "CREATE" || (
         has(object.spec.workflowTemplateRef) && has(object.spec.workflowTemplateRef.name) &&
         object.spec.workflowTemplateRef.name.startsWith("roadmap-") &&
         size(object.spec.workflowTemplateRef) == 1 &&
-        size(object.spec) == (has(object.spec.arguments) ? 2 : 1)
+        size(object.spec) == (has(object.spec.arguments) ? 2 : 1))
       message: A Workflow of the roadmap Service must run a WorkflowTemplate whose name starts with roadmap-, and its spec may hold only workflowTemplateRef with a name, and arguments.
+      reason: Forbidden
+    - expression: >-
+        request.operation != "UPDATE" || (
+        has(object.spec.workflowTemplateRef) &&
+        object.spec.workflowTemplateRef == oldObject.spec.workflowTemplateRef &&
+        has(object.spec.arguments) == has(oldObject.spec.arguments) &&
+        (!has(object.spec.arguments) || object.spec.arguments == oldObject.spec.arguments) &&
+        size(object.spec) == (
+          (has(object.spec.workflowTemplateRef) ? 1 : 0) +
+          (has(object.spec.arguments) ? 1 : 0) +
+          (has(object.spec.activeDeadlineSeconds) ? 1 : 0) +
+          (has(object.spec.shutdown) ? 1 : 0)
+        ) &&
+        (!has(object.spec.activeDeadlineSeconds) ||
+          (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)) &&
+        (!has(object.spec.shutdown) || object.spec.shutdown == "Terminate"))
+      message: An UPDATE by roadmap-service may only change spec.activeDeadlineSeconds (up to 14400) or spec.shutdown (Terminate), keeping workflowTemplateRef and arguments unchanged.
+      reason: Forbidden
+    - expression: >-
+        request.operation != "UPDATE" || (
+        (has(object.metadata.annotations) ? object.metadata.annotations : {}).all(k,
+          ((has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
+            object.metadata.annotations[k] == oldObject.metadata.annotations[k]) ||
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled"])) &&
+        (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}).all(k,
+          (has(object.metadata.annotations) && k in object.metadata.annotations) ||
+          k in ["roadmap.devops-cli/progress", "roadmap.devops-cli/progress-at", "roadmap.devops-cli/stalled"]))
+      message: An UPDATE by roadmap-service may only change the annotations roadmap.devops-cli/progress, roadmap.devops-cli/progress-at, and roadmap.devops-cli/stalled.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -31,25 +31,25 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_IMPLEMENT_REPAIR_ROUNDS,
     CONST_SERVICE_METRIC_IMPLEMENT_TOKENS,
 )
-from devops_cli.config.env import setting_variables
 from devops_cli.exceptions.k8s import ClusterJobError
 from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import (
     BRANCH_ANNOTATION,
+    IMPLEMENT_WORKFLOW_TEMPLATE,
     ITEM_LABEL,
     OWNER_LABEL,
     REPO_LABEL,
     RUNNER_TEMPLATE,
     WORKTREE_ANNOTATION,
-    repository_label,
+    implement_workflow,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.failure import FailureClass, failure_lines
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
-from devops_cli.roadmap.implement.implement_submit import implement_unit, run_implement_round
-from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION, launch
+from devops_cli.roadmap.implement.implement_submit import run_implement_round
+from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.planned import PlannedChanges
 from devops_cli.roadmap.run import INTAKE_ROWS, MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stores.store import (
@@ -73,8 +73,6 @@ from tests.support.fakes.kubernetes import (
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.job_templates import (
     cronjob_template,
-    parsed_phases,
-    phase_cronjob_template,
 )
 from tests.support.roadmap_implement import (
     BRANCH,
@@ -93,6 +91,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_pass
 
 IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 JOBS = ("batch", "v1", "jobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 CRONJOBS = ("batch", "v1", "cronjobs")
 MARKER = "<!-- devops roadmap implement -->"
 SECOND_PULL = 6
@@ -148,7 +147,7 @@ def _round(store: InMemoryRoadmapStore, repo: StageRepo) -> JobOutcome:
 
 
 def _jobs(cluster: FakeCluster) -> list[dict[str, Any]]:
-    return cluster.custom_objects.objects.get(JOBS, [])
+    return cluster.custom_objects.objects.get(WORKFLOWS, [])
 
 
 def _creates(cluster: FakeCluster) -> list[dict[str, Any]]:
@@ -172,9 +171,9 @@ def _record(store: InMemoryRoadmapStore, number: int = 1) -> dict[str, str | Non
 
 
 def _end(cluster: FakeCluster, condition: str, index: int = 0) -> None:
-    """The Job controller marks Job `index` Complete or Failed."""
+    """The Argo controller marks Workflow `index` Succeeded or Failed."""
     _jobs(cluster)[index]["status"] = {
-        "conditions": [{"type": condition, "status": "True"}],
+        "phase": "Succeeded" if condition == "Complete" else "Failed",
     }
 
 
@@ -221,6 +220,10 @@ def test_the_row_follows_metrics_on_the_status_lane_runs_on_a_clone_and_is_due_e
     )
 
 
+def _workflow_params(workflow: dict[str, Any]) -> dict[str, str]:
+    return {entry["name"]: entry["value"] for entry in workflow["spec"]["arguments"]["parameters"]}
+
+
 def test_a_round_creates_one_job_for_a_staged_item_with_its_args_and_a_token_for_its_repository(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
@@ -228,68 +231,68 @@ def test_a_round_creates_one_job_for_a_staged_item_with_its_args_and_a_token_for
 
     outcome = _round(store, staged_repo)
 
-    (job,) = _jobs(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    env = {entry["name"]: entry.get("value") for entry in container["env"]}
+    (workflow,) = _jobs(kube)
+    params = _workflow_params(workflow)
     record = _record(store, number)
     assert (
         outcome,
-        container["name"],
-        container["args"],
-        env[setting_variables()["service.github_app.token_repository"]],
-        job["metadata"]["name"].startswith("devops-cli-implement-"),
-        record["implement.job"] == job["metadata"]["name"],
+        workflow["kind"],
+        workflow["apiVersion"],
+        set(workflow["spec"]),
+        workflow["spec"]["workflowTemplateRef"],
+        params,
+        workflow["metadata"]["name"].startswith("devops-cli-implement-"),
+        record["implement.job"] == workflow["metadata"]["name"],
         "implement.job_state" in record and record["implement.job_state"] is not None,
+        kube.custom_objects.objects.get(JOBS, []),
     ) == (
         JobOutcome(),
-        "runner",
-        ["roadmap", "implement", "--repo", STAGE_REPO, "--item", str(number), "--confirm"],
-        STAGE_REPO,
+        "Workflow",
+        "argoproj.io/v1alpha1",
+        {"workflowTemplateRef", "arguments"},
+        {"name": IMPLEMENT_WORKFLOW_TEMPLATE},
+        {
+            "repo": STAGE_REPO,
+            "repository": "example/roadmap",
+            "owner": "example",
+            "name": "roadmap",
+            "lock": "example.roadmap",
+            "item": str(number),
+            "branch": branch_of(number),
+            "worktree": str(staged_repo.clone),
+        },
         True,
         True,
         False,
+        [],
     )
 
 
-def test_the_job_of_a_round_equals_the_job_that_implement_unit_builds_for_the_same_inputs(
+def test_the_job_of_a_round_equals_the_job_that_implement_workflow_builds_for_the_same_inputs(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
-    """The probe of the Job creates builds its implement Job with `implement_unit`, so a body that
-    the round sends and the probe body differ only by a different input (#9493)."""
+    """The probe of the Workflow creates builds its implement Workflow with `implement_workflow`,
+    so a body that the round sends and the probe body differ only by a different input (#9493,
+    #3105)."""
     number = seed_staged(store)
     _round(store, staged_repo)
     (real,) = _creates(kube)
     annotations = real["metadata"]["annotations"]
-    unit = implement_unit(
-        STAGE_REPO,
+    body = implement_workflow(
+        RepoRef(STAGE_REPO),
         number,
-        name=real["metadata"]["name"],
-        label=repository_label(STAGE_REPO),
+        real["metadata"]["name"],
         branch=annotations[BRANCH_ANNOTATION],
-        source=annotations[WORKTREE_ANNOTATION],
+        worktree=annotations[WORKTREE_ANNOTATION],
         now=datetime.fromtimestamp(
             int(annotations[CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT]), UTC
         ),
     )
 
-    kube.custom_objects.objects[JOBS] = []  # the name is free again, as for a probe
-    launch(ClusterJobs(), unit, cronjob=kube.custom_objects.objects[CRONJOBS][0])
+    kube.custom_objects.objects[WORKFLOWS] = []  # the name is free again, as for a probe
+    ClusterJobs().create_workflow(body)
 
     assert _creates(kube)[1] == real
-
-
-def test_each_container_of_the_job_of_a_round_on_the_phases_accepts_its_args(
-    store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, cluster: FakeCluster
-) -> None:
-    """The CronJob on the phases gives each container the args of the implement unit with its own
-    `--phase`, and the CLI parses the args of each container (#9270)."""
-    cluster.custom_objects.objects[CRONJOBS] = [phase_cronjob_template(RUNNER_TEMPLATE)]
-    seed_staged(store)
-
-    _round(store, staged_repo)
-
-    (job,) = _jobs(cluster)
-    assert parsed_phases(job) == {"prepare": "prepare", "agent": "agent", "publish": "publish"}
 
 
 def test_a_round_creates_one_job_for_a_planned_item_whose_branch_is_gone(
@@ -300,18 +303,20 @@ def test_a_round_creates_one_job_for_a_planned_item_whose_branch_is_gone(
 
     _round(store, stage_repo)
 
-    (job,) = _jobs(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    assert container["args"] == [
-        "roadmap",
-        "implement",
-        "--repo",
-        STAGE_REPO,
-        "--item",
-        str(number),
-        "--confirm",
-    ]
-    assert _record(store, number)["implement.job"] == job["metadata"]["name"]
+    (workflow,) = _jobs(kube)
+    assert workflow["spec"]["workflowTemplateRef"] == {"name": IMPLEMENT_WORKFLOW_TEMPLATE}
+    assert _workflow_params(workflow) == {
+        "repo": STAGE_REPO,
+        "repository": "example/roadmap",
+        "owner": "example",
+        "name": "roadmap",
+        "lock": "example.roadmap",
+        "item": str(number),
+        "branch": branch_of(number),
+        "worktree": str(stage_repo.clone),
+    }
+    assert kube.custom_objects.objects.get(JOBS, []) == []
+    assert _record(store, number)["implement.job"] == workflow["metadata"]["name"]
 
 
 def _plan_of(pages: int) -> str:
@@ -334,27 +339,12 @@ def _plan_of(pages: int) -> str:
     return TASKS + "".join(groups)
 
 
-def _sized(job: dict[str, Any]) -> tuple[Any, ...]:
-    """The CPU request, the CPU limit, the worker count, the memory request and the memory limit
-    of the Job's container."""
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    env = {entry["name"]: entry.get("value") for entry in container["env"]}
-    resources = container["resources"]
-    return (
-        resources["requests"]["cpu"],
-        resources["limits"]["cpu"],
-        env["PYTEST_XDIST_AUTO_NUM_WORKERS"],
-        resources["requests"]["memory"],
-        resources["limits"]["memory"],
-    )
-
-
 @pytest.mark.usefixtures("no_continuation")
 def test_a_plan_with_few_files_gets_the_same_job_as_a_plan_with_many(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
-    """The implement Job always gets the first row of the ladder, so the number of files of a plan
-    does not size the Job (#8213)."""
+    """Every implement Workflow uses WorkflowTemplate `roadmap-implement` with no pod overrides,
+    so the number of files of a plan does not size the Workflow (#8213, #3105)."""
     push_staged_branch(stage_repo, tasks=_plan_of(0))
     seed_staged(store)
     _round(store, stage_repo)
@@ -364,42 +354,17 @@ def test_a_plan_with_few_files_gets_the_same_job_as_a_plan_with_many(
 
     _round(store, stage_repo)
 
-    few, many = (_sized(job) for job in _jobs(kube))
-    assert (few, many) == (("4", "4", "4", "16Gi", "16Gi"),) * 2
-
-
-def test_a_planned_item_gets_the_row_of_the_table(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
-) -> None:
-    number = seed_staged(store)
-    merge_plan(stage_repo, number, tasks=_plan_of(8))
-
-    _round(store, stage_repo)
-
-    (job,) = _jobs(kube)
-    assert _sized(job) == ("4", "4", "4", "16Gi", "16Gi")
-
-
-def test_the_job_keeps_the_storage_and_the_other_values_of_the_template(
-    store: InMemoryRoadmapStore,
-    staged_repo: StageRepo,
-    api: GitHubApiFake,
-    kube: FakeCluster,
-    template: dict[str, Any],
-) -> None:
-    seed_staged(store)
-
-    _round(store, staged_repo)
-
-    (job,) = _jobs(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    (kept,) = template["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
+    few, many = _jobs(kube)
     assert (
-        container["resources"]["requests"]["ephemeral-storage"],
-        container["resources"]["limits"]["ephemeral-storage"],
+        few["spec"]["workflowTemplateRef"],
+        many["spec"]["workflowTemplateRef"],
+        set(few["spec"]),
+        set(many["spec"]),
     ) == (
-        kept["resources"]["requests"]["ephemeral-storage"],
-        kept["resources"]["limits"]["ephemeral-storage"],
+        {"name": IMPLEMENT_WORKFLOW_TEMPLATE},
+        {"name": IMPLEMENT_WORKFLOW_TEMPLATE},
+        {"workflowTemplateRef", "arguments"},
+        {"workflowTemplateRef", "arguments"},
     )
 
 
@@ -572,7 +537,7 @@ def test_a_job_that_finished_its_item_is_recorded_with_no_second_report(
     assert (log_call[1]["name"], log_call[1]["tail_lines"], pod_call[1]["label_selector"]) == (
         f"{name}-x1",
         40,
-        f"batch.kubernetes.io/job-name={name}",
+        f"workflows.argoproj.io/workflow={name}",
     )
 
 
@@ -1178,7 +1143,7 @@ def test_a_job_that_no_longer_exists_is_recorded_gone_and_stops_the_item(
 ) -> None:
     number = seed_staged(store)
     _round(store, staged_repo)
-    kube.custom_objects.objects[JOBS] = []
+    kube.custom_objects.objects[WORKFLOWS] = []
 
     _round(store, staged_repo)
 
@@ -1208,15 +1173,17 @@ def test_a_job_of_an_item_that_is_blocked_keeps_the_status_of_the_item(
     assert (held.status, _record(store, number).get("implement.stopped")) == ("Blocked", None)
 
 
-def test_a_missing_cronjob_fails_the_round_naming_it_and_creates_no_job(
+def test_a_missing_cronjob_does_not_block_creating_an_implement_workflow(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, cluster: FakeCluster
 ) -> None:
-    seed_staged(store)
+    """Creating an implement Workflow reads no CronJob template (#3105)."""
+    number = seed_staged(store)
 
-    with pytest.raises(ClusterJobError, match="CronJob devops/devops-cli-runner not found"):
-        _round(store, staged_repo)
+    _round(store, staged_repo)
 
-    assert (_creates(cluster), _record(store).get("implement.job")) == ([], None)
+    (workflow,) = _jobs(cluster)
+    assert workflow["spec"]["workflowTemplateRef"] == {"name": IMPLEMENT_WORKFLOW_TEMPLATE}
+    assert _record(store, number)["implement.job"] == workflow["metadata"]["name"]
 
 
 def test_the_item_records_its_job_before_the_job_is_created(
@@ -1253,13 +1220,13 @@ def test_the_created_runner_job_carries_the_repository_and_item_labels_and_annot
     api: GitHubApiFake,
     kube: FakeCluster,
 ) -> None:
-    """The runner Job and its pod carry the repository labels, stack labels, and repository
-    annotations of ADR 0022 (#4558)."""
+    """The implement Workflow carries the repository labels, stack labels, and repository
+    annotations of ADR 0022 (#4558, #3105)."""
     number = seed_staged(store)
 
     _round(store, staged_repo)
 
-    (job,) = _jobs(kube)
+    (workflow,) = _jobs(kube)
     wanted_labels = {
         "app.kubernetes.io/name": "devops-cli-job",
         "app.kubernetes.io/component": "roadmap-implement",
@@ -1274,14 +1241,12 @@ def test_the_created_runner_job_carries_the_repository_and_item_labels_and_annot
         "roadmap.devops-cli/repository": "example/roadmap",
     }
     assert (
-        job["metadata"]["name"].startswith(f"devops-cli-implement-roadmap-{number}-"),
-        len(job["metadata"]["name"]) <= 63,
-        wanted_labels.items() <= job["metadata"]["labels"].items(),
-        wanted_labels.items() <= job["spec"]["template"]["metadata"]["labels"].items(),
-        wanted_annotations.items() <= job["metadata"].get("annotations", {}).items(),
-        wanted_annotations.items()
-        <= job["spec"]["template"]["metadata"].get("annotations", {}).items(),
-    ) == (True, True, True, True, True, True)
+        workflow["metadata"]["name"].startswith(f"devops-cli-implement-roadmap-{number}-"),
+        len(workflow["metadata"]["name"]) <= 63,
+        wanted_labels.items() <= workflow["metadata"]["labels"].items(),
+        wanted_annotations.items() <= workflow["metadata"].get("annotations", {}).items(),
+        set(workflow["spec"]),
+    ) == (True, True, True, True, {"workflowTemplateRef", "arguments"})
 
 
 def test_the_runner_job_carries_its_branch_and_lane_clone(
@@ -1290,75 +1255,18 @@ def test_the_runner_job_carries_its_branch_and_lane_clone(
     api: GitHubApiFake,
     kube: FakeCluster,
 ) -> None:
-    """The runner Job and its pod hold the branch of the item and the clone path of the round, so
-    the Service dashboard shows them (#4621)."""
+    """The implement Workflow holds the branch of the item and the clone path of the round, so
+    the Service dashboard shows them (#4621, #3105)."""
     number = seed_staged(store)
 
     _round(store, staged_repo)
 
-    (job,) = _jobs(kube)
+    (workflow,) = _jobs(kube)
     wanted = {
         "roadmap.devops-cli/branch": branch_of(number),
         "roadmap.devops-cli/worktree": str(staged_repo.clone),
     }
-    assert (
-        wanted.items() <= job["metadata"].get("annotations", {}).items(),
-        wanted.items() <= job["spec"]["template"]["metadata"].get("annotations", {}).items(),
-    ) == (True, True)
-
-
-def test_the_item_records_the_digest_of_the_template_before_the_job_is_created(
-    store: InMemoryRoadmapStore,
-    staged_repo: StageRepo,
-    api: GitHubApiFake,
-    kube: FakeCluster,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The stop that a Job leaves is compared with this digest (#2912)."""
-    number = seed_staged(store)
-    _roll(kube, DIGEST_A)
-    seen: list[str | None] = []
-    create = kube.custom_objects.create_namespaced_custom_object
-
-    def peek(*args: Any, **kwargs: Any) -> Any:
-        seen.append(_record(store, number).get("implement.job_digest"))
-        return create(*args, **kwargs)
-
-    monkeypatch.setattr(kube.custom_objects, "create_namespaced_custom_object", peek)
-
-    _round(store, staged_repo)
-
-    assert (seen, _record(store, number)["implement.job_digest"]) == ([DIGEST_A], DIGEST_A)
-
-
-def test_an_image_that_rolls_during_the_create_is_recorded_as_the_image_the_job_runs(
-    store: InMemoryRoadmapStore,
-    staged_repo: StageRepo,
-    api: GitHubApiFake,
-    kube: FakeCluster,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The CronJob is read one time for each create. A second read could see a newer image than
-    the record names, and the stop of that Job would clear at once: a second Job on one image."""
-    number = seed_staged(store)
-    _roll(kube, DIGEST_A)
-    read = kube.custom_objects.get_namespaced_custom_object
-
-    def rolls_after_the_read(*args: Any, **kwargs: Any) -> Any:
-        cronjob = read(*args, **kwargs)
-        _roll(kube, DIGEST_B)
-        return cronjob
-
-    monkeypatch.setattr(kube.custom_objects, "get_namespaced_custom_object", rolls_after_the_read)
-
-    _round(store, staged_repo)
-
-    (container,) = _creates(kube)[0]["spec"]["template"]["spec"]["containers"][:1]
-    assert (
-        container["image"].partition("@")[2],
-        _record(store, number)["implement.job_digest"],
-        len(_creates(kube)),
-    ) == (DIGEST_A, DIGEST_A, 1)
+    assert wanted.items() <= workflow["metadata"].get("annotations", {}).items()
 
 
 def test_a_template_without_a_digest_leaves_no_digest_on_the_record(
@@ -1377,9 +1285,8 @@ def test_the_report_of_a_job_names_the_digest_of_its_image(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
-    _roll(kube, DIGEST_A)
     _round(store, staged_repo)
-    _roll(kube, DIGEST_B)
+    store.set_marks(_held(store, number), {ImplementRecordKey.JOB_DIGEST: DIGEST_A})
     _end(kube, "Failed")
 
     _round(store, staged_repo)
@@ -1393,9 +1300,9 @@ def test_the_report_of_a_job_that_is_gone_names_the_digest_too(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
-    _roll(kube, DIGEST_A)
     _round(store, staged_repo)
-    kube.custom_objects.objects[JOBS] = []
+    store.set_marks(_held(store, number), {ImplementRecordKey.JOB_DIGEST: DIGEST_A})
+    kube.custom_objects.objects[WORKFLOWS] = []
 
     _round(store, staged_repo)
 
@@ -1513,9 +1420,8 @@ def test_a_stop_is_blocked_with_the_digest_of_the_failed_job_and_the_same_digest
     assert (
         _held(store, number).status,
         _record(store, number)["implement.stopped"],
-        _record(store, number)["implement.job_digest"],
         len(_creates(kube)),
-    ) == ("Blocked", "job", DIGEST_A, 1)
+    ) == ("Blocked", "job", 1)
 
 
 @pytest.mark.usefixtures("no_continuation")
@@ -1600,21 +1506,15 @@ def test_a_continuation_runs_the_same_item_on_the_same_branch(
     store: InMemoryRoadmapStore, staged_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
     number = seed_staged(store)
-    _roll(kube, DIGEST_A)
     _round(store, staged_repo)
-    _roll(kube, DIGEST_B)
 
     _stop_with_a_failed_job(store, staged_repo, kube)
 
-    first, second = (
-        job["spec"]["template"]["spec"]["containers"][0]["args"] for job in _jobs(kube)
-    )
-    record = _record(store, number)
+    first, second = (_workflow_params(workflow) for workflow in _jobs(kube))
     assert (
         first == second,
-        record["implement.job_digest"],
         len(_continuation_comments(store, number)),
-    ) == (True, DIGEST_B, 1)
+    ) == (True, 1)
 
 
 def test_a_job_whose_log_reads_out_of_memory_is_not_continued(
@@ -1650,7 +1550,7 @@ def test_a_job_that_no_longer_exists_is_continued(
     number = seed_staged(store)
     _round(store, staged_repo)
     store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
-    kube.custom_objects.objects[JOBS] = []
+    kube.custom_objects.objects[WORKFLOWS] = []
 
     _round(store, staged_repo)
 
@@ -1756,18 +1656,18 @@ def test_the_args_of_a_job_hold_only_the_repository_and_the_number_of_the_item_n
 
     _round(store, staged_repo)
 
-    (job,) = _jobs(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    assert container["args"] == [
-        "roadmap",
-        "implement",
-        "--repo",
-        STAGE_REPO,
-        "--item",
-        str(number),
-        "--confirm",
-    ]
-    assert hostile not in str(job)
+    (workflow,) = _jobs(kube)
+    assert _workflow_params(workflow) == {
+        "repo": STAGE_REPO,
+        "repository": "example/roadmap",
+        "owner": "example",
+        "name": "roadmap",
+        "lock": "example.roadmap",
+        "item": str(number),
+        "branch": branch_of(number),
+        "worktree": str(staged_repo.clone),
+    }
+    assert hostile not in str(workflow)
 
 
 # ── The claim of the Service (#2910) ──────────────────────────────────────────────────────
@@ -2026,7 +1926,7 @@ def test_a_closed_item_whose_job_the_cluster_no_longer_holds_is_not_reported(
     number = seed_staged(store)
     _round(store, staged_repo)
     store.close(number, CloseReason.COMPLETED)
-    kube.custom_objects.objects[JOBS] = []
+    kube.custom_objects.objects[WORKFLOWS] = []
     before = _implement_jobs("fix", "gone")
 
     _round(store, staged_repo)
@@ -2209,8 +2109,8 @@ def test_each_ended_job_logs_one_attempt_line_with_its_counts_and_digest(
     """The line holds counts, the state, the class and the runner digest, and no log text
     (#4535)."""
     number = seed_staged(store)
-    _roll(kube, DIGEST_A)
     _round(store, staged_repo)
+    store.set_marks(_held(store, number), {ImplementRecordKey.JOB_DIGEST: DIGEST_A})
     name = _jobs(kube)[0]["metadata"]["name"]
     store.set_field(_held(store, number), ItemField.STATUS, "In Progress")
     _end(kube, "Failed")
@@ -2382,7 +2282,7 @@ def test_running_job_does_not_starve_available_slot(
     _round(store, stage_repo)
     assert len(_jobs(kube)) == 1
     job1 = _jobs(kube)[0]
-    job1["status"] = {"startTime": "2026-11-22T20:00:00Z", "active": 1}
+    job1["status"] = {"startedAt": "2026-11-22T20:00:00Z", "phase": "Running"}
 
     config(roadmap={"implement": {"max_parallel_jobs": 2}})
     _round(store, stage_repo)
@@ -2444,7 +2344,7 @@ def test_running_job_without_digit_label_is_ignored(
     n1 = seed_staged(store)
     _round(store, stage_repo)
     job1 = _jobs(kube)[0]
-    job1["status"] = {"startTime": "2026-11-22T20:00:00Z", "active": 1}
+    job1["status"] = {"startedAt": "2026-11-22T20:00:00Z", "phase": "Running"}
     job1["metadata"]["labels"][ITEM_LABEL] = "not-a-digit"
 
     _round(store, stage_repo)

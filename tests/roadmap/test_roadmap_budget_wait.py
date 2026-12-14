@@ -91,14 +91,14 @@ def test_runner_job_budget_exceeded_writes_no_stop_and_keeps_other_job(
     assert b_fresh is not None
 
     class _JobsStub:
-        def log_tail(self, name: str, lines: int) -> str:
-            _ = lines
+        def log_tail(self, name: str, lines: int, *, workflow: bool = False) -> str:
+            _ = lines, workflow
             if name == f"impl-{budget_num}":
                 return f"Runner stopped: {ERRORS.ai.gateway_budget_spend_limit}\n"
             return ""
 
-        def pod_end(self, name: str) -> PodEnd:
-            _ = name
+        def pod_end(self, name: str, *, workflow: bool = False) -> PodEnd:
+            _ = name, workflow
             return PodEnd(exit_status=1)
 
     ended = ClusterJob(name=f"impl-{budget_num}", state=JobState.FAILED)

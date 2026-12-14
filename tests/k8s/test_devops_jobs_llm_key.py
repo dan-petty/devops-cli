@@ -24,6 +24,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "workflowtemplate-roadmap-alternatives.yaml",
     "workflowtemplate-roadmap-brain.yaml",
     "workflowtemplate-roadmap-docs.yaml",
+    "workflowtemplate-roadmap-implement.yaml",
     "workflowtemplate-roadmap-resolve.yaml",
     "workflowtemplate-roadmap-split.yaml",
     "workflowtemplate-roadmap-usage-errors.yaml",

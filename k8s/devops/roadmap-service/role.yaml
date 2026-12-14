@@ -10,9 +10,9 @@
 # fix-checks Job, and of no other Job. A Job can take Secret `devops-cli`, which the Service pod holds
 # already, so the Role gives no secret that the Service does not have. It reads no Secret and
 # creates nothing but Jobs, Workflows and the Lease of the rows. The rule for `workflows` lets the
-# Service make the unit of a roadmap job as an Argo Workflow and delete a failed one (#6592, ADR
-# 0049). It grants no `patch` or `update`, and no rule for `workflowtemplates`; the policy
-# `roadmap-service-workflows` limits the spec of each Workflow it makes.
+# Service make the unit of a roadmap job as an Argo Workflow, patch its progress deadline or
+# terminate a stalled Workflow (#3105), and delete a failed one (#6592, ADR 0049). It grants no
+# rule for `workflowtemplates`; the policy `roadmap-service-workflows` limits each CREATE and UPDATE.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -42,7 +42,7 @@ rules:
   # limits the spec.
   - apiGroups: ["argoproj.io"]
     resources: ["workflows"]
-    verbs: ["create", "delete", "get", "list"]
+    verbs: ["create", "delete", "get", "list", "patch"]
   # The Job controller gives a pod a random name, so the Service lists the pods to find the one
   # whose log it reads.
   - apiGroups: [""]
