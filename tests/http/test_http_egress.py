@@ -26,7 +26,6 @@ from devops_cli.ai.benchmark.embedding_runner import EmbeddingBenchmarkRunner
 from devops_cli.ai.benchmark.runner import BenchmarkRunner
 from devops_cli.ai.client import LLMClient
 from devops_cli.ai.gateway import GatewayRouter, fetch_model_info
-from devops_cli.ai.library.docs_ingester import DocsIngester
 from devops_cli.ai.providers import create_pydantic_ai_provider
 from devops_cli.ai.pydantic_ai_bridge import resolve_pydantic_ai_model
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine
@@ -835,9 +834,6 @@ def _ai_service_calls(flag: bool, tmp_path: Path) -> dict[str, Callable[[], Any]
         "pricing registry": lambda: PricingRegistry(data_dir=tmp_path).update_from_remote(
             timeout=1.0
         ),
-        "docs crawler": lambda: DocsIngester().ingest_remote_docs(
-            "https://example.com/docs", output_dir=tmp_path / "docs"
-        ),
         "ollama model": _ollama_model_call(flag),
         "pydantic-ai provider": _provider_call(flag),
         "benchmark chat": _benchmark_chat_call(flag),
@@ -949,7 +945,6 @@ def _ai_service_levels(flag: bool) -> dict[str, EgressLevel]:
         "embedding probe openai": configured,
         "pricing source": configured,
         "pricing registry": PUBLIC,
-        "docs crawler": PUBLIC,
         "ollama model": configured,
         "pydantic-ai provider": configured,
         "benchmark chat": configured,

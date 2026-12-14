@@ -708,16 +708,15 @@ def test_a_search_of_a_collection_that_is_not_there_raises_the_typed_error(
     )
 
 
-def test_the_error_of_a_missing_collection_names_one_fix_for_each_kind_of_index() -> None:
+def test_the_error_of_a_missing_collection_names_the_index_fix_and_url_setting() -> None:
     """A 404 can come from a wrong address as well, so the text states what is known, and it
-    names the command that builds each index and the setting of the address."""
-    text = str(QdrantCollectionNotFoundError("devops_libraries"))
+    names the command that builds the index and the setting of the address."""
+    text = str(QdrantCollectionNotFoundError("devops_rag"))
 
     assert [
         "`devops ai rag index`" in text,
-        "`devops ai ingest index-libraries`" in text,
         "`qdrant.url`" in text,
-    ] == [True, True, True]
+    ] == [True, True]
 
 
 def test_a_search_of_a_collection_with_no_point_gives_no_hit(clock: ClockFake) -> None:

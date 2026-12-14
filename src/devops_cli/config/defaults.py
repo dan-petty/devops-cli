@@ -256,7 +256,6 @@ DEFAULT_HOMELAB_IPS: tuple[IPv4Address | IPv6Address, ...] = (
 
 # ── RAG & Vector Store Defaults ───────────────────────────────────────────────
 DEFAULT_QDRANT_URL = "http://localhost:6333"
-DEFAULT_RAG_LIBRARIES_COLLECTION = "devops_libraries"
 DEFAULT_RAG_RESEARCH_COLLECTION = "devops_research"
 DEFAULT_RESEARCH_EXPIRY_DAYS = 30
 DEFAULT_RESEARCH_JUDGE_RECORD_LIMIT: Final[int] = 50
