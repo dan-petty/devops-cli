@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     import mcp.types as mcp_types
+from mcp.shared.exceptions import MCPError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import AgentRunError, ModelRetry, ToolFailedError, UserError
 from pydantic_ai.mcp import MCPToolset
@@ -48,6 +49,29 @@ def _connection_refused(exc: BaseException) -> bool:
         isinstance(exc, (ConnectionRefusedError, OSError))
         or "connect" in type(exc).__name__.lower()
     )
+
+
+def _is_session_terminated(exc: BaseException) -> bool:
+    """Whether `exc` or any exception in its cause/group chain is an MCP SDK lost-session error (#9833)."""
+    stack: list[BaseException] = [exc]
+    seen: set[int] = set()
+    while stack:
+        current = stack.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if (
+            isinstance(current, MCPError)
+            and current.error.message.strip().casefold() == "session terminated"
+        ):
+            return True
+        if isinstance(current, BaseExceptionGroup):
+            stack.extend(current.exceptions)
+        if current.__cause__ is not None:
+            stack.append(current.__cause__)
+        if current.__context__ is not None:
+            stack.append(current.__context__)
+    return False
 
 
 class RoadmapMcpToolset(MCPToolset):
@@ -118,6 +142,44 @@ class RoadmapMcpToolset(MCPToolset):
         self.tool_names.update(tools.keys())
         return tools
 
+    async def _reopen_session(self) -> None:
+        """Close the terminated MCP session and open a fresh session under `_enter_lock` (#9833)."""
+        async with self._enter_lock:
+            if self._exit_stack is not None:
+                try:
+                    await self._exit_stack.aclose()
+                except Exception:
+                    logger.debug("Ignoring cleanup error on dead MCP session", exc_info=True)
+                self._exit_stack = None
+                self._server_info = None
+                self._server_capabilities = None
+                self._instructions = None
+                self._session_run_context = None
+                self._calling_run_contexts = None
+                self._cached_tools = None
+                self._cached_resources = None
+                self._cached_prompts = None
+            await self._open_session()
+
+    async def _call_with_session_retry(
+        self,
+        name: str,
+        tool_args: dict[str, Any],
+        ctx: RunContext[Any],
+        tool: ToolsetTool[Any],
+    ) -> Any:
+        try:
+            return await super().call_tool(name, tool_args, ctx, tool)
+        except Exception as exc:
+            if not _is_session_terminated(exc):
+                raise
+            logger.warning(
+                "MCP session terminated during tool '%s'; opening a new session and retrying once.",
+                name,
+            )
+            await self._reopen_session()
+            return await super().call_tool(name, tool_args, ctx, tool)
+
     async def call_tool(
         self,
         name: str,
@@ -129,7 +191,7 @@ class RoadmapMcpToolset(MCPToolset):
         usage_before = usage_error_sequence()
         try:
             async with asyncio.timeout(self._timeout_seconds):
-                raw = await super().call_tool(name, tool_args, ctx, tool)
+                raw = await self._call_with_session_retry(name, tool_args, ctx, tool)
         except TimeoutError:
             return ToolReturn(
                 f"Tool '{name}' timed out after {self._timeout_seconds} seconds.",
