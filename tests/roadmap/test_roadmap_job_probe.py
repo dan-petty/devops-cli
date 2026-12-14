@@ -161,7 +161,9 @@ def test_a_probe_name_keeps_the_prefix_of_its_kind_and_no_two_probes_share_one(
     ) == (True, len(KINDS))
 
 
-@pytest.mark.parametrize("row", [row for row in KINDS if row is not ServiceRow.STAGE])
+@pytest.mark.parametrize(
+    "row", [row for row in KINDS if row not in {ServiceRow.STAGE, ServiceRow.IMPLEMENT}]
+)
 def test_the_body_of_a_runner_probe_equals_the_body_of_a_real_launch_except_the_name(
     kube: FakeCluster, row: ServiceRow
 ) -> None:
@@ -271,7 +273,7 @@ def test_a_missing_runner_cronjob_leaves_the_stage_kind_probed(kube: FakeCluster
     with pytest.raises(ClusterJobError, match=RUNNER_TEMPLATE.cronjob):
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
 
-    assert [_row(call["body"]) for call in _sent(kube)] == ["stage"]
+    assert [_row(call["body"]) for call in _sent(kube)] == ["stage", "implement"]
 
 
 def test_a_runner_cronjob_with_no_pod_template_fails_the_runner_kinds_only(
@@ -284,7 +286,7 @@ def test_a_runner_cronjob_with_no_pod_template_fails_the_runner_kinds_only(
     with pytest.raises(ClusterJobError, match=r"spec\.jobTemplate\.spec\.template"):
         run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
 
-    assert [_row(call["body"]) for call in _sent(kube)] == ["stage"]
+    assert [_row(call["body"]) for call in _sent(kube)] == ["stage", "implement"]
 
 
 def test_a_round_reads_each_cronjob_once_and_sends_seven_creates(kube: FakeCluster) -> None:

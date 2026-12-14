@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.349.0](https://github.com/dan-petty/devops-cli/compare/v0.348.0...v0.349.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** run implement as an Argo Workflow ([#9940](https://github.com/dan-petty/devops-cli/issues/9940)) ([4a54894](https://github.com/dan-petty/devops-cli/commit/4a548942103e7393826687a3f4d2dc48c54b4f2d))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.4 ([#9942](https://github.com/dan-petty/devops-cli/issues/9942)) ([4da0c79](https://github.com/dan-petty/devops-cli/commit/4da0c7988921da91ad6d00eef32cc6fcdc6d7de1))
+* **roadmap:** remove the waits that stay after the check for P0 ([#9911](https://github.com/dan-petty/devops-cli/issues/9911)) ([9d23b50](https://github.com/dan-petty/devops-cli/commit/9d23b505f61616d6d227223c3d4dbd3db98c55d0))
+
+## [0.348.0](https://github.com/dan-petty/devops-cli/compare/v0.347.1...v0.348.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** fix merge conflicts on open PRs instead of commenting ([#9929](https://github.com/dan-petty/devops-cli/issues/9929)) ([d326bfd](https://github.com/dan-petty/devops-cli/commit/d326bfdc22e0c4142436b8490a47c1e3fdde6581)), closes [#9927](https://github.com/dan-petty/devops-cli/issues/9927)
+* **service:** keep a Valkey read model of each item ([#9934](https://github.com/dan-petty/devops-cli/issues/9934)) ([8b7df30](https://github.com/dan-petty/devops-cli/commit/8b7df30ab2b0df861b93182319fd9b45239b1878))
+
+
+### Bug Fixes
+
+* **devcontainer:** link worktree venvs from a uv cache in .data ([#9936](https://github.com/dan-petty/devops-cli/issues/9936)) ([fa25948](https://github.com/dan-petty/devops-cli/commit/fa259481865d379578443d4f959f07d09e9fe5ec)), closes [#9913](https://github.com/dan-petty/devops-cli/issues/9913)
+
 ## [0.347.1](https://github.com/dan-petty/devops-cli/compare/v0.347.0...v0.347.1) (2026-12-14)
 
 

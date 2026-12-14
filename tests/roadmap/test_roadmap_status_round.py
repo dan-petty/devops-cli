@@ -43,7 +43,7 @@ WATCH_ROW = next(row for row in NO_MODEL_ROWS if row.name == "watch")
 HEAD = "a" * 40
 DELIVERY_PULL = 7
 CRONJOBS = ("batch", "v1", "cronjobs")
-JOBS = ("batch", "v1", "jobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 # The trigger that the router gives each lane for an `issues.closed` delivery.
 CLOSED_KEY = ("webhook", "issues", "closed")
 
@@ -159,9 +159,7 @@ def test_the_label_follows_the_item_from_staging_to_the_close(
         "In Review",
         marks={ImplementRecordKey.PR: str(DELIVERY_PULL)},
     )
-    kube.custom_objects.objects[JOBS][0]["status"] = {
-        "conditions": [{"type": "Complete", "status": "True"}]
-    }
+    kube.custom_objects.objects[WORKFLOWS][0]["status"] = {"phase": "Succeeded"}
     IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
     seen["pull request ready"] = _labels(store, number)
 

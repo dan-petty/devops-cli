@@ -51,7 +51,7 @@ On a progress event the Service SHALL set `activeDeadlineSeconds` to the smaller
 - **THEN** the Job keeps its deadline
 
 ### Requirement: A run that makes no progress ends at the stall time
-When the log of an annotated Job has not changed for `roadmap.implement.deadline_stall_seconds`, measured from the time in `roadmap.devops-cli/progress-at`, the Service SHALL set `activeDeadlineSeconds` to the seconds since the Job started, set the annotation `roadmap.devops-cli/stalled`, and log the stall. The Job controller then ends the Job. The report comment of a Job that has the annotation SHALL say that the Job stalled and name the stall time.
+When the log of an annotated Job or active implement Workflow has not changed for `roadmap.implement.deadline_stall_seconds` from `roadmap.devops-cli/progress-at`, the Service SHALL end it (`activeDeadlineSeconds` for a Job, `spec.shutdown: Terminate` for a Workflow), set `roadmap.devops-cli/stalled`, and log the stall. The report comment SHALL name the stall time.
 
 #### Scenario: A replay that makes none
 - **WHEN** the Job log does not change for the stall time and a round runs
@@ -66,8 +66,12 @@ When the log of an annotated Job has not changed for `roadmap.implement.deadline
 - **THEN** the Service changes no deadline
 
 #### Scenario: The report names the stall
-- **WHEN** a round reports a Job that ended and has the annotation `roadmap.devops-cli/stalled`
+- **WHEN** a round reports a Job or Workflow that ended and has the annotation `roadmap.devops-cli/stalled`
 - **THEN** the comment on the item names the stall time
+
+#### Scenario: A stalled implement Workflow
+- **WHEN** an annotated implement Workflow with a Running Pod node has no log change for the stall time and a round runs
+- **THEN** the Service patches `spec.shutdown` to `Terminate` and sets the annotation `roadmap.devops-cli/stalled`
 
 ### Requirement: The trace shows each deadline change
 Each extension and each stall SHALL be a span `implement.deadline` with the attributes `job`, `deadline.previous_seconds`, `deadline.seconds` and `reason`. The reason SHALL be `progress`, `progress, ceiling` or `stall`. A progress event that changes no deadline SHALL make no span.
@@ -178,3 +182,10 @@ The report of a Job with no result SHALL say that the Service starts a new Job w
 #### Scenario: A Job that failed
 - **WHEN** the round reports a Job that ended Failed and left its item In Progress
 - **THEN** the comment names the setting `roadmap.implement.continuations_per_item` and the comment `implement: retry`
+
+### Requirement: Queued implement Workflows are not stalled while waiting for synchronization
+An implement Workflow that has no Pod node in phase `Running` (for example while waiting on its item mutex or `agent` semaphore) SHALL NOT be stalled or have its deadline patched until a step pod starts running.
+
+#### Scenario: A queued Workflow waiting on the mutex
+- **WHEN** an annotated implement Workflow has `has_running_pod` false and `progress-at` is older than the stall threshold
+- **THEN** the Service patches nothing and logs no stall

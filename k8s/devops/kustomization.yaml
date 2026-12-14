@@ -82,6 +82,7 @@ resources:
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-roadmap-funnel.yaml
+- workflowtemplate-roadmap-implement.yaml
 - workflowtemplate-stage.yaml
 - workflowtemplate-project-review.yaml
 - cronworkflow-project-review.yaml

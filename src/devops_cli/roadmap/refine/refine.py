@@ -15,7 +15,8 @@ items whose title type `CONST_BRANCH_TYPES` does not list, which wait for `devop
 retitle` or a person to write a listed type, because the stage job cannot take them (#4508),
 items unchanged since their last round that still wait on their next step, and items on which
 refine wrote `CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM` comments in the last 24 hours, which
-wait on a person (#2475), so none of them takes one of the `--limit` places. Selection judges an
+wait on a person (#2475; for an item in `CONST_ROADMAP_URGENT_PRIORITIES` only the comments that
+ask a person a question count, #9819), so none of them takes one of the `--limit` places. Selection judges an
 item by the body and the author its listing carried, so an item nothing changed costs no body read
 and no model call (#1539). The cap reads the comments of each item that the selection would take,
 once for the selection. Apply records, logs and counts once each comment that the cap stops: the
@@ -210,6 +211,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_COMMENT_MARKERS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
+    CONST_ROADMAP_URGENT_PRIORITIES,
 )
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REFINE_LIMIT
 from devops_cli.config.settings import load_settings
@@ -275,6 +277,7 @@ from devops_cli.roadmap.markdown import commonmark_parser
 from devops_cli.roadmap.owner_question import (
     OwnerQuestion,
     QuestionOption,
+    asks_a_person,
     frame_hash,
     linked_frame_item,
 )
@@ -4446,6 +4449,17 @@ def _title_type_wait(item: Item) -> WaitingItem | None:
     return WaitingItem(item, step, (MESSAGES.roadmap.refine_left_title_type.format(reason=reason),))
 
 
+def _counts_toward_comment_cap(
+    comment: IssueComment, *, since: datetime, questions_only: bool
+) -> bool:
+    """Whether `comment` counts toward the cap on refine's comments: it carries refine's marker, it
+    is newer than `since`, and, when `questions_only` holds, it asks a person a question
+    (`asks_a_person`). A status comment and a wait comment ask nobody (#9819)."""
+    if CONST_ROADMAP_REFINE_COMMENT_MARKER not in comment.body or comment.created_at <= since:
+        return False
+    return not questions_only or asks_a_person(comment.body)
+
+
 def _comment_cap(item: Item, comments: Sequence[IssueComment]) -> WaitingItem | None:
     """The wait of an item on which refine wrote `CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM`
     comments in the last `CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS` hours, or None.
@@ -4453,22 +4467,25 @@ def _comment_cap(item: Item, comments: Sequence[IssueComment]) -> WaitingItem | 
     The item waits on a person, so another bot that answers each refine comment gets no more
     of them (#2475). The cap stops the comment that would answer the item's newest comment; it
     is a new stop, which apply records, logs and counts, unless the item's record holds that
-    comment's time from an earlier round.
+    comment's time from an earlier round. For an item of `CONST_ROADMAP_URGENT_PRIORITIES` the cap
+    counts only the comments that ask a person a question, so a status comment and a wait comment
+    hold no P0 or P1 item (#9819).
     """
     hours = CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS
     since = datetime.now(UTC) - timedelta(hours=hours)
+    urgent = item.priority in CONST_ROADMAP_URGENT_PRIORITIES
     count = sum(
         1
         for comment in comments
-        if CONST_ROADMAP_REFINE_COMMENT_MARKER in comment.body and comment.created_at > since
+        if _counts_toward_comment_cap(comment, since=since, questions_only=urgent)
     )
     if count < CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM:
         return None
     newest = _without_other_jobs_comments(comments)[-1].created_at.isoformat()
     stopped_before = item.job_record.get(RefineRecordKey.CAPPED_AFTER) == newest
-    detail = MESSAGES.roadmap.refine_comment_cap.format(
-        count=count, hours=hours, number=item.number
-    )
+    texts = MESSAGES.roadmap
+    template = texts.refine_comment_cap_urgent if urgent else texts.refine_comment_cap
+    detail = template.format(count=count, hours=hours, number=item.number)
     return WaitingItem(
         item, NextStep.PERSON, (detail,), cap_stop=None if stopped_before else newest
     )
@@ -4476,11 +4493,11 @@ def _comment_cap(item: Item, comments: Sequence[IssueComment]) -> WaitingItem | 
 
 def _failed_lately(item: Item, now: datetime) -> WaitingItem | None:
     """The wait of an item whose last model call failed less than the wait of its failure class
-    ago (#4061), or None when the wait is over. The step is `retry`, and the detail gives the time
-    after which the next round takes the item. A failure that the text of the item caused ends its
-    wait with a body edit: the record holds the hash of the body it was about. A record whose time
-    is no time holds the item for no time, and a record with no class or an unknown class waits as
-    `ci_infra` (`retry_after`)."""
+    and its Priority ago (#4061), or None when the wait is over. The step is `retry`, and the
+    detail gives the time after which the next round takes the item. A failure that the text of
+    the item caused ends its wait with a body edit: the record holds the hash of the body it was
+    about. A record whose time is no time holds the item for no time, and a record with no class or
+    an unknown class waits as `ci_infra` (`retry_after`)."""
     recorded = item.job_record.get(RefineRecordKey.FAILED_AT)
     if not recorded:
         return None
@@ -4495,7 +4512,7 @@ def _failed_lately(item: Item, now: datetime) -> WaitingItem | None:
     if failed_body is not None and body_hashes(item.body)[0] != failed_body:
         return None
     klass = item.job_record.get(RefineRecordKey.FAILED_CLASS)
-    until = failed_at + retry_after(klass)
+    until = failed_at + retry_after(klass, priority=item.priority)
     if until <= now:
         return None
     detail = MESSAGES.roadmap.refine_failed_lately.format(
@@ -7065,17 +7082,23 @@ def _record_unwritten(
 def _record_cap_stops(store: RoadmapStore, plan: RefinePlan) -> None:
     """Record, log and count each comment that the cap on refine's comments stopped and no
     earlier round stopped. The record holds the time of the item's newest comment, so a later
-    round that finds no newer comment counts the item no more (#2475)."""
+    round that finds no newer comment counts the item no more (#2475). The warning names the
+    questions of an item of `CONST_ROADMAP_URGENT_PRIORITIES`, which counts only them (#9819)."""
+    texts = MESSAGES.roadmap
     for waiting in plan.waiting_items:
         if waiting.cap_stop is None:
             continue
         store.set_marks(waiting.item, {RefineRecordKey.CAPPED_AFTER: waiting.cap_stop})
+        urgent = waiting.item.priority in CONST_ROADMAP_URGENT_PRIORITIES
+        template = (
+            texts.refine_comment_cap_warning_urgent if urgent else texts.refine_comment_cap_warning
+        )
         logger.warning(
-            "Refine left #%d alone and wrote no comment: it reached its limit of %d comments on "
-            "the item in %d hours.",
-            waiting.item.number,
-            CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM,
-            CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS,
+            template.format(
+                number=waiting.item.number,
+                count=CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM,
+                hours=CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS,
+            )
         )
         emit(ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL, 1)
 

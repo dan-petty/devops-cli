@@ -3901,7 +3901,8 @@ CONST_PAGE_TEXT_RESULT_OK: Final[str] = "ok"
 CONST_PAGE_TEXT_RESULT_ERROR: Final[str] = "error"
 # The most comments refine posts on one item in `CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS`.
 # A round that finds that many refine comments on the item leaves it alone, so a loop of replies
-# from another bot or workflow stops after this many comments (#2475).
+# from another bot or workflow stops after this many comments (#2475). For an item in
+# `CONST_ROADMAP_URGENT_PRIORITIES` only the comments that ask a person a question count (#9819).
 CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM: Final[int] = 2
 CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS: Final[int] = 24
 # Every comment refine posts carries this marker, so a later round tells a person's reply from

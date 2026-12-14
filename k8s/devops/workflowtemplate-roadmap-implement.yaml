@@ -1,0 +1,415 @@
+# The implement unit as a three-step Argo Workflow (#3105, ADR 0049, ADR 0052). It never runs on a
+# schedule: the implement row of the roadmap Service creates a Workflow of this template whose
+# `spec` holds only `workflowTemplateRef` and `arguments` (admission policy
+# `roadmap-service-workflows`, #6592). Each step runs in its own pod in order (`prepare`, `agent`,
+# `publish`) so a retry of exit 75 (`retryStrategy`) repeats only the step that failed.
+#
+# One PersistentVolumeClaim from `volumeClaimTemplates` (`run`) carries the worktree and outputs
+# between step pods, and `volumeClaimGC` deletes it when the Workflow ends. Only `prepare` and
+# `publish` mount `subPath: state` and read the App key and Valkey passwords; `agent` mounts only
+# `subPath: run` and reads only the ESO-minted gateway key (`devops-jobs-llm-key`, ADR 0061, #7075).
+#
+# The mutex `item-<owner>.<name>-<n>` (ADR 0022 section 4) holds one unit per item, and semaphore
+# `agent` of ConfigMap `roadmap-limits` bounds concurrent model units. The Workflow sets
+# `automountServiceAccountToken: false` and `executor.serviceAccountName: argo-executor`; each step
+# pod runs as ServiceAccount `devops-cli`.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-implement
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-implement
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: implement
+  arguments:
+    parameters:
+      # Repository as GitHub spells it (`--repo` and `service.github_app.token_repository`).
+      - name: repo
+      # Casefolded `<owner>/<name>` for pod annotation (ADR 0022).
+      - name: repository
+      # ADR 0022 labels and casefolded `<owner>.<name>` mutex key.
+      - name: owner
+      - name: name
+      - name: lock
+      # Issue number.
+      - name: item
+      # Target branch and clone path of the submitting round (#4621).
+      - name: branch
+      - name: worktree
+  synchronization:
+    mutexes:
+      - name: "item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: agent
+  serviceAccountName: devops-cli
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  # Workflow-level deadline covers wait for the item mutex plus execution; the Service extends or
+  # terminates it while a step pod runs (`implement_deadline.py`, #3063).
+  activeDeadlineSeconds: 14400
+  ttlStrategy:
+    secondsAfterCompletion: 86400
+  podGC:
+    strategy: OnWorkflowSuccess
+  volumeClaimGC:
+    strategy: OnWorkflowCompletion
+  podPriorityClassName: batch
+  podSpecPatch: '{"terminationGracePeriodSeconds": 120}'
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-implement
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: devops-cli
+      # Admits step pods to valkey-roadmap for shared GitHub request windows (#4563).
+      valkey-client: "true"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  volumeClaimTemplates:
+    - metadata:
+        name: run
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi
+  volumes:
+    - name: tmp
+      emptyDir:
+        sizeLimit: 2Gi
+    - name: home
+      emptyDir:
+        sizeLimit: 8Gi
+    - name: config
+      projected:
+        sources:
+          - configMap:
+              name: devops-cli-config
+          - configMap:
+              name: devops-cli-overrides
+  templates:
+    - name: implement
+      steps:
+        - - name: prepare
+            template: prepare
+        - - name: agent
+            template: agent
+        - - name: publish
+            template: publish
+    - name: prepare
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-implement
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+          roadmap.devops-cli/item: "{{workflow.parameters.item}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
+          roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
+          roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+      retryStrategy:
+        limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - implement
+          - --repo
+          - "{{workflow.parameters.repo}}"
+          - --item
+          - "{{workflow.parameters.item}}"
+          - --confirm
+          - --phase
+          - prepare
+          - --work
+          - /run/roadmap
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER
+            value: "true"
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+            value: "{{workflow.parameters.repo}}"
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-implement
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            value: devops
+          - name: DO_NOT_TRACK
+            value: "1"
+          - name: OPENSPEC_TELEMETRY
+            value: "0"
+          - name: OPENSPEC_NO_UPDATE_CHECK
+            value: "1"
+        volumeMounts:
+          - name: run
+            mountPath: /run/roadmap
+            subPath: run
+          - name: run
+            mountPath: /run/roadmap/state
+            subPath: state
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi
+    - name: agent
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-implement
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+          roadmap.devops-cli/item: "{{workflow.parameters.item}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
+          roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
+          roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+      retryStrategy:
+        limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - implement
+          - --repo
+          - "{{workflow.parameters.repo}}"
+          - --item
+          - "{{workflow.parameters.item}}"
+          - --confirm
+          - --phase
+          - agent
+          - --work
+          - /run/roadmap
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER
+            value: "true"
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: PYTEST_XDIST_AUTO_NUM_WORKERS
+            value: "2"
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-implement
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            value: devops
+          - name: DO_NOT_TRACK
+            value: "1"
+          - name: OPENSPEC_TELEMETRY
+            value: "0"
+          - name: OPENSPEC_NO_UPDATE_CHECK
+            value: "1"
+          - name: PYDANTIC_AI_NO_BANNER
+            value: "1"
+        volumeMounts:
+          - name: run
+            mountPath: /run/roadmap
+            subPath: run
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: "2"
+            memory: 12Gi
+          limits:
+            cpu: "2"
+            memory: 16Gi
+    - name: publish
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-implement
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+          roadmap.devops-cli/item: "{{workflow.parameters.item}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
+          roadmap.devops-cli/branch: "{{workflow.parameters.branch}}"
+          roadmap.devops-cli/worktree: "{{workflow.parameters.worktree}}"
+      retryStrategy:
+        limit: "3"
+        backoff:
+          duration: 30s
+          factor: "2"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - implement
+          - --repo
+          - "{{workflow.parameters.repo}}"
+          - --item
+          - "{{workflow.parameters.item}}"
+          - --confirm
+          - --phase
+          - publish
+          - --work
+          - /run/roadmap
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: DEVOPS_CLI_ROADMAP_IMPLEMENT_IN_RUNNER
+            value: "true"
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+            value: "{{workflow.parameters.repo}}"
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-implement
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            value: devops
+          - name: DO_NOT_TRACK
+            value: "1"
+          - name: OPENSPEC_TELEMETRY
+            value: "0"
+          - name: OPENSPEC_NO_UPDATE_CHECK
+            value: "1"
+        volumeMounts:
+          - name: run
+            mountPath: /run/roadmap
+            subPath: run
+            readOnly: true
+          - name: run
+            mountPath: /run/roadmap/state
+            subPath: state
+            readOnly: true
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "1"
+            memory: 2Gi

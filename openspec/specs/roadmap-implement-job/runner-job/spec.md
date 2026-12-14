@@ -17,30 +17,30 @@ The job SHALL run its agent only when `roadmap.implement.in_runner` is true. Wit
 - **THEN** it raises `RoadmapImplementError` that names `roadmap.implement.in_runner`, and the model is not asked
 
 ### Requirement: The Service submits implement Jobs for the disjoint items of one repository
-The due table of the Service (`NO_MODEL_ROWS`) SHALL have a row `implement` after `metrics`, due every ten minutes and on a first run. It runs in the job clone. A round SHALL count the Jobs with the repository label that have not ended, against the setting `roadmap.implement.max_parallel_jobs`. It SHALL plan the Staged and Planned items of the default filter up to the free slots. It creates one Job for each from CronJob `devops-cli-runner`, in plan order. The Service SHALL run no step itself.
+`NO_MODEL_ROWS` SHALL run `implement` after `metrics` every seven minutes in the job clone. A round SHALL count active implement Workflows and legacy Jobs against `roadmap.implement.max_parallel_jobs`, plan Staged and Planned items for free slots, and create one Argo Workflow referencing `roadmap-implement` with `workflowTemplateRef` and `arguments` only. The Service SHALL run no step itself.
 
 #### Scenario: A Staged low-effort P1 bug
-- **WHEN** the Kubernetes API is faked with CronJob `devops-cli-runner`, and a round of the row runs on a Staged Ready P1 bug of low effort
-- **THEN** the API receives one Job create, and a second round with the Job still running creates no second Job
+- **WHEN** a round of the row runs on a Staged Ready P1 bug of low effort
+- **THEN** the API receives one Workflow create referencing `roadmap-implement` and zero `batch/v1` Job creates, and a second round with the Workflow still running creates no second Workflow
 
 #### Scenario: A running Job of another item
-- **WHEN** a Job of the repository has no Complete or Failed condition and carries the item label of one item, a second Staged item is ready with a disjoint change set, and the setting is 2
-- **THEN** the round creates one Job, for the second item
+- **WHEN** an implement Workflow or Job of the repository has not ended and carries the item label of one item, a second Staged item is ready with a disjoint change set, and the setting is 2
+- **THEN** the round creates one Workflow, for the second item
 
 #### Scenario: The template is missing
 - **WHEN** CronJob `devops-cli-runner` does not exist
-- **THEN** the round raises an error that names the CronJob and the namespace, and creates no Job
+- **THEN** the round still creates the implement Workflow referencing `roadmap-implement` because Workflow submission reads no CronJob template
 
 #### Scenario: A Planned item
 - **WHEN** the plan of a Ready P1 bug of low effort is on `origin/main` and its branch is gone
-- **THEN** the round creates one Job with the args of that item
+- **THEN** the round creates one Workflow referencing `roadmap-implement` with the parameters of that item
 
 ### Requirement: The Job gets the args of its item and a token for one repository
-The Job SHALL have the args `roadmap implement --repo <repo> --item <number> --confirm` and the environment variable `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` set to the repository. The round SHALL record the name of the Job in `implement.job` and clear `implement.job_state` before it creates the Job.
+The Workflow SHALL pass `repo`, `repository`, `owner`, `name`, `lock`, `item`, `branch`, and `worktree` to `roadmap-implement`, which runs `roadmap implement --repo <repo> --item <number> --confirm --phase <step> --work /run/roadmap` and scopes `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` on `prepare` and `publish`. The round SHALL record `implement.job` and clear `implement.job_state` first.
 
 #### Scenario: The Job is read
-- **WHEN** a round created the Job for item 1 of `example/project`
-- **THEN** the container args are those args, the variable holds `example/project`, and the record of item 1 holds the Job's name and no `implement.job_state`
+- **WHEN** a round created the Workflow for item 1 of `example/roadmap`
+- **THEN** the Workflow `spec` holds only `workflowTemplateRef` (`roadmap-implement`) and `arguments`, the parameters hold `example/roadmap` and item 1, and the record of item 1 holds the Workflow's name and no `implement.job_state`
 
 ### Requirement: A later round reports the Job that ended
 A round SHALL read the Job of each item whose record holds `implement.job` and no `implement.job_state`. It SHALL record `implement.job_state` as `succeeded` or `failed` for a Job that ended (Complete or Failed), and as `gone` for a Job that no longer exists. Its comment on the item SHALL hold the marker of the implement job, the state and the last lines of the pod's log, decoded and masked of secrets, in a fenced block. A log that the API refuses SHALL not block the report.
@@ -97,15 +97,15 @@ Before any step, `devops roadmap implement --confirm` and `apply_implement` SHAL
 - **THEN** the command exits 1, names `--repo`, and sends no request
 
 ### Requirement: The Job is recorded before it is created
-The round SHALL record the name of the Job in `implement.job` and the digest of the runner image in the template of CronJob `devops-cli-runner` in `implement.job_digest`, and clear `implement.job_state`, before it creates the Job. The round SHALL read the CronJob one time for each create, and take the digest and the Job from that read. A create that fails SHALL remove the record of the Job. So a Job that no record names does not exist, and an item whose Job dies early is reported and stopped.
+The round SHALL record the name of the Workflow in `implement.job` and clear `implement.job_digest` and `implement.job_state` before it creates the Workflow. A create that fails SHALL remove the record of the Workflow and release the service claim. So a Workflow that no record names does not exist, and an item whose Workflow dies early is reported and stopped.
 
 #### Scenario: The order
-- **WHEN** a round creates the Job for item 1
-- **THEN** the record of item 1 holds the name and the digest when the API receives the create
+- **WHEN** a round creates the Workflow for item 1
+- **THEN** the record of item 1 holds the Workflow name when the API receives the create
 
 #### Scenario: A refused create
 - **WHEN** the API refuses the create
-- **THEN** the round raises `ClusterJobError` and the record of the item holds no Job
+- **THEN** the round raises `ClusterJobError`, clears `implement.job`, and releases the service claim
 
 ### Requirement: A round of another lane that has not ended does not delay the implement row
 The row `implement` SHALL run in a lane that holds no row that calls a model. A poll SHALL make it due by its interval, whether or not a round of another lane of the same repository is running. A suspended `implement` row in the ledger of failed rounds SHALL stay suspended until its retry time, and a ledger record that holds an entry of the row SHALL load.
@@ -344,3 +344,10 @@ The policy `roadmap-service-jobs` SHALL admit the CPU and the memory of `agent` 
 #### Scenario: The size that a 30-day peak rules out
 - **WHEN** a test evaluates the size rule for 4 CPU with 10Gi
 - **THEN** the rule refuses it, because 1 of 38 fix-checks pods reached 14,572 MiB over 30 days
+
+### Requirement: The implement WorkflowTemplate splits phases into ordered step pods
+WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish` in order as separate step pods sharing one PVC (`volumeClaimGC: OnWorkflowCompletion`), retrying exit 75 up to 3 times, with item mutex `item-<lock>-<item>`, semaphore `agent`, and `automountServiceAccountToken: false`. Only `agent` SHALL read `devops-jobs-llm-key` and omit `/run/roadmap/state`; `publish` SHALL mount `run` and `state` read-only.
+
+#### Scenario: Manifest structure and secret split
+- **WHEN** `k8s/devops/workflowtemplate-roadmap-implement.yaml` is loaded and checked against `kubeconform`, `kube-linter`, and `argo-lint`
+- **THEN** all three checks pass, steps run in order `prepare` -> `agent` -> `publish`, `agent` holds only `devops-jobs-llm-key`, and `agent` omits the `state` volume mount

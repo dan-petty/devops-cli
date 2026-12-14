@@ -70,12 +70,13 @@ def is_managed(job: ClusterJob) -> bool:
     return CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT in job.annotations
 
 
-def _digest(api: ClusterJobs, name: str) -> str:
-    """The digest of the tail of the log of Job `name`, or empty when the log is empty or the API
-    refuses it: a pod that has not started has no log, and that is no progress. The log is of the
-    container that runs: on the phases (#3700), `prepare`, then `agent`, then `publish`."""
+def _digest(api: ClusterJobs, job: ClusterJob) -> str:
+    """The digest of the tail of the log of Job or Workflow `job`, or empty when the log is empty
+    or the API refuses it: a pod that has not started has no log, and that is no progress."""
     try:
-        tail = api.log_tail(name, CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES)
+        tail = api.log_tail(
+            job.name, CONST_ROADMAP_IMPLEMENT_DEADLINE_LOG_LINES, workflow=job.workflow
+        )
     except ClusterJobError:
         return ""
     return hashlib.sha256(tail.encode("utf-8")).hexdigest() if tail.strip() else ""
@@ -128,16 +129,20 @@ def _progress(
     now: float,
     limits: RoadmapImplementConfig,
 ) -> DeadlineChange | None:
-    """Keep the digest and the time of the progress on the Job, and move the deadline ahead of the
-    work. Return the change, or None when the deadline stays."""
+    """Keep the digest and the time of the progress on the Job or Workflow, and move the deadline
+    ahead of the work. Return the change, or None when the deadline stays."""
     target = elapsed + limits.deadline_extension_seconds
     wanted = max(deadline, min(limits.deadline_ceiling_seconds, target))
     marks = {
         CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS: digest,
         CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(now)),
     }
-    api.patch_job(job.name, deadline=wanted if wanted != deadline else None, annotations=marks)
-    if wanted == deadline:
+    patch_deadline = wanted if (wanted != deadline or job.deadline is None) else None
+    if job.workflow:
+        api.patch_workflow(job.name, deadline=patch_deadline, annotations=marks)
+    else:
+        api.patch_job(job.name, deadline=patch_deadline, annotations=marks)
+    if wanted == deadline and job.deadline is not None:
         return None
     reason = REASON_CEILING if target > limits.deadline_ceiling_seconds else REASON_PROGRESS
     return DeadlineChange(job.name, deadline, wanted, reason)
@@ -146,27 +151,26 @@ def _progress(
 def _stall(
     api: ClusterJobs, job: ClusterJob, deadline: int, elapsed: int, silence: int
 ) -> DeadlineChange:
-    """End the Job by its deadline: set the deadline to the seconds since the start, and mark the
-    Job with the seconds of silence."""
+    """End a stalled Job by setting its deadline to elapsed seconds, or terminate a stalled
+    Workflow with `spec.shutdown: Terminate` (#3105), and mark the unit with silence seconds."""
     ended = min(deadline, elapsed)
-    api.patch_job(
-        job.name,
-        deadline=ended,
-        annotations={CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: str(silence)},
-    )
+    marks = {CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED: str(silence)}
+    if job.workflow:
+        api.patch_workflow(job.name, shutdown="Terminate", annotations=marks)
+    else:
+        api.patch_job(job.name, deadline=ended, annotations=marks)
     return DeadlineChange(job.name, deadline, ended, REASON_STALL)
 
 
 def _watch(
     api: ClusterJobs, job: ClusterJob, deadline: int, started: datetime, moment: float
 ) -> DeadlineChange | None:
-    """Read the log of one Job and extend its deadline, end the Job, or leave it. Return the
-    change, or None."""
+    """Read the log of one Job or Workflow and extend its deadline, end it, or leave it."""
     limits = load_settings().roadmap.implement
     elapsed = max(1, math.ceil(moment - started.timestamp()))
     seen = job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS, "")
     last = _epoch(job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT), moment)
-    digest = _digest(api, job.name)
+    digest = _digest(api, job)
     silence = int(moment - last)
     if digest and digest != seen:
         change = _progress(api, job, deadline, elapsed, digest, moment, limits)
@@ -183,22 +187,31 @@ def _watch(
 def manage_deadlines(
     api: ClusterJobs, jobs: Iterable[ClusterJob], *, now: datetime | None = None
 ) -> tuple[DeadlineChange, ...]:
-    """Move the deadline of each Job of `jobs` that the Service made and that has not ended and
-    has a start time: extend it on progress, or end the Job when its log stayed the same for the
-    stall time. Return the changes of the deadline.
+    """Move the deadline of each Job or Workflow of `jobs` that the Service made and that has not
+    ended and has a start time: extend it on progress, or end it when its log stayed the same for
+    the stall time. A Workflow queued on its item mutex with no running step pod is left alone
+    (#3105). Return the changes of the deadline.
 
     Raises ClusterJobError when the API refuses a patch.
     """
     moment = (now or datetime.now(UTC)).timestamp()
+    default_deadline = load_settings().roadmap.implement.deadline_extension_seconds
     changes: list[DeadlineChange] = []
     for job in jobs:
+        if job.workflow and not job.has_running_pod:
+            continue
+        effective_deadline = (
+            job.deadline
+            if job.deadline is not None
+            else (default_deadline if job.workflow else None)
+        )
         if (
             job.state is JobState.RUNNING
             and is_managed(job)
             and CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED not in job.annotations
             and job.started is not None
-            and job.deadline is not None
-            and (change := _watch(api, job, job.deadline, job.started, moment))
+            and effective_deadline is not None
+            and (change := _watch(api, job, effective_deadline, job.started, moment))
         ):
             changes.append(change)
     return tuple(changes)

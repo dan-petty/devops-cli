@@ -65,6 +65,7 @@ from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
     CONST_K8S_REASON_OOM_KILLED,
     CONST_ROADMAP_STAGE_VIOLATIONS_SHOWN,
+    CONST_ROADMAP_URGENT_PRIORITIES,
 )
 from devops_cli.exceptions import (
     DevOpsCLIError,
@@ -213,14 +214,33 @@ RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
 )
 
 
-def retry_after(recorded: str | None) -> timedelta:
-    """The wait for the class `recorded`, a value as the stage record holds it. A record with no
-    class (written before #4056), or with a value that is no class that has a wait, waits as
-    `ci_infra`, so a stale record never stops an item for good and never raises."""
+# The classes whose wait of an urgent item is short (#9819). A provider or an infrastructure error
+# is often short, and a spent provider key stays spent until a person raises the limit, so the
+# retry of the class costs one call and the next round reads the answer. The wait of 5 minutes is
+# shorter than the interval of the refine row (7 minutes by default), so the next round takes the
+# item. `parser` and `plan_defect` keep the wait of `RETRY_AFTER`: a reply that never validates
+# needs a new prompt rather than a new try, and the plan-defect wait guards the return to New.
+URGENT_RETRY_CLASSES: Final[frozenset[FailureClass]] = frozenset(
+    {FailureClass.PROVIDER, FailureClass.CI_INFRA, FailureClass.SPEND_LIMIT}
+)
+URGENT_RETRY_AFTER: Final[timedelta] = timedelta(minutes=5)
+
+
+def retry_after(recorded: str | None, priority: str | None = None) -> timedelta:
+    """The wait for the class `recorded`, a value as the stage record holds it, and for the
+    Priority `priority` of the item. A record with no class (written before #4056), or with a value
+    that is no class that has a wait, waits as `ci_infra`, so a stale record never stops an item
+    for good and never raises. An item of `CONST_ROADMAP_URGENT_PRIORITIES` waits
+    `URGENT_RETRY_AFTER` for a class of `URGENT_RETRY_CLASSES` (#9819)."""
     try:
-        return RETRY_AFTER[FailureClass(recorded or "")]
-    except KeyError, ValueError:
-        return RETRY_AFTER[FailureClass.CI_INFRA]
+        klass = FailureClass(recorded or "")
+    except ValueError:
+        klass = FailureClass.CI_INFRA
+    if klass not in RETRY_AFTER:
+        klass = FailureClass.CI_INFRA
+    if priority in CONST_ROADMAP_URGENT_PRIORITIES and klass in URGENT_RETRY_CLASSES:
+        return URGENT_RETRY_AFTER
+    return RETRY_AFTER[klass]
 
 
 def failure_class_of(exc: DevOpsCLIError) -> FailureClass:

@@ -22,7 +22,7 @@ from tests.support.roadmap_stage import STAGE_REPO, StageRepo
 pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_passes")
 
 IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
-JOBS = ("batch", "v1", "jobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 CRONJOBS = ("batch", "v1", "cronjobs")
 STARTED = "2026-11-12T10:00:00Z"
 ENDED = "2026-11-12T10:20:00Z"
@@ -68,10 +68,11 @@ def _ended_job(
     if earlier:
         store.set_marks(_held(store, number), earlier)
     IMPLEMENT_ROW.runner(store=store, repo=STAGE_REPO, clone_path=repo.clone)
-    job: dict[str, Any] = kube.custom_objects.objects[JOBS][0]
+    job: dict[str, Any] = kube.custom_objects.objects[WORKFLOWS][0]
     job["status"] = {
-        "startTime": STARTED,
-        "conditions": [{"type": condition, "status": "True", "lastTransitionTime": ENDED}],
+        "startedAt": STARTED,
+        "finishedAt": ENDED,
+        "phase": "Succeeded" if condition == "Complete" else "Failed",
     }
     kube.core.answers["list_namespaced_pod"] = [
         pod(f"{job['metadata']['name']}-x1", namespace="devops")
