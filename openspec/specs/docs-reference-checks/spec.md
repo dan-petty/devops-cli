@@ -100,3 +100,10 @@ The hook `docs-check` SHALL run the check, so a delivered issue that a document 
 #### Scenario: Docs row run
 - **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs on a branch that adds the change folder of issue 2162 and `docs/TESTING.md` holds the line `Not yet (#2162)`
 - **THEN** the command exits non-zero and prints `docs/TESTING.md` with the line number 1
+
+### Requirement: Built schedule rows name an existing manifest
+`check_schedule_rows` in `src/devops_cli/docs/schedule_rows.py` (called by `DocGenerator.check_docs`) SHALL check the `## Pipeline table` of `docs/ROADMAP_WORKFLOW.md` and report any `Built` row with an `HH:MM UTC` time or 5-field cron schedule that names no existing `CronWorkflow` or `CronJob` in `k8s/devops/`. Non-`Built` rows and Service interval rows SHALL be ignored, and a missing Pipeline table SHALL be reported.
+
+#### Scenario: Missing manifest name or absent manifest fails docs check
+- **WHEN** `uv run pytest -n 4 tests/docs/test_docs_schedule_rows.py` and `uv run pre-commit run docs-check --hook-stage manual --all-files` run
+- **THEN** Built clock and cron rows lacking a manifest name or naming a missing manifest produce findings starting with `docs/ROADMAP_WORKFLOW.md:<line>:`, existing manifests and non-Built or Service-interval rows pass, and `docs-check` passes on the repository tree
