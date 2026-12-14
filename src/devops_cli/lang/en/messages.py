@@ -3490,6 +3490,7 @@ class RoadmapMessages:
         "issue edit`, and a second agent checks it in one comment."
     )
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
+    alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
     alternatives_failed: str = (
         "the check failed for each of the {count} item(s) it tried, and no check was written: "
         "{items}"
@@ -5923,6 +5924,7 @@ class GhAppTokenMessages:
     plan_title: str = "Plan for the installation token of GitHub App {login}"
     plan_signed: str = "The request carries a JWT of App {app_id}, which {key} signs."
     plan_written: str = "A run writes <installation-token> to {path} with mode {mode:04o}."
+    service_only_options: str = "--row and --repo apply only with --app service."
 
 
 @dataclass(frozen=True)

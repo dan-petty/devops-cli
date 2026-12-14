@@ -338,8 +338,6 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("ai", "gateway", "status"), 30.0, True, True),
     (("ai", "harness", "offload"), 60.0, True, False),
     (("ai", "harness", "status"), 30.0, True, False),
-    (("ai", "ingest", "library"), 300.0, False, True),
-    (("ai", "ingest", "query-library"), 60.0, True, True),
     (("ai", "pack-context"), 60.0, True, True),
     (("ai", "prewarm"), 600.0, False, False),
     (("ai", "quiesce"), 60.0, False, False),
@@ -3908,7 +3906,8 @@ CONST_PAGE_TEXT_RESULT_OK: Final[str] = "ok"
 CONST_PAGE_TEXT_RESULT_ERROR: Final[str] = "error"
 # The most comments refine posts on one item in `CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS`.
 # A round that finds that many refine comments on the item leaves it alone, so a loop of replies
-# from another bot or workflow stops after this many comments (#2475).
+# from another bot or workflow stops after this many comments (#2475). For an item in
+# `CONST_ROADMAP_URGENT_PRIORITIES` only the comments that ask a person a question count (#9819).
 CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM: Final[int] = 2
 CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS: Final[int] = 24
 # Every comment refine posts carries this marker, so a later round tells a person's reply from
@@ -4104,7 +4103,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,298 tokens in total; the cap keeps at least a 1000-token margin.
+# The 46 ADRs in force keep newest ADR 0073 at 361 tokens of options and 11,659 tokens in total; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no

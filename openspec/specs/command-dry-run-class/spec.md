@@ -34,7 +34,7 @@ The `no-external-request` class SHALL name external requests only. An entry of `
 - **THEN** the third element of the table entry is `True`
 
 #### Scenario: a local writer has a tool that is not read-only
-- **WHEN** a test reads the entries of `ai quiesce`, `ai resume`, `ai failover`, `ai gateway failover`, `review export-feedback` and `ai ingest library` in `CONST_MCP_EXPOSURE_TABLE`
+- **WHEN** a test reads the entries of `ai quiesce`, `ai resume`, `ai failover`, `ai gateway failover` and `review export-feedback` in `CONST_MCP_EXPOSURE_TABLE`
 - **THEN** the third element of each entry is `False`
 
 #### Scenario: a local writer marked read-only fails
@@ -237,43 +237,6 @@ Both commands SHALL execute locally without external network or cluster requests
 - **WHEN** user executes `devops ai gateway failover devops-default --dry-run`
 - **THEN** the failover preview is printed and no state file is modified
 
-### Requirement: ai-rag-ingest-analyze-research-request-plans
-Sixteen external-request commands in `ai analyze`, `ai ingest`, `ai rag`, and `ai research` SHALL carry the `request-plan` dry-run class.
-Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
-When `--format json` or `--json` is supplied, the command SHALL return its real result type marked as a dry run.
-
-#### Scenario: Dry run on ai analyze branch
-- **WHEN** user executes `devops ai analyze branch --dry-run`
-- **THEN** no remote Git or embedding calls are made and planned embedding requests are printed
-
-#### Scenario: Dry run on ai ingest docs
-- **WHEN** user executes `devops ai ingest docs https://example.com/docs --dry-run`
-- **THEN** no remote HTTP fetch is executed and planned documentation ingest requests are printed
-
-#### Scenario: Dry run on ai rag query
-- **WHEN** user executes `devops ai rag query "database migrations" --dry-run`
-- **THEN** no Valkey cache or Qdrant vector database request is sent and planned retrieval requests are printed
-
-#### Scenario: Dry run on ai research model
-- **WHEN** user executes `devops ai research model "qwen2.5-coder" --dry-run`
-- **THEN** no outbound HTTP request is dispatched and planned model research requests are printed
-
-### Requirement: ai-rag-ingest-analyze-research-no-external-request
-The five local AI commands (`ai analyze`, `ai ingest library`, `ai rag`, `ai research annotate`, and `ai research forage`) SHALL carry the `no-external-request` dry-run class.
-Each command SHALL execute locally without external network or cluster requests under `devops --dry-run`.
-
-#### Scenario: Dry run on ai analyze group
-- **WHEN** user executes `devops --dry-run ai analyze`
-- **THEN** the command renders help or local analysis explanation without external requests
-
-#### Scenario: Dry run on ai ingest library
-- **WHEN** user executes `devops --dry-run ai ingest library devops_cli`
-- **THEN** the command inspects local symbols without network or external database calls
-
-#### Scenario: Dry run on ai research annotate
-- **WHEN** user executes `devops --dry-run ai research annotate report.md`
-- **THEN** the command processes the local markdown file without external requests
-
 ### Requirement: ai-runs-cost-update-request-plans
 Eight external-request commands in `ai cost update-pricing`, `ai runs baseline set`, `ai runs baseline show`, `ai runs check`, `ai runs compare`, `ai runs connect`, `ai runs reindex`, and `ai runs show` SHALL carry the `request-plan` dry-run class.
 Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
@@ -316,7 +279,7 @@ Each command SHALL execute locally without external network or cluster requests 
 - **THEN** the command generates the spend report from local data without external requests
 
 ### Requirement: local-ai-tools-no-external-request
-The ten local AI inspection commands (`ai`, `ai ast graph`, `ai ast parse`, `ai audit-library-usage`, `ai bundle-models`, `ai config`, `ai diagram`, `ai pack-context`, `ai read`, and `ai repomap`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
+The nine local AI inspection commands (`ai`, `ai ast graph`, `ai ast parse`, `ai bundle-models`, `ai config`, `ai diagram`, `ai pack-context`, `ai read`, and `ai repomap`) SHALL carry the `no-external-request` dry-run class. Under `devops --dry-run`, each command SHALL execute locally without external requests.
 
 #### Scenario: Dry run on ai ast parse
 - **WHEN** user executes `devops --dry-run ai ast parse <file>`
@@ -995,3 +958,29 @@ When `DEVOPS_CLI_DRY_RUN` or root `--dry-run` forwards a command that already ca
 #### Scenario: roadmap implement with --confirm under DEVOPS_CLI_DRY_RUN=true
 - **WHEN** `DEVOPS_CLI_DRY_RUN=true` is set and `devops roadmap implement --repo example/roadmap --item 7 --confirm` runs
 - **THEN** `--dry-run` is not injected, the command exits 0 with its dry-run preview, and no cluster request is made
+
+### Requirement: ai-rag-analyze-research-request-plans
+Twelve external-request commands in `ai analyze`, `ai rag`, and `ai research` SHALL carry the `request-plan` dry-run class, expose `--dry-run`, make zero external requests during a dry run, and print their planned requests.
+
+#### Scenario: Dry run on ai analyze branch
+- **WHEN** user executes `devops ai analyze branch --dry-run`
+- **THEN** no remote Git or embedding calls are made and planned embedding requests are printed
+
+#### Scenario: Dry run on ai rag query
+- **WHEN** user executes `devops ai rag query "database migrations" --dry-run`
+- **THEN** no Valkey cache or Qdrant vector database request is sent and planned retrieval requests are printed
+
+#### Scenario: Dry run on ai research model
+- **WHEN** user executes `devops ai research model "qwen2.5-coder" --dry-run`
+- **THEN** no outbound HTTP request is dispatched and planned model research requests are printed
+
+### Requirement: ai-rag-analyze-research-no-external-request
+The four local AI commands (`ai analyze`, `ai rag`, `ai research annotate`, and `ai research forage`) SHALL carry the `no-external-request` dry-run class and execute locally without external network or cluster requests under `devops --dry-run`.
+
+#### Scenario: Dry run on ai analyze group
+- **WHEN** user executes `devops --dry-run ai analyze`
+- **THEN** the command renders help or local analysis explanation without external requests
+
+#### Scenario: Dry run on ai research annotate
+- **WHEN** user executes `devops --dry-run ai research annotate report.md`
+- **THEN** the command processes the local markdown file without external requests

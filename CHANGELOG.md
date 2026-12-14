@@ -2,6 +2,83 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.346.0](https://github.com/dan-petty/devops-cli/compare/v0.345.1...v0.346.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** run each alternatives check in its own pod ([#9917](https://github.com/dan-petty/devops-cli/issues/9917)) ([8be42ac](https://github.com/dan-petty/devops-cli/commit/8be42ac2aba6f9b685230ca1abffe1eb171ac711))
+
+
+### Bug Fixes
+
+* **k8s:** stop the push of the ESO-owned roadmap Service key ([#9919](https://github.com/dan-petty/devops-cli/issues/9919)) ([718615a](https://github.com/dan-petty/devops-cli/commit/718615a8f5673d9986de739677342cdd4eccb6a1))
+
+
+### Code Refactoring
+
+* **adr:** record the retrieval stack in ADR 0073 ([#9918](https://github.com/dan-petty/devops-cli/issues/9918)) ([26145a1](https://github.com/dan-petty/devops-cli/commit/26145a1cc1f404224fa296c314658e3c117322ce))
+
+## [0.345.1](https://github.com/dan-petty/devops-cli/compare/v0.345.0...v0.345.1) (2026-12-14)
+
+
+### Code Refactoring
+
+* **ai:** remove the unused ai ingest and library-contract commands ([#9862](https://github.com/dan-petty/devops-cli/issues/9862)) ([aa2717a](https://github.com/dan-petty/devops-cli/commit/aa2717a03d68bb59a2cd7ae395f2cf21b7f3135a))
+
+## [0.345.0](https://github.com/dan-petty/devops-cli/compare/v0.344.1...v0.345.0) (2026-12-14)
+
+
+### Features
+
+* **config:** add the split row mode setting ([#9861](https://github.com/dan-petty/devops-cli/issues/9861)) ([1834a3b](https://github.com/dan-petty/devops-cli/commit/1834a3b7b4fc564d185825b0fd4a71a4c2cd0e10))
+* **k8s:** run the stage job as a WorkflowTemplate ([#9851](https://github.com/dan-petty/devops-cli/issues/9851)) ([300af60](https://github.com/dan-petty/devops-cli/commit/300af6052ee43fc1f23cbbcfc516fede6085ea8e))
+* **pr:** record each clean review on the PR with its head ([#9882](https://github.com/dan-petty/devops-cli/issues/9882)) ([4bd9621](https://github.com/dan-petty/devops-cli/commit/4bd96211aaf783bc089de0d53e1ac0ee7fcfc597))
+* **roadmap:** name the first finding on each refine_judge refusal line ([#9900](https://github.com/dan-petty/devops-cli/issues/9900)) ([4106f5e](https://github.com/dan-petty/devops-cli/commit/4106f5eda489b3b4d51d56c9f9218fb4a972da46))
+* **roadmap:** report issue lead time percentiles in the review ([#9881](https://github.com/dan-petty/devops-cli/issues/9881)) ([c5d6d49](https://github.com/dan-petty/devops-cli/commit/c5d6d4933e17b0777cbb72a9f4d788ebd4d6800e))
+* **roadmap:** start a new MCP session after a lost session ([#9874](https://github.com/dan-petty/devops-cli/issues/9874)) ([5175a90](https://github.com/dan-petty/devops-cli/commit/5175a9053c34b500683194643fc52948b6e8c884))
+* **service:** start roadmap Service in preview without credentials ([#9880](https://github.com/dan-petty/devops-cli/issues/9880)) ([609ecc9](https://github.com/dan-petty/devops-cli/commit/609ecc9e10b9e0c80b746e4947d37152e0f63166))
+* **workflow:** add a ref input to github-settings-drift ([#9873](https://github.com/dan-petty/devops-cli/issues/9873)) ([fcdb53d](https://github.com/dan-petty/devops-cli/commit/fcdb53d3ff72d51283ab9d0b278778581ff8354e))
+
+
+### Bug Fixes
+
+* **ai:** give each cascade member a stream deadline ([#9890](https://github.com/dan-petty/devops-cli/issues/9890)) ([a0f4132](https://github.com/dan-petty/devops-cli/commit/a0f4132b449353ee4d2c8662de67d79fce600766))
+* **ai:** re-read the recorded model on a mismatch ([#9868](https://github.com/dan-petty/devops-cli/issues/9868)) ([90ec175](https://github.com/dan-petty/devops-cli/commit/90ec1758ad078ea35f34c2f2e40c8f3c684335e2))
+* **ai:** reconcile-openrouter misses the first spend of a series ([#9867](https://github.com/dan-petty/devops-cli/issues/9867)) ([39261b5](https://github.com/dan-petty/devops-cli/commit/39261b5377415e8908a5459df94c817ead17586f))
+* **brain:** scope the brain_search index read by repository ([#9888](https://github.com/dan-petty/devops-cli/issues/9888)) ([bfff93d](https://github.com/dan-petty/devops-cli/commit/bfff93d0a314decf18180ebfe0385eebe1588a7f))
+* **ci:** DevContainer Image averages 391 s, over the 360 s limit ([#9858](https://github.com/dan-petty/devops-cli/issues/9858)) ([868a501](https://github.com/dan-petty/devops-cli/commit/868a501e7dab54a30f46b7447fb678e0e85d1aa9))
+* **ci:** fail the kubeconform hook on render errors or zero resources ([#9892](https://github.com/dan-petty/devops-cli/issues/9892)) ([6a8c429](https://github.com/dan-petty/devops-cli/commit/6a8c429849b577e5408c4bcf12e2da64ef8633c7))
+* **ci:** pass empty config to Trivy image scans ([#9870](https://github.com/dan-petty/devops-cli/issues/9870)) ([aad28f7](https://github.com/dan-petty/devops-cli/commit/aad28f7add43987597ce48c5cb4721782fe7f055))
+* **docs:** make the Vale rule STE.Contractions ignore possessives ([#9864](https://github.com/dan-petty/devops-cli/issues/9864)) ([e6ec128](https://github.com/dan-petty/devops-cli/commit/e6ec12892c921fac7931090d898cafdd46179cc9))
+* **docs:** read the batch output of git cat-file as bytes ([#9889](https://github.com/dan-petty/devops-cli/issues/9889)) ([a02f8eb](https://github.com/dan-petty/devops-cli/commit/a02f8ebc8c6ee55c1a992c3b6e21ce942e80badb))
+* **infra:** give the infra agent the node host keys ([#9877](https://github.com/dan-petty/devops-cli/issues/9877)) ([03483c3](https://github.com/dan-petty/devops-cli/commit/03483c362604fb6a0dae27aaa0801994ee765186))
+* **k8s:** name removed live keys in push-secrets output ([#9896](https://github.com/dan-petty/devops-cli/issues/9896)) ([f7efc2b](https://github.com/dan-petty/devops-cli/commit/f7efc2be9b98e3fd765abce5da6761a7832d8de3)), closes [#9836](https://github.com/dan-petty/devops-cli/issues/9836)
+* **k8s:** validate-policy fails when its policy engine does not run ([#9891](https://github.com/dan-petty/devops-cli/issues/9891)) ([e30879f](https://github.com/dan-petty/devops-cli/commit/e30879f5193afcd7d6b45e91515ab5e1d32c8d4a))
+* **mcp:** stop the tool child when the client stops the call ([#9878](https://github.com/dan-petty/devops-cli/issues/9878)) ([b62fbb6](https://github.com/dan-petty/devops-cli/commit/b62fbb6ded700f9c7624b90d9b9b0dd173155f7f))
+* **repos:** skip no-origin clones, survive a dead remote ([#9855](https://github.com/dan-petty/devops-cli/issues/9855)) ([ad0cf22](https://github.com/dan-petty/devops-cli/commit/ad0cf22a88928795b9a6fdb51025e502b6dbe57b))
+* **roadmap:** intake sets too high a priority ([#9871](https://github.com/dan-petty/devops-cli/issues/9871)) ([da9792d](https://github.com/dan-petty/devops-cli/commit/da9792d8337dadedbd88456b2015b18a8e7f69f0))
+* **roadmap:** skip devops-cli command claims on non-CLI clones ([#9866](https://github.com/dan-petty/devops-cli/issues/9866)) ([79b41de](https://github.com/dan-petty/devops-cli/commit/79b41de58a14be579c08608a4c4786b89797d543))
+* **security:** a kube-linter scan walks the gitignored .data ([#9883](https://github.com/dan-petty/devops-cli/issues/9883)) ([b7c83f5](https://github.com/dan-petty/devops-cli/commit/b7c83f5f3a3a39fef6dd79203e3130200489314e))
+* **security:** a kube-linter scan walks the gitignored .data folder ([b7c83f5](https://github.com/dan-petty/devops-cli/commit/b7c83f5f3a3a39fef6dd79203e3130200489314e))
+* **security:** map .trivyignore.yaml expiry to trivy-config, not trivy ([#9863](https://github.com/dan-petty/devops-cli/issues/9863)) ([47fd259](https://github.com/dan-petty/devops-cli/commit/47fd259a40c65b4421298602c85971b3e2ce9d50))
+* **telemetry:** read underscore-normalized usage labels from Loki ([#9859](https://github.com/dan-petty/devops-cli/issues/9859)) ([b0af9e5](https://github.com/dan-petty/devops-cli/commit/b0af9e5cc3e4f72aff67aa6feade057326cef7f2))
+* **telemetry:** telemetry connect and freshness exits name typed errors ([#9869](https://github.com/dan-petty/devops-cli/issues/9869)) ([ba05226](https://github.com/dan-petty/devops-cli/commit/ba052263c286bef77846636be04a66f3d0ee7988))
+* **terraform:** show whole addresses in tf drift and graph tables ([#9894](https://github.com/dan-petty/devops-cli/issues/9894)) ([ac212c7](https://github.com/dan-petty/devops-cli/commit/ac212c7b6dddc6cd11dd41b26113beba08397b92)), closes [#9823](https://github.com/dan-petty/devops-cli/issues/9823)
+* **tests:** move scipy import inside test_retrieval_eval ([#9910](https://github.com/dan-petty/devops-cli/issues/9910)) ([c5d0374](https://github.com/dan-petty/devops-cli/commit/c5d0374465a0dfe06f948dceb6c76389da0eb4b8))
+
+
+### Performance Improvements
+
+* **rag:** batch repository visibility reads per owner via GraphQL ([#9885](https://github.com/dan-petty/devops-cli/issues/9885)) ([f102e62](https://github.com/dan-petty/devops-cli/commit/f102e62985c0f92caa441ee5700ff8d918985452))
+* **roadmap:** load statsmodels, scipy and pandas only when a fit runs ([#9884](https://github.com/dan-petty/devops-cli/issues/9884)) ([6b14281](https://github.com/dan-petty/devops-cli/commit/6b142810db9e62f3c85bba4abc21c5b06456119e))
+* **roadmap:** read cited path commit times from the refine clone ([#9886](https://github.com/dan-petty/devops-cli/issues/9886)) ([1f6a4ee](https://github.com/dan-petty/devops-cli/commit/1f6a4ee7d09f3e26a0bca194fe90fd9e0f2da41f))
+
+
+### Code Refactoring
+
+* **release:** remove the dead release-now urgent-fix rule ([#9887](https://github.com/dan-petty/devops-cli/issues/9887)) ([97fb203](https://github.com/dan-petty/devops-cli/commit/97fb203b739ece77d3c7d607e629f51c9f4279b0))
+
 ## [0.344.1](https://github.com/dan-petty/devops-cli/compare/v0.344.0...v0.344.1) (2026-12-14)
 
 

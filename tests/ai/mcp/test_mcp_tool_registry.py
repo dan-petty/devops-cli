@@ -161,8 +161,6 @@ def test_fastmcp_tools_registration() -> None:
         "ai_failover",
         "ai_resume",
         "ai_constellation",
-        "ai_ingest_library",
-        "ai_ingest_query_library",
         "ai_ast_parse",
         "ai_ast_graph",
         "ai_pack_context",

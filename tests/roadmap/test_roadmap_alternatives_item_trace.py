@@ -20,8 +20,13 @@ from pydantic_ai.messages import ModelMessage, ToolReturnPart, UserPromptPart
 
 from devops_cli.config.constants import CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
-from devops_cli.roadmap.alternatives import AlternativesReply, Verdict, plan_alternatives
-from devops_cli.roadmap.run import _row_span, _run_alternatives_adapter
+from devops_cli.roadmap.alternatives import (
+    AlternativesReply,
+    AlternativesWriter,
+    Verdict,
+    plan_alternatives,
+)
+from devops_cli.roadmap.run import _row_span
 from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry import trace_span
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -126,7 +131,9 @@ def test_each_alternatives_item_runs_as_the_root_of_its_own_trace_linked_to_the_
     _Model(monkeypatch, [FITS, FITS])
 
     with _row_span(REPO, "alternatives"):
-        _run_alternatives_adapter(store, repo=REPO)
+        plan_alternatives(
+            store, repo=REPO, writer=AlternativesWriter(store, REPO), item_traces=True
+        )
 
     (row,) = [span for span in otlp.spans if span.name == "service.row alternatives"]
     items = _item_spans(otlp)
@@ -158,7 +165,9 @@ def test_a_failed_check_ends_the_item_span_with_an_error(
     _Model(monkeypatch, [REFUSED, FITS])
 
     with _row_span(REPO, "alternatives"):
-        _run_alternatives_adapter(store, repo=REPO)
+        plan_alternatives(
+            store, repo=REPO, writer=AlternativesWriter(store, REPO), item_traces=True
+        )
 
     assert [
         (

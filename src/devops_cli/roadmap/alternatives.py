@@ -2065,6 +2065,7 @@ def plan_alternatives(
     *,
     repo: str,
     item_number: int | None = None,
+    job_item: int | None = None,
     limit: int | None = None,
     now: datetime | None = None,
     investigator: Any = None,
@@ -2078,16 +2079,17 @@ def plan_alternatives(
     `writer`: the writer then gets the result of each item as soon as that item is checked, so a
     kill of the worker loses at most the check in progress (#4034). An item that is no issue of
     the repository now is left out, and the round goes on with the next item (#7337). With
-    `item_traces`, which the alternatives row of the Service gives, each item runs in a
-    `service.item alternatives` span, the root of a trace of its own (#9476). A run of the
-    command line starts no item span, so the trace of the command holds the work of each item.
-    `limit` replaces both
-    `roadmap.alternatives.limit` and `roadmap.alternatives.first_pass_limit`. With `fast`, the
-    round is the fast lane of the new P0 and P1 items (`select_items`, #9817).
-    `investigator` is the pydantic-ai model of the runs,
-    the `alternatives` task's by default. `source` is a clone of the repository at HEAD, whose
-    deployed paths name the tools in use (#4661); with none, the run reads the SBOM only.
-    `reference_step` is the reference step of the run (#4672), the one that
+    `item_traces`, each item runs in a `service.item alternatives` span, the root of a trace of
+    its own (#9476). A run of the command line starts no item span, so the trace of the command
+    holds the work of each item. `limit` replaces both `roadmap.alternatives.limit` and
+    `roadmap.alternatives.first_pass_limit`. With `job_item`, the run calls `select_items` with
+    the round limits and `item_number=None`, checks only `job_item` when that selection returns
+    it, and makes a temporary depth-1 shallow clone at HEAD when `source` is None to read
+    deployed inventory paths (#4573). With `fast`, the round is the fast lane of the new P0 and
+    P1 items (`select_items`, #9817). `investigator` is the pydantic-ai model of the runs, the
+    `alternatives` task's by default. `source` is a clone of the repository at HEAD, whose
+    deployed paths name the tools in use (#4661); with none and no `job_item`, the run reads the
+    SBOM only. `reference_step` is the reference step of the run (#4672), the one that
     `roadmap.alternatives.references` and the settings give by default. The checks read their
     brain digest from the brain index of `repo`, unless `roadmap.brain.digest` is `off` (#4682)."""
     moment = now or datetime.now(UTC)
@@ -2102,29 +2104,47 @@ def plan_alternatives(
     adrs = read_adrs(store)
     selection = select_items(
         store,
-        item_number=item_number,
+        item_number=None if job_item is not None else item_number,
         limit=config.limit if limit is None else limit,
         first_pass_limit=config.first_pass_limit if limit is None else None,
         recheck_days=config.recheck_days,
         retry_days=config.retry_days,
         now=moment,
         adr_hash=adr_hash_of(adrs),
-        fast=fast and item_number is None and limit is None,
+        fast=fast and item_number is None and job_item is None and limit is None,
     )
-    if not selection.selected:
+    selected = (
+        [it for it in selection.selected if it.number == job_item]
+        if job_item is not None
+        else list(selection.selected)
+    )
+    if not selected:
         return AlternativesPlan(repo=repo, current=selection.current, coverage=selection.coverage)
     model = investigator or get_task_model("alternatives")
-    # A skip-class item makes no model call and names no tool, so it needs no inventory.
-    inventory = (
-        read_inventory(store, source, config.inventory_paths)
-        if any(skip_class_of(it) is None for it in selection.selected)
-        else None
-    )
+    needs_inventory = any(skip_class_of(it) is None for it in selected)
     brain = digest_index(repo, settings)
-    prompt = alternatives_prompt(package_systems_of(inventory, source))
     checks: list[Check] = []
     failures: list[CheckFailure] = []
     with ExitStack() as opened:
+        effective_source = source
+        if needs_inventory and effective_source is None and job_item is not None:
+            import tempfile
+
+            from devops_cli.config.constants import CONST_GITHUB_CLONE_URL
+            from devops_cli.git.operations import clone_repo
+
+            folder = Path(
+                opened.enter_context(tempfile.TemporaryDirectory(prefix="roadmap-alternatives-"))
+            )
+            clone_repo(CONST_GITHUB_CLONE_URL.format(repo=repo), folder, depth=1)
+            effective_source = folder
+        # A skip-class item makes no model call and names no tool, so it needs no inventory.
+        inventory = (
+            read_inventory(store, effective_source, config.inventory_paths)
+            if needs_inventory
+            else None
+        )
+        prompt = alternatives_prompt(package_systems_of(inventory, effective_source))
         # The check is on for a public repository only, so the step of the run is not private.
         references = reference_step or opened.enter_context(
             open_reference_step(
@@ -2135,7 +2155,7 @@ def plan_alternatives(
                 relevance=relevance_of(settings),
             )
         )
-        for item in selection.selected:
+        for item in selected:
             with item_span("alternatives", repo, item.number, own_trace=item_traces) as span:
                 outcome = _settled(
                     store,

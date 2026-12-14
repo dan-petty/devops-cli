@@ -15,7 +15,8 @@ items whose title type `CONST_BRANCH_TYPES` does not list, which wait for `devop
 retitle` or a person to write a listed type, because the stage job cannot take them (#4508),
 items unchanged since their last round that still wait on their next step, and items on which
 refine wrote `CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM` comments in the last 24 hours, which
-wait on a person (#2475), so none of them takes one of the `--limit` places. Selection judges an
+wait on a person (#2475; for an item in `CONST_ROADMAP_URGENT_PRIORITIES` only the comments that
+ask a person a question count, #9819), so none of them takes one of the `--limit` places. Selection judges an
 item by the body and the author its listing carried, so an item nothing changed costs no body read
 and no model call (#1539). The cap reads the comments of each item that the selection would take,
 once for the selection. Apply records, logs and counts once each comment that the cap stops: the

@@ -1963,6 +1963,16 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         default=None,
     )
 
+    github_token_file: Annotated[Path | None, Variable()] = Field(
+        description=(
+            "The file that holds the installation GitHub token of the `roadmap-alternatives` pod, "
+            "which the init container of its WorkflowTemplate writes. The process gives that token "
+            "to its `gh` and `git` children, so the main container holds no App key. Empty: the "
+            "process uses the token of `gh auth token`"
+        ),
+        default=None,
+    )
+
 
 class RoadmapBrainConfig(BaseModel):
     """What the roadmap jobs read of the project brain (ADR 0071 item 1, ADR 0072 item 6)."""

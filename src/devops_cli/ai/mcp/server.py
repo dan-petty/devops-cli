@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 import threading
@@ -277,26 +276,6 @@ def get_ai_spend_resource() -> str:
         ["uv", "run", "devops", "ai", "cost", "report", "--by", "server", "--format", "json"],
         timeout=DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
     )
-
-
-@mcp.resource("resource://libraries/indexed")
-def get_indexed_libraries_resource() -> str:
-    """Return JSON metadata of all indexed library contracts, module counts, and symbol counts."""
-    from devops_cli.ai.rag.library_store import library_contracts_dir, load_local_contracts
-
-    contracts = load_local_contracts(library_contracts_dir())
-    payload = [
-        {
-            "package_name": c.package_name,
-            "version": c.version,
-            "timestamp": c.timestamp,
-            "total_modules": c.total_modules,
-            "total_functions": c.total_functions,
-            "total_classes": c.total_classes,
-        }
-        for c in contracts
-    ]
-    return json.dumps(payload, indent=2)
 
 
 @mcp.resource("resource://ai/constellation")

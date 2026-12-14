@@ -180,32 +180,12 @@ class AICommandHelp:
     )
     resume: str = "Clear the constellation quiesce or failover flag."
     constellation: str = "Show the constellation flag: state, reason and recorded fallback route."
-    ingest: str = "Ingest library API contracts, type stubs, and documentation."
-    ingest_library: str = (
-        "Introspect an installed Python package and extract its public API contract."
-    )
-    ingest_docs: str = "Ingest local or remote documentation into chunked markdown knowledge files."
-    max_depth: str = "Maximum module recursion depth for package introspection."
-    index_libraries: str = (
-        "Index exported library API contracts and doc chunks into Qdrant and Valkey."
-    )
-    query_library: str = (
-        "Search library contracts and documentation via semantic search or exact symbol lookup."
-    )
-    contracts_dir: str = (
-        "Path to directory containing exported library contract JSON files "
-        "(default: libraries/ under the data directory where review data is kept)."
-    )
-    exact_lookup: str = "Perform exact qualified symbol lookup instead of semantic vector search."
-    package_name: str = "Filter by package distribution name."
     multilingual: str = "Enable multilingual polyglot scanning across Python, TypeScript, JavaScript, Go, Rust, Java, C#, C, C++, HCL, shell and Markdown."
     ast: str = "Tree-Sitter multilingual AST concrete syntax tree parsing and code graph synthesis."
     ast_parse: str = "Parse source file concrete syntax tree and extract structural symbols."
     ast_graph: str = "Synthesize whole-repository symbol dependency and reference graph."
     ast_query: str = "Optional Tree-Sitter S-expression query to execute against the syntax tree."
     graph_format: str = "Output format for synthesized code graph: 'json' or 'dot'."
-    audit_library_usage: str = "Audit workspace code for library API drift and deprecated calls."
-    fail_on_breaking: str = "Exit with code 1 if any breaking API drift issues are detected."
     pack_context: str = (
         "Pack and prune source code context to fit token budget while preserving signatures."
     )
@@ -1526,6 +1506,8 @@ class GHCommandHelp:
     app_token_write: str = (
         "The file that gets the token. The command replaces it, and the new file has mode 0600."
     )
+    app_token_row: str = "Service row whose token permission set to request (--app service only; default: read-only)."
+    app_token_repo: str = "Repository as owner/name to scope the token to (--app service only; default: all repositories)."
     app_suspend: str = (
         "Suspend the Service GitHub App installations using an App JWT from "
         "service.github_app.private_key. Prints the owner and installation ID only."
@@ -2014,6 +1996,11 @@ class RoadmapCommandHelp:
     alternatives_item: str = (
         "Specific issue number to check instead of selecting. Alternatives checks it when it "
         "is open, whoever opened it and whatever its status, even when its check is current."
+    )
+    alternatives_job_item: str = (
+        "Issue number for a cluster alternatives pod. Checks the item only when the round "
+        "selection returns it (with the round limits and no --item override). Without --source, "
+        "makes a temporary depth-1 shallow clone at HEAD to read deployed inventory paths."
     )
     alternatives_limit: str = (
         "Maximum number of items to check in this run (default: roadmap.alternatives.first_pass_limit, 20, "

@@ -405,14 +405,18 @@ def github_identity() -> GitHubIdentity:
 
 
 def _token_from_file() -> str:
-    """The token in the file that `roadmap.resolve.github_token_file` names, or "" when the
-    setting is unset, the file is absent or the file is empty (#8884)."""
+    """The token in the file that `roadmap.resolve.github_token_file` or
+    `roadmap.alternatives.github_token_file` names, or "" when unset, absent or empty
+    (#8884, #4573)."""
     from devops_cli.config.settings import load_settings
 
-    path = load_settings().roadmap.resolve.github_token_file
-    if path is None or not path.is_file():
-        return ""
-    return path.read_text(encoding="utf-8").strip()
+    roadmap = load_settings().roadmap
+    for path in (roadmap.resolve.github_token_file, roadmap.alternatives.github_token_file):
+        if path is not None and path.is_file():
+            token = path.read_text(encoding="utf-8").strip()
+            if token:
+                return token
+    return ""
 
 
 def _lookup_github_token() -> str:

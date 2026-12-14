@@ -23,7 +23,13 @@ from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.exceptions.k8s import ClusterSecretPushError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
-from devops_cli.k8s.cluster_secrets import CLUSTER_SECRETS, SecretKeyRef, secrets_by_ref
+from devops_cli.k8s.cluster_secrets import (
+    ClusterSecret,
+    KeyringSource,
+    SecretEntry,
+    SecretKeyRef,
+    Workload,
+)
 from devops_cli.k8s.configmap import _CONFIG_KEY, _TEMPLATE_FILENAME
 from devops_cli.k8s.environment import PRODUCT_OPTION, resolve_product_root
 from devops_cli.k8s.secret_push import PushMode, PushOptions, _LiveSecrets
@@ -198,12 +204,27 @@ _DIFFERS_HINT = (
 )
 
 
+_ROADMAP_SERVICE_LLM_KEY_SECRET = ClusterSecret(
+    namespace="devops",
+    name="roadmap-service-llm-key",
+    stack="devops",
+    entries=(
+        SecretEntry(
+            "api-key",
+            KeyringSource.for_credential("roadmap_service.llm_key"),
+            required=False,
+        ),
+    ),
+    restarts=(Workload("deployment", "roadmap-service"),),
+    labels={"app.kubernetes.io/name": "roadmap-service"},
+)
+
+
 def _push_roadmap_secret(context: str | None, *, rotate: bool = False) -> None:
     """Push Secret devops/roadmap-service-llm-key to the cluster. With `rotate`, the keyring
     value replaces a live value that differs, as `devops k8s push-secrets --rotate` does."""
-    secrets, _ = secrets_by_ref([TARGET_REF], table=CLUSTER_SECRETS)
     options = PushOptions(context=context, rotate=rotate, differs_hint=_DIFFERS_HINT)
-    run_push(secrets, options, mode=PushMode.PUSH)
+    run_push((_ROADMAP_SERVICE_LLM_KEY_SECRET,), options, mode=PushMode.PUSH)
 
 
 def _permit_models(gateway: _Gateway, key: str, models: list[str]) -> None:

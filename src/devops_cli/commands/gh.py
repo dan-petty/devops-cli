@@ -137,6 +137,7 @@ from devops_cli.github.rate_limit_view import (
     parse_rate_limit_payload,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter, run_gh
+from devops_cli.github.repo_ref import ServiceRow
 from devops_cli.github.secrets import (
     plan_secret_list,
     secret_list_args,
@@ -2217,20 +2218,27 @@ def runs_download_cmd(
 def app_token_cmd(
     app_name: Annotated[TokenApp, typer.Option("--app", help=HELP.gh.app_token_app)],
     write: Annotated[Path, typer.Option("--write", help=HELP.gh.app_token_write, dir_okay=False)],
+    row: Annotated[ServiceRow | None, typer.Option("--row", help=HELP.gh.app_token_row)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option(
+            "--repo", "-R", help=HELP.gh.app_token_repo, callback=owner_repo_option_callback
+        ),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),
     ] = False,
 ) -> None:
-    """Write an installation token of a GitHub App to a file with mode 0600 (#4897)."""
+    """Write an installation token of a GitHub App to a file with mode 0600 (#4897, #4573)."""
     from devops_cli.config.constants import CONST_PERM_TOKEN_FILE
     from devops_cli.github.app_token import app_token_plan, write_app_token
 
     if dry_run or is_dry_run():
-        title, planned, notes = app_token_plan(app_name, write)
+        title, planned, notes = app_token_plan(app_name, write, row=row, repo=repo)
         render_request_plan(title, planned, notes)
         return
-    written = write_app_token(app_name, write)
+    written = write_app_token(app_name, write, row=row, repo=repo)
     print_success(
         MESSAGES.gh_app_token.written.format(
             login=written.login,
