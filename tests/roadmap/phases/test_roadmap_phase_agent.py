@@ -8,6 +8,7 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -40,7 +41,7 @@ from devops_cli.roadmap.phases.agent import (
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.git_calls import git, git_for_real
-from tests.support.model_script import ModelScript, say, tool_call, tool_calls
+from tests.support.model_script import Hang, ModelScript, say, tool_call, tool_calls
 
 WINDOW = 128_000
 TRUSTED_CONFIG = "repos:\n  - repo: local\n    hooks: []\n"
@@ -875,3 +876,120 @@ def test_alternatives_agent_phase_handles_skip_and_client_error(
     )
     assert written.status == "failed"
     assert written.error_class == "AIClientError"
+
+
+def test_run_agent_past_ends_skips_hook_install_and_model_with_timeout(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """When `request.ends` has already passed, `run_agent` runs no hook install and makes no
+    model call, returning `FailureClass.TIMEOUT` (#8522)."""
+    hooks = Hooks(process_fake)
+    script = ModelScript(say("done"))
+    base = git(repo, "rev-parse", "HEAD")
+
+    report = run_agent(
+        script.model(),
+        AgentRequest(
+            checkout=repo,
+            base=base,
+            default_ref="origin/main",
+            task="Fix check",
+            row="fix_checks",
+            install_hooks=True,
+            ends=datetime.now(UTC) - timedelta(seconds=1),
+        ),
+        window=WINDOW,
+    )
+
+    assert (report.failure, hooks.calls, script.seen) == (FailureClass.TIMEOUT, [], [])
+
+
+def test_run_agent_hook_install_timeout_by_ends_returns_timeout(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """When `pre-commit install` runs past the limit set by `request.ends`, `run_agent` ends
+    with `FailureClass.TIMEOUT` (not `CI_INFRA`) (#8522)."""
+    seen_timeouts: list[float | None] = []
+    process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
+
+    def _record_and_delay(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        seen_timeouts.append(call.timeout)
+        return subprocess.CompletedProcess(call.argv, 0, "", "")
+
+    process_fake.answer("pre-commit", ProcessAnswer(delay=0.5, side_effect=_record_and_delay))
+    base = git(repo, "rev-parse", "HEAD")
+
+    report = run_agent(
+        ModelScript(say("done")).model(),
+        AgentRequest(
+            checkout=repo,
+            base=base,
+            default_ref="origin/main",
+            task="Fix check",
+            row="fix_checks",
+            install_hooks=True,
+            ends=datetime.now(UTC) + timedelta(milliseconds=100),
+        ),
+        window=WINDOW,
+    )
+
+    pre_commit_calls = [c for c in process_fake.calls if c.argv and c.argv[0] == "pre-commit"]
+    assert len(pre_commit_calls) == 1
+    assert pre_commit_calls[0].timeout is not None
+    assert pre_commit_calls[0].timeout < 1.0
+    assert report.failure is FailureClass.TIMEOUT
+
+
+def test_run_agent_hanging_turn_past_ends_returns_timeout(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """A fix-checks turn that hangs past `request.ends` stops via `timeout=` with
+    `FailureClass.TIMEOUT` (#8522)."""
+    Hooks(process_fake)
+    base = git(repo, "rev-parse", "HEAD")
+
+    report = run_agent(
+        ModelScript(Hang()).model(),
+        AgentRequest(
+            checkout=repo,
+            base=base,
+            default_ref="origin/main",
+            task="Fix check",
+            row="fix_checks",
+            install_hooks=False,
+            ends=datetime.now(UTC) + timedelta(milliseconds=150),
+        ),
+        window=WINDOW,
+    )
+
+    assert report.failure is FailureClass.TIMEOUT
+
+
+def test_run_agent_hook_run_timeout_by_ends_returns_timeout(
+    repo: Path, process_fake: ProcessFake
+) -> None:
+    """A hook run that exceeds the limit set by `request.ends` returns `FailureClass.TIMEOUT`
+    rather than classifying as a check failure (#8522)."""
+    process_fake.answer("git", ProcessAnswer(side_effect=git_for_real))
+    process_fake.answer("pre-commit", ProcessAnswer(delay=20.0))
+    base = git(repo, "rev-parse", "HEAD")
+
+    report = run_agent(
+        ModelScript(say("done"), effects={1: _commit(repo, "fix.py")}).model(),
+        AgentRequest(
+            checkout=repo,
+            base=base,
+            default_ref="origin/main",
+            task="Fix check",
+            row="fix_checks",
+            install_hooks=False,
+            ends=datetime.now(UTC) + timedelta(seconds=10),
+        ),
+        window=WINDOW,
+    )
+
+    pre_commit_calls = [c for c in process_fake.calls if c.argv and c.argv[0] == "pre-commit"]
+    assert len(pre_commit_calls) == 1
+    assert pre_commit_calls[0].timeout is not None
+    assert pre_commit_calls[0].timeout <= 10.0
+    assert report.failure is FailureClass.TIMEOUT

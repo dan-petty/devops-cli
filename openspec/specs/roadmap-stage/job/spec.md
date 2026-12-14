@@ -46,7 +46,7 @@ The entry point SHALL refuse to run, before a clone, a model call or a write, wh
 - **THEN** the check passes.
 
 ### Requirement: The stage Job ends with the exit code of its end and checks in
-The entry point SHALL exit 0 for a result, 1 for a failure whose class a retry cannot help or for a refused provider key, 75 for a failure whose class a retry can help or for a SIGTERM before the time budget ends, and 143 for a SIGTERM after it or a budget that ends before a model call. Except for an end that exits 75, it SHALL write `stage.job_result`, clear the check-out and release the claim `owner/service` in one write, only when `stage.job` names the Job of the pod.
+The entry point SHALL exit 0 for a result, 1 for a failure whose class a retry cannot help or for a refused provider key, 75 for a failure whose class a retry can help or for a SIGTERM before the time budget ends, and 143 for a SIGTERM after it or a budget that ends during the run. Except for an end that exits 75, it SHALL write `stage.job_result`, clear the check-out and release the claim `owner/service` in one write, only when `stage.job` names the Job of the pod.
 
 #### Scenario: A normal end
 - **WHEN** The Job stages its item and the check-out names the Job.

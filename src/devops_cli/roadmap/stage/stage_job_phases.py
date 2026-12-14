@@ -37,6 +37,7 @@ from pydantic_ai.exceptions import (
     AgentRunError,
     ModelAPIError,
     ModelHTTPError,
+    RunTimedOut,
     UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
@@ -69,7 +70,6 @@ from devops_cli.exceptions import (
     GitHubOperationError,
     GitOperationError,
     RoadmapStageError,
-    RoadmapTimeBudgetError,
 )
 from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
@@ -540,10 +540,6 @@ def prepare_stage_job(
             return ended(
                 deadline_end(store, repo, item, settings.job, windows, kill, now, known=known)
             )
-        except RoadmapTimeBudgetError:
-            return ended(
-                deadline_end(store, repo, item, settings.job, windows, None, now, known=known)
-            )
         except AICredentialsError:
             raise
         except DevOpsCLIError as exc:
@@ -658,7 +654,7 @@ def _ready_workspace(
 
 def _end_of(error: AgentRunError | DevOpsCLIError) -> StageEnd:
     """The end of a run that `error` stopped."""
-    if isinstance(error, RoadmapTimeBudgetError):
+    if isinstance(error, RunTimedOut):
         return StageEnd.TIMEOUT
     if isinstance(error, ModelHTTPError) and spend_limit_error(error.status_code, error.body):
         return StageEnd.SPEND_LIMIT
@@ -789,12 +785,12 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
                         env=env,
                         instructions=instructions,
                         window=task_window("stage"),
-                        deadline=inputs.deadline,
                         log=log,
                     )
                     agent.run_sync(
                         task,
                         usage_limits=UsageLimits(request_limit=None),
+                        timeout=max(0.0, (inputs.deadline - datetime.now(UTC)).total_seconds()),
                     )
             except AttemptKilled as killed:
                 raise AttemptKilled(kill_of(time_budget, killed)) from None

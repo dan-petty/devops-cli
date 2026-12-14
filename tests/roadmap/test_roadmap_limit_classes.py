@@ -337,7 +337,7 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     "CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS": (
         "kept",
-        "the time between the end of the time budget of a stage Job and its deadline, for one more model run and the publish (#5483)",
+        "the time between the end of the time budget of a stage Job and its deadline, for the publish (#5483, #8522)",
     ),
     "CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS": (
         "kept",

@@ -11,7 +11,7 @@ import json
 import os
 import signal
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -39,7 +39,7 @@ from devops_cli.roadmap.stage.stage_job_phases import (
 )
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.github_identity import fail_the_github_lookup
-from tests.support.model_script import ModelScript, say, tool_call
+from tests.support.model_script import Hang, ModelScript, say, tool_call
 from tests.support.roadmap_stage import STAGE_REPO, StageRepo, seed_stageable
 
 if TYPE_CHECKING:
@@ -225,6 +225,25 @@ def test_an_agent_phase_past_its_time_budget_ends_in_timeout_with_no_model_call(
 
     assert outcome is not None
     assert (outcome.end, outcome.requests, script.seen) == (StageEnd.TIMEOUT, 0, [])
+
+
+def test_a_hanging_stage_model_call_ends_in_timeout_with_one_request(
+    store: InMemoryRoadmapStore, stage_repo: StageRepo, tmp_path: Path
+) -> None:
+    """A Coder model call that hangs past the stage deadline stops via pydantic-ai `timeout=` and
+    records the interrupted request (#8522)."""
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+
+    folders = _prepared(store, stage_repo, tmp_path, now=datetime.now(UTC))
+    input_path = folders.work / CONST_ROADMAP_PHASE_INPUT_FILE
+    data = json.loads(input_path.read_text(encoding="utf-8"))
+    data["deadline"] = (datetime.now(UTC) + timedelta(milliseconds=150)).isoformat()
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+
+    outcome = _agent(folders, ModelScript(Hang()))
+
+    assert outcome is not None
+    assert (outcome.end, outcome.requests) == (StageEnd.TIMEOUT, 1)
 
 
 def test_a_sigterm_ends_the_phase_with_its_class_and_no_check_in(

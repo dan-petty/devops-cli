@@ -32,7 +32,6 @@ from devops_cli.exceptions import (
     GitHubOperationError,
     GitOperationError,
     RoadmapStageError,
-    RoadmapTimeBudgetError,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap import run as run_module
@@ -271,26 +270,6 @@ def test_sigterm_after_the_budget_exits_143_records_the_deadline_and_checks_in(
         "1",
     )
     assert _state(folders).end is StageJobExit.DEADLINE
-
-
-def test_a_spent_time_budget_ends_143_with_the_class_timeout_and_no_kill(
-    folders: RunFolders, checked_out: Callable[[InMemoryRoadmapStore], int], stage_repo: StageRepo
-) -> None:
-    store = StoppedStore(RoadmapTimeBudgetError("roadmap.stage.time_budget_seconds is spent"))
-    number = checked_out(store)
-
-    run = _prepare(store, stage_repo, folders, number)
-
-    item = store.item(number)
-    assert item is not None
-    check_in = JobCheckIn.model_validate_json(item.job_record[StageRecordKey.JOB_RESULT])
-    assert (run.exit_code, run.kill, check_in.result, _marks(store, number)) == (
-        StageJobExit.DEADLINE,
-        None,
-        "deadline",
-        [],
-    )
-    assert _record(store, number)["stage.failed_class"] == "timeout"
 
 
 # ── An error stopped the run ──────────────────────────────────────────────────

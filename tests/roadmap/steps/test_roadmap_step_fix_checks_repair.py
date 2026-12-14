@@ -468,3 +468,39 @@ def test_fix_checks_writes_data_gitignore_in_clone_scratch(draft: Draft) -> None
 
     assert result is FixChecksResult.REPAIRED
     assert seen == ["# Automatically created by devops-cli.\n*\n"]
+
+
+def test_prepare_phase_writes_ends_from_step_time_limit_seconds(
+    draft: Draft, tmp_path: Path
+) -> None:
+    """`prepare_round` writes `ends` into `work/input.json` as its start plus
+    `roadmap.implement.step_time_limit_seconds` (#8522)."""
+    from datetime import UTC, datetime, timedelta
+
+    import time_machine
+
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+    from devops_cli.roadmap.steps.fix_checks_phases import AgentInput
+
+    _repo, store, head = draft
+    folders = RunFolders(tmp_path / "run")
+    frozen = datetime(2026, 12, 14, 12, 0, 0, tzinfo=UTC)
+
+    with time_machine.travel(frozen, tick=False):
+        result = prepare_phase(
+            store,
+            get_github_session().client,
+            STAGE_REPO,
+            PULL,
+            head=head,
+            check="Static Analysis",
+            repair=_repair([]),
+            folders=folders,
+        )
+
+    assert result is None
+    inputs = AgentInput.model_validate_json(
+        (folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).read_text(encoding="utf-8")
+    )
+    expected = frozen + timedelta(seconds=load_settings().roadmap.implement.step_time_limit_seconds)
+    assert inputs.ends == expected

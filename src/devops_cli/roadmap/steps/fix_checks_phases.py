@@ -41,10 +41,11 @@ from __future__ import annotations
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from devops_cli.ai.client.factory import task_model_for_item
 from devops_cli.config.constants import (
@@ -204,6 +205,7 @@ class AgentInput(_Model):
     check: str
     log: str
     comments: str = ""
+    ends: AwareDatetime | None = None
 
 
 class _ClaimedError(Exception):
@@ -269,6 +271,9 @@ def prepare_round(
     """The part of `prepare` after the judgment: the checkout, the state file and the inputs of
     the agent. Gives the checkout and the judged round, which `--phase all` keeps in memory, or
     a skipped report when the remote head branch moved past `facts.status.head_sha` (#6359)."""
+    ends = datetime.now(UTC) + timedelta(
+        seconds=load_settings().roadmap.implement.step_time_limit_seconds
+    )
     with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
         folders.make()
         try:
@@ -302,6 +307,7 @@ def prepare_round(
             check=facts.check,
             log=mask_secrets(facts.log),
             comments=comments,
+            ends=ends,
         )
         write_json(folders.work / CONST_ROADMAP_PHASE_INPUT_FILE, inputs)
         return checkout, JudgedRound(
@@ -434,6 +440,7 @@ def agent_phase(folders: RunFolders, repair: Repair, *, install_hooks: bool) -> 
                 row=_TASK,
                 install_hooks=install_hooks,
                 item=inputs.item,
+                ends=inputs.ends,
             )
         )
         outcome = _outcome(report, rebased=bool(inputs.onto))

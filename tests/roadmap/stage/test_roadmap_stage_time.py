@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from types import SimpleNamespace
-from typing import cast
 
 import pytest
 
-from devops_cli.exceptions import GitHubOperationError
 from devops_cli.github.client import JobRunTime
-from devops_cli.roadmap.stage.stage import FalsePremise, _time_premise_of
+from devops_cli.roadmap.failure import FailureClass
+from devops_cli.roadmap.stage.stage import (
+    FalsePremise,
+    StageFailure,
+    _time_premise_of,
+    job_time_decision,
+)
 from devops_cli.roadmap.stage.stage_time import (
     JobTimePremise,
     JobTimeReport,
     job_time_failure,
     job_time_premise,
 )
+from tests.support.fakes.github import GitHubApiFake, github_json
 
 REPO = "dan-petty/devops-cli"
 _BODY = (
@@ -91,40 +95,54 @@ def test_a_mean_over_the_limit_returns_the_item(monkeypatch: pytest.MonkeyPatch)
     assert "328" in result.evidence[0]
 
 
-def test_a_failed_read_is_retried_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _Session:
-        client = object()
+def test_job_time_decision_returns_ci_infra_after_one_listing_request_on_404(
+    github_api: GitHubApiFake,
+) -> None:
+    """A 404 on the workflow runs listing makes one request and returns `ci_infra` (#8522)."""
+    import httpx2
 
-    calls: list[int] = []
+    path = f"/repos/{REPO}/actions/workflows/ci.yml/runs"
 
-    def flaky(*args: object, **kwargs: object) -> JobTimeReport:
-        calls.append(1)
-        if len(calls) == 1:
-            raise GitHubOperationError("the first read failed")
-        return _report(300, 300)
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path == path:
+            return github_json({"message": "Not Found"}, status=404)
+        return None
 
-    monkeypatch.setattr("devops_cli.github.session.get_github_session", lambda: _Session())
-    monkeypatch.setattr("devops_cli.roadmap.stage.stage.check_job_time", flaky)
+    github_api.serve(serve)
 
-    premise_of = _time_premise_of(REPO)
-    assert premise_of is not None
-    assert premise_of(_body_target(_BODY)) is None
-    assert calls == [1, 1]
+    result = job_time_decision(REPO, _body_target(_BODY))  # type: ignore[arg-type]
+
+    assert isinstance(result, StageFailure)
+    assert result.failure_class is FailureClass.CI_INFRA
+    listing_requests = [req for req in github_api.requested if path in req]
+    assert len(listing_requests) == 1
 
 
-def test_a_read_that_fails_twice_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    class _Session:
-        client = object()
+def test_job_time_decision_relies_on_transport_retry_for_502_then_200(
+    github_api: GitHubApiFake,
+) -> None:
+    """A 502 then 200 on the listing retries once in the session transport (#8522)."""
+    import httpx2
 
-    def failing(*args: object, **kwargs: object) -> JobTimeReport:
-        raise GitHubOperationError("the read failed")
+    path = f"/repos/{REPO}/actions/workflows/ci.yml/runs"
+    answers = iter(
+        [
+            github_json({"message": "Bad Gateway"}, status=502),
+            github_json({"total_count": 0, "workflow_runs": []}),
+        ]
+    )
 
-    monkeypatch.setattr("devops_cli.github.session.get_github_session", lambda: _Session())
-    monkeypatch.setattr("devops_cli.roadmap.stage.stage.check_job_time", failing)
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path == path:
+            return next(answers)
+        return None
 
-    premise_of = cast("Callable[[object], FalsePremise | None]", _time_premise_of(REPO))
-    with pytest.raises(GitHubOperationError, match="the read failed"):
-        premise_of(_body_target(_BODY))
+    github_api.serve(serve)
+
+    result = job_time_decision(REPO, _body_target(_BODY))  # type: ignore[arg-type]
+
+    assert len(github_api.waits) == 1
+    assert result is None or isinstance(result, FalsePremise)
 
 
 @pytest.mark.parametrize(

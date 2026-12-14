@@ -21,7 +21,7 @@ seconds after its request, so requests can be in flight together. The fake recor
 it receives, the egress level of each client it answers, the timeouts of each request, the pauses the rate limiter
 asked for and the waits gidgethub's retry hook asked for; neither takes any time.
 
-The fake's contract suite, `tests/test_github_contract.py`, runs each case through the session
+The fake's contract suite, `tests/github/test_github_contract.py`, runs each case through the session
 over the fake and over `RecordedGitHubApi`, which answers with GitHub's own answers, recorded on
 2026-10-19, in the order they were recorded, and fails the test on any request whose method, URL,
 `If-None-Match` or body is not the one recorded next. `serve_github_api` installs either one; the

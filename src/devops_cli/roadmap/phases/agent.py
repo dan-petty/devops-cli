@@ -34,6 +34,7 @@ import time
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -46,7 +47,12 @@ from pydantic_ai.capabilities import (
     Hooks,
     LocalWorkspace,
 )
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    RunTimedOut,
+    UnexpectedModelBehavior,
+    UsageLimitExceeded,
+)
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
@@ -115,6 +121,7 @@ class AgentRequest:
     row: str
     install_hooks: bool
     item: int | None = None
+    ends: datetime | None = None
 
 
 class AgentSpend(BaseModel):
@@ -187,6 +194,7 @@ class _Turn:
 class _HookFailure:
     check: str
     output: str
+    timed_out: bool = False
 
 
 @dataclass
@@ -290,17 +298,28 @@ def environment(checkout: Path, home: Path) -> dict[str, str]:
     return env
 
 
-def pre_commit(checkout: Path, env: dict[str, str], *args: str) -> tuple[int, str]:
+def _seconds_left(ends: datetime | None) -> float | None:
+    """Seconds remaining until `ends`, clamped to 0.0, or None when no end time is set (#8522)."""
+    if ends is None:
+        return None
+    return max(0.0, (ends - datetime.now(UTC)).total_seconds())
+
+
+def pre_commit(
+    checkout: Path, env: dict[str, str], *args: str, limit: float | None = None
+) -> tuple[int, str]:
     """Run `pre-commit <args>` in the checkout: its exit status, and the masked end of its output.
     The child is no `git` client, so it gets no token."""
-    limit = load_settings().roadmap.implement.command_timeout_seconds
+    effective = (
+        float(load_settings().roadmap.implement.command_timeout_seconds) if limit is None else limit
+    )
     try:
         done = run_subprocess(
-            [BIN_PRE_COMMIT, *args], cwd=checkout, env=env, quiet=True, timeout=limit
+            [BIN_PRE_COMMIT, *args], cwd=checkout, env=env, quiet=True, timeout=effective
         )
     except subprocess.TimeoutExpired:
         command = f"{BIN_PRE_COMMIT} {' '.join(args)}"
-        text = MESSAGES.roadmap.agent_command_timeout.format(command=command, seconds=limit)
+        text = MESSAGES.roadmap.agent_command_timeout.format(command=command, seconds=effective)
         return _TIMED_OUT, text
     output = mask_secrets(f"{done.stdout or ''}{done.stderr or ''}").strip()
     return done.returncode, output[-CONST_ROADMAP_IMPLEMENT_HOOK_OUTPUT_CHARS:]
@@ -319,21 +338,39 @@ def trusted_config(checkout: Path, ref: str, folder: Path) -> Path | None:
 
 
 def _hooks_failure(
-    checkout: Path, env: dict[str, str], config: Path | None, base: str
+    checkout: Path,
+    env: dict[str, str],
+    config: Path | None,
+    base: str,
+    *,
+    ends: datetime | None = None,
 ) -> _HookFailure | None:
     """The first stage whose hooks fail on the commits from `base` to `HEAD`, or None."""
     if config is None:
         return None
     # A run reads the files of the checkout, so a change that no commit holds goes first.
     git(checkout, "reset", "--quiet", "--hard", "HEAD", operation=_OPERATION)
+    cmd_limit = float(load_settings().roadmap.implement.command_timeout_seconds)
     for stage in _STAGES:
+        left = _seconds_left(ends)
+        if left is not None and left <= 0:
+            text = MESSAGES.roadmap.agent_command_timeout.format(
+                command=f"{BIN_PRE_COMMIT} {stage}", seconds=0
+            )
+            return _HookFailure(f"{BIN_PRE_COMMIT} {stage}", text, timed_out=True)
+        capped_by_ends = left is not None and left <= cmd_limit
+        limit = min(cmd_limit, left) if left is not None else None
         span = ("--from-ref", base, "--to-ref", "HEAD")
         status, output = pre_commit(
-            checkout, env, "run", "--config", str(config), "--hook-stage", stage, *span
+            checkout, env, "run", "--config", str(config), "--hook-stage", stage, *span, limit=limit
         )
         print_muted(MESSAGES.roadmap.agent_hooks_ran.format(stage=stage, status=status))
         if status != 0:
-            return _HookFailure(f"{BIN_PRE_COMMIT} {stage}", output)
+            return _HookFailure(
+                f"{BIN_PRE_COMMIT} {stage}",
+                output,
+                timed_out=status == _TIMED_OUT and capped_by_ends,
+            )
     return None
 
 
@@ -357,6 +394,7 @@ class _Conversation:
     model: Any
     row: str
     limits: UsageLimits
+    ends: datetime | None = None
     usage: RunUsage = field(default_factory=RunUsage)
     history: list[ModelMessage] = field(default_factory=list[ModelMessage])
     _attempt: Any = field(default=None, init=False, repr=False)
@@ -380,10 +418,13 @@ class _Conversation:
                     message_history=self.history or None,
                     usage=self.usage,
                     usage_limits=self.limits,
+                    timeout=_seconds_left(self.ends),
                     event_stream_handler=drain_events,
                 )
                 self.history = list(result.all_messages())
                 ended = _Turn(last_message=mask_secrets(result.output))
+            except RunTimedOut as exc:
+                ended = _Turn(bounded_text(exc.message), FailureClass.TIMEOUT)
             except UsageLimitExceeded as exc:
                 ended = _Turn(bounded_text(exc.message), FailureClass.LIMIT_REACHED)
             except UnexpectedModelBehavior as exc:
@@ -508,9 +549,23 @@ def _checked(
         if git(request.checkout, "rev-list", "--count", span, operation=_OPERATION) == "0":
             update = {"reason": texts.agent_no_commit, "failure": FailureClass.NO_CHANGE_IN_FIX}
             return report.model_copy(update=update)
-        failed = _hooks_failure(request.checkout, env, config, request.base)
+        if request.ends is not None and (_seconds_left(request.ends) or 0.0) <= 0:
+            text = MESSAGES.roadmap.agent_command_timeout.format(
+                command=f"{BIN_PRE_COMMIT} run", seconds=0
+            )
+            return report.model_copy(update={"reason": text, "failure": FailureClass.TIMEOUT})
+        failed = _hooks_failure(request.checkout, env, config, request.base, ends=request.ends)
         if failed is None:
             return report
+        if failed.timed_out:
+            return report.model_copy(
+                update={
+                    "reason": failed.output,
+                    "failure": FailureClass.TIMEOUT,
+                    "check": failed.check,
+                    "log": failed.output,
+                }
+            )
         if used == rounds:
             return report.model_copy(
                 update={
@@ -542,15 +597,31 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
         warnings = repository_warnings(request.checkout, has_hooks=config is not None)
         for warning in warnings:
             print_muted(warning, safe=True)
+        left = _seconds_left(request.ends)
+        if left is not None and left <= 0:
+            text = texts.agent_command_timeout.format(
+                command=f"{BIN_PRE_COMMIT} install --install-hooks", seconds=0
+            )
+            return AgentReport(reason=text, failure=FailureClass.TIMEOUT, warnings=warnings)
         if (
             request.install_hooks
             and (request.checkout / CONST_PRE_COMMIT_CONFIG_FILENAME).is_file()
         ):
-            status, output = pre_commit(request.checkout, env, "install", "--install-hooks")
+            cmd_limit = float(load_settings().roadmap.implement.command_timeout_seconds)
+            capped_by_ends = left is not None and left <= cmd_limit
+            limit = min(cmd_limit, left) if left is not None else None
+            status, output = pre_commit(
+                request.checkout, env, "install", "--install-hooks", limit=limit
+            )
             if status != 0:
+                failure = (
+                    FailureClass.TIMEOUT
+                    if status == _TIMED_OUT and capped_by_ends
+                    else FailureClass.CI_INFRA
+                )
                 return AgentReport(
                     reason=texts.agent_hooks_install_failed.format(output=output),
-                    failure=FailureClass.CI_INFRA,
+                    failure=failure,
                     warnings=warnings,
                 )
         log = _ToolLog()
@@ -559,6 +630,7 @@ def run_agent(model: Any, request: AgentRequest, *, window: int) -> AgentReport:
             model,
             request.row,
             usage_limits(load_settings().roadmap.implement),
+            ends=request.ends,
         )
         task = "\n\n".join([request.task, *warnings])
         # The spend ledger adds the cost of each request to the attempt context (#9645).
