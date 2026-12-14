@@ -829,3 +829,102 @@ def test_outcome_fit_cli_dry_run_sends_no_request(monkeypatch: pytest.MonkeyPatc
     assert called == []
     assert "outcome-fit" in res.output
     assert "/repos/acme/widgets/pulls" in res.output
+
+
+def test_fetch_outcome_fit_jobs_and_helpers_read_loki_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Cover Loki decision/outcome parsing, registry helpers, and `run_outcome_fit` seams (#9117)."""
+    from datetime import timedelta
+
+    from devops_cli.k8s.logql import LogEntry
+    from devops_cli.roadmap.outcome_fit import SoftCapDefaults
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    assert isinstance(step_mod._registry_cuts_paths(), dict)
+    assert isinstance(step_mod._points_by_job(), dict)
+    assert step_mod._extract_decision_text('{"message": " decision ok "}') == "decision ok"
+    assert step_mod._extract_decision_text("{not-json") == "{not-json"
+    assert step_mod._extract_decision_text("plain line") == "plain line"
+
+    recent_ts = str(int((NOW - timedelta(days=2)).timestamp() * 1e9))
+    older_ts = str(int((NOW - timedelta(days=20)).timestamp() * 1e9))
+    sample_decs, sample_outs = _labelled_pairs("brain.reference_relevance", pos=1, neg=1)
+    dec_recent = sample_decs[0].line()
+    dec_old = sample_decs[1].line()
+    out_recent = sample_outs[0].line()
+    entries = [
+        LogEntry(timestamp=recent_ts, line=json.dumps({"message": dec_recent})),
+        LogEntry(timestamp=older_ts, line=dec_old),
+        LogEntry(timestamp=recent_ts, line=out_recent),
+        LogEntry(timestamp=recent_ts, line="unrelated log line"),
+    ]
+    monkeypatch.setattr(
+        step_mod,
+        "fetch_daily_snapshots",
+        lambda repo, url, now=None: {"brain": _daily_snapshots(3, attempts=40, successes=34)},
+    )
+    monkeypatch.setattr(step_mod, "read_loki_window", lambda *a, **kw: entries)
+
+    jobs = step_mod.fetch_outcome_fit_jobs("acme/widgets", "http://loki.test:3100", now=NOW)
+    assert list(jobs) == ["brain"]
+    assert len(jobs["brain"].decisions_28d) == 2
+    assert len(jobs["brain"].decisions_14d) == 1
+    assert len(jobs["brain"].outcomes_28d) == 1
+    assert len(jobs["brain"].outcomes_14d) == 1
+
+    # Cover `run_outcome_fit` dry_run, jobs=, loki_reader=, and pull_writer= branches.
+    dry = step_mod.run_outcome_fit("acme/widgets", loki_url="http://loki.test:3100", dry_run=True)
+    assert dry.dry_run is True
+
+    defaults_path = tmp_path / "soft.json"
+    defaults_path.write_text(SoftCapDefaults(signals={}).model_dump_json(), encoding="utf-8")
+    writer = _FakePullWriter()
+    res_jobs = step_mod.run_outcome_fit(
+        "acme/widgets",
+        jobs=jobs,
+        confirm=True,
+        pull_writer=writer,
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        now=NOW,
+    )
+    assert res_jobs.held_jobs == ("brain",)
+    res_reader = step_mod.run_outcome_fit(
+        "acme/widgets",
+        loki_url="http://loki.test:3100",
+        loki_reader=lambda r, u, at: jobs,
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        now=NOW,
+    )
+    assert res_reader.held_jobs == ("brain",)
+
+
+def test_outcome_fit_cli_exclusive_flags_and_error_handling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--dry-run` + `--confirm` and `DevOpsCLIError` both exit 1 cleanly (#9117)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    runner = CliRunner()
+    res_both = runner.invoke(
+        roadmap_app,
+        ["step", "outcome-fit", "--repo", "acme/widgets", "--dry-run", "--confirm"],
+    )
+    assert res_both.exit_code == 1
+
+    def _boom(*args: object, **kwargs: object) -> object:
+        raise DevOpsCLIError("loki unavailable")
+
+    monkeypatch.setattr(step_mod, "run_outcome_fit", _boom)
+    res_err = runner.invoke(
+        roadmap_app,
+        ["step", "outcome-fit", "--repo", "acme/widgets", "--loki-url", "http://loki.test:3100"],
+    )
+    assert res_err.exit_code == 1
+    assert "loki unavailable" in res_err.output
