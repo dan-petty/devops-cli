@@ -21,7 +21,7 @@ When `run_subprocess` gets `private_tmpdir=True`, the default process runner SHA
 
 ### Requirement: The stop of the recorded children removes the open private folders
 
-`stop_children()` SHALL remove each private `TMPDIR` folder of a call that has not ended, after it stops the recorded children. It SHALL remove them also when it finds no live child. `SigtermExport` runs this stop on a thread and waits for it for the stop grace. So a SIGTERM SHALL remove the folder of each child that ends in that grace, before the process ends.
+`stop_children()` SHALL remove each private `TMPDIR` folder of a call that has not ended, after it stops the recorded children. It SHALL remove them also when it finds no live child. `SigtermExport` runs this stop on a thread and waits for it for the stop grace. So when every recorded child ends in that grace, a SIGTERM SHALL remove the open folders before the process ends.
 
 #### Scenario: SIGTERM of a devops-cli process removes the folder of its child
 

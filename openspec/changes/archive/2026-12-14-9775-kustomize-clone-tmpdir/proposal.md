@@ -12,7 +12,7 @@ On 2026-12-13 the devcontainer disk was full: `/tmp` held 9,170 such folders (17
 ## What Changes
 
 - `run_subprocess` and the `ProcessRunner` protocol get the option `private_tmpdir`. The default runner then makes a folder with the prefix `CONST_CHILD_TMPDIR_PREFIX` in the temporary folder of the process, just before a real child start. The child gets `TMPDIR` set to that folder. The runner removes the folder when the call ends: after a normal exit, a non-zero exit, a timeout, a Ctrl+C or another error. A dry-run plan makes no folder.
-- The stop of the recorded children (`stop_children`, which `SigtermExport` calls) removes each private folder of a call that has not ended, after it stops the children. So a SIGTERM of devops-cli removes the folder of each child that ends in the stop grace. A child that outlives the grace keeps its folder (#9816).
+- The stop of the recorded children (`stop_children`, which `SigtermExport` calls) removes each private folder of a call that has not ended, after it stops the children. So when every recorded child ends in the stop grace, a SIGTERM of devops-cli removes the folders. When a child outlives the grace, the folders stay (#9816).
 - These children run with `private_tmpdir=True`: the `kubectl kustomize` build of `build_manifest_path` and `render_manifest_path` (`k8s/template.py`), `kustomize build`, `kubectl diff -k` and `kubectl apply -k` of `devops kustomize`, the `kubectl apply -k` and `kubectl delete -k` calls of `deploy-stack` and `teardown-stack` (through `_run_cmd` of `commands/k8s/cluster_runtime.py`), and each tool of the direct tool executor (`security/tool_executor.py`). The sandbox executor keeps the `TMPDIR` of its sandbox, which is on its own tmpfs.
 - The hook `kubeconform` of `.pre-commit-config.yaml` runs `kubectl kustomize k8s/devops` with `TMPDIR` set to a `mktemp -d` folder. A trap removes the folder on EXIT. Each signal trap exits with 129, 130 or 143, so a stopped hook fails and removes its folder.
 - `ProcessFake` records `private_tmpdir` in each `ProcessCall`.
@@ -45,7 +45,7 @@ These are the acceptance criteria of #9775. The tasks and tests below map each o
 - Configuration: the hook `kubeconform` of `.pre-commit-config.yaml`. The file is in `_skip_if_exists` of the Copier template, so the template does not write it again.
 - Documents: `ARCHITECTURE.md`.
 - A child with `private_tmpdir=True` can no longer leave a file in the shared temporary folder for a later run. No caller reads such a file: each site captures the output of the child or writes to a path that the user gives. `kubectl diff -k` keeps its `LIVE-<n>` and `MERGED-<n>` folders only while it runs.
-- A SIGKILL or a SIGHUP of devops-cli still leaves its private folders. Their prefix names devops-cli as the owner.
+- A SIGKILL or a SIGHUP of devops-cli still leaves its private folders. So does a SIGTERM when a child outlives the stop grace (#9816). Their prefix names devops-cli as the owner.
 - The change fits one pull request.
 
 ## Feasibility
