@@ -341,10 +341,21 @@ repos:
 
       # kubeconform validates the rendered product base against the OpenAPI schemas and the CRD
       # catalog at a pinned commit (#5084). A kind with no schema fails the hook. `pass_filenames`
-      # is off: the check reads the render of `k8s/devops`, not the files of a commit.
+      # is off: the check reads the render of `k8s/devops`, not the files of a commit. kubectl
+      # clones each remote base into `TMPDIR` and keeps the clone when a signal stops it, so the
+      # render gets a folder of its own, which the EXIT trap removes. Each signal trap exits, so a
+      # stopped hook fails and does not go on (#9775).
       - id: kubeconform
         name: kubeconform (rendered product base k8s/devops)
-        entry: sh -c 'kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -'
+        entry: sh -c
+        args:
+          - |
+            d=$(mktemp -d) || exit 1
+            trap 'rm -rf "$d"' EXIT
+            trap 'exit 129' HUP
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -
         language: unsupported
         files: ^k8s/
         pass_filenames: false

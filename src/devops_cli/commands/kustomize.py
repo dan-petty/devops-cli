@@ -47,7 +47,11 @@ def build(
     if output:
         cmd += ["--output", output]
     run_subprocess(
-        cmd, check=True, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, capture_output=False
+        cmd,
+        check=True,
+        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+        capture_output=False,
+        private_tmpdir=True,
     )
 
 
@@ -68,7 +72,9 @@ def diff(
 
     target = validate_path(path)
     cmd = build_kubectl_cmd(["diff", "-k", str(target)])
-    run_subprocess(cmd, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, capture_output=False)
+    run_subprocess(
+        cmd, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, capture_output=False, private_tmpdir=True
+    )
 
 
 @app.command(help=HELP.kustomize.apply)
@@ -129,5 +135,9 @@ def apply(
         k_args.extend(["--namespace", namespace])
     cmd = build_kubectl_cmd(k_args)
     run_subprocess(
-        cmd, check=True, timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS, capture_output=False
+        cmd,
+        check=True,
+        timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
+        capture_output=False,
+        private_tmpdir=True,
     )

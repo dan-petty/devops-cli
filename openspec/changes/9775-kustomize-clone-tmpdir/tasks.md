@@ -26,23 +26,23 @@ Kind: behavior.
 
 Kind: behavior.
 
-- [ ] 2.1 Add the failing tests. `tests/k8s/test_k8s_template.py`: the `kubectl kustomize` call of `build_manifest_path` has `private_tmpdir=True`. `tests/commands/test_kustomize.py`: the children of `devops kustomize build`, `diff` and `apply` have it. `tests/commands/k8s/test_k8s.py`: each `kubectl apply -k` and `kubectl delete -k` call of `deploy-stack` and `teardown-stack` has it. `tests/security/test_scanner_tool_executor.py`: the direct executor call has it and the sandbox executor call does not.
+- [x] 2.1 Add the failing tests. `tests/k8s/test_k8s_template.py`: the `kubectl kustomize` call of `build_manifest_path` has `private_tmpdir=True`. `tests/commands/test_kustomize.py`: the children of `devops kustomize build`, `diff` and `apply` have it. `tests/commands/k8s/test_k8s.py`: each `kubectl apply -k` and `kubectl delete -k` call of `deploy-stack` and `teardown-stack` has it. `tests/security/test_scanner_tool_executor.py`: the direct executor call has it and the sandbox executor call does not.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s/test_k8s_template.py tests/commands/test_kustomize.py tests/commands/k8s/test_k8s.py tests/security/test_scanner_tool_executor.py`
-- [ ] 2.2 Pass `private_tmpdir=True` in `_build_kustomize_dir` of `src/devops_cli/k8s/template.py`, in `build`, `diff` and `apply` of `src/devops_cli/commands/kustomize.py`, in `_start` of `src/devops_cli/security/tool_executor.py` for the direct executor, and through a new `private_tmpdir` parameter of `_run_cmd` (`src/devops_cli/commands/k8s/cluster_runtime.py`) for the `-k` calls of `src/devops_cli/commands/k8s/stack_lifecycle.py`.
+- [x] 2.2 Pass `private_tmpdir=True` in `_build_kustomize_dir` of `src/devops_cli/k8s/template.py`, in `build`, `diff` and `apply` of `src/devops_cli/commands/kustomize.py`, in `_start` of `src/devops_cli/security/tool_executor.py` for the direct executor, and through a new `private_tmpdir` parameter of `_run_cmd` (`src/devops_cli/commands/k8s/cluster_runtime.py`) for the `-k` calls of `src/devops_cli/commands/k8s/stack_lifecycle.py`.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/k8s tests/commands/test_kustomize.py tests/commands/k8s tests/security tests/sandbox tests/ai/test_tool_executor_contract.py tests/github/onboard`
 
 ## 3. The hook kubeconform removes its folder
 
 Kind: other.
 
-- [ ] 3.1 Change the entry of the hook `kubeconform` in `.pre-commit-config.yaml`: make `d=$(mktemp -d)`, set `trap 'rm -rf "$d"' EXIT`, `trap 'exit 129' HUP`, `trap 'exit 130' INT` and `trap 'exit 143' TERM`, and run `TMPDIR="$d" kubectl kustomize k8s/devops`.
+- [x] 3.1 Change the entry of the hook `kubeconform` in `.pre-commit-config.yaml`: make `d=$(mktemp -d)`, set `trap 'rm -rf "$d"' EXIT`, `trap 'exit 129' HUP`, `trap 'exit 130' INT` and `trap 'exit 143' TERM`, and run `TMPDIR="$d" kubectl kustomize k8s/devops`.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files`
 
 ## 4. The architecture document names the private TMPDIR
 
 Kind: other.
 
-- [ ] 4.1 Add a bullet "Private TMPDIR" to section 3 of `ARCHITECTURE.md`: the option, the prefix, the removal at the end of the call and at the stop, and the children that use it.
+- [x] 4.1 Add a bullet "Private TMPDIR" to section 3 of `ARCHITECTURE.md`: the option, the prefix, the removal at the end of the call and at the stop, and the children that use it.
   - Verification: `$ git grep -n -F "private_tmpdir" ARCHITECTURE.md`
   - Verification: `$ uv run devops docs check`
 
