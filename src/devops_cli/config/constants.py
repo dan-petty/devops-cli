@@ -2127,9 +2127,10 @@ CONST_EXIT_TEMPFAIL: int = 75
 CONST_EXIT_COMMAND_NOT_FOUND: int = 127
 CONST_CHILD_TMPDIR_PREFIX: Final[str] = "devops-child-tmp-"
 """The name prefix of the `TMPDIR` folder that the process runner makes for a child with
-`private_tmpdir` (#9775). A folder with this prefix that outlives its devops-cli process was left
-by a SIGKILL or a SIGHUP of that process, or by a SIGTERM when a child outlived the stop grace
-(#9816)."""
+`private_tmpdir` (#9775). A folder with this prefix can outlive its devops-cli process. A SIGKILL
+or a SIGHUP of that process leaves it, and so does a second SIGTERM during the stop of an attempt
+(`sigterm_raises`). A SIGKILL can come before the SIGTERM handler ends, for example from a parent
+devops that stops this process."""
 # `fnmatch` patterns of the upper-case keys that `build_subprocess_env` refuses from a caller
 # (#2205, #2429). Sources: the page above each family, and the sudo env_delete list.
 CONST_CODE_LOADING_ENV_PATTERNS: Final[tuple[str, ...]] = (
@@ -2839,6 +2840,32 @@ CONST_TF_DRIFT_IGNORED_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = Mapping
         "registry.terraform.io/integrations/github": frozenset({"etag"}),
     }
 )
+# The refresh drift that `devops tf drift` and the drift check of `devops tf converge` do not count
+# for one resource type of a provider: for each pair of a provider and a resource type, the
+# attributes that can change alone. The rule reads this mapping with the provider mapping above, and
+# it ignores an entry when the union of the two sets holds each changed attribute. The provider
+# integrations/github (v6.13.0) keeps `vulnerability_alerts` on `github_repository` as a deprecated
+# and computed copy of the setting that `github_repository_vulnerability_alerts` manages. Each
+# refresh reads the alerts endpoint and sets the copy. A refresh-only plan writes no state, so the
+# copy stays stale after the alerts resource turns the setting on. The provider ignores the
+# deprecated `ignore_vulnerability_alerts_during_read` (integrations/terraform-provider-github#3039).
+# Delete the `vulnerability_alerts` entry when a provider release of integrations/github removes the
+# deprecated attribute `vulnerability_alerts` from `github_repository` (#3039, milestone v7.0.0) and
+# the Renovate update to that release in dan-petty/homelab reaches it. Then a
+# `github-settings-drift` run must exit 0 and list no ignored `vulnerability_alerts` entry (#9821).
+# #9771 deletes the `etag` entry of the provider mapping above, and it keeps this entry.
+CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES: Final[Mapping[tuple[str, str], frozenset[str]]] = (
+    MappingProxyType(
+        {
+            ("registry.opentofu.org/integrations/github", "github_repository"): frozenset(
+                {"vulnerability_alerts"}
+            ),
+            ("registry.terraform.io/integrations/github", "github_repository"): frozenset(
+                {"vulnerability_alerts"}
+            ),
+        }
+    )
+)
 
 # ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
 # Default roots that `devops tf converge` runs on, each with the repository that holds it.
@@ -3285,6 +3312,8 @@ CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
 CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
 CONST_RAG_RRF_K: Final[int] = 61
 CONST_RAG_MAX_TOP_K: Final[int] = 100
+# Maximum characters of each fused candidate sent to the gateway cross-encoder reranker (#4972).
+CONST_RAG_RERANK_MAX_DOC_CHARS: Final[int] = 2400
 
 # The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
 # of the request, so a facet that returns this many values may hold more. It is far above the
@@ -4291,11 +4320,12 @@ CONST_ROADMAP_PAGES_HEALTH_LYCHEE_MAX_RETRIES: Final[int] = 2
 CONST_ROADMAP_PAGES_HEALTH_LYCHEE_RUN_TIMEOUT_SECONDS: Final[float] = 900.0
 # The most bytes that `publish` reads of the patch and of each JSON output of the agent phase.
 CONST_ROADMAP_PHASE_PATCH_MAX_BYTES: Final[int] = 16 * 1024 * 1024
-# The folder of the data folder that holds the run folders of `fix-checks --phase all` only
-# (#6601). On the runner Job of the three containers, the run folder is `/run/roadmap` (volume
-# `run`), and the clone is in its `work/` (#3700). The fetch of publish goes to `/tmp` (#6743).
+# The folder of the data folder that holds the scratch run folders of `fix-checks`
+# (#6601, #8540). On the runner Job of the three containers, the run folder is `/run/roadmap`
+# (volume `run`), and the clone is in its `work/` (#3700). The fetch of publish goes to `/tmp`
+# (#6743).
 CONST_ROADMAP_FIX_CHECKS_RUNS_DIR: Final[str] = "roadmap/fix-checks-runs"
-# The folder of the data folder that holds the run folders of `implement --phase all` (#3702).
+# The folder of the data folder that holds scratch run folders of `implement` (#3702, #8540).
 CONST_ROADMAP_IMPLEMENT_RUNS_DIR: Final[str] = "roadmap/implement-runs"
 CONST_ROADMAP_STAGE_RUNS_DIR: Final[str] = "roadmap/stage-runs"
 """The folder, in the data folder, of the run folders of the stage write: the clone of `prepare`, the

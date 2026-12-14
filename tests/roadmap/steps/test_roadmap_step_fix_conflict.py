@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,7 +46,6 @@ from devops_cli.roadmap.steps.fix_conflict import (
     is_generated_docs_path,
     is_lockfile_path,
     is_release_path,
-    run_fix_conflict,
 )
 from devops_cli.roadmap.stores.store import FixConflictRecordKey, ImplementRecordKey
 from tests.support.fakes.model import ModelFake
@@ -60,6 +60,42 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 REPO = "example/project"
 BOT_USER = "devops-cli-service[bot]"
 BOT_EMAIL = "bot@example.com"
+
+
+def run_fix_conflict(
+    store: Any,
+    repo: str,
+    pull: int,
+    *,
+    head: str | None = None,
+    confirm: bool = False,
+    model: Any = None,
+    model_loader: Any = None,
+    window: int | None = None,
+) -> FixConflictReport:
+    """Delegate plan mode to `fix_conflict.run_fix_conflict` and drive confirmed mode through
+    `prepare_phase`, `agent_phase`, and `publish_phase` (#8540)."""
+    if not confirm:
+        return fix_conflict.run_fix_conflict(store, repo, pull, head=head, confirm=False)
+    client = fix_conflict.get_github_session().client
+    with tempfile.TemporaryDirectory(prefix="devops-fix-conflict-test-") as root:
+        folders = RunFolders(Path(root))
+        prepared = fix_conflict_phases.prepare_phase(
+            store, client, repo, pull, head=head, folders=folders
+        )
+        if prepared is not None:
+            return prepared
+        if model is None and model_loader is None and window is None:
+            fix_conflict_phases.agent_phase(folders)
+        else:
+            fix_conflict_phases.agent_phase(
+                folders, model=model, model_loader=model_loader, window=window
+            )
+        published = fix_conflict_phases.publish_phase(
+            store, client, folders, repo=repo, pull=pull, head=head
+        )
+        assert published is not None
+        return published
 
 
 @pytest.fixture(autouse=True)

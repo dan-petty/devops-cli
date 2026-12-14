@@ -123,6 +123,8 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_CHUNK_SIZE,
     DEFAULT_RAG_DATA_DIR,
     DEFAULT_RAG_EMBEDDING_MODEL,
+    DEFAULT_RAG_RERANK_CANDIDATES,
+    DEFAULT_RAG_RERANK_MODEL,
     DEFAULT_RAG_TOP_K,
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
@@ -144,6 +146,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_MODE,
     DEFAULT_ROADMAP_DECISIONS,
     DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
+    DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
     DEFAULT_ROADMAP_ERROR_BUDGET_MODE,
     DEFAULT_ROADMAP_EVALUATE,
     DEFAULT_ROADMAP_EVALUATE_SAMPLE,
@@ -817,6 +820,15 @@ class AIRAGConfig(BaseModel):
         description="Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks",
         default=DEFAULT_RAG_CHUNK_OVERLAP,
         ge=0,
+    )
+    rerank_model: Annotated[str, Variable()] = Field(
+        description="Cross-encoder model name sent to the AI gateway /v1/rerank endpoint",
+        default=DEFAULT_RAG_RERANK_MODEL,
+    )
+    rerank_candidates: Annotated[int, Variable()] = Field(
+        description="Maximum number of fused RAG candidates sent to the gateway cross-encoder reranker",
+        default=DEFAULT_RAG_RERANK_CANDIDATES,
+        gt=0,
     )
 
 
@@ -2464,6 +2476,14 @@ class RoadmapDocsAuditConfig(BaseModel):
         ),
         default=DEFAULT_ROADMAP_DOCS_AUDIT_MODE,
     )
+    prose_claim_limit: Annotated[int, Variable()] = Field(
+        description=(
+            "Maximum number of prose-only documentation claims evaluated per docs-audit run "
+            "through the `docs.prose_claim` decision point; the window rotates weekly (#8648)"
+        ),
+        default=DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT,
+        ge=1,
+    )
 
 
 class RoadmapUsageErrorsConfig(BaseModel):
@@ -2785,7 +2805,7 @@ class DataConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     dir: Annotated[Path, Variable()] = Field(
-        description="Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and a `devops review` command)",
+        description="Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and for a command under `devops review`, `devops ai review` or `devops roadmap review`)",
         default_factory=lambda: DEFAULT_DATA_DIR,
     )
     analysis_dir: Annotated[Path, Variable()] = Field(

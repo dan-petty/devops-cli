@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, get_type_hints
 from urllib.parse import urlencode
@@ -1201,3 +1203,318 @@ def test_docs_audit_unit_name_depends_on_repository_alone_and_rejects_head() -> 
     assert unit.name == RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")
     with pytest.raises(TypeError, match="head"):
         docs_audit_module.docs_audit_unit(REPO, head="abcdef1234567890")
+
+
+def _stub_prose_claim_registry(band: Any, calls: list[dict[str, Any]]) -> Any:
+    """Build a test Registry whose `docs.prose_claim` point returns `band` without a model call."""
+    from devops_cli.roadmap.decision_point import DecisionPoint, Registry
+    from devops_cli.roadmap.decision_step import Band
+    from devops_cli.roadmap.steps.docs_audit_prose_claim import (
+        CUTS_FILE,
+        POINT_NAME,
+        PROSE_CLAIM_POINT,
+    )
+
+    def _rule(state: dict[str, Any]) -> Band:
+        calls.append(dict(state))
+        return band
+
+    stub = DecisionPoint(
+        name=POINT_NAME,
+        questions={},
+        evidence=PROSE_CLAIM_POINT.evidence,
+        bands=PROSE_CLAIM_POINT.bands,
+        cuts=CUTS_FILE,
+        rule=_rule,
+        requires_fit_bar=False,
+    )
+    return Registry((stub,))
+
+
+def test_prose_claim_registry_lookup_and_fit_bar_refusal(tmp_path: Path) -> None:
+    """`docs.prose_claim` registers bands `continue`, `review`, `flag` with 0-case start cuts and refuses mode `on` (#8648)."""
+    from pydantic import ValidationError as PydanticValidationError
+
+    from devops_cli.config.constants import CONST_ROADMAP_DECISION_POINT_MAX_SERIES
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_registry import REGISTRY
+    from devops_cli.roadmap.decision_step import Band
+    from devops_cli.roadmap.decision_table import FIT_BAR_POINTS, POINT_CUTS
+
+    point = REGISTRY.point("docs.prose_claim")
+    assert set(point.bands) == {Band.CONTINUE, Band.REVIEW, Band.FLAG}
+    assert "docs.prose_claim" in POINT_CUTS
+    assert "docs.prose_claim" in FIT_BAR_POINTS
+    assert point.thresholds().cases == 0
+    assert REGISTRY.series_count <= CONST_ROADMAP_DECISION_POINT_MAX_SERIES
+
+    with pytest.raises(PydanticValidationError, match="30"):
+        Settings(roadmap={"decisions": {"docs.prose_claim": "on"}})
+
+    shadow_settings = Settings(roadmap={"decisions": {"docs.prose_claim": "shadow"}})
+    assert shadow_settings.roadmap.decisions == {"docs.prose_claim": "shadow"}
+
+
+def test_prose_claim_modes_bands_and_code_span_skip(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Mode `on` reports `flag` only; `shadow` logs a decision record only; `off` and code-span claims make 0 calls (#8648)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_step import Band
+    from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
+
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "# Demo\n\n"
+        "Automatic certificate renewal runs on every startup.\n"
+        "Configure `CERT_RENEW_DAYS` before deploying.\n",
+        encoding="utf-8",
+    )
+
+    def _settings(mode: str) -> Settings:
+        settings = Settings()
+        object.__setattr__(settings.roadmap, "decisions", {"docs.prose_claim": mode})
+        return settings
+
+    # Mode on + flag -> exactly 1 possible missing implementation group; code-span line skipped
+    flag_calls: list[dict[str, Any]] = []
+    flag_groups = collect_claim_groups(
+        REPO,
+        tmp_path,
+        ("README.md",),
+        settings=_settings("on"),
+        registry=_stub_prose_claim_registry(Band.FLAG, flag_calls),
+    )
+    prose_groups = [g for g in flag_groups if g.check == "prose-claim"]
+    assert len(flag_calls) == 1
+    assert flag_calls[0]["path"] == "README.md"
+    assert flag_calls[0]["line"] == 3
+    assert len(prose_groups) == 1
+    assert "possible missing implementation" in prose_groups[0].title.lower()
+
+    # Mode on + continue / review -> 0 prose groups
+    for band in (Band.CONTINUE, Band.REVIEW):
+        calls: list[dict[str, Any]] = []
+        groups = collect_claim_groups(
+            REPO,
+            tmp_path,
+            ("README.md",),
+            settings=_settings("on"),
+            registry=_stub_prose_claim_registry(band, calls),
+        )
+        assert len(calls) == 1
+        assert [g for g in groups if g.check == "prose-claim"] == []
+
+    # Mode shadow + flag -> 0 prose groups, 1 decision record logged
+    caplog.clear()
+    shadow_calls: list[dict[str, Any]] = []
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.decision_point"):
+        shadow_groups = collect_claim_groups(
+            REPO,
+            tmp_path,
+            ("README.md",),
+            settings=_settings("shadow"),
+            registry=_stub_prose_claim_registry(Band.FLAG, shadow_calls),
+        )
+    assert len(shadow_calls) == 1
+    assert [g for g in shadow_groups if g.check == "prose-claim"] == []
+    assert any("docs.prose_claim" in rec.getMessage() for rec in caplog.records)
+
+    # Mode off -> 0 calls
+    off_calls: list[dict[str, Any]] = []
+    off_groups = collect_claim_groups(
+        REPO,
+        tmp_path,
+        ("README.md",),
+        settings=_settings("off"),
+        registry=_stub_prose_claim_registry(Band.FLAG, off_calls),
+    )
+    assert off_calls == []
+    assert [g for g in off_groups if g.check == "prose-claim"] == []
+
+
+def test_prose_claim_evidence_builder_includes_location_text_and_code_evidence(
+    tmp_path: Path,
+) -> None:
+    """Evidence for `README.md` line 12 names `README.md`, `12`, claim text, and extracted code matches (#8648)."""
+    from devops_cli.roadmap.finding_issues import FindingCategory, FindingKind
+    from devops_cli.roadmap.steps.docs_audit_prose_claim import (
+        PROSE_CLAIM_POINT,
+        ProseClaim,
+        build_prose_claim_evidence,
+    )
+
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "renew.py").write_text(
+        "def renew_certificate():\n    return True\n", encoding="utf-8"
+    )
+    claim = ProseClaim(
+        rel_path="README.md",
+        line=12,
+        text="Automatic certificate renewal runs on startup.",
+        kind=FindingKind.DOCS,
+        category=FindingCategory.STALE_DOCS,
+        proposed_fix="Update README.",
+    )
+
+    evidence = build_prose_claim_evidence(claim, tmp_path)
+    digest = PROSE_CLAIM_POINT.evidence(evidence)
+
+    assert digest["path"] == "README.md"
+    assert digest["line"] == 12
+    assert "Automatic certificate renewal" in digest["claim"]
+    assert "src/renew.py:1:def renew_certificate():" in digest["code_evidence"]
+
+
+def test_prose_claim_window_limit_and_iso_week_rotation(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`prose_claim_limit=2` caps calls and logs outside count; 3 consecutive ISO weeks cover 5 claims (#8648)."""
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap.decision_step import Band
+    from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
+
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# demo Specification\n\n"
+        "### Requirement: First\nFirst behavior runs automatically at startup.\n\n"
+        "### Requirement: Second\nSecond behavior validates every incoming request.\n\n"
+        "### Requirement: Third\nThird behavior exports weekly summary metrics.\n",
+        encoding="utf-8",
+    )
+
+    settings = Settings()
+    object.__setattr__(settings.roadmap, "decisions", {"docs.prose_claim": "on"})
+    settings.roadmap.docs_audit.prose_claim_limit = 2
+
+    calls: list[dict[str, Any]] = []
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.steps.docs_audit_prose_claim"):
+        collect_claim_groups(
+            REPO,
+            tmp_path,
+            (),
+            settings=settings,
+            now=datetime(2026, 12, 14, 12, 0, tzinfo=UTC),
+            registry=_stub_prose_claim_registry(Band.CONTINUE, calls),
+        )
+    assert len(calls) == 2
+    assert any("1 claim(s) outside window" in rec.getMessage() for rec in caplog.records)
+
+    # Five prose-only claims across 3 consecutive ISO weeks + same-week stability
+    (spec_dir / "spec.md").write_text(
+        "# demo Specification\n\n"
+        "### Requirement: One\nClaim one checks automated rotation.\n\n"
+        "### Requirement: Two\nClaim two verifies backup integrity.\n\n"
+        "### Requirement: Three\nClaim three compacts old audit logs.\n\n"
+        "### Requirement: Four\nClaim four exports daily error totals.\n\n"
+        "### Requirement: Five\nClaim five alerts on stalled workers.\n",
+        encoding="utf-8",
+    )
+
+    week1_mon = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+    week1_wed = datetime(2026, 12, 16, 15, 0, tzinfo=UTC)
+    week2_mon = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+    week3_mon = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)
+
+    def _seen_for(when: datetime) -> list[str]:
+        seen: list[dict[str, Any]] = []
+        collect_claim_groups(
+            REPO,
+            tmp_path,
+            (),
+            settings=settings,
+            now=when,
+            registry=_stub_prose_claim_registry(Band.CONTINUE, seen),
+        )
+        return [entry["claim"] for entry in seen]
+
+    w1_a = _seen_for(week1_mon)
+    w1_b = _seen_for(week1_wed)
+    w2 = _seen_for(week2_mon)
+    w3 = _seen_for(week3_mon)
+
+    assert w1_a == w1_b
+    assert len(set(w1_a) | set(w2) | set(w3)) == 5
+
+
+def test_prose_claim_dry_run_makes_zero_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`run_docs_audit(..., dry_run=True)` records zero calls to `docs.prose_claim` (#8648)."""
+    from devops_cli.roadmap import decision_registry
+    from devops_cli.roadmap.decision_step import Band
+
+    assert docs_audit_module is not None
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(decision_registry, "REGISTRY", _stub_prose_claim_registry(Band.FLAG, calls))
+
+    result = docs_audit_module.run_docs_audit(REPO, mode="plan", dry_run=True)
+
+    assert result.dry_run is True
+    assert calls == []
+
+
+def test_prose_claim_extraction_and_git_grep_edge_cases(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+) -> None:
+    """Extraction skips fences, front matter, short lines, and code spans; git grep runs when `.git` exists (#8648)."""
+    from devops_cli.roadmap.steps.docs_audit_claims import _collect_claim_documents
+    from devops_cli.roadmap.steps.docs_audit_prose_claim import (
+        extract_code_evidence,
+        extract_prose_only_claims,
+        select_prose_claim_window,
+    )
+
+    assert select_prose_claim_window([], limit=5) == ([], 0)
+    assert extract_code_evidence("the and for", tmp_path) == ""
+
+    # `.git` present -> calls git grep with targets and without targets
+    (tmp_path / ".git").mkdir()
+    process_fake.answer(
+        ("git", "grep", "-n", "-I", "-i", "--max-count=3", "-e", "renewal", "--", ".", ":!*.md"),
+        ProcessAnswer(stdout="renew.py:1:def renewal():\n"),
+    )
+    assert "renew.py:1:def renewal():" in extract_code_evidence("renewal", tmp_path)
+
+    (tmp_path / "src").mkdir()
+    process_fake.answer(
+        ("git", "grep", "-n", "-I", "-i", "--max-count=3", "-e", "renewal", "--", "src"),
+        ProcessAnswer(stdout="src/renew.py:2:def renewal():\n"),
+    )
+    assert "src/renew.py:2:def renewal():" in extract_code_evidence("renewal", tmp_path)
+
+    # Front matter, fences, headings, tables, short lines, code spans
+    spec_dir = tmp_path / "openspec" / "specs" / "edge"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "---\ntitle: Edge\n---\n"
+        "# edge Specification\n\n"
+        "```python\n### Requirement: InsideFence\nIgnored inside fence.\n```\n\n"
+        "### Requirement: EmptyThenHeading\n\n#### Scenario: Immediate\n\n"
+        "### Requirement: WithCode\nCalls `do_thing` at startup.\n\n"
+        "### Requirement: TooShort\nShort line.\n\n"
+        "### Requirement: RealClaim\n\nEvery worker publishes metrics on shutdown.\n",
+        encoding="utf-8",
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "---\ntitle: Readme\n---\n"
+        "```bash\nThis fenced line is ignored entirely.\n```\n"
+        "--- | ---\n"
+        "Too short.\n"
+        "- Valid declarative claim about automatic cache invalidation.\n",
+        encoding="utf-8",
+    )
+
+    claims = extract_prose_only_claims(_collect_claim_documents(tmp_path, ("README.md",)))
+    texts = [claim.text for claim in claims]
+    assert texts == [
+        "Valid declarative claim about automatic cache invalidation.",
+        "Every worker publishes metrics on shutdown.",
+    ]

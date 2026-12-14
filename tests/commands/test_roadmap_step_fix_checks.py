@@ -226,7 +226,6 @@ def test_a_sigterm_during_the_step_exits_75_with_no_result_line(
 @pytest.mark.parametrize(
     ("phase", "runs", "runner"),
     [
-        ("all", "run_fix_checks", "runner"),
         ("prepare", "prepare_phase", "runner"),
         ("agent", "agent_phase", "agent runner"),
         ("publish", "publish_phase", "runner"),
@@ -385,3 +384,55 @@ def test_fix_checks_command_error_writes_json_log_line(
         and "Could not fix checks on PR #42" in r["message"]
         for r in records
     )
+
+
+def test_confirmed_fix_checks_in_runner_without_phase_exits_2(
+    cli: Cli,
+    config: Any,
+) -> None:
+    """In a runner, `--confirm` without `--phase` exits 2 with a parser usage error (#8540)."""
+    config(roadmap={"implement": {"in_runner": True}})
+
+    result = cli(
+        "roadmap",
+        "step",
+        "fix-checks",
+        "--repo",
+        "example/project",
+        "--pull",
+        "42",
+        "--confirm",
+    )
+
+    assert result.exit_code == 2
+    assert "--phase" in result.output
+
+
+def test_fix_checks_rejects_phase_all_with_usage_error(cli: Cli) -> None:
+    """`--phase all` exits 2 and names `prepare`, `agent` and `publish` (#8540)."""
+    result = cli(
+        "roadmap",
+        "step",
+        "fix-checks",
+        "--repo",
+        "example/project",
+        "--pull",
+        "42",
+        "--confirm",
+        "--phase",
+        "all",
+    )
+
+    assert result.exit_code == 2
+    assert "prepare" in result.output
+    assert "agent" in result.output
+    assert "publish" in result.output
+
+
+def test_fix_checks_phases_removes_repair_round_and_keeps_runs_and_job_repair() -> None:
+    """`fix_checks_phases` drops `repair_round` while keeping `_runs` and `job_repair` (#8540)."""
+    from devops_cli.roadmap.steps import fix_checks_phases
+
+    assert not hasattr(fix_checks_phases, "repair_round")
+    assert hasattr(fix_checks_phases, "_runs")
+    assert hasattr(fix_checks_phases, "job_repair")

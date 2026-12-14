@@ -276,7 +276,7 @@ When the step finds an implement draft that it repaired (`fix_checks.result` equ
 - **THEN** the step marks the draft ready with the expected head and returns `ready`
 
 ### Requirement: The repair runs as the phases prepare, agent and publish
-With `--confirm`, `devops roadmap step fix-checks` SHALL take `--phase prepare|agent|publish|all`, with `all` by default and `--work` for each other phase. `prepare` SHALL judge the round and clone with git and GitHub calls only, and leave no credential in `work/`. The agent phase SHALL make no GitHub call. `publish` SHALL check the claim, publish the patch, and write the record and the comment of the round.
+With `--confirm`, `devops roadmap step fix-checks` SHALL take `--phase prepare|agent|publish` and `--work` (#8540). In a runner, `--confirm` with no `--phase` or with `--phase all` SHALL exit 2 with a parser usage error. `prepare` SHALL judge the round and clone with git and GitHub calls only, and leave no credential in `work/`. The agent phase SHALL make no GitHub call. `publish` SHALL check the claim, publish the patch, and write the record and the comment of the round.
 
 #### Scenario: The three phases on a run folder
 - **WHEN** `prepare`, `agent` and `publish` run one after the other on one run folder for a failed check
@@ -321,18 +321,14 @@ Without `--confirm`, `--phase prepare` SHALL run the plan round and print its re
 - **THEN** `publish` returns `stopped` with the reason, pushes nothing and writes no record
 
 ### Requirement: Publish builds the target of its push from GitHub
-`publish` SHALL check the state of `prepare` against the live pull request: the repository, the pull request, the head branch, the item and the judged head. It SHALL push to the live head branch of the repository on GitHub with a lease on the judged head, as the bot, with the workflow files that it reads from the merged plan. The state file SHALL name no URL. A separate `publish` SHALL take the check from the failed checks of the judged head.
-
-#### Scenario: A fixer that rewrites the state file in one process
-- **WHEN** an agent of `--phase all` writes another branch, author and workflow rule over the state file of its run
-- **THEN** `publish` pushes to the head branch of the pull request as the bot, with the workflow files of the merged plan
+`publish` SHALL check the state of `prepare` against the live pull request: the repository, the pull request, the head branch, the item and the judged head. It SHALL push to the live head branch of the repository on GitHub with a lease on the judged head, as the bot, with the workflow files that it reads from the merged plan. The state file SHALL name no URL. `publish` SHALL take the check from the failed checks of the judged head.
 
 #### Scenario: A state file with another branch between separate phases
 - **WHEN** the state file names a head branch other than the head branch of the pull request
 - **THEN** `publish` returns `stopped` and pushes nothing
 
 #### Scenario: A fixer that rewrites the origin of the clone
-- **WHEN** an agent sets `remote.origin.url` of the clone to another repository, with `--phase all` or with separate phases
+- **WHEN** an agent sets `remote.origin.url` of the clone to another repository
 - **THEN** `publish` fetches from and pushes to the repository on GitHub, and no git call names the other repository
 
 #### Scenario: A clone with another origin

@@ -1339,6 +1339,27 @@ devops ai rag ingest [OPTIONS]
 | `--explain`, `-e` | `boolean` | - | Explain RAG vector embeddings, Qdrant indexing, and terminology. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
+### `devops ai rag eval`
+
+**Run the pinned retrieval eval set through the active RAG retriever and compare against a baseline (#4972).**
+
+```bash
+devops ai rag eval [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--arm` | `string` | `rerank` | Name of the retrieval arm recorded in the evaluation run |
+| `--eval-set` | `path` | `tests/fixtures/kb_gold_set/evalset.json` | Path to the pinned retrieval evaluation set JSON file |
+| `--compare` | `path` | - | Baseline RetrievalRunFile JSON to compare this arm against (paired delta, CI, p-value) |
+| `--output`, `-o` | `path` | - | Optional path to save the RetrievalRunFile JSON produced by this evaluation |
+| `--repo-root` | `path` | - | Git checkout holding the pinned corpus commit (defaults to the current checkout) |
+| `--top-k`, `-k` | `integer` | `10` | Maximum hits kept per query (at most 10) |
+| `--hybrid` / `--no-hybrid` | `boolean` | `True` | Use Qdrant dense+BM25 hybrid fusion during evaluation |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ---
 
 ## `devops ai benchmark`
@@ -1675,6 +1696,26 @@ devops ai gateway render [OPTIONS]
 | `--thresholds` | `path` | - | Path to the GPU architecture thresholds YAML. |
 | `--tier-templates` | `path` | - | Directory of the Ollama tier templates. |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
+
+### `devops ai gateway rollup`
+
+**Roll up daily LiteLLM gateway failures by model group and error class into the store.**
+
+```bash
+devops ai gateway rollup [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to roll up. Defaults to yesterday. |
+| `--model-label` | `string` | `model_group` | Prometheus label name for the gateway model group. |
+| `--error-label` | `string` | `exception_class` | Prometheus label name for the gateway error class. |
+| `--prometheus-url` | `string` | - | Prometheus base URL override. |
+| `--store-endpoint` | `string` | - | Content store S3 endpoint override. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai gateway model`
 

@@ -27,6 +27,8 @@ nav:
           - "docs/cheatsheets/*.md"
       - Postmortems:
           - "docs/postmortems/*.md"
+      - Runbooks:
+          - "docs/runbooks/*.md"
   - Guidelines:
       - Overview: docs/guidelines/index.md
       - "docs/guidelines/*.md"

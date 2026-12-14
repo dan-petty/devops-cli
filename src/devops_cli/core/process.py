@@ -68,11 +68,11 @@ _PROC_ROOT = Path("/proc")
 # Linux PIDFD_SIGNAL_PROCESS_GROUP (6.9 and later); not exported by Python stdlib signal.
 _PIDFD_SIGNAL_PROCESS_GROUP = 4
 
-# The children that the seam started and that still run (#8514), by pid. A worker thread adds and
-# removes an entry; a SIGTERM handler copies the dict in one call and takes no lock, so it never
-# waits on a lock that the interrupted thread can hold.
+# The children that the seam started and that still run (#8514), by pid. Each read of a registry
+# is one `dict.copy()`, and each write is one store, `pop` or `clear`, with no lock. A SIGTERM
+# handler runs between two bytecodes of the main thread, also inside a write, so no lock may guard
+# these registries: the handler would wait on a lock that its own thread holds (#9818).
 _LIVE_CHILDREN: dict[int, Any] = {}
-_CHILD_STOP_LOCK = threading.Lock()
 _STOPPING = False
 # The `TMPDIR` folder of each call with `private_tmpdir` that has not ended, by its path (#9775).
 _PRIVATE_TMPDIRS: dict[str, tempfile.TemporaryDirectory[str]] = {}
@@ -963,50 +963,48 @@ def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
     """A `TMPDIR` folder for one child in the temporary folder of the process, or None when
     `enabled` is False (#9775). The folder stays recorded until the call ends, so that a stop
     removes it too. The record does not depend on the pid of the child: `_run_child` forgets the
-    child before this block removes the folder. `TemporaryDirectory` resets the permissions of the
-    read-only objects of a git clone, and ignores an entry that a stop removed first."""
+    child before this block removes the folder. The block removes the folder first and forgets it
+    after, so a SIGTERM during the removal still finds the folder (#9818). `TemporaryDirectory`
+    resets the permissions of the read-only objects of a git clone, and ignores an entry that a
+    stop removed first."""
     if not enabled:
         yield None
         return
     folder = tempfile.TemporaryDirectory(prefix=CONST_CHILD_TMPDIR_PREFIX)
-    with _CHILD_STOP_LOCK:
-        _PRIVATE_TMPDIRS[folder.name] = folder
+    _PRIVATE_TMPDIRS[folder.name] = folder
     try:
         yield folder.name
     finally:
-        with _CHILD_STOP_LOCK:
+        try:
+            folder.cleanup()
+        finally:
             _PRIVATE_TMPDIRS.pop(folder.name, None)
-        folder.cleanup()
 
 
 def _remove_private_tmpdirs() -> None:
     """Remove the `TMPDIR` folder of each call that has not ended (#9775). The stop of the
     recorded children calls it after the children ended: a SIGTERM that ends the process with its
-    default action runs no `with` block, so the folders of `_private_tmpdir` stay otherwise."""
-    with _CHILD_STOP_LOCK:
-        folders = list(_PRIVATE_TMPDIRS.values())
-    for folder in folders:
+    default action runs no `with` block, so the folders of `_private_tmpdir` stay otherwise. The
+    read is one `dict.copy()` with no lock (#9818)."""
+    for folder in _PRIVATE_TMPDIRS.copy().values():
         folder.cleanup()
 
 
 def _record_child(child: Any) -> None:
     """Record a child that a seam method started, so the stop of a SIGTERM finds it (#8514)."""
-    with _CHILD_STOP_LOCK:
-        _LIVE_CHILDREN[child.pid] = child
+    _LIVE_CHILDREN[child.pid] = child
 
 
 def _forget_child(pid: int) -> None:
     """Drop the record of a child whose call ended."""
-    with _CHILD_STOP_LOCK:
-        _LIVE_CHILDREN.pop(pid, None)
+    _LIVE_CHILDREN.pop(pid, None)
 
 
 def _live_children() -> list[Any]:
     """A copy of the recorded children that still run, with each entry whose child has ended
-    dropped. The copy is one operation, so a worker thread that records a child corrupts
-    nothing."""
-    with _CHILD_STOP_LOCK:
-        recorded = list(_LIVE_CHILDREN.values())
+    dropped. The copy is one `dict.copy()` with no lock, so a worker thread that records a child
+    corrupts nothing, and a SIGTERM handler waits on no lock (#9818)."""
+    recorded = list(_LIVE_CHILDREN.copy().values())
     live: list[Any] = []
     for child in recorded:
         if _child_ended(child):
@@ -1085,32 +1083,32 @@ def stop_children(sig: int = signal.SIGTERM) -> None:
 
     A SIGTERM handler calls this function through the loaded module, so it reads the runner
     without `_PROCESS_RUNNER_LOCK`: a handler must not wait on a lock that the interrupted thread
-    can hold.
+    can hold. No step of the stop takes a lock (#9818), and both SIGTERM handlers run it on the
+    main thread (#9816).
     """
     runner = _PROCESS_RUNNER if _PROCESS_RUNNER is not None else DefaultProcessRunner()
     runner.stop_children(sig)
 
 
 def refuse_new_children() -> None:
-    """Refuse each child start from now on, so no child starts after a stop began (#8514)."""
+    """Refuse each child start from now on, so no child starts after a stop began (#8514). The flag
+    is one store with no lock, so a SIGTERM handler can call this function at any point of the
+    main thread (#9818)."""
     global _STOPPING
-    with _CHILD_STOP_LOCK:
-        _STOPPING = True
+    _STOPPING = True
 
 
 def reset_child_stop() -> None:
     """Forget each recorded child and allow a child start again (#8514)."""
     global _STOPPING
-    with _CHILD_STOP_LOCK:
-        _LIVE_CHILDREN.clear()
-        _STOPPING = False
+    _LIVE_CHILDREN.clear()
+    _STOPPING = False
 
 
 def require_child_start_allowed() -> None:
     """Raise `SubprocessError` when a stop began, so no child starts after it (#8514)."""
-    with _CHILD_STOP_LOCK:
-        if not _STOPPING:
-            return
+    if not _STOPPING:
+        return
     from devops_cli.exceptions.tools import SubprocessError
     from devops_cli.lang import ERRORS
 

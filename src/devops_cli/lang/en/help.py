@@ -1730,13 +1730,13 @@ class RoadmapCommandHelp:
     step_fix_conflict_phase: str = (
         "The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone "
         "and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the "
-        "model conflict step, with no GitHub call), publish (the push with a lease and the record), "
-        "or all, the three in one process. Without --confirm, prepare and all print the plan, and "
-        "agent and publish do nothing."
+        "model conflict step, with no GitHub call), or publish (the push with a lease and the "
+        "record). Without --confirm, no --phase or prepare prints the plan, and agent and publish "
+        "do nothing."
     )
     step_fix_conflict_work: str = (
-        "The run folder of a phase other than all: state/ for prepare and publish, work/ for the "
-        "clone and the inputs of the agent, and out/ for its outputs."
+        "The run folder of a phase: state/ for prepare and publish, work/ for the clone and the "
+        "inputs of the agent, and out/ for its outputs."
     )
     step_open: str = "Open, update, or recover the draft pull request of an item (#5020)."
     step_open_item: str = "Number of the item to open or update a pull request for."
@@ -1785,13 +1785,13 @@ class RoadmapCommandHelp:
     )
     step_fix_checks_phase: str = (
         "The phase of the repair, with --confirm: prepare (the GitHub reads, the claim and the "
-        "clone, with no agent code), agent (the fixers, with no GitHub call), publish (the patch "
-        "as one commit, the push with a lease and the GitHub writes), or all, the three in one "
-        "process. Without --confirm, prepare runs the plan, and agent and publish do nothing."
+        "clone, with no agent code), agent (the fixers, with no GitHub call), or publish (the "
+        "patch as one commit, the push with a lease and the GitHub writes). Without --confirm, no "
+        "--phase or prepare runs the plan, and agent and publish do nothing."
     )
     step_fix_checks_work: str = (
-        "The run folder of a phase other than all: state/ for prepare and publish, work/ for the "
-        "clone and the inputs of the agent, and out/ for its outputs."
+        "The run folder of a phase: state/ for prepare and publish, work/ for the clone and the "
+        "inputs of the agent, and out/ for its outputs."
     )
     step_fix_checks_dry_run: str = "Make no network request and change nothing."
     step_review: str = (
@@ -1807,12 +1807,11 @@ class RoadmapCommandHelp:
     )
     step_review_phase: str = (
         "The phase of the review: prepare (GitHub reads, clone, and review input), agent "
-        "(model judge with no App key), publish (label, review comment, and next action), "
-        "or all, the three in one process."
+        "(model judge with no App key), or publish (label, review comment, and next action)."
     )
     step_review_work: str = (
-        "The run folder of a phase other than all: state/ for prepare and publish, work/ for the "
-        "clone and the review input, and out/ for the verdict."
+        "The run folder of a phase: state/ for prepare and publish, work/ for the clone and the "
+        "review input, and out/ for the verdict."
     )
     step_review_dry_run: str = "Make no network request and change nothing."
     step_infra_apply: str = "Apply a merged infra pull request in a step job (#5130)."
@@ -2177,9 +2176,9 @@ class RoadmapCommandHelp:
     implement_phase: str = (
         "The phase of the run, with --confirm and --item: prepare (the claim, the clone and the "
         "Status, with no code of the pull request), agent (the agent run, with no GitHub call), "
-        "publish (the patch, the draft and the record), or all (the three in one process)."
+        "or publish (the patch, the draft and the record)."
     )
-    implement_work: str = "Run folder of a phase other than all: state/, work/ and out/."
+    implement_work: str = "Run folder of a phase: state/, work/ and out/."
     stage: str = (
         "Run one phase of the stage Job of one issue: the agent plans an OpenSpec change in a "
         "clone, and the publish phase checks it and opens a draft plan pull request. The Service "

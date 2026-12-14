@@ -1,0 +1,15 @@
+{
+  "step": "docs.prose_claim",
+  "model": "typesafe/jev-1.14",
+  "fitted": "2026-12-14",
+  "cases": 0,
+  "cuts": {
+    "missing_implementation": {
+      "continue_below": 0.5,
+      "flag_at": 0.9
+    }
+  },
+  "report": {
+    "note": "Start cuts of the shadow run for docs.prose_claim with zero labelled cases; fit bar refuses mode on until 30 cases."
+  }
+}

@@ -1085,18 +1085,20 @@ def test_a_failed_apply_stops_before_the_drift_check(
 GITHUB_PROVIDER = "registry.opentofu.org/integrations/github"
 
 
-def _drift_plan(*fields: dict[str, Any], output: str = "no-op") -> str:
-    """The saved refresh-only plan of the drift check. It holds one ruleset `resource_drift` entry
-    of integrations/github for each item of `fields`, whose `after` differs from its `before` in
-    those fields. It also holds one output change with the action `output`."""
+def _drift_plan(
+    *fields: dict[str, Any], kind: str = "github_repository_ruleset", output: str = "no-op"
+) -> str:
+    """The saved refresh-only plan of the drift check. It holds one `resource_drift` entry of type
+    `kind` of integrations/github for each item of `fields`, whose `after` differs from its `before`
+    in those fields. It also holds one output change with the action `output`."""
     before = _ruleset_fields([])
     return json.dumps(
         {
             "format_version": "1.2",
             "resource_drift": [
                 {
-                    "address": f'module.repository["{repo}"].github_repository_ruleset.main',
-                    "type": "github_repository_ruleset",
+                    "address": f'module.repository["{repo}"].{kind}.main',
+                    "type": kind,
                     "provider_name": GITHUB_PROVIDER,
                     "change": {"actions": ["update"], "before": before, "after": {**before, **f}},
                 }
@@ -1132,6 +1134,39 @@ def test_an_etag_only_github_drift_after_the_apply_is_no_error(
 
     assert result.applied is True
     assert host.verbs[-2:] == ["plan", "show"]
+
+
+def test_a_stale_alerts_copy_after_the_apply_is_no_error(
+    host: Host, rulesets: RulesetApi, run: Callable[[], Any]
+) -> None:
+    """The drift check uses the rule of `devops tf drift`. An entry of type `github_repository` of
+    integrations/github whose only changed attribute is `vulnerability_alerts` does not count, also
+    when the refresh plan exits 2 (#9821)."""
+    host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"vulnerability_alerts": True}, kind="github_repository")
+
+    result = run()
+
+    assert result.applied is True
+    assert host.verbs[-2:] == ["plan", "show"]
+
+
+def test_an_ignored_drift_entry_after_the_apply_is_printed_with_its_reason(
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The run prints each ignored entry with its address and its reason, so the output tells why
+    the drift check passed (#9821)."""
+    host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"vulnerability_alerts": True}, kind="github_repository")
+
+    run()
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert 'module.repository["' + REPOS[0] + '"].github_repository.main' in out
+    assert "github_repository_vulnerability_alerts" in out
 
 
 def test_an_output_change_after_the_apply_is_an_error(

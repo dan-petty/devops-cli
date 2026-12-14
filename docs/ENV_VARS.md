@@ -20,6 +20,8 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_OLLAMA_URLS` | `ai.ollama_urls` | No | Ollama service URLs (comma-separated) |
 | `DEVOPS_CLI_AI_PROVIDER` | `ai.provider` | No | AI provider (ollama \| claude \| copilot \| openai) |
 | `DEVOPS_CLI_AI_RAG_ENABLED` | `ai.rag.enabled` | No | Retrieve related code and documents from the Qdrant index for AI tasks |
+| `DEVOPS_CLI_AI_RAG_RERANK_CANDIDATES` | `ai.rag.rerank_candidates` | No | Maximum number of fused RAG candidates sent to the gateway cross-encoder reranker |
+| `DEVOPS_CLI_AI_RAG_RERANK_MODEL` | `ai.rag.rerank_model` | No | Cross-encoder model name sent to the AI gateway /v1/rerank endpoint |
 | `DEVOPS_CLI_AI_RAG_TOP_K` | `ai.rag.top_k` | No | Number of results that a RAG retrieval returns |
 | `DEVOPS_CLI_AI_REASONING_EFFORT` | `ai.reasoning_effort` | No | AI reasoning effort level (none, minimal, low, medium, high, xhigh or max) |
 | `DEVOPS_CLI_AI_REFERENCE_EMBEDDING_MODEL` | `ai.reference_embedding_model` | No | Hosted embedding model whose genai-prices price values the local embedding tokens in the AI spend reports |
@@ -134,7 +136,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_DATA_AUDIT_LOG_PATH` | `data.audit_log_path` | No | Path to structured audit JSONL log file |
 | `DEVOPS_CLI_DATA_BENCHMARKS_DIR` | `data.benchmarks_dir` | No | Storage directory for benchmark test runs and embedding leaderboard reports |
 | `DEVOPS_CLI_DATA_CACHE_DIR` | `data.cache_dir` | No | Storage directory for local response and retrieval cache |
-| `DEVOPS_CLI_DATA_DIR` | `data.dir` | No | Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and a `devops review` command) |
+| `DEVOPS_CLI_DATA_DIR` | `data.dir` | No | Root data directory for local reviews, cache, logs, and artifacts (default: ./.data, ignored with .data/.gitignore when relative; outside devops-cli's own repository, ~/.local/share/devops-cli/.data for review data and for a command under `devops review`, `devops ai review` or `devops roadmap review`) |
 | `DEVOPS_CLI_DATA_FEEDBACK_DATASET_PATH` | `data.feedback_dataset_path` | No | Path to feedback fine-tuning dataset JSONL file |
 | `DEVOPS_CLI_DATA_LOGS_DIR` | `data.logs_dir` | No | Storage directory for CLI execution and SIEM audit logs |
 | `DEVOPS_CLI_DATA_MODELS_DIR` | `data.models_dir` | No | Storage directory for local model checkpoints and weights |
@@ -209,6 +211,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ROADMAP_BRAIN_MODE` | `roadmap.brain.mode` | No | Mode of the scheduled `brain-daily` workflow (`off`, `plan`, or `on`); starts in `plan` until the cluster drill passes |
 | `DEVOPS_CLI_ROADMAP_DECISIONS` | `roadmap.decisions` | No | The mode of each decision point of the roadmap jobs (ADR 0044, #4847), by the name of the point, as a JSON object such as `{"brain.reference_relevance": "shadow"}`. `off` runs nothing. `rule` runs the deterministic rule and guards without a cuts file and records any configured model answers without acting. `shadow` runs the resolver chain (guards, proven rule, then the model of `ai.decision_model`, then the current behavior), records its band and the real result, and changes nothing. `on` lets the band act once fitted cuts pass the fit bar. A point that is not in the mapping is off. With no value set, the 3 soft caps `implement.repair_rounds`, `fix_conflict.soft_cap_rounds` and `refine.max_tries` run in `rule` (#9116), and a value that you set replaces this whole mapping. A key that names no registered point stops the settings from loading. A point in `shadow` or in `on` needs a cuts file in the repository for its fitted cuts, and the load stops when the file is absent |
 | `DEVOPS_CLI_ROADMAP_DOCS_AUDIT_MODE` | `roadmap.docs_audit.mode` | No | Mode of `devops roadmap step docs-audit` (`off`, `plan`, or `on`). `off` sends no request; `plan` inspects repository docs without writing; `on` reconciles finding issues when `--confirm` is passed |
+| `DEVOPS_CLI_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT` | `roadmap.docs_audit.prose_claim_limit` | No | Maximum number of prose-only documentation claims evaluated per docs-audit run through the `docs.prose_claim` decision point; the window rotates weekly (#8648) |
 | `DEVOPS_CLI_ROADMAP_ERROR_BUDGET_MODE` | `roadmap.error_budget.mode` | No | Mode of the SRE8 error-budget hold in the implement row (`off`, `plan`, or `on`); starts in `plan` (#7805) |
 | `DEVOPS_CLI_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT` | `roadmap.finding_issues.findings_limit` | No | The most findings written into one finding issue body. The settings load refuses a value above 4 times the default |
 | `DEVOPS_CLI_ROADMAP_FINDING_ISSUES_ISSUE_LIMIT` | `roadmap.finding_issues.issue_limit` | No | The most new finding issues one run files per repository, with no bonus for completed issues. The settings load refuses a value above 4 times the default |

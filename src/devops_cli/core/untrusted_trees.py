@@ -15,9 +15,10 @@ One repository is exempt: the one whose checkout holds the running devops-cli's 
 started in it, or in any worktree of it, reads its project config and keeps its data under its
 main worktree's `.data`, as before #972.
 
-The root command enters the rule for `devops review` and `devops ai review` before it opens the
-command's span (`main._delegate`), since that builds the process's tracer from the config; the
-review group enters it as well, for whatever runs the group without the root command.
+The root command enters the rule for `devops review`, `devops ai review` and `devops roadmap
+review` before it opens the command's span (`main._delegate`), since that builds the process's
+tracer from the config; the `devops review` group enters it as well, for whatever runs the group
+without the root command.
 
 The state is the process's, not a context variable's. A review's work runs on worker threads,
 some of which start without the context of the thread that made them, and a lost flag would read

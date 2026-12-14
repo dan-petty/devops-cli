@@ -189,6 +189,8 @@ DEFAULT_POOL_LOAD_WINDOW = "1h"
 # Reply length for the capacity pass, and the cap on natural replies in the cost pass.
 DEFAULT_GATEWAY_TUNE_MAX_TOKENS: int = 200
 DEFAULT_GATEWAY_TUNE_REQUEST_TIMEOUT_SECONDS: float = 300.0
+DEFAULT_GATEWAY_ROLLUP_MODEL_LABEL: str = "model_group"
+DEFAULT_GATEWAY_ROLLUP_ERROR_LABEL: str = "exception_class"
 DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES: int = 2
 DEFAULT_LLM_CACHE_ENABLED: bool = True
 DEFAULT_LLM_CACHE_TTL_SECONDS: int = 86400 * 7  # 7 days
@@ -300,6 +302,10 @@ DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS: int = 604800  # 7 days TTL for cached chun
 DEFAULT_RAG_TOP_K: int = 5
 DEFAULT_RAG_CHUNK_SIZE: int = 2400
 DEFAULT_RAG_CHUNK_OVERLAP: int = 240
+DEFAULT_RAG_RERANK_MODEL: Final[str] = "Alibaba-NLP/gte-reranker-modernbert-base"
+DEFAULT_RAG_RERANK_CANDIDATES: Final[int] = 50
+# Read timeout for gateway /v1/rerank requests, kept below DEFAULT_RAG_EMBEDDING_TIMEOUT (#4972).
+DEFAULT_RAG_RERANK_TIMEOUT: Final[float] = 5.0
 DEFAULT_RAG_CACHE_DIR = DEFAULT_RAG_DATA_DIR
 
 # ── Tracing & Telemetry Defaults ──────────────────────────────────────────────
@@ -1237,6 +1243,7 @@ DEFAULT_ROADMAP_REVIEW_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_PAGES_HEALTH_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_GRADE_CHECK_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_DOCS_AUDIT_MODE: RowMode = "plan"
+DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT: int = 50
 DEFAULT_ROADMAP_PREMISE_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_USAGE_ERRORS_MODE: RowMode = "plan"
 DEFAULT_ROADMAP_REVIEW_ROUNDS: int = 3

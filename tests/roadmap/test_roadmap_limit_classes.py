@@ -1066,6 +1066,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "retention window of merged agent post-release plans in inbox (#8455)",
     ),
+    "DEFAULT_ROADMAP_DOCS_AUDIT_PROSE_CLAIM_LIMIT": (
+        "setting",
+        "maximum prose-only claims evaluated per docs-audit run across rotating ISO weeks (#8648)",
+    ),
 }
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -21,11 +22,31 @@ from urllib.parse import quote
 
 import pytest
 
+from devops_cli.ai.client.models import AIClientError, AICredentialsError
+from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_RUNS_DIR
+from devops_cli.config.settings import load_settings
+from devops_cli.core.repo import resolve_data_path
+from devops_cli.exceptions import (
+    DevOpsCLIError,
+    GitHubUnauthenticatedError,
+    ServiceStoppingError,
+    SharedStateUnavailableError,
+)
 from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.implement import implement_phases
 from devops_cli.roadmap.implement.implement import parse_implement_filters, plan_implement
-from devops_cli.roadmap.implement.implement_phases import ImplementApplied, apply_implement
-from devops_cli.roadmap.stores.store import ItemField, StageRecordKey
+from devops_cli.roadmap.implement.implement_phases import (
+    AgentTools,
+    ImplementApplied,
+    ImplementFailure,
+    agent_implement,
+    prepare_implement,
+    publish_implement,
+)
+from devops_cli.roadmap.phases.files import RunFolders
+from devops_cli.roadmap.stores.store import ImplementResult, ItemField, StageRecordKey
+from devops_cli.security.sanitizer import mask_secrets
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import (
     API,
@@ -302,13 +323,62 @@ _PULL_API = f"api repos/{STAGE_REPO}/pulls/{PULL}"
 def run_clone() -> Path:
     """The clone that `prepare` made for the run that is going on, in the run folder of the data
     folder (#3702)."""
-    from devops_cli.config.constants import CONST_ROADMAP_IMPLEMENT_RUNS_DIR
-    from devops_cli.config.settings import load_settings
-    from devops_cli.core.repo import resolve_data_path
-
     runs = resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_IMPLEMENT_RUNS_DIR
     (clone,) = runs.glob("*/work/model-clone")
     return clone
+
+
+def run_implement_phases(
+    store: Any,
+    plan: Any,
+    *,
+    model: Any,
+    window: int,
+    rebase: bool = True,
+    install_hooks: bool = False,
+) -> ImplementApplied:
+    """Test helper that executes `prepare_implement`, `agent_implement`, and `publish_implement`
+    on a temporary run folder for each selected item of `plan` (#8540)."""
+    runs = resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_IMPLEMENT_RUNS_DIR
+    runs.mkdir(parents=True, exist_ok=True)
+    tools = AgentTools(model, window, install_hooks=install_hooks)
+    ended: dict[ImplementResult, list[int]] = {kind: [] for kind in ImplementResult}
+    failed: list[ImplementFailure] = []
+    for target in plan.selected:
+        item = target.item
+        try:
+            with (
+                ensure_agent_run_context("implement", item.number, 1),
+                tempfile.TemporaryDirectory(prefix="devops-implement-", dir=runs) as root,
+            ):
+                folders = RunFolders(Path(root))
+                prepared = prepare_implement(store, plan.repo, target, folders, rebase=rebase)
+                if isinstance(prepared, ImplementResult):
+                    how = prepared
+                else:
+                    agent_implement(folders, tools)
+                    how = publish_implement(store, prepared, folders) or ImplementResult.STOPPED
+        except (
+            AICredentialsError,
+            GitHubUnauthenticatedError,
+            ServiceStoppingError,
+            SharedStateUnavailableError,
+        ):
+            raise
+        except (DevOpsCLIError, AIClientError) as exc:
+            failed.append(
+                ImplementFailure(
+                    item.number, item.title, type(exc).__name__, mask_secrets(str(exc))
+                )
+            )
+            continue
+        ended[how].append(item.number)
+    return ImplementApplied(
+        tuple(ended[ImplementResult.DRAFTED]),
+        tuple(ended[ImplementResult.STOPPED]),
+        tuple(failed),
+        tuple(ended[ImplementResult.YIELDED]),
+    )
 
 
 # The login of the session that the job acts as: the bot of the App, which writes the commits of
@@ -427,8 +497,8 @@ class JobWorld:
         item: int | None = None,
         rebase: bool = True,
     ) -> ImplementApplied:
-        """Plan and apply a run with the scripted model."""
-        return apply_implement(
+        """Plan and run the three implement phases (`prepare`, `agent`, `publish`) for each selected item."""
+        return run_implement_phases(
             self.store,
             self.plan(item=item, limit=limit),
             rebase=rebase,

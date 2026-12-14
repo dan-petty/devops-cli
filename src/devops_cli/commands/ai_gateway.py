@@ -14,6 +14,17 @@ from devops_cli.ai.gateway import (
     GatewayRouter,
     probe_gateway_liveliness_and_models,
 )
+from devops_cli.ai.gateway_rollup import (
+    GATEWAY_FAILURES_KIND,
+    GatewayRollupError,
+    evaluation_timestamp,
+    object_key_for_day,
+    resolve_rollup_day,
+    run_gateway_rollup,
+    split_query,
+    total_failures_query,
+    validate_label_name,
+)
 from devops_cli.ai.gateway_tune import (
     GatewayTuneError,
     GpuInfo,
@@ -32,6 +43,8 @@ from devops_cli.config.defaults import (
     DEFAULT_AI_GATEWAY_HEALTH_TIMEOUT_SECONDS,
     DEFAULT_AI_GATEWAY_SERVICE,
     DEFAULT_AI_GATEWAY_URL,
+    DEFAULT_GATEWAY_ROLLUP_ERROR_LABEL,
+    DEFAULT_GATEWAY_ROLLUP_MODEL_LABEL,
     DEFAULT_GATEWAY_TUNE_CONCURRENCY,
     DEFAULT_GATEWAY_TUNE_IMAGE,
     DEFAULT_GATEWAY_TUNE_MAX_TOKENS,
@@ -46,7 +59,7 @@ from devops_cli.config.defaults import (
 from devops_cli.config.settings import get_ai_api_key, load_settings, save_settings
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
-from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError, SSRFBlockedError, ValidationError
 from devops_cli.http.egress import configured_level
 from devops_cli.k8s.context import resolve_context
@@ -910,3 +923,120 @@ def render_cmd(
         for path, (_, after) in rendered.items():
             path.write_text(after, encoding="utf-8")
         print_info(f"Wrote rendered gateway configuration to {target_config}.", prefix=False)
+
+
+@dry_run_class("request-plan")
+@app.command("rollup")
+def rollup_cmd(
+    day: Annotated[
+        str | None,
+        typer.Option("--day", help="UTC date (YYYY-MM-DD) to roll up. Defaults to yesterday."),
+    ] = None,
+    model_label: Annotated[
+        str,
+        typer.Option("--model-label", help="Prometheus label name for the gateway model group."),
+    ] = DEFAULT_GATEWAY_ROLLUP_MODEL_LABEL,
+    error_label: Annotated[
+        str,
+        typer.Option("--error-label", help="Prometheus label name for the gateway error class."),
+    ] = DEFAULT_GATEWAY_ROLLUP_ERROR_LABEL,
+    prometheus_url: Annotated[
+        str | None,
+        typer.Option("--prometheus-url", help="Prometheus base URL override."),
+    ] = None,
+    store_endpoint: Annotated[
+        str | None,
+        typer.Option("--store-endpoint", help="Content store S3 endpoint override."),
+    ] = None,
+    output_format: Annotated[
+        SerializationFormat,
+        typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
+    ] = SerializationFormat.TABLE,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Roll up daily LiteLLM gateway failures by model group and error class into the store."""
+    try:
+        target_day = resolve_rollup_day(day)
+        resolved_model_label = validate_label_name(model_label, option="--model-label")
+        resolved_error_label = validate_label_name(error_label, option="--error-label")
+    except ValidationError as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    settings = load_settings()
+    prom_url = (prometheus_url or settings.prometheus.url or "").strip().rstrip("/")
+    s3_endpoint = (store_endpoint or settings.store.s3_endpoint or "").strip().rstrip("/")
+
+    if dry_run or is_dry_run():
+        from urllib.parse import quote
+
+        from devops_cli.store.kinds import resolve_content_kind
+
+        spec = resolve_content_kind(GATEWAY_FAILURES_KIND)
+        key = object_key_for_day(target_day)
+        at = evaluation_timestamp(target_day)
+        plan_prom = prom_url or "<prometheus-url>"
+        plan_s3 = s3_endpoint or "<store-s3-endpoint>"
+        planned = [
+            PlannedRequest(
+                method="GET",
+                target=(
+                    f"{plan_prom}/api/v1/query"
+                    f"?query={quote(split_query(resolved_model_label, resolved_error_label))}"
+                    f"&time={quote(at)}"
+                ),
+            ),
+            PlannedRequest(
+                method="GET",
+                target=(
+                    f"{plan_prom}/api/v1/query"
+                    f"?query={quote(total_failures_query())}&time={quote(at)}"
+                ),
+            ),
+            PlannedRequest(
+                method="S3 PUT",
+                target=f"{plan_s3}/{spec.bucket}/{key}",
+            ),
+        ]
+        render_request_plan(f"Plan for gateway failure rollup ({target_day.isoformat()})", planned)
+        return
+
+    if not prom_url:
+        print_error(
+            "Prometheus URL is not configured; set `prometheus.url` or pass `--prometheus-url`.",
+            prefix=False,
+        )
+        raise typer.Exit(1)
+
+    try:
+        result = run_gateway_rollup(
+            target_day,
+            prometheus_url=prom_url,
+            prometheus_level=configured_level(settings.ai),
+            model_label=resolved_model_label,
+            error_label=resolved_error_label,
+            settings=settings,
+            store_endpoint=s3_endpoint or None,
+        )
+    except (GatewayRollupError, DevOpsCLIError) as exc:
+        print_error(str(exc), prefix=False)
+        raise typer.Exit(1) from exc
+
+    resolved = normalize_format(output_format)
+    if resolved != CONST_OUTPUT_FORMAT_TABLE:
+        emit_serialized(result.to_dict(), resolved)
+        return
+
+    if result.rows:
+        print_table(
+            columns=["Day", "Model Group", "Error Class", "Count"],
+            rows=[[row.day, row.model_group, row.error_class, str(row.n)] for row in result.rows],
+            title=f"Gateway Failures ({result.day.isoformat()})",
+        )
+    print_success(
+        f"Wrote {len(result.rows)} row(s) to s3://{result.bucket}/{result.key}.",
+        prefix=False,
+    )

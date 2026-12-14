@@ -286,8 +286,8 @@ def _decide(
 ) -> PlanResult | _Reads | None:
     """The decision of `prepare` on `target`, or the reads of the agent when none ends the run:
     the CI job-time premise, then the comments of the item, the probe of its body for a false
-    premise, and the paths that the open plans create for a blocker, in the order of the planner
-    of `--phase all`. A failed read of one of them fails the item, as the planner fails it. None
+    premise, and the paths that the open plans create for a blocker, in the order of the planner.
+    A failed read of one of them fails the item, as the planner fails it. None
     for an item that is no issue of the repository now, which has no result (`item_left`)."""
     if (recorded := guard_recorded_premise(target)) is not None:
         return recorded
@@ -312,7 +312,7 @@ def _decide(
 
 
 def _rejected_reason(store: RoadmapStore, plan: StagePlan, target: StageTarget) -> str | None:
-    """The reason of the rejected plan of `target`, as the plan request of `--phase all` holds it."""
+    """The reason of the rejected plan of `target`, as the plan request holds it."""
     number = target.item.number
     for found in plan.rejections:
         if found.number == number:
@@ -1070,7 +1070,7 @@ class _Publish:
 
     def stage(self) -> StageJobRun:
         """Read the plan of the agent in a clone of its own, build the change, and settle it with
-        the writer of `--phase all`, whose push checks the new tree."""
+        the stage writer, whose push checks the new tree."""
         texts = MESSAGES.roadmap
         try:
             self.patch = read_output(

@@ -503,12 +503,10 @@ def run_fix_conflict(
     model_loader: Callable[[int], tuple[Any, int]] | None = None,
     window: int | None = None,
 ) -> FixConflictReport:
-    """Execute the fix-conflict step on pull request `pull` (#5019): the admission, then the three
-    phases in one process (`repair_round`, #6703). Without `confirm` the round ends in `prepare`
-    with its plan, runs no code of the checkout and writes nothing. With `confirm` the agent phase
-    rebases and runs tier 1 and the shared model conflict resolver, and `publish` pushes: only a
-    runner Job passes it, after `require_runner` and the hardening of its process, as the command
-    does."""
+    """Execute the plan path of the fix-conflict step on pull request `pull` (#5019, #8540).
+    Without `confirm` the round ends in `prepare` with its plan, runs no code of the checkout and
+    writes nothing. Confirmed rounds run only on the three phases `prepare`, `agent` and `publish`
+    in a runner Job."""
     from devops_cli.roadmap.steps.fix_conflict_phases import repair_round
 
     client = get_github_session().client

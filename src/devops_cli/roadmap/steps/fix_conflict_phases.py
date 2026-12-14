@@ -23,11 +23,12 @@ fix-checks do:
 - `publish` (App key) reads the outcome as data. Right before a push it checks the admission bounds
   again with the judged head (`before_push`), and it pushes the patch as one commit of the bot on
   `onto` with a lease on the judged head (`publish_patch`). A round that pushes nothing keeps the
-  result of the agent, in a separate `publish` as in `--phase all`. It works in a new repository that no code of the pull request touched, so a
-  hook or a setting that tier 1 wrote into the clone changes nothing. `publish` writes the result
-  of the round into the record, a refusal too, and adds no round.
+  result of the agent in `publish`. It works in a new repository that no code of the pull request
+  touched, so a hook or a setting that tier 1 wrote into the clone changes nothing. `publish`
+  writes the result of the round into the record, a refusal too, and adds no round.
 
-`repair_round` runs the three phases in one process (`--phase all`); the state stays in memory.
+`repair_round` runs only the plan path (`confirm=False`); confirmed rounds run on the three phases
+in a runner Job (#8540).
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import token_permissions_scope
-from devops_cli.exceptions import DevOpsCLIError, GitOperationError
+from devops_cli.exceptions import DevOpsCLIError, GitOperationError, RoadmapImplementError
 from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
@@ -597,8 +598,7 @@ def publish_phase(
     """`--phase publish` on the pull request `pull` of `repo`: the state file, read as data, must
     name that pull request. A round that `prepare` ended gives no report here, as `prepare`
     printed it. Else the round of the state goes to `publish_round`, which checks the admission
-    bounds right before a push (`before_push`), as `--phase all` does: both modes give one
-    result for one round."""
+    bounds right before a push (`before_push`)."""
     with token_permissions_scope(publish_token_permissions(workflows=False)):
         from devops_cli.core.process import acts_as_github_app
         from devops_cli.roadmap.shared_state import install_shared_windows
@@ -635,23 +635,24 @@ def repair_round(
     client: Any,
     judged: ConflictRound,
     *,
-    confirm: bool,
+    confirm: bool = False,
     model: Any = None,
     model_loader: ConflictModelLoader | None = None,
     window: int | None = None,
 ) -> FixConflictReport:
-    """The three phases in one process, on a new run folder (`--phase all`). Without `confirm` the
-    round ends in `prepare` with its plan: no code of the pull request runs."""
+    """Plan one fix-conflict round on a temporary run folder without running pull request code
+    (#8540). Confirmed rounds run only on the three phases `prepare`, `agent` and `publish`."""
+    del client, model, model_loader, window
+    if confirm:
+        raise RoadmapImplementError(
+            "A confirmed fix-conflict round runs only on the phases prepare, agent and publish (#8540)."
+        )
     with tempfile.TemporaryDirectory(prefix="devops-fix-conflict-") as root:
         folders = RunFolders(Path(root))
-        prepared = prepare_round(store, judged, folders, confirm=confirm)
+        prepared = prepare_round(store, judged, folders, confirm=False)
         if isinstance(prepared, FixConflictReport):
             return prepared
-        if model is None and model_loader is None and window is None:
-            agent_phase(folders)
-        else:
-            agent_phase(folders, model=model, model_loader=model_loader, window=window)
-        return publish_round(store, client, prepared, folders)
+        raise RoadmapImplementError("Plan mode prepare_round did not return a FixConflictReport.")
 
 
 __all__ = [

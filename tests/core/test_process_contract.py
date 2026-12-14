@@ -56,6 +56,12 @@ from tests.support.hung_children import (
     watching,
 )
 from tests.support.paths import REPO_ROOT
+from tests.support.sigterm_children import (
+    STOP_PROGRAM,
+    StopOutcome,
+    fresh_interpreter,
+    stop_during_removal,
+)
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
 
@@ -797,6 +803,8 @@ def test_a_stop_removes_the_private_tmpdir_of_a_call_that_has_not_ended(
     )
 
 
+# The child reads one line of its standard input before it writes its `TMPDIR`. The runner writes
+# the input only after it records the child, so the SIGTERM of the test finds a recorded child.
 _SIGTERM_CHILD = """
 import sys
 
@@ -805,7 +813,8 @@ from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
 install_sigterm_export()
 run_subprocess(
-    ["sh", "-c", 'printf "%s\\n" "$TMPDIR" > "$1"; exec sleep 600', "sh", sys.argv[1]],
+    ["sh", "-c", 'read -r _; printf "%s\\n" "$TMPDIR" > "$1"; exec sleep 600', "sh", sys.argv[1]],
+    input="go\\n",
     private_tmpdir=True,
 )
 """
@@ -844,6 +853,80 @@ def test_sigterm_of_a_devops_process_removes_the_private_tmpdir_of_its_child(
         tmp_path,
         False,
     )
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+@pytest.mark.parametrize("second_sigterm", [False, True], ids=["one_sigterm", "second_sigterm"])
+def test_a_child_that_ignores_sigterm_does_not_outlive_the_interpreter(
+    tmp_path: Path, second_sigterm: bool
+) -> None:
+    """A fresh interpreter with the handler runs a child that ignores SIGTERM. SIGTERM ends the
+    interpreter only after the stop sent SIGKILL to the child and its grandchild and removed the
+    private folder of the child. A second SIGTERM during the stop starts no second stop, so the
+    child records one SIGTERM (#9816)."""
+    during_stop = True
+    with fresh_interpreter(tmp_path, STOP_PROGRAM) as interpreter:
+        interpreter.child_started()
+        interpreter.process.send_signal(signal.SIGTERM)
+        if second_sigterm:
+            interpreter.sigterm_recorded()
+            interpreter.process.send_signal(signal.SIGTERM)
+            # The stop sends SIGKILL to the child only at its end. A child that still runs after
+            # the send shows that the second SIGTERM came during the stop.
+            during_stop = interpreter.child_runs()
+        outcome, stderr = interpreter.outcome()
+
+    assert (during_stop, outcome) == (
+        True,
+        StopOutcome(
+            returncode=-signal.SIGTERM,
+            children_stopped=True,
+            signals=["term"],
+            child_tmpdir_left=False,
+            tmpdirs_left=[],
+        ),
+    ), stderr
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+def test_a_sigterm_while_the_main_thread_removes_a_private_folder_leaves_no_child_and_no_folder(
+    tmp_path: Path,
+) -> None:
+    """SIGTERM comes at a random point while a call of the main thread ends, mostly while the
+    runner removes the private folder of the call. The handler stops the child of a worker thread
+    and removes each private folder, also the folder of the main thread, before SIGTERM ends the
+    interpreter (#9816, #9818)."""
+    outcome, message = stop_during_removal(tmp_path, "export")
+
+    assert outcome == StopOutcome(
+        returncode=-signal.SIGTERM,
+        children_stopped=True,
+        signals=["term"],
+        child_tmpdir_left=False,
+        tmpdirs_left=[],
+    ), message
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+def test_a_kill_while_the_main_thread_removes_a_private_folder_leaves_no_child_and_no_folder(
+    tmp_path: Path,
+) -> None:
+    """SIGTERM comes inside `sigterm_raises` at a random point while a call of the main thread
+    ends, mostly while the runner removes the private folder of the call. The handler stops the
+    child of a worker thread and removes each private folder, also the folder of the main thread,
+    and `AttemptKilled` ends the command with 143 (#9818)."""
+    outcome, message = stop_during_removal(tmp_path, "kill")
+
+    assert outcome == StopOutcome(
+        returncode=128 + signal.SIGTERM,
+        children_stopped=True,
+        signals=["term"],
+        child_tmpdir_left=False,
+        tmpdirs_left=[],
+    ), message
 
 
 def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFake) -> None:

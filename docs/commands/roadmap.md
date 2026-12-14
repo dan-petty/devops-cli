@@ -225,8 +225,8 @@ devops roadmap implement [OPTIONS]
 | `--why` | `boolean` | - | Also list the open items that the filter does not name, each with the family it misses, under 'Matched no filter'. Without it, the plan does not list them. |
 | `--context`, `-c` | `string` | - | Kubernetes cluster context name. |
 | `--wait` / `--no-wait` | `boolean` | `True` | Outside a runner: follow the Job's log and exit with its exit code. --no-wait prints the Job's name. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the agent run, with no GitHub call), publish (the patch, the draft and the record), or all (the three in one process). |
-| `--work` | `path` | - | Run folder of a phase other than all: state/, work/ and out/. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the run, with --confirm and --item: prepare (the claim, the clone and the Status, with no code of the pull request), agent (the agent run, with no GitHub call), or publish (the patch, the draft and the record). |
+| `--work` | `path` | - | Run folder of a phase: state/, work/ and out/. |
 
 ---
 
@@ -828,8 +828,8 @@ devops roadmap step fix-checks [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--check` | `string` | - | Name of the failed check to repair (default: the first failed check). A check that does not fail on the head gives skipped. |
 | `--confirm` | `boolean` | - | Repair and push in a runner Job. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the repair, with --confirm: prepare (the GitHub reads, the claim and the clone, with no agent code), agent (the fixers, with no GitHub call), publish (the patch as one commit, the push with a lease and the GitHub writes), or all, the three in one process. Without --confirm, prepare runs the plan, and agent and publish do nothing. |
-| `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the repair, with --confirm: prepare (the GitHub reads, the claim and the clone, with no agent code), agent (the fixers, with no GitHub call), or publish (the patch as one commit, the push with a lease and the GitHub writes). Without --confirm, no --phase or prepare runs the plan, and agent and publish do nothing. |
+| `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
 ### `devops roadmap step fix-conflict`
@@ -848,8 +848,8 @@ devops roadmap step fix-conflict [OPTIONS]
 | `--pull`, `-p` | `integer` | - | The pull request number to settle merge conflicts for. |
 | `--head` | `string` | - | Expected head SHA of the pull request. Refuses to run if remote head moved. |
 | `--confirm` | `boolean` | - | Settle and push in a runner Job. Without it, the step prints its plan and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the model conflict step, with no GitHub call), publish (the push with a lease and the record), or all, the three in one process. Without --confirm, prepare and all print the plan, and agent and publish do nothing. |
-| `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the round, with --confirm: prepare (the GitHub reads, the bounds, the clone and the conflicts, with no code of the pull request), agent (the rebase, tier 1 and the model conflict step, with no GitHub call), or publish (the push with a lease and the record). Without --confirm, no --phase or prepare prints the plan, and agent and publish do nothing. |
+| `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the inputs of the agent, and out/ for its outputs. |
 | `--dry-run` | `boolean` | - | Make no external requests: display planned actions. |
 
 ### `devops roadmap step grade-check`
@@ -1067,8 +1067,8 @@ devops roadmap step review [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--source` | `path` | - | Clone of the repository that a discard deletes the branch from (default: the clone model-clone of the data folder). |
 | `--confirm` | `boolean` | - | Write the verdict and take its next action in a runner Job, in the mode on of roadmap.review.mode. Without it, the step prints the verdict and writes nothing. |
-| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the review: prepare (GitHub reads, clone, and review input), agent (model judge with no App key), publish (label, review comment, and next action), or all, the three in one process. |
-| `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the review input, and out/ for the verdict. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the review: prepare (GitHub reads, clone, and review input), agent (model judge with no App key), or publish (label, review comment, and next action). |
+| `--work` | `path` | - | The run folder of a phase: state/ for prepare and publish, work/ for the clone and the review input, and out/ for the verdict. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
 ### `devops roadmap step usage-errors`

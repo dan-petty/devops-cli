@@ -282,7 +282,13 @@ RAG_QUERY_DURATION = Instrument(
     "devops_cli_rag_query_duration_ms",
     InstrumentKind.HISTOGRAM,
     "ms",
-    "RAG retrieval time, by stage: embedding, search, ranking, or total for the whole query",
+    "RAG retrieval time, by stage: embedding, search, ranking, rerank, or total for the whole query",
+)
+RAG_RERANK_TOTAL = Instrument(
+    "devops_cli_rag_rerank_total",
+    InstrumentKind.COUNTER,
+    "1",
+    "Gateway cross-encoder rerank calls, by outcome: ok or fallback",
 )
 QDRANT_RETRIES_TOTAL = Instrument(
     "devops_cli_qdrant_retries_total",
@@ -1134,6 +1140,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     AI_CAPABILITY_GATE_TOTAL,
     AI_LENS_TOTAL,
     RAG_QUERY_DURATION,
+    RAG_RERANK_TOTAL,
     QDRANT_RETRIES_TOTAL,
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
@@ -1403,6 +1410,7 @@ __all__ = [
     "RAG_INGEST_RUNS_TOTAL",
     "RAG_INVESTIGATIONS_TOTAL",
     "RAG_QUERY_DURATION",
+    "RAG_RERANK_TOTAL",
     "RAG_STOPS_TOTAL",
     "REPOS_DRIFT_ROWS",
     "RESEARCH_OPEN_FINDINGS",

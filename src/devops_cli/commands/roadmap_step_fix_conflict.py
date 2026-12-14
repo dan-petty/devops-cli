@@ -50,8 +50,8 @@ def fix_conflict_cmd(
         bool, typer.Option("--confirm", help=HELP.roadmap.step_fix_conflict_confirm)
     ] = False,
     phase: Annotated[
-        RunPhase, typer.Option("--phase", help=HELP.roadmap.step_fix_conflict_phase)
-    ] = RunPhase.ALL,
+        RunPhase | None, typer.Option("--phase", help=HELP.roadmap.step_fix_conflict_phase)
+    ] = None,
     work: Annotated[
         Path | None, typer.Option("--work", help=HELP.roadmap.step_fix_conflict_work)
     ] = None,
@@ -64,11 +64,19 @@ def fix_conflict_cmd(
     if pull is None:
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
-    if phase is not RunPhase.ALL and confirm and work is None:
+    if phase is not None and confirm and work is None:
         print_error("A phase of a round runs only with --work <folder>.")
         raise typer.Exit(1)
     if dry_run or is_dry_run():
         return
+    if confirm and phase is None:
+        from devops_cli.config.settings import load_settings
+
+        if load_settings().roadmap.implement.in_runner:
+            raise typer.BadParameter(
+                "In a runner, --confirm requires --phase (prepare, agent, or publish).",
+                param_hint="'--phase'",
+            )
     from devops_cli.roadmap.job_result import job_lines_to_stderr, log_job_line
 
     with job_lines_to_stderr():
@@ -86,7 +94,7 @@ def _run(
     pull: int,
     head: str | None,
     confirm: bool,
-    phase: RunPhase,
+    phase: RunPhase | None,
     work: Path | None,
 ) -> FixConflictReport | None:
     """The round, or the phase of it, that the options ask for: the report, or None for the agent
@@ -113,23 +121,17 @@ def _run(
                 require_agent_runner()
             else:
                 require_runner(target)
-        if phase is RunPhase.ALL or (not confirm and phase is RunPhase.PREPARE):
-            loader = None
-            if confirm:
-                from devops_cli.roadmap.steps.fix_conflict_phases import job_conflict_model
-
-                loader = job_conflict_model
+        if not confirm and (phase is None or phase is RunPhase.PREPARE):
             return run_fix_conflict(
                 get_roadmap_store(target),
                 target,
                 pull,
                 head=head,
-                confirm=confirm,
-                model_loader=loader,
+                confirm=False,
             )
         # The command refuses a confirmed phase with no `--work`, so a phase with no run folder is a
         # plan: `agent` and `publish` of a plan do nothing.
-        if not confirm or work is None:
+        if not confirm or work is None or phase is None:
             return None
         return _phase(target, pull, head, phase, work)
 

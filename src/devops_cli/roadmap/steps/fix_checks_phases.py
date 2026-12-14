@@ -28,17 +28,13 @@ The lease is the judged head. A branch that holds the tip of the default branch 
 the base is the judged head, and the fix is one commit on it. A branch that is behind it is rebased
 onto that tip, which `prepare` records as `onto`, so `publish` replaces the branch with one commit
 on `onto`. When the agent adds no commit to a rebased branch, the round pushes the rebase alone,
-with the result `rebased`, so the new head gets new checks. The agent phase needs no network git
-call: the clone of `prepare` holds `onto` (#6601). `repair_round` runs the three phases in one
-process, which `--phase all` uses: the state of `prepare` stays in memory, so `publish` reads no
-file of the run but the outputs of the agent, and the run folder goes when the round ends. The
-runner template runs each phase in its own container (#3700). Only the agent container holds no
-GitHub credential, so only `--phase agent` installs the git hooks of the repository.
+with the result `rebased`, so the new head gets new checks. The agent phase needs no network git call: the clone of `prepare` holds `onto` (#6601). The
+runner template runs each phase in its own container (#3700, #8540). Only the agent container holds
+no GitHub credential, so only `--phase agent` installs the git hooks of the repository.
 """
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -179,9 +175,8 @@ class FixState(_Model):
 class JudgedRound:
     """What `publish` takes from `prepare`: the pull request, the item, the judged status, the
     failed check, the count of errors of its log, and `onto`, the tip of the default branch that
-    the agent rebased the branch onto, or empty. `--phase all` keeps it in memory; a separate
-    `publish` builds it from the state file and checks each part against GitHub
-    (`_judged_from_state`)."""
+    the agent rebased the branch onto, or empty. `publish` builds it from the state file and
+    checks each part against GitHub (`_judged_from_state`)."""
 
     repo: str
     pull: int
@@ -269,8 +264,8 @@ def prepare_round(
     facts: FixRound, repair: Repair, folders: RunFolders
 ) -> tuple[PullCheckout, JudgedRound] | FixChecksReport:
     """The part of `prepare` after the judgment: the checkout, the state file and the inputs of
-    the agent. Gives the checkout and the judged round, which `--phase all` keeps in memory, or
-    a skipped report when the remote head branch moved past `facts.status.head_sha` (#6359)."""
+    the agent. Gives the checkout and the judged round, or a skipped report when the remote head
+    branch moved past `facts.status.head_sha` (#6359)."""
     ends = datetime.now(UTC) + timedelta(
         seconds=load_settings().roadmap.implement.step_time_limit_seconds
     )
@@ -724,28 +719,9 @@ def publish_phase(
         return publish_round(store, client, from_state, folders, repair)
 
 
-def repair_round(
-    store: RoadmapStore, client: Any, facts: FixRound, repair: Repair
-) -> FixChecksReport:
-    """The three phases in one process, on a new run folder in `Repair.scratch` (`--phase all`):
-    the round of `run_fix_checks` with `confirm`. The state of `prepare` stays in memory, so
-    `publish` reads no file of the run but the outputs of the agent. The process holds the App
-    key, so the run installs no git hook. The run folder, with its clone, goes when the round
-    ends."""
-    with tempfile.TemporaryDirectory(prefix="devops-fix-checks-", dir=repair.scratch) as root:
-        folders = RunFolders(Path(root))
-        prepared = prepare_round(facts, repair, folders)
-        if isinstance(prepared, FixChecksReport):
-            return prepared
-        _checkout, judged = prepared
-        agent_phase(folders, repair, install_hooks=False)
-        return publish_round(store, client, judged, folders, repair)
-
-
 def _runs() -> Path:
-    """The folder of the run folders of `--phase all` only, in the data folder (#6601). On the
-    runner Job, the run folder is `/run/roadmap` (volume `run`), and the clone is in its `work/`
-    (#3700)."""
+    """The scratch folder of fix-checks runs in the data folder (#6601). On the runner Job, the run
+    folder is `/run/roadmap` (volume `run`), and the clone is in its `work/` (#3700)."""
     folder = resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_FIX_CHECKS_RUNS_DIR
     folder.mkdir(parents=True, exist_ok=True)
     return folder
@@ -802,5 +778,4 @@ __all__ = [
     "prepare_round",
     "publish_phase",
     "publish_round",
-    "repair_round",
 ]

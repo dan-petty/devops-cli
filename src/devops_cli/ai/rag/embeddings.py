@@ -586,6 +586,16 @@ class EmbeddingsEngine:
         except Exception:  # noqa: BLE001, S110
             pass
 
+    @property
+    def is_gateway(self) -> bool:
+        """Whether this engine routes requests through the AI gateway (#4972)."""
+        return self._is_gateway_provider()
+
+    @property
+    def gateway_base_url(self) -> str:
+        """Resolved base URL for AI gateway requests (#4972)."""
+        return self._openai_compatible_base_url().rstrip("/")
+
     def _is_gateway_provider(self) -> bool:
         """Check if active AI provider or task is routed via LLM gateway."""
         provider = self.ai_config.provider.lower()

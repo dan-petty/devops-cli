@@ -304,14 +304,18 @@ devops tf graph [OPTIONS] <directory>
 
 ## `devops tf drift`
 
-**Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github.**
+**Detect live drift with a refresh-only plan. Ignore etag and vulnerability_alerts drift.**
 
-Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github.
+Detect live drift with a refresh-only plan. Ignore etag and vulnerability_alerts drift.
 
 The command reads the OpenTofu state and runs `tofu plan -refresh-only`. The report names the
 changed top-level attributes of each resource_drift entry, never their values. An entry of the
-provider integrations/github whose only changed attribute is etag is no drift. The report lists
-it as ignored (integrations/terraform-provider-github#3694).
+provider integrations/github is no drift when each changed attribute can change alone. The
+computed `etag` of any resource type differs with each token
+(integrations/terraform-provider-github#3694). The deprecated copy `vulnerability_alerts` of
+`github_repository` stays stale until the next apply, because
+`github_repository_vulnerability_alerts` holds the setting (#9821). The report lists such an
+entry as ignored, with its reason. The drift check of `devops tf converge` uses the same rule.
 
 Exit codes:
     0: No drift detected and all checks passed.

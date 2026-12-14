@@ -208,7 +208,7 @@ class Repair:
       files that the merged plan of an item names on a branch of GitHub, each read by `publish`
       itself. `publish` applies the patch as data, writes one commit on the base (the judged head,
       or the `onto` that `prepare` recorded), calls the claim check and pushes with a lease on the
-      judged head. `scratch` holds the run folder of `--phase all`.
+      judged head. `scratch` holds the scratch folder of the repair.
     """
 
     checkout: Callable[[PullStatus, int, Path], PullCheckout]
@@ -682,22 +682,17 @@ def run_fix_checks(
     repair: Repair | None = None,
     ready_only: bool = False,
 ) -> FixChecksReport:
-    """Run one repair round for failed checks on pull request `pull` (#5023). Without `confirm`
-    the round plans and writes nothing; with it, a repair needs `repair` (#5971), and runs the
-    phases `prepare`, `agent` and `publish` in this process (`repair_round`, #6601). The round
-    takes the failed check that `check` names, or the first failed check (#5027). With
-    `ready_only` the round runs only the ready path, and a failed check gives `skipped` (#6018)."""
+    """Run one plan or ready-only round for failed checks on pull request `pull` (#5023, #8540).
+    Without `confirm` the round plans and writes nothing. Confirmed repairs run only on the three
+    phases `prepare`, `agent` and `publish` in a runner Job. The round takes the failed check that
+    `check` names, or the first failed check (#5027). With `ready_only` the round runs only the
+    ready path, and a failed check gives `skipped` (#6018)."""
     client = get_github_session().client
     judged = judge_round(
         store, client, repo, pull, head=head, check=check, confirm=confirm, ready_only=ready_only
     )
     if isinstance(judged, FixChecksReport):
         return judged
-    if repair is None:
-        raise RoadmapImplementError(
-            "The step fix-checks needs a repair to act: the checkout of the pull request and its "
-            "agent."
-        )
-    from devops_cli.roadmap.steps.fix_checks_phases import repair_round
-
-    return repair_round(store, client, judged, repair)
+    raise RoadmapImplementError(
+        "A confirmed fix-checks repair runs only on the phases prepare, agent and publish (#8540)."
+    )

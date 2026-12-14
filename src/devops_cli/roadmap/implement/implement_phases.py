@@ -31,10 +31,8 @@ reads the item before it clones, and `publish` before it writes and again right 
 When an agent or a person holds it by then, the job ends the item at once: it pushes nothing,
 opens no pull request, comments why, and changes neither the Status nor the owner.
 
-`implement_round` runs the three phases in one process, which `--phase all` uses
-(`apply_implement`): the state of `prepare` stays in memory. The runner template runs each phase in
-its own container (#3700). Only the agent container holds no GitHub credential, so only
-`--phase agent` installs the git hooks of the repository.
+The runner template runs each phase in its own container (#3700, #8540). Only the agent container
+holds no GitHub credential, so only `--phase agent` installs the git hooks of the repository.
 """
 
 from __future__ import annotations
@@ -42,7 +40,6 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-import tempfile
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -59,7 +56,6 @@ from devops_cli.config.constants import (
     CONST_OPENSPEC_ARCHIVE_DIR,
     CONST_OPENSPEC_CHANGES_DIR,
     CONST_ROADMAP_IMPLEMENT_COMMENTS_MAX_TOKENS,
-    CONST_ROADMAP_IMPLEMENT_RUNS_DIR,
     CONST_ROADMAP_IMPLEMENT_SCRATCH_DIR,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_PHASE_INPUT_FILE,
@@ -74,8 +70,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import load_settings
 from devops_cli.core.process import acts_as_github_app, token_permissions_scope
-from devops_cli.core.process_hardening import deny_environment_reads
-from devops_cli.core.repo import ensure_data_gitignore, resolve_data_path
+from devops_cli.core.repo import ensure_data_gitignore
 from devops_cli.exceptions import (
     DevOpsCLIError,
     GitHubUnauthenticatedError,
@@ -92,7 +87,6 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.openspec.project import uses_openspec
-from devops_cli.roadmap.agent_run import ensure_agent_run_context
 from devops_cli.roadmap.body_hash import body_hashes, plan_older_than_text
 from devops_cli.roadmap.claim import claimed_by
 from devops_cli.roadmap.commit_title import commit_type, scopeless_title
@@ -119,7 +113,6 @@ from devops_cli.roadmap.phases.files import (
     read_run_file,
     write_json,
 )
-from devops_cli.roadmap.phases.guard import require_runner
 from devops_cli.roadmap.phases.patch import write_patch
 from devops_cli.roadmap.phases.publish import (
     NewTree,
@@ -327,13 +320,6 @@ def proposal_summary(text: str | None, section: str = "all") -> str | None:
             if s.startswith(("- ", "* ")) and (bullet := s[2:].strip()):
                 return bullet
     return None
-
-
-def _runs() -> Path:
-    """The folder of the run folders of `--phase all`, in the data folder of the Job."""
-    folder = resolve_data_path(load_settings().data.dir) / CONST_ROADMAP_IMPLEMENT_RUNS_DIR
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
 
 
 def _fresh(store: RoadmapStore, number: int) -> Item:
@@ -1062,90 +1048,6 @@ def publish_phase(
         return publish_implement(store, state, folders)
 
 
-def implement_round(
-    store: RoadmapStore,
-    repo: str,
-    target: ImplementTarget,
-    tools: AgentTools,
-    *,
-    rebase: bool = True,
-) -> ImplementResult:
-    """The three phases of one item in one process, on a new run folder of the data folder
-    (`--phase all`). The state of `prepare` stays in memory, and the run folder goes with its
-    clone when the round ends."""
-    with tempfile.TemporaryDirectory(prefix="devops-implement-", dir=_runs()) as root:
-        folders = RunFolders(Path(root))
-        prepared = prepare_implement(store, repo, target, folders, rebase=rebase)
-        if isinstance(prepared, ImplementResult):
-            return prepared
-        agent_implement(folders, tools)
-        return publish_implement(store, prepared, folders) or ImplementResult.STOPPED
-
-
-def apply_implement(
-    store: RoadmapStore,
-    plan: ImplementPlan,
-    *,
-    model: Any,
-    window: int,
-    rebase: bool = True,
-) -> ImplementApplied:
-    """Run each selected item of the plan on the three phases in one process (`--phase all`),
-    one item after the other. A stopped item does not stop the run, and an item whose writes fail
-    is reported while the others still run. Rejected GitHub or model credentials stop the run.
-    Raises `RoadmapImplementError` before anything runs unless the process is a runner Job for
-    the plan's repository (`require_runner`). It then makes its own process unreadable by the shell
-    of an agent, which runs as the same user (`deny_environment_reads`). The process holds the App
-    key, so the run installs no git hook. `prepare` makes a new clone for each item."""
-    require_runner(plan.repo)
-    deny_environment_reads()
-    tools = AgentTools(model, window, install_hooks=False)
-    ended: dict[ImplementResult, list[int]] = {kind: [] for kind in ImplementResult}
-    failed: list[ImplementFailure] = []
-    for target in plan.selected:
-        item = target.item
-        try:
-            with ensure_agent_run_context(_ROW, item.number, 1):
-                how = implement_round(store, plan.repo, target, tools, rebase=rebase)
-        except (
-            AICredentialsError,
-            GitHubUnauthenticatedError,
-            ServiceStoppingError,
-            SharedStateUnavailableError,
-        ):
-            raise
-        except (DevOpsCLIError, AIClientError) as exc:
-            failed.append(
-                ImplementFailure(
-                    item.number, item.title, type(exc).__name__, mask_secrets(str(exc))
-                )
-            )
-            continue
-        ended[how].append(item.number)
-    return ImplementApplied(
-        tuple(ended[ImplementResult.DRAFTED]),
-        tuple(ended[ImplementResult.STOPPED]),
-        tuple(failed),
-        tuple(ended[ImplementResult.YIELDED]),
-    )
-
-
-def raise_for_failed(failures: Iterable[ImplementFailure]) -> None:
-    """Fail the run after the other items ran, naming each item that failed with the class of its
-    error. Raises `RoadmapImplementError`."""
-    failed = tuple(failures)
-    if not failed:
-        return
-    texts = MESSAGES.roadmap
-    items = ", ".join(
-        texts.implement_job_failed_item.format(
-            number=f.number, error=f.error, reason=f": {f.reason}" if f.reason else ""
-        )
-        for f in failed
-    )
-    raise RoadmapImplementError(texts.implement_job_failed.format(count=len(failed), items=items))
-
-
 __all__ = [
     "AgentInput",
     "AgentTools",
@@ -1154,11 +1056,8 @@ __all__ = [
     "ImplementOutcome",
     "ImplementState",
     "agent_implement",
-    "apply_implement",
-    "implement_round",
     "prepare_implement",
     "publish_implement",
     "publish_phase",
-    "raise_for_failed",
     "read_implement_outcome",
 ]

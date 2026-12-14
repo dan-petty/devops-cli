@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.354.0](https://github.com/dan-petty/devops-cli/compare/v0.353.1...v0.354.0) (2026-12-14)
+
+
+### Features
+
+* **ai:** rerank RAG hits with the gateway cross-encoder ([#9988](https://github.com/dan-petty/devops-cli/issues/9988)) ([ff50ca7](https://github.com/dan-petty/devops-cli/commit/ff50ca784dc5cb1754c897a1bc05c1e04ac61c66))
+* **docs:** flag a prose-only claim through a decision point ([#9977](https://github.com/dan-petty/devops-cli/issues/9977)) ([d8f5278](https://github.com/dan-petty/devops-cli/commit/d8f527856818454b11666bc11c51735a00cde14e))
+* **security:** publish an advisory when the release with its fix ships ([#9990](https://github.com/dan-petty/devops-cli/issues/9990)) ([4936e9b](https://github.com/dan-petty/devops-cli/commit/4936e9b251abba41c6926acc5a86e94ca2200089))
+
+
+### Bug Fixes
+
+* **roadmap:** a project review finds the data that other commands keep ([#9981](https://github.com/dan-petty/devops-cli/issues/9981)) ([6b1a4a6](https://github.com/dan-petty/devops-cli/commit/6b1a4a6ddf1bd535cf6cabc47b35e92fd0cc401f)), closes [#9976](https://github.com/dan-petty/devops-cli/issues/9976)
+
+## [0.353.1](https://github.com/dan-petty/devops-cli/compare/v0.353.0...v0.353.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **cli:** SIGTERM stops the children before devops ends, with no lock ([#9979](https://github.com/dan-petty/devops-cli/issues/9979)) ([645f5dd](https://github.com/dan-petty/devops-cli/commit/645f5dd349ea137b3efc016fc4046f872b76b790)), closes [#9816](https://github.com/dan-petty/devops-cli/issues/9816) [#9818](https://github.com/dan-petty/devops-cli/issues/9818)
+* **terraform:** ignore the stale vulnerability_alerts copy in tf ([#9969](https://github.com/dan-petty/devops-cli/issues/9969)) ([65e2512](https://github.com/dan-petty/devops-cli/commit/65e25124d99954e23934e7b2446a409b7d2d3ab2))
+
+## [0.353.0](https://github.com/dan-petty/devops-cli/compare/v0.352.1...v0.353.0) (2026-12-14)
+
+
+### Features
+
+* **monitoring:** keep daily gateway failure splits for postmortems ([#9967](https://github.com/dan-petty/devops-cli/issues/9967)) ([01b396c](https://github.com/dan-petty/devops-cli/commit/01b396c5407ba709e2a0531f2e34dae07bf9086f)), closes [#8624](https://github.com/dan-petty/devops-cli/issues/8624)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the one-process run of the agent steps ([#9973](https://github.com/dan-petty/devops-cli/issues/9973)) ([95f702e](https://github.com/dan-petty/devops-cli/commit/95f702eef17a35ce66ea22ec961a03f120951398))
+
+## [0.352.1](https://github.com/dan-petty/devops-cli/compare/v0.352.0...v0.352.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **roadmap:** give the project review child its parent's credentials ([#9960](https://github.com/dan-petty/devops-cli/issues/9960)) ([96044cc](https://github.com/dan-petty/devops-cli/commit/96044cce1e62812c7538347bec4081bbb7f4119c)), closes [#9956](https://github.com/dan-petty/devops-cli/issues/9956)
+
 ## [0.352.0](https://github.com/dan-petty/devops-cli/compare/v0.351.0...v0.352.0) (2026-12-14)
 
 
