@@ -99,7 +99,6 @@ ROW_TOKEN_PERMISSIONS: Final[Mapping[ServiceRow, Mapping[str, str]]] = MappingPr
                 "issues": "read",
                 "metadata": "read",
                 "pull_requests": "read",
-                "repository_hooks": "read",
             }
         ),
         ServiceRow.BRAIN: _READ_ONLY_PERMISSIONS,

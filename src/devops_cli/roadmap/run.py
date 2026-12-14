@@ -1161,12 +1161,12 @@ def _run_metrics_adapter(
     the label times of each open Item in `item-label-times.json` of `repo_dir`, the state
     directory that holds its `schedule.json`, so a new pod sends no label-event request for an
     Item whose `updated_at` the file holds, and it reads the label events of at most 20 Items a
-    round (#3634). Then read the deliveries of the hooks of the repository that got no 2xx answer
-    since its last read, into the Service's gauge (#5017, #6012). The repository and its traffic
-    are read once an hour, and the list of deliveries once an interval for all repositories, and
-    the list names the repository of a delivery by its id (#4118). A failed collection, a failed
-    read of the hooks and a missing clone fail the row (#4052); the status pages have rows of
-    their own. The inbox of the repository gives one gauge for each counted kind, and a failed
+    round (#3634). Then read the App webhook deliveries (`GET /app/hook/deliveries` with the App
+    JWT) that got no 2xx answer since its last read, into the Service's gauge (#5017, #6012,
+    #7038). The repository and its traffic are read once an hour, and the list of deliveries once
+    an interval for all repositories, and the list names the repository of a delivery by its id
+    (#4118). A failed collection, a failed read of the App deliveries and a missing clone fail the
+    row (#4052); the status pages have rows of their own. The inbox of the repository gives one gauge for each counted kind, and a failed
     read of it sends none this round (#2968)."""
     from devops_cli.github.hook_deliveries import report_delivery_failures
     from devops_cli.github.item_label_times import item_label_times_path

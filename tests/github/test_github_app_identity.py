@@ -59,7 +59,7 @@ JOB_PERMISSIONS = {
     "workflows": "write",
 }
 # A token that names no repository, as the Service mints, also asks for those of the metrics row.
-ROADMAP_PERMISSIONS = {**JOB_PERMISSIONS, "repository_hooks": "read", "administration": "read"}
+ROADMAP_PERMISSIONS = {**JOB_PERMISSIONS, "administration": "read"}
 # The drift check, the nightly Job of `devops repos onboard --all --plan` (#6783), asks for the
 # permissions of the GETs of its rows. GitHub gives the merge settings only with Contents write, and
 # the bypass actors of a ruleset only with Administration write (#6888).
@@ -171,9 +171,8 @@ def test_a_runner_job_asks_for_a_token_that_names_one_repository_and_no_metrics_
     app_identity: GitHubApiFake, config: Callable[..., Path]
 ) -> None:
     """A Job holds the setting `service.github_app.token_repository`, so its token names the
-    repository by name and a step cannot push to another one (#2667). No step reads a hook or the
-    traffic, so the token asks for neither `repository_hooks` nor `administration`, and a step
-    cannot read the hook URLs, the deliveries or the settings of the repository (#5058)."""
+    repository by name and a step cannot push to another one (#2667). No step reads the traffic,
+    so the token asks for neither `repository_hooks` nor `administration` (#5058, #7038)."""
     config(service={"github_app": {**APP_SETTINGS, "token_repository": "example-org/app"}})
     reset_github_session()
     app_identity.route("POST", MINT, _installation_token("ghs_first", timedelta(hours=1)))
@@ -243,7 +242,7 @@ def test_a_reply_that_grants_more_keeps_the_token_and_logs_only_the_permission_n
             logging.INFO,
             "GitHub App devops-roadmap[bot] has a new installation token with these permissions: "
             "actions, administration, checks, contents, issues, metadata, pages, pull_requests, "
-            "repository_hooks, workflows",
+            "workflows",
         )
     ]
 
@@ -269,7 +268,7 @@ def test_an_installation_without_a_requested_permission_fails_naming_the_permiss
         "POST /app/installations/42/access_tokens (HTTP 422): The permissions requested are not "
         "granted to this installation. The installation must grant each permission that the "
         "token asks for: actions (read), administration (read), checks (read), contents (write), "
-        "issues (write), metadata (read), pull_requests (write), repository_hooks (read), "
+        "issues (write), metadata (read), pull_requests (write), "
         "workflows (write). Check the App ID, the installation ID and the private key in "
         "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY.",
         "exit_code": 1,
