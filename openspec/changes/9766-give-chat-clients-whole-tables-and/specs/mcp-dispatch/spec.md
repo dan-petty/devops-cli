@@ -4,7 +4,7 @@
 
 ### Requirement: The child renders for a wide terminal
 
-The dispatcher SHALL set `COLUMNS` to `160` in the environment of the child `devops` process. The value SHALL override a `COLUMNS` that the caller passes. The dispatcher SHALL remove trailing spaces from each line of the output that it returns.
+The dispatcher SHALL set `COLUMNS` to `160` in the environment of the child `devops` process. The dispatcher SHALL remove trailing spaces from each line of the output that it returns.
 
 #### Scenario: A generated tool returns a 120-column table
 
