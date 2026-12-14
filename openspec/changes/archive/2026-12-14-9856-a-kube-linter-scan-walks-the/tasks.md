@@ -3,7 +3,7 @@
 ## 1. The fixture folder
 
 - [x] 1.1 Add `tests/fixtures/kubelinter_data_ignore/root/app/kustomization.yaml`, which lists `deploy.yaml`, with `deploy.yaml`, a Deployment named `root-app` of one container of the image `example.com/app:1` whose `securityContext` sets `privileged: true`. Add `tests/fixtures/kubelinter_data_ignore/root/.data/agent/wt1/app/kustomization.yaml` and `deploy.yaml` in the same shape, with the Deployment named `data-app`. Write no address of a host: `example.com` is the reserved name.
-  - Verification: `$ cd tests/fixtures/kubelinter_data_ignore/root && kube-linter lint . --format json | jq '[.Reports[] | select(.Object.K8sObject.Name == "data-app")] | length'` prints 6, and the whole report holds 12 objects, so a scan of the fixture with no `--ignore-paths` reads the data folder. The fix of group 3 makes `uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json` print 6 findings, none of `data-app`.
+  - Verification: `$ cd tests/fixtures/kubelinter_data_ignore/root && kube-linter lint . --format json | jq -c '[.Reports[].Object.K8sObject.Name] | group_by(.) | map({(.[0]): length}) | add'` prints `{"data-app":6,"root-app":6}`, so the whole report holds 12 reports and 6 of them name `data-app`. A scan of the fixture with no `--ignore-paths` reads the data folder. The fix of group 3 makes `uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json` print 6 findings, none of `data-app`.
   - Verification: `$ ! git check-ignore -q tests/fixtures/kubelinter_data_ignore/root/.data/agent/wt1/app/deploy.yaml` passes, so `.data/*` of `.gitignore:74` does not hold the fixture folder and git commits it.
 
 ## 2. The command builder passes each ignore pattern
@@ -19,9 +19,9 @@
   - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py` fails, because the first command holds no `--ignore-paths`.
 - [x] 3.2 Name the new option in the two tests that assert the whole command of a folder scan: `tests/commands/k8s/test_k8s.py` (`test_k8s_lint_of_the_tree_lints_the_build_of_each_application`, which records the render folder in `linted` beside the arguments, and expects `("--format", "json", "--ignore-paths", f"{folder}/.data/**", *config, "--fail-if-no-objects-found")`) and `tests/k8s/test_empty_environment_tree.py` (`test_lint_of_a_folder_needs_an_object_and_reads_the_config_of_its_repository`, which expects `("--format", "json", "--ignore-paths", f"{repo}/k8s/devops/.data/**", *config, "--fail-if-no-objects-found")`).
   - Verification: `$ uv run pytest -n 4 tests/commands/k8s/test_k8s.py tests/k8s/test_empty_environment_tree.py` fails on the two tests, because the command holds no `--ignore-paths` yet.
-- [x] 3.3 In `KubelinterScanner.build_command` of `src/devops_cli/security/kubelinter.py`, pass `ignore_paths=(str(Path(target_abs) / ".data" / "**"),)` when `Path(target_abs).is_dir()`, and `None` when it is not, and extend the docstring of the method with the pattern.
+- [x] 3.3 In `KubelinterScanner.build_command` of `src/devops_cli/security/kubelinter.py`, pass `ignore_paths=_data_folder_pattern(target_abs)`, where the module function `_data_folder_pattern` returns `(str(Path(target) / ".data" / "**"),)` for a folder and `None` for a file, and extend the docstring of the method with the pattern.
   - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py tests/commands/k8s/test_k8s.py tests/k8s/test_empty_environment_tree.py` passes.
-  - Verification: `$ uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json` prints 6 findings, none with a `path` under `.data/`.
+  - Verification: `$ uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json | jq -c '[.total, ([.findings[] | select(.path | contains(".data/"))] | length)]'` prints `[6,0]`.
 
 ## 4. The recorded run of the fixture
 
@@ -32,7 +32,7 @@
 - [x] 4.3 Write the failing test `test_a_scan_of_the_fixture_reports_no_object_under_the_data_folder` in `tests/security/test_kube_linter_scan_ignores_the_data_folder.py`: it answers kube-linter with `kubelinter_data_ignore_run.json` where `{fixture}` stands for `FIXTURES / "kubelinter_data_ignore"`, runs `run_kubelinter_scan(fixture / "root")`, and asserts the whole tuple `(scanner_fake.runs, [finding.location for finding in outcome])` as `([ScannerRun(["kube-linter", "lint", str(fixture / "root"), "--format", "json", "--ignore-paths", f"{fixture}/root/.data/**"], str(fixture / "root"))], ["tests/fixtures/kubelinter_data_ignore/root/app/deploy.yaml:Deployment/root-app"] * 6)`.
   - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py -k fixture` fails, because the transcript file is not there.
 - [x] 4.4 Record the run of the tool.
-  - Verification: `$ uv run pytest -m record tests/security/test_scanner_record.py -k data_folder` passes and writes `tests/fixtures/scanner_runs/kubelinter_data_ignore_run.json`, whose `argv` holds `--ignore-paths` and whose `stdout` holds no `.data`.
+  - Verification: `$ uv run pytest -m record tests/security/test_scanner_record.py -k run_over_the_data_folder` passes and writes `tests/fixtures/scanner_runs/kubelinter_data_ignore_run.json`, whose `argv` holds `--ignore-paths` and whose `stdout` holds no `.data`.
   - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py` passes.
 
 ## 5. The recorded build count
