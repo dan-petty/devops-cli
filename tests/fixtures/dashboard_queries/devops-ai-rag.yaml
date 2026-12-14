@@ -163,3 +163,36 @@ tests:
         exp_samples:
           - labels: '{tool="shell"}'
             value: 400
+
+  - name: RAG query stage durations convert from milliseconds to seconds
+    shape: sparse_counter
+    interval: 15m
+    input_series:
+      # Native histogram with schema=0, offset=9 covers bucket (256, 512] ms, sum=400 ms per observation.
+      - series: 'devops_cli_rag_query_duration_ms{job="roadmap-service", stage="total"}'
+        values: '{{schema:0 count:0 sum:0}}+{{schema:0 count:1 sum:400 buckets:[1] offset:9}}x8'
+    promql_expr_test:
+      - panel: 'Latency: RAG query stages in the range'
+        ref_id: B
+        variables: {__range: 2h, job: roadmap-service}
+        expr: '(histogram_quantile(0.5, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~"$job",stage=~"total|embedding|search|ranking|rerank"}[$__range])))) / 1000'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{stage="total"}'
+            value: 0.3620386719675123
+      - panel: 'Latency: RAG query stages in the range'
+        ref_id: C
+        variables: {__range: 2h, job: roadmap-service}
+        expr: '(histogram_quantile(0.95, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~"$job",stage=~"total|embedding|search|ranking|rerank"}[$__range])))) / 1000'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{stage="total"}'
+            value: 0.4945594004095207
+      - panel: 'Latency: RAG query stages in the range'
+        ref_id: D
+        variables: {__range: 2h, job: roadmap-service}
+        expr: '(histogram_avg(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~"$job",stage=~"total|embedding|search|ranking|rerank"}[$__range])))) / 1000'
+        eval_time: 2h
+        exp_samples:
+          - labels: '{stage="total"}'
+            value: 0.4

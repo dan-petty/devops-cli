@@ -116,7 +116,7 @@
               }
             ]
           },
-          "unit": "d"
+          "unit": "s"
         }
       },
       "gridPos": {
@@ -204,7 +204,7 @@
             "binary": {
               "left": "interval_ms",
               "operator": "/",
-              "right": "86400000"
+              "right": "1000"
             },
             "mode": "binary"
           }
@@ -228,7 +228,7 @@
             "drawStyle": "line",
             "lineInterpolation": "smooth"
           },
-          "unit": "d"
+          "unit": "s"
         }
       },
       "gridPos": {
@@ -317,7 +317,7 @@
             "binary": {
               "left": "interval_ms",
               "operator": "/",
-              "right": "86400000"
+              "right": "1000"
             },
             "mode": "binary"
           }
@@ -350,9 +350,10 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Interval (s)"
           },
-          "unit": "d"
+          "unit": "s"
         }
       },
       "gridPos": {
@@ -430,7 +431,7 @@
             "binary": {
               "left": "interval_ms",
               "operator": "/",
-              "right": "86400000"
+              "right": "1000"
             },
             "mode": "binary"
           }
@@ -482,7 +483,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "bars",
-            "fillOpacity": 0
+            "fillOpacity": 0,
+            "axisLabel": "Changes (count)"
           },
           "unit": "short"
         },
@@ -717,7 +719,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "CI runs (count)"
           },
           "unit": "short"
         }
@@ -825,7 +828,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "bars",
-            "fillOpacity": 0
+            "fillOpacity": 0,
+            "axisLabel": "Items (count)"
           },
           "unit": "short"
         }
@@ -872,7 +876,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Items (count)"
           },
           "unit": "short"
         },
@@ -1023,7 +1028,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Age (s)"
           },
           "unit": "s"
         },

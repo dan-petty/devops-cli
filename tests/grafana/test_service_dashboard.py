@@ -1285,3 +1285,17 @@ def test_grafana_dashboards_generate_cli_reports_errors(
     monkeypatch.setattr("devops_cli.grafana.lint_dashboard_files", _failing_lint)
     lint_fail = runner.invoke(app, ["dashboards", "generate", str(valid)])
     assert lint_fail.exit_code == 1
+
+
+def test_service_dashboard_passes_unit_and_axis_title_rules() -> None:
+    """A dashboard generated from a service spec passes the C4 unit and axis-title rules (#8879)."""
+    from devops_cli.grafana.linter import lint_dashboard, load_dashboard
+
+    dash = load_dashboard(service_dashboard(_spec()))
+    report = lint_dashboard(dash)
+    unit_or_axis = [
+        issue.message
+        for issue in report.issues
+        if "unit" in issue.message.lower() or "axis" in issue.message.lower()
+    ]
+    assert unit_or_axis == []
