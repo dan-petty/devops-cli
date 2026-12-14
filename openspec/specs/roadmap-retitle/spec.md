@@ -12,45 +12,6 @@ How `devops roadmap step retitle` and the guards around it keep the title summar
 - **WHEN** a new candidate has a title with a summary of 61 characters
 - **THEN** the command exits 1 with a message that names 61 and 60, and no issue is created
 
-### Requirement: Dry run lists title changes
-The title repair pass SHALL list each title it would change when it runs without `--confirm`, and SHALL write no title and no comment.
-
-#### Scenario: Preview of an over-limit title
-- **WHEN** the repair pass runs without `--confirm` on an open item with a 68-character summary
-- **THEN** the output names the item and its new title, and the title of the item stays the same
-
-### Requirement: Confirmed repair keeps type and scope
-With `--confirm`, the repair pass SHALL replace only the summary of a title whose type is in `CONST_BRANCH_TYPES`, keep that type and the scope, and write a one-line title in the form `<type>(<scope>): <summary>` whose summary passes the rules of an issue title summary. It SHALL write one comment with the marker of the job. A title with an unlisted type gets the type of "Retitle corrects an unlisted title type".
-
-#### Scenario: Confirmed repair
-- **WHEN** the repair pass runs with `--confirm` on an item titled `fix(roadmap): ...` with a 68-character summary
-- **THEN** the new title starts with `fix(roadmap): `, its summary has at most 60 characters, and the summary rules find no problem
-
-### Requirement: Planned item uses its plan pull request title
-For a Planned item, the repair pass SHALL take the summary from the title of the plan pull request that the job record names, and SHALL make no model request.
-
-#### Scenario: Planned item with a valid plan title
-- **WHEN** a Planned item has an over-limit title and its plan pull request title is `docs(spec): plan #<issue> Add a title repair pass`
-- **THEN** the new summary is `Add a title repair pass` and the model records no request
-
-### Requirement: Planned item without a usable plan title is left
-The repair pass SHALL leave a Planned item whose plan pull request title is missing or invalid, SHALL make no model request, and SHALL comment the reason once.
-
-#### Scenario: Planned item without a usable plan title
-- **WHEN** a Planned item has no plan pull request title that gives a valid summary, and the pass runs twice with `--confirm`
-- **THEN** the title stays the same, the item holds one comment with the reason, and the model records no request
-
-### Requirement: Item without a plan uses the model
-For an item that is not Planned, the repair pass SHALL ask the model for a summary, SHALL ask once more with the faults of a reply that breaks the issue title rules, and SHALL write only a title that passes them.
-
-#### Scenario: Valid reply after one fault
-- **WHEN** the first reply of the model is longer than the limit and the second reply is valid
-- **THEN** the new title uses the second reply and the model records two requests
-
-#### Scenario: Two faulty replies
-- **WHEN** both replies break the issue title rules
-- **THEN** the pass leaves the item and writes no comment
-
 ### Requirement: A person's edit is kept
 The repair pass MUST NOT change a title whose last change on the timeline a person made. A change made by an App or another bot is no person's edit, and the comments of the jobs do not decide it. The pass SHALL make no model request for such an item.
 
@@ -69,13 +30,6 @@ The repair pass MUST NOT change a title whose last change on the timeline a pers
 #### Scenario: Rename by the App
 - **WHEN** the App `devops-cli-service` made the last title change, which the timeline records with the actor type `Bot`, and the title has an unlisted type
 - **THEN** the pass does not keep the title as a person's edit, and it writes `retitle.fault`
-
-### Requirement: A changed title is not overwritten
-The repair pass SHALL NOT write a title when the title of the item changed after the pass read it.
-
-#### Scenario: Rename between plan and write
-- **WHEN** a person renames an item after the pass planned its new title and before `--confirm` writes it
-- **THEN** the pass writes nothing for that item
 
 ### Requirement: A run is bounded
 The repair pass SHALL examine at most `--limit` items, the lowest numbers first, and SHALL report how many items with a long title or an unlisted type wait.
@@ -145,35 +99,6 @@ The dry run of the repair pass SHALL list the write of the mark `retitle.skipped
 - **WHEN** the repair pass runs with `--dry-run`
 - **THEN** the planned writes hold one write of the body of an item with a condition for a skipped item
 
-### Requirement: Retitle corrects an unlisted title type
-The retitle job SHALL select an open item whose title type is not in `CONST_BRANCH_TYPES`, also when its summary is short. For a type that the correction table of `commit_title.py` maps, it SHALL write the mapped type and scope with the same summary and no model request, and one comment that names the old type and the types.
-
-#### Scenario: A security title with a short summary
-- **WHEN** the job runs with `--confirm` on an open item titled `security(ssh): verify node host keys`
-- **THEN** the title becomes `fix(security): verify node host keys`, the model records no request, and the item holds one job comment that names `security`
-
-### Requirement: Retitle shortens a corrected long title
-When the corrected title has a summary over `SUMMARY_MAX_CHARS`, the retitle job SHALL shorten it in the same round. When no valid summary comes, it SHALL write the corrected type with the old summary, so that a later round selects the item for its long summary.
-
-#### Scenario: The model shortens the corrected title
-- **WHEN** the job corrects `security(zsh): <summary of 80 characters>` and the model gives a valid summary
-- **THEN** the new title is `fix(security): <that summary>`, and the request of the model holds `fix(security)`
-
-#### Scenario: The model gives no valid summary
-- **WHEN** both replies of the model are over the limit
-- **THEN** the new title is `fix(security): <the old summary>`, and the next selection holds the item
-
-### Requirement: Retitle comments on a type with no correction
-The retitle job SHALL leave an item whose title type is not listed and has no correction, and an item whose title a person set with an unlisted type. It SHALL write one comment that names the type and the types, and the correction when one exists, and the skip mark, so a later round adds no comment.
-
-#### Scenario: A type with no correction
-- **WHEN** the job runs twice with `--confirm` on an item titled `wip(cli): finish the half-done work`
-- **THEN** the title stays, the item holds one job comment that names `wip` and each listed type, and the model records no request
-
-#### Scenario: A person set the security title
-- **WHEN** a person renamed the item to `security(ssh): verify node host keys` after the last job comment, and the job runs twice
-- **THEN** the title stays, and the item holds one job comment that names `security` and `fix(security): verify node host keys`
-
 ### Requirement: Retitle logs each skip once
 For each item it leaves, the retitle job SHALL write one log line that names the item and a reason key: `invalid-title-type` for an unlisted type, else `long-title`. The skip mark SHALL keep a later round from a second line while the title, the text of a person in the body and the plan mark stay the same.
 
@@ -202,17 +127,6 @@ For a title whose type is not in `CONST_BRANCH_TYPES`, the reason of the stage j
 #### Scenario: A title with no type
 - **WHEN** the stage job leaves out an item titled `The board is slow`
 - **THEN** the report line says "The title has no Conventional Commit type, so the branch has no type." and does not name the retitle job
-
-### Requirement: The retitle comment omits the After line
-When `devops roadmap retitle` *(example)* changes an item title, its posted comment SHALL keep the explanation, length counts, source, and `- Before:` line, and MUST NOT include an `- After:` line or repeat the new title.
-
-#### Scenario: Title shortening omits After line and new title
-- **WHEN** retitle shortens an over-limit item title and posts its comment
-- **THEN** the comment holds `- Before:` and `- Source of the summary:` and holds neither `- After:` nor the new title
-
-#### Scenario: Type correction omits After line and new title
-- **WHEN** retitle corrects an unlisted title type and posts its comment
-- **THEN** the comment holds `- Before:` and `- Source of the summary:` and holds neither `- After:` nor the new title
 
 ### Requirement: The summary of an issue title that retitle writes
 `summary_problems` SHALL refuse a summary that has more than 60 UTF-16 code units, that ends with `...` or `…`, that is a placeholder, or that holds `<word> #<number>` where the text after the number starts with that word or holds that number again.
