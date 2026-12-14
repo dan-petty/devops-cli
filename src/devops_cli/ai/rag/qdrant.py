@@ -421,7 +421,9 @@ def _is_missing_collection(exc: BaseException) -> bool:
 
     A server answer says it with HTTP 404, so the status decides (#6757). The local mode of the
     client has no HTTP status: it raises a `ValueError` with the words "not found". Only that
-    class reads by its words. The words of each other error never decide.
+    class reads by its words. The words of each other error never decide. The scroll reads
+    (`_scroll_error`), `count_points`, `get_collection_info` and `delete_collection` decide with
+    this helper.
     """
     if _is_not_found(exc):
         return True
@@ -816,8 +818,7 @@ class QdrantClient:
                 "payload_schema": getattr(info, "payload_schema", {}) or {},
             }
         except Exception as exc:
-            err_str = str(exc)
-            if "not found" in err_str.lower() or "404" in err_str:
+            if _is_missing_collection(exc):
                 return {}
             logger.debug("Failed to get Qdrant collection %s info: %s", name, _error_text(exc))
             raise QdrantClientError(f"Error fetching collection info: {_error_text(exc)}") from exc
@@ -938,8 +939,7 @@ class QdrantClient:
             )
             return bool(res)
         except Exception as exc:
-            err_str = str(exc)
-            if "not found" in err_str.lower() or "404" in err_str:
+            if _is_missing_collection(exc):
                 return True
             raise QdrantClientError(
                 f"Error deleting collection '{name}': {_error_text(exc)}"
@@ -1146,8 +1146,7 @@ class QdrantClient:
             res = self._execute_with_retry(_count_op, "count_points", name)
             return int(getattr(res, "count", 0))
         except Exception as exc:
-            err_str = str(exc).lower()
-            if "not found" in err_str or "404" in err_str:
+            if _is_missing_collection(exc):
                 return 0
             logger.debug("Error counting points in collection %s: %s", name, _error_text(exc))
             raise QdrantClientError(f"Count failed in '{name}': {_error_text(exc)}") from exc

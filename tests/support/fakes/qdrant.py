@@ -679,6 +679,8 @@ def _served_result(served: ServedQdrant, prefix: str, method: str, path: str) ->
         return {"operation_id": 0, "status": "completed"}
     if method == "PUT":
         return True
+    if method == "DELETE" and is_collection:
+        return True
     return None
 
 
@@ -708,7 +710,7 @@ def serving_qdrant(
     It answers `GET <prefix>/collections` with `collections`, `GET <prefix>/collections/<name>`
     with `collection_info` when the test sets it, `POST <prefix>/collections/<name>/
     points/query` with `points`, `POST <prefix>/collections/<name>/facet` with `facet_hits`, and
-    `POST <prefix>/collections/<name>/points/payload` and `PUT` of a collection, of its index or of its points with success. Every other
+    `POST <prefix>/collections/<name>/points/payload`, `PUT` of a collection, of its index or of its points, and `DELETE` of a collection with success. Every other
     path answers 404, as a collection that does not exist does. It records each request's method,
     path and headers, and the JSON body of each request that has one. The next `drop_connections` requests are cut without an answer, as a tunnel
     that closes a keep-alive connection cuts them. Each of the next requests after them takes the
@@ -750,6 +752,9 @@ def serving_qdrant(
 
         def do_PUT(self) -> None:
             self._answer("PUT")
+
+        def do_DELETE(self) -> None:
+            self._answer("DELETE")
 
         def log_message(self, format: str, *args: Any) -> None:
             return

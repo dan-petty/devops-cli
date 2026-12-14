@@ -211,15 +211,17 @@ def cleanup_removed_repos(
     configured_repos: set[str],
     indexer: WorkspaceIndexer,
 ) -> None:
-    """Purge points and local checkout folder for `owner/name` repos removed from `service.repos`."""
+    """Purge points and local checkout folder for `owner/name` repos removed from `service.repos`.
+
+    A failed delete of the points raises `QdrantClientError`, and the local checkout of that
+    repository stays: points that keep their visibility label stay readable, and a later pass
+    deletes the points and then the checkout.
+    """
     stored_repos = {proj for proj in indexer.list_project_names() if _is_repo_slug(proj)}
     repos_dir = rag_dir / "repos"
     for proj in sorted(stored_repos - configured_repos):
         logger.info("Cleaning up removed repository '%s'", proj)
-        try:
-            indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
-        except QdrantClientError as exc:
-            logger.warning("Failed to delete points for removed repository '%s': %s", proj, exc)
+        indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
         owner, name = proj.split("/", 1)
         shutil.rmtree(repos_dir / owner / name, ignore_errors=True)
 

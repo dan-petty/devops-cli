@@ -723,7 +723,12 @@ def test_read_repo_visibility_edge_cases() -> None:
     )
 
 
-def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
+def test_a_failed_delete_of_the_points_keeps_the_checkout_of_a_removed_repository(
+    tmp_path: Path,
+) -> None:
+    """A removed repository whose points stay in the store keeps its visibility label, and a
+    public label keeps the points readable by every task: the cleanup raises and the local
+    checkout stays until a later pass deletes the points (#9677)."""
     repo_dir = tmp_path / "repos" / "owner" / "old-repo"
     repo_dir.mkdir(parents=True, exist_ok=True)
 
@@ -755,9 +760,59 @@ def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
         collection="devops_rag",
         cache_dir=tmp_path,
     )
-    # Should log warning and not raise
-    cleanup_removed_repos(tmp_path, {"owner/new-repo"}, indexer)
-    assert not repo_dir.exists()
+
+    with pytest.raises(QdrantClientError, match="delete failed"):
+        cleanup_removed_repos(tmp_path, {"owner/new-repo"}, indexer)
+
+    assert repo_dir.exists()
+
+
+def test_a_pass_whose_cleanup_fails_raises_and_keeps_the_checkout(tmp_path: Path) -> None:
+    """The cleanup of a removed repository runs before the pass of the configured repositories,
+    so a failed delete ends the pass and the checkout stays for the pass that deletes the points
+    (#9677)."""
+    rag_dir = tmp_path / "rag"
+    repo_dir = rag_dir / "repos" / "owner" / "gone"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    class FailingDeleteQdrant(FakeQdrantClient):
+        def delete_points_by_project(
+            self,
+            name: str,
+            project_name: str,
+            batch_size: int = 100,
+            wait: bool = True,
+        ) -> bool:
+            raise QdrantClientError("delete failed")
+
+    fake_qdrant = FailingDeleteQdrant()
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": "gone-1",
+                "vector": [1.0, 0.0, 0.0, 0.0],
+                "payload": {"project_name": "owner/gone"},
+            }
+        ],
+    )
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
+    )
+    settings = Settings(
+        service={"repos": ["owner/kept"]},
+        qdrant={"url": "http://localhost:6333"},
+        data={"rag_dir": rag_dir},
+    )
+
+    with pytest.raises(QdrantClientError, match="delete failed"):
+        run_ingest_pass(settings=settings, data_dir=rag_dir, indexer=indexer)
+
+    assert repo_dir.exists()
 
 
 def test_a_visibility_flip_that_fails_fails_the_repository_pass(tmp_path: Path) -> None:

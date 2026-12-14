@@ -796,13 +796,78 @@ def test_a_scroll_decides_on_the_status_and_not_on_the_words_of_the_answer(
     assert not isinstance(payloads.value, QdrantCollectionNotFoundError)
 
 
+_READ_FAILURES = [
+    pytest.param(
+        500,
+        '{"status":{"error":"Service internal error: shard 1404 not found"}}',
+        id="500-text-not-found-404",
+    ),
+    pytest.param(
+        400,
+        '{"status":{"error":"Bad request: Collection `missing` not found (404)"}}',
+        id="400-text-not-found-404",
+    ),
+]
+
+
+@pytest.mark.parametrize(("status", "body"), _READ_FAILURES)
+def test_a_read_of_a_missing_collection_decides_on_the_status_and_not_on_the_words(
+    clock: ClockFake, status: int, body: str
+) -> None:
+    """An answer with another status than 404 raises, whatever its text says. A read that fails
+    says nothing about the store, so it gives no missing result."""
+    with serving_qdrant() as served:
+        client = QdrantClient(served.url, timeout=5.0)
+        served.error_statuses = [status] * 3
+        served.error_body = body
+
+        with pytest.raises(QdrantClientError, match="Count failed in 'missing'"):
+            client.count_points("missing")
+        with pytest.raises(QdrantClientError, match="Error fetching collection info"):
+            client.get_collection_info("missing")
+        with pytest.raises(QdrantClientError, match="Error deleting collection 'missing'"):
+            client.delete_collection("missing")
+
+
+def test_a_read_of_a_missing_collection_gives_its_missing_result_for_a_404(
+    clock: ClockFake,
+) -> None:
+    with serving_qdrant() as served:
+        served.error_statuses = [404, 404, 404]
+        client = QdrantClient(served.url, timeout=5.0)
+
+        counted = client.count_points("missing")
+        info = client.get_collection_info("missing")
+        deleted = client.delete_collection("missing")
+
+    assert (counted, info, deleted) == (0, {}, True)
+
+
+def test_a_count_and_an_info_of_a_missing_collection_in_local_mode_give_their_missing_result(
+    memory_qdrant_client: QdrantClient,
+) -> None:
+    """The local mode of the client names a missing collection by the text of a `ValueError`: it
+    has no HTTP status. The two reads still give their missing result."""
+    assert memory_qdrant_client.count_points("missing") == 0
+    assert memory_qdrant_client.get_collection_info("missing") == {}
+
+
 class _RaisingNative:
-    """A native client whose scroll raises the given error, as a failed read does."""
+    """A native client whose reads raise the given error, as a failed read does."""
 
     def __init__(self, error: Exception) -> None:
         self.error = error
 
     def scroll(self, **_: object) -> object:
+        raise self.error
+
+    def count(self, **_: object) -> object:
+        raise self.error
+
+    def get_collection(self, **_: object) -> object:
+        raise self.error
+
+    def delete_collection(self, **_: object) -> object:
         raise self.error
 
 
@@ -827,6 +892,22 @@ def test_a_scroll_reads_a_missing_collection_from_the_class_of_the_error_not_fro
         client.scroll_points("any_col")
     with pytest.raises(QdrantClientError, match="Scroll failed in 'any_col'"):
         list(client.scroll_payloads("any_col", keys=("file_path",), page_size=10))
+
+
+def test_a_read_reads_a_missing_collection_from_the_class_of_the_error_not_from_its_words() -> None:
+    """Only a `ValueError` of the local mode that says "not found" reads as a missing collection.
+    The words of another error never do, so each read raises."""
+    for error in (RuntimeError("Collection missing not found"), KeyError("404 not found")):
+        client = QdrantClient(
+            "http://localhost:6333", client=_RaisingNative(error), allow_private_network=True
+        )
+
+        with pytest.raises(QdrantClientError, match="Count failed in 'missing'"):
+            client.count_points("missing")
+        with pytest.raises(QdrantClientError, match="Error fetching collection info"):
+            client.get_collection_info("missing")
+        with pytest.raises(QdrantClientError, match="Error deleting collection 'missing'"):
+            client.delete_collection("missing")
 
 
 def test_the_fake_raises_for_a_collection_that_is_not_there_and_gives_no_hit_for_an_empty_one() -> (
