@@ -182,6 +182,13 @@ The review page SHALL render dedicated presentation sections for SRE reliability
 - **WHEN** The page builder renders review data holding SRE SLOs, CI/CD runs with historical baseline, labeled work items, releases, prior window history, and skipped metrics.
 - **THEN** The HTML embeds Chart.js specs for SRE budget, CI/CD daily success and duration, work by label, commits by type, and metric deltas, and groups unavailable metrics by status and reason inside collapsible coverage disclosures.
 
+### Requirement: Sans-serif body typography for HTML reports
+The shared report stylesheet (`src/devops_cli/design/css/report.css`) SHALL set `body` `font-family` to `var(--font-family-sans)` and SHALL NOT use `var(--font-family-serif)`, so self-hosted and offline HTML reports render crisp sans-serif text without falling back to system serif faces.
+
+#### Scenario: Report stylesheet sets sans-serif on body
+- **WHEN** `tests/design/test_report_css.py` inspects `report.css`
+- **THEN** the `body` rule sets `font-family: var(--font-family-sans);` and `report.css` holds no `var(--font-family-serif)` reference
+
 ### Requirement: Narrative API errors degrade to data-only fallback
 `generate_review_narrative()` SHALL catch `pydantic_ai.exceptions.ModelAPIError` (including `ModelTimeoutError`, `ModelConnectionError`, and `ModelHTTPError`) and `UserError`, emit the deterministic data-only fallback paragraphs, and increment `devops_cli_project_review_narrative_total{result="fallback"}` without aborting `run_review()`.
 
