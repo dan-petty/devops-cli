@@ -277,6 +277,18 @@ def test_publish_review_window_updates_kind_index_pages_beyond_lagging_list(
     assert "windows/2026-11/report.html" in index_html
     assert any(obj["key"] == "windows/2026-11/report.html" for obj in index_json["objects"])
 
+    bucket_html = store_client.objects[("reports", "index.html")].data.decode("utf-8")
+    bucket_json = json.loads(store_client.objects[("reports", "index.json")].data.decode("utf-8"))
+    assert 'href="windows/"' in bucket_html
+    assert bucket_json["kinds"] == [
+        {
+            "kind": "review-window",
+            "prefix": "windows/",
+            "href": "windows/",
+            "object_count": 1,
+        }
+    ]
+
 
 def test_presign_url_ls_get_and_private_url_refusal(
     cli: Callable[..., Any],
