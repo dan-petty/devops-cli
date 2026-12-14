@@ -198,12 +198,17 @@ def _run_review_subprocess(
         argv.append("--publish")
     if replace:
         argv.append("--replace")
+    # The child is devops-cli itself, and it needs each credential of the parent: the GitHub App
+    # key, the model key and the store keys. An isolated environment drops them, so the child
+    # asks gh for a token, and the pod has no gh login (#9956). The pod names its config in
+    # `DEVOPS_CLI_CONFIG`, so the child reads no config file of the clone.
     proc = run_subprocess(
         argv,
         cwd=clone_dir,
         check=False,
         quiet=True,
         timeout=timeout_seconds,
+        isolate_env=False,
     )
     if proc.returncode != 0:
         reason = mask_secrets((proc.stderr or proc.stdout or "").strip())
