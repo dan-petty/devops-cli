@@ -101,10 +101,18 @@ class BlockerKind(StrEnum):
     THREADS_UNREAD = "threads_unread"
     GROUNDING = "grounding"
     READINESS = "readiness"
+    READINESS_UNREAD = "readiness_unread"
     PRE_MERGE = "pre_merge"
 
 
 CHECK_FAILURE_KINDS = frozenset({BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD})
+READ_FAILURE_KINDS = frozenset(
+    {
+        BlockerKind.CHECKS_UNREAD,
+        BlockerKind.THREADS_UNREAD,
+        BlockerKind.READINESS_UNREAD,
+    }
+)
 
 
 class Blocker(NamedTuple):
