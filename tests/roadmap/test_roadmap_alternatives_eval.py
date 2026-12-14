@@ -203,3 +203,72 @@ def test_eval_alternatives_dry_run_makes_no_network_calls(tmp_path: Path) -> Non
     assert "8002-cpu-quota" in result.output
     assert "verdict=in-use" in result.output
     assert "tool=loky" in result.output
+
+
+def test_load_alternatives_dataset_errors_and_list_case_names(tmp_path: Path) -> None:
+    """Missing or empty case folders raise `ConfigurationError`, and `list_case_names` returns sorted names."""
+    from devops_cli.exceptions import ConfigurationError
+    from devops_cli.roadmap.alternatives_eval import list_case_names
+
+    with pytest.raises(ConfigurationError, match="missing"):
+        load_alternatives_dataset(tmp_path / "does-not-exist")
+
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    with pytest.raises(ConfigurationError, match="No YAML"):
+        load_alternatives_dataset(empty_dir)
+
+    assert list_case_names() == ("8002-cpu-quota",)
+
+
+def test_eval_store_and_read_pyproject_purls_edge_cases(tmp_path: Path) -> None:
+    """`_EvalRoadmapStore` and `_read_pyproject_purls` handle missing files and auxiliary store reads."""
+    from devops_cli.exceptions import GitHubFileNotFoundError
+    from devops_cli.roadmap.alternatives_eval import _EvalRoadmapStore, _read_pyproject_purls
+    from devops_cli.roadmap.stores.store import Item
+
+    assert _read_pyproject_purls(tmp_path) == ()
+
+    item = Item(
+        number=8002,
+        title="CPU quota",
+        url="https://github.com/dan-petty/devops-cli/issues/8002",
+        body="Check cgroup quota",
+        priority="P2-Medium",
+        status="New",
+    )
+    store = _EvalRoadmapStore(repo="dan-petty/devops-cli", item=item, repo_root=tmp_path)
+    assert store.items() == [item]
+    assert store.read_issue_body(8002) == "Check cgroup quota"
+    with pytest.raises(GitHubFileNotFoundError, match="9999"):
+        store.read_issue_body(9999)
+    with pytest.raises(GitHubFileNotFoundError, match="missing-dir"):
+        store.repository_files("missing-dir")
+    with pytest.raises(GitHubFileNotFoundError, match=r"missing\.md"):
+        store.repository_file("missing.md")
+    assert store.repository_facts("dan-petty/devops-cli") is None
+    assert store.search_code("loky") == ()
+
+
+def test_evaluate_alternatives_failure_and_report_detail() -> None:
+    """Model errors record a failed case and `render_alternatives_report` prints the detail."""
+    from devops_cli.ai.client.models import AIClientError
+    from devops_cli.roadmap.alternatives_eval import (
+        evaluate_alternatives_dataset,
+        render_alternatives_report,
+    )
+
+    dataset = load_alternatives_dataset()
+    report = evaluate_alternatives_dataset(
+        dataset,
+        investigator=Script(AIClientError("model unavailable")).model(),
+        source=REPO_ROOT,
+    )
+    assert report.passed is False
+    assert len(report.cases) == 1
+    assert report.cases[0].actual.verdict == "failed"
+    assert "AIClientError" in report.cases[0].detail
+
+    rendered = render_alternatives_report(report)
+    assert "8002-cpu-quota: fail" in rendered
+    assert "[the model call failed (AIClientError)]" in rendered
