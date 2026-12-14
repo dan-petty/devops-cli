@@ -187,6 +187,19 @@ serverFiles:
             annotations:
               summary: "The roadmap Service container in {{ $labels.pod }} restarted"
               description: 'The restart count of container {{ $labels.container }} of pod {{ $labels.namespace }}/{{ $labels.pod }} increased by {{ printf "%.0f" $value }} in the last hour (docs/CLUSTER.md, Roadmap service).'
+          # A surge release of the roadmap Service holds its new pod unready until valkey-roadmap
+          # answers with roadmap:v1:sentinel (ADR 0068). The old available replica proves a rollout
+          # is in progress, and 5 minutes fires before progressDeadlineSeconds (600 s) (#9509).
+          - alert: RoadmapServiceStartGateHeld
+            expr: >-
+              max by (namespace, pod) (kube_pod_status_ready{namespace="devops", pod=~"roadmap-service-.+", condition="false"}) == 1
+              and on () max(kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}) > 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "The roadmap Service rollout pod {{ $labels.pod }} is held unready"
+              description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} stayed not ready for 5 minutes while Deployment roadmap-service still has an available replica. Read the pod log for 'The start gate of the Service waits' (ADR 0068). If valkey-roadmap holds no sentinel and the owner named the write, run devops k8s valkey-roadmap-check --init-sentinel so the rollout completes (docs/CLUSTER.md, valkey-roadmap)."
           # The kernel kills the container at its memory limit, and RoadmapServiceRestarted fires
           # only after that. The working set grew 100 to 150 MiB each hour before the kill (#4116).
           # The two series come from the kubelet and kube-state-metrics, so max by drops their

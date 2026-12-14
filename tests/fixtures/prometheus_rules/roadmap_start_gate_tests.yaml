@@ -1,0 +1,43 @@
+# promtool rule unit tests of RoadmapServiceStartGateHeld in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#9509).
+rule_files:
+  - roadmap-service.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: Held rollout pod fires after 5 minutes while ready pod stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="devops", pod="roadmap-service-new-1", condition="false"}'
+        values: '1x10'
+      - series: 'kube_pod_status_ready{namespace="devops", pod="roadmap-service-old-1", condition="false"}'
+        values: '0x10'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: RoadmapServiceStartGateHeld
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: RoadmapServiceStartGateHeld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              pod: roadmap-service-new-1
+            exp_annotations:
+              summary: "The roadmap Service rollout pod roadmap-service-new-1 is held unready"
+              description: "Pod devops/roadmap-service-new-1 stayed not ready for 5 minutes while Deployment roadmap-service still has an available replica. Read the pod log for 'The start gate of the Service waits' (ADR 0068). If valkey-roadmap holds no sentinel and the owner named the write, run devops k8s valkey-roadmap-check --init-sentinel so the rollout completes (docs/CLUSTER.md, valkey-roadmap)."
+
+  - name: Not-ready pod with no available replica stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_pod_status_ready{namespace="devops", pod="roadmap-service-first-1", condition="false"}'
+        values: '1x10'
+      - series: 'kube_deployment_status_replicas_available{namespace="devops", deployment="roadmap-service"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RoadmapServiceStartGateHeld
+        exp_alerts: []
