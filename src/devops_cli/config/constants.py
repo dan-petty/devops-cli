@@ -4621,8 +4621,10 @@ CONST_ROADMAP_RESOLVE_GOLD_MIN_MATCHES: Final[int] = 52
 CONST_ROADMAP_RESOLVE_GOLD_P_STEPS: Final[int] = 19
 CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS: Final[int] = 10
 CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH: Final[str] = "roadmap_eval/resolve/gold_score.json"
-# An answered item is useful when its status changes or it closes within 7 days of the answer.
-CONST_ROADMAP_RESOLVE_USEFUL_DAYS: Final[int] = 7
+# The window of the useful share of the `resolve` and `split` rows (#4808, #8307): an answered item
+# is useful when its status changes or it closes, and a split item is useful when a part moves
+# or closes, within 7 days.
+CONST_ROADMAP_USEFUL_DAYS: Final[int] = 7
 # The period of the schedule of `WorkflowTemplate/roadmap-resolve` (#9456): 4 hours. A run reads the
 # repositories of `service.repos` from a start that moves one place for each period, so each
 # repository is first in turn when the limit of a run stops before the last one.

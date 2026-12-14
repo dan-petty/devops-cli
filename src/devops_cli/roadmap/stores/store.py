@@ -605,6 +605,8 @@ class SplitRecordKey(StrEnum):
     PARTS = "split.parts"
     FILED_AT = "split.filed_at"
     DECLINED = "split.declined"
+    # Whether a part of the item moved or closed within 7 days of `split.filed_at` (#8307).
+    USEFUL = "split.useful"
 
 
 class InheritRecordKey(StrEnum):
