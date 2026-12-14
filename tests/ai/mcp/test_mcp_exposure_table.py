@@ -111,6 +111,29 @@ def test_a_denied_option_leaves_the_tool_schema(monkeypatch: pytest.MonkeyPatch)
     )
 
 
+@pytest.mark.parametrize("name", ["watch", "follow"])
+def test_a_globally_denied_option_leaves_every_tool_schema(name: str) -> None:
+    """`watch` and `follow` never run to an end, so the generator skips each of them (#9786)."""
+    import click
+
+    from devops_cli.ai.mcp import generator
+
+    command = click.Command(
+        "probe",
+        params=[
+            click.Option(["--watch"], is_flag=True),
+            click.Option(["--follow"], is_flag=True),
+            click.Option(["--keep"], is_flag=True),
+        ],
+    )
+    parameters, _ = generator._introspect_command_parameters(command, False, ())
+
+    assert (name in {p.name for p in parameters}, "keep" in {p.name for p in parameters}) == (
+        False,
+        True,
+    )
+
+
 def test_sandbox_deploy_publishes_no_env_and_valkey_set_is_no_tool() -> None:
     """`env` and the `valkey set` value are free text a model could fill with a secret (#3230)."""
     sandbox_deploy = asyncio.run(registered_tool("sandbox_deploy"))

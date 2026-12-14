@@ -355,6 +355,25 @@ def test_security_stream_cli_refuses_a_tail_below_its_bound(cli: Callable[..., A
     assert "1<=x<=10000" in result.output or "greater than or equal to 1" in result.output
 
 
+@pytest.mark.parametrize("duration", ["1", "31", "3600"])
+def test_security_stream_cli_accepts_a_duration_inside_its_bounds(
+    cli: Callable[..., Any], duration: str
+) -> None:
+    """The `--duration` bound of the command is 1 to 3600 seconds (#9786)."""
+    result = cli("k8s", "security-stream", "--duration", duration, "--simulate")
+
+    assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("duration", ["0", "3601"])
+def test_security_stream_cli_refuses_a_duration_outside_its_bounds(
+    cli: Callable[..., Any], duration: str
+) -> None:
+    result = cli("k8s", "security-stream", "--duration", duration, "--simulate")
+
+    assert result.exit_code != 0
+
+
 def test_security_stream_cli_failure_exit(
     process_fake: ProcessFake, cli: Callable[..., Any]
 ) -> None:

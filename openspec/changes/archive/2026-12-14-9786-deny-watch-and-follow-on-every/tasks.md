@@ -17,6 +17,11 @@
 - [x] 1.7 Regenerate the stdio tool listing snapshot with `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`, review that the diff removes only the `watch` and `follow` properties, the `interval` property of the two argo tools, the `debounce_ms` property of `review_path`, the `duration` property of `k8s_security_stream` with its bounds block (minimum 1, maximum 30), and their descriptions, and keep the regenerated snapshot.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_tool_listing.py`
 
+- [x] 1.8 Add a failing test to `tests/core/test_fail_to_pass.py` for a replayed test that calls `record_property` under `filterwarnings = error`, then add `-o junit_family=legacy` to `CONST_FAIL_TO_PASS_PYTEST_FLAGS` and update the docstring of `src/devops_cli/core/fail_to_pass.py`. The requirement "A test that records a JUnit property passes in the replay" of `ci-fail-to-pass` records the rule.
+  Verification: `$ uv run pytest -n 0 tests/core/test_fail_to_pass.py`
+- [x] 1.9 Add the tests that prove the bounds: `--duration` of `k8s security-stream` in `tests/k8s/test_k8s_security_stream.py` (31, 1 and 3600 pass; 0 and 3601 fail), and the skip of `watch` and `follow` in `tests/ai/mcp/test_mcp_exposure_table.py`.
+  Verification: `$ uv run pytest -n 0 tests/k8s/test_k8s_security_stream.py tests/ai/mcp/test_mcp_exposure_table.py`
+
 ## 2. Regenerate the MCP tool catalogue (docs)
 
 - [x] 2.1 Run `uv run devops docs generate` and review `docs/MCP_TOOLS.md`: the parameter tables of `argo_cd_applications_list`, `argo_cd_applications_get`, `review_path`, `k8s_logs` and `k8s_security_stream` no longer hold a `watch` or `follow` row, and no longer hold the `interval` row of the two argo tools, the `debounce_ms` row of `review_path` and the `duration` row of `k8s_security_stream`.
