@@ -224,14 +224,20 @@ def test_a_process_with_the_default_action_exports_then_ends_by_sigterm(tmp_path
     )
 
 
+_SET_HANDLER = signal.signal
+
+
 class _Recorder:
-    """The calls of `signal.signal` and `signal.raise_signal`, so the default-action branch of the
-    handler runs without ending the pytest worker (#8514)."""
+    """The calls of `signal.signal` for SIGTERM and of `signal.raise_signal`, so the default-action
+    branch of the handler runs without ending the pytest worker (#8514). The handler of another
+    signal, such as the SIGINT hold of the stop, is set for real."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, int, object]] = []
 
-    def signal(self, signum: int, handler: object) -> object:
+    def signal(self, signum: int, handler: Any) -> object:
+        if signum != signal.SIGTERM:
+            return _SET_HANDLER(signum, handler)
         self.calls.append(("signal", signum, handler))
         return handler
 
@@ -349,8 +355,8 @@ def test_a_fault_of_the_handler_still_ends_the_process_and_a_later_sigterm_stops
 ) -> None:
     """A pod at its limit of pids cannot start the export thread, and a stop can fail. The fault
     goes to `sys.excepthook` and then out of the handler. The handler still stops the children,
-    sets the default action and sends SIGTERM again. So a later SIGTERM runs the whole stop again
-    (#9816)."""
+    sets the default action, sends SIGTERM again and resets its guard. So a later call of the
+    handler runs the whole stop again (#9816)."""
     from devops_cli.telemetry.sigterm_export import SigtermExport
 
     _a_live_child(process_fake)
@@ -386,6 +392,58 @@ def test_a_fault_of_the_handler_still_ends_the_process_and_a_later_sigterm_stops
         [error],
         [(4321, signal.SIGTERM)],
         [stop_call, *end, stop_call, *end],
+    )
+
+
+def test_a_sigint_during_the_export_wait_still_ends_the_stop_and_resets_the_guard(
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Ctrl+C comes while the handler waits for the export. The stop holds SIGINT, so the handler
+    still sets the default action, sends SIGTERM again and resets its guard. It sends the held
+    SIGINT again only after that, when the process lives on, so a later call of the handler runs
+    the whole stop again."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    held = threading.Event()
+    release = threading.Event()
+    export = otlp.export
+
+    def hold_metrics(otlp_signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        if otlp_signal == OtlpSignal.METRICS:
+            held.set()
+            release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        export(otlp_signal, body, content_type)
+
+    def interrupt() -> None:
+        if held.wait(THREAD_HANDOFF_BOUND_SECONDS):
+            os.kill(os.getpid(), signal.SIGINT)
+        release.set()
+
+    monkeypatch.setattr(otlp, "export", hold_metrics)
+    emit(AI_TOKENS_TOTAL, 120.0, _TOKENS)
+    first_sigint = signal.signal(signal.SIGINT, signal.default_int_handler)
+    interrupter = threading.Thread(target=interrupt)
+    interrupted: list[BaseException] = []
+    handler = SigtermExport(previous=signal.SIG_DFL)
+    try:
+        interrupter.start()
+        try:
+            handler(signal.SIGTERM, None)
+        except KeyboardInterrupt as error:
+            interrupted.append(error)
+        handler(signal.SIGTERM, None)
+    finally:
+        release.set()
+        interrupter.join(THREAD_HANDOFF_BOUND_SECONDS)
+        signal.signal(signal.SIGINT, first_sigint)
+
+    end = [("signal", signal.SIGTERM, signal.SIG_DFL), ("raise", signal.SIGTERM, None)]
+    assert (held.is_set(), interrupted, signal_recorder.calls) == (
+        True,
+        [],
+        [*end, ("raise", signal.SIGINT, None), *end],
     )
 
 
