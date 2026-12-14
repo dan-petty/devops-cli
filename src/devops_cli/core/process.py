@@ -37,9 +37,13 @@ from devops_cli.config.constants import (
     CONST_GIT_ACCEPTED_ENV,
     CONST_GIT_CLI,
     CONST_GIT_CONFIG_ENV_PATTERNS,
+    CONST_GIT_GLOBAL_VALUE_FLAGS,
     CONST_GIT_ISOLATED_CONFIG_ENV,
     CONST_GIT_LOCAL_ONLY_ENV,
     CONST_GITHUB_APP_PRIVATE_KEY_ENV,
+    CONST_SUBPROCESS_GH_OPERATIONS,
+    CONST_SUBPROCESS_GIT_OPERATIONS,
+    CONST_SUBPROCESS_OPERATION_OTHER,
 )
 from devops_cli.config.defaults import (
     DEFAULT_CHILD_STOP_GRACE_SECONDS,
@@ -264,6 +268,44 @@ def build_subprocess_env(
     return base_env
 
 
+def _git_subcommand(args: Sequence[str]) -> str | None:
+    """First non-option git subcommand word after global value flags (#9221)."""
+    skip_next = False
+    for arg in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "--":
+            return None
+        if arg in CONST_GIT_GLOBAL_VALUE_FLAGS:
+            skip_next = True
+            continue
+        if arg.startswith("-"):
+            continue
+        return arg
+    return None
+
+
+def subprocess_operation(cmd: Sequence[str]) -> str | None:
+    """Bounded git or gh operation name for ``cmd``, or ``None`` for other programs (#9221)."""
+    if not cmd:
+        return None
+    bin_name = Path(cmd[0]).name
+    args = cmd[1:]
+    if bin_name == CONST_GIT_CLI:
+        word = _git_subcommand(args)
+        return word if word in CONST_SUBPROCESS_GIT_OPERATIONS else CONST_SUBPROCESS_OPERATION_OTHER
+    if bin_name == CONST_GH_CLI:
+        from devops_cli.github.request_classifier import gh_command_words
+
+        words = gh_command_words(args)
+        group = words[0] if words is not None else None
+        return (
+            group if group in CONST_SUBPROCESS_GH_OPERATIONS else CONST_SUBPROCESS_OPERATION_OTHER
+        )
+    return None
+
+
 def _subprocess_span_attributes(
     cmd: list[str], bin_name: str, cwd: Path | None, timeout: float
 ) -> dict[str, Any]:
@@ -283,6 +325,9 @@ def _subprocess_span_attributes(
         "process.args_count": len(cmd),
         "process.working_directory": str(cwd or ""),
     }
+    op = subprocess_operation(cmd)
+    if op is not None:
+        attrs["subprocess.subcommand"] = op
     if get_tracer().capture_command_args:
         from devops_cli.security.sanitizer import mask_secrets
 
@@ -1073,6 +1118,7 @@ def _record_outcome(
     *,
     check: bool,
     error: BaseException | None = None,
+    operation: str | None = None,
 ) -> None:
     """Record how a child ended: its span attributes, the masked error sample of a non-zero exit
     and its `SUBPROCESS_DURATION`. `proc` is None when the run raised `error`, such as a timeout
@@ -1087,7 +1133,10 @@ def _record_outcome(
         status = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "error"
         span_h.set_attribute("subprocess.status", status)
         span_h.add_event("subprocess_stopped", {"status": status, "duration_seconds": duration})
-        emit(SUBPROCESS_DURATION, duration, {"bin": bin_name, "status": "error"})
+        labels = {"bin": bin_name, "status": "error"}
+        if operation is not None:
+            labels["op"] = operation
+        emit(SUBPROCESS_DURATION, duration, labels)
         return
 
     ret_code = proc.returncode
@@ -1116,11 +1165,10 @@ def _record_outcome(
             "subprocess_completed", {"exit_code": ret_code, "duration_seconds": duration}
         )
 
-    emit(
-        SUBPROCESS_DURATION,
-        duration,
-        {"bin": bin_name, "status": "ok" if ret_code == 0 else "error"},
-    )
+    labels = {"bin": bin_name, "status": "ok" if ret_code == 0 else "error"}
+    if operation is not None:
+        labels["op"] = operation
+    emit(SUBPROCESS_DURATION, duration, labels)
 
 
 class PlannedProcessResult(subprocess.CompletedProcess[str], PlannedRequest):
@@ -1424,6 +1472,8 @@ class DefaultProcessRunner:
         # that the caller writes is text (#9476).
         body = input.encode("utf-8") if input is not None and not text else input
 
+        operation = subprocess_operation(full_cmd)
+
         with (
             _private_tmpdir(private_tmpdir) as tmpdir,
             trace_span(
@@ -1464,10 +1514,19 @@ class DefaultProcessRunner:
                 )
             except BaseException as error:
                 duration = time.perf_counter() - start_time
-                _record_outcome(span_h, bin_name, duration, None, check=check, error=error)
+                _record_outcome(
+                    span_h, bin_name, duration, None, check=check, error=error, operation=operation
+                )
                 raise
 
-            _record_outcome(span_h, bin_name, time.perf_counter() - start_time, proc, check=check)
+            _record_outcome(
+                span_h,
+                bin_name,
+                time.perf_counter() - start_time,
+                proc,
+                check=check,
+                operation=operation,
+            )
             if check and proc.returncode:
                 raise subprocess.CalledProcessError(
                     proc.returncode, full_cmd, output=proc.stdout, stderr=proc.stderr

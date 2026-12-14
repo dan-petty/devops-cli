@@ -1120,3 +1120,85 @@ def test_token_lookup_annotations_keep_token_and_reason_apart() -> None:
     ):
         hints = get_type_hints(func)
         assert _str_count(hints["return"]) <= 1, (func.__name__, hints["return"])
+
+
+@pytest.mark.parametrize(
+    ("cmd", "expected"),
+    [
+        (["git", "-C", "repo", "fetch", "origin"], "fetch"),
+        (["git", "-c", "core.pager=cat", "log"], "log"),
+        (
+            ["/usr/bin/git", "--git-dir", "/var/repo/.git", "--work-tree", "/var/repo", "status"],
+            "status",
+        ),
+        (["git", "--namespace", "ns", "--no-pager", "diff"], "diff"),
+        (["git", "checkout", "secret-branch"], "checkout"),
+        (["git", "gc", "--auto"], "other"),
+        (["git", "--version"], "other"),
+        (["gh", "-R", "owner/repo", "pr", "view", "1"], "pr"),
+        (["/usr/local/bin/gh", "api", "repos/example/app"], "api"),
+        (["gh", "gist", "list"], "other"),
+        (["ls", "-la"], None),
+        ([], None),
+    ],
+)
+def test_subprocess_operation_classifies_git_and_gh(cmd: list[str], expected: str | None) -> None:
+    """`subprocess_operation` returns a bounded git/gh operation word, `other`, or `None` (#9221)."""
+    from devops_cli.core.process import subprocess_operation
+
+    assert subprocess_operation(cmd) == expected
+
+
+def test_subprocess_span_attributes_sets_subcommand_only_for_git_and_gh() -> None:
+    """`_subprocess_span_attributes` sets `subprocess.subcommand` for git/gh and omits it otherwise."""
+    from devops_cli.core.process import _subprocess_span_attributes
+
+    git_attrs = _subprocess_span_attributes(
+        ["git", "-C", "repo", "fetch", "origin"], "git", None, 30.0
+    )
+    gh_attrs = _subprocess_span_attributes(
+        ["gh", "-R", "owner/repo", "pr", "view", "1"], "gh", None, 30.0
+    )
+    ls_attrs = _subprocess_span_attributes(["ls", "-la"], "ls", None, 30.0)
+
+    assert git_attrs["subprocess.subcommand"] == "fetch"
+    assert gh_attrs["subprocess.subcommand"] == "pr"
+    assert "subprocess.subcommand" not in ls_attrs
+
+
+def test_subprocess_duration_metric_records_bounded_operation_label(
+    monkeypatch: pytest.MonkeyPatch, otlp: Any
+) -> None:
+    """`run_subprocess` records bounded `op` on `devops_cli_subprocess_duration_seconds` for git/gh (#9221)."""
+    from devops_cli.core import process
+    from devops_cli.telemetry.instruments import SUBPROCESS_DURATION
+
+    assert "op" in SUBPROCESS_DURATION.description
+
+    def _fake_run_child(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if cmd[0] == "git" and "timeout-cmd" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 1.0)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(process, "_run_child", _fake_run_child)
+
+    process.run_subprocess(["git", "fetch", "origin"])
+    process.run_subprocess(["git", "checkout", "secret-branch"])
+    process.run_subprocess(["gh", "-R", "owner/repo", "pr", "view", "1"])
+    process.run_subprocess(["ls", "-la"])
+    with pytest.raises(subprocess.TimeoutExpired, match="timeout-cmd"):
+        process.run_subprocess(["git", "timeout-cmd"])
+
+    points = otlp.points("devops_cli_subprocess_duration_seconds")
+    by_bin_and_status = [
+        (attrs.get("bin"), attrs.get("op"), attrs.get("status")) for attrs, _ in points
+    ]
+    assert ("git", "fetch", "ok") in by_bin_and_status
+    assert ("git", "checkout", "ok") in by_bin_and_status
+    assert ("gh", "pr", "ok") in by_bin_and_status
+    assert ("ls", None, "ok") in by_bin_and_status
+    assert ("git", "other", "error") in by_bin_and_status
+    for attrs, _ in points:
+        assert "secret-branch" not in str(attrs)
+        if attrs.get("bin") == "ls":
+            assert "op" not in attrs

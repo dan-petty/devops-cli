@@ -1342,6 +1342,41 @@ a caller with this value only. With `GIT_ALLOW_PROTOCOL=file`, git refuses each 
 `file`, also for a submodule (git(1), `protocol.allow` of git-config(1)). `GIT_SSH_COMMAND=false`
 makes an ssh connection fail at once. Another value could enable the `ext::` transport or start a
 program of the caller. The stack dry runs set both for `kubectl kustomize` (#6681)."""
+CONST_GIT_GLOBAL_VALUE_FLAGS: Final[frozenset[str]] = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+)
+"""Git global options that consume the next argv token before the subcommand (#9221)."""
+CONST_SUBPROCESS_GIT_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {
+        "status",
+        "rev-parse",
+        "fetch",
+        "worktree",
+        "log",
+        "diff",
+        "show",
+        "ls-remote",
+        "cat-file",
+        "for-each-ref",
+        "config",
+        "rev-list",
+        "checkout",
+        "reset",
+        "remote",
+        "push",
+        "clone",
+        "merge-base",
+        "symbolic-ref",
+        "branch",
+    }
+)
+"""Closed set of git subcommands recorded in subprocess telemetry (#9221)."""
+CONST_SUBPROCESS_GH_OPERATIONS: Final[frozenset[str]] = frozenset(
+    {"api", "pr", "issue", "run", "repo", "auth"}
+)
+"""Closed set of gh command groups recorded in subprocess telemetry (#9221)."""
+CONST_SUBPROCESS_OPERATION_OTHER: Final[str] = "other"
+"""Fallback label for a git or gh subcommand outside the closed operation sets (#9221)."""
 CONST_K8S_OFFLINE_PROXY_URL: Final[str] = "http://127.0.0.1:9"
 """A proxy at a closed local port: port 9 of the loopback address, the discard port, which no
 service of the devcontainer or of a CI runner listens on. The connection fails at once (#6681)."""

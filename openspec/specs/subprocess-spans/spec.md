@@ -36,3 +36,10 @@ When a child that `run_subprocess` runs with `check=False` exits with a code tha
 #### Scenario: gh exits 1 with a token on stderr
 - **WHEN** `run_subprocess` runs `gh` with `check=False`, and the child writes a plan to stdout, writes a GitHub token to stderr and exits 1
 - **THEN** the span `subprocess.gh` holds `subprocess.error_sample` with the masked token, the event `subprocess_failed` with the `exit_code` 1 and no other attribute, the status `STATUS_CODE_OK` and no `error` attribute
+
+### Requirement: Git and gh subprocesses record a bounded operation label
+`subprocess_operation(cmd)` in `src/devops_cli/core/process.py` SHALL classify `git` and `gh` commands into `CONST_SUBPROCESS_GIT_OPERATIONS`, `CONST_SUBPROCESS_GH_OPERATIONS`, or `other`, returning `None` for other programs. `_subprocess_span_attributes` SHALL set `subprocess.subcommand` and `_record_outcome` SHALL set `op` on `devops_cli_subprocess_duration_seconds` only when `subprocess_operation` is not `None`, never exposing arbitrary arguments.
+
+#### Scenario: Git and gh subcommands are labelled and other programs omit op
+- **WHEN** `uv run pytest tests/core/test_process.py -k "subcommand or operation"` runs
+- **THEN** `git -C repo fetch origin` gives `fetch`, `git -c core.pager=cat log` gives `log`, `gh -R owner/repo pr view 1` gives `pr`, unlisted git/gh subcommands give `other`, `ls -la` omits both `subprocess.subcommand` and `op`, and no argument value such as a branch name appears in any label or attribute
