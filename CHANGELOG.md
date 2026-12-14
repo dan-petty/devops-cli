@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.360.2](https://github.com/dan-petty/devops-cli/compare/v0.360.1...v0.360.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **design:** use sans-serif body typography in HTML reports ([#10089](https://github.com/dan-petty/devops-cli/issues/10089)) ([c5b7778](https://github.com/dan-petty/devops-cli/commit/c5b7778df46e587532b366faeb39846c35e353b9)), closes [#10088](https://github.com/dan-petty/devops-cli/issues/10088)
+* **monitoring:** name the empty case of the 36 panels that show no data ([#10082](https://github.com/dan-petty/devops-cli/issues/10082)) ([7a32989](https://github.com/dan-petty/devops-cli/commit/7a32989ebb5a1e405df4ef6e0f6e2ded6f0fb931)), closes [#9527](https://github.com/dan-petty/devops-cli/issues/9527)
+* **roadmap:** handle review API timeout and CI/CD page cap ([#10087](https://github.com/dan-petty/devops-cli/issues/10087)) ([d33c88f](https://github.com/dan-petty/devops-cli/commit/d33c88f30b34c8f2ebe458533eb1108121230f1d)), closes [#10086](https://github.com/dan-petty/devops-cli/issues/10086)
+* **roadmap:** scope the incident step token to an incident set ([#10085](https://github.com/dan-petty/devops-cli/issues/10085)) ([21e89fb](https://github.com/dan-petty/devops-cli/commit/21e89fb7aa7b3d747b7c47493cbd86f4b5fe81b4)), closes [#9554](https://github.com/dan-petty/devops-cli/issues/9554)
+
 ## [0.360.1](https://github.com/dan-petty/devops-cli/compare/v0.360.0...v0.360.1) (2026-12-14)
 
 
