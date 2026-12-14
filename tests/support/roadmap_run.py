@@ -184,12 +184,15 @@ class SimulatedGit:
             "config": {},
             "branch": default_branch,
             "head": head_tip,
+            "origin_head": remote["default_branch"],
         }
         for fname, text in remote["files"].get(default_branch, {}).items():
             (clone_dir / fname).write_text(text, encoding="utf-8")
         return ProcessAnswer(returncode=0)
 
-    def _op_fetch(self, clone_info: dict[str, Any] | None) -> ProcessAnswer:
+    def _op_fetch(
+        self, clone_info: dict[str, Any] | None, configs: dict[str, str] | None = None
+    ) -> ProcessAnswer:
         if not clone_info:
             return ProcessAnswer(returncode=0)
         remote_url = clone_info["remote_url"]
@@ -198,6 +201,10 @@ class SimulatedGit:
                 returncode=128,
                 stderr=f"fatal: '{remote_url}' does not appear to be a git repository\nfatal: Could not read from remote repository.\n",
             )
+        if configs and configs.get("remote.origin.followRemoteHEAD") == "always":
+            remote = self.remotes.get(remote_url)
+            if remote is not None:
+                clone_info["origin_head"] = remote.get("default_branch")
         return ProcessAnswer(returncode=0)
 
     def _op_remote(self, subcmd: list[str], clone_info: dict[str, Any] | None) -> ProcessAnswer:
@@ -210,15 +217,20 @@ class SimulatedGit:
                     returncode=1,
                     stderr="fatal: Cannot determine remote HEAD\n",
                 )
+            clone_info["origin_head"] = remote["default_branch"]
             return ProcessAnswer(returncode=0)
         return ProcessAnswer(returncode=0)
 
     def _op_symbolic_ref(self, clone_info: dict[str, Any] | None) -> ProcessAnswer:
         if not clone_info:
             return ProcessAnswer(stdout="refs/remotes/origin/main\n")
-        remote = self.remotes.get(clone_info["remote_url"])
-        default_branch = remote["default_branch"] if remote else "main"
-        return ProcessAnswer(stdout=f"refs/remotes/origin/{default_branch}\n")
+        origin_head = clone_info.get("origin_head")
+        if origin_head is None:
+            return ProcessAnswer(
+                returncode=128,
+                stderr="fatal: ref refs/remotes/origin/HEAD is not a symbolic ref\n",
+            )
+        return ProcessAnswer(stdout=f"refs/remotes/origin/{origin_head}\n")
 
     def _op_checkout(
         self, cwd: Path, subcmd: list[str], clone_info: dict[str, Any] | None
@@ -290,12 +302,20 @@ class SimulatedGit:
         if not argv or Path(argv[0]).name != "git":
             return ProcessAnswer()
 
-        if len(argv) > 2 and argv[1] == "-C":
-            cwd = Path(argv[2])
-            subcmd = argv[3:]
-        else:
-            cwd = Path(call.cwd) if call.cwd else Path.cwd()
-            subcmd = argv[1:]
+        cwd = Path(call.cwd) if call.cwd else Path.cwd()
+        configs: dict[str, str] = {}
+        idx = 1
+        while idx < len(argv):
+            if argv[idx] == "-C" and idx + 1 < len(argv):
+                cwd = Path(argv[idx + 1])
+                idx += 2
+            elif argv[idx] == "-c" and idx + 1 < len(argv):
+                key, _, val = argv[idx + 1].partition("=")
+                configs[key] = val
+                idx += 2
+            else:
+                break
+        subcmd = argv[idx:]
 
         if not subcmd:
             return ProcessAnswer()
@@ -303,7 +323,7 @@ class SimulatedGit:
         clone_info = self.clones.get(str(cwd))
         handlers: dict[str, Callable[[], ProcessAnswer]] = {
             "clone": lambda: self._op_clone(subcmd),
-            "fetch": lambda: self._op_fetch(clone_info),
+            "fetch": lambda: self._op_fetch(clone_info, configs),
             "remote": lambda: self._op_remote(subcmd, clone_info),
             "symbolic-ref": lambda: self._op_symbolic_ref(clone_info),
             "checkout": lambda: self._op_checkout(cwd, subcmd, clone_info),
