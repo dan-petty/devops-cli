@@ -194,6 +194,7 @@ def test_bucket_index_helpers_and_rebuild_writes_root_index_with_populated_kinds
         "review-window",
     ]
     assert [spec.name for spec in kinds_for_bucket("reports-private")] == [
+        "gateway-failures",
         "project-review-private",
         "project-review-version-private",
         "review-session",
