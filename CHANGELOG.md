@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.353.1](https://github.com/dan-petty/devops-cli/compare/v0.353.0...v0.353.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **cli:** SIGTERM stops the children before devops ends, with no lock ([#9979](https://github.com/dan-petty/devops-cli/issues/9979)) ([645f5dd](https://github.com/dan-petty/devops-cli/commit/645f5dd349ea137b3efc016fc4046f872b76b790)), closes [#9816](https://github.com/dan-petty/devops-cli/issues/9816) [#9818](https://github.com/dan-petty/devops-cli/issues/9818)
+* **terraform:** ignore the stale vulnerability_alerts copy in tf ([#9969](https://github.com/dan-petty/devops-cli/issues/9969)) ([65e2512](https://github.com/dan-petty/devops-cli/commit/65e25124d99954e23934e7b2446a409b7d2d3ab2))
+
 ## [0.353.0](https://github.com/dan-petty/devops-cli/compare/v0.352.1...v0.353.0) (2026-12-14)
 
 
