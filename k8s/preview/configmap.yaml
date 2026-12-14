@@ -1,0 +1,20 @@
+# Credential-free preview configuration for the roadmap Service (#8874).
+# Sets `service.preview: true` (#9558) so the Service starts without GitHub App credentials
+# or a webhook secret and refuses all outbound GitHub writes and inbound webhooks.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devops-cli-config
+  labels:
+    app.kubernetes.io/name: devops-cli
+    app.kubernetes.io/part-of: devops-cli-preview
+data:
+  devops-cli.yaml: |
+    telemetry:
+      enabled: false
+    service:
+      preview: true
+      repos: []
+      github_app:
+        installation_ids: {}
+        slug: devops-cli-service

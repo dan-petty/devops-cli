@@ -395,3 +395,12 @@ kubectl -n argocd get application devops -o jsonpath='{.spec.source.kustomize.im
 devops argo cd applications get devops               # exits 1 when the pinned digest is not the one latest names
 kubectl -n argocd logs deploy/argocd-image-updater-controller --tail=50
 ```
+
+## Preview stack
+
+The Kustomize stack at `k8s/preview` defines a credential-free preview of the roadmap Service (#8874).
+Argo CD creates one Application for each pull request with the `preview` label (`dan-petty/homelab#331`), reads `k8s/preview` at the head commit, and deploys it into namespace `trial-pr-<number>` (the environment creates the namespace).
+The workflow `.github/workflows/preview-image.yml` builds and pushes `ghcr.io/dan-petty/devops-cli/service` with the head-commit tag (`<head-sha>`) only for same-repository pull requests with the `preview` label, and skips pull requests without the label or from forks.
+The Argo CD Application overrides the `set-by-environment` tag in `k8s/preview/deployment.yaml` with the head-commit tag.
+The stack contains only ConfigMap `devops-cli-config` (`service.preview: true`), Deployment `roadmap-service`, and Service `roadmap-service`, with no cluster-scoped object, no `Namespace` object, and no `Secret` or Secret reference.
+Because `service.preview` is `true` (#9558), the preview pod serves `/healthz` and `/readyz` without GitHub App credentials and refuses all GitHub writes and webhooks.
