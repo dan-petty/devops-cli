@@ -257,6 +257,39 @@ def test_a_stream_that_stalls_after_its_first_event_ends_at_the_call_deadline(
     )
 
 
+def test_cascade_fallback_member_stream_ends_at_request_timeout(web: WebFake) -> None:
+    """A GatewayCallModel inside a FallbackModel (cascade/auto) enforces request_timeout on a stream
+    that stalls after its first event (#9843)."""
+    from pydantic_ai.models.fallback import FallbackModel
+
+    from devops_cli.ai.models.gateway import GatewayCallModel
+
+    def stall(_request: httpx2.Request) -> httpx2.Response:
+        async def body() -> AsyncIterator[bytes]:
+            yield openai_chunk("first ")
+            await anyio.sleep(1.0)
+            yield OPENAI_DONE
+
+        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
+
+    calls = _gateway(web, stall)
+    base_model = pydantic_ai_bridge.resolve_pydantic_ai_model(
+        "devops-coder", settings=_settings()
+    ).wrapped
+    first = GatewayCallModel(base_model, max_retries=0, request_timeout=0.3)
+    second = GatewayCallModel(base_model, max_retries=0, request_timeout=0.3)
+    cascade = FallbackModel(first, second)
+
+    with pytest.raises(ModelRequestTimeout) as raised:
+        Agent(cascade).run_sync("go", event_stream_handler=_drain)
+
+    assert (raised.value.setting, raised.value.timeout, len(calls)) == (
+        "request_timeout",
+        0.3,
+        1,
+    )
+
+
 @pytest.mark.parametrize(
     "capabilities",
     [pytest.param([], id="lazy"), pytest.param([ClearToolResults[None]()], id="opened-early")],
