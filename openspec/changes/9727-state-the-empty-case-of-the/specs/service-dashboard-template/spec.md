@@ -15,7 +15,7 @@ Each visualisation panel that `src/devops_cli/grafana/service_dashboard.py` buil
 
 ### Requirement: The stat tiles state their empty case
 
-The stat tile of a generated service dashboard that reads a counter SHALL set `fieldConfig.defaults.noValue`: `No requests in range` on the SLI, the error budget and the burn rate tiles, and `No CPU usage in range` on the headroom tile of the CPU resource, because only the CPU use query applies `rate()` to a counter. Each other stat tile, the headroom tile of the memory resource and the SLO target tile included, SHALL set `No data in the selected range.`, because the lint reports each panel with a query target and no text.
+Generated counter stat tiles SHALL set `noValue`: `No requests in range` on the SLI, error budget, and burn rate tiles, and `No CPU usage in range` on the CPU headroom tile. Each other stat tile (including memory headroom and SLO target) SHALL set `No data in the selected range.`
 
 #### Scenario: A generated dashboard passes the empty-case rule
 

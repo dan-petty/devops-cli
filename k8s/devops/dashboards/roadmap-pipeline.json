@@ -1578,7 +1578,8 @@
           },
           "max": 1,
           "min": 0,
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No implement rounds in range"
         }
       },
       "gridPos": {
@@ -1626,7 +1627,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -1674,7 +1676,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No delivered items in range"
         }
       },
       "gridPos": {
@@ -1722,7 +1725,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -1981,7 +1985,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -2030,7 +2035,8 @@
           },
           "max": 1,
           "min": 0,
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No measured answers in range"
         }
       },
       "gridPos": {

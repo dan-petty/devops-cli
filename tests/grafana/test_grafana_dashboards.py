@@ -915,7 +915,16 @@ def test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels() -> Non
     readme = (REPO_ROOT / "k8s" / "README.md").read_text(encoding="utf-8")
     for label in constants.CONST_GRAFANA_UNBOUNDED_LABELS:
         assert label in readme, f"Unbounded label {label!r} missing from k8s/README.md"
-    for term in ("$__range", "$__rate_interval", "vector(0)", "histogram", "byFrameRefID"):
+    for term in (
+        "$__range",
+        "$__rate_interval",
+        "vector(0)",
+        "histogram",
+        "byFrameRefID",
+        "noValue",
+        "No events in range",
+        "homelab#293",
+    ):
         assert term in readme, f"Rule term {term!r} missing from k8s/README.md"
     assert "live label" in readme, "The live label rule is missing from k8s/README.md"
 
@@ -1725,8 +1734,9 @@ def test_an_upstream_copy_keeps_its_published_structure() -> None:
     assert [issue.message for issue in report.issues if issue.panel == ""] == []
 
 
-def test_product_dashboards_have_sentence_case_titles_and_descriptions() -> None:
-    """Every product dashboard under k8s/devops/dashboards passes title and description lint (#7358)."""
+def test_product_dashboards_have_no_warning() -> None:
+    """Every product dashboard under k8s/devops/dashboards passes all warning rules, including
+    title/description and the three empty-case rules (#7358, #9527)."""
     reports = lint_dashboard_files(_REPO_DASHBOARD_FILES)
     findings = [
         f"{report.source_file}: {issue.message}" for report in reports for issue in report.warnings

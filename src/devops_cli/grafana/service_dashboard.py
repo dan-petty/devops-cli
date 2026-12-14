@@ -519,11 +519,12 @@ class _Tile:
     unit: str
     decimals: int
     steps: tuple[tuple[Decimal | None, str], ...] = ((None, GRAFANA_TEXT),)
+    no_value: str = ""
 
 
 def _tile(tile: _Tile, ids: _Ids, size: tuple[int, int] = _TILE) -> Builder[Any]:
     """A stat with a 36 px number in the color of its state (C12 a)."""
-    return (
+    panel = (
         stat.Panel()
         .id(ids.next())
         .title(tile.title)
@@ -544,6 +545,9 @@ def _tile(tile: _Tile, ids: _Ids, size: tuple[int, int] = _TILE) -> Builder[Any]
         .reduce_options(common_builders.ReduceDataOptions().calcs(["lastNotNull"]))
         .with_target(prometheus.Dataquery().expr(tile.expr).instant().ref_id("A"))
     )
+    if tile.no_value:
+        panel = panel.no_value(tile.no_value)
+    return panel
 
 
 def _percent(value: Decimal) -> str:
@@ -605,6 +609,7 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
                 (spec.slo_target, GRAFANA_WARN),
                 (budget_warn_sli, GRAFANA_TEXT),
             ),
+            no_value="No requests in range",
         ),
         ids,
     )
@@ -620,6 +625,7 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
             unit="percentunit",
             decimals=1,
             steps=((None, GRAFANA_FAIL), (Decimal(0), GRAFANA_WARN), (_BUDGET_WARN, GRAFANA_TEXT)),
+            no_value="No requests in range",
         ),
         ids,
     )
@@ -635,6 +641,7 @@ def _slo_tiles(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Buil
             unit="x",
             decimals=1,
             steps=((None, GRAFANA_TEXT), (_EVEN_BURN, GRAFANA_WARN), (page, GRAFANA_FAIL)),
+            no_value="No requests in range",
         ),
         ids,
     )
@@ -875,6 +882,7 @@ def _capacity(spec: ServiceSpec, queries: _Queries, ids: _Ids) -> Iterator[Build
                 expr=f"{queries.resource_series('limits', resource)} - {queries.use(resource)}",
                 unit=found.unit,
                 decimals=1,
+                no_value=f"No {found.name} usage in range" if resource == "cpu" else "",
             ),
             ids,
             _HALF_TILE,

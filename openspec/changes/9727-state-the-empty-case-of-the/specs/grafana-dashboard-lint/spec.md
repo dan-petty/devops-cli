@@ -38,7 +38,7 @@ Each panel with a query target in the seven dashboards of `k8s/devops/dashboards
 
 ### Requirement: The lint reports a stat or bar counter panel with no noValue
 
-For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL report a warning when a `stat`, `barchart` or `bargauge` panel has a target that applies `increase()` or `rate()` to a metric name that ends in `_total` and its `fieldConfig.defaults.noValue` is unset or empty. The warning SHALL name the panel and `noValue`. The rule of the requirement `A panel with a target and no text is reported` also warns on such a panel, so a counter panel with no `noValue` holds two warnings. A panel of that kind with a `noValue` SHALL give no warning.
+For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL warn when a `stat`, `barchart` or `bargauge` panel applies `increase()` or `rate()` to a `_total` metric and its `noValue` is unset or empty, naming the panel and `noValue`. The broad rule also warns, giving two warnings. A panel with a `noValue` SHALL give no warning.
 
 #### Scenario: A counter stat panel without a noValue
 
@@ -52,7 +52,7 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 
 ### Requirement: The lint reports a table counter panel without the no-events text
 
-For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL report a warning when a `table` panel has a target that applies `increase()` or `rate()` to a metric name that ends in `_total` and its `fieldConfig.defaults.noValue` is not `No events in range`. The warning SHALL name the panel and `No events in range`. When the `noValue` of such a panel is unset or empty, the rule of the requirement `A panel with a target and no text is reported` also warns, so the panel holds two warnings.
+For a dashboard that is not an upstream copy, `devops grafana dashboards lint` SHALL warn when a `table` panel applies `increase()` or `rate()` to a `_total` metric and its `noValue` is not `No events in range`, naming the panel and `No events in range`. When `noValue` is unset or empty, the broad rule also warns, giving two warnings.
 
 #### Scenario: A counter table panel without the no-events text
 
@@ -61,9 +61,9 @@ For a dashboard that is not an upstream copy, `devops grafana dashboards lint` S
 
 ### Requirement: Each counter panel states its empty case
 
-Each panel of the seven dashboards that has one or more query targets SHALL set a non-empty `fieldConfig.defaults.noValue`. The 48 panels that #9527 names keep their own text: `0` when the panel shows a count, a text that names the missing measurement when it shows a share, and `No events in range` when it shows a table or a time series. Each other panel with a target SHALL set `No data in the selected range.` A panel that `dan-petty/homelab#293` blocks SHALL name that issue in its description and SHALL also state its empty case.
+Each panel with a query target in the seven dashboards SHALL set a non-empty `noValue`: the 48 panels of #9527 keep their count (`0`), share, or `No events in range` text, and each other panel with a target SHALL set `No data in the selected range.` Panels blocked by `dan-petty/homelab#293` SHALL name that issue in their description and state their empty case.
 
-#### Scenario: The panels of the seven dashboards state the empty case
+#### Scenario: The counter panels of the seven dashboards
 
 - **WHEN** `grep -c '"noValue"' k8s/devops/dashboards/*.json` runs
 - **THEN** the counts are `ai-spend.json` 19, `devops-ai-rag.json` 12, `devops-cli.json` 16, `project-brain.json` 20, `project-metrics.json` 18, `roadmap-pipeline.json` 22 and `roadmap-service-telemetry.json` 54, one for each panel with a query target

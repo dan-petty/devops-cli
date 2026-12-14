@@ -36,6 +36,20 @@ _UNIT_REQUIRED_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "st
 _AXIS_LABEL_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "barchart"})
 _AXIS_UNIT_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(r"\([^()]+\)\s*$")
 _TIME_SERIES_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph"})
+_COUNTER_NO_VALUE_PANEL_TYPES: Final[frozenset[str]] = frozenset({"stat", "barchart", "bargauge"})
+_TABLE_NO_EVENTS_TEXT: Final[str] = "No events in range"
+_JOB_GRADE_BLOCKING_ISSUE: Final[str] = "dan-petty/homelab#293"
+_BLOCKED_PANEL_ISSUES: Final[dict[str, str]] = dict.fromkeys(
+    (
+        "devops_cli:job_point_grade:grade7d",
+        "devops_cli:job_success_ratio:ratio7d",
+        "devops_cli:job_attempts:sum7d",
+        "devops_cli:job_first_pass_ratio:ratio7d",
+        "devops_cli:job_infra_share:ratio7d",
+        "devops_cli:job_tokens_per_success:ratio7d",
+    ),
+    _JOB_GRADE_BLOCKING_ISSUE,
+)
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
 _RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
 _VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
@@ -730,12 +744,83 @@ def _check_panel_description(panel: Panel) -> list[DashboardLintIssue]:
     ]
 
 
+def _panel_counter_metric(panel: Panel) -> str | None:
+    """Return the first `_total` metric queried with `increase()` or `rate()` in `panel` (#9527)."""
+    from devops_cli.prometheus.promql import has_identifier, selectors
+
+    for target in panel.targets:
+        expr = target.expr
+        if not expr or not (has_identifier(expr, "increase") or has_identifier(expr, "rate")):
+            continue
+        for sel in selectors(expr):
+            if sel.metric is not None and sel.metric.endswith("_total"):
+                return sel.metric
+    return None
+
+
+def _check_counter_no_value(panel: Panel) -> list[DashboardLintIssue]:
+    """Warn when a stat/bar or table panel counting a `_total` counter omits `noValue` (#9527)."""
+    if _panel_counter_metric(panel) is None:
+        return []
+    no_value = panel.field_config.defaults.no_value if panel.field_config else None
+    text = (no_value or "").strip()
+    if panel.type in _COUNTER_NO_VALUE_PANEL_TYPES and not text:
+        return [
+            _issue(
+                "warning",
+                f"Panel {panel.title!r} ({panel.type}) counts a counter with no noValue; "
+                "set fieldConfig.defaults.noValue to 0 or the text of the missing measurement (#9527)",
+                panel.title,
+            )
+        ]
+    if panel.type == "table" and text != _TABLE_NO_EVENTS_TEXT:
+        return [
+            _issue(
+                "warning",
+                f"Panel {panel.title!r} (table) counts a counter with no noValue; "
+                "set fieldConfig.defaults.noValue to 'No events in range' (#9527)",
+                panel.title,
+            )
+        ]
+    return []
+
+
+def _check_blocked_panel_issue(panel: Panel) -> list[DashboardLintIssue]:
+    """Warn when a panel selects a metric blocked by an open issue without naming it in description (#9527)."""
+    from devops_cli.prometheus.promql import selectors
+
+    description = panel.description or ""
+    seen: set[str] = set()
+    issues: list[DashboardLintIssue] = []
+    for target in panel.targets:
+        if not target.expr:
+            continue
+        for sel in selectors(target.expr):
+            metric = sel.metric
+            if metric is None or metric not in _BLOCKED_PANEL_ISSUES or metric in seen:
+                continue
+            seen.add(metric)
+            issue = _BLOCKED_PANEL_ISSUES[metric]
+            if issue not in description:
+                issues.append(
+                    _issue(
+                        "warning",
+                        f"Panel {panel.title!r} reads {metric}, which {issue} blocks; "
+                        f"name {issue} in the panel description (#9527)",
+                        panel.title,
+                    )
+                )
+    return issues
+
+
 def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
     """Check title, description, unit, axis title, color, thresholds, mappings, and fillOpacity rules (#4762, #7358, #8879)."""
     issues: list[DashboardLintIssue] = _check_panel_title(panel)
     if panel.is_row:
         return issues
     issues.extend(_check_panel_description(panel))
+    issues.extend(_check_counter_no_value(panel))
+    issues.extend(_check_blocked_panel_issue(panel))
     if panel.type in _UNIT_REQUIRED_PANEL_TYPES:
         unit = panel.field_config.defaults.unit if panel.field_config else None
         if not (unit or "").strip():

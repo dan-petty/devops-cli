@@ -228,7 +228,8 @@
               }
             ]
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No reads in range"
         },
         "overrides": []
       },
@@ -458,7 +459,8 @@
             "showPoints": "never",
             "axisLabel": "Entries changed (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": []
       },
@@ -1010,7 +1012,8 @@
             "showPoints": "never",
             "axisLabel": "Changes (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": []
       },
