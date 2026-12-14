@@ -21,6 +21,7 @@ from devops_cli.config.constants import (
     CONST_GH_CLI,
     CONST_GITHUB_REVIEW_AUTHOR_KEYS,
     CONST_MAX_ERROR_DETAIL_LENGTH,
+    CONST_PR_REQUIRED_CLEAN_REVIEWS,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
@@ -478,7 +479,11 @@ def _extract_latest_reviews_by_user(
 def resolve_review_decision(
     raw_reviews: list[dict[str, Any]], head_sha: str | None = None
 ) -> str | None:
-    """Derive aggregate review decision from latest state per reviewer targeting head_sha."""
+    """Derive aggregate review decision from latest state per reviewer targeting head_sha (#9793).
+
+    Requires at least `CONST_PR_REQUIRED_CLEAN_REVIEWS` distinct reviewers whose latest review
+    state is `APPROVED` on `head_sha`. Fails closed to `REVIEW_REQUIRED` when `head_sha` is empty.
+    """
     if not raw_reviews:
         return None
     latest_by_user = _extract_latest_reviews_by_user(raw_reviews)
@@ -488,11 +493,15 @@ def resolve_review_decision(
     if any(state == "CHANGES_REQUESTED" for state, _ in latest_by_user.values()):
         return "CHANGES_REQUESTED"
 
-    has_approval = any(
-        state == "APPROVED" and (not head_sha or commit_id == head_sha)
+    if not head_sha:
+        return "REVIEW_REQUIRED"
+
+    clean_approvals = sum(
+        1
         for state, commit_id in latest_by_user.values()
+        if state == "APPROVED" and commit_id == head_sha
     )
-    return "APPROVED" if has_approval else "REVIEW_REQUIRED"
+    return "APPROVED" if clean_approvals >= CONST_PR_REQUIRED_CLEAN_REVIEWS else "REVIEW_REQUIRED"
 
 
 def _review_blockers(
