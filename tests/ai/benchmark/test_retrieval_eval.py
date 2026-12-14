@@ -30,6 +30,7 @@ from devops_cli.ai.rag.embeddings import EmbeddingsEngine
 from devops_cli.ai.rag.models import SearchResult
 from devops_cli.ai.rag.retriever import SemanticRetriever
 from devops_cli.exceptions import ValidationError
+from tests.support.fakes.http import WebFake
 from tests.support.fakes.qdrant import FakeQdrantClient
 from tests.support.paths import FIXTURES, REPO_ROOT
 
@@ -263,11 +264,28 @@ def test_no_hand_written_ndcg_or_mrr_functions_in_src() -> None:
 
 
 def test_eval_runner_uses_temp_collection_production_seams_and_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: WebFake
 ) -> None:
     """Runner indexes into a temporary Qdrant collection, deletes it in `finally`, calls
     `EmbeddingsEngine`, `SemanticRetriever.search`, and the rerank seam, writes <=100 hits with
     file paths, and makes zero embedding calls on a second cached run (#5496)."""
+    import httpx2
+
+    web.serve(
+        lambda req: (
+            httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {"index": idx, "relevance_score": 1.0 / (idx + 1)}
+                        for idx in range(len(json.loads(req.content.decode("utf-8"))["documents"]))
+                    ]
+                },
+            )
+            if req.url.path.endswith("/rerank")
+            else None
+        )
+    )
     eval_set = RetrievalEvalSet(
         name="mini",
         corpus_commit="92087179",
@@ -461,12 +479,30 @@ def test_format_comparison_report_and_loader_validation_errors(tmp_path: Path) -
 
 
 def test_load_pinned_corpus_documents_and_default_reranker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: WebFake
 ) -> None:
     """`load_pinned_corpus_documents` reads files at commit `92087179` and skips missing paths;
     `run_retrieval_eval` works with default identity reranker and empty corpus (#5496)."""
+    import httpx2
+
     from devops_cli.ai.benchmark.retrieval_eval_runner import load_pinned_corpus_documents
     from devops_cli.config.settings import AIConfig
+
+    web.serve(
+        lambda req: (
+            httpx2.Response(
+                200,
+                json={
+                    "results": [
+                        {"index": idx, "relevance_score": 1.0 / (idx + 1)}
+                        for idx in range(len(json.loads(req.content.decode("utf-8"))["documents"]))
+                    ]
+                },
+            )
+            if req.url.path.endswith("/rerank")
+            else None
+        )
+    )
 
     docs = load_pinned_corpus_documents(REPO_ROOT, "92087179", ["README.md", "does_not_exist.xyz"])
     assert len(docs) == 1
