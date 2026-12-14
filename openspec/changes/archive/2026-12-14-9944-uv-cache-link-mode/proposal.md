@@ -4,7 +4,7 @@
 
 #9936 (#9913) put the uv cache of this repository on the `.data` volume, so an agent worktree links its packages from the cache. It has two defects (#9944):
 
-- It removed `UV_LINK_MODE=copy` from the `ENV` of the `venv` stage of `.devcontainer/Dockerfile`. A child repository uses the same published image, and its uv cache is `~/.cache/uv` on the home volume, which is not the mount of its checkout. On Linux, uv's default mode is `hardlink`, so each `uv sync` that installs packages in a child repository prints `Failed to hardlink files; falling back to full copy`.
+- It removed `UV_LINK_MODE=copy` from the `ENV` of the `venv` stage of `.devcontainer/Dockerfile`. A child repository uses the same published image, and its uv cache is `~/.cache/uv` on the home volume, which is not the mount of its checkout. On Linux, uv's default mode `clone` falls back to a hardlink, then to a copy with a warning. So each `uv sync` that installs packages in a child repository prints `Failed to hardlink files; falling back to full copy`.
 - It put the cache in `.data/cache/uv`. `devops workspace clean` deletes each top entry of `.data/cache/` that is older than 7 days, which can be the whole cache. It also refuses the data folder when `.data/cache/` holds a git repository, and uv keeps each git dependency as a repository in `git-v2/`.
 
 ## What Changes
@@ -23,7 +23,7 @@
 - A child repository installs with no warning after it pulls the next image.
 - This repository uses the new cache after a rebuild of the container. The cache fills once, about 1.4 GB. A worktree `.venv` adds about 25 MB, as with #9936.
 - `devops workspace clean` does not delete or walk the new cache.
-- A cache in `.data/cache/uv` from #9936 stays until `devops workspace clean` deletes it, or a person deletes it.
+- A cache in `.data/cache/uv` from #9936 stays until a person deletes it. While an agent worktree is in `.data/`, `devops workspace clean` refuses the data folder (#9948).
 - The change fits one pull request: two configuration files, one document and two spec deltas.
 
 ## Feasibility

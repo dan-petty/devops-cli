@@ -18,4 +18,4 @@
 
 - Pending a person: rebuild the devcontainer after the merge (`Dev Containers: Rebuild Container`).
 - Pending an agent: after the rebuild, run `printenv UV_CACHE_DIR UV_LINK_MODE`, then `uv sync --all-groups --all-extras` in a new worktree in `.data/agent/worktrees/`, and post in one comment on #9944 the two values, the count of `Failed to hardlink` lines (0) and the link count of `site-packages/typer/main.py` in the worktree (2 or more).
-- Pending an agent: after the release that carries this change, run `podman run --rm --entrypoint printenv ghcr.io/dan-petty/devops-cli/devcontainer:latest UV_LINK_MODE` and post the result, which must be `copy`, in the same comment on #9944.
+- Pending an agent: after the release that carries this change, run `podman run --pull=always --rm --entrypoint printenv ghcr.io/dan-petty/devops-cli/devcontainer:latest UV_LINK_MODE` and post the result, which must be `copy`, in one comment on #9944.

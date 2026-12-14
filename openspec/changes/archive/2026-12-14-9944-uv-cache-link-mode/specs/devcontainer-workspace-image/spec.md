@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: The workspace devcontainer mounts no cache volume
-`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace. It SHALL set `UV_CACHE_DIR` in `containerEnv` to `.data/uv-cache` of the workspace, on the `devops-cli-data` volume and outside the folders that `devops workspace clean` prunes, and `UV_LINK_MODE` to `hardlink`, so that a `uv sync` in an agent worktree links its packages from the cache.
+`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace. It SHALL set `UV_CACHE_DIR` in `containerEnv` to `.data/uv-cache` of the workspace, and `UV_LINK_MODE` to `hardlink`. This folder is on the `devops-cli-data` volume, outside the folders that `devops workspace clean` prunes. A `uv sync` in an agent worktree then links its packages from the cache.
 
 #### Scenario: No mount targets a cache folder
 - **WHEN** a person runs `findmnt -rn -o TARGET` in the workspace container

@@ -9,6 +9,6 @@
 
 ## Rejected alternatives
 
-- Keep the image without `UV_LINK_MODE` and set `UV_LINK_MODE=copy` in `templates/devcontainer.json.j2`: a child repository warns until it takes the template update, and each other user of the image warns too.
+- Keep the image without `UV_LINK_MODE` and set `UV_LINK_MODE=copy` in `src/devops_cli/templates/devcontainer.json.j2`: a child repository warns until it takes the template update, and each other user of the image warns too.
 - Add `uv-cache` handling to `devops workspace clean`, or remove `cache` from its walk: the cache does not belong in a folder that clean prunes, and the change to clean affects every other cache.
-- `link-mode` in `[tool.uv]` of `pyproject.toml`: CI, the Service image and a child repository read the same file, and their caches are on other mounts.
+- `link-mode` in `[tool.uv]` of `pyproject.toml`: the right mode depends on where the workspace puts its cache, and the project file does not know this. `UV_CACHE_DIR` is in `containerEnv`, so the mode goes next to it.
