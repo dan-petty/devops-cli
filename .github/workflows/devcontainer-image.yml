@@ -40,7 +40,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Read access only: the build reads the cache the release writes.
+      # Read access only: the build reads the Feature cache and the Dev Containers CLI cache that
+      # the release writes, and writes no cache.
       - name: Log in to GitHub Container Registry (GHCR)
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -78,6 +79,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache
+          cache-from-cli: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache-cli
+          attest: "false"
 
       - name: Start the DevContainer Image as Its Remote User
         timeout-minutes: 10
