@@ -106,6 +106,7 @@ def test_each_investigate_call_names_its_agent() -> None:
 
     assert named == {
         "roadmap/alternatives.py": ["alternatives_check"],
+        "roadmap/alternatives_phases.py": ["alternatives_check"],
         "roadmap/refine/refine.py": ["refine_investigation"],
         "roadmap/refine/refine_judge.py": ["refine_judge"],
         "roadmap/resolve_answer.py": ["resolve_answer"],

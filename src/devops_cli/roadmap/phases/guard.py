@@ -35,6 +35,18 @@ def require_runner(repo: str) -> None:
         )
 
 
+def require_agent_no_github_credentials(
+    *, error_cls: type[Exception] = RoadmapImplementError
+) -> None:
+    """Raise `error_cls` if any GitHub App private key or token variable is present in the
+    environment (#2695, #5506, #6601, ADR 0061)."""
+    held = [name for name in CONST_GITHUB_AGENT_REFUSED_ENV if os.environ.get(name, "").strip()]
+    if held:
+        raise error_cls(
+            MESSAGES.roadmap.implement_agent_phase_key_refused.format(names=", ".join(sorted(held)))
+        )
+
+
 def require_agent_runner() -> None:
     """Raise `RoadmapImplementError` unless the process is the agent phase of a runner Job: the
     agent phase holds the model key only, so `roadmap.implement.in_runner` is true and the
@@ -42,11 +54,7 @@ def require_agent_runner() -> None:
     texts = MESSAGES.roadmap
     if not load_settings().roadmap.implement.in_runner:
         raise RoadmapImplementError(texts.implement_job_runner_refused)
-    held = [name for name in CONST_GITHUB_AGENT_REFUSED_ENV if os.environ.get(name, "").strip()]
-    if held:
-        raise RoadmapImplementError(
-            texts.implement_agent_phase_key_refused.format(names=", ".join(sorted(held)))
-        )
+    require_agent_no_github_credentials(error_cls=RoadmapImplementError)
 
 
-__all__ = ["require_agent_runner", "require_runner"]
+__all__ = ["require_agent_no_github_credentials", "require_agent_runner", "require_runner"]

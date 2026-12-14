@@ -48,14 +48,24 @@ spec:
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["jobs"]
+      - apiGroups: ["argoproj.io"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["workflowtemplates"]
   matchConditions:
     - name: made-by-the-roadmap-service
-      expression: request.userInfo.username == "system:serviceaccount:devops:roadmap-service"
+      expression: >-
+        (object.kind == "Job" &&
+        request.userInfo.username == "system:serviceaccount:devops:roadmap-service") ||
+        (object.kind == "WorkflowTemplate" &&
+        has(object.metadata.name) &&
+        object.metadata.name.startsWith("roadmap-"))
   variables:
     # The planner's run Job carries its own pod label, so no egress allow policy selects it and the
     # deny-all policy applies (ADR 0061, #4003).
     - name: planner
       expression: >-
+        object.kind == "Job" &&
         has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
         "app.kubernetes.io/name" in object.spec.template.metadata.labels &&
         object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-planner-run"
@@ -63,13 +73,14 @@ spec:
     # containers. Each rule of a container reads this list, so an init container meets each rule.
     - name: containers
       expression: >-
-        has(object.spec.template.spec.initContainers) ?
+        object.kind == "Job" ?
+        (has(object.spec.template.spec.initContainers) ?
         object.spec.template.spec.initContainers + object.spec.template.spec.containers :
-        object.spec.template.spec.containers
+        object.spec.template.spec.containers) : []
     # A runner Job of the three containers (#3700, #6814).
     - name: phases
       expression: >-
-        !variables.planner &&
+        object.kind == "Job" && !variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         size(object.spec.template.spec.initContainers) > 0
     # The rows infra-plan and infra-apply (#9286). Their pods reach the cluster nodes over SSH, so
@@ -78,21 +89,51 @@ spec:
     # `infra` would break the lookup of the pod by `roadmap-<row>` of the Service.
     - name: infraRow
       expression: >-
-        variables.phases && has(object.spec.template.metadata) &&
+        object.kind == "Job" && variables.phases && has(object.spec.template.metadata) &&
         has(object.spec.template.metadata.labels) &&
         "app.kubernetes.io/component" in object.spec.template.metadata.labels &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] in
         ["roadmap-infra-plan", "roadmap-infra-apply"]
   validations:
+    # A roadmap-* WorkflowTemplate agent container holds no GitHub credential: it uses no envFrom
+    # and no valueFrom except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key)
+    # (#5506, ADR 0061). Checks both initContainers named `agent` and step templates named `agent`.
     - expression: >-
-        (size(object.spec.template.spec.containers) == 1 &&
+        object.kind != "WorkflowTemplate" ||
+        !has(object.spec.templates) ||
+        object.spec.templates.all(t,
+        (!has(t.initContainers) || t.initContainers.all(c,
+        c.name != "agent" || (
+        !has(c.envFrom) &&
+        (!has(c.env) || c.env.all(e,
+        !has(e.valueFrom) || (
+        has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.fieldRef) &&
+        !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.resourceFieldRef) &&
+        e.name == "DEVOPS_CLI_AI_API_KEY" &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
+        e.valueFrom.secretKeyRef.key == "api-key")))))) &&
+        (!has(t.container) ||
+        (t.name != "agent" && (!has(t.container.name) || t.container.name != "agent")) || (
+        !has(t.container.envFrom) &&
+        (!has(t.container.env) || t.container.env.all(e,
+        !has(e.valueFrom) || (
+        has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.fieldRef) &&
+        !has(e.valueFrom.configMapKeyRef) && !has(e.valueFrom.resourceFieldRef) &&
+        e.name == "DEVOPS_CLI_AI_API_KEY" &&
+        e.valueFrom.secretKeyRef.name == "devops-jobs-llm-key" &&
+        e.valueFrom.secretKeyRef.key == "api-key"))))))
+      message: A roadmap-* WorkflowTemplate agent container must not use envFrom and must not read any Secret key except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key).
+      reason: Forbidden
+    - expression: >-
+        object.kind != "Job" ||
+        ((size(object.spec.template.spec.containers) == 1 &&
         (!has(object.spec.template.spec.initContainers) ||
         size(object.spec.template.spec.initContainers) == 0) &&
         variables.planner) ||
         (!variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         object.spec.template.spec.initContainers.map(c, c.name) == ["prepare", "agent"] &&
-        object.spec.template.spec.containers.map(c, c.name) == ["publish"])
+        object.spec.template.spec.containers.map(c, c.name) == ["publish"]))
       message: A planner run Job must have one container and no init container. A runner Job must have the init containers prepare and agent and the container publish.
       reason: Forbidden
     # A container that restarts runs at the same time as another one (a native sidecar), or runs
@@ -102,8 +143,9 @@ spec:
       message: A container must not set restartPolicy or restartPolicyRules, an init container included.
       reason: Forbidden
     - expression: >-
-        !has(object.spec.template.spec.shareProcessNamespace) ||
-        !object.spec.template.spec.shareProcessNamespace
+        object.kind != "Job" ||
+        (!has(object.spec.template.spec.shareProcessNamespace) ||
+        !object.spec.template.spec.shareProcessNamespace)
       message: The pod must not set shareProcessNamespace, so that no container sees the processes of another.
       reason: Forbidden
     # Each container runs its own phase on the run folder that the volumes hold (`build_job`):
@@ -164,13 +206,15 @@ spec:
       message: The image must be ghcr.io/dan-petty/devops-cli/runner, alone or with a tag or a digest.
       reason: Forbidden
     - expression: >-
-        has(object.spec.template.spec.serviceAccountName) &&
-        object.spec.template.spec.serviceAccountName == "devops-cli"
+        object.kind != "Job" ||
+        (has(object.spec.template.spec.serviceAccountName) &&
+        object.spec.template.spec.serviceAccountName == "devops-cli")
       message: The pod must use ServiceAccount devops-cli.
       reason: Forbidden
     - expression: >-
-        has(object.spec.template.spec.automountServiceAccountToken) &&
-        object.spec.template.spec.automountServiceAccountToken == false
+        object.kind != "Job" ||
+        (has(object.spec.template.spec.automountServiceAccountToken) &&
+        object.spec.template.spec.automountServiceAccountToken == false)
       message: The pod must set automountServiceAccountToken to false, so that it has no token.
       reason: Forbidden
     # A Job takes no envFrom: a runner Job reads its keys of the Secret with
@@ -213,7 +257,8 @@ spec:
     # CronJob devops-cli-planner-run sets the 512Mi emptyDir.sizeLimit directly because
     # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
     - expression: >-
-        !has(object.spec.template.spec.volumes) ||
+        object.kind != "Job" ||
+        (!has(object.spec.template.spec.volumes) ||
         object.spec.template.spec.volumes.all(v,
         ((v.name == "tmp" || v.name == "home") && has(v.emptyDir)) ||
         (variables.phases &&
@@ -232,7 +277,7 @@ spec:
         v.projected.sources[1].configMap.name == "devops-cli-config-overrides") ||
         (variables.planner && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
-        has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
+        has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly)))
       message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row) and, for a planner run Job, repo (claim roadmap-service-home, read only).
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
@@ -263,9 +308,10 @@ spec:
       message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, and on agent of an infra row ssh-dir at /home/devops/.ssh and infra-ssh-key at /home/devops/.ssh/id_ed25519 read only with subPath id_ed25519, with no other subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
       reason: Forbidden
     - expression: >-
-        (!has(object.spec.template.spec.hostNetwork) || !object.spec.template.spec.hostNetwork) &&
+        object.kind != "Job" ||
+        ((!has(object.spec.template.spec.hostNetwork) || !object.spec.template.spec.hostNetwork) &&
         (!has(object.spec.template.spec.hostPID) || !object.spec.template.spec.hostPID) &&
-        (!has(object.spec.template.spec.hostIPC) || !object.spec.template.spec.hostIPC)
+        (!has(object.spec.template.spec.hostIPC) || !object.spec.template.spec.hostIPC))
       message: The pod must not use the host namespaces hostNetwork, hostPID or hostIPC.
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
@@ -277,7 +323,8 @@ spec:
     # carries and `grade-check-loki-egress` admits to every log of the cluster
     # (networkpolicy-grade-check.yaml).
     - expression: >-
-        has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
+        object.kind != "Job" ||
+        (has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
         "app.kubernetes.io/name" in object.spec.template.metadata.labels &&
         (variables.planner ?
         (object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-planner-run" &&
@@ -287,40 +334,44 @@ spec:
         (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-stage" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check" &&
-        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors"))))
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors")))))
       message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, or roadmap-usage-errors.
       reason: Forbidden
     # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
     # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.
     - expression: >-
-        !has(object.spec.template.metadata) ||
+        object.kind != "Job" ||
+        (!has(object.spec.template.metadata) ||
         !has(object.spec.template.metadata.labels) ||
-        !("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels)
+        !("workflows.argoproj.io/workflow" in object.spec.template.metadata.labels))
       message: The pod template must not carry the workflows.argoproj.io/workflow label.
       reason: Forbidden
     # `runner-infra-ssh-egress` admits TCP 22 to the cluster nodes to the pods with this label
     # (#9286), so only a pod of an infra row carries it, and only as `infra-ssh`.
     - expression: >-
-        !has(object.spec.template.metadata) ||
+        object.kind != "Job" ||
+        (!has(object.spec.template.metadata) ||
         !has(object.spec.template.metadata.labels) ||
         !("roadmap.devops-cli/egress" in object.spec.template.metadata.labels) ||
         (variables.infraRow &&
-        object.spec.template.metadata.labels["roadmap.devops-cli/egress"] == "infra-ssh")
+        object.spec.template.metadata.labels["roadmap.devops-cli/egress"] == "infra-ssh"))
       message: Only the pod of an infra row may carry the roadmap.devops-cli/egress label, and only as infra-ssh.
       reason: Forbidden
     # Every Job of the Service runs at the batch priority class (`preemptionPolicy: Never`) so a
     # pending service pod can preempt it after a node loss (#5013), and no nodeName skips the
     # scheduler.
     - expression: >-
-        has(object.spec.template.spec.priorityClassName) &&
+        object.kind != "Job" ||
+        (has(object.spec.template.spec.priorityClassName) &&
         object.spec.template.spec.priorityClassName == "batch" &&
-        !has(object.spec.template.spec.nodeName)
+        !has(object.spec.template.spec.nodeName))
       message: The pod must set priorityClassName to batch and must not set nodeName.
       reason: Forbidden
     # Another entry would let the pod use another Secret of the namespace.
     - expression: >-
-        !has(object.spec.template.spec.imagePullSecrets) ||
-        size(object.spec.template.spec.imagePullSecrets) == 0
+        object.kind != "Job" ||
+        (!has(object.spec.template.spec.imagePullSecrets) ||
+        size(object.spec.template.spec.imagePullSecrets) == 0)
       message: The pod must not set imagePullSecrets.
       reason: Forbidden
     # The image sets the entrypoint. The Service sets only `args`.
@@ -328,13 +379,15 @@ spec:
       message: The container must not set command.
       reason: Forbidden
     - expression: >-
-        !has(object.spec.manualSelector) || !object.spec.manualSelector
+        object.kind != "Job" ||
+        (!has(object.spec.manualSelector) || !object.spec.manualSelector)
       message: The Job must not set manualSelector.
       reason: Forbidden
     # The Job runs one pod at a time. A work queue or a parallel Job would run many.
     - expression: >-
-        (!has(object.spec.completions) || object.spec.completions == 1) &&
-        (!has(object.spec.parallelism) || object.spec.parallelism == 1)
+        object.kind != "Job" ||
+        ((!has(object.spec.completions) || object.spec.completions == 1) &&
+        (!has(object.spec.parallelism) || object.spec.parallelism == 1))
       message: The Job must run its pod once, so completions and parallelism are 1 or not set.
       reason: Forbidden
     # The seven isolation controls of ADR 0061: the pod runs as UID and GID 1000 with no privilege
@@ -372,17 +425,19 @@ spec:
       reason: Forbidden
     # A runner Job that changed GitHub never runs twice (cronjob-runner.yaml).
     - expression: >-
-        has(object.spec.backoffLimit) && object.spec.backoffLimit == 0 &&
-        !has(object.spec.podFailurePolicy)
+        object.kind != "Job" ||
+        (has(object.spec.backoffLimit) && object.spec.backoffLimit == 0 &&
+        !has(object.spec.podFailurePolicy))
       message: backoffLimit must be 0 with no podFailurePolicy for a runner Job.
       reason: Forbidden
     # The Service extends the deadline of its runner Job while the Job makes progress, up to
     # `roadmap.implement.deadline_ceiling_seconds` (#3063). The cap is the most that setting may be
     # (`CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS`); a test holds both.
     - expression: >-
-        has(object.spec.activeDeadlineSeconds) && (variables.planner ?
+        object.kind != "Job" ||
+        (has(object.spec.activeDeadlineSeconds) && (variables.planner ?
         object.spec.activeDeadlineSeconds == 120 :
-        (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400))
+        (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, and a planner run Job the deadline of 120 seconds of its template.
       reason: Forbidden
     # A row of `RUNNER_SIZES`, the ladder of the size table: CPU 4 with 16Gi, 3 with 6Gi and 1
@@ -396,6 +451,7 @@ spec:
     # template keeps its size, so a change of the row does not refuse the update of a running Job
     # of the old row, such as the move of its deadline (#8005).
     - expression: >-
+        object.kind != "Job" ||
         (request.operation == "UPDATE" && object.spec.template == oldObject.spec.template) ||
         variables.containers.all(c, has(c.resources) &&
         has(c.resources.requests) && has(c.resources.limits) &&
