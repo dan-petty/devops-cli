@@ -83,44 +83,16 @@ jobs:
       ${{ !cancelled() && needs.guard.result == 'success'
       && needs.guard.outputs.published != 'true' && needs.image.result == 'success'
       && needs.devcontainer-image.result == 'success' && needs.devcontainer.result == 'success' }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
     permissions:
       contents: write
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # The commit that the release tags: a later push can start the run that creates it.
-          ref: ${{ inputs.sha }}
-          persist-credentials: false
-
-      - name: Install uv and Python
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # This workflow publishes, so it restores no cache another run could have written
-          # (zizmor cache-poisoning).
-          enable-cache: false
-          version: "0.13.15"
-          python-version: "3.15"
-
-      - name: Build Distribution Packages (Wheel & sdist)
-        run: |
-          uv build
-          cd dist && sha256sum -- * > SHA256SUMS.txt
-
-      # One script, so the publication runs only after the upload passes (`bash -e`). A failure
-      # here or in an image job leaves the release a draft, and a re-run of the failed jobs runs
-      # this job again (RELEASE_CYCLE.md, When a Publish Job Fails). No file can reach the release
-      # after the publication.
-      - name: Attach the Packages and Publish the Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag-name }}
-        run: |
-          gh release upload --clobber "$TAG" dist/*.whl dist/*.tar.gz dist/SHA256SUMS.txt
-          gh release edit "$TAG" --draft=false
+      id-token: write
+      attestations: write
+    uses: dan-petty/github-workflows/.github/workflows/python-dist.yml@193f3911e06de1f29be1c9846895123689cedbef # v0.20.2
+    with:
+      ref: ${{ inputs.sha }}
+      tag: ${{ inputs.tag-name }}
+      publish: true
+      python-version: "3.15"
 
   # Runs after the publication so publishedAt is set and a failure never keeps the release a
   # draft. Skipped while the repository variable PROJECT_REVIEW_URL is empty (#4741).

@@ -124,3 +124,10 @@ The publish workflow SHALL include a `review-link` job that needs `assets`, sets
 #### Scenario: Release cycle documentation covers review-link failure
 - **WHEN** a maintainer reads `When a Publish Job Fails` in `RELEASE_CYCLE.md`
 - **THEN** the section names `review-link` and notes that a re-run runs it again
+
+### Requirement: Upload Release Assets calls the library python-dist workflow
+The job `assets` (`Publish / Upload Release Assets`) of `.github/workflows/publish.yml` SHALL call `dan-petty/github-workflows/.github/workflows/python-dist.yml` pinned by 40-char commit SHA with release tag comment, grant only `contents`, `id-token`, and `attestations` write scopes, pass `ref`, `tag`, `publish: true`, and `python-version`, and hold no `steps`. `RELEASE_CYCLE.md` SHALL name `python-dist.yml`, attestation, and `gh attestation verify`.
+
+#### Scenario: Workflow call passes actionlint, zizmor, and contract checks
+- **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files`, `uv run pre-commit run zizmor --hook-stage manual --all-files`, and `uv run devops docs check` run
+- **THEN** all three checks exit 0 and `assets` holds only `if`, `name`, `needs`, `permissions`, `uses`, and `with`
