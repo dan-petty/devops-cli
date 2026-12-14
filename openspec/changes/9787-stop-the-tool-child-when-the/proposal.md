@@ -47,10 +47,10 @@ Read on 2026-12-14:
 - `uv run python` reports fastmcp 4.2.5, mcp 2.3.0 and anyio 4.16.0.
 - `anyio.from_thread.check_cancelled()` raises `NoEventLoopError`, a subclass of `RuntimeError`, in a plain thread. In the AnyIO worker thread of a cancelled sync tool, it raises `CancelledError` and the tool stops: a probe tool made 10 checks and then ended after the client task was cancelled.
 - The MCP Python SDK page `https://py.sdk.modelcontextprotocol.io/handlers/cancellation` (fetched 2026-12-14) records that a plain `def` tool must call `anyio.from_thread.check_cancelled()` and that `json_response=True` on a modern connection and `stateless_http=True` on a legacy connection switch cancellation off. The installed SDK negotiated protocol `2025-11-25` in an `initialize` answer, so both options must be false.
-- `src/devops_cli/ai/mcp/remote.py:213-214` sets `json_response=True` and `stateless_http=True`.
-- `src/devops_cli/ai/mcp/dispatcher.py:191` starts the child through `run_subprocess`, and `src/devops_cli/core/process.py:783` waits in one `communicate` call with no cancellation probe.
-- `tests/support/fakes/process.py:627` reads `timeout=0` as no limit, and `tests/ai/mcp/test_mcp_dispatcher.py:180` gives the second call `timeout=0`.
-- `src/devops_cli/ai/mcp/server.py:442-444` calls `mcp.run` directly, while `src/devops_cli/server/start.py:86` gives the starter seam that `devops serve` uses.
+- `build_http_app` in `src/devops_cli/ai/mcp/remote.py` sets `json_response=True` and `stateless_http=True`.
+- `SubprocessDispatcher._run_child` in `src/devops_cli/ai/mcp/dispatcher.py` starts the child through `run_subprocess`, and `_run_child` in `src/devops_cli/core/process.py` waits in one `communicate` call with no cancellation probe.
+- `ProcessFake.run` in `tests/support/fakes/process.py` reads `timeout=0` as no limit, and `test_a_call_whose_child_fails_gives_its_slot_back` gives the second call `timeout=0`.
+- the SSE and stdio branches of `src/devops_cli/ai/mcp/server.py` call `mcp.run` directly, while `get_server_starter` in `src/devops_cli/server/start.py` gives the starter seam that `devops serve` uses.
 - `openspec/specs/mcp-role-server/spec.md:35` says the endpoints are stateless.
 - With `stateless_http=False`, a bare `tools/list` POST answers 400 `Missing session ID`. An `initialize` request, a `notifications/initialized` request and a `tools/list` request with the `Mcp-Session-Id` header answer `text/event-stream` with 25 planning tools. The HTTP test must open a session and parse the `data:` line.
 

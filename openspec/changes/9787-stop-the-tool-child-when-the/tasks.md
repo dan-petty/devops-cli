@@ -18,22 +18,20 @@
 
 - [ ] 3.1 Write the failing tests in `tests/ai/mcp/test_remote_server_options.py`, and update `tests/ai/mcp/test_mcp_http.py` with an `initialize` and `notifications/initialized` helper, the `Mcp-Session-Id` header, a `data:` line parser, and the tests `own_session`, `event_stream` and `unknown_session` (a session id that the app never gave gets HTTP 404, and a new `initialize` works).
   - Verification: `$ uv run pytest -q -n 4 tests/ai/mcp/test_remote_server_options.py tests/ai/mcp/test_mcp_http.py`
-- [ ] 3.2 Set `json_response=False` and `stateless_http=False` at `src/devops_cli/ai/mcp/remote.py:213-214`, and change the `build_http_app` docstring to the per-client session and event-stream answer.
+- [ ] 3.2 Set `json_response=False` and `stateless_http=False` in `build_http_app` in `src/devops_cli/ai/mcp/remote.py`, and change the `build_http_app` docstring to the per-client session and event-stream answer.
   - Verification: `$ uv run pytest -q -n 4 tests/ai/mcp/test_remote_server_options.py tests/ai/mcp/test_mcp_http.py`
 
 ## 4. MCP stdio runner seam
 
 - [ ] 4.1 Write the failing tests in `tests/commands/test_mcp_serve_stdio_and_sse.py`: install a fake runner, name the stdio test `fake_runner`, and remove every `patch("fastmcp.FastMCP.run")` call from the module.
-  - Verification: `$ uv run pytest -q -n 4 tests/commands/test_mcp_serve_stdio_and_sse.py`
+  - Verification: `$ uv run pytest -q -n 4 tests/commands/test_mcp_serve_stdio_and_sse.py -k fake_runner`
 - [ ] 4.2 Add `FastMCPRunner`, `RealFastMCPRunner`, `get_fastmcp_runner`, `install_fastmcp_runner` and `remove_fastmcp_runner` to `src/devops_cli/ai/mcp/server.py`; start the stdio and SSE transports through it; add `remove_fastmcp_runner` to the `devops_cli.ai.mcp.server` reset tuple in `tests/conftest.py`.
   - Verification: `$ uv run pytest -q -n 4 tests/commands/test_mcp_serve_stdio_and_sse.py`
 
 ## 5. Documents
 
-- [ ] 5.1 Update the MCP server section of `docs/CLUSTER.md` and the comment at `k8s/devops/mcp-server/deployment.yaml:16`: replace "The server keeps no state" and "each endpoint is stateless" with a session in the memory of each pod, a session that a rollout ends (the client gets HTTP 404 and sends `initialize` again), an event-stream answer, and a stopped call that stops its child and frees its slot. Say that only a call in flight survives a rollout, and that a later call of a long job, or a call after an idle time of 1800 s, gets HTTP 404 until its client sends `initialize` again; name the stage and implement jobs (`RoadmapMcpToolset`) as such clients, with follow-up issue #9833 for their retry. Keep the reason for the rolling update: a running call keeps its pod until it ends.
+- [ ] 5.1 Update the MCP server section of `docs/CLUSTER.md` and the comment about state in `k8s/devops/mcp-server/deployment.yaml`: replace "The server keeps no state" and "each endpoint is stateless" with a session in the memory of each pod, a session that a rollout ends (the client gets HTTP 404 and sends `initialize` again), an event-stream answer, and a stopped call that stops its child and frees its slot. Say that only a call in flight survives a rollout, and that a later call of a long job, or a call after an idle time of 1800 s, gets HTTP 404 until its client sends `initialize` again; name the stage and implement jobs (`RoadmapMcpToolset`) as such clients, with follow-up issue #9833 for their retry. Keep the reason for the rolling update: a running call keeps its pod until it ends.
   - Verification: `$ ! grep -rn "keeps no state\|is stateless" docs/CLUSTER.md k8s/devops/mcp-server/deployment.yaml && grep -n "HTTP 404" docs/CLUSTER.md` (fails before the edit) and `$ uv run devops docs check`
-- [ ] 5.2 Make the live spec and the delta agree: `openspec/specs/mcp-dispatch/spec.md` says "so each of two children that start at once gets one core" (owner item of #9787, from reviews of #9825), and the post-release scenarios of `mcp-dispatch`, `mcp-role-server` and `k8s-logs` open a session first, as the delta files say.
-  - Verification: `$ uv run devops openspec validate 9787-stop-the-tool-child-when-the --strict`
 
 ## Workflow follow-up
 
