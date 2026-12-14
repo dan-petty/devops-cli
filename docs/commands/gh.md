@@ -1287,6 +1287,30 @@ devops gh pr review-records [OPTIONS] <number>
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
+### `devops gh pr merge`
+
+**Squash-merge a pull request after verifying policy, head SHA, review evidence, and checks.**
+
+```bash
+devops gh pr merge [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Pull request number. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--match-head-commit` | `string` | - | Expected pull request head commit SHA (required; passed to gh pr merge). |
+| `--review` | `string` | - | URL of the second-agent review comment on the pull request or a closed issue (required for agent callers). |
+| `--auto` | `boolean` | - | Enable GitHub auto-merge while required checks are pending. |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ### `devops gh pr threads`
 
 **Manage and programmatically resolve PR review discussion threads.**

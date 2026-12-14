@@ -2905,3 +2905,104 @@ def pr_review_records(
             ["Lens", "Verdict", "Author", "Commands"],
             rows,
         )
+
+
+@app.command("merge")
+@dry_run_class("request-plan")
+def merge_pr(
+    number: Annotated[int, typer.Argument(min=1, help=HELP.pr.number)],
+    match_head_commit: Annotated[
+        str | None,
+        typer.Option("--match-head-commit", help=HELP.pr.merge_match_head_commit),
+    ] = None,
+    review: Annotated[
+        str | None,
+        typer.Option("--review", help=HELP.pr.merge_review),
+    ] = None,
+    auto: Annotated[
+        bool,
+        typer.Option("--auto", help=HELP.pr.merge_auto),
+    ] = False,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Squash-merge a pull request after verifying policy, head SHA, review evidence, and checks."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.caller import is_agent_caller
+    from devops_cli.github.pr_merge import (
+        plan_pr_merge,
+        pr_merge_args,
+        validate_merge_inputs,
+        validate_merge_policy,
+        verify_merge_checks,
+        verify_pull_head_and_review,
+    )
+    from devops_cli.github.session import get_github_session
+
+    target_repo = _target_repo(repo)
+    if not target_repo or "/" not in target_repo:
+        print_error(MESSAGES.pr.describe_no_repo, safe=True, to_stderr=True)
+        raise typer.Exit(1)
+
+    if dry_run or is_dry_run():
+        planned_head = (match_head_commit or "<sha>").strip() or "<sha>"
+        try:
+            plan = plan_pr_merge(
+                number,
+                target_repo,
+                match_head_commit=planned_head,
+                review_url=review,
+                auto=auto,
+            )
+        except GitHubOperationError as exc:
+            print_error(str(exc), safe=True, to_stderr=True)
+            raise typer.Exit(1) from exc
+        render_request_plan("Planned requests for devops pr merge:", plan)
+        return
+
+    agent = is_agent_caller()
+    settings = load_settings()
+    try:
+        validate_merge_policy(
+            target_repo,
+            agent_caller=agent,
+            allowed_repositories=settings.pr.merge.agent_repositories,
+        )
+        expected_head = validate_merge_inputs(
+            match_head_commit=match_head_commit,
+            review_url=review,
+            agent_caller=agent,
+        )
+    except GitHubOperationError as exc:
+        print_error(str(exc), safe=True, to_stderr=True)
+        raise typer.Exit(1) from exc
+
+    try:
+        actual_head = verify_pull_head_and_review(
+            get_github_session(),
+            target_repo,
+            number,
+            expected_head=expected_head,
+            review_url=review,
+        )
+        if not auto:
+            verify_merge_checks(number, target_repo, runner=run_gh)
+    except GitHubOperationError as exc:
+        print_error(str(exc), safe=True, to_stderr=True)
+        raise typer.Exit(1) from exc
+
+    _require_gh_cli()
+    cmd = pr_merge_args(number, target_repo, match_head_commit=actual_head, auto=auto)
+    res = run_gh(cmd, check=False)
+    if res.stdout:
+        _echo_masked(res.stdout)
+    if res.returncode != 0:
+        if res.stderr:
+            _echo_masked(res.stderr, err=True)
+        raise typer.Exit(res.returncode)

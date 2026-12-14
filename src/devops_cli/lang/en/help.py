@@ -1348,6 +1348,14 @@ class PRCommandHelp:
     review_record_lens: str = "Review lens (persona name)."
     review_record_command: str = "Verification command run during the review (repeatable)."
     review_records_json: str = "Emit current-head and stale review records as JSON."
+    merge_match_head_commit: str = (
+        "Expected pull request head commit SHA (required; passed to gh pr merge)."
+    )
+    merge_review: str = (
+        "URL of the second-agent review comment on the pull request or a closed issue "
+        "(required for agent callers)."
+    )
+    merge_auto: str = "Enable GitHub auto-merge while required checks are pending."
     monitor: str = (
         "Monitor PR checks, Copilot review sessions, and unresolved threads until ready for merge."
     )

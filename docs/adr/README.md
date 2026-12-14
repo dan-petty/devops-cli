@@ -213,7 +213,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
 | [0035](0035-the-onboard-command-owns-the-repository-settings.md) | The onboard command owns the repository settings | accepted | 2026-11-22 | amends 0026 |
 | [0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md) | The stage agent runs stock Coder, and publish checks | superseded | 2026-11-23 | superseded by 0061; amends 0030 |
-| [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | accepted | 2026-11-12 |  |
+| [0037](0037-tool-commands-mirror-and-pass-through-options.md) | Tool commands mirror and pass through options | superseded | 2026-11-12 | superseded by 0074 |
 | [0038](0038-owner-decisions-on-what-agents-may-do.md) | Owner decisions on what agents may do | accepted | 2026-11-05 |  |
 | [0039](0039-homepage-is-the-cluster-start-page.md) | Homepage is the cluster start page | accepted | 2026-11-25 |  |
 | [0040](0040-renovate-pins-product-refs-to-release-tags.md) | Renovate pins product refs to release tags after cutover | superseded | 2026-11-25 | superseded by 0060; amends 0013 |
@@ -250,5 +250,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0071](0071-the-check-reads-a-brain-digest-through-two-cache-tiers.md) | The check reads a brain digest through two cache tiers | accepted | 2026-12-13 | supersedes 0023 |
 | [0072](0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md) | Agents keep a hosted shared project brain in valkey-roadmap | accepted | 2026-12-13 | supersedes 0023; amends 0025 |
 | [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 |  |
+| [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 
 <!-- ADR_INDEX_END -->
