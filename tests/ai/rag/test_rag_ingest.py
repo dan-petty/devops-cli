@@ -13,6 +13,7 @@ import pytest
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import (
+    IngestResult,
     cleanup_removed_repos,
     ingest_repository,
     read_repo_visibility,
@@ -767,10 +768,24 @@ def test_a_failed_delete_of_the_points_keeps_the_checkout_of_a_removed_repositor
     assert repo_dir.exists()
 
 
-def test_a_pass_whose_cleanup_fails_raises_and_keeps_the_checkout(tmp_path: Path) -> None:
-    """The cleanup of a removed repository runs before the pass of the configured repositories,
-    so a failed delete ends the pass and the checkout stays for the pass that deletes the points
-    (#9677)."""
+@pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection")
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(
+    ("failure", "exit_code"),
+    [
+        (lambda: _qdrant_write_failure(status=503), CONST_EXIT_TEMPFAIL),
+        (lambda: QdrantClientError("delete failed"), CONST_EXIT_FAILURE),
+    ],
+    ids=["transient", "other"],
+)
+def test_a_pass_whose_cleanup_fails_still_indexes_the_configured_repositories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Any, exit_code: int
+) -> None:
+    """The cleanup of a removed repository fails the pass with the exit code of its cause, but
+    only after each configured repository got its turn: a repository that turned private gets
+    its visibility label, and the checkout of the removed repository stays for the pass that
+    deletes the points (#9677)."""
+    error = failure()
     rag_dir = tmp_path / "rag"
     repo_dir = rag_dir / "repos" / "owner" / "gone"
     repo_dir.mkdir(parents=True, exist_ok=True)
@@ -783,7 +798,7 @@ def test_a_pass_whose_cleanup_fails_raises_and_keeps_the_checkout(tmp_path: Path
             batch_size: int = 100,
             wait: bool = True,
         ) -> bool:
-            raise QdrantClientError("delete failed")
+            raise error
 
     fake_qdrant = FailingDeleteQdrant()
     fake_qdrant.ensure_collection("devops_rag", vector_size=4)
@@ -808,10 +823,24 @@ def test_a_pass_whose_cleanup_fails_raises_and_keeps_the_checkout(tmp_path: Path
         qdrant={"url": "http://localhost:6333"},
         data={"rag_dir": rag_dir},
     )
+    indexed: list[str] = []
 
-    with pytest.raises(QdrantClientError, match="delete failed"):
-        run_ingest_pass(settings=settings, data_dir=rag_dir, indexer=indexer)
+    def fake_ingest_repository(repo: str, **kwargs: Any) -> IngestResult:
+        indexed.append(repo)
+        return IngestResult(repo, "abc", "main", "private", success=True)
 
+    monkeypatch.setattr("devops_cli.ai.rag.ingest.ingest_repository", fake_ingest_repository)
+
+    with pytest.raises(RagIngestError, match="cleanup of removed repositories") as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=rag_dir,
+            indexer=indexer,
+            gh_runner=_make_fake_gh_runner({"owner/kept": "private"}),
+        )
+
+    assert raised.value.exit_code == exit_code
+    assert indexed == ["owner/kept"]
     assert repo_dir.exists()
 
 

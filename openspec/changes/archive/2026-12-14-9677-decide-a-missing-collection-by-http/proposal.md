@@ -10,7 +10,7 @@ The cleanup of a removed repository keeps the same fault in a second place. `cle
 
 - `_is_missing_collection` in `qdrant.py` already answers "the collection is missing" for both modes: an `UnexpectedResponse` with status 404 through `_is_not_found`, and a `ValueError` of exactly that class with the words "not found", which the local mode raises. The scroll reads use it through `_scroll_error`. The change uses it in `get_collection_info`, `delete_collection` and `count_points`, and removes the three text tests.
 - An `UnexpectedResponse` with a status other than 404 raises `QdrantClientError` from each of the three reads. A 404 keeps the result of today: `{}`, `True` and `0`. The local mode keeps its result: `{}` and `0`, and the answer of the client for a delete.
-- `cleanup_removed_repos` no longer catches the error of `delete_points_by_project`. The delete raises, the checkout of that repository stays, and the pass fails. A later pass deletes the points and then the checkout.
+- `cleanup_removed_repos` no longer catches the error of `delete_points_by_project`. The delete raises, the checkout of that repository stays, and the pass fails after each configured repository got its turn. A later pass deletes the points and then the checkout.
 - `serving_qdrant` (`tests/support/fakes/qdrant.py`) answers a `DELETE` of a collection, so a test drives `delete_collection` against the real client with a status, as the scroll tests do.
 - The Missing index bullet of `ARCHITECTURE.md` and the manual `src/devops_cli/ai/knowledge_base/devops_cli/libraries/qdrant_client.md` (item 6) state the rule for each read, and drop the cue of #9677.
 - The change alters what a caller of the Qdrant client and of the ingest pass observes, so it carries spec deltas for `rag-access-scope` and `rag-ingest`.
@@ -22,7 +22,7 @@ These are the acceptance criteria of #9677. The tasks and the tests map each one
 - A test: a 500 answer whose body holds "404" or "not found" raises `QdrantClientError` from `count_points`, from `get_collection_info` and from `delete_collection`.
 - A test: a 404 answer gives `0`, `{}` and `True` from those reads.
 - A test: the local mode of the client with a missing collection gives `0` from `count_points` and `{}` from `get_collection_info`.
-- A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails.
+- A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails with exit 75 for a transient cause and exit 1 otherwise, after each configured repository got its turn.
 
 ## Capabilities
 

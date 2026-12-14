@@ -116,7 +116,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `PublishRefusedError` | `ROADMAP_IMPLEMENT_REFUSED` | `1` | Roadmap | Raised when `publish` refuses the patch of the agent phase before the push: git cannot apply it, or it adds or changes a link, a gitlink, `.gitmodules` or a workflow file that the plan does not name (#6601). The message names the reason and each path, masked. |
 | `QdrantClientError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Raised when an interaction with Qdrant fails. |
 | `QdrantCollectionNotFoundError` | `DEVOPS_CLI_ERROR` | `1` | Ai | Raised when a search names a collection that Qdrant does not hold (HTTP 404). |
-| `RagIngestError` | `RAG_INGEST_FAILED` | `1` | Ai | Raised when one or more repositories fail during RAG ingestion. The pass exits 75 (`EX_TEMPFAIL`) when each failed repository has a typed transient error, and 1 otherwise. |
+| `RagIngestError` | `RAG_INGEST_FAILED` | `1` | Ai | Raised when one or more repositories fail during RAG ingestion, or when the delete of the points of a removed repository fails. The pass exits 75 (`EX_TEMPFAIL`) when each failure has a typed transient error, and 1 otherwise. |
 | `RegistryReadError` | `DOCKER_REGISTRY_READ_ERROR` | `1` | Docker | Raised when an image registry gives no digest for a tag: no anonymous pull, or a reply with no digest. |
 | `RegistryTagNotFoundError` | `DOCKER_REGISTRY_TAG_NOT_FOUND` | `1` | Docker | Raised when an image registry answers HTTP 404 for a tag: the tag is not there (yet). |
 | `ReplyRejectedError` | `LLM_INFERENCE_ERROR` | `10` | Ai | Raised when the caller's validator refused a reply; it carries the reply, never cached. |

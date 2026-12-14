@@ -5,7 +5,7 @@
 - A test: a 500 answer whose body holds "404" or "not found" raises `QdrantClientError` from `count_points`, from `get_collection_info` and from `delete_collection`.
 - A test: a 404 answer gives `0`, `{}` and `True` from those reads.
 - A test: the local mode of the client with a missing collection gives `0` from `count_points` and `{}` from `get_collection_info`.
-- A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails.
+- A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails with exit 75 for a transient cause and exit 1 otherwise, after each configured repository got its turn.
 
 ## 1. The three reads decide a missing collection on the HTTP status
 
@@ -21,9 +21,9 @@ Kind: behavior.
 
 Kind: behavior.
 
-- [x] 2.1 Rewrite `test_cleanup_removed_repos_qdrant_error` (`tests/ai/rag/test_rag_ingest.py`) as `test_a_failed_delete_of_the_points_keeps_the_checkout_of_a_removed_repository`: `pytest.raises(QdrantClientError, match="delete failed")` around `cleanup_removed_repos`, and the folder `repos/owner/old-repo` still exists after the call. Add `test_a_pass_whose_cleanup_fails_raises_and_keeps_the_checkout`: a `FakeQdrantClient` whose `delete_points_by_project` raises `QdrantClientError`, points of `owner/gone`, `service.repos` that lists only `owner/kept`, and a checkout folder `repos/owner/gone`. `run_ingest_pass(settings=settings, data_dir=rag_dir, indexer=indexer)` raises `QdrantClientError`, and the folder stays.
+- [x] 2.1 Rewrite `test_cleanup_removed_repos_qdrant_error` (`tests/ai/rag/test_rag_ingest.py`) as `test_a_failed_delete_of_the_points_keeps_the_checkout_of_a_removed_repository`: `pytest.raises(QdrantClientError, match="delete failed")` around `cleanup_removed_repos`, and the folder `repos/owner/old-repo` still exists after the call. Add `test_a_pass_whose_cleanup_fails_still_indexes_the_configured_repositories`: a `FakeQdrantClient` whose `delete_points_by_project` raises `QdrantClientError`, points of `owner/gone`, `service.repos` that lists only `owner/kept`, and a checkout folder `repos/owner/gone`. `run_ingest_pass(settings=settings, data_dir=rag_dir, indexer=indexer)` indexes `owner/kept`, raises `RagIngestError` with exit 75 for a transient cause and exit 1 otherwise, and the folder stays.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/ai/rag/test_rag_ingest.py -k "keeps_the_checkout"`
-- [x] 2.2 In `src/devops_cli/ai/rag/ingest.py`, remove the `try`/`except QdrantClientError` and its warning from `cleanup_removed_repos`, so that the error of `delete_points_by_project` propagates before the checkout is removed. Update the docstring: a failed delete raises and the checkout stays.
+- [x] 2.2 In `src/devops_cli/ai/rag/ingest.py`, remove the `try`/`except QdrantClientError` and its warning from `cleanup_removed_repos`, so that the error of `delete_points_by_project` propagates before the checkout is removed. Update the docstring: a failed delete raises and the checkout stays. In `run_ingest_pass`, catch that error around the cleanup and add it to `failures`, so the pass finishes and the exit code follows the rule of the failures.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/ai/rag/test_rag_ingest.py tests/commands/test_ai_rag_commands.py`
 
 ## 3. The documents state the rule for each read
