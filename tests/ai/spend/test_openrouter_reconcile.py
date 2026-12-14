@@ -93,7 +93,14 @@ def test_gateway_spend_reads_prometheus_at_next_utc_midnight(web: WebFake, dns: 
         sent.url.params["time"],
     ) == (
         {FLASH: 3.5, DATED: 2.35},
-        'sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))',
+        (
+            'sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))'
+            " + ("
+            'sum by (model) (min_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d])'
+            ' unless last_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d] offset 1d))'
+            ' or sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) * 0'
+            ")"
+        ),
         "2026-11-18T00:00:00Z",
     )
 
@@ -769,6 +776,64 @@ def test_a_model_that_only_one_side_knows_fails_the_total_check(
 
     failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
     assert (exit_code, failed) == (1, [failed_model])
+
+
+# The two Activity rows of 2026-12-11 that triggered #9548.
+_FLASH_ROW_2026_12_11: dict[str, Any] = {
+    "date": "2026-12-11",
+    "model": FLASH,
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 2_056_222,
+    "cached_tokens": 1_571_840,
+    "completion_tokens": 99_397,
+    "usage": 0.0916,
+}
+_DATED_ROW_2026_12_11: dict[str, Any] = {
+    "date": "2026-12-11",
+    "model": DATED,
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 27_834_245,
+    "cached_tokens": 23_593_088,
+    "completion_tokens": 1_936_489,
+    "usage": 0.8422,
+}
+_ROWS_2026_12_11 = [_FLASH_ROW_2026_12_11, _DATED_ROW_2026_12_11]
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_low_spend_day_of_2026_12_11_passes(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """With first-sample spend included, 2026-12-11 gateway spend 0.8419 USD passes (#9548)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "0.1283", DATED: "0.8419"},
+        rows=_ROWS_2026_12_11,
+        day="2026-12-11",
+    )
+
+    by_model = {row["model"]: row for row in payload["models"]}
+    assert (exit_code, by_model[DATED]["gateway_within_band"]) == (0, True)
+
+
+@pytest.mark.usefixtures("keyring_store")
+def test_the_shortfall_of_2026_12_11_still_fails(
+    cli: Callable[..., Any], web: WebFake, dns: DnsFake
+) -> None:
+    """Without the missing first spend (0.7768 USD vs 0.8422 USD), 2026-12-11 still fails (#9548)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "0.1283", DATED: "0.7768"},
+        rows=_ROWS_2026_12_11,
+        day="2026-12-11",
+    )
+
+    by_model = {row["model"]: row for row in payload["models"]}
+    assert (exit_code, by_model[DATED]["gateway_within_band"]) == (1, False)
 
 
 @pytest.mark.usefixtures("keyring_store")

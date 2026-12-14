@@ -21,6 +21,11 @@ from devops_cli.prometheus.client import PrometheusClient
 OPENROUTER_ACTIVITY_URL: Final[str] = "https://openrouter.ai/api/v1/activity"
 OPENROUTER_PROMQL_QUERY: Final[str] = (
     'sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))'
+    " + ("
+    'sum by (model) (min_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d])'
+    ' unless last_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d] offset 1d))'
+    ' or sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) * 0'
+    ")"
 )
 UNKNOWN_MODEL_NAME: Final[str] = "unknown"
 DEFAULT_OPENROUTER_TOLERANCE_PERCENT: Final[float] = 5.0
