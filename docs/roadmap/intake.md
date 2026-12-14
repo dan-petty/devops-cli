@@ -168,6 +168,7 @@ The issue events report no opened issue, so the poll reads the newest issue from
 | :--- | :--- |
 | Duplicate verdict, report lines, no close, retry of a stopped run, the source of a part | [roadmap-intake-duplicates](../../openspec/specs/roadmap-intake-duplicates/spec.md) |
 | Type and scope labels from the title | [roadmap-intake-title-labels](../../openspec/specs/roadmap-intake-title-labels/spec.md) |
+| Urgency facts, blocker priority checks, P0 evidence parity, and priority evaluation | [roadmap-intake-priority](../../openspec/specs/roadmap-intake-priority/spec.md) |
 | What the reason comment holds | [roadmap-intake-reason-comment](../../openspec/specs/roadmap-intake-reason-comment/spec.md) |
 | The reply of the model | [roadmap-intake-reply-schema](../../openspec/specs/roadmap-intake-reply-schema/spec.md) |
 | The snapshot of the issue listing and the read of the changed issues | [roadmap-intake-listing](../../openspec/specs/roadmap-intake-listing/spec.md) |
