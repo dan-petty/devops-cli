@@ -73,25 +73,27 @@ The step SHALL check `docs/**/*.md` and root `*.md` unless `layout` globs exist 
 - **THEN** the claims check completes with no `ValueError` and still reports the missing repository path
 
 ### Requirement: A failed check tool stops the docs audit
+
 A check tool of the step that fails SHALL stop the run with a `ToolExecutionError` that names the tool, its exit code and the end of its output on one line, at most 300 characters, masked. A tool fails on an exit code that it does not use for findings, or on output that is not its JSON shape. The step SHALL give no finding and no clean audit for a failed tool.
 
 #### Scenario: Each failure of a check tool
-- **WHEN** a test runs the step on a clone of devops-cli where rumdl prints `{}`, rumdl prints no JSON, rumdl exits 2, Vale exits 2 with an indented JSON error on stderr, Vale prints no JSON, `docs check` exits 2 with "Connection refused", `docs check` exits 1 with a traceback and no summary line, `docs check` prints its summary line and no defect line, `docs generate` exits 1, `docs generate` prints no JSON, or the drift probe exits 1 with an import error
+
+- **WHEN** a test runs the step on a clone of devops-cli where rumdl prints `{}`, rumdl prints no JSON, rumdl exits 2, Vale exits 2 with an indented JSON error on stderr, Vale prints no JSON, `docs check` exits 2 with "Connection refused", `docs check` exits 1 with output that is not JSON, `docs generate` exits 1, `docs generate` prints no JSON, or the drift probe exits 1 with an import error
 - **THEN** each run raises `ToolExecutionError` that names the tool or the end of its output, and the error of Vale holds the `Text` field of its JSON error
 
 ### Requirement: Each defect line of docs check gives a finding
-`devops docs check` exits 1 with its summary line `Documentation check failed. ...` when it finds defects. Then the step SHALL give one finding for each defect line, group the findings by page in the check `stale-docs`, and go on with the other checks. A stale or missing generated page and a missing index link SHALL keep their rules. A line that starts with `<file>:<line>` SHALL get the rule `docs-check`. Exit code 1 with no summary line SHALL be a failed tool.
+
+`devops docs check --format json` exits 1 with a document when it finds defects. The step SHALL give one finding for each defect record, group the findings by page in the check `stale-docs`, and go on with the other checks. The finding SHALL hold the record's path and line in its location, the record's rule, and the record's message in its text.
 
 #### Scenario: A code-span path that is not in git and a stale page
-- **WHEN** a test runs the step on a clone of devops-cli where `docs check` exits 1 with the line `docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git`, the line of a stale `docs/CLI_REFERENCE.md` and the summary line
-- **THEN** the step gives a `stale-docs` group for `docs/CLI_REFERENCE.md` with the rule `stale-generated-doc`, and a `stale-docs` group for `docs/TESTING.md` with the title `fix the docs check defects of docs/TESTING.md` and the rule `docs-check`
 
-### Requirement: A defect line of docs check names a page of the clone
-A defect line of `devops docs check` SHALL give a finding only when its file, after the normalization of the path, is a relative path in the clone that git does not ignore. A Python warning line that names a host path, or a path under `.venv`, SHALL give no finding.
+- **WHEN** a test runs the step on a clone of devops-cli where the document holds a code-span path defect for `docs/TESTING.md` at line 295 and a stale page defect for `docs/CLI_REFERENCE.md`
+- **THEN** the step gives a `stale-docs` group for `docs/CLI_REFERENCE.md` with the rule `stale-generated-doc`, and a `stale-docs` group for `docs/TESTING.md` with the title `fix the docs check defects of docs/TESTING.md` and the rule `code-span-path`
 
-#### Scenario: Python warning lines on stderr
-- **WHEN** a test runs the step on a clone of devops-cli where `docs check` exits 1 with a defect line of `docs/TESTING.md` and the summary line on stdout, and with a warning line of a host path and a warning line of a path under `.venv` on stderr
-- **THEN** the step gives one `stale-docs` group, for `docs/TESTING.md`
+#### Scenario: A valid document with no defect
+
+- **WHEN** a test gives the step a process that exits 1 and writes `{"version": 1, "defects": []}`
+- **THEN** the step gives no finding and raises no error
 
 ### Requirement: The docs-audit step turns the command check off for the devops-cli clone
 The docs-audit step SHALL pass `check_commands=False` to `collect_claim_groups` for a repository whose clone holds `src/devops_cli`, and SHALL call it with the default for each other repository.
@@ -99,3 +101,39 @@ The docs-audit step SHALL pass `check_commands=False` to `collect_claim_groups` 
 #### Scenario: The arguments of the claims check
 - **WHEN** a test runs the docs-audit collection for a fake clone that holds `src/devops_cli` and for one that holds none, and it records the arguments of `collect_claim_groups`
 - **THEN** the first call holds `check_commands=False` and the second call holds no `check_commands` argument
+
+### Requirement: The step reads the JSON document
+
+The docs-audit step SHALL run `devops docs check --format json`, read stdout through `_tool_json`, and make each finding from one record. It SHALL NOT read a defect from stderr text.
+
+#### Scenario: A warning on stderr makes no finding
+
+- **WHEN** a test in `tests/roadmap/steps/test_roadmap_step_docs_audit.py` replaces the process call with a fake that returns exit code 1, a valid defect document on stdout and a Python warning line on stderr, then calls `_check_stale_docs`
+- **THEN** the step returns only the findings of the document, and no finding text holds the absolute path of the test clone
+
+### Requirement: A stale page finding holds the path from the root
+
+Each finding SHALL hold the path from the root in `location` and SHALL hold the record's message in `text`.
+
+#### Scenario: Stale generated page
+
+- **WHEN** the fake document of the test in `tests/roadmap/steps/test_roadmap_step_docs_audit.py` holds a stale-page defect with the path `docs/commands/k8s.md`
+- **THEN** the finding has the rule `stale-generated-doc`, the location `docs/commands/k8s.md`, and a text with no absolute path
+
+### Requirement: The step accepts a key that it does not know
+
+The step SHALL read a version 1 document that holds keys it does not know and SHALL keep its findings.
+
+#### Scenario: An added key
+
+- **WHEN** the fake document of the test in `tests/roadmap/steps/test_roadmap_step_docs_audit.py` holds an extra key `severity` in each defect
+- **THEN** the step returns the same findings and raises no error
+
+### Requirement: The step has no text parse of the docs check
+
+The docs-audit step SHALL NOT parse a text line of `devops docs check`. It SHALL NOT read the summary line `MESSAGES.docs.check_failed`, SHALL NOT filter a line by the files of the clone, and SHALL NOT give the rule `docs-check`.
+
+#### Scenario: The text parse is gone
+
+- **WHEN** a test runs `git grep -n -e _STALE_PATTERNS -e _DOCS_CHECK_DEFECT -e _docs_check_defect -e _is_repository_page -e _DOCS_CHECK_RULE` on `src/devops_cli/roadmap/steps/docs_audit.py`
+- **THEN** the search finds no line

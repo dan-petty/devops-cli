@@ -47,7 +47,7 @@ def test_archive_folder_and_pending_cue_fails(tmp_path: Path) -> None:
 
     _write(tmp_path, "docs/CLUSTER.md", "until #4563 lands\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_4563]) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED_4563])] == [
         'docs/CLUSTER.md:1: #4563 with "until"'
     ]
 
@@ -58,7 +58,7 @@ def test_archived_change_folder_counts(tmp_path: Path) -> None:
 
     _write(tmp_path, "k8s/README.md", "Line one.\ntracked in #1847\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED]) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED])] == [
         'k8s/README.md:2: #1847 with "tracked in #1847"'
     ]
 
@@ -126,7 +126,7 @@ def test_generated_document_and_adr_in_force_are_scanned(tmp_path: Path) -> None
     )
     _write(tmp_path, "openspec/specs/docs-reference-checks/spec.md", "Not yet (#2162)\n")
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED_2162])] == [
         'docs/CLI_REFERENCE.md:3: #2162 with "not yet"',
         'docs/adr/0003-a-record-in-force.md:7: #2162 with "not yet"',
     ]
@@ -195,7 +195,7 @@ def test_cue_list_reports_the_census_lines_and_no_prose(tmp_path: Path) -> None:
         "Delivered in #1562.\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, delivered) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, delivered)] == [
         'docs/TESTING.md:1: #1562 with "once"',
         'docs/TESTING.md:2: #1721 with "until"',
         'docs/TESTING.md:2: #1723 with "until"',
@@ -218,7 +218,7 @@ def test_check_docs_reports_the_stale_issue_cue(tmp_path: Path, process_fake: Pr
         tmp_path, docs={}, check_argv=False, check_paths=True
     )
 
-    assert (ok, [error for error in errors if "docs/TESTING.md:1" in error]) == (
+    assert (ok, [error.message for error in errors if "docs/TESTING.md:1" in error.message]) == (
         False,
         ['docs/TESTING.md:1: #2162 with "not yet"'],
     )
@@ -256,7 +256,7 @@ def test_the_finding_names_the_issue_and_the_cue(tmp_path: Path) -> None:
         "See v0.279.4 e.g. the row waits until a person stops it (#2162).\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED_2162])] == [
         'docs/TESTING.md:1: #2162 with "until"'
     ]
 
@@ -292,6 +292,6 @@ def test_adr_with_unrelated_status_history_still_fails_body_cue(tmp_path: Path) 
         "2026-12-01: Fact out of date: #9999 changed something else (#9999).\n",
     )
 
-    assert check_stale_issue_cues(tmp_path, [_ARCHIVED_2162]) == [
+    assert [d.message for d in check_stale_issue_cues(tmp_path, [_ARCHIVED_2162])] == [
         'docs/adr/0028-sample.md:7: #2162 with "until"'
     ]

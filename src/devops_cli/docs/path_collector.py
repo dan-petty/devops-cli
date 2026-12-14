@@ -31,6 +31,13 @@ from devops_cli.core.command_resolver import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.core.repo import find_repo_root
+from devops_cli.docs.defects import (
+    RULE_CODE_SPAN_PATH,
+    RULE_UNKNOWN_ENV_VAR,
+    RULE_UNKNOWN_OPTION,
+    RULE_UNKNOWN_SETTING_KEY,
+    DocDefect,
+)
 from devops_cli.docs.inventory import documents_of_class, hand_written_documents
 
 _SAME_NAME_MAX = 5
@@ -326,7 +333,7 @@ def missing_paths_in_entries(tree: TrackedTree, entries: Sequence[str]) -> list[
     return missing
 
 
-def check_documented_paths(root_dir: Path | None = None) -> list[str]:
+def check_documented_paths(root_dir: Path | None = None) -> list[DocDefect]:
     """Validate inline code-span file and directory paths across hand-written documents."""
     resolved_root = find_repo_root(root_dir)
     docs = sorted(
@@ -338,15 +345,22 @@ def check_documented_paths(root_dir: Path | None = None) -> list[str]:
     if not docs:
         return []
     tree = _tracked_tree(resolved_root)
-    findings: list[str] = []
+    findings: list[DocDefect] = []
     for doc in docs:
         rel_doc = doc.relative_to(resolved_root).as_posix()
         content = doc.read_text(encoding="utf-8")
         for line_no, span, is_marked in _inline_code_spans(content):
             missing = _missing_path_for_span(tree, span, is_marked)
             if missing is not None:
-                findings.append(_format_finding(rel_doc, line_no, missing, tree))
-    return sorted(findings)
+                findings.append(
+                    DocDefect(
+                        path=rel_doc,
+                        line=line_no,
+                        rule=RULE_CODE_SPAN_PATH,
+                        message=_format_finding(rel_doc, line_no, missing, tree),
+                    )
+                )
+    return sorted(findings, key=lambda defect: defect.message)
 
 
 def _known_devops_env_vars() -> frozenset[str]:
@@ -369,7 +383,7 @@ def _extract_env_candidates(segment: str) -> Iterator[str]:
         yield name
 
 
-def _doc_env_var_findings(rel_doc: str, text: str, known: frozenset[str]) -> Iterator[str]:
+def _doc_env_var_findings(rel_doc: str, text: str, known: frozenset[str]) -> Iterator[DocDefect]:
     in_fence = False
     fence_marker: str | None = None
     for line_no, line in enumerate(text.splitlines(), 1):
@@ -389,10 +403,15 @@ def _doc_env_var_findings(rel_doc: str, text: str, known: frozenset[str]) -> Ite
         for segment in segments:
             for var in _extract_env_candidates(segment):
                 if var not in known:
-                    yield f"{rel_doc}:{line_no}: unknown environment variable '{var}'"
+                    yield DocDefect(
+                        path=rel_doc,
+                        line=line_no,
+                        rule=RULE_UNKNOWN_ENV_VAR,
+                        message=f"{rel_doc}:{line_no}: unknown environment variable '{var}'",
+                    )
 
 
-def check_documented_env_vars(root_dir: Path | None = None) -> list[str]:
+def check_documented_env_vars(root_dir: Path | None = None) -> list[DocDefect]:
     """Validate `DEVOPS_CLI_*` variables in code spans and fences across hand-written docs."""
     resolved_root = find_repo_root(root_dir)
     docs = hand_written_documents(resolved_root)
@@ -408,7 +427,7 @@ def check_documented_env_vars(root_dir: Path | None = None) -> list[str]:
             known,
         )
     ]
-    return sorted(findings)
+    return sorted(findings, key=lambda defect: defect.message)
 
 
 def _unwrap_setting_type(annotation: Any) -> Any:
@@ -491,7 +510,7 @@ def _yaml_block_setting_findings(
     *,
     top_fields: frozenset[str],
     secrets: frozenset[str],
-) -> Iterator[str]:
+) -> Iterator[DocDefect]:
     if "config.yaml" not in block.lower() and not any(
         line.lstrip().startswith(tuple(f"{field}:" for field in top_fields))
         for line in block.splitlines()
@@ -506,7 +525,12 @@ def _yaml_block_setting_findings(
     for top_key, sub_val in loaded.items():
         if isinstance(top_key, str) and top_key in top_fields and isinstance(sub_val, Mapping):
             for missing in _walk_yaml_settings(sub_val, [top_key], secrets=secrets):
-                yield f"{rel_doc}:{start_line}: unknown setting key '{missing}'"
+                yield DocDefect(
+                    path=rel_doc,
+                    line=start_line,
+                    rule=RULE_UNKNOWN_SETTING_KEY,
+                    message=f"{rel_doc}:{start_line}: unknown setting key '{missing}'",
+                )
 
 
 def _doc_setting_findings(
@@ -515,7 +539,7 @@ def _doc_setting_findings(
     *,
     top_fields: frozenset[str],
     secrets: frozenset[str],
-) -> Iterator[str]:
+) -> Iterator[DocDefect]:
     for line_no, span, is_marked in _inline_code_spans(text):
         if is_marked or not _DOTTED_TOKEN_RE.match(span):
             continue
@@ -525,7 +549,12 @@ def _doc_setting_findings(
         if PurePosixPath(span).suffix in _NON_SETTING_SUFFIXES:
             continue
         if not _is_valid_setting_key(span, secrets=secrets):
-            yield f"{rel_doc}:{line_no}: unknown setting key '{span}'"
+            yield DocDefect(
+                path=rel_doc,
+                line=line_no,
+                rule=RULE_UNKNOWN_SETTING_KEY,
+                message=f"{rel_doc}:{line_no}: unknown setting key '{span}'",
+            )
     lines = text.splitlines()
     for start_line, block in _iter_yaml_fence_blocks(lines):
         yield from _yaml_block_setting_findings(
@@ -533,7 +562,7 @@ def _doc_setting_findings(
         )
 
 
-def check_documented_settings(root_dir: Path | None = None) -> list[str]:
+def check_documented_settings(root_dir: Path | None = None) -> list[DocDefect]:
     """Validate dotted `Settings` keys in code spans and `config.yaml` YAML fences."""
     resolved_root = find_repo_root(root_dir)
     docs = hand_written_documents(resolved_root)
@@ -551,7 +580,7 @@ def check_documented_settings(root_dir: Path | None = None) -> list[str]:
             secrets=secrets,
         )
     ]
-    return sorted(findings)
+    return sorted(findings, key=lambda defect: defect.message)
 
 
 def _node_for_path(cmd_path: str) -> Any | None:
@@ -615,7 +644,7 @@ def _line_flag_findings(
     line_no: int,
     line: str,
     implied_cmd: tuple[str, set[str]] | None,
-) -> Iterator[str]:
+) -> Iterator[DocDefect]:
     is_table = line.lstrip().startswith("|")
     segments = [line] if is_table else re.split(r"(?<=[.!?])\s+", line)
     for segment in segments:
@@ -637,16 +666,21 @@ def _line_flag_findings(
                 continue
             if _NEGATED_FLAG_PREFIX_RE.search(segment[:pos]):
                 continue
-            yield f"{rel_doc}:{line_no}: unknown option '{first}' for '{longest_cmd}'"
+            yield DocDefect(
+                path=rel_doc,
+                line=line_no,
+                rule=RULE_UNKNOWN_OPTION,
+                message=f"{rel_doc}:{line_no}: unknown option '{first}' for '{longest_cmd}'",
+            )
 
 
-def check_documented_flags(root_dir: Path | None = None) -> list[str]:
+def check_documented_flags(root_dir: Path | None = None) -> list[DocDefect]:
     """Validate standalone `--flag` spans on table rows and single-tool `devops` clauses."""
     resolved_root = find_repo_root(root_dir)
     docs = hand_written_documents(resolved_root)
     if not docs:
         return []
-    findings: list[str] = []
+    findings: list[DocDefect] = []
     for doc in docs:
         rel_doc = doc.relative_to(resolved_root).as_posix()
         implied_cmd = _implied_doc_command(rel_doc)
@@ -663,7 +697,7 @@ def check_documented_flags(root_dir: Path | None = None) -> list[str]:
                 continue
             if not in_fence:
                 findings.extend(_line_flag_findings(rel_doc, line_no, line, implied_cmd))
-    return sorted(findings)
+    return sorted(findings, key=lambda defect: defect.message)
 
 
 inline_code_spans = _inline_code_spans

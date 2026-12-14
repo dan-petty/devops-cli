@@ -41,8 +41,8 @@ def test_built_clock_row_without_manifest_fails(tmp_path: Path) -> None:
     findings = check_schedule_rows(tmp_path)
 
     assert len(findings) == 1
-    assert findings[0].startswith("docs/ROADMAP_WORKFLOW.md:7:")
-    assert "brain-weekly" in findings[0]
+    assert findings[0].message.startswith("docs/ROADMAP_WORKFLOW.md:7:")
+    assert "brain-weekly" in findings[0].message
 
 
 def test_built_cron_row_without_manifest_fails(tmp_path: Path) -> None:
@@ -55,8 +55,8 @@ def test_built_cron_row_without_manifest_fails(tmp_path: Path) -> None:
     findings = check_schedule_rows(tmp_path)
 
     assert len(findings) == 1
-    assert findings[0].startswith("docs/ROADMAP_WORKFLOW.md:7:")
-    assert "resolve" in findings[0]
+    assert findings[0].message.startswith("docs/ROADMAP_WORKFLOW.md:7:")
+    assert "resolve" in findings[0].message
 
 
 def test_missing_named_manifest_fails(tmp_path: Path) -> None:
@@ -69,8 +69,8 @@ def test_missing_named_manifest_fails(tmp_path: Path) -> None:
     findings = check_schedule_rows(tmp_path)
 
     assert len(findings) == 1
-    assert "CronWorkflow" in findings[0]
-    assert "missing" in findings[0]
+    assert "CronWorkflow" in findings[0].message
+    assert "missing" in findings[0].message
 
 
 def test_existing_manifests_pass(tmp_path: Path) -> None:
@@ -115,7 +115,7 @@ def test_missing_pipeline_table_fails(tmp_path: Path) -> None:
     findings = check_schedule_rows(tmp_path)
 
     assert len(findings) == 1
-    assert "Pipeline table" in findings[0]
+    assert "Pipeline table" in findings[0].message
 
 
 def test_check_docs_includes_schedule_row_findings(tmp_path: Path, process_fake: Any) -> None:
@@ -135,4 +135,7 @@ def test_check_docs_includes_schedule_row_findings(tmp_path: Path, process_fake:
     )
 
     assert ok is False
-    assert any("brain-daily" in err and "docs/ROADMAP_WORKFLOW.md:" in err for err in errors)
+    assert any(
+        "brain-daily" in err.message and "docs/ROADMAP_WORKFLOW.md:" in err.message
+        for err in errors
+    )

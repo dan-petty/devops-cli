@@ -43,6 +43,12 @@ from devops_cli.config.env import (
     option_env_vars,
 )
 from devops_cli.core.command_resolver import module_click_command
+from devops_cli.docs.defects import (
+    RULE_MISSING_GENERATED_DOC,
+    RULE_MISSING_INDEX_LINK,
+    RULE_STALE_GENERATED_DOC,
+    DocDefect,
+)
 from devops_cli.docs.quality_limits import (
     CONTRIBUTING_PAGE,
     QUALITY_LIMITS_MARKER,
@@ -1981,13 +1987,25 @@ class DocGenerator:
             span.set_attributes({"written_count": len(written)})
             return written
 
+    def _relative_doc_path(self, target_path: Path, output_dir: Path) -> str:
+        """Return `target_path` relative to `self.root_dir`, falling back to `output_dir` or name."""
+        resolved_target = target_path.resolve()
+        try:
+            return resolved_target.relative_to(self.root_dir.resolve()).as_posix()
+        except ValueError:
+            pass
+        try:
+            return resolved_target.relative_to(output_dir.resolve()).as_posix()
+        except ValueError:
+            return target_path.name
+
     def check_docs(
         self,
         output_dir: Path,
         docs: dict[str, str] | None = None,
         check_argv: bool | None = None,
         check_paths: bool | None = None,
-    ) -> tuple[bool, list[str]]:
+    ) -> tuple[bool, list[DocDefect]]:
         """Verify on-disk docs match generated docs and every devops argv and path resolves."""
         from devops_cli.docs.markdown_argv_collector import check_documented_argv
         from devops_cli.docs.path_collector import (
@@ -2004,7 +2022,7 @@ class DocGenerator:
         should_check_argv = (docs is None) if check_argv is None else check_argv
         should_check_paths = (docs is None) if check_paths is None else check_paths
 
-        errors: list[str] = []
+        errors: list[DocDefect] = []
         if should_check_argv:
             errors.extend(check_source_argv())
             errors.extend(check_documented_argv(self.root_dir))
@@ -2020,20 +2038,44 @@ class DocGenerator:
 
         for rel_path, expected_content in doc_set.items():
             target_path = self._synced_target_path(output_dir, rel_path)
+            defect_path = self._relative_doc_path(target_path, output_dir)
             if not target_path.exists():
-                errors.append(f"Missing documentation file: {target_path}")
+                errors.append(
+                    DocDefect(
+                        path=defect_path,
+                        line=None,
+                        rule=RULE_MISSING_GENERATED_DOC,
+                        message=f"Missing documentation file: {defect_path}",
+                    )
+                )
                 continue
             actual_content = target_path.read_text(encoding="utf-8")
             if actual_content != expected_content:
                 errors.append(
-                    f"Out-of-date documentation file: {target_path} differs from generated content."
+                    DocDefect(
+                        path=defect_path,
+                        line=None,
+                        rule=RULE_STALE_GENERATED_DOC,
+                        message=(
+                            f"Out-of-date documentation file: {defect_path} "
+                            "differs from generated content."
+                        ),
+                    )
                 )
 
         index_file = output_dir / INDEX_PAGE
         if index_file.is_file():
+            index_rel = self._relative_doc_path(index_file, output_dir)
             missing = _missing_index_links(index_file.read_text(encoding="utf-8"), doc_set)
             for target in missing:
-                errors.append(f"Missing index link in {index_file}: {target}")
+                errors.append(
+                    DocDefect(
+                        path=index_rel,
+                        line=None,
+                        rule=RULE_MISSING_INDEX_LINK,
+                        message=f"Missing index link in {index_rel}: {target}",
+                    )
+                )
 
         return len(errors) == 0, errors
 

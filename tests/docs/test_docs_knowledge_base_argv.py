@@ -99,7 +99,12 @@ def test_docs_check_reports_an_unresolved_documented_argv(tmp_path: Path) -> Non
         result = CliRunner().invoke(docs_app, ["check", "--output-dir", str(tmp_path)])
 
     expected_errors = describe_unresolved_references([DEFECTIVE_REFERENCE])
-    assert (ok, errors, result.exit_code, "docs/sample.md:4" in result.output) == (
+    assert (
+        ok,
+        [err.message for err in errors],
+        result.exit_code,
+        "docs/sample.md:4" in result.output,
+    ) == (
         False,
         expected_errors,
         1,
@@ -226,7 +231,7 @@ def test_docs_check_ignores_angle_bracket_placeholder_and_reads_nested_readme(
     ok_nested, errors_nested = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)
     assert (
         ok_nested,
-        any("k8s/README.md" in err for err in errors_nested),
+        any("k8s/README.md" in err.message for err in errors_nested),
     ) == (False, True)
 
     (tmp_path / "k8s" / "README.md").unlink()
@@ -237,7 +242,7 @@ def test_docs_check_ignores_angle_bracket_placeholder_and_reads_nested_readme(
     ok_extra, errors_extra = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)
     assert (
         ok_extra,
-        any("extra-arg" in err for err in errors_extra),
+        any("extra-arg" in err.message for err in errors_extra),
     ) == (False, True)
 
 

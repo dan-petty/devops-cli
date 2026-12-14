@@ -9,15 +9,13 @@ GitHub request.
 
 A check tool that fails, or whose output does not parse, stops the run with a `ToolExecutionError`
 that names the tool and the end of its output on one line (#9519). It never gives a finding or a
-clean audit. `devops docs check` exits 1 with its summary line for each kind of defect that it
-finds. A defect line gives a finding of the page that it names only when that page is in the clone
-and git does not ignore it.
+clean audit. `devops docs check --format json` writes a versioned JSON defect document to stdout
+and exits 0 with no defect or 1 with defects (#9546).
 """
 
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -26,7 +24,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, Final
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from devops_cli.config.commands import BIN_GIT, BIN_UV
 from devops_cli.config.constants import (
@@ -40,7 +38,7 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
 from devops_cli.core.process import run_subprocess, token_permissions_scope
-from devops_cli.core.repo import is_ignored_by_git
+from devops_cli.docs.defects import GENERATED_DOC_RULES, DocsCheckDocument
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
@@ -49,7 +47,6 @@ from devops_cli.exceptions.tools import ToolExecutionError
 from devops_cli.github.app_installation import row_token_permissions
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
-from devops_cli.lang import MESSAGES
 from devops_cli.project.profile import resolve_profile
 from devops_cli.roadmap.finding_issues import (
     FindingCategory,
@@ -107,18 +104,6 @@ _REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
 _IGNORED_PARAM_NAMES: Final[frozenset[str]] = frozenset(
     {"help", "install_completion", "show_completion"}
 )
-_STALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
-    (re.compile(r"Out-of-date documentation file:\s*(\S+)"), "stale-generated-doc"),
-    (re.compile(r"Missing documentation file:\s*(\S+)"), "missing-generated-doc"),
-    (re.compile(r"Missing index link in\s+(\S+?):"), "missing-index-link"),
-)
-# A defect line of `devops docs check` that names a file and a line, such as a code-span path that
-# is not in git: `docs/TESTING.md:295: code-span path ... does not exist in git`. The file has an
-# extension, so a time stamp such as `01:30:58` is no defect line.
-_DOCS_CHECK_DEFECT: Final[re.Pattern[str]] = re.compile(r"^([\w./-]+\.[A-Za-z]\w*):\d+\b")
-_DOCS_CHECK_RULE: Final[str] = "docs-check"
-# `devops docs check` exits 1 when it finds defects, and gives another code when it fails.
-_DOCS_CHECK_DEFECT_EXIT: Final[int] = 1
 # The most characters of the output of a failed check tool that its error keeps.
 _TOOL_OUTPUT_TAIL_CHARS: Final[int] = 300
 
@@ -168,18 +153,6 @@ def _normalize_repo_path(clone_dir: Path, raw_path: str) -> str:
             pass
     cleaned = candidate.removeprefix("./")
     return cleaned or "docs"
-
-
-def _is_repository_page(clone_dir: Path, page: str) -> bool:
-    """Whether the page of a docs check line is a path of the repository: relative after the
-    normalization, in the clone, and not ignored by git. A Python warning line also names a file
-    and a line, but its path is a host path, or a path under `.venv`, which uv makes with its own
-    `.gitignore` (#8889)."""
-    if Path(page).is_absolute():
-        return False
-    root = clone_dir.resolve()
-    path = (root / page).resolve()
-    return path.is_relative_to(root) and not is_ignored_by_git(root, path)
 
 
 def _doc_globs(clone_dir: Path) -> tuple[str, ...]:
@@ -424,34 +397,23 @@ def _run_vale_style(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
 
 def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
     proc = run_subprocess(
-        [BIN_UV, "run", "devops", "docs", "check"],
+        [BIN_UV, "run", "devops", "docs", "check", "--format", "json"],
         cwd=clone_dir,
         check=False,
         quiet=True,
     )
-    if proc.returncode == 0:
-        return []
-    lines = [
-        line.strip()
-        for part in (proc.stdout, proc.stderr)
-        if part
-        for line in part.splitlines()
-        if line.strip()
-    ]
-    if proc.returncode != _DOCS_CHECK_DEFECT_EXIT or MESSAGES.docs.check_failed not in lines:
-        raise _tool_failed("devops docs check", proc, "failed")
+    payload = _tool_json("devops docs check", proc, dict)
+    try:
+        document = DocsCheckDocument.model_validate(payload)
+    except ValidationError as exc:
+        raise _tool_failed("devops docs check", proc, "printed an invalid defect document") from exc
     by_page: dict[str, list[FindingEntry]] = {}
-    for line in lines:
-        found = _docs_check_defect(line)
-        if found is None:
-            continue
-        page = _normalize_repo_path(clone_dir, found[0])
-        if _is_repository_page(clone_dir, page):
-            by_page.setdefault(page, []).append(
-                FindingEntry(location=page, rule=found[1], text=line)
-            )
-    if not by_page:
-        raise _tool_failed("devops docs check", proc, "named no defect")
+    for defect in document.defects:
+        page = _normalize_repo_path(clone_dir, defect.path)
+        location = f"{page}:{defect.line}" if defect.line is not None else page
+        by_page.setdefault(page, []).append(
+            FindingEntry(location=location, rule=defect.rule, text=defect.message)
+        )
     return [
         FindingIssueGroup(
             repo=repo,
@@ -461,25 +423,14 @@ def _check_stale_docs(repo: str, clone_dir: Path) -> list[FindingIssueGroup]:
             kind=FindingKind.DOCS,
             category=FindingCategory.STALE_DOCS,
             title=(
-                f"fix the docs check defects of {page}"
-                if all(entry.rule == _DOCS_CHECK_RULE for entry in by_page[page])
-                else f"regenerate stale doc {page}"
+                f"regenerate stale doc {page}"
+                if all(entry.rule in GENERATED_DOC_RULES for entry in by_page[page])
+                else f"fix the docs check defects of {page}"
             ),
             findings=tuple(by_page[page]),
         )
         for page in sorted(by_page)
     ]
-
-
-def _docs_check_defect(line: str) -> tuple[str, str] | None:
-    """The page and the rule of a defect line of `devops docs check`: a stale or missing generated
-    page, or a defect of another kind on a page and a line. None for any other line."""
-    for pattern, rule in _STALE_PATTERNS:
-        if match := pattern.search(line):
-            return match.group(1), rule
-    if match := _DOCS_CHECK_DEFECT.match(line):
-        return match.group(1), _DOCS_CHECK_RULE
-    return None
 
 
 def _inspect_params(full_path: str, params: Any, buckets: dict[str, list[FindingEntry]]) -> None:

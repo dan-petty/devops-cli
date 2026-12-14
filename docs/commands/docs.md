@@ -37,6 +37,7 @@ devops docs check [OPTIONS]
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--output-dir`, `-o` | `path` | - | Target directory for generated documentation files (default: docs/). |
+| `--format`, `-f` | `choice (text|json)` | `text` | Output format for documentation defects ('text' or 'json'). |
 
 ---
 

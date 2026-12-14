@@ -36,6 +36,13 @@ class DocsFormat(StrEnum):
     JSON = "json"
 
 
+class DocsCheckFormat(StrEnum):
+    """Supported output formats for `devops docs check`."""
+
+    TEXT = "text"
+    JSON = "json"
+
+
 app = new_typer(
     help=HELP.docs.app,
     no_args_is_help=True,
@@ -121,10 +128,10 @@ def generate(
         raise typer.Exit(1)
 
     if check:
-        ok, errors = generator.check_docs(target_dir)
+        ok, defects = generator.check_docs(target_dir)
         if not ok:
-            for err in errors:
-                print_error(err, prefix=False)
+            for defect in defects:
+                print_error(defect.message, prefix=False)
             print_error(MESSAGES.docs.check_failed, prefix=False)
             raise typer.Exit(1)
         print_success(MESSAGES.docs.docs_up_to_date, prefix=False)
@@ -155,16 +162,32 @@ def check(
             help=HELP.docs.output_dir,
         ),
     ] = None,
+    format_type: Annotated[
+        DocsCheckFormat,
+        typer.Option(
+            "--format",
+            "-f",
+            help=HELP.docs.check_format,
+            case_sensitive=False,
+        ),
+    ] = DocsCheckFormat.TEXT,
 ) -> None:
     """Check that the generated documentation is up to date with the codebase."""
     target_dir = (output_dir or _get_default_docs_dir()).resolve()
+    from devops_cli.docs.defects import DOCS_CHECK_DOCUMENT_VERSION, DocsCheckDocument
     from devops_cli.docs.generator import DocGenerator
 
     generator = DocGenerator()
-    ok, errors = generator.check_docs(target_dir)
+    ok, defects = generator.check_docs(target_dir)
+    if format_type == DocsCheckFormat.JSON:
+        document = DocsCheckDocument(version=DOCS_CHECK_DOCUMENT_VERSION, defects=defects)
+        write_stdout(f"{document.model_dump_json(indent=2)}\n")
+        if not ok:
+            raise typer.Exit(1)
+        return
     if not ok:
-        for err in errors:
-            print_error(err, prefix=False)
+        for defect in defects:
+            print_error(defect.message, prefix=False)
         print_error(MESSAGES.docs.check_failed, prefix=False)
         raise typer.Exit(1)
     print_success(MESSAGES.docs.docs_up_to_date, prefix=False)
