@@ -52,7 +52,7 @@ from devops_cli.exceptions import ConfigurationError
 from devops_cli.k8s.check import check_alerting_table
 from devops_cli.prometheus.client import parse_duration
 from devops_cli.prometheus.promql import selectors
-from devops_cli.prometheus.slo_rules import SLO_RECORD_NAMES
+from devops_cli.prometheus.slo_specs import SLO_RECORD_NAMES
 from devops_cli.telemetry import instruments as _instruments
 from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
@@ -85,7 +85,7 @@ from tests.support.paths import FIXTURES, REPO_ROOT
 from tests.support.promtool import promtool
 
 if TYPE_CHECKING:
-    from devops_cli.prometheus.slo_rules import SloSpec
+    from devops_cli.prometheus.slo_specs import SloSpec
 
 K8S = REPO_ROOT / "k8s"
 K8S_README = K8S / "README.md"
@@ -210,13 +210,24 @@ PROJECT_BRAIN_GROUP = "project-brain"
 VALKEY_ROADMAP_GROUP = "valkey-roadmap"
 # The rule over the commands that the Valkey cache tier refused (#9201).
 VALKEY_CACHE_GROUP = "valkey-cache"
+
+
 # The four SLO groups of #4709, one for each Sloth spec of k8s/devops/monitoring/slos/: the row
 # runs of the roadmap Service, the duration of its runner Jobs and the requests and the latency of
 # the LLM gateway.
-SLO_ROADMAP_SERVICE_ROUNDS_GROUP = "slo-roadmap-service-rounds"
-SLO_RUNNER_JOBS_DURATION_GROUP = "slo-runner-jobs-duration"
-SLO_LLM_GATEWAY_REQUESTS_GROUP = "slo-llm-gateway-requests"
-SLO_LLM_GATEWAY_LATENCY_GROUP = "slo-llm-gateway-latency"
+def _sloth_groups(slug: str) -> tuple[str, ...]:
+    """The three Sloth v0.16.0 rule group names generated for one SLO spec."""
+    return (
+        f"sloth-slo-sli-recordings-{slug}",
+        f"sloth-slo-meta-recordings-{slug}",
+        f"sloth-slo-alerts-{slug}",
+    )
+
+
+SLO_ROADMAP_SERVICE_ROUNDS_GROUP = _sloth_groups("roadmap-service-rounds")
+SLO_RUNNER_JOBS_DURATION_GROUP = _sloth_groups("runner-jobs-duration")
+SLO_LLM_GATEWAY_REQUESTS_GROUP = _sloth_groups("llm-gateway-requests")
+SLO_LLM_GATEWAY_LATENCY_GROUP = _sloth_groups("llm-gateway-latency")
 # Each group whose rules have promtool unit tests, with a file of its tests.
 RULE_GROUP_TESTS = (
     *ROADMAP_SERVICE_GROUP_TESTS,
@@ -774,13 +785,14 @@ def test_promtool_accepts_every_alert_rule(tmp_path: Path) -> None:
 
     for group_name, rule_tests in PROMTOOL_UNIT_TESTS:
         _assert_rule_fixture_has_cases(rule_tests)
+        expected_names = (group_name,) if isinstance(group_name, str) else group_name
         groups = [
             group
             for rules in rule_files.values()
             for group in rules["groups"]
-            if group["name"] == group_name
+            if group["name"] in expected_names
         ]
-        assert len(groups) == 1, group_name
+        assert len(groups) == len(expected_names), group_name
         unit_tests = yaml.safe_load(rule_tests.read_text(encoding="utf-8"))
         (rule_file,) = unit_tests["rule_files"]
         (tmp_path / rule_file).write_text(yaml.safe_dump({"groups": groups}), encoding="utf-8")
@@ -849,165 +861,105 @@ def _slo_specs(
     tmp_path: Path, text: str = SLO_SPEC, stem: str = "roadmap-service-rounds"
 ) -> list[SloSpec]:
     """Write one spec of `text` as `<stem>.yaml` in `tmp_path` and load the folder."""
-    from devops_cli.prometheus.slo_rules import load_slo_specs
+    from devops_cli.prometheus.slo_specs import load_slo_specs
 
     (tmp_path / f"{stem}.yaml").write_text(text, encoding="utf-8")
     return load_slo_specs(tmp_path)
 
 
-def test_render_slo_groups_gives_each_alert_the_event_guard(tmp_path: Path) -> None:
-    """A spec renders one group: a recording rule for each name of `SLO_RECORD_NAMES`, then the
-    four burn-rate alerts of Table 2 of the SRE guideline, each with the severity of its row and
-    the guard of the low-sample rule (#4709)."""
-    from devops_cli.prometheus.slo_rules import (
-        SLO_BURN_RATE_ROWS,
-        SLO_MIN_EVENTS,
-        SLO_RECORD_NAMES,
-        SLO_WINDOW_DAYS,
-        render_slo_groups,
-    )
+def test_slo_rules_module_and_old_renderer_symbols_are_gone() -> None:
+    """The in-repo rule renderer and `devops_cli.prometheus.slo_rules` are removed (#7504)."""
+    import importlib.util
 
-    (spec,) = _slo_specs(tmp_path)
-    (group,) = render_slo_groups([spec])
+    import devops_cli.prometheus as prometheus_pkg
 
-    assert (SLO_WINDOW_DAYS, SLO_MIN_EVENTS) == (28, 20)
-    assert group["name"] == "slo-roadmap-service-rounds"
-    recording = [rule for rule in group["rules"] if "record" in rule]
-    # The group records the seven error ratios, then the objective, its error budget and the
-    # window.
-    assert list(SLO_RECORD_NAMES) == [
-        "slo:sli_error:ratio_rate5m",
-        "slo:sli_error:ratio_rate30m",
-        "slo:sli_error:ratio_rate1h",
-        "slo:sli_error:ratio_rate2h",
-        "slo:sli_error:ratio_rate6h",
-        "slo:sli_error:ratio_rate1d",
-        "slo:sli_error:ratio_rate3d",
-        "slo:objective:ratio",
-        "slo:error_budget:ratio",
-        "slo:time_period:days",
-    ]
-    assert [rule["record"] for rule in recording] == list(SLO_RECORD_NAMES)
-    # Each recorded series names its service and its SLO, so the four groups stay apart.
-    assert {tuple(sorted(rule["labels"].items())) for rule in recording} == {
-        (("service", "roadmap-service"), ("slo", "rounds"))
-    }
-    # The ratio of a window divides the two event queries over that window.
-    assert {rule["record"]: rule["expr"] for rule in recording}["slo:sli_error:ratio_rate1h"] == (
-        '(sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1h])))'
-        " / "
-        '(sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])))'
-    )
-    # The objective, its error budget and the window are the constants of the spec.
-    assert [rule["expr"] for rule in recording if rule["record"] == "slo:objective:ratio"] == [
-        "vector(0.99)"
-    ]
-    assert [rule["expr"] for rule in recording if rule["record"] == "slo:error_budget:ratio"] == [
-        "vector(0.01)"
-    ]
-    assert [rule["expr"] for rule in recording if rule["record"] == "slo:time_period:days"] == [
-        "vector(28)"
-    ]
-    alerts = [rule for rule in group["rules"] if "alert" in rule]
-    assert [alert["alert"] for alert in alerts] == [
-        "RoadmapServiceRoundsPage1h",
-        "RoadmapServiceRoundsPage6h",
-        "RoadmapServiceRoundsTicket1d",
-        "RoadmapServiceRoundsTicket3d",
-    ]
-    assert [alert["labels"] for alert in alerts] == [
-        {"severity": "critical"},
-        {"severity": "critical"},
-        {"severity": "warning"},
-        {"severity": "warning"},
-    ]
-    # No alert waits: its expression already holds both of its windows.
-    assert [alert.get("for") for alert in alerts] == [None] * len(SLO_BURN_RATE_ROWS)
-    # The rows are the four rows of Table 2 of `docs/guidelines/sre.md`.
+    assert importlib.util.find_spec("devops_cli.prometheus.slo_rules") is None
+    for forbidden in (
+        "render_slo_groups",
+        "_ratio_rule",
+        "_alert_rule",
+        "_constant_rule",
+        "_event_guard",
+        "write_slo_groups",
+    ):
+        assert not hasattr(prometheus_pkg, forbidden)
+        for mod_name in ("slo_specs", "slo_burn_rates", "slo_render"):
+            mod = importlib.import_module(f"devops_cli.prometheus.{mod_name}")
+            assert not hasattr(mod, forbidden), f"{mod_name} must not define {forbidden}"
+
+
+def test_slo_specs_and_burn_rate_modules_expose_sloth_records_and_dashboard_rows() -> None:
+    """`slo_specs` holds the Sloth recording rules and `slo_burn_rates` backs the dashboard (#7504)."""
+    from devops_cli.grafana import service_dashboard
+    from devops_cli.prometheus import slo_burn_rates, slo_specs
+
+    assert (slo_specs.SLO_WINDOW_DAYS, slo_burn_rates.SLO_MIN_EVENTS) == (28, 20)
+    assert service_dashboard.SLO_BURN_RATE_ROWS is slo_burn_rates.SLO_BURN_RATE_ROWS
+    for required_record in (
+        "slo:sli_error:ratio_rate4w",
+        "slo:current_burn_rate:ratio",
+        "slo:period_burn_rate:ratio",
+        "slo:period_error_budget_remaining:ratio",
+        "sloth_slo_info",
+    ):
+        assert required_record in slo_specs.SLO_RECORD_NAMES
     assert [
-        (row.long_window, row.short_window, str(row.burn_rate)) for row in SLO_BURN_RATE_ROWS
+        (row.long_window, row.short_window, str(row.burn_rate))
+        for row in slo_burn_rates.SLO_BURN_RATE_ROWS
     ] == [("1h", "5m", "13.44"), ("6h", "30m", "5.6"), ("1d", "2h", "2.8"), ("3d", "6h", "0.93")]
-    # Each alert needs both of its ratios above its burn rate, and its long window holds the
-    # events of the low-sample rule. The count guard matches on the grouping of the spec.
-    assert alerts[0]["expr"] == (
-        "(\n"
-        '  slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds"} > (13.44 * 0.01)\n'
-        "  and\n"
-        '  slo:sli_error:ratio_rate5m{service="roadmap-service", slo="rounds"} > (13.44 * 0.01)\n'
-        ")\n"
-        "and on (repo, row) (sum by (repo, row) "
-        '(increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])) >= 20)'
-    )
-    assert [
-        (
-            f"slo:sli_error:ratio_rate{row.long_window}" in alert["expr"],
-            f"slo:sli_error:ratio_rate{row.short_window}" in alert["expr"],
-            alert["expr"].rsplit("\n", 1)[-1],
-        )
-        for alert, row in zip(alerts, SLO_BURN_RATE_ROWS, strict=True)
-    ] == [
-        (
-            True,
-            True,
-            "and on (repo, row) (sum by (repo, row) "
-            '(increase(devops_cli_service_jobs_total{result=~"success|error"}'
-            f"[{row.long_window}])) >= 20)",
-        )
-        for row in SLO_BURN_RATE_ROWS
+
+
+def test_sloth_generate_command_names_spec_period_and_output(tmp_path: Path) -> None:
+    """`sloth_generate_command` builds `sloth generate --default-slo-period 28d -i ... -o ...` (#7504)."""
+    from devops_cli.prometheus.slo_render import sloth_generate_command
+
+    spec = tmp_path / "roadmap-service-rounds.yaml"
+    out = tmp_path / "out.yaml"
+    cmd = sloth_generate_command(spec, out)
+
+    assert cmd == [
+        "sloth",
+        "generate",
+        "--default-slo-period",
+        "28d",
+        "-i",
+        str(spec),
+        "-o",
+        str(out),
     ]
 
 
-def test_a_spec_with_no_grouping_guards_each_alert_on_no_label(tmp_path: Path) -> None:
-    """A total query with no `by` groups by no label, so the count guard matches on no label
-    either: a plain `and` would compare two label sets that differ, and the alert would never
-    fire (#4709)."""
-    from devops_cli.prometheus.slo_rules import render_slo_groups
-
-    (spec,) = _slo_specs(tmp_path, SLO_SPEC_WITHOUT_GROUPING, "llm-gateway-requests")
-    (group,) = render_slo_groups([spec])
-
-    assert spec.grouping == frozenset()
-    assert [rule["expr"].rsplit("\n", 1)[-1] for rule in group["rules"] if "alert" in rule] == [
-        "and on () (sum(increase(litellm_proxy_total_requests_metric_total[1h])) >= 20)",
-        "and on () (sum(increase(litellm_proxy_total_requests_metric_total[6h])) >= 20)",
-        "and on () (sum(increase(litellm_proxy_total_requests_metric_total[1d])) >= 20)",
-        "and on () (sum(increase(litellm_proxy_total_requests_metric_total[3d])) >= 20)",
-    ]
-
-
-def test_outer_ungrouped_aggregation_over_inner_by_guards_on_empty_label_set(
-    tmp_path: Path,
+def test_resolve_sloth_binary_refuses_missing_binary_naming_image(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An outer ungrouped aggregation such as `count(max by (job_name) (...) > 0)` strips
-    `job_name`, so the event guard must match `on ()` rather than `on (job_name)` (#9420)."""
-    from devops_cli.prometheus.slo_rules import render_slo_groups
+    """Missing `sloth` on PATH raises `ConfigurationError` naming `sloth` and devtools image (#7504)."""
+    from devops_cli.prometheus import slo_render
 
-    nested_spec = """\
-version: "prometheus/v1"
-service: runner-jobs
-slos:
-  - name: duration
-    objective: 90
-    description: Runner jobs duration.
-    sli:
-      events:
-        error_query: >-
-          count((max by (job_name) (last_over_time(kube_job_status_completion_time[{{.window}}]))
-          - on (job_name)
-          max by (job_name) (last_over_time(kube_job_status_start_time[{{.window}}]))) >= 3600)
-          or vector(0)
-        total_query: >-
-          count(max by (job_name) (last_over_time(kube_job_status_completion_time[{{.window}}])) > 0)
-    alerting:
-      name: RunnerJobsDuration
-"""
-    (spec,) = _slo_specs(tmp_path, nested_spec, "runner-jobs-duration")
-    (group,) = render_slo_groups([spec])
+    monkeypatch.setattr(slo_render.shutil, "which", lambda _name: None)
 
-    assert spec.grouping == frozenset()
-    guards = [rule["expr"].rsplit("\n", 1)[-1] for rule in group["rules"] if "alert" in rule]
-    assert all(guard.startswith("and on () (") for guard in guards)
-    assert not any("on (job_name)" in guard for guard in guards)
+    with pytest.raises(ConfigurationError, match=r"sloth.*ghcr\.io/dan-petty/devtools"):
+        slo_render.resolve_sloth_binary()
+
+
+def test_render_sloth_groups_refuses_invalid_spec_naming_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    process_fake: Any,
+) -> None:
+    """A non-zero `sloth generate` exit raises `ConfigurationError` naming the spec path (#7504)."""
+    from devops_cli.prometheus import slo_render
+    from tests.support.fakes.process import ProcessAnswer
+
+    spec_path = tmp_path / "broken-slo.yaml"
+    spec_path.write_text(SLO_SPEC, encoding="utf-8")
+    monkeypatch.setattr(slo_render.shutil, "which", lambda _name: "/usr/local/bin/sloth")
+    process_fake.answer(
+        ["/usr/local/bin/sloth", "generate"],
+        ProcessAnswer(returncode=1, stderr="invalid spec"),
+    )
+
+    with pytest.raises(ConfigurationError, match=r"broken-slo\.yaml"):
+        slo_render.render_sloth_groups(tmp_path)
 
 
 def test_outer_grouping_labels_strips_outer_parens_and_excludes_nested_by() -> None:
@@ -1022,13 +974,13 @@ def test_outer_grouping_labels_strips_outer_parens_and_excludes_nested_by() -> N
     assert outer_grouping_labels("(sum by (row) (x))") == frozenset({"row"})
 
 
-def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: Path) -> None:
-    """The values file keeps its other groups and keys: `write_slo_groups` replaces the text
-    between the two marker comments, and nothing else (#4709)."""
-    from devops_cli.prometheus.slo_rules import (
+def test_splice_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: Path) -> None:
+    """The values file keeps its other groups and keys: `splice_slo_groups` replaces the text
+    between the two marker comments, and nothing else (#4709, #7504)."""
+    from devops_cli.prometheus.slo_render import (
         SLO_GROUPS_END_MARKER,
         SLO_GROUPS_START_MARKER,
-        write_slo_groups,
+        splice_slo_groups,
     )
 
     values = tmp_path / "prometheus-rules-values.yaml"
@@ -1045,7 +997,7 @@ def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: P
         encoding="utf-8",
     )
 
-    write_slo_groups(values, [{"name": "slo-roadmap-service-rounds", "rules": []}])
+    splice_slo_groups(values, [{"name": "sloth-slo-alerts-roadmap-service-rounds", "rules": []}])
 
     text = values.read_text(encoding="utf-8")
     assert "stale" not in text
@@ -1054,7 +1006,7 @@ def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: P
             "devops_cli_alerting_rules.yml": {
                 "groups": [
                     {"name": "roadmap-service"},
-                    {"name": "slo-roadmap-service-rounds", "rules": []},
+                    {"name": "sloth-slo-alerts-roadmap-service-rounds", "rules": []},
                 ]
             },
             "other.yml": {"groups": []},
@@ -1065,7 +1017,7 @@ def test_write_slo_groups_replaces_only_the_text_between_the_markers(tmp_path: P
 def test_load_slo_specs_refuses_two_specs_of_one_service_and_name(tmp_path: Path) -> None:
     """Two specs of one service and one SLO name record one series name twice, so the load
     refuses the pair (#4709)."""
-    from devops_cli.prometheus.slo_rules import load_slo_specs
+    from devops_cli.prometheus.slo_specs import load_slo_specs
 
     (tmp_path / "first.yaml").write_text(SLO_SPEC, encoding="utf-8")
     (tmp_path / "second.yaml").write_text(SLO_SPEC, encoding="utf-8")
@@ -1076,7 +1028,7 @@ def test_load_slo_specs_refuses_two_specs_of_one_service_and_name(tmp_path: Path
 
 def test_load_slo_specs_names_the_field_that_a_spec_does_not_hold(tmp_path: Path) -> None:
     """A spec that holds no total query is refused with its file and the key (#4709)."""
-    from devops_cli.prometheus.slo_rules import load_slo_specs
+    from devops_cli.prometheus.slo_specs import load_slo_specs
 
     (tmp_path / "broken.yaml").write_text(
         SLO_SPEC.replace("        total_query:", "        valid_events:"), encoding="utf-8"
@@ -1088,7 +1040,7 @@ def test_load_slo_specs_names_the_field_that_a_spec_does_not_hold(tmp_path: Path
 
 def test_load_slo_specs_refuses_a_spec_that_holds_two_slos(tmp_path: Path) -> None:
     """A spec holds one SLO: a second one would render a second group of the same file (#4709)."""
-    from devops_cli.prometheus.slo_rules import load_slo_specs
+    from devops_cli.prometheus.slo_specs import load_slo_specs
 
     (tmp_path / "two.yaml").write_text(
         SLO_SPEC + "  - name: second\n    objective: 99\n", encoding="utf-8"
@@ -1099,23 +1051,16 @@ def test_load_slo_specs_refuses_a_spec_that_holds_two_slos(tmp_path: Path) -> No
 
 
 def test_a_spec_with_no_alerting_name_names_its_alerts_after_its_file(tmp_path: Path) -> None:
-    """A spec that names no `alerting.name` takes the stem of its file, so the alerts of
-    `llm-gateway-latency.yaml` start with `LlmGatewayLatency` (#4709)."""
-    from devops_cli.prometheus.slo_rules import render_slo_groups
-
+    """A spec that names no `alerting.name` takes the stem of its file (#4709)."""
     text = SLO_SPEC_WITHOUT_GROUPING.replace("    alerting:\n      name: LlmGatewayRequests\n", "")
     (spec,) = _slo_specs(tmp_path, text, "llm-gateway-latency")
 
-    (group,) = render_slo_groups([spec])
-
-    assert next(rule["alert"] for rule in group["rules"] if "alert" in rule) == (
-        "LlmGatewayLatencyPage1h"
-    )
+    assert spec.alerting_name == "LlmGatewayLatency"
 
 
-def test_write_slo_groups_refuses_a_values_file_with_no_marker(tmp_path: Path) -> None:
+def test_splice_slo_groups_refuses_a_values_file_with_no_marker(tmp_path: Path) -> None:
     """A values file with no marker gets no render: the write names the missing marker (#4709)."""
-    from devops_cli.prometheus.slo_rules import write_slo_groups
+    from devops_cli.prometheus.slo_render import splice_slo_groups
 
     values = tmp_path / "values.yaml"
     values.write_text(
@@ -1123,36 +1068,34 @@ def test_write_slo_groups_refuses_a_values_file_with_no_marker(tmp_path: Path) -
     )
 
     with pytest.raises(ConfigurationError, match="BEGIN slo-rules"):
-        write_slo_groups(values, [])
+        splice_slo_groups(values, [])
 
 
-def test_main_writes_the_render_of_a_folder_only_when_it_is_asked(tmp_path: Path) -> None:
+def test_main_writes_the_render_of_a_folder_only_when_it_is_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The module prints the groups without `--write`, and writes them between the markers
-    with it (#4709)."""
-    from devops_cli.prometheus.slo_rules import (
-        SLO_GROUPS_END_MARKER,
-        SLO_GROUPS_START_MARKER,
-        load_slo_specs,
-        main,
-        render_slo_groups,
-    )
+    with it (#4709, #7504)."""
+    from devops_cli.prometheus import slo_render
 
     specs = tmp_path / "specs"
     specs.mkdir()
     (specs / "roadmap-service-rounds.yaml").write_text(SLO_SPEC, encoding="utf-8")
     values = tmp_path / "values.yaml"
     values.write_text(
-        f"groups:\n  {SLO_GROUPS_START_MARKER}\n  {SLO_GROUPS_END_MARKER}\n", encoding="utf-8"
+        f"groups:\n  {slo_render.SLO_GROUPS_START_MARKER}\n  {slo_render.SLO_GROUPS_END_MARKER}\n",
+        encoding="utf-8",
     )
+    rendered = [{"name": "sloth-slo-alerts-roadmap-service-rounds", "rules": []}]
+    monkeypatch.setattr(slo_render, "render_sloth_groups", lambda _dir: rendered)
     before = values.read_text(encoding="utf-8")
 
-    main([str(specs), str(values)])
+    slo_render.main([str(specs), str(values)])
 
     assert values.read_text(encoding="utf-8") == before
-    main([str(specs), str(values), "--write"])
-    assert yaml.safe_load(values.read_text(encoding="utf-8")) == {
-        "groups": render_slo_groups(load_slo_specs(specs))
-    }
+    slo_render.main([str(specs), str(values), "--write"])
+    assert yaml.safe_load(values.read_text(encoding="utf-8")) == {"groups": rendered}
 
 
 def _assert_rule_fixture_has_cases(rule_tests: Path) -> None:

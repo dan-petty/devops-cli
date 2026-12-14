@@ -1,7 +1,6 @@
-# SLO 1 of k8s/README.md (#4709): the row runs of the roadmap Service that end well, over the
-# 28-day window. `src/devops_cli/prometheus/slo_rules.py` renders the rule group
-# `slo-roadmap-service-rounds` from this file, and the group sits under
-# `serverFiles.devops_cli_alerting_rules.yml` of
+# SLO 1 of k8s/README.md (#4709, #7504): the row runs of the roadmap Service that end well, over
+# the 28-day window. `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this file
+# and splices the Sloth groups under `serverFiles.devops_cli_alerting_rules.yml` of
 # `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads. The
 # group `roadmap-service-recording` reads the same metric and labels, so a move of the row work
 # changes one selector in each place.

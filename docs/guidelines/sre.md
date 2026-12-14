@@ -52,7 +52,7 @@ The owner role of each service is the project owner, who approves its SLO and it
 
 The window is 28 days for each SLO. The window must stay inside the retention of the metrics store, and Sloth has a built-in 28-day window. An agent proposes the objective of each SLO. It compares at least 2 objectives against the SLI of the last 28 days and the SRE workbook ("Implementing SLOs"), and writes the choice and the source in the item. The merge of the Sloth spec approves the objective. The README of the environment tree holds each objective until the Sloth spec holds it.
 
-An SLI is good events divided by valid events. An SLO with fewer than 20 events in the long window of an alert gives "low sample" and no alert.
+An SLI is good events divided by valid events. Sloth generates the authoritative recording rules and burn-rate alerts from each spec without a custom 20-event low-sample guard.
 
 ### Burn-rate alerts
 
@@ -69,7 +69,7 @@ Sloth generates the recording rules and the alerts of each SLO from one spec. No
 
 The burn rate of a window is the budget spent times 672 hours (28 days), divided by the long window in hours. [The design spec](../DESIGN.md#chart-rules) C12 (c) draws these page lines for a window of 28 or 30 days.
 
-An SLO with fewer than 20 events in 1 hour gets no page alert, because of the low-sample rule. The 1 d and 3 d ticket windows show its burn.
+Sloth's native burn-rate alerts are authoritative for each SLO spec: one `page` alert (`sloth_severity="page"`) combining the 1 h / 5 min and 6 h / 30 min burn windows, and one `ticket` alert (`sloth_severity="ticket"`) combining the 1 d / 2 h and 3 d / 6 h burn windows. No custom 20-event low-sample guard is applied to Sloth-generated alerts.
 
 ### Notifications
 

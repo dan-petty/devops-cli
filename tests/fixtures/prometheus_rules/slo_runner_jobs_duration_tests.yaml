@@ -1,36 +1,14 @@
-# promtool rule unit tests of the SLO group slo-runner-jobs-duration in
-# k8s/devops/monitoring/prometheus-rules-values.yaml (#4709). The group is the render of
-# k8s/devops/monitoring/slos/runner-jobs-duration.yaml, so each case shows what the Sloth spec
-# promises: the four burn-rate alerts of Table 2 of docs/guidelines/sre.md, and the 20-event guard
-# of the low-sample rule. The SLI counts the runner Jobs that end at 3,600 s or later over the
-# runner Jobs that end.
-#
-# tests/prometheus/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files`
-# names, beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts
-# each series at time 0, one sample each `interval`. kube_job_status_start_time is the start of a
-# Job and kube_job_status_completion_time is its end, so a Job of 4,000 s is a start of 1000 and a
-# completion of 5000, and a Job of 500 s is a completion of 1500. A Job with no end is a
-# completion of 0, and a Job whose object is gone has no series.
-#
-# The 1 hour page alert of this SLO stays quiet in every case: its line is 13.44 * 0.1, which is an
-# error ratio of 1.344, and the error count of a window is at most the count of the Jobs that end
-# in it, so no case can reach it.
-#
-# The file sets evaluation_interval: 5m and each case sets interval: 1m, so the 5 minute short
-# window of the page row holds five samples, and a case of 3 days makes 864 rounds, under
-# MAX_PROMTOOL_ROUNDS.
+# promtool rule unit tests of the Sloth-generated groups for runner-jobs-duration in
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#7504).
 rule_files:
   - slo-runner-jobs-duration.rules.yaml
 
 evaluation_interval: 5m
 
 tests:
-  - name: 12 of the 20 runner Jobs end at 3,600 s or later, so every reachable alert fires
+  - name: 12 of the 20 runner Jobs end at 3,600 s or later, so both page and ticket alerts fire
     interval: 1m
     input_series:
-      # 20 runner Jobs end within the last hour, 12 of them at 4,000 s (including both
-      # `devops-cli-implement-*` and `devops-cli-runner-*` job names) and 8 of them at 500 s: an
-      # error ratio of 0.6, above the 0.56 of the 6 hour page row and above both ticket rows.
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-slow-01"}'
         values: '1000x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-slow-01"}'
@@ -112,43 +90,29 @@ tests:
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-fast-08"}'
         values: '1500x91'
     alert_rule_test:
-      # The 1 hour line is an error ratio of 1.344, which no window of this SLI reaches.
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage1h
-        exp_alerts: []
-      # The 6 hour ratio and the 30 minute ratio are above 5.6 x 0.1, and the 6 hour window holds
-      # 20 Jobs that end.
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage6h
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
         exp_alerts:
           - exp_labels:
-              severity: critical
-              service: runner-jobs
-              slo: duration
-      # The 1 day ratio and the 2 hour ratio are above 2.8 x 0.1, and the 1 day window holds 20
-      # Jobs that end.
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket1d
-        exp_alerts:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: page
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(page) runner-jobs duration SLO error budget burn rate is too fast."
           - exp_labels:
-              severity: warning
-              service: runner-jobs
-              slo: duration
-      # The 3 day ratio and the 6 hour ratio are above 0.93 x 0.1, and the 3 day window holds 20
-      # Jobs that end.
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket3d
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              service: runner-jobs
-              slo: duration
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
 
-  - name: Every runner Job of the window ends in under 3,600 s, so every window stays quiet
+  - name: Every runner Job of the window ends in under 3,600 s, so ratio is 0 and no alert fires
     interval: 1m
     input_series:
-      # 20 runner Jobs end within the last hour, each of them at 500 s, so the error ratio of each
-      # window is 0 although the guard of the low-sample rule is satisfied.
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-01"}'
         values: '1000x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-01"}'
@@ -157,277 +121,75 @@ tests:
         values: '1000x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-02"}'
         values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-03"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-03"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-04"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-04"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-05"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-05"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-06"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-06"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-07"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-07"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-08"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-08"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-09"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-09"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-10"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-10"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-11"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-11"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-12"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-12"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-13"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-13"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-14"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-14"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-15"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-15"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-16"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-16"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-17"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-17"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-18"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-18"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-quiet-19"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-quiet-19"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-quiet-20"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-quiet-20"}'
-        values: '1500x91'
     promql_expr_test:
-      # With 0 slow Jobs and 20 fast Jobs, `slo:sli_error:ratio_rate1h` still returns 0.
-      - expr: slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"}
+      - expr: slo:sli_error:ratio_rate1h{sloth_service="runner-jobs", sloth_slo="duration"}
         eval_time: 90m
         exp_samples:
-          - labels: 'slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"}'
+          - labels: 'slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="1h"}'
             value: 0
     alert_rule_test:
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage1h
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage6h
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket1d
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket3d
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
         exp_alerts: []
 
-  - name: Ten runner Jobs that end late fire no alert, though the error ratio is 1
+  - name: Moderate burn (3 of 10 slow Jobs) fires only the ticket alert and no page alert
     interval: 1m
     input_series:
-      # 10 runner Jobs end within the last hour, each of them at 4,000 s, so the error ratio of
-      # each window is 1. The 20-event guard of the low-sample rule is the only reason that no
-      # alert fires.
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-01"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-01"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-02"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-02"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-03"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-03"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-04"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-04"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-05"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-05"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-06"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-06"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-07"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-07"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-08"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-08"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-09"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-09"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-few-10"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-few-10"}'
-        values: '5000x91'
+      # 30 percent error ratio is 3x the 10 percent budget: above ticket (2.8x) and below page (5.6x).
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-01"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-01"}'
+        values: '5000x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-02"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-02"}'
+        values: '5000x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-mod-slow-03"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-mod-slow-03"}'
+        values: '5000x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-01"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-01"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-02"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-02"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-03"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-03"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-04"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-04"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-05"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-05"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-06"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-06"}'
+        values: '1500x181'
+      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-mod-fast-07"}'
+        values: '1000x181'
+      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-mod-fast-07"}'
+        values: '1500x181'
     alert_rule_test:
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage1h
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage6h
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket1d
-        exp_alerts: []
-      - eval_time: 90m
-        alertname: RunnerJobsDurationTicket3d
-        exp_alerts: []
-
-  - name: Five runner Jobs in the last hour fire the two ticket alerts and no page alert
-    interval: 1m
-    input_series:
-      # 15 runner Jobs end within the first 100 minutes, 1 of them at 4,000 s and 14 of them at
-      # 500 s, and 5 runner Jobs end within the last hour, each of them at 4,000 s. The 1 day
-      # window holds 20 Jobs that end, 6 of them late, and the 1 hour and the 6 hour windows hold
-      # 5 Jobs that end, all of them late: the 20-event guard keeps the two page alerts quiet while
-      # their error ratio of 1 is above both lines.
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-slow"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-slow"}'
-        values: '5000x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-01"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-01"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-02"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-02"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-03"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-03"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-04"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-04"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-05"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-05"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-06"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-06"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-07"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-07"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-08"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-08"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-09"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-09"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-10"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-10"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-11"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-11"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-12"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-12"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-13"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-13"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-early-14"}'
-        values: '1000x101'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-early-14"}'
-        values: '1500x101'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-late-01"}'
-        values: '_x421 1000x60'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-late-01"}'
-        values: '_x421 5000x60'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-late-02"}'
-        values: '_x421 1000x60'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-late-02"}'
-        values: '_x421 5000x60'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-late-03"}'
-        values: '_x421 1000x60'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-late-03"}'
-        values: '_x421 5000x60'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-late-04"}'
-        values: '_x421 1000x60'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-late-04"}'
-        values: '_x421 5000x60'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-late-05"}'
-        values: '_x421 1000x60'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-late-05"}'
-        values: '_x421 5000x60'
-    alert_rule_test:
-      # The 1 hour line is an error ratio of 1.344, which no window of this SLI reaches.
-      - eval_time: 8h
-        alertname: RunnerJobsDurationPage1h
-        exp_alerts: []
-      # The 6 hour window holds 5 Jobs that end, under the guard of the 20-event rule, although
-      # its error ratio of 1 is above 5.6 x 0.1.
-      - eval_time: 8h
-        alertname: RunnerJobsDurationPage6h
-        exp_alerts: []
-      # The 1 day window holds 20 Jobs that end, 6 of them late: an error ratio of 0.3, above
-      # 2.8 x 0.1, and the 2 hour ratio of the 5 late Jobs is 1.
-      - eval_time: 8h
-        alertname: RunnerJobsDurationTicket1d
+      - eval_time: 175m
+        alertname: RunnerJobsDuration
         exp_alerts:
           - exp_labels:
-              severity: warning
-              service: runner-jobs
-              slo: duration
-      # The 3 day window holds the same 20 Jobs, so its ratio of 0.3 is above 0.93 x 0.1, and the
-      # 6 hour ratio of the 5 late Jobs is 1.
-      - eval_time: 8h
-        alertname: RunnerJobsDurationTicket3d
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              service: runner-jobs
-              slo: duration
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."
 
-  - name: Duplicate series for slow and fast runner Jobs still fire the 6h page alert with the deduplicated ratio
+  - name: Duplicate series for slow and fast runner Jobs still record deduplicated ratio 0.75
     interval: 1m
     input_series:
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-01", instance="ksm-1"}'
@@ -440,63 +202,11 @@ tests:
         values: '5000x91'
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-02", instance="ksm-1"}'
         values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-02", instance="ksm-2"}'
-        values: '1000x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-02", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-02", instance="ksm-2"}'
         values: '5000x91'
       - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-03", instance="ksm-1"}'
         values: '1000x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-03", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-04", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-04", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-05", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-05", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-06", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-06", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-07", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-07", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-08", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-08", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-09", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-09", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-10", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-10", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-11", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-11", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-12", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-12", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-13", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-13", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-14", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-14", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-implement-dup-slow-15", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-implement-dup-slow-15", instance="ksm-1"}'
         values: '5000x91'
       - series: 'kube_job_status_start_time{job_name="devops-cli-runner-dup-fast-01", instance="ksm-1"}'
         values: '1000x91'
@@ -506,127 +216,29 @@ tests:
         values: '1500x91'
       - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-dup-fast-01", instance="ksm-2"}'
         values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-dup-fast-02", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-dup-fast-02", instance="ksm-1"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-dup-fast-03", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-dup-fast-03", instance="ksm-1"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-dup-fast-04", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-dup-fast-04", instance="ksm-1"}'
-        values: '1500x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-dup-fast-05", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-dup-fast-05", instance="ksm-1"}'
-        values: '1500x91'
     promql_expr_test:
-      - expr: slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}
+      - expr: slo:sli_error:ratio_rate6h{sloth_service="runner-jobs", sloth_slo="duration"}
         eval_time: 90m
         exp_samples:
-          - labels: 'slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}'
+          - labels: 'slo:sli_error:ratio_rate6h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration", sloth_window="6h"}'
             value: 0.75
     alert_rule_test:
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage6h
+      - eval_time: 85m
+        alertname: RunnerJobsDuration
         exp_alerts:
           - exp_labels:
-              severity: critical
-              service: runner-jobs
-              slo: duration
-
-  - name: Ten duplicated slow runner Jobs stay below the 20-event guard
-    interval: 1m
-    input_series:
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-01", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-01", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-01", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-01", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-02", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-02", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-02", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-02", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-03", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-03", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-03", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-03", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-04", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-04", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-04", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-04", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-05", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-05", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-05", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-05", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-06", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-06", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-06", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-06", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-07", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-07", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-07", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-07", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-08", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-08", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-08", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-08", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-09", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-09", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-09", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-09", instance="ksm-2"}'
-        values: '5000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-10", instance="ksm-1"}'
-        values: '1000x91'
-      - series: 'kube_job_status_start_time{job_name="devops-cli-runner-guard-10", instance="ksm-2"}'
-        values: '1000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-10", instance="ksm-1"}'
-        values: '5000x91'
-      - series: 'kube_job_status_completion_time{job_name="devops-cli-runner-guard-10", instance="ksm-2"}'
-        values: '5000x91'
-    promql_expr_test:
-      - expr: slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}
-        eval_time: 90m
-        exp_samples:
-          - labels: 'slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"}'
-            value: 1
-    alert_rule_test:
-      - eval_time: 90m
-        alertname: RunnerJobsDurationPage6h
-        exp_alerts: []
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: page
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(page) runner-jobs duration SLO error budget burn rate is too fast."
+          - exp_labels:
+              sloth_id: runner-jobs-duration
+              sloth_service: runner-jobs
+              sloth_slo: duration
+              sloth_severity: ticket
+            exp_annotations:
+              summary: "runner-jobs duration SLO error budget burn rate is over expected."
+              title: "(ticket) runner-jobs duration SLO error budget burn rate is too fast."

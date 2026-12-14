@@ -52,7 +52,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import AIConfig
 from devops_cli.models.ai import ChatMessage
-from devops_cli.prometheus.slo_rules import SLO_RECORD_NAMES
+from devops_cli.prometheus.slo_specs import SLO_RECORD_NAMES
 from devops_cli.telemetry import instruments as instruments_module
 from devops_cli.telemetry import tracer as tracer_module
 from devops_cli.telemetry.exporter import OtlpSignal

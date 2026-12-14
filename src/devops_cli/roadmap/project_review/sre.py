@@ -15,7 +15,7 @@ from devops_cli.http.egress import EgressLevel
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.prometheus.client import PrometheusClient
-from devops_cli.prometheus.slo_rules import SloSpec, load_slo_specs
+from devops_cli.prometheus.slo_specs import SloSpec, load_slo_specs
 from devops_cli.roadmap.project_review.catalog import namespaces_value, utc_text
 from devops_cli.roadmap.project_review.data import (
     IncidentActionItem,

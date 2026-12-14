@@ -1,7 +1,6 @@
-# SLO 4 of k8s/README.md (#4709): the requests of the LLM gateway that end in under 60 s, over the
-# 28-day window. `src/devops_cli/prometheus/slo_rules.py` renders the rule group
-# `slo-llm-gateway-latency` from this file, and the group sits under
-# `serverFiles.devops_cli_alerting_rules.yml` of
+# SLO 4 of k8s/README.md (#4709, #7504): the requests of the LLM gateway that end in under 60 s,
+# over the 28-day window. `src/devops_cli/prometheus/slo_render.py` runs `sloth generate` on this
+# file and splices the Sloth groups under `serverFiles.devops_cli_alerting_rules.yml` of
 # `k8s/devops/monitoring/prometheus-rules-values.yaml`, which the Prometheus server loads.
 #
 # The histogram of the gateway counts a request in each bucket that its latency reaches, so the
