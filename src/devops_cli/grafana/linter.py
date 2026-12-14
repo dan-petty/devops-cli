@@ -24,6 +24,7 @@ from devops_cli.config.constants import (
     CONST_GRAFANA_EXPRESSION_DATASOURCE_TYPE,
     CONST_GRAFANA_GITHUB_DATASOURCE_TYPE,
     CONST_GRAFANA_UNBOUNDED_LABELS,
+    CONST_GRAFANA_UNIT_IDS,
 )
 from devops_cli.design import grafana_color, tokens
 from devops_cli.grafana.schema import Dashboard, Datasource, Panel, Target
@@ -32,6 +33,8 @@ from devops_cli.models.grafana import DashboardLintIssue, DashboardLintReport
 _GRAPH_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph", "barchart"})
 _MAX_GITHUB_WORKFLOW_RUNS_WINDOW_SECONDS: Final[float] = 7 * 86400.0
 _UNIT_REQUIRED_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "stat"})
+_AXIS_LABEL_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "barchart"})
+_AXIS_UNIT_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(r"\([^()]+\)\s*$")
 _TIME_SERIES_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph"})
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
 _RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
@@ -601,8 +604,58 @@ def _check_mappings_block(mappings: Any, panel_title: str) -> list[DashboardLint
     return issues
 
 
+def _check_unit_id(
+    unit: Any, panel_title: str, *, where: str = "default"
+) -> list[DashboardLintIssue]:
+    """Reject a non-empty panel or override unit outside `CONST_GRAFANA_UNIT_IDS` (docs/DESIGN.md C4, #8879)."""
+    if not isinstance(unit, str):
+        return []
+    cleaned = unit.strip()
+    if cleaned and cleaned not in CONST_GRAFANA_UNIT_IDS:
+        return [
+            _issue(
+                "error",
+                f"Panel {panel_title!r} uses disallowed {where} unit {cleaned!r}; "
+                "use a unit id from CONST_GRAFANA_UNIT_IDS (docs/DESIGN.md C4)",
+                panel_title,
+            )
+        ]
+    return []
+
+
+def _check_axis_label(panel: Panel) -> list[DashboardLintIssue]:
+    """Require a value axis title ending with a unit in parentheses on `timeseries` and `barchart`
+    panels unless `axisPlacement` is `hidden` (docs/DESIGN.md C4, #8879)."""
+    if panel.type not in _AXIS_LABEL_PANEL_TYPES:
+        return []
+    custom = panel.field_config.defaults.custom if panel.field_config else {}
+    if custom.get("axisPlacement") == "hidden":
+        return []
+    label = str(custom.get("axisLabel") or "").strip()
+    if not label:
+        return [
+            _issue(
+                "error",
+                f"Panel {panel.title!r} ({panel.type}) has no value axis title; "
+                "set fieldConfig.defaults.custom.axisLabel ending with a unit in parentheses "
+                "(docs/DESIGN.md C4)",
+                panel.title,
+            )
+        ]
+    if not _AXIS_UNIT_SUFFIX_RE.search(label):
+        return [
+            _issue(
+                "error",
+                f"Panel {panel.title!r} ({panel.type}) axis title {label!r} does not end with "
+                "a unit in parentheses (docs/DESIGN.md C4)",
+                panel.title,
+            )
+        ]
+    return []
+
+
 def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
-    """Validate color, threshold, mapping, and fillOpacity properties inside panel field overrides."""
+    """Validate color, threshold, mapping, unit, and fillOpacity properties inside panel field overrides."""
     issues: list[DashboardLintIssue] = []
     overrides = panel.field_config.overrides if panel.field_config else []
     for override in overrides:
@@ -618,6 +671,8 @@ def _check_overrides_design(panel: Panel) -> list[DashboardLintIssue]:
                 issues.extend(_check_thresholds_block(prop.get("value"), panel.title))
             elif prop_id == "mappings":
                 issues.extend(_check_mappings_block(prop.get("value"), panel.title))
+            elif prop_id == "unit":
+                issues.extend(_check_unit_id(prop.get("value"), panel.title, where="override"))
             elif prop_id == "custom.fillOpacity" and _draws_lines(panel):
                 issues.extend(_check_fill_opacity(prop.get("value"), panel.title))
     return issues
@@ -676,7 +731,7 @@ def _check_panel_description(panel: Panel) -> list[DashboardLintIssue]:
 
 
 def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
-    """Check title, description, unit, color, thresholds, mappings, and fillOpacity rules (#4762, #7358)."""
+    """Check title, description, unit, axis title, color, thresholds, mappings, and fillOpacity rules (#4762, #7358, #8879)."""
     issues: list[DashboardLintIssue] = _check_panel_title(panel)
     if panel.is_row:
         return issues
@@ -687,9 +742,11 @@ def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
             issues.append(
                 _issue("error", f"Panel {panel.title!r} ({panel.type}) has no unit", panel.title)
             )
+    issues.extend(_check_axis_label(panel))
     if panel.field_config is None:
         return issues
     defaults = panel.field_config.defaults
+    issues.extend(_check_unit_id(defaults.unit, panel.title))
     issues.extend(_check_color_mapping(defaults.color, panel.title, _color_modes(panel)))
     issues.extend(_check_thresholds_block(defaults.thresholds, panel.title))
     issues.extend(_check_mappings_block(defaults.mappings, panel.title))

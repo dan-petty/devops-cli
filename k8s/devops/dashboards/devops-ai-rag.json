@@ -61,7 +61,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "ms"
+                "value": "s"
               }
             ]
           },
@@ -73,7 +73,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "ms"
+                "value": "s"
               }
             ]
           },
@@ -85,7 +85,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "ms"
+                "value": "s"
               }
             ]
           }
@@ -119,7 +119,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
+          "expr": "(histogram_quantile(0.5, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))) / 1000",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -130,7 +130,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
+          "expr": "(histogram_quantile(0.95, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))) / 1000",
           "refId": "C",
           "instant": true,
           "range": false,
@@ -141,7 +141,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_avg(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
+          "expr": "(histogram_avg(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))) / 1000",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -845,7 +845,8 @@
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
-            "barAlignment": -1
+            "barAlignment": -1,
+            "axisLabel": "Spend (USD/h)"
           },
           "unit": "currencyUSD",
           "min": 0

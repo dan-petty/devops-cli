@@ -2729,6 +2729,27 @@ CONST_GRAFANA_UNBOUNDED_LABELS: Final[frozenset[str]] = frozenset(
         "user_agent",
     }
 )
+# Canonical Grafana unit IDs from docs/DESIGN.md C4, one unit ID per quantity (#8879).
+CONST_GRAFANA_UNIT_IDS: Final[frozenset[str]] = frozenset(
+    {
+        "s",
+        "percentunit",
+        "bytes",
+        "binBps",
+        "bps",
+        "reqps",
+        "ops",
+        "short",
+        "none",
+        "/h",
+        "currencyUSD",
+        "x",
+        "dateTimeAsIso",
+        "celsius",
+        "watt",
+        "suffix: tok/s",
+    }
+)
 
 # ── PromQL Structural Validation ─────────────────────────────────────────────
 # Bracket pairs used by the PromQL grammar. Closed and exhaustive: these are the only

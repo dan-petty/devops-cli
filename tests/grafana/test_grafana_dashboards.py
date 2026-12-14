@@ -195,7 +195,7 @@ def test_an_expression_target_is_checked_by_its_expression(
         "title": "Errors",
         "gridPos": {"h": 2, "w": 2, "x": 0, "y": 0},
         "datasource": {"type": "prometheus", "uid": "prometheus"},
-        "fieldConfig": {"defaults": {"unit": "short"}},
+        "fieldConfig": {"defaults": {"unit": "short", "custom": {"axisLabel": "Queue (items)"}}},
         "targets": [
             {"expr": "up", "refId": "A", "hide": True},
             {"expr": "up", "refId": "B", "hide": True},
@@ -232,7 +232,7 @@ def _panel_with(targets: list[dict[str, Any]]) -> dict[str, Any]:
         "title": "Queue",
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "datasource": {"type": "prometheus", "uid": "prometheus"},
-        "fieldConfig": {"defaults": {"unit": "short"}},
+        "fieldConfig": {"defaults": {"unit": "short", "custom": {"axisLabel": "Queue (items)"}}},
         "targets": targets,
     }
 
@@ -298,7 +298,9 @@ def test_panel_without_targets_or_datasource_warns() -> None:
                     title="Empty",
                     description="Empty panel for target and datasource lint checks.",
                     grid_pos=GridPos(h=8, w=12, x=0, y=0),
-                    field_config=FieldConfig(defaults=FieldDefaults(unit="short")),
+                    field_config=FieldConfig(
+                        defaults=FieldDefaults(unit="short", custom={"axisLabel": "Count (count)"})
+                    ),
                 )
             ],
         )
@@ -722,7 +724,9 @@ def test_graph_panel_with_fixed_window_rate_fails_and_passes_with_rate_interval(
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
-        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="reqps", custom={"axisLabel": "Rate (req/s)"})
+        ),
         targets=[
             Target(
                 ref_id="A",
@@ -775,7 +779,9 @@ def test_graph_panel_with_unbounded_label_without_filter_fails_and_passes_with_f
         type="timeseries",
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
-        field_config=FieldConfig(defaults=FieldDefaults(unit="reqps")),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="reqps", custom={"axisLabel": "Rate (req/s)"})
+        ),
         targets=[
             Target(
                 ref_id="A",
@@ -813,7 +819,7 @@ def test_histogram_count_with_duration_unit_without_ref_override_fails_and_passe
         grid_pos=GridPos(h=8, w=12, x=0, y=0),
         datasource=Datasource(),
         field_config=FieldConfig(
-            defaults=FieldDefaults(unit="s"),
+            defaults=FieldDefaults(unit="s", custom={"axisLabel": "Latency (s)"}),
             overrides=[
                 {
                     "matcher": {"id": "byFrameRefID", "options": "B"},
@@ -1757,3 +1763,166 @@ def test_the_job_success_row_charts_the_soft_cap_extensions_and_their_success_sh
         "short",
         "percentunit",
     )
+
+
+def test_c4_unit_constant_and_design_doc_match_table() -> None:
+    """`CONST_GRAFANA_UNIT_IDS` and `docs/DESIGN.md` C4 hold the canonical unit table and
+    Grafana row names #8879 in place of #4675 (#8879)."""
+    expected_units = {
+        "s",
+        "percentunit",
+        "bytes",
+        "binBps",
+        "bps",
+        "reqps",
+        "ops",
+        "short",
+        "none",
+        "/h",
+        "currencyUSD",
+        "x",
+        "dateTimeAsIso",
+        "celsius",
+        "watt",
+        "suffix: tok/s",
+    }
+    assert constants.CONST_GRAFANA_UNIT_IDS == expected_units
+
+    design = (REPO_ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    assert "Latency, p95 (s)" in design
+    assert "CONST_GRAFANA_UNIT_IDS" in design
+    for unit_id in expected_units:
+        assert f"`{unit_id}`" in design
+    grafana_row = next(line for line in design.splitlines() if line.startswith("| Grafana |"))
+    assert "#8879" in grafana_row
+    assert "#4675" not in grafana_row
+
+
+def test_unit_id_rule_rejects_disallowed_default_and_override_units() -> None:
+    """Panel default and override units outside `CONST_GRAFANA_UNIT_IDS` fail linting (#8879)."""
+    bad_bar = Panel(
+        id=1,
+        title="Bad bar",
+        type="barchart",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="percent", custom={"axisLabel": "Share (%)"})
+        ),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    bar_report = lint_dashboard(Dashboard(uid="u", title="T", panels=[bad_bar]))
+    bar_unit_errors = [
+        i for i in bar_report.errors if "Bad bar" in i.message and "percent" in i.message
+    ]
+    assert len(bar_unit_errors) == 1
+
+    good_stat = Panel(
+        id=1,
+        title="Good stat",
+        type="stat",
+        grid_pos=GridPos(h=4, w=6, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="percentunit")),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    stat_report = lint_dashboard(Dashboard(uid="u", title="T", panels=[good_stat]))
+    assert not [i for i in stat_report.errors if "unit" in i.message.lower()]
+
+    bad_override = Panel(
+        id=1,
+        title="Bad override",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="s", custom={"axisLabel": "Latency (s)"}),
+            overrides=[
+                {
+                    "matcher": {"id": "byName", "options": "p95"},
+                    "properties": [{"id": "unit", "value": "ms"}],
+                }
+            ],
+        ),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    ov_report = lint_dashboard(Dashboard(uid="u", title="T", panels=[bad_override]))
+    ov_unit_errors = [
+        i for i in ov_report.errors if "Bad override" in i.message and "ms" in i.message
+    ]
+    assert len(ov_unit_errors) == 1
+
+
+def test_axis_title_rule_on_timeseries_barchart_hidden_and_upstream() -> None:
+    """`timeseries` and `barchart` require an `axisLabel` ending with `(<unit>)` unless
+    `axisPlacement` is `hidden` or the dashboard is an upstream copy (#8879)."""
+    for panel_type in ("timeseries", "barchart"):
+        missing = Panel(
+            id=1,
+            title="No axis",
+            type=panel_type,
+            grid_pos=GridPos(h=8, w=12, x=0, y=0),
+            datasource=Datasource(),
+            field_config=FieldConfig(defaults=FieldDefaults(unit="s")),
+            targets=[Target(ref_id="A", expr="up")],
+        )
+        rep = lint_dashboard(Dashboard(uid="u", title="T", panels=[missing]))
+        assert len([i for i in rep.errors if "No axis" in i.message and "axis" in i.message]) == 1
+
+    no_unit_label = Panel(
+        id=1,
+        title="Plain axis",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="s", custom={"axisLabel": "Latency"})),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    plain_rep = lint_dashboard(Dashboard(uid="u", title="T", panels=[no_unit_label]))
+    assert (
+        len([i for i in plain_rep.errors if "Plain axis" in i.message and "axis" in i.message]) == 1
+    )
+
+    good_label = Panel(
+        id=1,
+        title="Good axis",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="s", custom={"axisLabel": "Latency (s)"})
+        ),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    good_rep = lint_dashboard(Dashboard(uid="u", title="T", panels=[good_label]))
+    assert not [i for i in good_rep.errors if "axis" in i.message]
+
+    hidden_axis = Panel(
+        id=1,
+        title="Hidden axis",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(
+            defaults=FieldDefaults(unit="s", custom={"axisPlacement": "hidden"})
+        ),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    hidden_rep = lint_dashboard(Dashboard(uid="u", title="T", panels=[hidden_axis]))
+    assert not [i for i in hidden_rep.errors if "axis" in i.message]
+
+    upstream_panel = Panel(
+        id=1,
+        title="Upstream chart",
+        type="timeseries",
+        grid_pos=GridPos(h=8, w=12, x=0, y=0),
+        datasource=Datasource(),
+        field_config=FieldConfig(defaults=FieldDefaults(unit="percent")),
+        targets=[Target(ref_id="A", expr="up")],
+    )
+    upstream_rep = lint_dashboard(
+        Dashboard(uid="u", title="T", tags=["upstream"], panels=[upstream_panel])
+    )
+    assert not [
+        i for i in upstream_rep.issues if "unit" in i.message.lower() or "axis" in i.message.lower()
+    ]

@@ -54,7 +54,8 @@
             "fillOpacity": 0,
             "lineInterpolation": "linear",
             "lineWidth": 1,
-            "showPoints": "auto"
+            "showPoints": "auto",
+            "axisLabel": "Error share (%)"
           },
           "min": 0,
           "unit": "percentunit"
@@ -166,7 +167,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Rounds (rounds/h)"
           },
           "unit": "/h",
           "min": 0
@@ -413,7 +415,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Requests (count)"
           },
           "unit": "short"
         },
@@ -524,7 +527,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Budget holds (holds/h)"
           },
           "unit": "/h",
           "min": 0
@@ -619,7 +623,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Queue depth (items)"
           },
           "unit": "short"
         },
@@ -879,7 +884,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Triggers (triggers/h)"
           },
           "unit": "/h",
           "min": 0
@@ -1030,7 +1036,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Deliveries (deliveries/h)"
           },
           "unit": "/h",
           "min": 0
@@ -1181,7 +1188,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Closures (closures/h)"
           },
           "unit": "/h",
           "min": 0
@@ -1478,7 +1486,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Failed deliveries (count)"
           },
           "unit": "short"
         },
@@ -1628,7 +1637,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Stage jobs (jobs/h)"
           },
           "unit": "/h",
           "min": 0
@@ -1779,7 +1789,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Fix-checks jobs (jobs/h)"
           },
           "unit": "/h",
           "min": 0
@@ -1930,7 +1941,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Runner jobs (jobs/h)"
           },
           "min": 0,
           "unit": "/h"
@@ -2225,7 +2237,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Unresolved deliveries (count)"
           },
           "min": 0,
           "unit": "short"
@@ -2332,7 +2345,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Clock skew (s)"
           },
           "min": 0,
           "unit": "s"
@@ -2477,7 +2491,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Pending workflows (count)"
           },
           "unit": "short"
         },
@@ -3070,7 +3085,8 @@
             "drawStyle": "line",
             "thresholdsStyle": {
               "mode": "line"
-            }
+            },
+            "axisLabel": "Success ratio (%)"
           },
           "max": 1,
           "min": 0,
@@ -3133,7 +3149,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Plan PRs (PRs/d)"
           },
           "min": 0,
           "unit": "short"
@@ -3284,7 +3301,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Tokens per plan PR (tokens)"
           },
           "min": 0,
           "unit": "short"
@@ -3331,7 +3349,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Tokens per implement PR (tokens)"
           },
           "min": 0,
           "unit": "short"
@@ -3482,7 +3501,8 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "drawStyle": "line"
+            "drawStyle": "line",
+            "axisLabel": "Decisions (decisions/h)"
           },
           "min": 0,
           "unit": "/h"
@@ -3636,7 +3656,8 @@
             "drawStyle": "line",
             "thresholdsStyle": {
               "mode": "off"
-            }
+            },
+            "axisLabel": "Fallback share (%)"
           },
           "max": 1,
           "min": 0,

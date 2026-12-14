@@ -518,7 +518,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "USD per hour",
+            "axisLabel": "Spend (USD/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -574,7 +574,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "USD per hour",
+            "axisLabel": "Spend (USD/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -748,7 +748,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "USD per hour",
+            "axisLabel": "Savings (USD/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -803,7 +803,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "USD per hour",
+            "axisLabel": "Savings (USD/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -977,7 +977,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "tokens per hour",
+            "axisLabel": "Tokens (tokens/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1031,7 +1031,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "requests per hour",
+            "axisLabel": "Requests (requests/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1086,7 +1086,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Cache hit share (%)"
           },
           "max": 1,
           "min": 0,
@@ -1148,7 +1149,8 @@
           "custom": {
             "axisCenteredZero": false,
             "drawStyle": "line",
-            "lineInterpolation": "smooth"
+            "lineInterpolation": "smooth",
+            "axisLabel": "Attempts (count)"
           },
           "min": 0,
           "unit": "short"
@@ -1301,7 +1303,7 @@
             "axisCenteredZero": false,
             "drawStyle": "line",
             "lineInterpolation": "smooth",
-            "axisLabel": "Requests per hour"
+            "axisLabel": "Requests (requests/h)"
           },
           "min": 0,
           "unit": "short"
@@ -1454,7 +1456,7 @@
             "axisCenteredZero": false,
             "drawStyle": "line",
             "lineInterpolation": "smooth",
-            "axisLabel": "Tokens per hour"
+            "axisLabel": "Tokens (tokens/h)"
           },
           "min": 0,
           "unit": "short"

@@ -245,7 +245,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Calls per hour",
+            "axisLabel": "Calls (calls/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1063,7 +1063,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Requests per hour",
+            "axisLabel": "Requests (requests/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1273,7 +1273,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Requests per hour",
+            "axisLabel": "Requests (requests/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1651,7 +1651,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Points per hour",
+            "axisLabel": "Points (points/h)",
             "drawStyle": "bars",
             "fillOpacity": 0,
             "lineInterpolation": "linear",
@@ -1861,7 +1861,7 @@
           },
           "custom": {
             "axisCenteredZero": false,
-            "axisLabel": "Outdated dependencies",
+            "axisLabel": "Outdated dependencies (count)",
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineInterpolation": "linear",

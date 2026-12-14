@@ -1379,7 +1379,10 @@
             "mode": "fixed"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "custom": {
+            "axisLabel": "Plans (plans/d)"
+          }
         },
         "overrides": [
           {
@@ -1827,7 +1830,8 @@
             "mode": "fixed"
           },
           "custom": {
-            "fillOpacity": 0
+            "fillOpacity": 0,
+            "axisLabel": "Runs (count)"
           },
           "min": 0,
           "unit": "short"

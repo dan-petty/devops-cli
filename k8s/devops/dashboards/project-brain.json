@@ -280,7 +280,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Runs and lag (count)"
           },
           "unit": "short"
         },
@@ -333,7 +334,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Fallback share (%)"
           },
           "unit": "percentunit"
         },
@@ -399,7 +401,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Entries (count)"
           },
           "unit": "short"
         },
@@ -452,7 +455,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Entries changed (count)"
           },
           "unit": "short"
         },
@@ -518,7 +522,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Reads (count)"
           },
           "unit": "short"
         },
@@ -571,7 +576,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Lookups (count)"
           },
           "unit": "short"
         },
@@ -633,7 +639,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Share (%)"
           },
           "unit": "percentunit"
         },
@@ -686,7 +693,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "First reads (count)"
           },
           "unit": "short"
         },
@@ -752,7 +760,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Memory (bytes)"
           },
           "unit": "bytes"
         },
@@ -814,7 +823,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Keys (count)"
           },
           "unit": "short"
         },
@@ -867,7 +877,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Errors and evictions (count)"
           },
           "unit": "short"
         },
@@ -942,7 +953,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Runs (count)"
           },
           "unit": "short"
         },
@@ -995,7 +1007,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Changes (count)"
           },
           "unit": "short"
         },
@@ -1057,7 +1070,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Decisions (count)"
           },
           "unit": "short"
         },
@@ -1123,7 +1137,8 @@
             "drawStyle": "line",
             "fillOpacity": 0,
             "lineWidth": 1,
-            "showPoints": "never"
+            "showPoints": "never",
+            "axisLabel": "Checks (count)"
           },
           "unit": "short"
         },
