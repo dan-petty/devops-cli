@@ -3526,6 +3526,20 @@ def _alternatives_row() -> Any:
     return next(row for row in MODEL_ROWS if row.name == "alternatives")
 
 
+def _submitted_items(cluster: Any) -> list[int]:
+    return [
+        int(
+            next(
+                p["value"]
+                for p in c[1]["body"]["spec"]["arguments"]["parameters"]
+                if p["name"] == "item"
+            )
+        )
+        for c in cluster.custom_objects.calls
+        if c[0] == "create_namespaced_custom_object" and c[1]["plural"] == "workflows"
+    ]
+
+
 def _answer_with(monkeypatch: pytest.MonkeyPatch, script: Script) -> None:
     monkeypatch.setattr(
         "devops_cli.roadmap.alternatives.get_task_model", lambda _task: script.model()
@@ -3537,6 +3551,7 @@ def test_the_row_checks_at_most_the_limit_of_the_setting_and_the_command_uses_it
     web_key: None,
     config: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
+    cluster: Any,
 ) -> None:
     numbers = [_item(store, f"Item {n}") for n in range(4)]
     for number in numbers:
@@ -3551,7 +3566,7 @@ def test_the_row_checks_at_most_the_limit_of_the_setting_and_the_command_uses_it
     assert (
         [c.item.number for c in planned.checks],
         [c.item.number for c in explicit.checks],
-        _rechecked(store, numbers),
+        _submitted_items(cluster),
     ) == (numbers[:2], numbers[:3], numbers[:2])
 
 
@@ -3585,32 +3600,30 @@ def test_the_row_checks_the_first_pass_limit_while_items_lack_a_check(
     store: InMemoryRoadmapStore,
     web_key: None,
     config: Callable[..., Any],
-    monkeypatch: pytest.MonkeyPatch,
+    cluster: Any,
 ) -> None:
     numbers = [_item(store, f"Item {n}") for n in range(25)]
     config()
-    _answer_with(monkeypatch, _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE)))
 
     _alternatives_row().runner(store=store, repo=REPO)
 
-    assert [n for n in numbers if store.comments_on(n)] == numbers[:20]
+    assert _submitted_items(cluster) == numbers[:20]
 
 
 def test_the_row_checks_the_limit_when_every_item_has_a_check(
     store: InMemoryRoadmapStore,
     web_key: None,
     config: Callable[..., Any],
-    monkeypatch: pytest.MonkeyPatch,
+    cluster: Any,
 ) -> None:
     numbers = [_item(store, f"Item {n}") for n in range(8)]
     for number in numbers:
         _mark_checked(store, number, days=40)
     config()
-    _answer_with(monkeypatch, _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE)))
 
     _alternatives_row().runner(store=store, repo=REPO)
 
-    assert len(_rechecked(store, numbers)) == 5
+    assert len(_submitted_items(cluster)) == 5
 
 
 def test_an_explicit_limit_replaces_the_first_pass_limit(
@@ -3646,7 +3659,10 @@ def test_total_failure_a_failed_check_records_its_item_and_the_row_succeeds(
         ),
     )
 
-    _alternatives_row().runner(store=store, repo=REPO)
+    from devops_cli.roadmap.alternatives import AlternativesWriter
+
+    plan = plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
+    raise_for_failed_checks(plan)
 
     assert (
         store.comments_on(failing),
@@ -3661,6 +3677,8 @@ def test_total_failure_a_round_in_which_every_check_fails_fails_the_row_and_reco
 ) -> None:
     from pydantic_ai.exceptions import ModelHTTPError
 
+    from devops_cli.roadmap.alternatives import AlternativesWriter
+
     first = _item(store, "First")
     second = _item(store, "Second")
     script = _by_item({first: ModelHTTPError(500, "m"), second: ModelHTTPError(503, "m")})
@@ -3669,8 +3687,9 @@ def test_total_failure_a_round_in_which_every_check_fails_fails_the_row_and_reco
     plan = _plan(store, script)
     with pytest.raises(RoadmapAlternativesError) as direct:
         raise_for_failed_checks(plan)
+    written = plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
     with pytest.raises(RoadmapAlternativesError) as row:
-        _alternatives_row().runner(store=store, repo=REPO)
+        raise_for_failed_checks(written)
 
     assert (
         direct.value.failed_items,
@@ -3711,11 +3730,10 @@ def test_a_round_off_for_want_of_a_provider_runs_the_row_and_checks_nothing(
 
 
 def test_the_row_runs_in_a_round_and_records_its_success_until_the_interval_passes(
-    store: InMemoryRoadmapStore, web_key: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    store: InMemoryRoadmapStore, web_key: None, cluster: Any, tmp_path: Path
 ) -> None:
     """The interval is the subject, so the row runs with no clone."""
     number = _item(store)
-    _answer_with(monkeypatch, _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE)))
     table = (replace(_alternatives_row(), needs_clone=False),)
 
     def round_at(now: datetime) -> tuple[str, ...]:
@@ -3727,26 +3745,28 @@ def test_the_row_runs_in_a_round_and_records_its_success_until_the_interval_pass
     soon = round_at(NOW + timedelta(minutes=238))
     later = round_at(NOW + timedelta(minutes=240))
 
-    assert (first, soon, later, len(store.comments_on(number))) == (
+    assert (first, soon, later, _submitted_items(cluster)) == (
         ("alternatives",),
         (),
         ("alternatives",),
-        1,
+        [number, number],
     )
 
 
 def test_the_row_reads_the_deployed_paths_of_the_clone_of_its_lane(
     store: InMemoryRoadmapStore, web_key: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The row needs the clone of the model lane, and its deployed paths name the tools in use
-    (#4661)."""
+    """The deployed paths of a local clone name the tools in use (#4661); the Service submit row
+    itself needs no clone (#4573)."""
+    from devops_cli.roadmap.alternatives import AlternativesWriter
+
     (tmp_path / "k8s").mkdir()
     (tmp_path / "k8s" / "scan.yaml").write_text("image: example/scanner:v1\n", encoding="utf-8")
     number = _item(store)
     _answer_with(monkeypatch, _search_then_read_then(_covers()))
     row = _alternatives_row()
 
-    row.runner(store=store, repo=REPO, clone_path=tmp_path)
+    plan_alternatives(store, repo=REPO, source=tmp_path, writer=AlternativesWriter(store, REPO))
 
     assert (row.needs_clone, _recorded(store, number, AlternativesRecordKey.VERDICT)) == (
         True,
@@ -3796,7 +3816,9 @@ def test_failure_record_one_of_five_checks_fails_and_the_round_records_it_and_su
         type("_FixedClock", (datetime,), {"now": classmethod(lambda cls, tz=None: NOW)}),
     )
 
-    _alternatives_row().runner(store=store, repo=REPO)
+    from devops_cli.roadmap.alternatives import AlternativesWriter
+
+    plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
 
     assert (
         [n for n in numbers if store.comments_on(n)],
@@ -3957,13 +3979,12 @@ def test_a_failed_check_and_a_check_skipped_because_the_body_changed_observe_no_
 def test_the_row_sends_both_gauges_for_a_round_that_checks_items(
     store: InMemoryRoadmapStore,
     web_key: None,
-    monkeypatch: pytest.MonkeyPatch,
+    cluster: Any,
     otlp: FakeCollector,
 ) -> None:
     for n in range(2):
         _item(store, f"Item {n}")
     _mark_checked(store, _item(store, "Checked"), days=2)
-    _answer_with(monkeypatch, _searching(AlternativesReply(reason=REASON, verdict=Verdict.NONE)))
 
     _alternatives_row().runner(store=store, repo=REPO)
 

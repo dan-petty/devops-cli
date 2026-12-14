@@ -38,7 +38,12 @@ from devops_cli.config.constants import (
 )
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions import ConfigurationError
-from devops_cli.github.app_installation import GitHubApp, installation_token_path
+from devops_cli.github.app_installation import (
+    GitHubApp,
+    installation_token_path,
+    row_token_permissions,
+)
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.lang import ERRORS, MESSAGES
 
 _APP_ID_KEY = "renovate.github_app_id"
@@ -63,17 +68,26 @@ class WrittenToken:
     expires_at: datetime
 
 
-def token_app(app: TokenApp, *, with_key: bool = True) -> GitHubApp:
+def token_app(
+    app: TokenApp,
+    *,
+    with_key: bool = True,
+    row: ServiceRow | None = None,
+    repo: str | None = None,
+) -> GitHubApp:
     """The installation of `app` from its settings, with its private key when `with_key`.
 
     Raises ConfigurationError naming each setting that is not set, and its variable. Without
-    `with_key`, as a dry run asks, no credential is read and the key is empty.
+    `with_key`, as a dry run asks, no credential is read and the key is empty. `row` and `repo`
+    apply only with `--app service` (#4573).
     """
     match app:
         case TokenApp.RENOVATE:
+            if row is not None or repo is not None:
+                raise ConfigurationError(MESSAGES.gh_app_token.service_only_options)
             return _renovate_app(with_key=with_key)
         case TokenApp.SERVICE:
-            return _service_app(with_key=with_key)
+            return _service_app(with_key=with_key, row=row, repo=repo)
         case _:
             assert_never(app)
 
@@ -112,19 +126,26 @@ def _renovate_app(*, with_key: bool) -> GitHubApp:
     )
 
 
-def _service_app(*, with_key: bool) -> GitHubApp:
-    """The Service App installation, whose token asks only for the read permissions (#8884).
+def _service_app(
+    *, with_key: bool, row: ServiceRow | None = None, repo: str | None = None
+) -> GitHubApp:
+    """The Service App installation, whose token asks for the read permissions or the permissions
+    of `row` (#8884, #4573).
 
     `configured_app` names each missing setting and refuses several owners with no owner in
     scope. It swaps the permissions for the drift set when `service.github_app.drift_check` is
-    true, so the read set is set again here. The token names no repository, so it covers each
-    repository of the installation.
+    true, so the requested permission set is set again here. When `repo` is given, the token is
+    scoped to that repository and the owner resolves its installation ID.
     """
     from devops_cli.config.env import env_var_for_option
     from devops_cli.config.settings import get_service_github_app_private_key, load_settings
     from devops_cli.github.app_installation import configured_app
 
-    app = configured_app(permissions=CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS)
+    permissions = (
+        row_token_permissions(row) if row is not None else CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS
+    )
+    owner = RepoRef(repo).path_parts[0] if repo else None
+    app = configured_app(permissions=permissions, owner=owner)
     private_key = ""
     if with_key:
         private_key = (get_service_github_app_private_key(load_settings()) or "").strip()
@@ -141,18 +162,27 @@ def _service_app(*, with_key: bool) -> GitHubApp:
     return replace(
         app,
         private_key=private_key,
-        permissions=CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS,
-        token_repository=None,
+        permissions=permissions,
+        token_repository=repo,
         key_source=_SERVICE_PRIVATE_KEY_KEY,
     )
 
 
-def app_token_plan(app: TokenApp, path: Path) -> tuple[str, list[PlannedRequest], list[str]]:
+def app_token_plan(
+    app: TokenApp,
+    path: Path,
+    *,
+    row: ServiceRow | None = None,
+    repo: str | None = None,
+) -> tuple[str, list[PlannedRequest], list[str]]:
     """The heading, the request and the notes of a dry run that writes the token of `app` to
     `path`. It sends nothing and reads no credential."""
-    github_app = token_app(app, with_key=False)
+    github_app = token_app(app, with_key=False, row=row, repo=repo)
     texts = MESSAGES.gh_app_token
-    body = json.dumps({"permissions": dict(github_app.permissions or {})}, indent=2)
+    payload: dict[str, object] = {"permissions": dict(github_app.permissions or {})}
+    if github_app.token_repository:
+        payload["repositories"] = [github_app.token_repository.rsplit("/", 1)[-1]]
+    body = json.dumps(payload, indent=2)
     target = f"{CONST_URL_GITHUB_API_BASE}{installation_token_path(github_app.installation_id)}"
     request = PlannedRequest("POST", target, stdin=body)
     notes = [
@@ -162,7 +192,13 @@ def app_token_plan(app: TokenApp, path: Path) -> tuple[str, list[PlannedRequest]
     return texts.plan_title.format(login=github_app.bot_login), [request], notes
 
 
-def write_app_token(app: TokenApp, path: Path) -> WrittenToken:
+def write_app_token(
+    app: TokenApp,
+    path: Path,
+    *,
+    row: ServiceRow | None = None,
+    repo: str | None = None,
+) -> WrittenToken:
     """Mint an installation token of `app` and write it to `path` with mode 0600.
 
     Raises ConfigurationError for a setting that is not set, GitHubUnauthenticatedError with
@@ -173,7 +209,7 @@ def write_app_token(app: TokenApp, path: Path) -> WrittenToken:
     from devops_cli.github.app_installation import mint_installation_token
     from devops_cli.output.file_writer import write_text_file
 
-    github_app = token_app(app)
+    github_app = token_app(app, row=row, repo=repo)
     try:
         token, expires_at = mint_installation_token(github_app)
     except GitHubUnauthenticatedError as exc:

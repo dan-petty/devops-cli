@@ -44,6 +44,8 @@ JOB_POD_SELECTOR_LABEL = "batch.kubernetes.io/job-name"
 WORKFLOW_POD_SELECTOR_LABEL = "workflows.argoproj.io/workflow"
 # The WorkflowTemplate of the stage unit (k8s/devops/workflowtemplate-stage.yaml).
 STAGE_WORKFLOW_TEMPLATE = "roadmap-stage"
+# The WorkflowTemplate of the per-item alternatives unit (#4573).
+ALTERNATIVES_WORKFLOW_TEMPLATE = "roadmap-alternatives"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -91,6 +93,7 @@ PLANNER_NAME_LABEL_VALUE = "devops-cli-planner-run"
 # The component of the runner and stage Jobs and of their pods: `roadmap-<row>` (ADR 0022).
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
+ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 # The components of the Jobs that run a model: they share the limit `roadmap.model_jobs` (#5027, #5028).
@@ -198,6 +201,70 @@ def stage_jobs_selector() -> dict[str, str]:
     them against `roadmap.stage.jobs`, and takes the Workflows of its repository by their owner and
     repository labels (#4559). It is the lock of the row."""
     return {COMPONENT_LABEL: STAGE_COMPONENT}
+
+
+def alternatives_job_name(repo: RepoRef, item: int, body_hash: str) -> str:
+    """The deterministic Workflow name for the alternatives check of `item` and `body_hash`:
+    `devops-cli-alternatives-<slug>-<item>-<10 hex>`, 63 characters at most (ADR 0022, #4573)."""
+    return repo.unit_name(ServiceRow.ALTERNATIVES, body_hash, item)
+
+
+def alternatives_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
+    """The ADR 0022 labels of the alternatives Workflow of `item` (#4573)."""
+    return {
+        COMPONENT_LABEL: ALTERNATIVES_COMPONENT,
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: repo.owner_label,
+        REPO_LABEL: repo.repo_label,
+        ITEM_LABEL: str(item),
+    }
+
+
+def alternatives_jobs_selector() -> dict[str, str]:
+    """The label that selects every `roadmap-alternatives` Workflow across repositories (#4573)."""
+    return {COMPONENT_LABEL: ALTERNATIVES_COMPONENT}
+
+
+def alternatives_workflow_arguments(repo: RepoRef, item: int) -> dict[str, str]:
+    """The parameters of WorkflowTemplate `roadmap-alternatives` for `item` (#4573)."""
+    owner, name = repo.path_parts
+    return {
+        "repo": repo.display,
+        "repository": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "lock": f"{owner}.{name}",
+        "item": str(item),
+    }
+
+
+def alternatives_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]:
+    """The Workflow `name` of the alternatives unit of `item` (#4573).
+
+    Its `spec` holds only `workflowTemplateRef` and `arguments`, as ValidatingAdmissionPolicy
+    `roadmap-service-workflows` requires.
+    """
+    arguments = alternatives_workflow_arguments(repo, item)
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {
+                JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+                **alternatives_job_labels(repo, item),
+            },
+            "annotations": {REPOSITORY_ANNOTATION: repo.key},
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": ALTERNATIVES_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
+    }
 
 
 def otel_instance_env(name: str) -> dict[str, str]:

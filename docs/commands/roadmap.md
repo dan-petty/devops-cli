@@ -85,6 +85,7 @@ devops roadmap alternatives [OPTIONS]
 |---|---|---|---|
 | `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
 | `--item` | `integer` | - | Specific issue number to check instead of selecting. Alternatives checks it when it is open, whoever opened it and whatever its status, even when its check is current. |
+| `--job-item` | `integer` | - | Issue number for a cluster alternatives pod. Checks the item only when the round selection returns it (with the round limits and no --item override). Without --source, makes a temporary depth-1 shallow clone at HEAD to read deployed inventory paths. |
 | `--limit` | `integer` | - | Maximum number of items to check in this run (default: roadmap.alternatives.first_pass_limit, 20, while an item has no check, and roadmap.alternatives.limit, 5, after). |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
 | `--plan` | `boolean` | - | Run the checks and print them, and write nothing. This is the default. |

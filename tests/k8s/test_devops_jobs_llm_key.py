@@ -21,6 +21,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "workflowtemplate-infra-drift.yaml",
     "workflowtemplate-project-review.yaml",
     "workflowtemplate-rag-ingest.yaml",
+    "workflowtemplate-roadmap-alternatives.yaml",
     "workflowtemplate-roadmap-brain.yaml",
     "workflowtemplate-roadmap-docs.yaml",
     "workflowtemplate-roadmap-resolve.yaml",
