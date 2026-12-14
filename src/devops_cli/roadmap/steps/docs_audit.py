@@ -67,6 +67,7 @@ from devops_cli.roadmap.steps.docs_audit_claims import collect_claim_groups
 from devops_cli.security.sanitizer import mask_secrets
 
 _JOB_NAME: Final[str] = "docs-audit"
+_PUSH_INPUT_KEY: Final[str] = "push"
 # The folder of the clone in the work folder: a temporary folder for one run, `work/` of the run
 # folder on the phases.
 _CLONE_DIRNAME: Final[str] = "repo"
@@ -201,8 +202,8 @@ def matches_docs_globs(paths: Sequence[str]) -> bool:
     return any(PurePosixPath(path).full_match(pattern) for path in paths for pattern in globs)
 
 
-def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
-    """Return the runner Job unit for a scoped `docs-audit` run of `repo` (#5159)."""
+def docs_audit_unit(repo: str) -> RunnerUnit:
+    """Return the runner Job unit for a scoped `docs-audit` run of `repo` (#5159, #9523)."""
     ref = RepoRef(repo)
     return RunnerUnit(
         row=ServiceRow.DOCS_AUDIT,
@@ -210,18 +211,18 @@ def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
         item=0,
         args=("roadmap", "step", "docs-audit", "--repo", repo, "--confirm"),
         size=runner_size(ServiceRow.DOCS_AUDIT),
-        name=ref.unit_name(ServiceRow.DOCS_AUDIT, head or "push"),
+        name=ref.unit_name(ServiceRow.DOCS_AUDIT, _PUSH_INPUT_KEY),
         deadline=7200,
     )
 
 
-def launch_docs_audit(repo: str, *, head: str = "push", jobs: Any = None) -> str:
-    """Launch one `devops-cli-runner` Job for `ServiceRow.DOCS_AUDIT`; return its Job name (#5159)."""
+def launch_docs_audit(repo: str, *, jobs: Any = None) -> str:
+    """Launch one `devops-cli-runner` Job for `ServiceRow.DOCS_AUDIT`; return its Job name (#5159, #9523)."""
     from devops_cli.exceptions.k8s import ClusterJobExistsError
     from devops_cli.k8s.cluster_job_api import ClusterJobs
     from devops_cli.roadmap.job_launcher import launch
 
-    unit = docs_audit_unit(repo, head=head)
+    unit = docs_audit_unit(repo)
     api = jobs or ClusterJobs()
     try:
         return launch(api, unit)

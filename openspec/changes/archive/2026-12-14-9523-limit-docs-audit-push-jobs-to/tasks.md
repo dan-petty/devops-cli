@@ -11,7 +11,7 @@ Changes: `src/devops_cli/roadmap/steps/docs_audit.py`,
 `tests/roadmap/steps/test_roadmap_step_docs_audit.py`,
 `tests/server/test_server_docs_audit_push.py`, `tests/roadmap/test_roadmap_job_probe.py`.
 
-- [ ] 1.1 Add the failing tests. In `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, import
+- [x] 1.1 Add the failing tests. In `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, import
   `RepoRef` and `ServiceRow` from `devops_cli.github.repo_ref`, and assert that
   `docs_audit_module.docs_audit_unit(REPO).name` equals
   `RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")`, and that
@@ -31,7 +31,7 @@ Changes: `src/devops_cli/roadmap/steps/docs_audit.py`,
   `devops-cli-docs-audit-`. This test fails until task 1.2 gives the probe unit its own name,
   because `docs_audit_unit(repo)` alone gives the push Job name.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/server/test_server_docs_audit_push.py tests/roadmap/test_roadmap_job_probe.py`
-- [ ] 1.2 Add `_PUSH_INPUT_KEY: Final[str] = "push"` near `_JOB_NAME` in
+- [x] 1.2 Add `_PUSH_INPUT_KEY: Final[str] = "push"` near `_JOB_NAME` in
   `src/devops_cli/roadmap/steps/docs_audit.py`. Change `docs_audit_unit` to
   `docs_audit_unit(repo: str)` and set `name=ref.unit_name(ServiceRow.DOCS_AUDIT,
   _PUSH_INPUT_KEY)`. Change `launch_docs_audit` to `launch_docs_audit(repo: str, *, jobs: Any =
@@ -47,18 +47,18 @@ Changes: `src/devops_cli/roadmap/steps/docs_audit.py`,
 Kind: documents. Reads: `docs/ROUTINE_TASKS.md`, `docs/CLUSTER.md`. Changes:
 `docs/ROUTINE_TASKS.md`, `docs/CLUSTER.md`.
 
-- [ ] 2.1 In section 6 "Scheduled Docs Audit & Pages Health Workflows" of
+- [x] 2.1 In section 6 "Scheduled Docs Audit & Pages Health Workflows" of
   `docs/ROUTINE_TASKS.md`, state that the webhook starts a docs-audit Job only when no Job of the
   repository exists, because the Job name depends on the repository alone, and that the weekly
   CronWorkflow covers a skipped push. Keep the `--confirm` sentence.
   - Verification: `$ uv run devops docs check`
-- [ ] 2.2 In **A lost run** of `docs/CLUSTER.md` (Runner Jobs), replace "`docs-audit` runs again on
+- [x] 2.2 In **A lost run** of `docs/CLUSTER.md` (Runner Jobs), replace "`docs-audit` runs again on
   the next push to the docs, or in the weekly CronWorkflow `roadmap-docs-audit`" with text that
   says: a lost `docs-audit` Job keeps its name for 24 h (`ttlSecondsAfterFinished: 86400`), so
   the next push gets a new Job only when the Job is gone, and the weekly CronWorkflow
   `roadmap-docs-audit` is the sooner path. Keep the sentence on mode `plan`.
   - Verification: `$ uv run devops docs check`
-- [ ] 2.3 Apply the MODIFIED requirement in
+- [x] 2.3 Apply the MODIFIED requirement in
   `specs/roadmap-implement-runner/spec.md` of this change: the scenario "The rows that start a
   new Job" names `docs-audit` by the weekly CronWorkflow, or by the next push after the Job is
   gone. The scenario then matches task 2.2.
