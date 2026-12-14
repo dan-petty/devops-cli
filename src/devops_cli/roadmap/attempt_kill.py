@@ -29,10 +29,11 @@ kill outside an attempt. The failure classifier reads 143 as `timeout`.
 `AttemptKilled` unwinds the `run_subprocess` call of the main thread, which stops the child of that
 call and its tree (#8401). The children that worker threads started, such as the sync tools of
 pydantic-ai, keep running then. So the handler stops each child that the process seam recorded,
-through the loaded seam module, before it raises (#8514). The handler sets the default action
-first, so a second SIGTERM ends the process at once. The attempt path refuses no new child: after a
-kill of class `deadline` the stage prepare phase checks in through `gh`. A worker thread can start a
-child after the stop, and the pod stop ends that child.
+through the loaded seam module, before it raises (#8514). The stop takes no lock, so it also
+runs when the signal comes while the main thread writes the registry of the children (#9818). The
+handler sets the default action first, so a second SIGTERM ends the process at once. The attempt
+path refuses no new child: after a kill of class `deadline` the stage prepare phase checks in
+through `gh`. A worker thread can start a child after the stop, and the pod stop ends that child.
 """
 
 from __future__ import annotations
