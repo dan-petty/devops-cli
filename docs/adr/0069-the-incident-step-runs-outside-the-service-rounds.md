@@ -64,3 +64,4 @@ Chosen option: "A CronJob that runs the step with no shared state", because the 
 2026-12-12: Amends ADR 0047, section Request budget and replicas (#9469).
 2026-12-12: Fact out of date: an open incident issue with no assignee also gets the login of `roadmap.incident.commander` on the next page of its class (#9613).
 2026-12-12: Fact out of date: a repeat on an open incident issue with no assignee also adds 1 assignee check and 1 assignee write (#9613).
+2026-12-14: Fact out of date: the token of the step asks for CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS, not the permissions of the Service (#9554).

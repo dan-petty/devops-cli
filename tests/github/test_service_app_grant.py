@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
@@ -60,10 +61,10 @@ def _baseline_permissions() -> dict[str, str]:
     return required_installation_permissions()
 
 
-def test_permission_sets_hold_nine_mappings_with_reader_and_pages_sets() -> None:
-    """The check tuple holds ROW_TOKEN_PERMISSIONS and the eight sets that the Service App mints,
-    with the read set of the roadmap-resolve init container (#8884) and the set of the
-    pages-health step (#8889)."""
+def test_permission_sets_hold_ten_mappings_with_reader_pages_and_incident_sets() -> None:
+    """The check tuple holds ROW_TOKEN_PERMISSIONS and the nine sets that the Service App mints,
+    with the read set of the roadmap-resolve init container (#8884), the set of the
+    pages-health step (#8889), and the set of the incident step (#9554)."""
     from devops_cli.github.app_installation import SERVICE_PERMISSION_SETS
 
     mappings = [mapping for _, mapping in SERVICE_PERMISSION_SETS]
@@ -77,8 +78,9 @@ def test_permission_sets_hold_nine_mappings_with_reader_and_pages_sets() -> None
         CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS,
         CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
+        CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
     ]
-    assert len(mappings) == 9
+    assert len(mappings) == 10
     assert all(m is e for m, e in zip(mappings, expected, strict=True))
 
 

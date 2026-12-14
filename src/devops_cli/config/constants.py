@@ -1816,6 +1816,14 @@ CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
     "pages": "read",
     "pull_requests": "read",
 }
+# What the token of the incident step asks for (#9554): releases and k8s/ commits plus issue POST
+# label/assignee preservation (Contents write), incident issue search, open, comment and assignee
+# calls (Issues write), and repository metadata (Metadata read).
+CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+}
 
 
 def publish_token_permissions(*, workflows: bool = False) -> dict[str, str]:
