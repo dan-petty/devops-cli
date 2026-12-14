@@ -156,7 +156,7 @@ _OWNER_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
     (
         "releases",
         re.compile(
-            r"\b(?:release-now|cut\s+a\s+release|trigger\s+(?:a\s+)?release|release\s+workflow"
+            r"\b(?:cut\s+a\s+release|trigger\s+(?:a\s+)?release|release\s+workflow"
             r"|(?:create|creates|publish|publishes|cut|cuts)\s+(?:a\s+|the\s+)?(?:github\s+)?release"
             r"|push\s+(?:a\s+|the\s+)?release\s+tag"
             r"|merge\s+(?:a\s+|the\s+)?release\s+(?:pull\s+request|pr)"

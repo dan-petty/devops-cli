@@ -80,6 +80,10 @@ With `enable-feature: created-timestamp-zero-ingestion` in
 zero-value sample at the start
 time of each new stream, so `increase()` counts its first value. A zero sample older than
 the last sample of its series is refused. The `/metrics` scrape gets no such sample.
+A devops process in a cluster pod writes a zero sample of each label set of
+`devops_cli_command_total` before its first count (`prime_counter`, #5210, #6425),
+because a command counts at the end of its process and that count is the first point of
+its stream; a command on a workstation keeps its one point.
 
 The Service starts each label set of its counters at zero (#3495), and disables
 `_created` series at start through `prometheus_client.disable_created_metrics()`
@@ -209,6 +213,7 @@ writes by name.
 | `devops_cli_roadmap_items` | Gauge | `1` | Open roadmap items counted by repo and phase, from the listing snapshot. A label set that goes away gets 0 once. |
 | `devops_cli_roadmap_stalled_items` | Gauge | `1` | Stalled open roadmap items counted by repo and phase. An item is stalled when its phase age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker is never stalled. A Ready or Planned item that neither the stage row nor the implement row selects is parked and is not stalled. |
 | `devops_cli_roadmap_parked_items` | Gauge | `1` | Parked open roadmap items counted by repo and phase. A parked item is one that neither the stage row nor the implement row takes: it is Ready or Planned, and the stage filter and the implement filter of the settings select it for neither row. No row can move it, so it is not stalled. A label set that goes away gets 0 once. |
+| `devops_cli_roadmap_aging_items` | Gauge | `1` | Open roadmap items whose age from creation is above the 7-day completed-issue lead time p85, counted by repo and phase. Omitted when the last 7 days hold no completed issue. |
 | `devops_cli_roadmap_issue_branches` | Gauge | `1` | Branches of origin that name one issue, by repo and issue: the cleanup row counts each branch of the form type/number-slug. A count above 1 means two branches hold the issue. A series that goes away gets 0 once. |
 | `devops_cli_roadmap_claim_age_seconds` | Gauge | `s` | Age of the oldest claim on an open roadmap item, by repo. The age is the time since the owner label was set. Zero when no open item holds a claim. |
 | `devops_cli_roadmap_claims` | Gauge | `1` | Open roadmap items counted by repo and claimant kind (`service`, `agent` or `human`). Each round sends 0 for a kind that holds no open item, so the count stays current. |

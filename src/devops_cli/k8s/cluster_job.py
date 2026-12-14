@@ -5,10 +5,13 @@ keys of the `devops-cli` Secret, the config and the volumes. A Job made from it 
 container's args, its name, its labels and some environment values, so it passes the namespace's
 `restricted` Pod Security and cannot drift from git. Three CronJobs are templates: `devops-cli`
 for any command, `devops-cli-runner` for the implement job (#2667) and the fix-checks unit
-(#5027), and `roadmap-stage` for the stage job of one item (#5483). The stage Job carries the
-labels of ADR 0022: the component `roadmap-stage`, the owner, the repository and the item. Only
-the implement Job of the runner template carries the label `implement-repo`, which the implement
-lock lists.
+(#5027), and `devops-cli-planner-run` for the planner run (#4003). Only the implement Job of the
+runner template carries the label `implement-repo`, which the implement lock lists.
+
+The stage unit of one item is no Job (#6594, ADR 0052): it is an Argo Workflow of WorkflowTemplate
+`roadmap-stage`. `stage_workflow` builds it with the name, the labels of ADR 0022 (the component
+`roadmap-stage`, the owner, the repository and the item), the annotations and the arguments, and
+nothing else in its `spec` but the reference to the template. The template keeps the pod in git.
 """
 
 from __future__ import annotations
@@ -23,10 +26,7 @@ from enum import StrEnum
 from typing import Any
 
 from devops_cli.config.constants import (
-    CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING,
     CONST_ROADMAP_IMPLEMENT_JOB_LABEL,
-    CONST_ROADMAP_STAGE_JOB_DEADLINE_SETTING,
-    CONST_ROADMAP_STAGE_JOB_SETTING,
     CONST_RUNNER_PHASE_AGENT,
     CONST_RUNNER_PHASE_PREPARE,
     CONST_RUNNER_PHASE_PUBLISH,
@@ -40,6 +40,10 @@ JOB_NAME_LABEL = "app.kubernetes.io/name"
 JOB_NAME_LABEL_VALUE = "devops-cli-job"
 # Set on every pod by the Job controller.
 JOB_POD_SELECTOR_LABEL = "batch.kubernetes.io/job-name"
+# Set on every pod by the Argo controller, with the name of its Workflow as the value.
+WORKFLOW_POD_SELECTOR_LABEL = "workflows.argoproj.io/workflow"
+# The WorkflowTemplate of the stage unit (k8s/devops/workflowtemplate-stage.yaml).
+STAGE_WORKFLOW_TEMPLATE = "roadmap-stage"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -76,7 +80,6 @@ _PHASE_INITS = (CONST_RUNNER_PHASE_PREPARE, CONST_RUNNER_PHASE_AGENT)
 
 DEFAULT_TEMPLATE = JobTemplate(cronjob="devops-cli", container="devops-cli")
 RUNNER_TEMPLATE = JobTemplate(cronjob="devops-cli-runner", container="runner")
-STAGE_TEMPLATE = JobTemplate(cronjob="roadmap-stage", container="stage")
 PLANNER_TEMPLATE = JobTemplate(cronjob="devops-cli-planner-run", container="runner")
 # The Job of `devops k8s valkey-roadmap-check`, which runs the store rows in namespace devops as
 # the ACL users router, sweep and metrics (#9468). `TemplateName` has no member for it, so
@@ -98,12 +101,14 @@ MODEL_COMPONENTS = frozenset(
 # container mounts Secret `infra-ssh-key`, and only their pod carries the SSH egress label. The key
 # stays out of the shared CronJob, so the `agent` of every other row never holds it.
 INFRA_SSH_ROWS = frozenset({ServiceRow.INFRA_PLAN, ServiceRow.INFRA_APPLY})
-# The Secret, the volume and the mount path of the infra SSH key: the same as the infra-drift
-# Workflow uses (#9286).
+# The Secret, the writable `.ssh` emptyDir, and the key subPath of the infra SSH key: the same
+# layout the infra-drift Workflow uses (#9286, #9624).
 INFRA_SSH_SECRET = "infra-ssh-key"  # nosec B105 # the name of the Secret, not a value; nothing here is a credential
 INFRA_SSH_VOLUME = "infra-ssh-key"
+INFRA_SSH_DIR_VOLUME = "ssh-dir"
 INFRA_SSH_MOUNT_PATH = "/home/devops/.ssh"
-INFRA_SSH_KEY_FILE = f"{INFRA_SSH_MOUNT_PATH}/id_ed25519"
+INFRA_SSH_KEY_NAME = "id_ed25519"
+INFRA_SSH_KEY_FILE = f"{INFRA_SSH_MOUNT_PATH}/{INFRA_SSH_KEY_NAME}"
 INFRA_SSH_KEY_VARIABLE = "ANSIBLE_SSH_PRIVATE_KEY_FILE"
 # The pod label of the SSH egress of an infra row: NetworkPolicy `runner-infra-ssh-egress` selects
 # it, and no other pod carries it (#9286).
@@ -116,14 +121,12 @@ class TemplateName(StrEnum):
 
     DEFAULT = "default"
     RUNNER = "runner"
-    STAGE = "stage"
 
     @property
     def template(self) -> JobTemplate:
         return {
             TemplateName.DEFAULT: DEFAULT_TEMPLATE,
             TemplateName.RUNNER: RUNNER_TEMPLATE,
-            TemplateName.STAGE: STAGE_TEMPLATE,
         }[self]
 
 
@@ -164,15 +167,15 @@ def runner_job_labels(repo: RepoRef, item: int | None = None) -> dict[str, str]:
 
 
 def stage_job_name(repo: RepoRef, item: int, plan_key: str) -> str:
-    """The name of the stage Job of `item` for the plan input `plan_key`, such as the hash of the
-    text of the item: `devops-cli-stage-<slug>-<item>-<10 hex>`, 63 characters at most. The same
-    inputs give the same name, so a second create of the Job gets 409 (ADR 0022)."""
+    """The name of the stage Workflow of `item` for the plan input `plan_key`, such as the hash of
+    the text of the item: `devops-cli-stage-<slug>-<item>-<10 hex>`, 63 characters at most. The
+    same inputs give the same name, so a second create of the Workflow gets 409 (ADR 0022)."""
     return repo.unit_name(ServiceRow.STAGE, plan_key, item)
 
 
 def stage_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
-    """The labels of the stage Job of `item` and of its pod: the component, part-of, managed-by,
-    owner, repository and item."""
+    """The labels of the stage Workflow of `item`: the component, part-of, managed-by, owner,
+    repository and item."""
     return {
         COMPONENT_LABEL: STAGE_COMPONENT,
         PART_OF_LABEL: PART_OF_LABEL_VALUE,
@@ -184,16 +187,16 @@ def stage_job_labels(repo: RepoRef, item: int) -> dict[str, str]:
 
 
 def stage_job_annotations(branch: str, worktree: str) -> dict[str, str]:
-    """The annotations of the stage Job of an item and of its pod: the branch of the item and the
-    clone path of the round that submits the Job (#4621)."""
+    """The annotations of the stage Workflow of an item: the branch of the item and the clone path
+    of the round that submits it (#4621)."""
     return {BRANCH_ANNOTATION: branch, WORKTREE_ANNOTATION: worktree}
 
 
 def stage_jobs_selector() -> dict[str, str]:
-    """The label that selects each stage Job of every repository and no other Job: the component
-    of `stage_job_labels`. The stage row of the Service lists its Jobs by it, counts them against
-    `roadmap.stage.jobs`, and takes the Jobs of its repository by their owner and repository labels
-    (#4559)."""
+    """The label that selects each stage Workflow of every repository and no other unit: the
+    component of `stage_job_labels`. The stage row of the Service lists its Workflows by it, counts
+    them against `roadmap.stage.jobs`, and takes the Workflows of its repository by their owner and
+    repository labels (#4559). It is the lock of the row."""
     return {COMPONENT_LABEL: STAGE_COMPONENT}
 
 
@@ -203,19 +206,63 @@ def otel_instance_env(name: str) -> dict[str, str]:
     return {"OTEL_RESOURCE_ATTRIBUTES": f"service.instance.id={name}"}
 
 
-def stage_job_env(repo: RepoRef, name: str, deadline: datetime) -> dict[str, str]:
-    """The plain environment values of the stage Job `name`: the repository of its GitHub token,
-    the name of the Job, the time at which the deadline of the Job ends, and a distinct
-    `service.instance.id` equal to `name`. The admission policy refuses `valueFrom` but for the
-    keys of the Secret, so these values are plain."""
-    from devops_cli.config.env import setting_variables
-
-    variables = setting_variables()
+def stage_workflow_arguments(
+    repo: RepoRef, item: int, *, deadline: datetime, branch: str, worktree: str
+) -> dict[str, str]:
+    """The parameters of WorkflowTemplate `roadmap-stage` for `item`: the repository as GitHub
+    spells it (the one value of `--repo` and of the repository of the token), its key, its owner
+    and repository labels, the casefolded `<owner>.<name>` of the mutex name (ADR 0022 section 4),
+    the item, the end of the deadline of the check-out, the branch and the clone path. A parameter
+    goes only into args, env values, labels, annotations and the name of the mutex of the template.
+    """
+    owner, name = repo.path_parts
     return {
-        variables[CONST_GITHUB_APP_TOKEN_REPOSITORY_SETTING]: repo.display,
-        variables[CONST_ROADMAP_STAGE_JOB_SETTING]: name,
-        variables[CONST_ROADMAP_STAGE_JOB_DEADLINE_SETTING]: deadline.astimezone(UTC).isoformat(),
-        **otel_instance_env(name),
+        "repo": repo.display,
+        "repository": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "lock": f"{owner}.{name}",
+        "item": str(item),
+        "deadline": deadline.astimezone(UTC).isoformat(),
+        "branch": branch,
+        "worktree": worktree,
+    }
+
+
+def stage_workflow(
+    repo: RepoRef,
+    item: int,
+    name: str,
+    *,
+    deadline: datetime,
+    branch: str,
+    worktree: str,
+) -> dict[str, Any]:
+    """The Workflow `name` of the stage unit of `item`. Its `spec` holds only the reference to
+    WorkflowTemplate `roadmap-stage` and the arguments, as the admission policy
+    `roadmap-service-workflows` allows. The labels of ADR 0022 and the annotations of the unit
+    are in its metadata."""
+    arguments = stage_workflow_arguments(
+        repo, item, deadline=deadline, branch=branch, worktree=worktree
+    )
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, **stage_job_labels(repo, item)},
+            "annotations": {
+                REPOSITORY_ANNOTATION: repo.key,
+                **stage_job_annotations(branch, worktree),
+            },
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": STAGE_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
     }
 
 
@@ -327,19 +374,32 @@ def _row_labels(determined_row: str | None, template: JobTemplate) -> dict[str, 
 
 
 def _with_infra_key(pod_spec: dict[str, Any], template: JobTemplate) -> None:
-    """Add the infra SSH key to a pod spec of an infra row (#9286): Secret `infra-ssh-key` with mode
-    0400, which is optional, mounted read only at `/home/devops/.ssh` in `agent`, and the path of
-    the key file in `ANSIBLE_SSH_PRIVATE_KEY_FILE` on `agent`. `prepare` and `publish` hold the App
-    key, so neither mounts it."""
-    pod_spec.setdefault("volumes", []).append(
-        {
-            "name": INFRA_SSH_VOLUME,
-            "secret": {"secretName": INFRA_SSH_SECRET, "defaultMode": 0o400, "optional": True},
-        }
+    """Add the writable `.ssh` directory and infra SSH key to a pod spec of an infra row (#9286,
+    #9624): an `emptyDir` volume `ssh-dir` mounted writable at `/home/devops/.ssh`, Secret
+    `infra-ssh-key` with mode 0400 (optional) mounted read-only as `subPath: id_ed25519` at
+    `/home/devops/.ssh/id_ed25519` in `agent`, and the path of the key file in
+    `ANSIBLE_SSH_PRIVATE_KEY_FILE` on `agent`. `prepare` and `publish` hold the App key, so neither
+    mounts them."""
+    pod_spec.setdefault("volumes", []).extend(
+        [
+            {"name": INFRA_SSH_DIR_VOLUME, "emptyDir": {}},
+            {
+                "name": INFRA_SSH_VOLUME,
+                "secret": {"secretName": INFRA_SSH_SECRET, "defaultMode": 0o400, "optional": True},
+            },
+        ]
     )
     agent = template_container(pod_spec, template, CONST_RUNNER_PHASE_AGENT)
-    agent.setdefault("volumeMounts", []).append(
-        {"name": INFRA_SSH_VOLUME, "mountPath": INFRA_SSH_MOUNT_PATH, "readOnly": True}
+    agent.setdefault("volumeMounts", []).extend(
+        [
+            {"name": INFRA_SSH_DIR_VOLUME, "mountPath": INFRA_SSH_MOUNT_PATH},
+            {
+                "name": INFRA_SSH_VOLUME,
+                "mountPath": INFRA_SSH_KEY_FILE,
+                "subPath": INFRA_SSH_KEY_NAME,
+                "readOnly": True,
+            },
+        ]
     )
     _with_env(agent, {INFRA_SSH_KEY_VARIABLE: INFRA_SSH_KEY_FILE})
 
@@ -378,11 +438,7 @@ def build_job(
     extra_labels: dict[str, str] = {}
     extra_annotations: dict[str, str] = {}
 
-    determined_row = row or (
-        ServiceRow.IMPLEMENT.value
-        if template == RUNNER_TEMPLATE
-        else (ServiceRow.STAGE.value if template == STAGE_TEMPLATE else None)
-    )
+    determined_row = row or (ServiceRow.IMPLEMENT.value if template == RUNNER_TEMPLATE else None)
     if repo is not None:
         repo_ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
         extra_labels[OWNER_LABEL] = repo_ref.owner_label

@@ -73,9 +73,12 @@ def _json(result: Result) -> dict[str, Any]:
 
 
 @pytest.fixture
-def brain(roadmap_state_valkey: ValkeyCacheTier) -> BrainIndex:
+def brain(roadmap_state_valkey: ValkeyCacheTier) -> Any:
     """The brain index of `REPO` over the tier of the roadmap state that the fake installs."""
-    return BrainIndex(roadmap_state_valkey, RepoRef(REPO))
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    with repo_scope(REPO):
+        yield BrainIndex(roadmap_state_valkey, RepoRef(REPO))
 
 
 @pytest.fixture
@@ -167,10 +170,15 @@ def test_brain_search_keeps_the_entry_of_another_repository_out(
 ) -> None:
     """The store holds an entry under the key of `other/repo` and one under the key of
     `acme/widgets`: the search of `acme/widgets` gives its own entry only."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
     BrainIndex(roadmap_state_valkey, RepoRef(OTHER)).write(_entry(7), Related())
     BrainIndex(roadmap_state_valkey, RepoRef(REPO)).write(_entry(3), Related())
 
-    result = CliRunner().invoke(app, ["brain", "search", "token budget", "--json", "--repo", REPO])
+    with repo_scope(REPO):
+        result = CliRunner().invoke(
+            app, ["brain", "search", "token budget", "--json", "--repo", REPO]
+        )
 
     assert [record["number"] for record in json.loads(result.stdout)["records"]] == [3]
 

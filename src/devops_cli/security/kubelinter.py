@@ -105,6 +105,13 @@ def parse_kubelinter_json(data: dict[str, Any], target_path: str = "") -> list[F
     return [_finding_from_report(report, target_path) for report in data.get("Reports") or []]
 
 
+def _data_folder_pattern(target: Path) -> tuple[str, ...] | None:
+    """The `**` pattern of the `.data` folder of a folder target, or None for a file target, which
+    kube-linter reads alone (#9856)."""
+    path = Path(target)
+    return (str(path / ".data" / "**"),) if path.is_dir() else None
+
+
 class KubelinterScanner(BaseSecurityScanner):
     """Declarative security scanner adapter for Red Hat Kube-linter."""
 
@@ -119,12 +126,15 @@ class KubelinterScanner(BaseSecurityScanner):
     def build_command(self, target_path: Path, **kwargs: Any) -> list[str]:
         """Build argument command list for invoking Kube-linter. The scan's `config` names the
         config file that kube-linter reads, when the caller gives one, and `require_objects`
-        fails a target with no Kubernetes object."""
+        fails a target with no Kubernetes object. A folder target gives the tool the `**` pattern
+        of its `.data` folder, so that its walk skips the gitignored agent worktrees there; a file
+        target gives no pattern, because kube-linter reads a named file alone (#9856)."""
         target_abs = target_path.resolve() if target_path.exists() else target_path
         return build_kubelinter_cmd(
             target_abs,
             config=kwargs.get("config"),
             require_objects=kwargs.get("require_objects", False),
+            ignore_paths=_data_folder_pattern(target_abs),
         )
 
     def parse_output(self, data: Any, target_path: Path) -> list[Finding]:

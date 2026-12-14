@@ -57,6 +57,7 @@ _A, _B, _C, _D, _E = (letter * 64 for letter in "abcde")
 _PROPOSAL: dict[str, Any] = {
     "type": "type/bug",
     "type_reason": "the code is wrong.",
+    "priority_facts": [],
     "priority": "P2-Medium",
     "priority_reason": "it is not urgent.",
     "value": "Medium",

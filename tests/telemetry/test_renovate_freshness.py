@@ -261,6 +261,29 @@ def test_telemetry_freshness_missing_or_invalid_report_exits_one_with_no_gauge(
     assert (res_no_report.exit_code, _sample_map(otlp)) == (1, {})
 
 
+def test_the_span_of_a_missing_report_names_the_report_option(
+    cli: Callable[..., Any],
+    otlp: FakeCollector,
+) -> None:
+    """Calling freshness without --report fails with ValidationError on both spans."""
+    result = cli("telemetry", "freshness")
+
+    spans = {span.name: span for span in otlp.spans}
+    assert result.exit_code == 1
+    assert "--report is required." in result.output
+    assert [
+        (
+            name,
+            spans[name].attributes.get("error.type"),
+            spans[name].attributes.get("error.message"),
+        )
+        for name in ("cli.telemetry-freshness-cmd", "cli.telemetry")
+    ] == [
+        ("cli.telemetry-freshness-cmd", "ValidationError", "--report is required."),
+        ("cli.telemetry", "ValidationError", None),
+    ]
+
+
 def test_telemetry_freshness_handles_malformed_inputs_and_edge_timestamps(
     tmp_path: Path,
     cli: Callable[..., Any],

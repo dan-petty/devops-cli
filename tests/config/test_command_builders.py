@@ -117,6 +117,21 @@ def test_command_builders() -> None:
     ]
 
 
+def test_the_kube_linter_command_builder_passes_each_ignore_pattern() -> None:
+    """The builder gives kube-linter one `--ignore-paths` for each pattern of its caller, and no
+    option when the caller gives none (#9856)."""
+    lint = [BIN_KUBELINTER, "lint", "k8s", "--format", "json"]
+    assert (
+        build_kubelinter_cmd("k8s", ignore_paths=["/srv/tree/k8s/.data/**"]),
+        build_kubelinter_cmd("k8s", ignore_paths=["/a/**", "/b/**"]),
+        build_kubelinter_cmd("k8s"),
+    ) == (
+        [*lint, "--ignore-paths", "/srv/tree/k8s/.data/**"],
+        [*lint, "--ignore-paths", "/a/**", "--ignore-paths", "/b/**"],
+        lint,
+    )
+
+
 def test_build_trivy_scan_cmd_config_skips_third_party_and_fixture_dirs() -> None:
     """A `config` scan skips `.venv`, `**/.venv`, `**/node_modules`, and `tests/fixtures` once (#5790)."""
     cmd = build_trivy_scan_cmd(Path("."), "config")

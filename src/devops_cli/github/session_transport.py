@@ -505,6 +505,9 @@ class SessionGitHubAPI(GitHubAPI):
         """One request to `url`, on behalf of `path` (and its `page`): the decoded answer and the
         `rel="next"` link GitHub sent with it, or the error the classifier names. A GET's answer
         is a copy of the one stored for its next conditional request."""
+        from devops_cli.github.api_guard import require_preview_write_allowed
+
+        require_preview_write_allowed(method, path, body=body)
         token_reset = _OVERRIDE_BEARER_TOKEN.set(token) if token is not None else None
         try:
             answer, more, _ = await self._make_request(

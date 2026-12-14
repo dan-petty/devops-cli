@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.commands.telemetry import app
@@ -148,3 +149,37 @@ def test_usage_errors_loki_url_option_wins_over_setting(
         0,
         ["http://192.0.2.10:3100/loki/api/v1/query_range"],
     )
+
+
+def test_the_span_of_a_connect_failure_names_the_collector(
+    cli: Any, otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the collector does not answer, connect fails with TelemetryError on both spans."""
+    from devops_cli.telemetry import collector as collector_mod
+    from devops_cli.telemetry.tracer import OTelTelemetryClient
+
+    endpoint = "http://collector.example.com:4318"
+    expected_message = f"The collector at {endpoint} does not answer: HTTP 503 Service Unavailable"
+    monkeypatch.setattr(collector_mod, "collector_endpoint", lambda *_args, **_kwargs: endpoint)
+    monkeypatch.setattr(
+        OTelTelemetryClient,
+        "test_connection",
+        lambda _self, **_kwargs: (False, "HTTP 503 Service Unavailable", 0.0),
+    )
+
+    result = cli("telemetry", "connect")
+
+    spans = {span.name: span for span in otlp.spans}
+    assert result.exit_code == 1
+    assert expected_message in result.output
+    assert [
+        (
+            name,
+            spans[name].attributes.get("error.type"),
+            spans[name].attributes.get("error.message"),
+        )
+        for name in ("cli.telemetry-connect-cmd", "cli.telemetry")
+    ] == [
+        ("cli.telemetry-connect-cmd", "TelemetryError", expected_message),
+        ("cli.telemetry", "TelemetryError", None),
+    ]

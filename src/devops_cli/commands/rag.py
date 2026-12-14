@@ -833,9 +833,13 @@ def _render_ingest_results(
             r.branch or "-",
             r.head[:8] if r.head else "-",
             r.visibility or "public",
-            "[status.ok]indexed[/status.ok]"
-            if r.success
-            else "[status.error]failed[/status.error]",
+            "[muted]unchanged[/muted]"
+            if r.success and r.skipped
+            else (
+                "[status.ok]indexed[/status.ok]"
+                if r.success
+                else "[status.error]failed[/status.error]"
+            ),
         ]
         for r in results
     ]

@@ -37,7 +37,7 @@ jobs:
           packages: devops-cli/devcontainer,devops-cli/service,devops-cli/runner,devops-cli/mcp-server
           delete-untagged: true
           delete-tags: sha256-*
-          exclude-tags: latest,buildcache,v*
+          exclude-tags: latest,buildcache,buildcache-cli,v*
           # The release pushes its image by digest and tags it only after the smoke test, so a
           # young untagged digest may be a release in progress (#1895).
           older-than: 30 days

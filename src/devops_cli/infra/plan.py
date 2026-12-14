@@ -82,6 +82,7 @@ from devops_cli.infra.ansible_facts import (
     read_inventory,
     read_play_hosts,
 )
+from devops_cli.infra.host_keys import write_known_hosts
 from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.onboard import OnboardTarget
 from devops_cli.infra.repo_content import find_collection_requirements
@@ -686,6 +687,7 @@ def _run(
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),
     )
+    write_known_hosts(inventory, offline_group=ansible.offline_group)
     write_runner_settings(folder)
     outcome = run.run(pattern, host_order=host_order)
     status, error = plan_outcome(outcome.hosts, outcome.status, outcome.returncode, outcome.detail)

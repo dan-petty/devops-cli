@@ -12,13 +12,6 @@ The step `Enable auto-merge on the release pull request` SHALL use the release A
 - **WHEN** a push to `main` updates the release pull request
 - **THEN** the live check `devops gh api repos/:owner/:repo/pulls/<number> --jq .auto_merge.enabled_by.login` gives the login of the release App
 
-### Requirement: The urgent-fix rule is declared and documented
-`.github/labels.yml` SHALL declare the labels `release-now` and `scope/security`, and `RELEASE_CYCLE.md` SHALL name `release-now`, `priority/p0-critical`, `scope/security` and `priority/p1-high` in its rule.
-
-#### Scenario: The label and the procedure
-- **WHEN** `.github/labels.yml` and `RELEASE_CYCLE.md` are read
-- **THEN** the labels `release-now` and `scope/security` are declared, and the procedure names each of the four labels
-
 ### Requirement: Each release pull request gets auto-merge
 In each `Release` run that opens or updates a release pull request, the job `Release / Release Please`, which `.github/workflows/release.yml` calls from the library `github-workflows`, SHALL turn on GitHub auto-merge with the squash method for that pull request, so an urgent fix needs no person.
 

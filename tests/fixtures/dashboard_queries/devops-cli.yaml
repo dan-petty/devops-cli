@@ -115,7 +115,7 @@ tests:
       - panel: 'Traffic: calls of each command in the range'
         ref_id: A
         variables: {__range: 24h, job: devops-cli, command: '.*'}
-        expr: 'round(sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])))'
+        expr: 'round(sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])))'
         eval_time: 48h
         exp_samples:
           - labels: '{command="ci"}'
@@ -125,7 +125,7 @@ tests:
       - panel: 'Commands: calls, errors and latency in the range'
         ref_id: A
         variables: {__range: 24h, job: devops-cli, command: '.*'}
-        expr: 'round(sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])))'
+        expr: 'round(sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])))'
         eval_time: 48h
         exp_samples:
           - labels: '{command="ci"}'
@@ -136,7 +136,7 @@ tests:
       - panel: 'Commands: calls, errors and latency in the range'
         ref_id: B
         variables: {__range: 24h, job: devops-cli, command: '.*'}
-        expr: 'round(sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range])) or sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])) * 0)'
+        expr: 'round(sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range])) or sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])) * 0)'
         eval_time: 48h
         exp_samples:
           - labels: '{command="ci"}'
@@ -146,7 +146,7 @@ tests:
       - panel: 'Commands: calls, errors and latency in the range'
         ref_id: C
         variables: {__range: 24h, job: devops-cli, command: '.*'}
-        expr: '(sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range])) or sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])) * 0) / sum by (command) (increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]))'
+        expr: '(sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command",status="error"}[$__range])) or sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])) * 0) / sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]))'
         eval_time: 48h
         exp_samples:
           - labels: '{command="ci"}'
@@ -405,3 +405,19 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0.1
+
+  - name: a Job pod counts one command inside the range from a zero sample
+    shape: zero_start
+    interval: 15m
+    input_series:
+      - series: 'devops_cli_command_total{job="roadmap-stage", command="roadmap", status="ok"}'
+        values: "_x183 0 1"
+    promql_expr_test:
+      - panel: "Traffic: calls of each command in the range"
+        ref_id: A
+        variables: { __range: 24h, job: roadmap-stage, command: '.*' }
+        expr: 'round(sum by (command) ((last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range]) unless last_over_time(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~"$job",command=~"$command"}[$__range])))'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{command="roadmap"}'
+            value: 1

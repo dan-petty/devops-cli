@@ -518,7 +518,7 @@ def test_find_running_units() -> None:
             self.labels = {ITEM_LABEL: item} if item else {}
 
     mock_api = MagicMock()
-    mock_api.list_jobs.return_value = [
+    mock_api.list_units.return_value = [
         MockJob(JobState.RUNNING, "42"),
         MockJob(JobState.RUNNING, "invalid"),
         MockJob(JobState.SUCCEEDED, "99"),
@@ -530,7 +530,7 @@ def test_find_running_units() -> None:
 
     # Error handling
     error_api = MagicMock()
-    error_api.list_jobs.side_effect = ClusterJobError("cluster unreachable")
+    error_api.list_units.side_effect = ClusterJobError("cluster unreachable")
     assert find_running_units("owner/repo", jobs=error_api) == set()
 
 

@@ -644,6 +644,13 @@ def _refuse_before_reading(
     """Refuse a delivery while draining, one that has an unsupported content type, one without
     its event name or signature, or one that declares a length above the size cap, before its body
     is read. An unsigned or oversized flood thus costs no read and no digest."""
+    if getattr(service_manager.config, "preview", False):
+        logger.warning(
+            "Refused webhook delivery in preview mode: provider=%s path=%s",
+            provider.name,
+            request.url.path,
+        )
+        return _rejected(503, "preview mode: webhooks refused")
     if service_manager.is_draining():
         return _rejected(503, "service is draining")
     if ct_reply := _refuse_content_type(request, provider):

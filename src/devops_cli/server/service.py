@@ -1023,6 +1023,9 @@ class ServiceManager:
         new pod that reads no sentinel keeps the old pod, which holds the Lease and its rounds.
         The gate opens one time only, so a later loss of the store does not make the pod unready
         (ADR 0047). With a Lease and no store, report ready at once."""
+        if self.config.preview:
+            self._ready = True
+            return
         if self.rows_lease is None:
             self._ready = True
             self._start_rows()
@@ -1479,13 +1482,20 @@ def start_metrics_server(host: str, port: int, registry: CollectorRegistry) -> W
 def _prepare_service_startup(
     resolved_secret: str,
     check_grant: Callable[[], object] | None,
+    *,
+    preview: bool = False,
 ) -> None:
     """Disable `_created` counter series, emit startup warnings, verify optional grant callback,
     and silence HTTP client info logs."""
     disable_created_metrics()  # type: ignore[no-untyped-call]
-    _warn_missing_webhook_secret(resolved_secret)
-    if check_grant is not None:
-        check_grant()
+    if preview:
+        logger.info(
+            "Starting roadmap Service in preview mode (GitHub writes and webhooks refused)."
+        )
+    else:
+        _warn_missing_webhook_secret(resolved_secret)
+        if check_grant is not None:
+            check_grant()
     for http_logger_name in ("httpx", "httpx2", "httpcore"):
         logging.getLogger(http_logger_name).setLevel(logging.WARNING)
 
@@ -1541,7 +1551,7 @@ def create_service_app(
     lane_jobs = jobs or {CONST_SERVICE_LANE_DEFAULT: default_service_job}
     pause_reader = pause_until or no_round_pause
 
-    _prepare_service_startup(resolved_secret, check_grant)
+    _prepare_service_startup(resolved_secret, check_grant, preview=active_settings.service.preview)
 
     manager = ServiceManager(
         config=active_settings.service,
@@ -1644,6 +1654,8 @@ def validate_service_mode(
         raise ValidationError(
             "Configuration error: service.repos must configure at least one target repository."
         )
+    if settings.service.preview:
+        return ""
 
     app_config = settings.service.github_app
     missing = [

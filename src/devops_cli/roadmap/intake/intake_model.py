@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import ConfigDict, create_model
+from pydantic import ConfigDict, Field, create_model
 from tenacity import Retrying, retry_if_exception, stop_after_attempt, wait_fixed
 
 from devops_cli.ai.client.models import AIClientError, StructuredOutputValidationError
@@ -38,6 +38,7 @@ from devops_cli.core import clock
 from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.exceptions.ai import ModelGatewayUnreachableError
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.roadmap.intake.priority import PRIORITY_FACT_KEYS
 from devops_cli.roadmap.time_budget import TimeBudget
 
 # The prompt in `ai/tasks/` that tells the model what to return.
@@ -60,6 +61,15 @@ class ModelEvidence(StructuredReply):
     value: str = ""
 
 
+class ModelPriorityFact(StructuredReply):
+    """One urgency fact the model cites from the candidate text (#9557)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    criterion: str
+    quote: str
+
+
 class ModelProposal(StructuredReply):
     """The model's answer for one candidate, unchecked. Each field has a one-line reason.
 
@@ -77,6 +87,7 @@ class ModelProposal(StructuredReply):
     related_reason: str = ""
     type: str = ""
     type_reason: str = ""
+    priority_facts: list[ModelPriorityFact] = Field(default_factory=list)
     priority: str = ""
     priority_reason: str = ""
     value: str
@@ -101,7 +112,14 @@ def proposal_schema(types: Sequence[str]) -> type[ModelProposal]:
     The gateway gives the schema to the model's structured output, which keeps each field to
     its `enum`, so a reply can't leave `type` empty (#2370).
     """
+    fact_schema = create_model(
+        "ModelPriorityFact",
+        __base__=ModelPriorityFact,
+        __module__=__name__,
+        criterion=_one_of(PRIORITY_FACT_KEYS),
+    )
     fields: dict[str, Any] = {
+        "priority_facts": (list.__class_getitem__(fact_schema), ...),
         "priority": _one_of(CONST_ROADMAP_MODEL_PRIORITIES),
         "value": _one_of(CONST_ROADMAP_SIZE_OPTIONS),
         "effort": _one_of(CONST_ROADMAP_SIZE_OPTIONS),

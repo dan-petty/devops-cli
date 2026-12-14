@@ -270,3 +270,23 @@ def test_prometheus_rules_and_fixtures_cover_github_settings_drift_alert() -> No
     ).read_text(encoding="utf-8")
     assert "GitHubSettingsDriftFailed" in cases_text
     assert 'name="github-settings-drift"' in cases_text
+
+
+def test_workflowtemplate_github_settings_drift_declares_ref_input() -> None:
+    """`github-settings-drift` declares workflow argument `ref` and passes it to `plan-stack` (#9513)."""
+    manifest = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-github-settings-drift.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    wf_params = {p["name"]: p.get("value") for p in manifest["spec"]["arguments"]["parameters"]}
+    assert wf_params["ref"] == ""
+
+    templates = {t["name"]: t for t in manifest["spec"]["templates"]}
+    plan_step = templates["drift-all"]["steps"][1][0]
+    step_params = {p["name"]: p["value"] for p in plan_step["arguments"]["parameters"]}
+    assert step_params["ref"] == "{{workflow.parameters.ref}}"
+
+    plan_inputs = [p["name"] for p in templates["plan-stack"]["inputs"]["parameters"]]
+    assert "ref" in plan_inputs
+    assert "{{inputs.parameters.ref}}" in templates["plan-stack"]["container"]["args"][0]

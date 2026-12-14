@@ -34,6 +34,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
 
+from devops_cli.ai.rag import scope as rag_scope
 from devops_cli.citation import StructuredCitation, render_permalink, span_hash
 from devops_cli.config.constants import (
     CONST_DOCS_CLASS_GENERATED,
@@ -225,9 +226,25 @@ def brain_index_for(repo: str) -> BrainIndex | None:
     return None if tier is None else BrainIndex(tier, RepoRef(repo))
 
 
+def _can_read_shared_index(repo: str) -> bool:
+    """Whether the current run may read the shared brain index of `repo` (#9678).
+
+    Uses the access rule of the RAG chunk scope (`ai.rag.scope.can_read_repository`) and fails
+    closed when the lookup fails or returns no affirmative value.
+    """
+    try:
+        return bool(rag_scope.can_read_repository(repo))
+    except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
+        logger.debug("Shared brain index access check failed closed for %s: %s", repo, exc)
+        return False
+
+
 def _shared_records(repo: str) -> tuple[BrainRecord, ...] | None:
-    """The entry of each item of `repo` that the brain index holds, whole; None when the process
-    has no tier of `valkey-roadmap`, and while the store does not answer."""
+    """The entry of each item of `repo` that the brain index holds, whole; None when the repository
+    is outside the run's access scope, when the process has no tier of `valkey-roadmap`, or while
+    the store does not answer."""
+    if not _can_read_shared_index(repo):
+        return None
     index = brain_index_for(repo)
     keys = None if index is None else index.item_keys()
     if index is None or keys is None:
@@ -533,12 +550,14 @@ def search_brain(text: str, repo: str, *, retriever: Any | None = None) -> Brain
 
 
 def read_brain_entry(entry_id: str, repo: str) -> BrainRecord | None:
-    """The entry of `entry_id`, such as `item:7`, in `repo`, with its sources; None for an id of
-    another kind, for an item that the index holds no entry for, and while the store does not
-    answer."""
+    """The entry of `entry_id`, such as `item:7`, in `repo`, with its sources; None when `repo` is
+    outside the run's access scope, for an id of another kind, for an item that the index holds no
+    entry for, and while the store does not answer."""
     number = _item_number(entry_id)
+    if number is None or not _can_read_shared_index(repo):
+        return None
     index = brain_index_for(repo)
-    held = None if number is None or index is None else index.held_entry(number)
+    held = None if index is None else index.held_entry(number)
     return None if held is None else _record(held)
 
 

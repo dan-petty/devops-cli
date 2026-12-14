@@ -157,7 +157,16 @@ def test_lint_of_a_folder_needs_an_object_and_reads_the_config_of_its_repository
     config = ("--config", str(repo / ".kube-linter.yaml")) if has_config else ()
     assert (result.exit_code, seen) == (
         1,
-        [("--format", "json", *config, "--fail-if-no-objects-found")],
+        [
+            (
+                "--format",
+                "json",
+                "--ignore-paths",
+                f"{repo}/k8s/devops/.data/**",
+                *config,
+                "--fail-if-no-objects-found",
+            )
+        ],
     )
 
 

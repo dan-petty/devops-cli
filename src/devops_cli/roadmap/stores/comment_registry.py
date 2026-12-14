@@ -16,6 +16,7 @@ from devops_cli.config.constants import (
     CONST_AI_REVIEW_COMMENT_MARKER,
     CONST_AI_REVIEW_HEAD_MARKER,
     CONST_PR_EVIDENCE_MARKER,
+    CONST_PR_REVIEW_RECORD_MARKER,
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
     CONST_ROADMAP_CONSOLIDATE_COMMENT_MARKER,
     CONST_ROADMAP_DRAFT_READINESS_MARKER,
@@ -79,6 +80,7 @@ class CommentJob(StrEnum):
     INFRA_APPLY = "infra_apply"
     INFRA_PLAN = "infra_plan"
     PR_EVIDENCE = "pr_evidence"
+    PR_REVIEW_RECORD = "pr_review_record"
     ONBOARD = "onboard"
     CONSOLIDATE = "consolidate"
     INCIDENT = "incident"
@@ -200,6 +202,7 @@ _SPECS: Final[tuple[CommentSpec, ...]] = (
     ),
     CommentSpec(CommentJob.INFRA_PLAN, CONST_ROADMAP_INFRA_PLAN_MARKER, "fix_checks"),
     CommentSpec(CommentJob.PR_EVIDENCE, CONST_PR_EVIDENCE_MARKER, "watch"),
+    CommentSpec(CommentJob.PR_REVIEW_RECORD, CONST_PR_REVIEW_RECORD_MARKER, "review"),
     CommentSpec(CommentJob.ONBOARD, CONST_ROADMAP_ONBOARD_ISSUE_MARKER, "stage"),
     CommentSpec(CommentJob.CONSOLIDATE, CONST_ROADMAP_CONSOLIDATE_COMMENT_MARKER, "stage"),
     CommentSpec(CommentJob.INCIDENT, CONST_ROADMAP_INCIDENT_COMMENT_MARKER, "watch"),

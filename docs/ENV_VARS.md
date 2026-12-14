@@ -316,6 +316,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET` | `roadmap.review.toolset` | No | The tools of a review step: `base` is the tools that the job holds today |
 | `DEVOPS_CLI_ROADMAP_SERVICE_LLM_KEY` | `roadmap_service.llm_key` | 🔒 Yes | LiteLLM virtual key of the roadmap Service, which `devops k8s push-secrets` writes to Secret devops/roadmap-service-llm-key (stored in OS keyring) |
 | `DEVOPS_CLI_ROADMAP_SKIP_AUTHORS` | `roadmap.skip_authors` | No | The logins of the bots whose issues no roadmap row takes, such as `dan-petty-renovate[bot]`, the bot of the Renovate App: its Dependency Dashboard is a tracking issue that Renovate writes again each run, no work item (#6038). Such an issue is no Item and no Candidate. A login matches only when it is equal, and an empty list skips no author |
+| `DEVOPS_CLI_ROADMAP_SPLIT_MODE` | `roadmap.split.mode` | No | Mode of `devops roadmap split` (`off`, `plan`, or `on`); starts in `plan` (ADR 0049) |
 | `DEVOPS_CLI_ROADMAP_STAGE_BACKLOG_INTERVAL_MINUTES` | `roadmap.stage.backlog_interval_minutes` | No | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` |
 | `DEVOPS_CLI_ROADMAP_STAGE_BACKLOG_THRESHOLD` | `roadmap.stage.backlog_threshold` | No | The count of items in the queue of this row from which the row runs at `backlog_interval_minutes`. The row counts its queue from the listing that its round reads. Empty by default, which turns the backlog rule off |
 | `DEVOPS_CLI_ROADMAP_STAGE_ENGINE` | `roadmap.stage.engine` | No | The harness engine of the stage agent phase: `coder` (default stock Coder) or `kilo` (headless Kilo CLI trial) (#7269) |
@@ -361,6 +362,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS` | `service.model_call_slot_timeout_seconds` | No | The longest a model call waits in the Service for a slot of its tier; a longer wait fails the call |
 | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | `service.poll_interval_idle_seconds` | No | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once |
 | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | `service.poll_interval_seconds` | No | Periodic polling interval for service mode in seconds |
+| `DEVOPS_CLI_SERVICE_PREVIEW` | `service.preview` | No | Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks |
 | `DEVOPS_CLI_SERVICE_REPOS` | `service.repos` | No | Target repository list for service mode |
 | `DEVOPS_CLI_SERVICE_WEBHOOK_URL` | `service.webhook_url` | No | Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config |
 | `DEVOPS_CLI_SSH_KEY_DIR` | `ssh.key_dir` | No | Directory for SSH key pairs |

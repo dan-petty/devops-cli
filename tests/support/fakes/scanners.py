@@ -76,6 +76,12 @@ and each URI of its SARIF is the `file` URI of `{tree}/app.py`. golangci-lint 2.
 2026-12-11 with the Go toolchain over a Go module whose `main.go` passes an `int` to `%s` in
 `fmt.Printf`; it exited 1 and wrote one SARIF 2.1.0 document on stdout with one `govet` result at
 `main.go:6` (#8532).
+
+The run of `tests/fixtures/scanner_runs/kubelinter_data_ignore_run.json` is kube-linter's over
+the folder `tests/fixtures/kubelinter_data_ignore/root`, which holds a `.data` folder (#9856). It
+ran with the `--ignore-paths` option of that folder, so its report holds no object under `.data`.
+The command `uv run pytest -m record tests/security/test_scanner_record.py -k data_folder` writes
+it again.
 """
 
 from __future__ import annotations

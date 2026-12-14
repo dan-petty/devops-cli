@@ -197,8 +197,8 @@ def serve(
             lanes=lane_specs(settings.service.lanes),
             metrics_host=host,
             metrics_port=CONST_SERVICE_METRICS_PORT,
-            check_grant=check_installation_grant,
-            job_probe=run_job_probe,
+            check_grant=None if settings.service.preview else check_installation_grant,
+            job_probe=None if settings.service.preview else run_job_probe,
         )
         starter.start(
             service_app,

@@ -1,0 +1,29 @@
+{
+  "version": "0.8.3",
+  "with_ignore_paths": {
+    "argv": [
+      "kube-linter",
+      "lint",
+      "{scratch}/root",
+      "--format",
+      "json",
+      "--ignore-paths",
+      "{scratch}/root/.data/**"
+    ],
+    "kustomize_folders": 0,
+    "reports": 6,
+    "base_app_reports": 0
+  },
+  "without_ignore_paths": {
+    "argv": [
+      "kube-linter",
+      "lint",
+      "{scratch}/root",
+      "--format",
+      "json"
+    ],
+    "kustomize_folders": 1,
+    "reports": 12,
+    "base_app_reports": 6
+  }
+}

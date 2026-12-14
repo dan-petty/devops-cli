@@ -8,10 +8,6 @@ extra_labels:
         color: 86867F
         description: 'A person sets it on the release pull request: the release workflow
             keeps auto-merge off'
-    release-now:
-        color: DCDCD6
-        description: 'A person sets it on a fix pull request: its merge turns on auto-merge
-            of the release pull request'
 release_flow: true
 release_publish_permissions:
     attestations: write

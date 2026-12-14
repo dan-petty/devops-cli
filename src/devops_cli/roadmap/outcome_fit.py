@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict
-from statsmodels.duration.survfunc import SurvfuncRight
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES,
@@ -549,6 +548,8 @@ def fit_soft_value(
             n=n,
             window_days=window_days,
         )
+
+    from statsmodels.duration.survfunc import SurvfuncRight
 
     values = np.array([float(r.value) for r in runs], dtype=float)
     status = np.array([0 if r.cap_stopped else 1 for r in runs], dtype=int)

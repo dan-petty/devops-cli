@@ -94,3 +94,93 @@ def test_cli_validate_policy_dry_run(cli: Callable[..., Any]) -> None:
     result = cli("k8s", "validate-policy", "--dry-run")
     assert result.exit_code == 0
     assert "DRY_RUN" in result.output
+
+
+def test_cli_validate_policy_fails_when_engine_binary_is_missing(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Missing kyverno or opa binaries must fail non-zero and name the missing tool (#9854)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+
+    for engine in ("kyverno", "opa"):
+        process_fake.answer(
+            lambda call, eng=engine: call.argv[0] == eng,
+            ProcessAnswer(
+                returncode=127, stdout="", stderr=f"Executable '{engine}' not found in PATH"
+            ),
+        )
+        result = cli("k8s", "validate-policy", str(manifest), "--engine", engine)
+        assert result.exit_code != 0
+        assert engine in result.output.lower()
+        assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_fails_on_engine_error_with_no_rule_results(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """A non-zero engine exit with no parsed rules must fail and show engine error text (#9854)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(returncode=1, stdout="", stderr="error: failed to load policy"),
+    )
+
+    result = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+
+    assert result.exit_code != 0
+    assert "error: failed to load policy" in result.output
+    assert "All manifests passed" not in result.output
+
+
+def test_cli_validate_policy_passes_with_passing_rule_and_fails_on_violation(
+    cli: Callable[..., Any],
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Passing rules still exit 0 and failed rules still exit non-zero naming the rule (#9854)."""
+    manifest = tmp_path / "pod.yaml"
+    manifest.write_text("apiVersion: v1\nkind: Pod\n")
+    passing_json = json.dumps(
+        [
+            {
+                "policy": {"name": "disallow-privileged"},
+                "rule": {"name": "check-privileged"},
+                "resource": {"kind": "Pod", "name": "nginx"},
+                "result": "pass",
+                "message": "ok",
+            }
+        ]
+    )
+    failing_json = json.dumps(
+        [
+            {
+                "policy": {"name": "disallow-privileged"},
+                "rule": {"name": "check-privileged"},
+                "resource": {"kind": "Pod", "name": "bad-pod"},
+                "result": "fail",
+                "message": "privileged container disallowed",
+            }
+        ]
+    )
+
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(returncode=0, stdout=passing_json),
+    )
+    ok = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+    assert ok.exit_code == 0
+    assert "All manifests passed" in ok.output
+
+    process_fake.answer(
+        lambda call: call.argv[0] == "kyverno",
+        ProcessAnswer(returncode=1, stdout=failing_json),
+    )
+    bad = cli("k8s", "validate-policy", str(manifest), "--engine", "kyverno")
+    assert bad.exit_code != 0
+    assert "check-privileged" in bad.output

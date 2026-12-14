@@ -1023,6 +1023,71 @@ def test_claims_skips_span_refused_by_urlsplit(
     assert any("src/missing.py" in finding.text for finding in result.groups[0].findings)
 
 
+def test_claims_skip_command_spans_of_a_clone_that_holds_the_cli(tmp_path: Path) -> None:
+    """`check_commands=False` skips `devops` command spans for a clone holding the CLI (#9534)."""
+    assert docs_audit_module is not None
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "### Requirement: Demo\n\nRun `devops k8s valkey-roadmap-check --not-a-real-option-xyz`.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, (), check_commands=False)
+
+    assert groups == []
+
+
+def test_claims_resolve_command_spans_of_a_clone_with_no_cli_source(tmp_path: Path) -> None:
+    """The default `check_commands=True` resolves `devops` command spans against the runner CLI (#9534)."""
+    assert docs_audit_module is not None
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "### Requirement: Demo\n\nRun `devops k8s valkey-roadmap-check --not-a-real-option-xyz`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ())
+
+    assert len(groups) == 1
+    group = groups[0]
+    assert group.check == "claims"
+    assert len(group.findings) == 1
+    finding = group.findings[0]
+    assert finding.rule == "missing-command-claim"
+    assert "--not-a-real-option-xyz" in finding.text
+    assert "unknown option" in finding.text
+
+
+def test_docs_audit_passes_the_command_flag_from_the_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_collect_groups` passes `check_commands=False` iff `src/devops_cli` exists in the clone (#9534)."""
+    assert docs_audit_module is not None
+    calls: list[dict[str, Any]] = []
+
+    def _record_claims(*_args: Any, **kwargs: Any) -> list[Any]:
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(docs_audit_module, "collect_claim_groups", _record_claims)
+    monkeypatch.setattr(docs_audit_module, "_check_stale_docs", lambda *_a, **_k: [])
+    monkeypatch.setattr(docs_audit_module, "_check_code_with_no_doc", lambda *_a, **_k: [])
+    monkeypatch.setattr(docs_audit_module, "_check_drift", lambda *_a, **_k: [])
+
+    cli_clone = tmp_path / "with-cli"
+    (cli_clone / "src" / "devops_cli").mkdir(parents=True)
+    other_clone = tmp_path / "without-cli"
+    other_clone.mkdir(parents=True)
+
+    docs_audit_module._collect_groups(REPO, cli_clone, tmp_path)
+    docs_audit_module._collect_groups(REPO, other_clone, tmp_path)
+
+    assert calls == [{"check_commands": False}, {}]
+
+
 _GROUP: dict[str, Any] = {
     "repo": REPO,
     "job": "docs-audit",

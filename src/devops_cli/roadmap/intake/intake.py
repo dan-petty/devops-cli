@@ -37,7 +37,8 @@ the scope (#2715). `fix(security): ...` gets `type/bug` and `scope/security`
 declare gets no label, and the reason comment names the label to add. A label the issue holds
 stays.
 
-**The proposal.** The model returns a type, a Priority from P1 to P3, Value and Effort, each
+**The proposal.** The model returns a type, urgency facts (`priority_facts`, each with a
+criterion key and a quote from the candidate text), a fallback Priority, Value and Effort, each
 with a one-line reason, and optionally one piece of evidence. Code uses its type only for a
 title with no Conventional Commit type. The types it may pick are the
 `type/*` labels `.github/labels.yml` declares, `type/epic` aside; a run reads the file at its
@@ -46,10 +47,11 @@ naming the repository when the file is missing or declares none (#1358). The can
 is untrusted: code checks every value against its list, a `duplicate_of` outside the shortlist
 is rejected, and a proposal with a value off its list, or an answer that never fits the
 schema, is skipped.
-P0 needs evidence whose value is a whole word of the candidate's text or was attached by the
-entry point's caller, that GitHub confirms (`RoadmapStore.evidence_holds`), from a trusted
-source: an author with write access, on an issue no agent filed, or the caller that attached it.
-Otherwise the model's priority stands, and the comment says why and that a person can set P0.
+Code checks each urgency fact against the title, the full body and (for blocker criteria) the
+blocked issues under a Dependencies heading and their priorities in the store. Confirmed evidence
+(`RoadmapStore.evidence_holds`, verbatim in the text or attached by the caller, from an
+agent-filed item or an author with write access) grants P0. A model P0 without a checked P0 fact
+or confirmed evidence caps at P1; a model P1 without a checked P1 fact caps at P2.
 The comment shows each of the model's reasons as inline code, so no `#N` or `@name` in it links
 or notifies.
 
@@ -61,8 +63,9 @@ new candidate only), link it as a sub-issue when `--source` is an issue of the r
 `type/*` label when it has none, set each of Status (New), Value and Effort that the issue holds
 no label for, leave one reason comment carrying `CONST_ROADMAP_INTAKE_REASON_MARKER` unless one
 is there, then set Priority. The comment gives only the facts that the labels do not show
-(#4836): a scope with no label, the reason of a Priority other than P2-Medium or of a P0 decision
-on evidence, and the possible original or the related item. With no such fact, intake posts
+(#4836): a scope with no label, the Priority reason when the final Priority is not P2-Medium or
+when the proposal cites evidence, names an urgency fact or is capped from P0 or P1, and the
+possible original or the related item. With no such fact, intake posts
 none. A new candidate gets every label and the job record of its fields in its one
 `create_issue` request. An existing candidate gets Status, Value and Effort in one
 `RoadmapStore.set_fields` request after one read (#4452). The Status label of an existing
@@ -172,6 +175,13 @@ from devops_cli.roadmap.intake.intake_model import (
     UnusableProposalError,
 )
 from devops_cli.roadmap.intake.intake_requests import Spend, planned_requests
+from devops_cli.roadmap.intake.priority import (
+    CheckedFacts,
+    PriorityFact,
+    check_facts,
+    compute_priority,
+    mask_body_issue_refs,
+)
 from devops_cli.roadmap.intake.timing import IntakeTiming
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.nearest import embedding_text, nearest
@@ -364,12 +374,9 @@ class Subject:
         }
 
     @property
-    def trusted(self) -> bool:
-        """Whether the author has write access and the text is theirs, not an agent's."""
-        return (
-            self.author_association in CONST_ROADMAP_TRUSTED_AUTHORS
-            and CONST_ROADMAP_SOURCE_AGENT_LABEL not in self.labels
-        )
+    def evidence_trusted(self) -> bool:
+        """Whether confirmed evidence in the text earns P0: agent-filed or an author with write access."""
+        return self.agent or self.author_association in CONST_ROADMAP_TRUSTED_AUTHORS
 
 
 @dataclass(frozen=True)
@@ -381,6 +388,7 @@ class Proposal:
     priority_reason: str
     value: str
     effort: str
+    facts: tuple[PriorityFact, ...] = ()
     evidence: Evidence | None = None
     notes: tuple[str, ...] = ()
 
@@ -1143,6 +1151,7 @@ def validate_proposal(raw: ModelProposal, types: Sequence[str], *, needs_type: b
         priority_reason=_line(raw.priority_reason),
         value=_choice("value", raw.value, CONST_ROADMAP_SIZE_OPTIONS, problems),
         effort=_choice("effort", raw.effort, CONST_ROADMAP_SIZE_OPTIONS, problems),
+        facts=tuple(PriorityFact(criterion=f.criterion, quote=f.quote) for f in raw.priority_facts),
         evidence=_evidence(raw.evidence, notes),
         notes=tuple(notes),
     )
@@ -1269,30 +1278,69 @@ def _p0_refusal(store: IntakeReads, subject: Subject, evidence: Evidence) -> str
     attached = subject.new is not None and evidence in subject.new.evidence
     if not attached and not subject.cites(evidence.value):
         return MESSAGES.roadmap.intake_why_not_verbatim
-    if not (attached or subject.trusted):
+    if not (attached or subject.evidence_trusted):
         return MESSAGES.roadmap.intake_why_untrusted
     if not store.evidence_holds(evidence):
         return MESSAGES.roadmap.intake_why_unconfirmed[evidence.kind.value]
     return None
 
 
+def _fact_reason_parts(
+    proposal: Proposal,
+    subject: Subject,
+    store: IntakeReads,
+) -> tuple[CheckedFacts, list[str]]:
+    checked = check_facts(proposal.facts, title=subject.title, body=subject.body, store=store)
+    if not proposal.facts:
+        return checked, ([proposal.priority_reason] if proposal.priority_reason else [])
+    body_refs = set(issue_references(subject.body))
+    parts: list[str] = []
+    for fact in checked.passed:
+        quote = _line(mask_body_issue_refs(fact.quote, body_refs))
+        parts.append(
+            MESSAGES.roadmap.intake_fact_checked.format(criterion=fact.criterion, quote=quote)
+        )
+    for refused in checked.refused:
+        masked_quote = _line(mask_body_issue_refs(refused.fact.quote, body_refs))
+        if masked_quote:
+            parts.append(
+                MESSAGES.roadmap.intake_fact_refused.format(
+                    criterion=refused.fact.criterion,
+                    quote=masked_quote,
+                    why=refused.reason,
+                )
+            )
+        else:
+            parts.append(
+                MESSAGES.roadmap.intake_fact_refused_empty_quote.format(
+                    criterion=refused.fact.criterion,
+                    why=refused.reason,
+                )
+            )
+    return checked, parts
+
+
 def _priority(store: IntakeReads, subject: Subject, proposal: Proposal) -> tuple[str, str]:
     """The Priority intake sets, and its reason."""
+    checked, parts = _fact_reason_parts(proposal, subject, store)
     evidence = proposal.evidence
-    if evidence is None:
-        return proposal.priority, proposal.priority_reason
-    why = _p0_refusal(store, subject, evidence)
-    named = {"kind": _kind_name(evidence), "value": evidence.value}
-    if why is None:
-        granted = MESSAGES.roadmap.intake_p0_granted.format(**named)
-        return CONST_ROADMAP_CRITICAL_PRIORITY, f"{proposal.priority_reason} {granted}".strip()
-    refused = MESSAGES.roadmap.intake_p0_refused.format(why=why, **named)
-    priority = (
-        CONST_ROADMAP_P1_PRIORITY
-        if proposal.priority == CONST_ROADMAP_CRITICAL_PRIORITY
-        else proposal.priority
+    evidence_confirmed = False
+    if evidence is not None:
+        why = _p0_refusal(store, subject, evidence)
+        named = {"kind": _kind_name(evidence), "value": evidence.value}
+        if why is None:
+            evidence_confirmed = True
+            parts.append(MESSAGES.roadmap.intake_p0_granted.format(**named))
+        else:
+            parts.append(MESSAGES.roadmap.intake_p0_refused.format(why=why, **named))
+    priority, cap_reason = compute_priority(
+        checked,
+        model_priority=proposal.priority,
+        evidence_confirmed=evidence_confirmed,
     )
-    return priority, f"{proposal.priority_reason} {refused}".strip()
+    if cap_reason:
+        parts.append(cap_reason)
+    return priority, " ".join(parts).strip()
 
 
 # ── Placement ─────────────────────────────────────────────────────────────────
@@ -1335,11 +1383,18 @@ def _reason_lines(
     body: str = "",
 ) -> tuple[tuple[str, str, str], ...]:
     """The facts of the reason comment that the labels do not show (#4836), each with its name
-    and reason: a scope with no label, the reason of a Priority other than P2-Medium or of a P0
-    decision on evidence (without repeating the label value, #6198), then the possible original
-    or any related item whose number the body does not already reference (#6198)."""
+    and reason: a scope with no label, the Priority reason when the final Priority is not
+    P2-Medium or when the proposal cites evidence, names an urgency fact or is capped from P0 or
+    P1 (without repeating the label value, #6198, #9557), then the possible original or any
+    related item whose number the body does not already reference (#6198)."""
     lines = list(title.lines)
-    if priority[1] and (priority[0] != CONST_ROADMAP_P2_PRIORITY or proposal.evidence is not None):
+    show_priority = (
+        priority[0] != CONST_ROADMAP_P2_PRIORITY
+        or proposal.evidence is not None
+        or bool(proposal.facts)
+        or proposal.priority in (CONST_ROADMAP_CRITICAL_PRIORITY, CONST_ROADMAP_P1_PRIORITY)
+    )
+    if priority[1] and show_priority:
         lines.append((ItemField.PRIORITY.value, "", priority[1]))
     texts = MESSAGES.roadmap
     if judgement.possible_duplicate is not None:

@@ -31,6 +31,7 @@ def _add_table_column(table: Any, col: Any, safe: bool = False) -> None:
             justify=getattr(col, "justify", "left"),
             width=getattr(col, "width", None),
             no_wrap=getattr(col, "no_wrap", False),
+            overflow=getattr(col, "overflow", "ellipsis"),
         )
         return
 

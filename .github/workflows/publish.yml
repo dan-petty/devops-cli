@@ -235,6 +235,8 @@ jobs:
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache,mode=max
+          cache-from-cli: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache-cli
+          cache-to-cli: type=registry,ref=ghcr.io/${{ github.repository }}/devcontainer:buildcache-cli,mode=max
 
   devcontainer-smoke:
     name: Smoke-Test DevContainer Image

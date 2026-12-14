@@ -68,7 +68,7 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `brain-daily` | Schedule at 02:30 UTC daily | None yet (#9640 adds `brain_daily`) | None yet (#9640) | `brain` | `roadmap.brain.mode` | Built |
 | `brain-weekly` | A weekly schedule (planned) | None yet | None yet | `brain` | None yet | #4693 |
 | `resolve` | Schedule `15 */4 * * *` (UTC) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |
-| `split` | Schedule `30 */6 * * *` (UTC) | `split` | `split` | `split` | Schedule `30 */6 * * *` (UTC) | #4819 |
+| `split` | Schedule `30 */6 * * *` (UTC) | `split` | `split` | `split` | `roadmap.split.mode` | #4819 |
 | `sweep` | Schedule every 5 minutes and router triggers (`due_jobs`) | `sweep` | `checked` | `sweep` | Built-in Service sweep | #4574 |
 
 ## The transitions

@@ -7,11 +7,23 @@ Daily reconciliation between LiteLLM gateway Prometheus OpenRouter spend and Ope
 ## Requirements
 
 ### Requirement: Gateway spend of the day
-The reconciliation MUST read the gateway OpenRouter spend of a day for each model as the Prometheus value of `sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))` at 00:00 UTC of the next day. A series with no `model` label counts under `unknown`.
+The reconciliation MUST read the gateway OpenRouter spend of a day for each model at 00:00 UTC of the next day as the increase of `litellm_spend_metric_total{api_provider="openrouter"}` over `[1d]` plus the first value of each series that starts in the day. A series with no `model` label counts under `unknown`.
 
 #### Scenario: Prometheus gives the day spend
 - **WHEN** A unit test gives the Prometheus client a fake response with the series `deepseek/deepseek-v4.1-flash` at `3.5` and `deepseek/deepseek-v4.1-flash-1017` at `2.35` and runs the reader for `2026-11-17`.
-- **THEN** The request holds the query `sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))` at `2026-11-18T00:00:00Z`, and the reader returns the two values by model.
+- **THEN** The request holds the query `sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) + (sum by (model) (min_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d]) unless last_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d] offset 1d)) or sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) * 0)` at `2026-11-18T00:00:00Z`, and the reader returns the two values by model.
+
+#### Scenario: The first-value term is the minimum of the range of a series that the day before does not hold
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` records the `query` parameter of the reader.
+- **THEN** The query holds `sum by (model) (min_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d]) unless last_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d] offset 1d))`, and the text `[1d] offset 1d` occurs once in the query.
+
+#### Scenario: A model with no new series keeps its increase
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` records the `query` parameter of the reader.
+- **THEN** The query holds `or sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) * 0`, so a model that only the increase term holds is not dropped by the addition.
+
+#### Scenario: The counter resets stay in the increase
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` records the `query` parameter of the reader.
+- **THEN** The query holds `sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d]))` as the left side of the addition.
 
 ### Requirement: Prometheus retry
 The Prometheus reader MUST retry a refused connection with a bounded backoff before it fails.
@@ -51,6 +63,10 @@ The command MUST exit 0 when the gateway spend of each model is within 5 percent
 #### Scenario: Spend is within tolerance
 - **WHEN** A unit test calls the reconciliation for `2026-11-17` with the activity total `6.92` USD and the gateway spend `3.90` USD and `2.70` USD for the two billed models.
 - **THEN** The command exits 0 and prints a message with the difference.
+
+#### Scenario: A low-spend day whose series are new
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11`, with the billed `usage` `0.0916` USD of `deepseek/deepseek-v4.1-flash` and `0.8422` USD of `deepseek/deepseek-v4.1-flash-1017`, and the gateway spend `0.1283` USD and `0.8419` USD.
+- **THEN** The command exits 0, and the JSON output has `gateway_within_band` true for `deepseek/deepseek-v4.1-flash-1017`.
 
 ### Requirement: Daily reconciliation CronJob
 A CronJob MUST run `ai spend reconcile-openrouter` once each day in namespace `devops`.
@@ -127,3 +143,7 @@ A model whose price records an upper bound SHALL fail the gateway check only whe
 #### Scenario: An exact price 6 percent above the billed cost
 - **WHEN** the same test raises the gateway spend of `deepseek/deepseek-v4.1-flash-1017` to 6 percent above its billed `usage`
 - **THEN** the command exits 1 and that model has `gateway_within_band` false
+
+#### Scenario: A shortfall of a low-spend day
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11` and the gateway spend `0.7768` USD of `deepseek/deepseek-v4.1-flash-1017` against its billed `usage` `0.8422` USD
+- **THEN** The command exits 1, and the JSON output has `gateway_within_band` false for `deepseek/deepseek-v4.1-flash-1017`

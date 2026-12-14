@@ -804,6 +804,65 @@ def test_loki_logfmt_iso_timestamp_and_non_matching_entries_filtered(
     ]
 
 
+def test_loki_otlp_underscore_stream_labels_are_parsed(
+    cli: CliRunnerFn,
+    web: WebFake,
+    config: Callable[..., Path],
+) -> None:
+    """Loki normalizes dotted OTLP attributes to usage_<name> stream labels (#9849)."""
+    config(loki={"url": "http://127.0.0.1:3100"})
+    web.serve(
+        lambda req: httpx2.Response(
+            200,
+            json={
+                "status": "success",
+                "data": {
+                    "resultType": "streams",
+                    "result": [
+                        {
+                            "stream": {
+                                "service_name": "devops-cli",
+                                "usage_kind": "unknown_command",
+                                "usage_caller": "agent",
+                                "usage_command_path": "gh",
+                                "usage_name": "release",
+                                "usage_suggestion": "ruleset",
+                                "usage_hinted": "true",
+                            },
+                            "values": [
+                                ["2026-11-24T12:00:00Z", LOG_BODY],
+                            ],
+                        }
+                    ],
+                },
+            },
+        )
+    )
+
+    res = cli(
+        "telemetry",
+        "usage-errors",
+        "--source",
+        "loki",
+        "--caller",
+        "all",
+        "--since",
+        _WINDOW_SINCE,
+        "--until",
+        _WINDOW_UNTIL,
+        "--format",
+        "json",
+    )
+    assert res.exit_code == 0
+    rows = json.loads(res.output)
+    assert len(rows) == 1
+    assert rows[0]["kind"] == "unknown_command"
+    assert rows[0]["command_path"] == "gh"
+    assert rows[0]["name"] == "release"
+    assert rows[0]["callers"] == ["agent"]
+    assert rows[0]["proposal_class"] == ProposalClass.HINTED.value
+
+
 def test_unknown_command_under_registry_group_gets_passthrough_candidate(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

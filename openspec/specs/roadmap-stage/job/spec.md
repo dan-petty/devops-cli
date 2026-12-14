@@ -5,43 +5,6 @@ The stage Job of one item: the CronJob template that it comes from, the admissio
 
 ## Requirements
 
-### Requirement: The stage CronJob is the template of a stage Job
-The manifests SHALL hold a suspended CronJob `roadmap-stage` in namespace `devops` whose init containers `prepare` and `agent` and container `publish` run the runner image `ghcr.io/dan-petty/devops-cli/runner` with ServiceAccount `devops-cli`, no token and no `envFrom`, with the App key and the cache password only in `prepare` and `publish` and the model key only in `agent`.
-
-#### Scenario: The rendered template
-- **WHEN** the gate check renders `k8s/devops` with kustomize.
-- **THEN** CronJob `roadmap-stage` names the image `ghcr.io/dan-petty/devops-cli/runner` with no tag, holds the keys `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` and `DEVOPS_CLI_VALKEY_PASSWORD` in `prepare` and `publish` and `DEVOPS_CLI_AI_API_KEY` in `agent` through `secretKeyRef` and no MCP token, `terminationGracePeriodSeconds: 120`, 250m CPU and 12Gi requested and 1 CPU and 16Gi as limits for `agent`, 250m CPU and 512Mi requested and 1 CPU and 2Gi as limits for `prepare` and `publish`, `activeDeadlineSeconds: 10800`, `backoffLimit: 2`, a `podFailurePolicy` that ignores `DisruptionTarget` and fails the Job on each exit code but 75, the telemetry name `roadmap-stage` and the pod labels `app.kubernetes.io/name: devops-cli-job` and `app.kubernetes.io/component: roadmap-stage`.
-
-#### Scenario: The digest of the runner image
-- **WHEN** `kubectl kustomize` renders a kustomization over `k8s/devops` with the kustomize image entry `ghcr.io/dan-petty/devops-cli/runner`, `newTag: latest` and a digest, as Image Updater writes it into Application `devops`.
-- **THEN** each container of CronJob `roadmap-stage` names that tag and digest, as each container of CronJob `devops-cli-runner` does.
-
-### Requirement: The admission policy admits a stage Job of the Service with its own rules
-The policy `roadmap-service-jobs` SHALL check a Job of the Service whose name starts with `devops-cli-stage-` with the rules of a stage Job, and every other Job with the rules of a runner Job.
-
-#### Scenario: The Job of the template passes
-- **WHEN** the policy judges the Job that `build_job` makes from CronJob `roadmap-stage`, with the runner image alone, with a tag, with a digest, or with both.
-- **THEN** no rule refuses it.
-
-#### Scenario: A stage Job that breaks one rule
-- **WHEN** the stage Job has the Service image, an image that only starts with the name of the runner repository, an `envFrom`, a `secretKeyRef` to a key that the rule does not admit, such as the MCP server key; the rule admits `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, `DEVOPS_CLI_VALKEY_PASSWORD`, `VALKEY_SWEEP_PASSWORD`, `VALKEY_BRAIN_PASSWORD` and `VALKEY_AGENT_PASSWORD` of Secret `devops-cli`, key `sweep` of Secret `valkey-roadmap-auth` and key `api-key` of Secret `devops-jobs-llm-key`; a `fieldRef` or a `configMapKeyRef`, a token mount, another ServiceAccount, `backoffLimit: 2` with no `podFailurePolicy`, a deadline other than 10800, other args than `roadmap stage --repo <owner/name> --job-item <n> --confirm`, a plain environment name that is not in the template or in `stage_job_env`, a token repository other than the repository of `--repo` or none, other resources, or no component label.
-- **THEN** one rule refuses it.
-
-#### Scenario: A runner Job with a rule of a stage Job
-- **WHEN** a runner Job has `backoffLimit: 2`, the `podFailurePolicy` of a stage Job, or the component label `roadmap-stage`.
-- **THEN** one rule refuses it.
-
-### Requirement: The Service deletes a stage Job and no other Job
-The policy `roadmap-service-job-deletes` SHALL admit the `DELETE` of a Job by the Service only when the Job has a name that starts with `devops-cli-stage-` and the label `app.kubernetes.io/component: roadmap-stage`, and the Role `roadmap-service-jobs` SHALL allow `delete` on `jobs` and `get` on CronJob `roadmap-stage`. `ClusterJobs.delete_job` SHALL delete with the propagation `Background` and treat a Job that is gone as deleted.
-
-#### Scenario: The delete of a stage Job and of a runner Job
-- **WHEN** the Service deletes a stage Job, and then a runner Job.
-- **THEN** the policy admits the first delete and refuses the second.
-
-#### Scenario: A Job that is gone
-- **WHEN** `delete_job` names a Job that the API does not hold.
-- **THEN** it returns with no error.
-
 ### Requirement: The stage Job has a name and labels of its item
 `stage_job_name` SHALL give the unit name of the row `stage` for the repository, the item and the plan key, with at most 63 characters, and the same inputs SHALL give the same name. The Job and its pod SHALL carry the component, owner, repository and item labels of ADR 0022.
 
@@ -371,28 +334,6 @@ The stage job SHALL leave out an item whose flag `intake.duplicate_of` is younge
 - **WHEN** an item holds a flag of 6 days 23 hours, and a flag of 7 days
 - **THEN** the job leaves out the first item as `flagged` and stages the second
 
-### Requirement: The stage agent bounds its test workers
-The container `agent` of CronJob `roadmap-stage` SHALL set `PYTEST_XDIST_AUTO_NUM_WORKERS` to the number of its CPU limit, and the admission policy `roadmap-service-jobs` SHALL refuse a stage Job whose `agent` container holds any entry named `PYTEST_XDIST_AUTO_NUM_WORKERS` with a value other than its CPU limit.
-
-#### Scenario: A stage agent starts no worker for each CPU of the node
-- **WHEN** the stage agent runs `pytest` in a pod with a CPU limit of 1 on a node with 48 CPUs
-- **THEN** `pytest-xdist` starts 1 worker
-
-#### Scenario: A duplicate stage worker count is refused
-- **WHEN** after the release and the Argo CD sync of Application `devops`, an agent runs `kubectl create --dry-run=server --as=system:serviceaccount:devops:roadmap-service -f .data/agent/scratch/job-dup-xdist.yaml` *(example)* for a stage Job whose `agent` container holds `PYTEST_XDIST_AUTO_NUM_WORKERS` with the value 1 and then 64, and runs the same command on `.data/agent/scratch/job-base.yaml` *(example)*
-- **THEN** the API server refuses the duplicate Job with the message of the resources rule, and admits the base Job
-
-### Requirement: The stage rule admits the roadmap state user of the template
-The stage rule of the policy `roadmap-service-jobs` SHALL admit the plain env `DEVOPS_CLI_ROADMAP_STATE_USER` of a stage Job only with the value `sweep` and only on the containers `prepare` and `publish`, the value and the containers of CronJob `roadmap-stage`. It SHALL refuse the name with another value or on `agent`.
-
-#### Scenario: The stage Job of the template sets the user sweep
-- **WHEN** the Service creates the stage Job that `build_job` makes from CronJob `roadmap-stage`, with `DEVOPS_CLI_ROADMAP_STATE_USER=sweep` on `prepare` and `publish`, and Argo CD has synced the policy
-- **THEN** the policy admits the Job: `kubectl -n devops get jobs -l app.kubernetes.io/component=roadmap-stage -o name` lists it, and the Service log has no line "A stage Job sets only"
-
-#### Scenario: Another user or another container
-- **WHEN** a stage Job of the Service sets `DEVOPS_CLI_ROADMAP_STATE_USER` to a value other than `sweep`, or sets it on `agent`
-- **THEN** `kubectl --as=system:serviceaccount:devops:roadmap-service create --dry-run=server -f <job>` of that Job gives the message of the stage rule, and the API server makes no Job
-
 ### Requirement: A refused create of a stage Job writes a failed line
 
 When the API refuses the create of a stage Job, the row `stage` SHALL write one result line with `job=stage`, `result=failed`, `class=refused_tool` and `infra=false`, and the unit name of the Job, and SHALL then raise the error as before.
@@ -402,9 +343,31 @@ When the API refuses the create of a stage Job, the row `stage` SHALL write one 
 - **WHEN** a round of the row `stage` submits a Ready item and the API refuses the create of its Job with HTTP 403
 - **THEN** the round raises `ClusterJobError`, the check-out of the item is released, and exactly one line `job=stage result=failed class=refused_tool infra=false` with the unit name of the Job is logged
 
-### Requirement: The stage rule pins every token repository entry
-The stage rule of the admission policy `roadmap-service-jobs` SHALL refuse a stage Job when any entry named `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` has a value other than the repository in `c.args[3]`. The rule SHALL still require the entry.
+### Requirement: The stage WorkflowTemplate is the template of a stage unit
+The manifests SHALL hold `WorkflowTemplate` `roadmap-stage` in namespace `devops` (`k8s/devops/workflowtemplate-stage.yaml`). Its init containers `prepare` and `agent` and main container `publish` run `ghcr.io/dan-petty/devops-cli/runner` with ServiceAccount `devops-cli`, executor `argo-executor`, mutex `item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}`, semaphore `agent`, and `retryStrategy` on exit code 75.
 
-#### Scenario: A duplicate token repository entry is refused
-- **WHEN** after the release and the Argo CD sync of Application `devops`, an agent runs `kubectl create --dry-run=server --as=system:serviceaccount:devops:roadmap-service -f .data/agent/scratch/job-dup-token.yaml` *(example)* for a stage Job with two entries named `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY`, one of them the repository of `--repo` and the other another repository, and runs the same command on `.data/agent/scratch/job-base.yaml` *(example)*
-- **THEN** the API server refuses the duplicate Job with the message of the stage rule, and admits the base Job
+#### Scenario: The rendered WorkflowTemplate
+- **WHEN** `kustomize`, `argo-lint`, `kubeconform`, and `kube-linter` render and validate `k8s/devops`
+- **THEN** `WorkflowTemplate` `roadmap-stage` passes all checks, keeps the App key and cache/state passwords in `prepare` and `publish` only, keeps the model key in `agent` only, binds `--repo` and `DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY` to `{{workflow.parameters.repo}}`, sets `DEVOPS_CLI_ROADMAP_STATE_USER=sweep` on `prepare` and `publish` only, and sets `PYTEST_XDIST_AUTO_NUM_WORKERS` on `agent` to its CPU limit
+
+#### Scenario: The digest of the runner image
+- **WHEN** `kubectl kustomize` renders a kustomization over `k8s/devops` with an image override for `ghcr.io/dan-petty/devops-cli/runner`
+- **THEN** each container of `WorkflowTemplate` `roadmap-stage` names that tag and digest
+
+### Requirement: Stage units run as Workflows rather than batch Jobs
+The policy `roadmap-service-jobs` SHALL hold no stage Job rules and SHALL refuse any batch Job created by the Service whose pod template carries `app.kubernetes.io/component: roadmap-stage`. The Service SHALL submit and delete stage units through `workflows` (`argoproj.io`) referencing `WorkflowTemplate` `roadmap-stage` under policy `roadmap-service-workflows`.
+
+#### Scenario: A batch Job with component roadmap-stage is refused
+- **WHEN** the policy `roadmap-service-jobs` evaluates a batch Job created by `system:serviceaccount:devops:roadmap-service` with label `app.kubernetes.io/component: roadmap-stage`
+- **THEN** the policy refuses the Job
+
+#### Scenario: Stage unit cleanup uses Workflows
+- **WHEN** the Service cleans up an ended stage unit before a re-submit or recovery
+- **THEN** it deletes the Workflow through `ClusterJobs.delete_workflow` and treats 404 as already deleted
+
+### Requirement: The stage WorkflowTemplate bounds its agent test workers
+The `agent` container of `WorkflowTemplate` `roadmap-stage` SHALL set `PYTEST_XDIST_AUTO_NUM_WORKERS` to the number of its CPU limit so `pytest-xdist` does not start a worker per host CPU.
+
+#### Scenario: A stage agent starts no worker for each CPU of the node
+- **WHEN** the stage agent runs `pytest` in a pod with a CPU limit of 1 on a node with 48 CPUs
+- **THEN** `pytest-xdist` starts 1 worker

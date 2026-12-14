@@ -16,7 +16,7 @@ from devops_cli.exceptions.git import GitHubNotAnIssueError
 from devops_cli.github.metrics import get_item_age_metrics
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.release_title import RELEASE_CONFIG_PATH
-from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE, STAGE_TEMPLATE
+from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.implement import implement_submit
@@ -288,8 +288,6 @@ def test_stage_row_skips_item_that_left_and_continues(
     gone_walk = store.seed_issue("fix(ci): walk gone", fields={ItemField.PRIORITY: "P1-High"})
     gone_rec = store.seed_issue("fix(ci): recover gone", fields={ItemField.PRIORITY: "P1-High"})
     github_api.route("GET", f"/repos/{REPO}/pulls?state=open&per_page=100", github_json([]))
-    cronjob = cronjob_template(STAGE_TEMPLATE)
-    cluster.custom_objects.objects[CRONJOBS] = [cronjob]
     jobs = ClusterJobs()
     gone_item = store.item(gone)
     stay_item = store.item(stay)

@@ -890,6 +890,10 @@ def _run_refine_adapter(
     the round reads the one item that a person's reply wakes (#4415). Each item runs in a trace of
     its own, linked to the row span (#9266)."""
     source = _job_clone("refine", clone_path)
+    from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
+
+    if isinstance(store, GitHubRoadmapStore):
+        store.set_clone_path(source)
     writer = RefineWriter(store, repo)
     try:
         plan = plan_refine(

@@ -458,6 +458,57 @@ devops pr hardening-report [OPTIONS]
 
 ---
 
+## `devops pr review-record`
+
+**Record a clean or defective review bound to the pull request head SHA.**
+
+```bash
+devops pr review-record [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Pull request number. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--head` | `string` | - | Commit SHA of the pull request head that was reviewed. |
+| `--verdict` | `string` | - | Review outcome: clean or defects. |
+| `--lens` | `string` | - | Review lens (persona name). |
+| `--command` | `string` | - | Verification command run during the review (repeatable). |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
+## `devops pr review-records`
+
+**List current-head review records and distinct clean lenses for a pull request.**
+
+```bash
+devops pr review-records [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | Yes | Pull request number. |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--json` | `boolean` | - | Emit current-head and stale review records as JSON. |
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops pr threads`
 
 **Manage and programmatically resolve PR review discussion threads.**

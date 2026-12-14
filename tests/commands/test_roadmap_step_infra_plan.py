@@ -22,6 +22,7 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.infra import (
     ORIGIN_COMMIT,
     answer_default_branch,
+    answer_keyscan,
     answer_runner,
     git_command,
     git_words,
@@ -103,6 +104,7 @@ def lab(
         ),
     )
     process_fake.answer([str(ansible_installed / "ansible-galaxy")], ProcessAnswer())
+    answer_keyscan(process_fake)
     answer_runner(process_fake, ansible_installed, "agent")
 
     made = Lab(cli, config, infra_repo)

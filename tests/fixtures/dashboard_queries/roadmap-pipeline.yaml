@@ -12,7 +12,7 @@ tests:
       - panel: "Plans per day"
         ref_id: A
         variables: { __interval: 1d, job: roadmap-service, repo: dan-petty/devops-cli, __range: 24h }
-        expr: '(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
+        expr: '(sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
         eval_time: 48h
         exp_samples:
           - labels: '{repo="dan-petty/devops-cli"}'
@@ -268,3 +268,19 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 0.75
+
+  - name: a stage Job counts one plan inside the range from a zero sample
+    shape: zero_start
+    interval: 1h
+    input_series:
+      - series: 'devops_cli_roadmap_stage_total{job="roadmap-stage", repo="dan-petty/devops-cli", result="staged", reason="none"}'
+        values: "_x45 0 1"
+    promql_expr_test:
+      - panel: "Plans per day"
+        ref_id: A
+        variables: { __interval: 1d, __range: 24h, job: roadmap-stage, repo: dan-petty/devops-cli }
+        expr: '(sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~"$job",repo=~"$repo",result="staged"}[$__interval])))[$__range:$__interval] @ end()))'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{repo="dan-petty/devops-cli"}'
+            value: 1

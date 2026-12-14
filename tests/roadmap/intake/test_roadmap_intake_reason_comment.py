@@ -59,15 +59,23 @@ def test_an_item_with_a_related_item_gets_a_reason_comment_of_one_line(roadmap: 
 def test_a_priority_other_than_p2_medium_gives_its_reason_and_no_label_again(
     roadmap: Roadmap,
 ) -> None:
-    """The model picks the type, a P1-High Priority, Value and Effort: the comment gives the
-    reason of the Priority only, as the labels show the type, the Value, the Effort and the
-    Priority value (#6198)."""
+    """With a checked P1 fact, the Priority line names the P1 quote, omits P1-High, and drops
+    the model's priority_reason (#6198, #9557)."""
     number = roadmap.issue("The board is slow")
-    proposal = {"type": "type/bug", "priority": "P1-High", "priority_reason": "users wait."}
+    proposal = {
+        "type": "type/bug",
+        "priority": "P1-High",
+        "priority_reason": "users wait.",
+        "priority_facts": [{"criterion": "error_rate_degradation", "quote": "The board is slow"}],
+    }
     roadmap.run(FakeModel(proposals={"The board is slow": proposal}))
-    assert _visible_comments(roadmap, number) == [
-        f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n- Priority: `users wait.`"
-    ]
+    (comment,) = _visible_comments(roadmap, number)
+    assert (
+        comment.startswith(f"{CONST_ROADMAP_INTAKE_REASON_MARKER}\n- Priority: "),
+        "The board is slow" in comment,
+        "P1-High" in comment,
+        "users wait." in comment,
+    ) == (True, True, False, False)
 
 
 def test_related_number_in_body_writes_no_related_line_and_posts_no_comment_when_empty(
@@ -172,3 +180,110 @@ def test_intake_reason_comment_contract_repeats_no_body_issue_reference_outside_
     roadmap.run(dup_model)
     (dup_comment,) = roadmap.comments(dup_num)
     assert f"#{duplicate}" in dup_comment
+
+
+def test_priority_line_names_checked_and_refused_facts_and_drops_model_reason(
+    roadmap: Roadmap,
+) -> None:
+    """Refused P0 + passing P1 drops a #9476-style model reason; no-fact keeps it; caps post lines."""
+    title = "fix(telemetry): cap trace size"
+    body = "Tempo drops spans on every run, causing retries."
+    num_mixed = roadmap.issue(title, body=body)
+    num_no_fact = roadmap.issue("chore: clean logs", body="Minor cleanup.")
+    num_p1_refused = roadmap.issue("fix: p1 refused", body="Some small note.")
+    num_p0_refused = roadmap.issue("fix: p0 refused", body="Some other note.")
+    roadmap.run(
+        FakeModel(
+            proposals={
+                title: {
+                    "type": "type/bug",
+                    "priority": "P0-Critical",
+                    "priority_reason": "which is a CI failure.",
+                    "priority_facts": [
+                        {"criterion": "ci_fails", "quote": "Required check failed."},
+                        {
+                            "criterion": "retries",
+                            "quote": "Tempo drops spans on every run, causing retries.",
+                        },
+                    ],
+                },
+                "chore: clean logs": {
+                    "type": "type/chore",
+                    "priority": "P3-Low",
+                    "priority_reason": "small cleanup.",
+                },
+                "fix: p1 refused": {
+                    "type": "type/bug",
+                    "priority": "P1-High",
+                    "priority_reason": "should be dropped.",
+                    "priority_facts": [{"criterion": "retries", "quote": "not in body"}],
+                },
+                "fix: p0 refused": {
+                    "type": "type/bug",
+                    "priority": "P0-Critical",
+                    "priority_reason": "also dropped.",
+                    "priority_facts": [{"criterion": "ci_fails", "quote": "not in body"}],
+                },
+            }
+        )
+    )
+    (mixed_comment,) = _visible_comments(roadmap, num_mixed)
+    (no_fact_comment,) = _visible_comments(roadmap, num_no_fact)
+    (p1_refused_comment,) = _visible_comments(roadmap, num_p1_refused)
+    (p0_refused_comment,) = _visible_comments(roadmap, num_p0_refused)
+    assert (
+        roadmap.fields(num_mixed)[1],
+        "Tempo drops spans on every run, causing retries." in mixed_comment,
+        "ci_fails" in mixed_comment,
+        "which is a CI failure" in mixed_comment,
+        "`small cleanup.`" in no_fact_comment,
+        roadmap.fields(num_p1_refused)[1],
+        "retries" in p1_refused_comment,
+        roadmap.fields(num_p0_refused)[1],
+        "ci_fails" in p0_refused_comment,
+    ) == ("P1-High", True, True, False, True, "P2-Medium", True, "P1-High", True)
+
+
+def test_priority_line_masks_body_issue_refs_in_refused_and_passing_blocker_quotes(
+    roadmap: Roadmap,
+) -> None:
+    """Blocker quotes replace body #N with `an issue` and refusal reasons name no issue number."""
+    from devops_cli.roadmap.body_hash import issue_references
+
+    p2_issue = roadmap.finished("feat: normal p2", priority="P2-Medium")
+    p1_issue = roadmap.finished("feat: urgent p1", priority="P1-High")
+    refused_body = f"### Dependencies\n\nThis item blocks #{p2_issue}.\n"
+    passing_body = f"### Dependencies\n\nThis item blocks #{p1_issue}.\n"
+    refused_num = roadmap.issue("fix: refused blocker", body=refused_body)
+    passing_num = roadmap.issue("fix: passing blocker", body=passing_body)
+    roadmap.run(
+        FakeModel(
+            proposals={
+                "fix: refused blocker": {
+                    "type": "type/bug",
+                    "priority": "P1-High",
+                    "priority_facts": [
+                        {"criterion": "blocks_p1", "quote": f"This item blocks #{p2_issue}."}
+                    ],
+                },
+                "fix: passing blocker": {
+                    "type": "type/bug",
+                    "priority": "P1-High",
+                    "priority_facts": [
+                        {"criterion": "blocks_p1", "quote": f"This item blocks #{p1_issue}."}
+                    ],
+                },
+            }
+        )
+    )
+    (refused_comment,) = _visible_comments(roadmap, refused_num)
+    (passing_comment,) = _visible_comments(roadmap, passing_num)
+    assert (
+        roadmap.fields(refused_num)[1],
+        "This item blocks an issue." in refused_comment,
+        "blocks_p1" in refused_comment,
+        set(issue_references(refused_comment)) & set(issue_references(refused_body)),
+        roadmap.fields(passing_num)[1],
+        "This item blocks an issue." in passing_comment,
+        set(issue_references(passing_comment)) & set(issue_references(passing_body)),
+    ) == ("P2-Medium", True, True, set(), "P1-High", True, set())

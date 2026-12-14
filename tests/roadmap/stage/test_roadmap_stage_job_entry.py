@@ -27,6 +27,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.settings import RoadmapConfig
 from devops_cli.core import clock as clock_seam
+from devops_cli.exceptions import GitHubOperationError, RoadmapStageError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.roadmap.body_hash import body_hashes
 from devops_cli.roadmap.job_result import LINE_PREFIX
@@ -479,6 +480,48 @@ def test_the_three_phases_run_in_turn_on_one_run_folder(
     assert (codes, calls, item.job_record.get(StageRecordKey.PR)) == ([0, 0, 0], ["hard"] * 3, "5")
 
 
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        pytest.param(GitHubOperationError("HTTP 502", operation="roadmap.read"), 75, id="retried"),
+        pytest.param(RoadmapStageError("The plan is refused."), 1, id="refused"),
+    ],
+)
+def test_prepare_exits_0_on_an_end_that_fails_and_publish_exits_with_its_code(
+    cli: Cli,
+    roadmap_store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    github_api: GitHubApiFake,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    error: Exception,
+    code: int,
+) -> None:
+    """Argo reads only the exit code of the main container, which runs `publish`, and it retries
+    only 75. So `prepare` records its end in the state file and exits 0, and `publish` does no
+    work and exits with the recorded code (#6594)."""
+    get_github_rate_limiter().update_quota(
+        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 600.0
+    )
+    config(roadmap={"stage": {"job": JOB}})
+    number = seed_stageable(roadmap_store)
+    _check_out(roadmap_store, number, JOB)
+
+    def stop(_number: int) -> Any:
+        raise error
+
+    monkeypatch.setattr(roadmap_store, "comments_on", stop)
+    base = ("--job-item", str(number), "--confirm", "--work", str(tmp_path / "run"))
+
+    prepared = _stage(cli, stage_repo, *base, "--phase", "prepare")
+    published = cli("roadmap", "stage", "--repo", STAGE_REPO, *base, "--phase", "publish")
+    codes = [prepared.exit_code, published.exit_code]
+
+    opened = [r for r in github_api.sent if r.method == "POST" and r.url.path.endswith("/pulls")]
+    assert (codes, _pushed(stage_repo), opened) == ([0, code], ["main"], [])
+
+
 def test_stage_job_result_line_carries_effort_after_first_pass(
     cli: Cli,
     roadmap_store: InMemoryRoadmapStore,
@@ -534,7 +577,7 @@ def test_stage_job_result_line_carries_effort_after_first_pass(
             str(tmp_path / "run-none"),
         )
 
-    assert (first.exit_code, second.exit_code) == (143, 143)
+    assert (first.exit_code, second.exit_code) == (0, 0)
     stage_lines = [
         record.getMessage()
         for record in caplog.records
@@ -599,7 +642,7 @@ def test_stage_job_result_line_defaults_to_coder_and_logs_kilo_at_end(
             str(tmp_path / "run-kilo"),
         )
 
-    assert (first.exit_code, second.exit_code) == (143, 143)
+    assert (first.exit_code, second.exit_code) == (0, 0)
     stage_lines = [
         record.getMessage()
         for record in caplog.records

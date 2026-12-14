@@ -245,17 +245,20 @@ def _remote_error(
     )
 
 
-def clone_argv(url: str, dest: Path, *, depth: int | None = None) -> list[str]:
+def clone_argv(
+    url: str, dest: Path, *, depth: int | None = None, ref: str | None = None
+) -> list[str]:
     """The command that clones `url`, normalized, to `dest`, as `clone_repo` runs it."""
+    branch_args = ["--branch", ref] if ref else []
     depth_args = ["--depth", str(depth)] if depth is not None else []
-    return ["git", "clone", *depth_args, "--", _normalize_clone_url(url), str(dest)]
+    return ["git", "clone", *branch_args, *depth_args, "--", _normalize_clone_url(url), str(dest)]
 
 
-def clone_repo(url: str, dest: Path, *, depth: int | None = None) -> None:
-    """Clone a repository to *dest*, optionally shallow with `depth`."""
+def clone_repo(url: str, dest: Path, *, depth: int | None = None, ref: str | None = None) -> None:
+    """Clone a repository to *dest*, optionally shallow with `depth` and at branch `ref`."""
     _validate_clone_dest(dest)
     normalized_url = _prepare_clone_url(url)
-    proc = run_subprocess(clone_argv(normalized_url, dest, depth=depth), quiet=True)
+    proc = run_subprocess(clone_argv(normalized_url, dest, depth=depth, ref=ref), quiet=True)
     if proc.returncode != 0:
         raise GitOperationError(_reason(proc))
 
@@ -277,6 +280,19 @@ def fetch_all(repo_dir: Path) -> None:
         proc = _git(repo_dir, *args)
         if proc.returncode != 0:
             raise _remote_error("fetch", "fetch", repo_dir, remote, _reason(proc))
+
+
+def fetch_all_remotes(repo_dir: Path) -> dict[str, GitOperationError]:
+    """Fetch every remote with pruning, continuing after a failure (#9809).
+
+    Returns a mapping from each failed remote name to its GitOperationError.
+    """
+    errors: dict[str, GitOperationError] = {}
+    for remote, args in fetch_commands(repo_dir):
+        proc = _git(repo_dir, *args)
+        if proc.returncode != 0:
+            errors[remote] = _remote_error("fetch", "fetch", repo_dir, remote, _reason(proc))
+    return errors
 
 
 def current_branch(repo_dir: Path) -> str:

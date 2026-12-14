@@ -320,7 +320,7 @@ def find_running_units(repo: str, jobs: ClusterJobs | None = None) -> set[int]:
     try:
         api = jobs or ClusterJobs()
         repo_ref = RepoRef(repo)
-        listed = api.list_jobs({REPO_LABEL: repo_ref.repo_label})
+        listed = api.list_units({REPO_LABEL: repo_ref.repo_label})
         running: set[int] = set()
         for job in listed:
             if job.state == JobState.RUNNING:
