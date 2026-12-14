@@ -4,12 +4,12 @@
 
 See proposal.md for the problem.
 
-- `CONST_MCP_MAX_COMMAND_OUTPUT_CHARS` is 4000 (`src/devops_cli/config/constants.py:569`).
-- `DEFAULT_TRUNCATION_SUFFIX` is `\n...[truncated due to context budget]` (`src/devops_cli/config/defaults.py:466`).
-- `_bound_output` (`src/devops_cli/ai/mcp/server.py:63-67`) cuts at a character index.
-- `_run_mcp_cmd` (`src/devops_cli/ai/mcp/server.py:70-83`) masks the child output and calls `_bound_output`. Generated tools use it (`src/devops_cli/ai/mcp/generator.py:826`).
-- The hand-written text tools (`src/devops_cli/ai/mcp/server.py:99-142`) return raw text.
-- The dispatcher sets only `DEVOPS_CLI_MCP_CALL` (`src/devops_cli/ai/mcp/dispatcher.py:165`). `_combine_output_parts` (`src/devops_cli/ai/mcp/dispatcher.py:70-78`) strips the ends of each part, not the trailing spaces of each line.
+- `CONST_MCP_MAX_COMMAND_OUTPUT_CHARS` is 4000 (`src/devops_cli/config/constants.py:577`).
+- `DEFAULT_TRUNCATION_SUFFIX` is `\n...[truncated due to context budget]` (`src/devops_cli/config/defaults.py:474`).
+- `_bound_output` (`src/devops_cli/ai/mcp/server.py:64-68`) cuts at a character index.
+- `_run_mcp_cmd` (`src/devops_cli/ai/mcp/server.py:71-84`) masks the child output and calls `_bound_output`. Generated tools use it (`src/devops_cli/ai/mcp/generator.py:826`).
+- The hand-written text tools (`src/devops_cli/ai/mcp/server.py:99-140`) return raw text.
+- The dispatcher sets only `DEVOPS_CLI_MCP_CALL` (`src/devops_cli/ai/mcp/dispatcher.py:194`). `_combine_output_parts` (`src/devops_cli/ai/mcp/dispatcher.py:71-79`) strips the ends of each part, not the trailing spaces of each line.
 - FastMCP 4.2.5 provides `ResponseLimitingMiddleware`, which cuts at a byte boundary (`fastmcp/server/middleware/response_limiting.py:97`).
 
 ## Goals / Non-Goals
@@ -35,7 +35,7 @@ See proposal.md for the problem.
 
 Add `_finalize_tool_output(text: str) -> str` to `src/devops_cli/ai/mcp/server.py`. It returns `_bound_output(mask_secrets(text.strip()))`. `_run_mcp_cmd` calls it, and the four hand-written text tools call it. The mask runs first because a mask can change the length of the text; the bound then gives the final 4000-character limit. `hydrate_tool_domain` returns a dictionary and does not call it.
 
-Rejected: a call in each tool without a shared helper. The current defect shows the cost: the hand-written tools return raw text (`src/devops_cli/ai/mcp/server.py:99-142`). A new tool can skip the call again.
+Rejected: a call in each tool without a shared helper. The current defect shows the cost: the hand-written tools return raw text (`src/devops_cli/ai/mcp/server.py:99-140`). A new tool can skip the call again.
 
 Rejected: a FastMCP middleware. `ResponseLimitingMiddleware` cuts at a byte boundary (`fastmcp/server/middleware/response_limiting.py:97`) and gives no dropped count and no mask. A middleware that parses JSON would change every structured result and double-bound the generated tools.
 
@@ -74,4 +74,4 @@ Rejected: `COLUMNS=200`. The issue probe gives 1673 padding characters of 2662 a
 - FastMCP `ResponseLimitingMiddleware` alone: it cuts at a UTF-8 byte boundary (`fastmcp/server/middleware/response_limiting.py:97`), gives no dropped count, and does not mask or set `COLUMNS`.
 - The character cut: the JSON probe raises `JSONDecodeError` at char 4001.
 - `COLUMNS=80`: the Rich 15.0.0 probe prints `Namespace…` for a 121-column table.
-- Per-tool calls: the hand-written tools return raw text today (`src/devops_cli/ai/mcp/server.py:99-142`).
+- Per-tool calls: the hand-written tools return raw text today (`src/devops_cli/ai/mcp/server.py:99-140`).
