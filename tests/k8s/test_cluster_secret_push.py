@@ -535,6 +535,13 @@ _ARGOCD_KEPT = (
             _ARGOCD_KEPT,
             id="value-of-the-push",
         ),
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": ""},
+            "devops-cli",
+            "would keep",
+            _ARGOCD_KEPT,
+            id="empty-value-of-the-push",
+        ),
     ],
 )
 def test_the_plan_of_a_token_key_tells_what_the_push_does_to_the_live_value(
@@ -613,12 +620,23 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
     """A delete of the keyring entry of a key that never adopts keeps the live value and stores
-    no copy, so the stop does not offer to adopt it (#9778)."""
+    no copy, so the stop does not offer to adopt it. The replace names only the Secrets of such
+    keys (#9778)."""
     backend = _install(
         monkeypatch,
         cluster,
         keyring_store,
-        values={"mcp_token": MCP_TOKEN, "argocd_mcp_token": "argocd-keyring-0001"},
+        values={
+            "mcp_token": MCP_TOKEN,
+            "argocd_mcp_token": "argocd-keyring-0001",
+            "qdrant_api_key": QDRANT_KEY,
+            "qdrant_read_only_api_key": QDRANT_READ_ONLY_KEY,
+        },
+    )
+    cluster.add_secret(
+        "llm",
+        "qdrant-api-key",
+        {"api-key": "qdrant-live-other-0001", "read-only-api-key": QDRANT_READ_ONLY_KEY},
     )
     cluster.add_secret(
         "devops",
@@ -630,12 +648,13 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
         manager="devops-cli",
     )
 
-    result = _push("--only", "devops/mcp-server")
+    result = _push("--only", "devops/mcp-server", "--only", "llm/qdrant-api-key")
 
     output = " ".join(result.output.split())
     assert (
         result.exit_code,
-        "Live values differ from the keyring: devops/mcp-server DEVOPS_CLI_MCP_TOKEN. Rerun "
+        "Live values differ from the keyring: llm/qdrant-api-key api-key, devops/mcp-server "
+        "DEVOPS_CLI_MCP_TOKEN. Rerun "
         "with --rotate to replace them with the keyring's, or delete the keyring entry to adopt "
         "the live value." in output,
         "Live values differ from the keyring, and the push never adopts them: devops/mcp-server "

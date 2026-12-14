@@ -841,7 +841,11 @@ class _RequestPlan:
 
 
 def _placeholder(entry: SecretEntry) -> str:
-    """What stands in an applied Secret's `data` for an entry's value."""
+    """What stands in an applied Secret's `data` for an entry's value. A key that never adopts
+    keeps its live value when its keyring entry is empty, as `_kept` does."""
+    if isinstance(entry.source, KeyringSource) and not entry.adopt:
+        optional = ", else left out" if not entry.required else ""
+        return f"<base64 of {entry.source.label}, else of the live value{optional}>"
     optional = ", left out when it has none" if not entry.required else ""
     return f"<base64 of {entry.source.label}{optional}>"
 

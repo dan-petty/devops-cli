@@ -1295,6 +1295,16 @@ def test_the_dry_run_lists_no_keyring_write_for_a_key_that_never_adopts() -> Non
     assert [r.target for r in requests if r.method == "keyring write"] == ["devops-cli/mcp_token"]
 
 
+def test_the_dry_run_names_the_live_value_that_a_token_key_keeps() -> None:
+    """With an empty keyring entry, a token key of devops/mcp-server keeps its live value, so the
+    applied Secret of the dry run names it (#9778)."""
+    output = _push("--only", "devops/mcp-server", "--dry-run").output
+    assert (
+        '"DEVOPS_CLI_ARGOCD_TOKEN": "<base64 of keyring argocd_mcp_token, else of the live '
+        'value, else left out>"' in output
+    )
+
+
 @pytest.mark.parametrize(
     ("adopt", "generator", "writes"),
     [
