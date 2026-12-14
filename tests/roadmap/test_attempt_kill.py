@@ -2,15 +2,13 @@
 (#5413).
 
 The tests raise a real SIGTERM in the test process only after they see the handler of
-`sigterm_raises`, so a defect fails the test and does not end the worker. The test of a kill
-during a write of the child registry runs the handler in a fresh interpreter (#9818).
+`sigterm_raises`, so a defect fails the test and does not end the worker.
 """
 
 from __future__ import annotations
 
 import signal
 import threading
-from pathlib import Path
 
 import pytest
 
@@ -24,7 +22,6 @@ from devops_cli.roadmap.attempt_kill import (
 )
 from devops_cli.roadmap.time_budget import TimeBudget
 from tests.support.fakes.process import FakeSandboxProcess, ProcessFake
-from tests.support.sigterm_children import StopOutcome, trapped_stop
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
 
 
@@ -123,23 +120,3 @@ def test_a_sigterm_stops_the_children_that_worker_threads_started(
         killed.value.kill,
         later.returncode,
     ) == (1, [(5151, signal.SIGTERM)], -signal.SIGTERM, None, 0)
-
-
-@pytest.mark.live("python", "sh", "setsid", "sleep")
-@pytest.mark.real_sleep
-@pytest.mark.parametrize("registry", ["_LIVE_CHILDREN", "_PRIVATE_TMPDIRS"])
-def test_a_kill_while_the_main_thread_changes_the_child_registry_still_stops_the_children(
-    tmp_path: Path, registry: str
-) -> None:
-    """SIGTERM comes inside `sigterm_raises` while the main thread removes an entry of a registry
-    of the seam. The handler waits on no lock: it stops the child of a worker thread and removes
-    each private folder, and `AttemptKilled` ends the command with 143 (#9818)."""
-    outcome, stderr = trapped_stop(tmp_path, "kill", registry)
-
-    assert outcome == StopOutcome(
-        returncode=128 + signal.SIGTERM,
-        children_stopped=True,
-        signals=["term"],
-        child_tmpdir_left=False,
-        tmpdirs_left=[],
-    ), stderr

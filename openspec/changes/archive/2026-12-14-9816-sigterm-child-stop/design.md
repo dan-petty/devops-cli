@@ -9,12 +9,17 @@ In the stop branch (the previous handler is `SIG_DFL` or None), `SigtermExport._
 1. It keeps the deferral of #9487 first: while `main.py` counts the exit, the handler waits for both points.
 2. When `_STOP_RUNNING` is set, it returns. A second SIGTERM during the stop starts no second stop.
 3. It sets `_STOP_RUNNING` and reads `start = time.monotonic()`.
-4. It refuses new children (one store, #9818) and takes the command in flight.
+4. In a `try` block, it refuses new children (one store, #9818) and takes the command in flight.
 5. It starts the export on the daemon thread `devops-otel-sigterm`.
-6. It runs `_stop_seam_children(signum)` on its own thread: the walk, SIGTERM, the grace from after the walk, SIGKILL to each survivor, and the removal of the folders. A fault goes to `sys.excepthook` and is raised again.
-7. In a `finally` block, it joins the export for `max(0, start + _EXPORT_SECONDS - time.monotonic())`, sets `SIG_DFL`, and sends SIGTERM again. It clears `_STOP_RUNNING` only when that send returns, which happens for PID 1 and for the recorder of a test.
+6. In the `finally` block of that start, it runs `_stop_seam_children(signum)` on the thread of the handler, which is the main thread. The stop is the walk, SIGTERM, the grace from after the walk, SIGKILL to each survivor, and the removal of the folders. So the stop runs also when the export thread does not start, for example in a pod at its limit of pids.
+7. A fault of steps 4 to 6 goes to `sys.excepthook` and the handler raises it again.
+8. In the `finally` block of the `try`, it joins the export for `max(0, start + _EXPORT_SECONDS - time.monotonic())`, sets `SIG_DFL`, and sends SIGTERM again. It clears `_STOP_RUNNING` only when that send returns, which happens for PID 1 and for the recorder of a test. So a fault never leaves `_STOP_RUNNING` set.
 
-The steps run in sequence on one thread, so the SIGKILL and the removal always come before the second send of SIGTERM. No outer timer can fire before the inner one. The branch for a previous handler that is `SIG_IGN` or a callable does not change: the export thread, a join of `_EXPORT_SECONDS`, then the previous handler.
+The steps run in sequence on one thread, so the SIGKILL and the removal always come before the second send of SIGTERM. No outer timer can fire before the inner one. The branch for a previous handler that is `SIG_IGN` or a callable keeps its steps. It starts the export thread, joins it until `_EXPORT_SECONDS` after its start, and calls the previous handler.
+
+### The flush ends before the wait of the handler
+
+The export thread counts the command and ends its span before it flushes. So a flush with the same bound as the join starts later and ends after the join. The join then cuts off a flush that keeps to its own bound. Each branch gives the export thread a deadline: the flush gets the time that is left until `_EXPORT_MARGIN_SECONDS` (1 s) before the end of the join. The join stays at 5 s, so a nested devops still exports inside the 6 s stop grace of its parent.
 
 `_raise_killed` keeps `SIG_DFL` first (the requirement "The attempt handler stops the children that worker threads started"). So the two handlers act differently on a second SIGTERM. The attempt handler raises `AttemptKilled`, and its caller writes a result in the grace of the pod.
 
@@ -37,9 +42,12 @@ The handler ends after max(walk + 6.0 s + SIGKILL + removal, 5.0 s): about 6.05 
 
 - A fresh interpreter with `install_sigterm_export()` runs a `sh` child with `private_tmpdir=True`. The child ignores SIGTERM and records each SIGTERM in a file. Its grandchild is in another session and ignores SIGTERM. The test sends one SIGTERM, and in a second case a second SIGTERM once the file holds the first. The interpreter must end with `-SIGTERM`, with the child and grandchild ended, one recorded SIGTERM, and no folder.
 - The child reads one line of standard input before it writes its pid and `$TMPDIR`, and the interpreter sends that line. `_run_child` sends the input only after `_record_child`, so the SIGTERM of the test always comes after the record. The test `test_sigterm_of_a_devops_process_removes_the_private_tmpdir_of_its_child` of `tests/core/test_process_contract.py` gets the same handshake.
-- The interpreter sets `DEFAULT_CHILD_STOP_GRACE_SECONDS` of `devops_cli.config.defaults` to 2.0 s before it imports the process seam and the handler, so both copies of the grace are short. The probe in the proposal shows that the base still fails for the same reason with that grace.
+- Each interpreter keeps the real grace of 6 s. No program changes a name of devops-cli for the grace. The fresh-interpreter tests sit in the contract suite of the process runner, `tests/core/test_process_contract.py` (`docs/TESTING.md`, "Doubles").
+- In the case with a second SIGTERM, the test checks that the child still runs after the second send. The stop sends SIGKILL only at its end, so the check shows that the second SIGTERM came during the stop.
 - Each interpreter arms `faulthandler.dump_traceback_later(exit=True)` after its imports, so a hang ends with exit 1 and a stack. The test waits for the exit with no timeout of its own (`docs/TESTING.md`, "Waiting for another thread").
 - An in-process test replaces `signal.signal` and `signal.raise_signal` with one recorder, and records the thread of each `stop_children` call of the fake runner. The handler must stop the children on the main thread, before `SIG_DFL` and the second send.
+- An in-process test makes the start of the export thread fail, and in a second case the stop. The fault must reach `sys.excepthook` and leave the handler. The handler must still send `SIG_DFL` and SIGTERM again, and a second call must run the stop again.
+- An in-process test holds each metrics export of the OTLP fake, and another flush holds the tracer for 0.5 s. The export thread must end before the handler returns, for `SIG_DFL` and for `SIG_IGN`.
 
 ## Rejected alternatives
 

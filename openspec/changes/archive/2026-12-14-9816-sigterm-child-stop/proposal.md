@@ -9,10 +9,10 @@ A SIGTERM of devops-cli can end the process before the stop of the recorded chil
 ## What Changes
 
 - `SigtermExport` runs the stop itself, on the main thread, inside the handler, as `attempt_kill._raise_killed` already does. It sends SIGTERM again only after the stop returns: the walk, SIGTERM, the full grace from after the walk, SIGKILL, and then the removal of the folders. The thread `devops-child-stop` goes.
-- The export still starts first, on its own daemon thread. The handler waits for it until `_EXPORT_SECONDS` after the start of the handler. So a stalled export never delays the stop, and a stalled stop never cuts the export short.
+- The export still starts first, on its own daemon thread. The handler waits for it until `_EXPORT_SECONDS` after the start of the handler. So a stalled export never delays the stop, and a stalled stop never cuts the export short. The flush of the export ends `_EXPORT_MARGIN_SECONDS` before that wait, in each branch of the handler.
 - A second SIGTERM during the stop returns at once (`_STOP_RUNNING`). The first stop still sends SIGKILL and removes the folders.
-- A fault of the stop goes to `sys.excepthook`. The handler then still waits for the export and sends SIGTERM again.
-- The docstring of `CONST_CHILD_TMPDIR_PREFIX` and the bullet "Private TMPDIR" of `ARCHITECTURE.md` no longer name a SIGTERM as a cause of a folder that stays.
+- A fault of the export start or of the stop goes to `sys.excepthook`. The stop still runs when the export thread does not start. The handler then still waits for the export and sends SIGTERM again.
+- The docstring of `CONST_CHILD_TMPDIR_PREFIX` and the bullet "Private TMPDIR" of `ARCHITECTURE.md` no longer name a SIGTERM that `SigtermExport` handles as a cause of a folder that stays. A second SIGTERM during the stop of an attempt still leaves the folder.
 - The change alters when a SIGTERM ends devops-cli and what it leaves. So it carries a spec delta for `subprocess-environment`.
 
 ## Criteria
@@ -24,12 +24,12 @@ These are the acceptance criteria of #9816. The tasks and the tests below map ea
 
 ## Capabilities
 
-- `subprocess-environment`: MODIFIED requirements "SIGTERM stops the children that the seam started" and "The stop of the recorded children removes the open private folders".
+- `subprocess-environment`: MODIFIED requirements "SIGTERM stops the children that the seam started" and "The stop of the recorded children removes the open private folders". ADDED requirement "A fault or a second SIGTERM in the stop of SigtermExport still ends the process". ADDED requirement "The flush of the SIGTERM export ends before the handler stops waiting for it".
 
 ## Impact
 
 - Code: `src/devops_cli/telemetry/sigterm_export.py`, the docstring of `CONST_CHILD_TMPDIR_PREFIX` in `src/devops_cli/config/constants.py`.
-- Tests: `tests/telemetry/test_sigterm_export.py`, `tests/support/sigterm_children.py`, and the standard-input handshake of one test in `tests/core/test_process_contract.py`.
+- Tests: `tests/core/test_process_contract.py`, `tests/telemetry/test_sigterm_export.py` and `tests/support/sigterm_children.py`.
 - Documents: `ARCHITECTURE.md`, section 3, bullets "Process groups" and "Private TMPDIR".
 - A handler with a child that ignores SIGTERM takes the walk, the 6 s grace, the SIGKILL and the removal of the folders: about 6.05 s for a small folder. It takes at least the 5 s of the export when a child obeys SIGTERM and the export stalls. Each pod grace (15 s in the Service exit slot, 30 s for a Job, 120 s for a stage pod) keeps 7 s or more spare.
 - Only SIGKILL ends a `SigtermExport` stop early. `_raise_killed` keeps `SIG_DFL` first, so a second SIGTERM still ends an attempt at once.

@@ -1,11 +1,9 @@
 """Fresh interpreters whose SIGTERM stop must end a child that ignores SIGTERM (#9816, #9818).
 
 Each program runs in a fresh interpreter with `PYTHONPATH` on the `src` of this tree, so a replay
-on the base runs the base source. Before it imports the process seam and the handlers, it sets
-`DEFAULT_CHILD_STOP_GRACE_SECONDS` of `devops_cli.config.defaults` to `STOP_GRACE_SECONDS`. So each
-module that copies the grace at import gets the short value. After its imports, it arms a
-`faulthandler` watchdog: a handler that hangs ends the interpreter with exit 1 and the stack of
-each thread on standard error. So the test waits for the exit with no timeout of its own
+on the base runs the base source. The stop keeps its real grace. After its imports, each program
+arms a `faulthandler` watchdog: a handler that hangs ends the interpreter with exit 1 and the stack
+of each thread on standard error. So the test waits for the exit with no timeout of its own
 (docs/TESTING.md, "Waiting for another thread").
 
 The child is the hung child of `tests.support.hung_children`. It and its grandchild in a session of
@@ -33,6 +31,7 @@ from pathlib import Path
 from typing import Final
 
 from devops_cli.config.constants import CONST_CHILD_TMPDIR_PREFIX
+from devops_cli.config.defaults import DEFAULT_CHILD_STOP_GRACE_SECONDS
 from tests.support.hung_children import (
     ESCAPED_GRANDCHILD,
     HungChildWatch,
@@ -43,28 +42,21 @@ from tests.support.hung_children import (
 from tests.support.paths import REPO_ROOT
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
-STOP_GRACE_SECONDS: Final[float] = 2.0
-"""The stop grace of each fresh interpreter. The race of #9816 shows at every grace."""
-
-HANG_SECONDS: Final[float] = STOP_GRACE_SECONDS + THREAD_HANDOFF_BOUND_SECONDS
+HANG_SECONDS: Final[float] = DEFAULT_CHILD_STOP_GRACE_SECONDS + THREAD_HANDOFF_BOUND_SECONDS
 """When the watchdog of a fresh interpreter ends it with exit 1 and the stack of each thread."""
 
 STOP_PROGRAM: Final[str] = """
 import faulthandler
 import sys
 
-from devops_cli.config import defaults
-
-defaults.DEFAULT_CHILD_STOP_GRACE_SECONDS = float(sys.argv[1])
-
 from devops_cli.core.process import run_subprocess
 from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
 install_sigterm_export()
-faulthandler.dump_traceback_later(float(sys.argv[2]), exit=True)
-run_subprocess(sys.argv[3:], input="go\\n", private_tmpdir=True, timeout=700)
+faulthandler.dump_traceback_later(float(sys.argv[1]), exit=True)
+run_subprocess(sys.argv[2:], input="go\\n", private_tmpdir=True, timeout=700)
 """
-"""argv: the grace, the watchdog seconds, then the argv of the child."""
+"""argv: the watchdog seconds, then the argv of the child."""
 
 TRAP_PROGRAM: Final[str] = """
 import contextlib
@@ -73,15 +65,11 @@ import signal
 import sys
 import threading
 
-from devops_cli.config import defaults
-
-defaults.DEFAULT_CHILD_STOP_GRACE_SECONDS = float(sys.argv[1])
-
 from devops_cli.core import process
 from devops_cli.roadmap.attempt_kill import AttemptKilled, sigterm_raises
 from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
-hang, handler, registry, *child = sys.argv[2:]
+hang, handler, registry, *child = sys.argv[1:]
 faulthandler.dump_traceback_later(float(hang), exit=True)
 
 
@@ -112,8 +100,8 @@ try:
 except AttemptKilled as killed:
     sys.exit(killed.exit_status)
 """
-"""argv: the grace, the watchdog seconds, `export` or `kill`, the name of the registry, then the
-argv of the child."""
+"""argv: the watchdog seconds, `export` or `kill`, the name of the registry, then the argv of the
+child."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +130,11 @@ class FreshInterpreter:
     def child_started(self) -> bool:
         """Whether the child wrote its pids while the interpreter ran."""
         return wait_while_running(self.watch.started, self.process)
+
+    def child_runs(self) -> bool:
+        """Whether the hung child still runs. The stop sends it SIGKILL only at the end of the
+        stop."""
+        return not self.watch.leader_stopped()
 
     def sigterm_recorded(self) -> bool:
         """Whether the child recorded a SIGTERM while the interpreter ran."""
@@ -172,8 +165,8 @@ class FreshInterpreter:
 
 @contextlib.contextmanager
 def fresh_interpreter(tmp_path: Path, program: str, *args: str) -> Iterator[FreshInterpreter]:
-    """Start `program` in a fresh interpreter with the grace, the watchdog seconds, `args` and the
-    argv of the hung child. The interpreter and the child are killed on the way out."""
+    """Start `program` in a fresh interpreter with the watchdog seconds, `args` and the argv of the
+    hung child. The interpreter and the child are killed on the way out."""
     log = tmp_path / "signals.log"
     where = tmp_path / "tmpdir.txt"
     script = f'read -r _; printf "%s\\n" "$TMPDIR" > "{where}"; ' + records_stop_signals(
@@ -184,7 +177,6 @@ def fresh_interpreter(tmp_path: Path, program: str, *args: str) -> Iterator[Fres
             sys.executable,
             "-c",
             program,
-            str(STOP_GRACE_SECONDS),
             str(HANG_SECONDS),
             *args,
             *hung_with_grandchild(watch.pid_file, script),

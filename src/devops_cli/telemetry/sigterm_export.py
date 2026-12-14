@@ -28,19 +28,24 @@ between the claim and the two `emit` calls of `main.py` defers this handler: `ma
 after both calls, so the command counts once and its span ends with `terminated` (#9470, #9487).
 
 A signal handler runs in the main thread between two bytecodes, and that thread can hold a lock
-that the export needs. So the export runs in a thread of its own, and the handler waits for it for
-at most `_EXPORT_SECONDS`, well below the grace period of 30 s that a pod has by default.
+that the export needs. So the export runs in a thread of its own, and the handler waits for it
+until `_EXPORT_SECONDS` after its start, well below the grace period of 30 s that a pod has by
+default. The count of the command comes first in that thread, so the flush gets the time that is
+left until `_EXPORT_MARGIN_SECONDS` before the end of the wait. So the flush stops before the
+handler stops waiting for it (ARCHITECTURE.md, Nested Time Limits).
 
 When the handler before is the default action or None, that branch ends the process, and the
 children that devops started would run on as orphans (#8514). So the handler refuses a new child
 and starts the export on its thread. Then it runs the stop of the recorded children itself: the
 walk, SIGTERM, the stop grace, SIGKILL to each survivor and the removal of the private folders.
-The stop takes no lock (#9818). Only after the stop does the handler wait for the export, until
-`_EXPORT_SECONDS` after its start, set the default action and send SIGTERM again. So the steps run
-in sequence, and the process ends only after the SIGKILL and the removal (#9816). A stalled export
-never delays the stop, and a stalled stop never cuts the export short. A second SIGTERM during the
-stop starts no second stop. A handler before that ignores the signal or handles it leaves the
-process running, so the children stay, and the handler before owns the next step.
+The stop takes no lock (#9818). Only after the stop does the handler wait for the export, set the
+default action and send SIGTERM again. So the steps run in sequence, and the process ends only
+after the SIGKILL and the removal (#9816). A stalled export never delays the stop, and a stalled
+stop never cuts the export short. A second SIGTERM during the stop starts no second stop. A fault
+of the export start or of the stop goes to `sys.excepthook`. The stop still runs when the export
+thread does not start, and the handler still sends SIGTERM again. A handler before that ignores
+the signal or handles it leaves the process running, so the children stay, and the handler before
+owns the next step.
 """
 
 from __future__ import annotations
@@ -56,7 +61,11 @@ from typing import TYPE_CHECKING, Any, Final
 if TYPE_CHECKING:
     from types import FrameType
 
+# The handler waits for the export thread until this long after its start. A nested devops exports
+# for this long inside the stop grace of its parent (`DEFAULT_CHILD_STOP_GRACE_SECONDS`).
 _EXPORT_SECONDS: Final[float] = 5.0
+# The flush of the export ends this long before the handler stops waiting for it.
+_EXPORT_MARGIN_SECONDS: Final[float] = 1.0
 _TRACER_MODULE: Final[str] = "devops_cli.telemetry.tracer"
 _PROCESS_MODULE: Final[str] = "devops_cli.core.process"
 _INSTRUMENTS_MODULE: Final[str] = "devops_cli.telemetry.instruments"
@@ -174,12 +183,13 @@ def clear_command_in_flight() -> None:
     _reset_sigterm_deferral()
 
 
-def _export_buffered_telemetry() -> None:
-    """Export what the tracer holds. A process that never loaded the tracer has nothing to send,
-    and an import here could wait for the import lock that the main thread holds."""
+def _export_buffered_telemetry(flush_until: float) -> None:
+    """Export what the tracer holds, until the monotonic time `flush_until`. A process that never
+    loaded the tracer has nothing to send, and an import here could wait for the import lock that
+    the main thread holds."""
     tracer = sys.modules.get(_TRACER_MODULE)
     if tracer is not None:
-        tracer.flush_tracer(_EXPORT_SECONDS)
+        tracer.flush_tracer(max(0.0, flush_until - time.monotonic()))
 
 
 def _refuse_new_children() -> None:
@@ -222,15 +232,15 @@ def _record_terminated_exit(record: CommandInFlight) -> None:
     )
 
 
-def _export_sigterm_telemetry(record: CommandInFlight | None) -> None:
-    """Count the command that SIGTERM ends, then export what the tracer holds (#9219). A fault of
-    the count or of the span does not stop the export of #5916. The fault then goes on to the
-    exception hook of the thread."""
+def _export_sigterm_telemetry(record: CommandInFlight | None, flush_until: float) -> None:
+    """Count the command that SIGTERM ends, then export what the tracer holds until the monotonic
+    time `flush_until` (#9219). A fault of the count or of the span does not stop the export of
+    #5916. The fault then goes on to the exception hook of the thread."""
     try:
         if record is not None:
             _record_terminated_exit(record)
     finally:
-        _export_buffered_telemetry()
+        _export_buffered_telemetry(flush_until)
 
 
 @dataclass(frozen=True)
@@ -249,31 +259,37 @@ class SigtermExport:
         if stop:
             self._stop(signum)
             return
-        _start_export(None).join(_EXPORT_SECONDS)
+        start = time.monotonic()
+        _wait_for_export(_start_export(None, start), start)
         if callable(self.previous):
             self.previous(signum, frame)
 
     @staticmethod
     def _stop(signum: int) -> None:
         """Refuse new children, start the export, stop the recorded children on this thread, then
-        wait for the export until `_EXPORT_SECONDS` after the start and end the process with the
-        default action (#9816). A fault of the stop goes to `sys.excepthook`, and the process still
-        ends."""
+        wait for the export and end the process with the default action (#9816). A fault goes to
+        `sys.excepthook`. The stop still runs when the export thread does not start, and the
+        process still ends."""
         global _STOP_RUNNING
         if _STOP_RUNNING:
             return
         _STOP_RUNNING = True
         start = time.monotonic()
-        _refuse_new_children()
-        # The record is taken here, on the main thread, so a second signal finds none (#9219).
-        export = _start_export(take_command_in_flight())
+        export: threading.Thread | None = None
         try:
-            _stop_seam_children(signum)
+            _refuse_new_children()
+            # The record is taken here, on the main thread, so a second signal finds none (#9219).
+            record = take_command_in_flight()
+            try:
+                export = _start_export(record, start)
+            finally:
+                _stop_seam_children(signum)
         except BaseException as error:
             sys.excepthook(type(error), error, error.__traceback__)
             raise
         finally:
-            export.join(max(0.0, start + _EXPORT_SECONDS - time.monotonic()))
+            if export is not None:
+                _wait_for_export(export, start)
             signal.signal(signum, signal.SIG_DFL)
             try:
                 signal.raise_signal(signum)
@@ -282,17 +298,23 @@ class SigtermExport:
                 _STOP_RUNNING = False
 
 
-def _start_export(record: CommandInFlight | None) -> threading.Thread:
+def _start_export(record: CommandInFlight | None, start: float) -> threading.Thread:
     """Start the export of the telemetry on a daemon thread of its own: the main thread can hold a
-    lock that the export needs (#5916)."""
+    lock that the export needs (#5916). The flush ends `_EXPORT_MARGIN_SECONDS` before the wait of
+    the handler, which started at the monotonic time `start`."""
     export = threading.Thread(
         target=_export_sigterm_telemetry,
-        args=(record,),
+        args=(record, start + _EXPORT_SECONDS - _EXPORT_MARGIN_SECONDS),
         name="devops-otel-sigterm",
         daemon=True,
     )
     export.start()
     return export
+
+
+def _wait_for_export(export: threading.Thread, start: float) -> None:
+    """Wait for the export until `_EXPORT_SECONDS` after the monotonic time `start`."""
+    export.join(max(0.0, start + _EXPORT_SECONDS - time.monotonic()))
 
 
 def install_sigterm_export() -> None:

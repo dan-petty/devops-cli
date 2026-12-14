@@ -29,7 +29,7 @@ These are the acceptance criteria of #9818. The tasks and the tests below map ea
 ## Impact
 
 - Code: `src/devops_cli/core/process.py`, the docstring of `src/devops_cli/roadmap/attempt_kill.py`.
-- Tests: `tests/roadmap/test_attempt_kill.py`, and the new support module `tests/support/sigterm_children.py`. The `SigtermExport` scenario of the new requirement has its test in `tests/telemetry/test_sigterm_export.py`. That test also needs the inline stop of #9816, so the tasks of change `9816-sigterm-child-stop` add it.
+- Tests: `tests/core/test_process_contract.py`, the contract suite of the process runner, and the new support module `tests/support/sigterm_children.py`. The `SigtermExport` scenario of the new requirement also needs the inline stop of #9816, so the tasks of change `9816-sigterm-child-stop` add its test.
 - Documents: `ARCHITECTURE.md`, section 3, "Process groups".
 - The `ProcessRunner` protocol and `DefaultProcessRunner.stop_children` do not change.
 - The change fits one pull request. That pull request also holds #9816, because both issues change the same files, and the fix of #9816 is safe only after this fix.

@@ -6,7 +6,8 @@ The registries of the recorded children and of the open private folders, and the
 
 #### Scenario: SigtermExport runs while the main thread removes a registry entry
 
-- **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()` and runs, on a worker thread, a `sh` child with `private_tmpdir=True` that ignores SIGTERM and has a grandchild in another session that ignores SIGTERM
+- **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()`
+- **AND** a worker thread of the interpreter runs a `sh` child with `private_tmpdir=True`, and the child and its grandchild in another session ignore SIGTERM
 - **AND** the interpreter puts a `dict` subclass in place of `_LIVE_CHILDREN` or `_PRIVATE_TMPDIRS`, whose first `pop` on the main thread removes the entry and then calls `signal.raise_signal(signal.SIGTERM)`
 - **AND** the main thread then calls `run_subprocess(["sh", "-c", ":"], private_tmpdir=True)`
 - **THEN** the interpreter ends with `-SIGTERM`
@@ -24,7 +25,7 @@ The registries of the recorded children and of the open private folders, and the
 
 ### Requirement: A child start after the stop begins is refused
 
-`refuse_new_children()` SHALL set a stopping flag of the module that holds the seam, with one store and no lock, so a SIGTERM handler can call it at any point of the main thread. After it runs, `run_subprocess`, `spawn_sandbox` and `spawn_attached` SHALL raise `SubprocessError` with the new `ToolErrorMessages` text and SHALL start no child. `reset_child_stop()` SHALL clear the registry and the flag, and the hermetic floor SHALL call it after each test.
+`refuse_new_children()` SHALL set a stopping flag of the module that holds the seam, with one store and no lock. So a SIGTERM handler can call it at any point of the main thread. After it runs, `run_subprocess`, `spawn_sandbox` and `spawn_attached` SHALL raise `SubprocessError` with the new `ToolErrorMessages` text and SHALL start no child. `reset_child_stop()` SHALL clear the registry and the flag, and the hermetic floor SHALL call it after each test.
 
 #### Scenario: A refused child start
 

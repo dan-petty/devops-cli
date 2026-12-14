@@ -56,6 +56,12 @@ from tests.support.hung_children import (
     watching,
 )
 from tests.support.paths import REPO_ROOT
+from tests.support.sigterm_children import (
+    STOP_PROGRAM,
+    StopOutcome,
+    fresh_interpreter,
+    trapped_stop,
+)
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
 
@@ -847,6 +853,80 @@ def test_sigterm_of_a_devops_process_removes_the_private_tmpdir_of_its_child(
         tmp_path,
         False,
     )
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+@pytest.mark.parametrize("second_sigterm", [False, True], ids=["one_sigterm", "second_sigterm"])
+def test_a_child_that_ignores_sigterm_does_not_outlive_the_interpreter(
+    tmp_path: Path, second_sigterm: bool
+) -> None:
+    """A fresh interpreter with the handler runs a child that ignores SIGTERM. SIGTERM ends the
+    interpreter only after the stop sent SIGKILL to the child and its grandchild and removed the
+    private folder of the child. A second SIGTERM during the stop starts no second stop, so the
+    child records one SIGTERM (#9816)."""
+    during_stop = True
+    with fresh_interpreter(tmp_path, STOP_PROGRAM) as interpreter:
+        interpreter.child_started()
+        interpreter.process.send_signal(signal.SIGTERM)
+        if second_sigterm:
+            interpreter.sigterm_recorded()
+            interpreter.process.send_signal(signal.SIGTERM)
+            # The stop sends SIGKILL to the child only at its end. A child that still runs after
+            # the send shows that the second SIGTERM came during the stop.
+            during_stop = interpreter.child_runs()
+        outcome, stderr = interpreter.outcome()
+
+    assert (during_stop, outcome) == (
+        True,
+        StopOutcome(
+            returncode=-signal.SIGTERM,
+            children_stopped=True,
+            signals=["term"],
+            child_tmpdir_left=False,
+            tmpdirs_left=[],
+        ),
+    ), stderr
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+@pytest.mark.parametrize("registry", ["_LIVE_CHILDREN", "_PRIVATE_TMPDIRS"])
+def test_a_sigterm_while_the_main_thread_changes_the_child_registry_still_stops_the_children(
+    tmp_path: Path, registry: str
+) -> None:
+    """SIGTERM comes while the main thread removes an entry of a registry of the seam. The handler
+    waits on no lock: it stops the child of a worker thread and removes each private folder
+    before SIGTERM ends the interpreter (#9818)."""
+    outcome, stderr = trapped_stop(tmp_path, "export", registry)
+
+    assert outcome == StopOutcome(
+        returncode=-signal.SIGTERM,
+        children_stopped=True,
+        signals=["term"],
+        child_tmpdir_left=False,
+        tmpdirs_left=[],
+    ), stderr
+
+
+@pytest.mark.live("python", "sh", "setsid", "sleep")
+@pytest.mark.real_sleep
+@pytest.mark.parametrize("registry", ["_LIVE_CHILDREN", "_PRIVATE_TMPDIRS"])
+def test_a_kill_while_the_main_thread_changes_the_child_registry_still_stops_the_children(
+    tmp_path: Path, registry: str
+) -> None:
+    """SIGTERM comes inside `sigterm_raises` while the main thread removes an entry of a registry
+    of the seam. The handler waits on no lock: it stops the child of a worker thread and removes
+    each private folder, and `AttemptKilled` ends the command with 143 (#9818)."""
+    outcome, stderr = trapped_stop(tmp_path, "kill", registry)
+
+    assert outcome == StopOutcome(
+        returncode=128 + signal.SIGTERM,
+        children_stopped=True,
+        signals=["term"],
+        child_tmpdir_left=False,
+        tmpdirs_left=[],
+    ), stderr
 
 
 def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFake) -> None:
