@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.348.0](https://github.com/dan-petty/devops-cli/compare/v0.347.1...v0.348.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** fix merge conflicts on open PRs instead of commenting ([#9929](https://github.com/dan-petty/devops-cli/issues/9929)) ([d326bfd](https://github.com/dan-petty/devops-cli/commit/d326bfdc22e0c4142436b8490a47c1e3fdde6581)), closes [#9927](https://github.com/dan-petty/devops-cli/issues/9927)
+* **service:** keep a Valkey read model of each item ([#9934](https://github.com/dan-petty/devops-cli/issues/9934)) ([8b7df30](https://github.com/dan-petty/devops-cli/commit/8b7df30ab2b0df861b93182319fd9b45239b1878))
+
+
+### Bug Fixes
+
+* **devcontainer:** link worktree venvs from a uv cache in .data ([#9936](https://github.com/dan-petty/devops-cli/issues/9936)) ([fa25948](https://github.com/dan-petty/devops-cli/commit/fa259481865d379578443d4f959f07d09e9fe5ec)), closes [#9913](https://github.com/dan-petty/devops-cli/issues/9913)
+
 ## [0.347.1](https://github.com/dan-petty/devops-cli/compare/v0.347.0...v0.347.1) (2026-12-14)
 
 
