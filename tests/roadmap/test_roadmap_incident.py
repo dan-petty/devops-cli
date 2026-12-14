@@ -1545,3 +1545,112 @@ def test_due_table_holds_incident_and_no_incident_cluster_row() -> None:
 
     assert ("incident" in names, "incident_cluster" in names) == (True, False)
     assert "incident_cluster" not in [row.name for row in stub]
+
+
+def _warning_alert(
+    *,
+    alertname: str = "HighLatency",
+    namespace: str = "web",
+    node: str = "node-3",
+    minutes_ago: float = 15.0,
+    summary: str = "Latency p95 above 500ms",
+    description: str = "Request latency exceeded 500ms for 15 minutes.",
+    runbook_url: str = "https://example.com/runbook/high-latency",
+) -> dict[str, Any]:
+    return {
+        "fingerprint": f"fp-{alertname}-{namespace}-{node}",
+        "startsAt": (_now() - timedelta(minutes=minutes_ago)).isoformat(),
+        "endsAt": (_now() + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": alertname,
+            "severity": "warning",
+            "namespace": namespace,
+            "node": node,
+        },
+        "annotations": {
+            "summary": summary,
+            "description": description,
+            "runbook_url": runbook_url,
+        },
+    }
+
+
+def test_warning_alert_fires_at_threshold_and_skips_silenced_short_and_watchdog() -> None:
+    """An unsilenced warning alert >= 15 min emits `warning_alert`; silenced, < 15 min, and
+    `Watchdog` emit nothing (#8872)."""
+    from devops_cli.config.settings import RoadmapIncidentJobTriggersConfig
+    from devops_cli.roadmap.incident import evaluate_alertmanager_triggers
+
+    triggers = RoadmapIncidentJobTriggersConfig()
+    fired = evaluate_alertmanager_triggers(
+        [_warning_alert(minutes_ago=15.0)],
+        [],
+        triggers,
+        now=_now(),
+    )
+    assert len(fired) == 1
+    assert fired[0].incident_class == "warning_alert"
+    assert "HighLatency" in fired[0].class_key
+    assert "web" in fired[0].class_key
+    assert "node-3" in fired[0].class_key
+
+    silences = [
+        {
+            "status": {"state": "active"},
+            "matchers": [{"name": "alertname", "value": "SilencedWarn", "isRegex": False}],
+        }
+    ]
+    skipped = evaluate_alertmanager_triggers(
+        [
+            _warning_alert(alertname="SilencedWarn", minutes_ago=30.0),
+            _warning_alert(alertname="ShortWarn", minutes_ago=14.0),
+            _warning_alert(alertname="Watchdog", minutes_ago=30.0),
+        ],
+        silences,
+        triggers,
+        now=_now(),
+    )
+    assert skipped == []
+
+
+def test_warning_alert_plan_mode_logs_info_for_each_signal(
+    web: WebFake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Mode `plan` logs one INFO line per planned signal with its class and key (#8872)."""
+    from devops_cli.config.settings import RoadmapIncidentConfig
+    from devops_cli.roadmap.incident import run_incident_job
+
+    _setup_alertmanager(
+        web,
+        [
+            _warning_alert(
+                alertname="HighLatency", namespace="web", node="node-1", minutes_ago=20.0
+            ),
+            _warning_alert(
+                alertname="DiskFilling", namespace="storage", node="node-2", minutes_ago=25.0
+            ),
+        ],
+    )
+    cfg = RoadmapIncidentConfig.model_validate({"mode": "plan", "alertmanager_url": _AM_URL})
+
+    with caplog.at_level("INFO", logger="devops_cli.roadmap.incident"):
+        result = run_incident_job(
+            _REPO,
+            config=cfg,
+            now=_now(),
+            include_repo_triggers=False,
+            include_slo_triggers=False,
+        )
+
+    assert len(result.planned_signals) == 2
+    assert result.opened == []
+    info_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "devops_cli.roadmap.incident" and record.levelname == "INFO"
+    ]
+    assert len(info_lines) == 2
+    for line, signal in zip(info_lines, result.planned_signals, strict=True):
+        assert "warning_alert" in line
+        assert signal.class_key in line

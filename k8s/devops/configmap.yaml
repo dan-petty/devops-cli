@@ -309,6 +309,7 @@ data:
       # rounds of the Service (#5477, #9469).
       incident:
         alertmanager_url: http://prometheus-alertmanager.monitoring.svc.cluster.local:9093
+        env_tree_repo: dan-petty/homelab
         mode: "on"
         # The incident commander, the owner, is the assignee of each new incident issue (#9469).
         commander: dan-petty

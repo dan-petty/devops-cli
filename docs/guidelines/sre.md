@@ -149,7 +149,7 @@ The service dashboards come from one template in the layout of [the design spec]
 
 - **Symptom alerts page.** The page alerts are the burn-rate alerts of Sloth and the critical alerts of the environment (rule SRE4).
 - **Cause alerts are tickets.** A warning alert is a ticket. Its runbook row tells what to do and which issue to open or to comment on.
-- **Routing.** Alertmanager sends each alert to its receiver. Send the pages to a channel that notifies a person. Send the tickets to issues through an Alertmanager webhook receiver.
+- **Routing.** Alertmanager sends each alert to its receiver. Send the pages to a channel that notifies a person. The incident job files the tickets from the Alertmanager API.
 - **Maintenance.** Silence a node before planned work. The README of the environment tree gives the steps. A parked node follows rule SRE5.
 
 ### Incident response

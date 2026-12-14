@@ -921,6 +921,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "setting",
         "unsilenced critical Alertmanager alert firing duration trigger (#5477)",
     ),
+    "DEFAULT_ROADMAP_INCIDENT_WARNING_ALERT_MINUTES": (
+        "setting",
+        "unsilenced warning Alertmanager alert firing duration trigger (#8872)",
+    ),
     # ── Resolve answer step (#4808) ───────────────────────────────────────────────────────
     "DEFAULT_ROADMAP_RESOLVE_MAX_QUESTIONS": (
         "setting",

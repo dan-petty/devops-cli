@@ -53,11 +53,18 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
     }
 )
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
+WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
 _INCIDENT_LABELS: Final[tuple[str, ...]] = (
     "type/bug",
     "scope/monitoring",
     "status/new",
     "priority/p0-critical",
+)
+_WARNING_TICKET_LABELS: Final[tuple[str, ...]] = (
+    "type/bug",
+    "scope/monitoring",
+    "status/new",
+    "priority/p2-medium",
 )
 _CI_INCIDENT_LABELS: Final[tuple[str, ...]] = (
     "type/bug",
@@ -79,6 +86,7 @@ class Alarm:
 
     number: int
     filed: bool
+    commented: bool = False
 
 
 def raise_incident_alarm(
@@ -93,10 +101,12 @@ def raise_incident_alarm(
     labels: Sequence[str],
     facts: Mapping[str, Any] | None = None,
     assignees: Sequence[str] = (),
+    post_repeat_comment: bool = True,
 ) -> Alarm:
     """Keep one open issue for each alarm class marker; comment on the open issue on a repeat
     (#5477). The repeat comment is an EVENT whose hash comes from `facts`, so a run that finds the
-    same facts adds no second comment while the alarm stays active (#6193).
+    same facts adds no second comment while the alarm stays active (#6193). Warning tickets set
+    `post_repeat_comment=False` so an open ticket gets no repeat comment (#8872).
 
     A new issue gets each login of `assignees` that GitHub can assign in `repo` (#9469). An open
     issue with no assignee gets them too, before the repeat comment and also when the comment is
@@ -118,19 +128,21 @@ def raise_incident_alarm(
             effect = f"the open incident issue #{held.number} stays without this assignee."
             if assignable := _assignable_logins(client, repo, assignees, effect=effect):
                 client.add_assignees(repo, held.number, assignable)
-        post_client_job_comment(
-            repo,
-            held.number,
-            JobComment(
-                job=CommentJob.INCIDENT,
-                key=marker,
-                kind=CommentKind.EVENT,
-                body=repeat_comment,
-                facts=facts or {},
-            ),
-            client=client,
-        )
-        return Alarm(number=held.number, filed=False)
+        if post_repeat_comment:
+            post_client_job_comment(
+                repo,
+                held.number,
+                JobComment(
+                    job=CommentJob.INCIDENT,
+                    key=marker,
+                    kind=CommentKind.EVENT,
+                    body=repeat_comment,
+                    facts=facts or {},
+                ),
+                client=client,
+            )
+            return Alarm(number=held.number, filed=False, commented=True)
+        return Alarm(number=held.number, filed=False, commented=False)
     assignable = _assignable_logins(
         client, repo, assignees, effect="the new incident issue opens without this assignee."
     )
@@ -171,6 +183,8 @@ class IncidentSignal:
     labels: tuple[str, ...] = _INCIDENT_LABELS
     episode: str = ""
     episode_text: str = ""
+    assign_commander: bool = True
+    post_repeat_comment: bool = True
 
 
 @dataclass(frozen=True)
@@ -348,6 +362,52 @@ def _ci_job_time_signal(
     )
 
 
+def _warning_alert_signal(
+    alert: Mapping[str, Any],
+    safe_labels: Mapping[str, str],
+    active_minutes: float,
+    triggers: RoadmapIncidentJobTriggersConfig,
+    occurred: str,
+) -> IncidentSignal:
+    """Build the P2 ticket `IncidentSignal` for an unsilenced warning alert (#8872)."""
+    alertname = safe_labels.get("alertname") or "Alert"
+    key_parts = [f"warning:{alertname}"]
+    if namespace := safe_labels.get("namespace"):
+        key_parts.append(f"ns={namespace}")
+    if node := safe_labels.get("node"):
+        key_parts.append(f"node={node}")
+    raw_annotations = alert.get("annotations")
+    annotations: Mapping[str, Any] = raw_annotations if isinstance(raw_annotations, Mapping) else {}
+    ann_summary = sanitize_public_text(str(annotations.get("summary") or "").strip())
+    ann_description = sanitize_public_text(str(annotations.get("description") or "").strip())
+    ann_runbook = sanitize_public_text(str(annotations.get("runbook_url") or "").strip())
+    base_summary = (
+        f"Warning alert `{alertname}` active for {active_minutes:.0f} min "
+        f"(>= {triggers.warning_alert_minutes:g} min)."
+    )
+    summary = sanitize_public_text(f"{base_summary} {ann_summary}" if ann_summary else base_summary)
+    detail_lines: list[str] = []
+    if ann_description:
+        detail_lines.append(f"Description: {ann_description}")
+    if ann_runbook:
+        detail_lines.append(f"Runbook: {ann_runbook}")
+    detail_lines.append(f"Labels: {dict(safe_labels)}")
+    episode, episode_text = _alert_episode(alert)
+    return IncidentSignal(
+        incident_class="warning_alert",
+        class_key=":".join(key_parts),
+        title=sanitize_public_text(f"fix(monitoring): warning alert {alertname}"),
+        summary=summary,
+        details="\n\n".join(detail_lines),
+        occurred_at=occurred,
+        labels=_WARNING_TICKET_LABELS,
+        episode=episode,
+        episode_text=episode_text,
+        assign_commander=False,
+        post_repeat_comment=False,
+    )
+
+
 def _evaluate_single_alert(
     alert: Mapping[str, Any],
     triggers: RoadmapIncidentJobTriggersConfig,
@@ -409,6 +469,12 @@ def _evaluate_single_alert(
             episode=episode,
             episode_text=episode_text,
         )
+    if (
+        severity == "warning"
+        and alertname != WATCHDOG_ALERT_NAME
+        and active_minutes >= triggers.warning_alert_minutes
+    ):
+        return _warning_alert_signal(alert, safe_labels, active_minutes, triggers, occurred)
     return None
 
 
@@ -651,6 +717,61 @@ def _newest_signal_of_each_class(signals: Sequence[IncidentSignal]) -> list[Inci
     return list(newest.values())
 
 
+def _log_planned_signals(signals: Sequence[IncidentSignal]) -> None:
+    """Log one INFO line for each planned signal in mode `plan` (#8872)."""
+    for signal in signals:
+        logger.info(
+            "Planned incident signal: class=%s key=%s",
+            signal.incident_class,
+            signal.class_key,
+        )
+
+
+def _publish_incident_signals(
+    gh_client: GitHubClient,
+    repo: str,
+    signals: Sequence[IncidentSignal],
+    timeline: Sequence[tuple[str, str, str]],
+    *,
+    commander: str | None,
+) -> tuple[list[int], list[int]]:
+    """File or comment on the incident issue for the newest signal of each class."""
+    opened: list[int] = []
+    commented: list[int] = []
+    for signal in _newest_signal_of_each_class(signals):
+        class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
+        body = _render_incident_body(signal, timeline)
+        # The body of the issue holds the summary, and the comment holds no run time, so the
+        # shared writer posts it once for each episode of the class on the open issue (#6193,
+        # #9613). The comment names the episode, so the repeat guard of the store (#6194) reads
+        # a new episode as a new text.
+        repeat_comment = sanitize_public_text(
+            f"Incident trigger `{signal.class_key}` remains active. {signal.episode_text}".rstrip()
+        )
+        facts = {"class_key": signal.class_key}
+        if signal.episode:
+            facts["episode"] = signal.episode
+        assignees = (commander,) if (signal.assign_commander and commander) else ()
+        alarm = raise_incident_alarm(
+            gh_client,
+            repo,
+            search_marker=INCIDENT_SEARCH_MARKER,
+            marker=class_marker,
+            title=signal.title,
+            body=body,
+            repeat_comment=repeat_comment,
+            labels=signal.labels,
+            facts=facts,
+            assignees=assignees,
+            post_repeat_comment=signal.post_repeat_comment,
+        )
+        if alarm.filed:
+            opened.append(alarm.number)
+        elif alarm.commented:
+            commented.append(alarm.number)
+    return opened, commented
+
+
 def run_incident_job(
     repo: str,
     *,
@@ -702,40 +823,14 @@ def run_incident_job(
             evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
         )
     if config.mode != "on" or not signals:
+        if config.mode == "plan":
+            _log_planned_signals(signals)
         return IncidentRunResult(mode=config.mode, planned_signals=tuple(signals))
 
     timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
-    opened: list[int] = []
-    commented: list[int] = []
-    for signal in _newest_signal_of_each_class(signals):
-        class_marker = f"<!-- {INCIDENT_SEARCH_MARKER}: {signal.class_key} -->"
-        body = _render_incident_body(signal, timeline)
-        # The body of the issue holds the summary, and the comment holds no run time, so the
-        # shared writer posts it once for each episode of the class on the open issue (#6193,
-        # #9613). The comment names the episode, so the repeat guard of the store (#6194) reads
-        # a new episode as a new text.
-        repeat_comment = sanitize_public_text(
-            f"Incident trigger `{signal.class_key}` remains active. {signal.episode_text}".rstrip()
-        )
-        facts = {"class_key": signal.class_key}
-        if signal.episode:
-            facts["episode"] = signal.episode
-        alarm = raise_incident_alarm(
-            gh_client,
-            repo,
-            search_marker=INCIDENT_SEARCH_MARKER,
-            marker=class_marker,
-            title=signal.title,
-            body=body,
-            repeat_comment=repeat_comment,
-            labels=signal.labels,
-            facts=facts,
-            assignees=(config.commander,) if config.commander else (),
-        )
-        if alarm.filed:
-            opened.append(alarm.number)
-        else:
-            commented.append(alarm.number)
+    opened, commented = _publish_incident_signals(
+        gh_client, repo, signals, timeline, commander=config.commander
+    )
     return IncidentRunResult(
         mode=config.mode,
         planned_signals=tuple(signals),
