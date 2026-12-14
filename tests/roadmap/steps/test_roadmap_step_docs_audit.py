@@ -861,10 +861,12 @@ def test_claims_readme_missing_path_gives_one_docs_group(
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Missing path in README gives one `docs` group naming README path and line (#5158)."""
+    """Missing path under a tracked top-level entry in README gives one `docs` group (#5158, #9535)."""
     assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
     (tmp_path / "README.md").write_text(
-        "# Project\n\nRead `src/missing.py` before running.\n",
+        "# Project\n\nRead `src/missing.py` before running `src/app.py`.\n",
         encoding="utf-8",
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
@@ -875,29 +877,56 @@ def test_claims_readme_missing_path_gives_one_docs_group(
     assert len(result.groups) == 1
     group = result.groups[0]
     assert (group.check, group.kind, group.key) == ("claims", "docs", "README.md")
+    assert len(group.findings) == 1
     assert group.findings[0].location == "README.md:3"
     assert "src/missing.py" in group.findings[0].text
+    assert "src/app.py" not in group.findings[0].text
 
 
-def test_claims_accepted_adr_missing_identifier_and_skips_inactive_adrs(
+def test_claims_negation_in_accepted_adr_gives_no_group(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Accepted ADR missing identifier gives one `feat` group; superseded/rejected ADRs skip (#5158)."""
+    """Removed identifier rule reports no group for an identifier negation in an accepted ADR (#9535)."""
+    assert docs_audit_module is not None
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0001-drop-foo.md").write_text(
+        "---\nstatus: accepted\n---\n\n# 1. Drop foo\n\nThe name `foo_bar` is gone.\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    assert not result.groups
+
+
+def test_claims_accepted_adr_missing_path_and_skips_inactive_adrs(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Accepted ADR missing path gives one `feat` group; superseded/rejected ADRs skip (#5158, #9535)."""
     assert docs_audit_module is not None
     adr_dir = tmp_path / "docs" / "adr"
     adr_dir.mkdir(parents=True)
     (adr_dir / "0001-use-retries.md").write_text(
-        "---\nstatus: accepted\n---\n\n# 1. Use retries\n\nConfigure `MAX_RETRIES` in source.\n",
+        "---\nstatus: accepted\n---\n\n# 1. Use retries\n\nConfigure `src/retries.py` in source.\n",
         encoding="utf-8",
     )
     (adr_dir / "0002-old-rule.md").write_text(
-        "---\nstatus: superseded\n---\n\n# 2. Old rule\n\nLegacy `OLD_MISSING_CONST`.\n",
+        "---\nstatus: superseded\n---\n\n# 2. Old rule\n\nLegacy `src/old_missing.py`.\n",
+        encoding="utf-8",
+    )
+    (adr_dir / "0003-rejected-rule.md").write_text(
+        "---\nstatus: rejected\n---\n\n# 3. Rejected rule\n\nRejected `src/rejected_missing.py`.\n",
         encoding="utf-8",
     )
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "app.py").write_text("MAX_WORKERS = 2\n", encoding="utf-8")
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
     _allow_open_search_empty(github_api)
 
@@ -911,7 +940,7 @@ def test_claims_accepted_adr_missing_identifier_and_skips_inactive_adrs(
         "docs/adr/0001-use-retries.md",
     )
     assert group.findings[0].location == "docs/adr/0001-use-retries.md:7"
-    assert "MAX_RETRIES" in group.findings[0].text
+    assert "src/retries.py" in group.findings[0].text
 
 
 def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only(
@@ -919,7 +948,7 @@ def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Identifiers present in non-doc sources pass; missing ones report; prose-only gives 0 (#5158)."""
+    """Identifiers are not checked as claims and prose-only gives 0; dry-run sends no requests (#9535)."""
     assert docs_audit_module is not None
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "app.py").write_text("MAX_WORKERS = 4\n", encoding="utf-8")
@@ -943,13 +972,7 @@ def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only
 
     result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
-    assert len(result.groups) == 1
-    group = result.groups[0]
-    assert (group.check, group.kind, group.key) == ("claims", "docs", "docs/guide.md")
-    assert len(group.findings) == 1
-    assert group.findings[0].location == "docs/guide.md:3"
-    assert "MAX_RETRIES" in group.findings[0].text
-    assert "MAX_WORKERS" not in group.findings[0].text
+    assert not result.groups
 
     before_reqs = len(github_api.requested)
     before_calls = len(process_fake.calls)
@@ -959,31 +982,58 @@ def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only
     assert process_fake.calls[before_calls:] == []
 
 
-def test_claims_directory_dotted_ident_and_edge_inputs(
+def test_claims_check_reads_no_source_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`collect_claim_groups` reads documents only and never reads `.py` source files (#9535)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("MAX_WORKERS = 4\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text(
+        "# Guide\n\nRead `src/app.py` for `MAX_WORKERS` and `MAX_RETRIES`.\n",
+        encoding="utf-8",
+    )
+    read_paths: list[Path] = []
+    real_read_text = Path.read_text
+
+    def _spy_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        read_paths.append(self)
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _spy_read_text)
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ("docs/guide.md",))
+
+    assert not groups
+    assert any(path.name == "guide.md" for path in read_paths)
+    assert not any(path.suffix == ".py" for path in read_paths)
+
+
+def test_claims_directory_and_edge_inputs(
     github_api: GitHubApiFake,
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Directories, dotted identifiers, cache hits, invalid ADRs, and non-text assets behave safely."""
+    """Unanchored dirs, colon tags, spaces, and invalid ADRs produce no findings or crashes (#9535)."""
     assert docs_audit_module is not None
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "app.py").write_text("worker_fn = True\n", encoding="utf-8")
-    (tmp_path / "assets").mkdir()
-    (tmp_path / "assets" / "logo.png").write_bytes(b"\x89PNG\r\n")
-    (tmp_path / "assets" / "huge.txt").write_bytes(b"a" * 300_000)
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
 
     adr_dir = tmp_path / "docs" / "adr"
     adr_dir.mkdir(parents=True)
-    (adr_dir / "0003-plain.md").write_text("# Plain ADR\n\n`MISSING_IN_PLAIN`\n", encoding="utf-8")
-    (adr_dir / "0004-bad-yaml.md").write_text(
-        "---\nstatus: [broken\n---\n`MISSING_BAD`\n", encoding="utf-8"
+    (adr_dir / "0003-plain.md").write_text(
+        "# Plain ADR\n\n`src/plain_missing.py`\n", encoding="utf-8"
     )
-    (adr_dir / "0005-list-fm.md").write_text("---\n- item\n---\n`MISSING_LIST`\n", encoding="utf-8")
+    (adr_dir / "0004-bad-yaml.md").write_text(
+        "---\nstatus: [broken\n---\n`src/bad_missing.py`\n", encoding="utf-8"
+    )
+    (adr_dir / "0005-list-fm.md").write_text(
+        "---\n- item\n---\n`src/list_missing.py`\n", encoding="utf-8"
+    )
 
     (tmp_path / "docs" / "guide.md").write_text(
         "# Guide\n\n"
-        "Existing dir `src/` and missing dir `no_such_dir/` and colon `a/b:tag` and `a/b.customext`.\n"
-        "Dotted `mod.worker_fn`, missing `mod.missing_leaf`, cached `mod.missing_leaf`, and `spaces here`.\n",
+        "Existing dir `src/` and unanchored `no_such_dir/` and colon `a/b:tag` and `a/b.customext`.\n"
+        "Spaced span `spaces here`.\n",
         encoding="utf-8",
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=0, stdout="[]"))
@@ -991,14 +1041,149 @@ def test_claims_directory_dotted_ident_and_edge_inputs(
 
     result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
-    assert len(result.groups) == 1
-    group = result.groups[0]
-    assert (group.check, group.kind, group.key) == ("claims", "docs", "docs/guide.md")
-    reported = [finding.text for finding in group.findings]
-    assert any("no_such_dir/" in text for text in reported)
-    assert any("mod.missing_leaf" in text for text in reported)
-    assert not any("mod.worker_fn" in text for text in reported)
-    assert not any("a/b:tag" in text for text in reported)
+    assert not result.groups
+
+
+def test_claims_path_claims_are_anchored_at_tracked_top_level_entries(tmp_path: Path) -> None:
+    """Path claims only flag missing paths under tracked top-level entries (#9535)."""
+    assert docs_audit_module is not None
+    (tmp_path / "ansible" / "playbooks").mkdir(parents=True)
+    (tmp_path / "ansible" / "playbooks" / "site.yaml").write_text("---\n", encoding="utf-8")
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# demo\n\nRender `template/default.tmpl` and run `ansible/playbooks/nope.yaml`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ())
+
+    assert len(groups) == 1
+    assert len(groups[0].findings) == 1
+    finding = groups[0].findings[0]
+    assert finding.rule == "missing-path-claim"
+    assert "ansible/playbooks/nope.yaml" in finding.text
+    assert "template/default.tmpl" not in finding.text
+
+
+def test_claims_gitignored_path_follows_the_tracked_tree(tmp_path: Path) -> None:
+    """Gitignored files are excluded from the tracked tree, so anchored ignored paths report (#9535)."""
+    assert docs_audit_module is not None
+    (tmp_path / ".gitignore").write_text(".data/\ndocs/gen.md\n", encoding="utf-8")
+    (tmp_path / ".data").mkdir(exist_ok=True)
+    (tmp_path / ".data" / "x.md").write_text("scratch\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    (tmp_path / "docs" / "a.md").write_text("tracked\n", encoding="utf-8")
+    (tmp_path / "docs" / "gen.md").write_text("ignored\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "# Readme\n\nSee `.data/x.md`, `docs/a.md`, and `docs/gen.md`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ("README.md",))
+
+    assert len(groups) == 1
+    assert len(groups[0].findings) == 1
+    finding = groups[0].findings[0]
+    assert finding.rule == "missing-path-claim"
+    assert "docs/gen.md" in finding.text
+
+
+def test_claims_module_uses_the_public_path_function() -> None:
+    """`docs_audit_claims` delegates to `path_collector.missing_path_for_span` with no private heuristic (#9535)."""
+    import devops_cli.docs.path_collector as path_collector
+    import devops_cli.roadmap.steps.docs_audit_claims as claims_module
+
+    names = vars(claims_module)
+    assert names["missing_path_for_span"] is path_collector.missing_path_for_span
+    assert "_looks_like_path" not in names
+    assert "_path_exists" not in names
+
+
+def test_claims_one_group_holds_every_finding_of_a_document(tmp_path: Path) -> None:
+    """All missing path findings in one document stay in one group with exact line locations (#9535)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "# Readme\n\nFirst `src/one.py`.\n\nSecond `src/two.py`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ("README.md",))
+
+    assert len(groups) == 1
+    assert [f.location for f in groups[0].findings] == ["README.md:3", "README.md:5"]
+
+
+def test_claims_command_claims_skip_missing_required_parameter(tmp_path: Path) -> None:
+    """Command claims skip `MISSING_REQUIRED` (`devops gh api --paginate`) and report unknown commands (#9535)."""
+    assert docs_audit_module is not None
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0001-commands.md").write_text(
+        "---\nstatus: accepted\n---\n\n# Commands\n\n"
+        "Page reads use `devops gh api --paginate` and not `devops nosuchcommand`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ())
+
+    assert len(groups) == 1
+    assert len(groups[0].findings) == 1
+    finding = groups[0].findings[0]
+    assert finding.rule == "missing-command-claim"
+    assert "devops nosuchcommand" in finding.text
+    assert "devops gh api --paginate" not in finding.text
+
+
+@pytest.mark.parametrize(
+    ("span", "expected_fragment"),
+    [
+        ("devops nosuchcommand", "unknown command"),
+        ("devops k8s valkey-roadmap-check --not-a-real-option-xyz", "unknown option"),
+        ("devops gh issue close 1 --reason not-planned", "not-planned"),
+        ("devops k8s deploy-stack infra", "unexpected extra argument"),
+    ],
+)
+def test_claims_command_claims_report_the_four_defects(
+    tmp_path: Path, span: str, expected_fragment: str
+) -> None:
+    """Command claims keep reporting the four defect classes outside MISSING_REQUIRED (#9535)."""
+    assert docs_audit_module is not None
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0001-defect.md").write_text(
+        f"---\nstatus: accepted\n---\n\n# Defect\n\nRun `{span}`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ())
+
+    assert len(groups) == 1
+    assert len(groups[0].findings) == 1
+    finding = groups[0].findings[0]
+    assert finding.rule == "missing-command-claim"
+    assert expected_fragment in finding.text
+
+
+def test_claims_group_title_uses_neutral_verb(tmp_path: Path) -> None:
+    """Spec and ADR claims groups use neutral title `fix missing claim in ...` while keeping kind `feat` (#9535)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("ok = True\n", encoding="utf-8")
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# demo\n\nCheck `src/missing.py`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ())
+
+    assert len(groups) == 1
+    assert groups[0].kind == "feat"
+    assert groups[0].title == "fix missing claim in openspec/specs/demo/spec.md"
 
 
 def test_claims_skips_span_refused_by_urlsplit(

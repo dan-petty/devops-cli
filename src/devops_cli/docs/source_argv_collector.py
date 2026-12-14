@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import ast
 import sys
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from itertools import product
 from pathlib import Path
 
@@ -33,7 +33,12 @@ from devops_cli.config.constants import (
     CONST_DEVOPS_ARGV_PREFIXES,
     CONST_DEVOPS_ARGV_QUOTED_COMMAND,
 )
-from devops_cli.core.command_resolver import ArgvPlaceholder, ArgvToken, resolve_devops_argv
+from devops_cli.core.command_resolver import (
+    ArgvPlaceholder,
+    ArgvToken,
+    CommandReferenceDefect,
+    resolve_devops_argv,
+)
 from devops_cli.core.repo import find_repo_root
 from devops_cli.lang import MESSAGES
 
@@ -108,16 +113,21 @@ def collect_source_argv_references(source_root: Path = _SOURCE_ROOT) -> list[Dev
     ]
 
 
-def describe_unresolved_references(references: Iterable[DevopsArgvReference]) -> list[str]:
+def describe_unresolved_references(
+    references: Iterable[DevopsArgvReference],
+    *,
+    defects: Collection[CommandReferenceDefect] | None = None,
+) -> list[str]:
     """One line per reference that does not resolve, at its `path:line`.
 
     A reference with choices is resolved once per command line and described at the first one
-    that fails, so a source line is reported at most once.
+    that fails, so a source line is reported at most once. When `defects` is given, only
+    findings whose defect is in `defects` are reported.
     """
     return [
         description
         for reference in references
-        if (description := _first_unresolved(reference)) is not None
+        if (description := _first_unresolved(reference, defects=defects)) is not None
     ]
 
 
@@ -127,10 +137,16 @@ def check_source_argv() -> list[str]:
     return describe_unresolved_references(collect_source_argv_references())
 
 
-def _first_unresolved(reference: DevopsArgvReference) -> str | None:
+def _first_unresolved(
+    reference: DevopsArgvReference,
+    *,
+    defects: Collection[CommandReferenceDefect] | None = None,
+) -> str | None:
     """The description of the first command line of `reference` that does not resolve."""
     for tokens in reference.command_lines():
-        if (finding := resolve_devops_argv(tokens)) is not None:
+        if (finding := resolve_devops_argv(tokens)) is not None and (
+            defects is None or finding.defect in defects
+        ):
             return MESSAGES.docs.argv_unresolved.format(
                 location=f"{reference.path}:{reference.line}",
                 owner=reference.owner,
