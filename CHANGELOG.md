@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.359.0](https://github.com/dan-petty/devops-cli/compare/v0.358.0...v0.359.0) (2026-12-14)
+
+
+### Features
+
+* **pr:** let agents merge a pull request where a policy allows it ([#10062](https://github.com/dan-petty/devops-cli/issues/10062)) ([f93d8fe](https://github.com/dan-petty/devops-cli/commit/f93d8fec2b6b8e5b423d3a445065ab6e40d5fde3))
+* **telemetry:** measure GitHub pace waits and session GraphQL cost ([#10040](https://github.com/dan-petty/devops-cli/issues/10040)) ([0bb730c](https://github.com/dan-petty/devops-cli/commit/0bb730cce2925817b2fcbb1f947eb0fb86d42077))
+
 ## [0.358.0](https://github.com/dan-petty/devops-cli/compare/v0.357.0...v0.358.0) (2026-12-14)
 
 
