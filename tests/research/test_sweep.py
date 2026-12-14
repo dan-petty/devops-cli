@@ -57,6 +57,7 @@ _REPO = "octo/repo"
 _PROPOSAL: dict[str, Any] = {
     "type": "type/bug",
     "type_reason": "a pin has an advisory.",
+    "priority_facts": [],
     "priority": "P2-Medium",
     "priority_reason": "it is not urgent.",
     "value": "Medium",

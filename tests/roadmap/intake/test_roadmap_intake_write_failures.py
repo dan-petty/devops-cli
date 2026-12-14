@@ -50,7 +50,14 @@ def test_a_run_that_stops_after_the_batched_write_is_finished_by_the_next_run(
     its P1-High."""
     number = roadmap.issue("feat: resumable")
     roadmap.store.fail_write(write="set_fields", applied=True)
-    urgent = FakeModel(proposals={"feat: resumable": {"priority": "P1-High"}})
+    urgent = FakeModel(
+        proposals={
+            "feat: resumable": {
+                "priority": "P1-High",
+                "priority_facts": [{"criterion": "retries", "quote": "feat: resumable"}],
+            }
+        }
+    )
     with pytest.raises(
         RoadmapIntakeError,
         match=f"#{number} \\(GitHubOperationError: HTTP 502 after the write applied\\)",
