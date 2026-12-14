@@ -48,13 +48,15 @@ runs:
     # job do not share it: the file cache of Trivy serves one process (#7236).
     #
     # The runner starts the image with the workspace as its working directory and the Docker
-    # socket mounted, so Trivy reads an image that the job loaded. dockerd retries each layer
-    # pull. Renovate moves the tag and the digest of both steps.
+    # socket mounted, so Trivy reads an image that the job loaded. Because that working directory
+    # holds the root `trivy.yaml` (the config of `trivy config`), both steps pass an empty config
+    # (`--config /dev/null`) so a key of that file cannot change an image scan. dockerd retries
+    # each layer pull. Renovate moves the tag and the digest of both steps.
     - name: Scan the image
       uses: docker://ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
       with:
         args: >-
-          image --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
+          image --config /dev/null --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
           --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --timeout 3m
           --ignorefile ${{ inputs.ignore-file }} --exit-code ${{ inputs.exit-code }}
           --format sarif --output ${{ inputs.category }}.sarif ${{ inputs.image-ref }}
@@ -68,7 +70,7 @@ runs:
       uses: docker://ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
       with:
         args: >-
-          image --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
+          image --config /dev/null --cache-dir /github/home/.cache/trivy-${{ inputs.category }}
           --quiet --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed
           --timeout 30s --ignorefile ${{ inputs.ignore-file }} --format table --table-mode detailed
           ${{ inputs.image-ref }}
