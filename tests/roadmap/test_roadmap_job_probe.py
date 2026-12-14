@@ -24,7 +24,7 @@ from devops_cli.config.settings import (
     Settings,
 )
 from devops_cli.exceptions.k8s import ClusterJobError, ClusterJobExistsError
-from devops_cli.github.repo_ref import ServiceRow
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap import job_launcher
@@ -368,3 +368,12 @@ def test_a_service_poll_pause_stops_launch_and_sets_no_refusal_while_the_probe_s
         len(_sent(kube)),
         [_gauge(row, INFRA_REPO if "infra" in row.value else REPO) for row in KINDS],
     ) == (len(KINDS), [0.0] * len(KINDS))
+
+
+def test_docs_audit_probe_name_differs_from_push_job_name() -> None:
+    """The docs-audit probe keeps its own probe name distinct from the push Job name (#9523)."""
+    name = probe_units(_settings(), NOW)[ServiceRow.DOCS_AUDIT].name
+    push_name = RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")
+
+    assert name != push_name
+    assert name.startswith("devops-cli-docs-audit-")

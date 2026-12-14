@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from functools import partial
@@ -115,7 +115,10 @@ def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUni
             now=now,
             name=ref.unit_name(ServiceRow.REVIEW, PROBE_KEY, PROBE_NUMBER),
         )
-        units[ServiceRow.DOCS_AUDIT] = docs_audit_unit(repo, head=PROBE_KEY)
+        units[ServiceRow.DOCS_AUDIT] = replace(
+            docs_audit_unit(repo),
+            name=ref.unit_name(ServiceRow.DOCS_AUDIT, PROBE_KEY),
+        )
     if settings.infra.repos:
         infra = settings.infra.repos[0].repo
         units[ServiceRow.INFRA_PLAN] = infra_plan_unit(infra, PROBE_NUMBER, PROBE_KEY)

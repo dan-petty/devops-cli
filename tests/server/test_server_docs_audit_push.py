@@ -20,10 +20,12 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_HEADER,
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
 )
-from devops_cli.github.repo_ref import ServiceRow
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
+from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap.shared_state import DeliveryMarks
 from devops_cli.roadmap.steps import docs_audit as docs_audit_mod
+from devops_cli.roadmap.steps.docs_audit import launch_docs_audit
 from devops_cli.server.routes.webhooks import (
     create_webhook_router,
     roadmap_consumer,
@@ -76,13 +78,14 @@ def _post_push(
     delivery_id: str,
     *,
     ref: str = "refs/heads/main",
+    head: str = "abcdef1234567890",
     modified: list[str],
 ) -> Any:
     payload = {
         "ref": ref,
         "repository": {"full_name": REPO, "default_branch": "main"},
         "sender": {"login": "alice"},
-        "commits": [{"id": "abcdef1234567890", "added": [], "modified": modified, "removed": []}],
+        "commits": [{"id": head, "added": [], "modified": modified, "removed": []}],
     }
     body = json.dumps(payload).encode("utf-8")
     digest = hmac.new(SECRET.encode("utf-8"), body, hashlib.sha256).hexdigest()
@@ -151,3 +154,33 @@ def test_docs_audit_step_globs_decide_router_filter(
     assert created[0]["metadata"]["labels"]["app.kubernetes.io/component"] == (
         f"roadmap-{ServiceRow.DOCS_AUDIT}"
     )
+
+
+def test_two_docs_pushes_with_different_heads_create_one_job(kube: FakeCluster) -> None:
+    """Two default-branch docs pushes for one repository create one Job named by repo alone (#9523)."""
+    manager = _FakeServiceManager()
+    app = FastAPI()
+    app.include_router(create_webhook_router(manager, consumers=(roadmap_consumer(manager),)))
+    client = TestClient(app)
+
+    first = _post_push(client, "push-docs-a", head="1111111111111111", modified=["docs/x.md"])
+    second = _post_push(client, "push-docs-b", head="2222222222222222", modified=["docs/x.md"])
+    assert (first.status_code, second.status_code) == (202, 202)
+
+    created = kube.custom_objects.objects.get(JOBS, [])
+    assert [job["metadata"]["name"] for job in created] == [
+        RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")
+    ]
+
+
+def test_launch_docs_audit_twice_returns_same_name_and_keeps_one_job(kube: FakeCluster) -> None:
+    """A repeated `launch_docs_audit` while the Job exists returns its name and creates no second Job (#9523)."""
+    expected = RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")
+
+    first = launch_docs_audit(REPO, jobs=ClusterJobs())
+    second = launch_docs_audit(REPO, jobs=ClusterJobs())
+
+    assert (first, second) == (expected, expected)
+    assert [job["metadata"]["name"] for job in kube.custom_objects.objects.get(JOBS, [])] == [
+        expected
+    ]

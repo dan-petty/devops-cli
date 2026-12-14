@@ -288,8 +288,7 @@ def _handle_docs_audit_push_event(
     from devops_cli.roadmap.steps.docs_audit import launch_docs_audit, matches_docs_globs
 
     if matches_docs_globs(payload.changed_paths):
-        head = payload.commits[-1].id if payload.commits and payload.commits[-1].id else "push"
-        launch_docs_audit(repo, head=head)
+        launch_docs_audit(repo)
     return True
 
 

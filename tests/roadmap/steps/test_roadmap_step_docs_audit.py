@@ -17,6 +17,7 @@ from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import RoadmapConfig
 from devops_cli.exceptions.tools import DependencyError
 from devops_cli.github import rate_limiter
+from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.finding_issues import FindingCategory, format_finding_marker, group_key_hash
 from devops_cli.roadmap.intake.intake import NewCandidate
@@ -1188,3 +1189,15 @@ def test_publish_reads_the_groups_of_a_large_repository(
         True,
         ["docs/page-0.md", "docs/page-1.md"],
     )
+
+
+def test_docs_audit_unit_name_depends_on_repository_alone_and_rejects_head() -> None:
+    """`docs_audit_unit` derives its Job name from the repository and constant key `push`,
+    and takes no `head` argument (#9523)."""
+    assert docs_audit_module is not None
+
+    unit = docs_audit_module.docs_audit_unit(REPO)
+
+    assert unit.name == RepoRef(REPO).unit_name(ServiceRow.DOCS_AUDIT, "push")
+    with pytest.raises(TypeError, match="head"):
+        docs_audit_module.docs_audit_unit(REPO, head="abcdef1234567890")
