@@ -23,7 +23,7 @@ devops ai rag ingest --dry-run
    - `qdrant.url` must be set in configuration or environment.
    - `service.repos` must contain at least one repository.
 2. **Removed Repositories**:
-   - The command removes projects that are no longer in `service.repos` from the Qdrant vector database and deletes their cached trees.
+   - The command removes projects that are no longer in `service.repos` from the Qdrant vector database and deletes their cached trees. A failed delete keeps the cached tree and fails the pass after each configured repository got its turn (exit 75 for a transient cause, 1 otherwise).
 3. **Incremental Updates**:
    - The command checks the remote `HEAD` commit using `git ls-remote --symref`.
    - If the remote `HEAD` matches the recorded commit and points are intact, the command skips re-indexing.

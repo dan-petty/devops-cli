@@ -211,15 +211,18 @@ def cleanup_removed_repos(
     configured_repos: set[str],
     indexer: WorkspaceIndexer,
 ) -> None:
-    """Purge points and local checkout folder for `owner/name` repos removed from `service.repos`."""
+    """Purge points and local checkout folder for `owner/name` repos removed from `service.repos`.
+
+    A failed delete of the points raises `QdrantClientError`, and the local checkout of that
+    repository stays: points that keep their visibility label stay readable, and a later pass
+    deletes the points and then the checkout. `run_ingest_pass` collects that error with the
+    failures of the repositories, so the pass exits 75 for a transient cause and 1 otherwise.
+    """
     stored_repos = {proj for proj in indexer.list_project_names() if _is_repo_slug(proj)}
     repos_dir = rag_dir / "repos"
     for proj in sorted(stored_repos - configured_repos):
         logger.info("Cleaning up removed repository '%s'", proj)
-        try:
-            indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
-        except QdrantClientError as exc:
-            logger.warning("Failed to delete points for removed repository '%s': %s", proj, exc)
+        indexer.qdrant.delete_points_by_project(indexer.collection, proj, wait=True)
         owner, name = proj.split("/", 1)
         shutil.rmtree(repos_dir / owner / name, ignore_errors=True)
 
@@ -390,6 +393,19 @@ def _is_transient_failure(exc: Exception) -> bool:
     return isinstance(exc, GitHubUnreadError | GitHubRateLimitError)
 
 
+def _run_cleanup(
+    rag_dir: Path, configured_repos: set[str], indexer: WorkspaceIndexer
+) -> tuple[list[str], bool]:
+    """Run the cleanup of removed repositories and return its failure as the pass collects it:
+    the failure lines and whether each one is transient."""
+    try:
+        cleanup_removed_repos(rag_dir, configured_repos, indexer)
+    except QdrantClientError as exc:
+        logger.error("Cleanup of removed repositories failed: %s", exc, exc_info=True)
+        return [f"cleanup of removed repositories: {exc}"], _is_transient_failure(exc)
+    return [], True
+
+
 def run_ingest_pass(
     repos: list[str] | None = None,
     *,
@@ -409,11 +425,10 @@ def run_ingest_pass(
     if indexer is None:
         indexer = _build_default_indexer(settings, rag_dir)
 
-    cleanup_removed_repos(rag_dir, set(configured_repos), indexer)
-
     results: list[IngestResult] = []
-    failures: list[str] = []
-    all_transient = True
+    # A failed delete of removed points fails the pass, but only after each configured
+    # repository got its turn: a repository that turned private needs its visibility rewrite.
+    failures, all_transient = _run_cleanup(rag_dir, set(configured_repos), indexer)
 
     resolved_gh_runner = gh_runner
     if resolved_gh_runner is None:

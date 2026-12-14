@@ -13,6 +13,7 @@ import pytest
 from devops_cli.ai.rag.embeddings import EmbeddingsEngine, EmbeddingsError
 from devops_cli.ai.rag.indexer import WorkspaceIndexer
 from devops_cli.ai.rag.ingest import (
+    IngestResult,
     cleanup_removed_repos,
     ingest_repository,
     read_repo_visibility,
@@ -723,7 +724,12 @@ def test_read_repo_visibility_edge_cases() -> None:
     )
 
 
-def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
+def test_a_failed_delete_of_the_points_keeps_the_checkout_of_a_removed_repository(
+    tmp_path: Path,
+) -> None:
+    """A removed repository whose points stay in the store keeps its visibility label, and a
+    public label keeps the points readable by every task: the cleanup raises and the local
+    checkout stays until a later pass deletes the points (#9677)."""
     repo_dir = tmp_path / "repos" / "owner" / "old-repo"
     repo_dir.mkdir(parents=True, exist_ok=True)
 
@@ -755,9 +761,87 @@ def test_cleanup_removed_repos_qdrant_error(tmp_path: Path) -> None:
         collection="devops_rag",
         cache_dir=tmp_path,
     )
-    # Should log warning and not raise
-    cleanup_removed_repos(tmp_path, {"owner/new-repo"}, indexer)
-    assert not repo_dir.exists()
+
+    with pytest.raises(QdrantClientError, match="delete failed"):
+        cleanup_removed_repos(tmp_path, {"owner/new-repo"}, indexer)
+
+    assert repo_dir.exists()
+
+
+@pytest.mark.filterwarnings("ignore:Api key is used with an insecure connection")
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize(
+    ("failure", "exit_code"),
+    [
+        (lambda: _qdrant_write_failure(status=503), CONST_EXIT_TEMPFAIL),
+        (lambda: QdrantClientError("delete failed"), CONST_EXIT_FAILURE),
+    ],
+    ids=["transient", "other"],
+)
+def test_a_pass_whose_cleanup_fails_still_indexes_the_configured_repositories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: Any, exit_code: int
+) -> None:
+    """The cleanup of a removed repository fails the pass with the exit code of its cause, but
+    only after each configured repository got its turn: a repository that turned private gets
+    its visibility label, and the checkout of the removed repository stays for the pass that
+    deletes the points (#9677)."""
+    error = failure()
+    rag_dir = tmp_path / "rag"
+    repo_dir = rag_dir / "repos" / "owner" / "gone"
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    class FailingDeleteQdrant(FakeQdrantClient):
+        def delete_points_by_project(
+            self,
+            name: str,
+            project_name: str,
+            batch_size: int = 100,
+            wait: bool = True,
+        ) -> bool:
+            raise error
+
+    fake_qdrant = FailingDeleteQdrant()
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": "gone-1",
+                "vector": [1.0, 0.0, 0.0, 0.0],
+                "payload": {"project_name": "owner/gone"},
+            }
+        ],
+    )
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=rag_dir,
+    )
+    settings = Settings(
+        service={"repos": ["owner/kept"]},
+        qdrant={"url": "http://localhost:6333"},
+        data={"rag_dir": rag_dir},
+    )
+    indexed: list[str] = []
+
+    def fake_ingest_repository(repo: str, **kwargs: Any) -> IngestResult:
+        indexed.append(repo)
+        return IngestResult(repo, "abc", "main", "private", success=True)
+
+    monkeypatch.setattr("devops_cli.ai.rag.ingest.ingest_repository", fake_ingest_repository)
+
+    with pytest.raises(RagIngestError, match="cleanup of removed repositories") as raised:
+        run_ingest_pass(
+            settings=settings,
+            data_dir=rag_dir,
+            indexer=indexer,
+            gh_runner=_make_fake_gh_runner({"owner/kept": "private"}),
+        )
+
+    assert raised.value.exit_code == exit_code
+    assert indexed == ["owner/kept"]
+    assert repo_dir.exists()
 
 
 def test_a_visibility_flip_that_fails_fails_the_repository_pass(tmp_path: Path) -> None:
