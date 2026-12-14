@@ -279,6 +279,19 @@ def fetch_all(repo_dir: Path) -> None:
             raise _remote_error("fetch", "fetch", repo_dir, remote, _reason(proc))
 
 
+def fetch_all_remotes(repo_dir: Path) -> dict[str, GitOperationError]:
+    """Fetch every remote with pruning, continuing after a failure (#9809).
+
+    Returns a mapping from each failed remote name to its GitOperationError.
+    """
+    errors: dict[str, GitOperationError] = {}
+    for remote, args in fetch_commands(repo_dir):
+        proc = _git(repo_dir, *args)
+        if proc.returncode != 0:
+            errors[remote] = _remote_error("fetch", "fetch", repo_dir, remote, _reason(proc))
+    return errors
+
+
 def current_branch(repo_dir: Path) -> str:
     """The name of the checked-out branch; empty when HEAD is detached."""
     return _checked(repo_dir, "branch", "--show-current", operation="branch_current", read=True)
