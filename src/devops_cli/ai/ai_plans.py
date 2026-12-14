@@ -17,6 +17,7 @@ from devops_cli.config.constants import (
     CONST_RAG_PREFETCH_LIMIT,
     CONST_RAG_RESULT_PAYLOAD_FIELDS,
     CONST_RAG_RRF_K,
+    CONST_RAG_RRF_TIE_MARGIN,
     CONST_RUNS_INDEX_AUTH_OBJECT,
 )
 from devops_cli.config.defaults import (
@@ -538,7 +539,7 @@ def plan_ai_rag_query(
             },
         ],
         "query": {"rrf": {"k": CONST_RAG_RRF_K}},
-        "limit": max(1, min(limit, CONST_RAG_MAX_TOP_K)),
+        "limit": max(1, min(limit, CONST_RAG_MAX_TOP_K)) + CONST_RAG_RRF_TIE_MARGIN,
         "with_payload": {"include": list(CONST_RAG_RESULT_PAYLOAD_FIELDS)},
     }
     return [

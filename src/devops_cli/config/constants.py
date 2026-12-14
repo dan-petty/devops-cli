@@ -3323,6 +3323,10 @@ CONST_RAG_DEFAULT_EXCLUDED_PREFIXES: Final[tuple[str, ...]] = (
     "tests/fixtures/",
 )
 
+# Extra fused hits fetched beyond `top_k` in hybrid RAG search so equal-score ties at the
+# rank-k boundary resolve stably after deterministic client-side tie-breaking (#9662).
+CONST_RAG_RRF_TIE_MARGIN: Final[int] = 2
+
 # Payload fields indexed when ensuring collections in Qdrant (#1388, #1389, #4921). The datetime index of
 # `indexed_at` is the range index that a scroll ordered by `indexed_at` needs (#6774).
 CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
