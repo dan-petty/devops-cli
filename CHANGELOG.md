@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.360.0](https://github.com/dan-petty/devops-cli/compare/v0.359.0...v0.360.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** add the outcome-fit step and its weekly CronWorkflow ([#10072](https://github.com/dan-petty/devops-cli/issues/10072)) ([99f7ee7](https://github.com/dan-petty/devops-cli/commit/99f7ee79cc8c931931b9a19dfd2c73dbbab1b2a2))
+* **service:** cache pull request state in the brain ([#10071](https://github.com/dan-petty/devops-cli/issues/10071)) ([206cc4f](https://github.com/dan-petty/devops-cli/commit/206cc4fe3bdb965f843e17fcdb6fc4b1846d42fd))
+* **tf:** refuse agent state changes and sensitive state reads ([#10074](https://github.com/dan-petty/devops-cli/issues/10074)) ([caad7c9](https://github.com/dan-petty/devops-cli/commit/caad7c9f546522881143c4abac8ca48bdb40788e))
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.6 ([#10077](https://github.com/dan-petty/devops-cli/issues/10077)) ([afb2fd6](https://github.com/dan-petty/devops-cli/commit/afb2fd6855b9adbeff8efe3c881932b6165c40c2))
+* **k8s:** size the implement and stage jobs above 16Gi ([#10073](https://github.com/dan-petty/devops-cli/issues/10073)) ([68c498c](https://github.com/dan-petty/devops-cli/commit/68c498cd7b7fd7bbbafd502c39f2f8e83a7f55fa))
+* **rag:** return tied RRF hits in a stable order ([#10075](https://github.com/dan-petty/devops-cli/issues/10075)) ([f882113](https://github.com/dan-petty/devops-cli/commit/f8821136a9331815c4accf39bfa8885eaa8a0408))
+
+
+### Performance Improvements
+
+* **service:** slow refine, implement and open rows with no work ([#10035](https://github.com/dan-petty/devops-cli/issues/10035)) ([011f90c](https://github.com/dan-petty/devops-cli/commit/011f90c368a599d83496ca8cd050f6c28cd6e6bc)), closes [#9204](https://github.com/dan-petty/devops-cli/issues/9204)
+
+
+### Code Refactoring
+
+* **monitoring:** render the SLO rules with sloth generate ([#10066](https://github.com/dan-petty/devops-cli/issues/10066)) ([3be1205](https://github.com/dan-petty/devops-cli/commit/3be12056cd3a39cccfe797319c29607201818e63))
+
 ## [0.359.0](https://github.com/dan-petty/devops-cli/compare/v0.358.0...v0.359.0) (2026-12-14)
 
 
