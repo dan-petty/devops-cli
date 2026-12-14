@@ -451,9 +451,9 @@ def _new_clone(tmp_path: Path, org: str = "myorg", name: str = "myrepo") -> Path
 
 def _seeded_cell(output: str, label: str) -> str:
     """The text of the `seeded` column in the table row of one clone."""
-    row = re.search(rf"^\s*{re.escape(label)}\s{{2,}}.*?(\S+)\s*$", output, re.MULTILINE)
+    row = re.search(rf"^\s*{re.escape(label)}\s{{2,}}.*$", output, re.MULTILINE)
     assert row, f"no table row for {label} in:\n{output}"
-    return row.group(1)
+    return re.split(r"\s{2,}", row.group(0).strip())[-1]
 
 
 def test_remotes_second_run_keeps_one_helper_pair_and_pushes_nothing(
@@ -914,3 +914,28 @@ def test_remotes_dry_run_plans_the_seed_and_writes_nothing(
     assert clone.pushes == []
     assert clone.config == {}
     assert {method for method, _ in calls} == {"GET"}
+
+
+def test_remotes_skips_seed_when_clone_has_no_origin(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """A clone with no origin remote shows 'no origin', starts no push, and exits 0 (#9809)."""
+    _setup_config(keyring_store)
+    clone_dir = _new_clone(tmp_path)
+    clone = ScriptedClone(
+        git_fake,
+        clone_dir,
+        origin_url=None,
+        origin_branches={},
+    ).install()
+    _gitea_api([])
+
+    result = cli("repos", "remotes", "--base-dir", str(tmp_path / "repos"))
+
+    assert result.exit_code == 0
+    assert _seeded_cell(result.output, "myorg/myrepo") == "no origin"
+    assert clone.pushes == []

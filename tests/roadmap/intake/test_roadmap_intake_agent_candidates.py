@@ -90,7 +90,15 @@ def test_every_agent_issue_filed_outside_intake_is_placed(roadmap: Roadmap) -> N
         roadmap.issue(title, labels=("source/agent",))
         for title in ("feat: early", "feat: outside", "fix: outside")
     ]
-    model = FakeModel(proposals={"fix: outside": {"type": "type/bug", "priority": "P1-High"}})
+    model = FakeModel(
+        proposals={
+            "fix: outside": {
+                "type": "type/bug",
+                "priority": "P1-High",
+                "priority_facts": [{"criterion": "retries", "quote": "fix: outside"}],
+            }
+        }
+    )
     plan = roadmap.plan(model)
     apply_intake(roadmap.store, plan, repo=REPO)
     assert (

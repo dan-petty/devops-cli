@@ -1368,3 +1368,139 @@ def test_read_plan_drift_refuses_a_saved_plan_that_is_no_json_object(
     assert result.plan_returncode == 1
     assert "JSON" in result.plan_error
     assert cli("tf", "drift", str(tf_dir)).exit_code == 1
+
+
+_LONG_GITHUB_REPO = 'module.repository["github-workflows"].github_repository.this'
+
+
+def _joined_first_column(rendered: str, first_header: str, second_header: str) -> str:
+    """Join the non-header text of the first Rich table column across folded lines."""
+    lines = rendered.splitlines()
+    header_idx = next(
+        i for i, line in enumerate(lines) if first_header in line and second_header in line
+    )
+    cut = lines[header_idx].index(second_header)
+    parts: list[str] = []
+    for line in lines[header_idx + 1 :]:
+        stripped = line.strip()
+        if not stripped or set(stripped) <= {"─", "━", " "}:
+            continue
+        if stripped.startswith("ℹ"):
+            break
+        cell = line[:cut].strip()
+        if cell:
+            parts.append(cell)
+    return "".join(parts)
+
+
+def test_cli_drift_table_folds_long_addresses_at_80_columns(
+    tf_dir: Path,
+    process_fake: Any,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At width 80, `devops tf drift` folds long addresses instead of cutting them with '…',
+    while JSON output stays unchanged (#9823)."""
+    import io
+
+    from rich.console import Console
+
+    from devops_cli.output.console import ensure_output_theme
+
+    entry = _drift_entry(_LONG_GITHUB_REPO, _GITHUB_PROVIDER, vulnerability_alerts=False)
+    _answer_drift_run(process_fake, _drift_plan(entry))
+
+    buf = io.StringIO()
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            "devops_cli.output.console._CONSOLE",
+            ensure_output_theme(Console(width=80, file=buf, color_system=None)),
+        )
+        table_result = cli("tf", "drift", str(tf_dir))
+    rendered = buf.getvalue()
+
+    assert table_result.exit_code == 2
+    assert "…" not in rendered
+    assert _joined_first_column(rendered, "Address", "Changed Attributes") == _LONG_GITHUB_REPO
+
+    json_result = cli("tf", "drift", str(tf_dir), "--json")
+    payload = json.loads(json_result.output)
+    assert json_result.exit_code == 2
+    assert payload["drifted"] == [_LONG_GITHUB_REPO]
+    assert payload["changed_attributes"] == {_LONG_GITHUB_REPO: ["vulnerability_alerts"]}
+
+
+def test_cli_graph_and_blast_radius_tables_fold_long_addresses_at_80_columns(
+    tf_dir: Path,
+    process_fake: Any,
+    cli: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At width 80, `devops tf graph` and `devops tf graph --resource` fold long resource
+    addresses across lines with no ellipsis (#9823)."""
+    import io
+
+    from rich.console import Console
+
+    from devops_cli.output.console import ensure_output_theme
+    from tests.support.fakes.process import ProcessAnswer
+
+    dep_address = 'module.network["production-cluster"].aws_vpc.main'
+    dot_output = (
+        "digraph {\n"
+        f'  "[root] {_LONG_GITHUB_REPO.replace(chr(34), chr(92) + chr(34))} (expand)"'
+        f' -> "[root] {dep_address.replace(chr(34), chr(92) + chr(34))} (expand)"\n'
+        "}\n"
+    )
+    plan_show = json.dumps(
+        {
+            "format_version": "1.2",
+            "configuration": {
+                "root_module": {
+                    "resources": [
+                        {"address": "aws_vpc.main", "expressions": {}},
+                        {
+                            "address": _LONG_GITHUB_REPO,
+                            "expressions": {"vpc_id": {"references": ["aws_vpc.main.id"]}},
+                        },
+                    ]
+                }
+            },
+        }
+    )
+    process_fake.answer(
+        lambda call: len(call.argv) >= 2 and call.argv[1] == "graph",
+        ProcessAnswer(stdout=dot_output),
+    )
+    process_fake.answer(
+        lambda call: "show" in call.argv and "-json" in call.argv,
+        ProcessAnswer(stdout=plan_show),
+    )
+
+    graph_buf = io.StringIO()
+    monkeypatch.setattr(
+        "devops_cli.output.console._CONSOLE",
+        ensure_output_theme(Console(width=80, file=graph_buf, color_system=None)),
+    )
+    graph_result = cli("tf", "graph", str(tf_dir))
+    graph_rendered = graph_buf.getvalue()
+
+    assert graph_result.exit_code == 0
+    assert "…" not in graph_rendered
+    assert _LONG_GITHUB_REPO in _joined_first_column(graph_rendered, "Address", "Depends On")
+
+    for width in (80, 50):
+        blast_buf = io.StringIO()
+        monkeypatch.setattr(
+            "devops_cli.output.console._CONSOLE",
+            ensure_output_theme(Console(width=width, file=blast_buf, color_system=None)),
+        )
+        blast_result = cli("tf", "graph", str(tf_dir), "--resource", "aws_vpc.main")
+        blast_rendered = blast_buf.getvalue()
+
+        assert blast_result.exit_code == 0
+        assert "…" not in blast_rendered
+        assert (
+            _joined_first_column(blast_rendered, "Impacted Address", "Relationship")
+            == _LONG_GITHUB_REPO
+        )

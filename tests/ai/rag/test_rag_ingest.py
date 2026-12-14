@@ -108,7 +108,21 @@ class _ProcResult:
 
 def _make_fake_gh_runner(visibility_map: dict[str, str]) -> Any:
     def _runner(cmd: list[str], **kwargs: Any) -> Any:
-        # Expect cmd e.g. ["gh", "api", "repos/owner/name"]
+        # Support both batched GraphQL ("gh api graphql ...") and REST ("gh api repos/owner/name")
+        if len(cmd) > 2 and cmd[2] == "graphql":
+            vars_map: dict[str, str] = {}
+            for i, tok in enumerate(cmd):
+                if tok == "-f" and i + 1 < len(cmd) and "=" in cmd[i + 1]:
+                    k, v = cmd[i + 1].split("=", 1)
+                    vars_map[k] = v
+            owner = vars_map.get("owner", "")
+            data: dict[str, Any] = {}
+            for k, name in vars_map.items():
+                if k.startswith("n") and k[1:].isdigit():
+                    alias = f"r{k[1:]}"
+                    vis = visibility_map.get(f"{owner}/{name}", "public")
+                    data[alias] = {"isPrivate": vis != "public"}
+            return _ProcResult(returncode=0, stdout=json.dumps({"data": data}), stderr="")
         api_path = cmd[2] if len(cmd) > 2 else ""
         repo = api_path.replace("repos/", "")
         vis = visibility_map.get(repo, "public")
@@ -1845,3 +1859,218 @@ def test_a_facet_of_the_project_names_that_hits_its_limit_asks_for_that_limit_an
         [CONST_RAG_FACET_LIMIT],
         True,
     )
+
+
+def test_run_ingest_pass_batches_visibility_in_one_graphql_call_per_owner(tmp_path: Path) -> None:
+    """`run_ingest_pass` reads visibility in one GraphQL call per owner with `isPrivate`, sends
+    zero `api repos/` REST calls, scopes each call to that owner, and runs before indexing (#9224)."""
+    from devops_cli.telemetry.repo_context import current_repo
+
+    events: list[tuple[str, Any]] = []
+    gh_calls: list[tuple[list[str], str | None]] = []
+
+    def gh_runner(cmd: list[str], **kwargs: Any) -> Any:
+        scoped = current_repo()
+        scope_name = scoped.display if scoped else None
+        gh_calls.append((list(cmd), scope_name))
+        events.append(("gh", scope_name))
+        return _make_fake_gh_runner(
+            {
+                "owner-a/r1": "public",
+                "owner-a/r2": "private",
+                "owner-a/r3": "public",
+                "owner-b/r4": "public",
+            }
+        )(cmd, **kwargs)
+
+    def git_runner(cmd: list[str], **kwargs: Any) -> Any:
+        if "ls-remote" in cmd:
+            return _ProcResult(0, "ref: refs/heads/main\tHEAD\n" + "a" * 40 + "\tHEAD\n")
+        target = Path(cmd[-1])
+        target.mkdir(parents=True, exist_ok=True)
+        (target / ".git").mkdir(exist_ok=True)
+        (target / "README.md").write_text("# hello\n", encoding="utf-8")
+        return _ProcResult(0, "")
+
+    fake_qdrant = FakeQdrantClient()
+    base_indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+    orig_index = WorkspaceIndexer.index_workspace
+
+    def tracked_index(self: WorkspaceIndexer, *args: Any, **kwargs: Any) -> Any:
+        events.append(("index_workspace", kwargs.get("project")))
+        return orig_index(self, *args, **kwargs)
+
+    settings = Settings.model_validate(
+        {
+            "service": {"repos": ["owner-a/r1", "owner-a/r2", "owner-a/r3", "owner-b/r4"]},
+            "data": {"rag_dir": str(tmp_path)},
+            "qdrant": {"url": "http://localhost:6333"},
+        }
+    )
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(WorkspaceIndexer, "index_workspace", tracked_index)
+    try:
+        results = run_ingest_pass(
+            settings=settings,
+            data_dir=tmp_path,
+            indexer=base_indexer,
+            git_runner=git_runner,
+            gh_runner=gh_runner,
+        )
+    finally:
+        monkeypatch.undo()
+
+    assert len(gh_calls) == 2
+    assert all("graphql" in cmd and any("isPrivate" in tok for tok in cmd) for cmd, _ in gh_calls)
+    assert all(not any("repos/" in tok for tok in cmd) for cmd, _ in gh_calls)
+    assert [scope for _, scope in gh_calls] == ["owner-a/r1", "owner-b/r4"]
+    first_call_str = " ".join(gh_calls[0][0])
+    assert all(name in first_call_str for name in ("r1", "r2", "r3"))
+    assert events.index(("gh", "owner-a/r1")) < events.index(("index_workspace", "owner-a/r1"))
+    vis_by_repo = {r.repo: r.visibility for r in results}
+    assert vis_by_repo == {
+        "owner-a/r1": "public",
+        "owner-a/r2": "private",
+        "owner-a/r3": "public",
+        "owner-b/r4": "public",
+    }
+
+
+def test_ingest_repository_sends_no_gh_call_when_visibility_is_given(tmp_path: Path) -> None:
+    """`ingest_repository` sends zero `gh` calls when `visibility` is passed in, and still
+    updates stored points when visibility flips (#9224)."""
+    fake_qdrant = FakeQdrantClient()
+    indexer = WorkspaceIndexer(
+        qdrant=cast(Any, fake_qdrant),
+        embedder=FixedVectorEngine(),
+        collection="devops_rag",
+        cache_dir=tmp_path,
+    )
+    fake_qdrant.ensure_collection("devops_rag", vector_size=4)
+    fake_qdrant.upsert_points(
+        "devops_rag",
+        [
+            {
+                "id": "p1",
+                "vector": [1.0, 0.0, 0.0, 0.0],
+                "payload": {
+                    "project_name": "owner/repo",
+                    "head": "a" * 40,
+                    "branch": "main",
+                    "visibility": "public",
+                },
+            }
+        ],
+    )
+    gh_calls: list[list[str]] = []
+
+    def fail_gh(cmd: list[str], **kwargs: Any) -> Any:
+        gh_calls.append(cmd)
+        raise AssertionError("gh_runner should not be called when visibility is given")
+
+    def git_ls(_cmd: list[str], **kwargs: Any) -> Any:
+        return _ProcResult(0, "ref: refs/heads/main\tHEAD\n" + "a" * 40 + "\tHEAD\n")
+
+    res1 = ingest_repository(
+        "owner/repo",
+        data_dir=tmp_path,
+        git_runner=git_ls,
+        gh_runner=fail_gh,
+        indexer=indexer,
+        visibility="public",
+    )
+    assert res1.skipped is True
+    assert res1.visibility == "public"
+    assert gh_calls == []
+
+    res2 = ingest_repository(
+        "owner/repo",
+        data_dir=tmp_path,
+        git_runner=git_ls,
+        gh_runner=fail_gh,
+        indexer=indexer,
+        visibility="private",
+    )
+    assert res2.skipped is True
+    assert res2.visibility == "private"
+    assert {p["payload"]["visibility"] for p in fake_qdrant.collections["devops_rag"]} == {
+        "private"
+    }
+    assert gh_calls == []
+
+
+def test_batch_visibility_fails_closed_on_error_and_partial_answer(tmp_path: Path) -> None:
+    """A failing GraphQL batch call or a partial answer missing a repository marks affected
+    repositories `private` (#9224)."""
+    from devops_cli.ai.rag.ingest import read_owner_visibilities
+
+    def raising_gh(cmd: list[str], **kwargs: Any) -> Any:
+        raise RuntimeError("network down")
+
+    assert read_owner_visibilities("owner", ["owner/a", "owner/b"], raising_gh) == {
+        "owner/a": "private",
+        "owner/b": "private",
+    }
+    assert read_owner_visibilities(
+        "owner", ["owner/a", "owner/b"], lambda c, **kw: _ProcResult(1, "")
+    ) == {
+        "owner/a": "private",
+        "owner/b": "private",
+    }
+    assert read_owner_visibilities(
+        "owner", ["owner/a", "owner/b"], lambda c, **kw: _ProcResult(0, "bad")
+    ) == {
+        "owner/a": "private",
+        "owner/b": "private",
+    }
+    partial_json = json.dumps({"data": {"r0": {"isPrivate": False}}})
+    assert read_owner_visibilities(
+        "owner", ["owner/a", "owner/b"], lambda c, **kw: _ProcResult(0, partial_json)
+    ) == {"owner/a": "public", "owner/b": "private"}
+
+
+def test_rag_ingest_table_prints_unchanged_for_skipped_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The run table renders `unchanged` (and not `indexed`) for a skipped `IngestResult` (#9224)."""
+    from devops_cli.ai.rag.ingest import IngestResult
+    from devops_cli.commands import rag as rag_cmd
+
+    captured_rows: list[list[str]] = []
+
+    def fake_print_table(title: str, columns: Any, rows: list[list[str]], **kwargs: Any) -> None:
+        captured_rows.extend(rows)
+
+    monkeypatch.setattr(rag_cmd, "print_table", fake_print_table)
+    monkeypatch.setattr(rag_cmd, "print_success", lambda *_a, **_kw: None)
+
+    rag_cmd._render_ingest_results(
+        [
+            IngestResult(
+                repo="owner/same",
+                head="11111111",
+                branch="main",
+                visibility="public",
+                success=True,
+                skipped=True,
+            ),
+            IngestResult(
+                repo="owner/new",
+                head="22222222",
+                branch="main",
+                visibility="private",
+                success=True,
+                skipped=False,
+            ),
+        ],
+        output_format="table",
+        json_output=False,
+    )
+    assert "unchanged" in captured_rows[0][4]
+    assert "indexed" not in captured_rows[0][4]
+    assert "indexed" in captured_rows[1][4]

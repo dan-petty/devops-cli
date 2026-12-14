@@ -13,6 +13,7 @@ from devops_cli.survey.models import CapabilityStatus
 _PROPOSAL = {
     "type": "type/feature",
     "type_reason": "it adds a capability.",
+    "priority_facts": [],
     "priority": "P2-Medium",
     "priority_reason": "useful, not urgent.",
     "value": "Medium",

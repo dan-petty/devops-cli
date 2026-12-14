@@ -70,6 +70,7 @@ from devops_cli.infra.ansible_facts import (
     read_config,
     read_inventory,
 )
+from devops_cli.infra.host_keys import write_known_hosts
 from devops_cli.infra.keys import infra_private_key
 from devops_cli.infra.nodes import Cluster, CnpgCluster, parse_node
 from devops_cli.infra.onboard import OnboardTarget
@@ -566,6 +567,7 @@ def _prepare(
         nondisruptive=nondisruptive_units(inventory),
         nodrain=nodrain_units(inventory),
     )
+    write_known_hosts(inventory, offline_group=ansible.offline_group)
     write_runner_settings(folder)
     return _Context(plan, run, cluster, inventory, ansible.offline_group, entry, caller)
 

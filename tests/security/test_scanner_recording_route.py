@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import ast
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from tests.support.paths import FIXTURES, REPO_ROOT
-from tests.support.scanner_recording import deselect_by_marker, record_scanner_fixtures
+from tests.support.scanner_recording import (
+    deselect_by_marker,
+    record_kube_linter_build_counts,
+    record_kube_linter_data_folder_run,
+    record_scanner_fixtures,
+)
 
 
 class _FakeHook:
@@ -54,12 +60,12 @@ def test_record_marker_deselects_record_items_unless_explicitly_selected() -> No
     assert (selected_items, record_cfg.hook.deselected) == ([record_item, normal_item], [])
 
 
-def test_record_module_has_four_marked_tests_and_docstrings_name_pytest_record() -> None:
+def test_record_module_has_six_marked_tests_and_docstrings_name_pytest_record() -> None:
     """Record tests carry `record` + `live`, and recorders document `uv run pytest -m record`."""
     record_path = REPO_ROOT / "tests" / "security" / "test_scanner_record.py"
     tree = ast.parse(record_path.read_text(encoding="utf-8"))
     funcs = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
-    assert len(funcs) == 4
+    assert len(funcs) == 6
     for func in funcs:
         marks = {
             dec.func.attr if isinstance(dec, ast.Call) else dec.attr
@@ -140,3 +146,90 @@ def test_recorded_fixtures_sanitize_host_paths_and_hold_pluto_tree() -> None:
     )
     assert findings["pluto"]["cwd"] == "{tree}/k8s"
     assert (FIXTURES / "scanner_runs" / "trees" / "pluto" / "k8s" / "deploy.yaml").is_file()
+
+
+def test_kube_linter_data_folder_recorder_writes_the_transcript_of_a_stub_tool(
+    tmp_path: Path,
+) -> None:
+    """`record_kube_linter_data_folder_run` runs an injected runner in the fixture folder, replaces
+    that folder with `{fixture}` and writes the run with the ignore pattern of the folder (#9856)."""
+    calls: list[tuple[list[str], str]] = []
+
+    def _fake_which(tool: str, **kwargs: Any) -> str | None:
+        return f"/fake/bin/{tool}"
+
+    def _fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1:] == ["version"]:
+            return subprocess.CompletedProcess(argv, 0, "0.8.3\n", "")
+        calls.append((argv, str(kwargs.get("cwd", ""))))
+        return subprocess.CompletedProcess(argv, 1, '{"Checks": [], "Reports": []}\n', "")
+
+    out_dir = tmp_path / "fixtures"
+    written = record_kube_linter_data_folder_run(out_dir, which_fn=_fake_which, run_fn=_fake_run)
+
+    fixture = (out_dir / "kubelinter_data_ignore").resolve()
+    pattern = f"{fixture}/root/.data/**"
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert (written, record["argv"], record["cwd"], record["version"]) == (
+        out_dir / "scanner_runs" / "kubelinter_data_ignore_run.json",
+        [
+            "kube-linter",
+            "lint",
+            "{fixture}/root",
+            "--format",
+            "json",
+            "--ignore-paths",
+            "{fixture}/root/.data/**",
+        ],
+        "{fixture}/root",
+        "0.8.3",
+    )
+    assert (calls, str(tmp_path) not in written.read_text(encoding="utf-8")) == (
+        [
+            (
+                [
+                    "/fake/bin/kube-linter",
+                    "lint",
+                    f"{fixture}/root",
+                    "--format",
+                    "json",
+                    "--ignore-paths",
+                    pattern,
+                ],
+                f"{fixture}/root",
+            )
+        ],
+        True,
+    )
+
+
+def test_kube_linter_build_recorder_counts_the_kustomize_folders_of_a_stub_tool(
+    tmp_path: Path,
+) -> None:
+    """`record_kube_linter_build_counts` runs an injected runner twice in a scratch tree, counts
+    the `kustomize-*` folders that each run leaves in its private `TMPDIR`, and counts the reports
+    of `base-app` (#9856)."""
+
+    def _fake_which(tool: str, **kwargs: Any) -> str | None:
+        return f"/fake/bin/{tool}"
+
+    def _fake_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1:] == ["version"] or argv[0].endswith("git"):
+            return subprocess.CompletedProcess(argv, 0, "0.8.3\n", "")
+        built = "--ignore-paths" not in argv
+        if built:
+            (Path(kwargs["env"]["TMPDIR"]) / "kustomize-1").mkdir()
+        names = ["root-app", "base-app"] if built else ["root-app"]
+        reports = [{"Object": {"K8sObject": {"Name": name}}} for name in names]
+        return subprocess.CompletedProcess(argv, 1, json.dumps({"Reports": reports}), "")
+
+    out_dir = tmp_path / "fixtures"
+    shutil.copytree(FIXTURES / "kubelinter_data_ignore", out_dir / "kubelinter_data_ignore")
+    written = record_kube_linter_build_counts(out_dir, which_fn=_fake_which, run_fn=_fake_run)
+
+    record = json.loads(written.read_text(encoding="utf-8"))
+    assert {
+        name: (run["kustomize_folders"], run["reports"], run["base_app_reports"])
+        for name, run in record.items()
+        if name != "version"
+    } == {"with_ignore_paths": (0, 1, 0), "without_ignore_paths": (1, 2, 1)}

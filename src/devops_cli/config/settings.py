@@ -219,6 +219,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_REVIEW_ROUNDS,
     DEFAULT_ROADMAP_REVIEW_TOKEN_BUDGET,
     DEFAULT_ROADMAP_SKIP_AUTHORS,
+    DEFAULT_ROADMAP_SPLIT_MODE,
     DEFAULT_ROADMAP_STAGE_ENGINE,
     DEFAULT_ROADMAP_STAGE_ENGINE_SHARE,
     DEFAULT_ROADMAP_STAGE_FILTER,
@@ -1755,6 +1756,10 @@ class ServiceConfig(BaseModel):
     repos: Annotated[list[str], Variable()] = Field(
         description="Target repository list for service mode", default_factory=list
     )
+    preview: Annotated[bool, Variable()] = Field(
+        description="Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks",
+        default=False,
+    )
     github_app: GitHubAppConfig = Field(default_factory=GitHubAppConfig)
     poll_interval_seconds: Annotated[int, Variable()] = Field(
         description="Periodic polling interval for service mode in seconds",
@@ -2410,6 +2415,17 @@ class RoadmapResolveConfig(_EvaluateSettingsMixin):
     )
 
 
+class RoadmapSplitConfig(BaseModel):
+    """The mode of `devops roadmap split` (#8629, ADR 0049)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    mode: Annotated[RowMode, Variable()] = Field(
+        description="Mode of `devops roadmap split` (`off`, `plan`, or `on`); starts in `plan` (ADR 0049)",
+        default=DEFAULT_ROADMAP_SPLIT_MODE,
+    )
+
+
 class RoadmapPagesHealthConfig(BaseModel):
     """What the step `pages-health` does (#5154)."""
 
@@ -2667,6 +2683,7 @@ class RoadmapConfig(BaseModel):
     refine: RoadmapRefineConfig = Field(default_factory=RoadmapRefineConfig)
     research: RoadmapResearchConfig = Field(default_factory=RoadmapResearchConfig)
     resolve: RoadmapResolveConfig = Field(default_factory=RoadmapResolveConfig)
+    split: RoadmapSplitConfig = Field(default_factory=RoadmapSplitConfig)
     model_jobs: Annotated[int, Variable()] = Field(
         description="The most model Jobs that run at once in the cluster, for every repository together: the implement, stage and fix-checks Jobs (#5027, ADR 0049). A fix-checks Job that finds no free place is created suspended, and the implement and stage rows leave its place free, so a fix Job goes before a new implement or stage Job. `roadmap.stage.jobs` and the one implement Job of each repository still hold inside this limit",
         default=DEFAULT_ROADMAP_MODEL_JOBS,

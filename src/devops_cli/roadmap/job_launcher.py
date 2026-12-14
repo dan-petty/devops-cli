@@ -231,8 +231,9 @@ def _service_repos() -> frozenset[tuple[str, str]]:
 
 
 def model_slots(jobs: ClusterJobs, *, now: datetime | None = None) -> ModelSlots:
-    """The model Jobs that run and wait in the cluster at `now`, as the module says: the Jobs of
-    the Service (`app.kubernetes.io/managed-by: devops-cli`) whose component is a model component
+    """The model Jobs that run and wait in the cluster at `now`, as the module says: the Jobs and
+    the stage Workflows (#6594) of the Service (`app.kubernetes.io/managed-by: devops-cli`) whose
+    component is a model component
     and that have not ended. A suspended fix Job waits while `roadmap.fix_checks.mode` is not
     `off`, its repository is in `service.repos`, and it is not `stale`.
 
@@ -240,7 +241,7 @@ def model_slots(jobs: ClusterJobs, *, now: datetime | None = None) -> ModelSlots
     """
     roadmap = load_settings().roadmap
     moment = now or datetime.now(UTC)
-    listed = jobs.list_jobs({MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE})
+    listed = jobs.list_units({MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE})
     live = [
         job
         for job in listed

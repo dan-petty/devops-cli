@@ -262,6 +262,21 @@ def answer_infra_reads(
     fake.answer(["ssh-keygen", "-F"], keygen)
 
 
+def answer_keyscan(fake: ProcessFake) -> None:
+    """Answer each `ssh-keyscan` call with one ed25519 host key for the requested host (#9624)."""
+
+    def keyscan(call: ProcessCall) -> ProcessAnswer:
+        host = call.argv[-1]
+        if "-p" in call.argv:
+            port = call.argv[call.argv.index("-p") + 1]
+            token = f"[{host}]:{port}"
+        else:
+            token = host
+        return ProcessAnswer(stdout=f"{token} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey\n")
+
+    fake.answer(["ssh-keyscan"], keyscan)
+
+
 def _word_after(call: ProcessCall, option: str) -> str:
     return call.argv[call.argv.index(option) + 1]
 
@@ -318,6 +333,9 @@ def ansible_installed(
         return str(runner) if cmd == runner.name else lookup(cmd, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "which", which)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setenv("HOME", str(home))
     return bin_dir.resolve()
 
 

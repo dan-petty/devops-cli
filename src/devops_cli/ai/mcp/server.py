@@ -6,7 +6,8 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any
+import threading
+from typing import Any, Literal, Protocol
 
 from fastmcp import Context, FastMCP
 from fastmcp.exceptions import ToolError
@@ -416,6 +417,47 @@ def transport_token(transport: str) -> str | None:
     return resolve_token()
 
 
+class FastMCPRunner(Protocol):
+    """Seam that starts the stdio and SSE FastMCP transports (#9787)."""
+
+    def run(
+        self, transport: Literal["stdio", "http", "sse", "streamable-http"], **options: Any
+    ) -> None: ...
+
+
+class RealFastMCPRunner:
+    """Default FastMCP runner delegating directly to `mcp.run`."""
+
+    def run(
+        self, transport: Literal["stdio", "http", "sse", "streamable-http"], **options: Any
+    ) -> None:
+        mcp.run(transport=transport, **options)
+
+
+_FASTMCP_RUNNER: FastMCPRunner | None = None
+_FASTMCP_RUNNER_LOCK = threading.Lock()
+
+
+def get_fastmcp_runner() -> FastMCPRunner:
+    """Return the installed FastMCP runner, or `RealFastMCPRunner` when none is installed."""
+    with _FASTMCP_RUNNER_LOCK:
+        return _FASTMCP_RUNNER if _FASTMCP_RUNNER is not None else RealFastMCPRunner()
+
+
+def install_fastmcp_runner(runner: FastMCPRunner) -> None:
+    """Install a custom `FastMCPRunner` for stdio and SSE starts until `remove_fastmcp_runner`."""
+    global _FASTMCP_RUNNER
+    with _FASTMCP_RUNNER_LOCK:
+        _FASTMCP_RUNNER = runner
+
+
+def remove_fastmcp_runner() -> None:
+    """Remove any installed `FastMCPRunner`, restoring `RealFastMCPRunner`."""
+    global _FASTMCP_RUNNER
+    with _FASTMCP_RUNNER_LOCK:
+        _FASTMCP_RUNNER = None
+
+
 def run_mcp_server(
     transport: str = "stdio",
     host: str = "127.0.0.1",
@@ -439,9 +481,9 @@ def run_mcp_server(
         )
         serve_streamable_http(host, port, token)
     elif transport == "sse":
-        mcp.run(transport="sse", host=host, port=port)
+        get_fastmcp_runner().run(transport="sse", host=host, port=port)
     else:
-        mcp.run(transport="stdio", show_banner=False)
+        get_fastmcp_runner().run(transport="stdio", show_banner=False)
 
 
 # =============================================================================

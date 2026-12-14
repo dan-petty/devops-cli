@@ -7,11 +7,11 @@ The roadmap Service sends a dry-run create of each Job kind to the Kubernetes AP
 ## Requirements
 
 ### Requirement: The probe sends one dry-run create for each Job kind
-The Service SHALL send one dry-run create (`dry_run="All"`) for each Job kind `stage`, `implement`, `fix-checks`, `fix-conflict`, `docs-audit`, `infra-plan` and `infra-apply`. The body of each probe SHALL equal the body of the real submit of that kind for the same inputs, except `metadata.name`, because the probe and the submit call the same builder. The probe SHALL make no Job and no pod, and SHALL claim no item.
+The Service SHALL send one dry-run create (`dry_run="All"`) for each unit kind `stage`, `implement`, `fix-checks`, `fix-conflict`, `docs-audit`, `infra-plan` and `infra-apply`. The `stage` kind SHALL send a dry-run Workflow create built by `stage_workflow`, and the six runner kinds SHALL send dry-run Job creates from CronJob `devops-cli-runner`. Each body SHALL match its real submit except `metadata.name`, making no Workflow, Job, pod, or claim.
 
 #### Scenario: The body of a probe
 - **WHEN** the probe runs for each kind with the inputs that the real submit of the kind uses
-- **THEN** the API receives 7 creates with `dry_run="All"`, and the body of each one equals the body of the real submit of its kind except `metadata.name`
+- **THEN** the API receives 7 dry-run creates (1 stage Workflow and 6 runner Jobs), and the body of each one equals the body of the real submit of its kind except `metadata.name`
 
 #### Scenario: A pause of the Service poll
 - **WHEN** a Service poll pause is active and the probe runs
@@ -36,19 +36,19 @@ The Service SHALL set the gauge `devops_cli_service_job_create_refused{row, repo
 - **THEN** the gauge of the row is 1 after the 403 and still 1 after the 409
 
 ### Requirement: The probe runs at the start, outside the round hold
-The Service SHALL start the probe when it starts its rows, before it starts a worker, and then run it every hour. The probe SHALL NOT read the round hold, so a round that fails closed does not stop it. A probe round that fails for any reason SHALL log the error at ERROR with its trace and SHALL NOT stop the Service or end the hourly task. A round SHALL read each CronJob once: 1 read of the stage CronJob, 1 read of the runner CronJob and 7 creates.
+The Service SHALL start the probe before any worker and run it every hour, ignoring the round hold. A round SHALL read CronJob `devops-cli-runner` once for the six runner kinds and send 7 dry-run creates (1 stage Workflow and 6 runner Jobs) with no stage CronJob read. Any round error SHALL log at ERROR without stopping the Service or the hourly task.
 
 #### Scenario: The round hold fails closed
 - **WHEN** the Service starts its rows and the read of the round hold fails
 - **THEN** the probe still sends its 7 creates
 
 #### Scenario: One kind fails and the others go on
-- **WHEN** the request of one Job kind fails for a reason that is no refusal, such as a missing CronJob or an HTTP 500
+- **WHEN** the request of one kind fails for a reason that is no refusal, such as a missing runner CronJob or an HTTP 500
 - **THEN** the probe logs the failure at ERROR with the row and the repository, sends the other kinds, and then raises one error that names the failed kinds
 
 #### Scenario: A CronJob has no deadline
-- **WHEN** the stage CronJob has no `activeDeadlineSeconds`
-- **THEN** the probe fails the stage kind with an error, sends the 6 runner kinds, and runs again in one hour
+- **WHEN** the runner CronJob has no pod template or fails validation
+- **THEN** the probe fails the runner kinds with an error, sends the stage Workflow probe, and runs again in one hour
 
 #### Scenario: An unexpected error
 - **WHEN** a round raises an error that is no `DevOpsCLIError`

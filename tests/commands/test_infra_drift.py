@@ -23,6 +23,7 @@ from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.infra import (
     answer_default_branch,
+    answer_keyscan,
     answer_runner,
     in_export,
     recorded_read,
@@ -65,6 +66,7 @@ def ready(
         ),
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
+    answer_keyscan(process_fake)
 
     def entry(level: str = "none") -> Path:
         fields = {"repo": REPO, "path": str(infra_repo), "agent_access": level}

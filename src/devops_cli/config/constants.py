@@ -4788,21 +4788,6 @@ CONST_ROADMAP_JEV_DUPLICATE_NO: Final[str] = (
     "The two items differ in result or in acceptance criteria, share only a theme, an area or a "
     "file, or one contains the other."
 )
-# The answer options of the priority question, with what each one means.
-CONST_ROADMAP_JEV_PRIORITY_CRITERIA: Final[dict[str, str]] = {
-    "P0-Critical": (
-        "User-facing problem on a website or service, data corruption, SRE SLI/SLO threshold "
-        "violation, live critical security defect, failing service job, blocking another P0 "
-        "issue, or failing or very slow CI."
-    ),
-    "P1-High": (
-        "Increased error rate or performance degradation, retries or multiple attempts, "
-        "increased AI spend without equivalent benefit, blocking another P1 issue, or live "
-        "high security defect."
-    ),
-    "P2-Medium": "The change is useful and has no deadline: a normal item of the backlog.",
-    "P3-Low": "The change is a small improvement or an idea that nothing waits for.",
-}
 # The levels of the Value question and of the Effort question, from level 0 up.
 CONST_ROADMAP_JEV_VALUE_LEVELS: Final[tuple[tuple[str, str], ...]] = (
     ("Low", "Few users or maintainers notice the change."),
@@ -5349,6 +5334,9 @@ CONST_PR_CLOSING_ISSUE_LABELS_PAGE: Final[int] = 100
 # The first line of the comment that `devops pr evidence` keeps on a pull request (#3199), and the
 # name of the check run of .github/workflows/fail-to-pass.yml whose link a fix comment holds.
 CONST_PR_EVIDENCE_MARKER: Final[str] = "<!-- devops-cli:pr-evidence -->"
+# The first line and structured payload prefix of a pull request review record comment (#9735).
+CONST_PR_REVIEW_RECORD_MARKER: Final[str] = "<!-- devops pr review-record -->"
+CONST_PR_REVIEW_RECORD_DATA_PREFIX: Final[str] = "<!-- devops-pr-review-record "
 CONST_FAIL_TO_PASS_CHECK_NAME: Final[str] = "Fail-to-Pass Check"
 # Conventional commit title pattern identifying a bug fix pull request (#697).
 CONST_DEFECT_TITLE_PATTERN: Final[str] = r"^fix(?:\([^()]*\))?!?:\s*"

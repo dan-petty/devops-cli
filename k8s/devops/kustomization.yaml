@@ -42,7 +42,6 @@ resources:
 - configmap-branch-gate.yaml
 - cronjob.yaml
 - cronjob-runner.yaml
-- cronjob-stage.yaml
 - cronjob-valkey-roadmap-check.yaml
 - cronjob-repos-drift.yaml
 - cronjob-openrouter-reconcile.yaml
@@ -82,6 +81,7 @@ resources:
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
 - workflowtemplate-roadmap-funnel.yaml
+- workflowtemplate-stage.yaml
 - workflowtemplate-project-review.yaml
 - cronworkflow-project-review.yaml
 - workflowtemplate-devops-cli-noop.yaml

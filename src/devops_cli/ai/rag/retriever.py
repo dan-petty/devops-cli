@@ -249,25 +249,35 @@ def _search_cache_key(qdrant: Any, collection_name: str) -> tuple[str, str, str]
     return label, hashlib.sha256(identity.encode()).hexdigest(), collection_name
 
 
+def _models_differ(recorded: str, configured: str) -> bool:
+    """Whether both models are non-empty and different."""
+    return bool(recorded and configured and recorded != configured)
+
+
 def _verify_single_collection_for_search(
     qdrant: Any,
     collection_name: str,
     configured_model: str,
 ) -> None:
-    """Check once per process that a collection's points were created with the configured model.
+    """Check that a collection's points were created with the configured model.
 
-    The process keeps a model that the collection records. A collection that does not exist, or
-    that records no model, is checked again by the next search, because an index that is built
-    later can hold another model.
+    The process keeps a model that the collection records and skips the read while the cached
+    model matches. When the cached model differs from the configured model, the search re-reads
+    the collection once and updates the cache entry, so a collection rebuilt with another model
+    passes. A collection that does not exist, or that records no model, is not cached and is
+    checked again by the next search.
     """
     key = _search_cache_key(qdrant, collection_name)
-    recorded_model = _SEARCH_VERIFIED_MODELS.get(key) or _inspect_collection_model(
-        qdrant, collection_name
-    )
-    if recorded_model:
-        _SEARCH_VERIFIED_MODELS[key] = recorded_model
-        if configured_model and recorded_model != configured_model:
-            _raise_model_mismatch(collection_name, recorded_model, configured_model)
+    cached = _SEARCH_VERIFIED_MODELS.get(key)
+    if cached is not None and not _models_differ(cached, configured_model):
+        return
+    recorded = _inspect_collection_model(qdrant, collection_name)
+    if recorded:
+        _SEARCH_VERIFIED_MODELS[key] = recorded
+    else:
+        _SEARCH_VERIFIED_MODELS.pop(key, None)
+    if _models_differ(recorded, configured_model):
+        _raise_model_mismatch(collection_name, recorded, configured_model)
 
 
 class SemanticRetriever:

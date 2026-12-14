@@ -1657,6 +1657,24 @@ def body_dependencies(
     )
 
 
+def body_blocks(body: str) -> list[int]:
+    """The own-repository issues that this item blocks under a "Dependencies" heading (#9557).
+
+    Reads the same Dependencies section as `body_dependencies`, keeping only sentences that state
+    this item blocks the named issue (`This item blocks #N`, `Blocks #N`, `#N needs this item`,
+    `#N waits for this item`, `#N depends on this item`, `#N comes after this item`, or
+    `#N is blocked by this item`). Qualified references to other repositories are excluded.
+    """
+    closed = close_blocks_before_markers(body)
+    section = _section_tokens(commonmark_parser().parse(closed), _DEPENDENCIES_TITLE_RE)
+    return [
+        ref
+        for token in section
+        if token.type == "inline"
+        for ref in _block_blocked_issues(token.content)
+    ]
+
+
 # The first words of a block that says that the item waits for no issue, such as `None.` (#6451).
 _NO_BLOCKER_WORDS: Final[frozenset[str]] = frozenset({"none", "no"})
 # The phrases of a block whose issue changes the same code and merges in either order (#6451).
@@ -1705,6 +1723,27 @@ def _block_blockers(text: str) -> list[BlockerRef]:
         if not _NOT_A_BLOCKER_RE.search(" ".join(sentence).casefold())
         for ref in _sentence_blockers(_units(sentence))
     ]
+
+
+# A sentence that says this item blocks the named issues (#9557).
+_BLOCKS_SENTENCE_RE = re.compile(
+    r"\b(?:needs|waits for|depends on|comes after|blocked by) this item\b"
+    r"|\bthis item blocks\b"
+)
+
+
+def _block_blocked_issues(text: str) -> list[int]:
+    """The own-repository issues that one Dependencies block states this item blocks (#9557)."""
+    words = text.split()
+    if not words or _bare_word(words[0]) in _NO_BLOCKER_WORDS:
+        return []
+    found: list[int] = []
+    for sentence in _sentences(text):
+        lowered = " ".join(sentence).casefold()
+        if not (_BLOCKS_SENTENCE_RE.search(lowered) or _bare_word(sentence[0]) == "blocks"):
+            continue
+        found.extend(ref for ref in _sentence_blockers(_units(sentence)) if isinstance(ref, int))
+    return found
 
 
 def _bare_word(word: str) -> str:

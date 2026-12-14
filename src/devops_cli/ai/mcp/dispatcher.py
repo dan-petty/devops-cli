@@ -78,6 +78,16 @@ def _combine_output_parts(*parts: str) -> str:
     return "\n".join(combined).strip()
 
 
+def _check_cancelled() -> None:
+    """Poll the MCP SDK / AnyIO cancellation signal; outside an AnyIO worker thread, do nothing."""
+    from anyio.from_thread import check_cancelled
+
+    try:
+        check_cancelled()
+    except RuntimeError:
+        return
+
+
 def _child_argv(sub_args: list[str]) -> list[str]:
     """The argv that runs one `devops` command line in a child process of this interpreter."""
     return [sys.executable, "-P", "-m", CONST_DEVOPS_CLI_ENTRY_MODULE, *sub_args]
@@ -150,11 +160,17 @@ class SubprocessDispatcher:
                 )
                 return 124, f"No command slot was free within {timeout} seconds: {target}"
         try:
-            remaining = (
-                timeout
-                if wait_start is None
-                else max(timeout - (clock.monotonic() - wait_start), 0.0)
-            )
+            if wait_start is not None:
+                remaining = max(timeout - (clock.monotonic() - wait_start), 0.0)
+                if remaining <= 0:
+                    logger.warning(
+                        "Dispatch of %s found no free slot within %.2fs",
+                        resolve_command_path(sub_args)[0],
+                        timeout,
+                    )
+                    return 124, f"No command slot was free within {timeout} seconds: {target}"
+            else:
+                remaining = timeout
             start_t = time.perf_counter()
             try:
                 result = self._run_child(sub_args, env=env, timeout=remaining)
@@ -197,6 +213,7 @@ class SubprocessDispatcher:
             local_read=True,
             capture_output=True,
             text=True,
+            cancel_probe=_check_cancelled,
         )
 
 

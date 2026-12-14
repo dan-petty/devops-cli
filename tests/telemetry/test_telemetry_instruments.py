@@ -1102,6 +1102,61 @@ def test_prime_counter_rejects_non_counter_instrument() -> None:
         prime_counter(REVIEW_DURATION, [{"target": "branch"}])
 
 
+def test_count_command_in_a_cluster_pod_writes_a_zero_sample_first(
+    otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a cluster pod, `_count_command` writes a zero sample before the first count (#6425)."""
+    from devops_cli.main import _count_command
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL
+    from devops_cli.telemetry.sigterm_export import command_labels
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
+    _count_command("roadmap", "ok")
+
+    expected = command_labels("roadmap", "ok")
+    points = otlp.points(COMMAND_TOTAL.name)
+    assert points == [(expected, 0.0), (expected, 1.0)]
+
+
+def test_count_command_writes_a_zero_sample_for_each_used_label_set(
+    otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each used label set gets a zero sample before its increment in a cluster pod (#6425)."""
+    from devops_cli.main import _count_command
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL
+    from devops_cli.telemetry.sigterm_export import command_labels
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.1")
+    _count_command("roadmap", "ok")
+    _count_command("roadmap", "error")
+
+    ok_labels = command_labels("roadmap", "ok")
+    err_labels = command_labels("roadmap", "error")
+    points = otlp.points(COMMAND_TOTAL.name)
+    assert points == [
+        (ok_labels, 0.0),
+        (ok_labels, 1.0),
+        (err_labels, 0.0),
+        (err_labels, 1.0),
+    ]
+
+
+def test_count_command_outside_a_cluster_pod_writes_no_zero_sample(
+    otlp: FakeCollector, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Outside a cluster pod, `_count_command` writes only the single increment (#6425)."""
+    from devops_cli.main import _count_command
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL
+    from devops_cli.telemetry.sigterm_export import command_labels
+
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    _count_command("roadmap", "ok")
+
+    expected = command_labels("roadmap", "ok")
+    points = otlp.points(COMMAND_TOTAL.name)
+    assert points == [(expected, 1.0)]
+
+
 def test_the_last_success_gauge_description_names_the_process_start() -> None:
     """Test first for #9153: the description of the last success gauge says that the gauge holds
     the process start time until the first successful run of the task."""

@@ -23,6 +23,7 @@ from devops_cli.exceptions import (
 from devops_cli.git.operations import (
     _ensure_known_host,
     _normalize_clone_url,
+    clone_argv,
     clone_repo,
     commit_snapshot,
     create_branch,
@@ -599,3 +600,52 @@ def test_clone_repo_gives_git_the_app_installation_token_only_in_its_environment
         CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS
     ]
     assert token not in " ".join(argv) + url + caplog.text
+
+
+def test_clone_argv_adds_the_branch_when_a_ref_is_given(tmp_path: Path) -> None:
+    """`clone_argv` adds `--branch <ref>` when `ref` is non-empty and omits it when empty (#9513)."""
+    url = "https://github.com/dan-petty/infra.git"
+    dest = tmp_path / "repo"
+    assert clone_argv(url, dest, depth=1, ref="feature") == [
+        "git",
+        "clone",
+        "--branch",
+        "feature",
+        "--depth",
+        "1",
+        "--",
+        url,
+        str(dest),
+    ]
+    assert clone_argv(url, dest, depth=1, ref="") == [
+        "git",
+        "clone",
+        "--depth",
+        "1",
+        "--",
+        url,
+        str(dest),
+    ]
+    assert clone_argv(url, dest, depth=1, ref=None) == [
+        "git",
+        "clone",
+        "--depth",
+        "1",
+        "--",
+        url,
+        str(dest),
+    ]
+
+
+def test_clone_ref_passes_branch_through_clone_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`clone_repo(..., ref=...)` forwards `--branch <ref>` to git (#9513)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    url = "https://github.com/dan-petty/infra.git"
+    with faked_children(
+        return_value=subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    ) as child:
+        clone_repo(url, tmp_path / "repo", depth=1, ref="feature")
+    (argv,), _kwargs = child.call_args
+    assert argv[:5] == ["git", "clone", "--branch", "feature", "--depth"]

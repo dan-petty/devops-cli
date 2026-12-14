@@ -16,10 +16,11 @@ _WARNING_DAYS: Final[int] = 3
 _URGENT_DAYS: Final[int] = 1
 _ISSUE_PATTERN: Final[re.Pattern[str]] = re.compile(r"#\d+")
 _YAML_SECTIONS: Final[tuple[str, ...]] = ("misconfigurations", "vulnerabilities")
-# The ignore file of each scanner, beside its reader (#8749). A `<name>-ignore.yaml` file
-# belongs to the scanner `<name>` and needs no row.
+# The ignore file of each scanner, beside its reader (#8749, #8989). `trivy config` reads
+# `.trivyignore.yaml` with `--ignorefile`; `trivy fs` reads the plain-text `.trivyignore` only.
+# A `<name>-ignore.yaml` file belongs to the scanner `<name>` and needs no row.
 _IGNORE_FILE_SCANNERS: Final[tuple[tuple[str, str], ...]] = (
-    (".trivyignore.yaml", "trivy"),
+    (".trivyignore.yaml", "trivy-config"),
     ("osv-scanner.toml", "osv-scanner"),
 )
 _CUSTOM_IGNORE_SUFFIX: Final[str] = "-ignore.yaml"

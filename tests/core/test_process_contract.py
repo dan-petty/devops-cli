@@ -859,3 +859,54 @@ def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFak
         ("kustomize", True),
         ("version", False),
     ]
+
+
+class _CancelProbeError(BaseException):
+    """Sentinel BaseException raised by a cancellation probe in contract tests (#9787)."""
+
+
+@pytest.mark.real_sleep
+@pytest.mark.process_table
+@pytest.mark.live("sh", "sleep")
+def test_cancel_probe_stops_real_child_tree(tmp_path: Path) -> None:
+    """When `cancel_probe` raises after two polls while a real child sleeps, the runner stops the
+    child tree and re-raises the probe error (#9787)."""
+    polls = 0
+
+    def probe() -> None:
+        nonlocal polls
+        polls += 1
+        if polls >= 2:
+            raise _CancelProbeError("stopped by caller")
+
+    with watching(tmp_path / "pids") as watch:
+        with pytest.raises(_CancelProbeError) as exc_info:
+            DefaultProcessRunner().run(
+                hung_with_grandchild(watch.pid_file),
+                timeout=10.0,
+                cancel_probe=probe,
+            )
+
+        assert "stopped by caller" in str(exc_info.value)
+        assert polls == 2
+        assert wait_until(watch.stopped)
+
+
+def test_cancel_probe_with_process_fake(process_fake: ProcessFake) -> None:
+    """`ProcessFake` records `cancel_probe` on the call and invokes it once before answering
+    (#9787)."""
+    calls = 0
+
+    def probe() -> None:
+        nonlocal calls
+        calls += 1
+        raise _CancelProbeError("fake cancelled")
+
+    process_fake.answer(["git", "status"], ProcessAnswer(stdout="clean\n"))
+
+    with pytest.raises(_CancelProbeError) as exc_info:
+        run_subprocess(["git", "status"], cancel_probe=probe)
+
+    assert "fake cancelled" in str(exc_info.value)
+    assert calls == 1
+    assert process_fake.calls[-1].cancel_probe is probe

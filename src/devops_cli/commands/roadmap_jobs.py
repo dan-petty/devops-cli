@@ -34,6 +34,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
     DEFAULT_ROADMAP_REFINE_LIMIT,
+    RowMode,
 )
 from devops_cli.core import clock
 from devops_cli.core.process import token_permissions_scope
@@ -444,6 +445,18 @@ def _checkout_of(target: str, source: Path | None) -> Iterator[Path]:
         yield Path(folder)
 
 
+def _resolve_split_mode(*, plan_only: bool) -> RowMode:
+    """Return the active mode for `devops roadmap split` (#8629).
+
+    `--plan` wins over every setting value; otherwise `roadmap.split.mode` decides.
+    """
+    if plan_only:
+        return "plan"
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().roadmap.split.mode
+
+
 @dry_run_class("request-plan")
 def split_cmd(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.split_repo)] = None,
@@ -458,6 +471,10 @@ def split_cmd(
 ) -> None:
     """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
+    mode = _resolve_split_mode(plan_only=plan_only)
+    if not (dry_run or is_dry_run()) and mode == "off":
+        print_info(MESSAGES.roadmap.split_mode_off)
+        return
     targets = _row_targets(repo, item=item)
     if not targets:
         write_stdout(MESSAGES.roadmap.split_no_repos + "\n")
@@ -470,6 +487,7 @@ def split_cmd(
             render_dry_run("split", target, planned.requests, planned.write_requests)
         return
     _skip_scheduled_run_if_paused(skip_if_paused)
+    effective_plan_only = mode == "plan"
     # The bounds of items and of USD count all the repositories of the run.
     remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
     spent_usd = 0.0
@@ -482,7 +500,7 @@ def split_cmd(
                 source=source,
                 item_number=item,
                 limit=remaining,
-                plan_only=plan_only,
+                plan_only=effective_plan_only,
                 spent_usd=spent_usd,
             )
             remaining -= sum(1 for entry in result.entries if entry.action != "skipped")
@@ -605,8 +623,10 @@ def stage_cmd(
     _stage_phase(_target(repo), job_item, source, phase, work)
 
 
-def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
-    """Print the plan and the end of the stage Job of item `number`, and exit with its code."""
+def _end_stage_job(run: StageJobRun, number: int, *, handed_on: bool = False) -> NoReturn:
+    """Print the plan and the end of the stage Job of item `number`, and exit with its code. With
+    `handed_on`, the end is recorded in the state file of the run and the command exits 0: `publish`
+    exits with the code of the end (#6594)."""
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.stage.stage import render_stage_plan
 
@@ -625,7 +645,7 @@ def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
             ),
         )
     )
-    raise typer.Exit(int(run.exit_code))
+    raise typer.Exit(0 if handed_on else int(run.exit_code))
 
 
 def _set_runner_row(row: str) -> None:
@@ -641,8 +661,10 @@ def _stage_phase(
     """One phase of the stage Job of item `number` on the run folder `work` (#6705). The process
     is unreadable to its children before anything else, as in the phases of the implement job.
     The agent phase holds the model key only, so it opens no store, and it exits with the status
-    of the class of a kill. `prepare` exits 0 when it hands the run on, and a phase that ends the
-    Job exits with the code of the end."""
+    of the class of a kill. Argo reads only the exit code of the main container, which runs
+    `publish`, and retries only 75 (#6594). So `prepare` exits 0 when it hands the run on and when
+    it ends the run: it records the end in the state file, and `publish` exits with that code. The
+    phase `publish` exits with the code of its own end."""
     from devops_cli.core import process_hardening
 
     process_hardening.deny_environment_reads()
@@ -676,7 +698,7 @@ def _stage_phase(
                 raise typer.Exit(0)
         else:
             run = stage_job_phases.publish_stage_job(store, folders, repo=target, item=number)
-    _end_stage_job(run, number)
+    _end_stage_job(run, number, handed_on=phase is StagePhase.PREPARE)
 
 
 def _render_roadmap_run_dry_run(target: str) -> None:

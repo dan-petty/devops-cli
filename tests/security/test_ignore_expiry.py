@@ -13,8 +13,8 @@ from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer
 
 TODAY = datetime(2026, 12, 5, 12, 0, tzinfo=UTC).date()
-# The scanners whose ignore files the malformed-entry test writes (#8749).
-_MALFORMED_TREE_SCANNERS = frozenset({"trivy", "osv-scanner", "str"})
+# The scanners whose ignore files the malformed-entry test writes (#8749, #8989).
+_MALFORMED_TREE_SCANNERS = frozenset({"trivy-config", "osv-scanner", "str"})
 
 
 def test_lists_entry_ending_in_3_days_and_excludes_4_days(tmp_path: Path) -> None:
@@ -33,7 +33,7 @@ def test_lists_entry_ending_in_3_days_and_excludes_4_days(tmp_path: Path) -> Non
         encoding="utf-8",
     )
 
-    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy"}, today=TODAY)
+    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy-config"}, today=TODAY)
 
     assert report.exit_code == 0
     assert len(report.lines) == 1
@@ -55,7 +55,7 @@ def test_exits_1_when_entry_ends_within_1_day_and_has_not_ended(tmp_path: Path) 
         encoding="utf-8",
     )
 
-    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy"}, today=TODAY)
+    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy-config"}, today=TODAY)
 
     assert report.exit_code == 1
     assert len(report.lines) == 1
@@ -75,7 +75,7 @@ def test_exits_1_when_entry_has_ended(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy"}, today=TODAY)
+    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy-config"}, today=TODAY)
 
     assert report.exit_code == 1
     assert len(report.lines) == 1
@@ -128,7 +128,7 @@ def test_reads_trivyignore_vulnerabilities_section_and_missing_issue_shows_none(
         encoding="utf-8",
     )
 
-    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy"}, today=TODAY)
+    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy-config"}, today=TODAY)
 
     assert report.exit_code == 0
     assert len(report.lines) == 2
@@ -155,7 +155,7 @@ def test_reads_read_only_ignore_files_without_writing(tmp_path: Path) -> None:
     trivy_file.chmod(0o444)
     osv_file.chmod(0o444)
 
-    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy", "osv-scanner"}, today=TODAY)
+    report = evaluate_ignore_expiry(tmp_path, scanners={"trivy-config", "osv-scanner"}, today=TODAY)
 
     assert report.exit_code == 0
     assert len(report.lines) == 2
@@ -174,7 +174,7 @@ def test_scan_report_renders_expiring_ignores_and_exits_1_for_urgent(
         encoding="utf-8",
     )
 
-    result = CliRunner().invoke(scan_app, ["report", "--scanner", "trivy", str(tmp_path)])
+    result = CliRunner().invoke(scan_app, ["report", "--scanner", "trivy-config", str(tmp_path)])
 
     assert result.exit_code == 1
     assert "Ignore entries ending soon" in result.output
@@ -193,7 +193,7 @@ def test_scan_report_json_includes_expiring_ignores(
     )
 
     result = CliRunner().invoke(
-        scan_app, ["report", "--scanner", "trivy", "--format", "json", str(tmp_path)]
+        scan_app, ["report", "--scanner", "trivy-config", "--format", "json", str(tmp_path)]
     )
 
     assert result.exit_code == 0
@@ -252,3 +252,58 @@ def test_handles_missing_target_and_malformed_or_distant_entries(tmp_path: Path)
     report = evaluate_ignore_expiry(tmp_path, scanners=_MALFORMED_TREE_SCANNERS, today=TODAY)
     assert [e.finding_id for e in report.entries] == ["TIMESTAMP-1"]
     assert report.exit_code == 1
+
+
+def test_the_ignore_file_table_names_the_config_scan_for_the_trivy_yaml_file() -> None:
+    """`.trivyignore.yaml` maps to `trivy-config` only (#8989)."""
+    from devops_cli.security.ignore_expiry import _IGNORE_FILE_SCANNERS
+
+    trivy_rows = [row for row in _IGNORE_FILE_SCANNERS if row[0] == ".trivyignore.yaml"]
+    assert trivy_rows == [(".trivyignore.yaml", "trivy-config")]
+
+
+def test_scan_report_with_trivy_config_names_the_near_expiry_entry(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    """`scan report --scanner trivy-config` reads `.trivyignore.yaml` and exits 1 (#8989)."""
+    scanner_fake.script("trivy", ToolAnswer(stdout='{"Results": []}'))
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-9999\n"
+        f"    expired_at: {tomorrow}\n"
+        "    statement: Expiring tomorrow (#9001)\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(scan_app, ["report", "--scanner", "trivy-config", str(tmp_path)])
+
+    assert (
+        result.exit_code,
+        "KSV-9999" in result.output,
+        tomorrow in result.output,
+        "#9001" in result.output,
+    ) == (1, True, True, True)
+
+
+def test_scan_report_with_trivy_names_no_near_expiry_trivy_yaml_entry(
+    tmp_path: Path, scanner_fake: ScannerFake
+) -> None:
+    """`scan report --scanner trivy` ignores `.trivyignore.yaml` and exits 0 (#8989)."""
+    scanner_fake.script("trivy", ToolAnswer(stdout='{"Results": []}'))
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
+    (tmp_path / ".trivyignore.yaml").write_text(
+        "misconfigurations:\n"
+        "  - id: KSV-9999\n"
+        f"    expired_at: {tomorrow}\n"
+        "    statement: Expiring tomorrow (#9001)\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(scan_app, ["report", "--scanner", "trivy", str(tmp_path)])
+
+    assert (
+        result.exit_code,
+        "Ignore entries ending soon" in result.output,
+        "KSV-9999" in result.output,
+    ) == (0, False, False)

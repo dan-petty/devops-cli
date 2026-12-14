@@ -13,9 +13,11 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
   replicas: 1
-  # The server keeps no state: each endpoint is stateless and the pod holds no volume. So a
-  # release starts the new pod first and stops the old pod only when the new pod is ready, and a
-  # running job keeps its MCP calls through the rollout (#6066).
+  # Each client holds a session in the memory of its pod, answers in an event stream, and stops
+  # its child and frees its slot when a call is cancelled (#9787). Only a call in flight survives a
+  # rollout (a later call after a rollout or 1800 s idle gets HTTP 404 until the client sends
+  # `initialize` again; see #9833 for RoadmapMcpToolset). RollingUpdate starts the new pod first
+  # and keeps the old pod until every running call ends (#6066).
   strategy:
     type: RollingUpdate
     rollingUpdate:

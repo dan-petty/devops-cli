@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from devops_cli.config.constants import (
     CONST_GH_API_DEFAULT_METHOD,
+    CONST_GH_API_GRAPHQL_ENDPOINT,
     CONST_GH_API_PARAMS_METHOD,
     CONST_GH_API_PROTECTED_ROUTES,
 )
 from devops_cli.core.caller import is_agent_caller
 from devops_cli.exceptions.git import GitHubApiAccessRefusedError
-from devops_cli.github.request_classifier import parse_gh_api_args
+from devops_cli.github.request_classifier import (
+    GitHubRequest,
+    is_write_request,
+    parse_gh_api_args,
+)
 from devops_cli.lang import ERRORS
+
+if TYPE_CHECKING:
+    from devops_cli.config.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 _IMPLICIT_POST_FLAGS = frozenset({"-f", "--raw-field", "-F", "--field", "--input"})
 
@@ -81,8 +93,89 @@ def classify_protected_route(method: str, endpoint: str) -> ProtectedRouteMatch 
     return None
 
 
+_PREVIEW_ROUTE_KINDS: tuple[tuple[str, str], ...] = (
+    ("graphql", "graphql"),
+    ("/secrets", "secrets"),
+    ("/issues", "issues"),
+    ("/pulls", "pulls"),
+    ("/releases", "releases"),
+    ("/labels", "labels"),
+    ("/hooks", "hooks"),
+    ("/git/", "git"),
+)
+
+_PREVIEW_HTTP_METHODS: dict[str, str] = {
+    "POST": "POST",
+    "PUT": "PUT",
+    "PATCH": "PATCH",
+    "DELETE": "DELETE",
+}
+
+
+def _preview_log_target(method: str, normalized_path: str) -> tuple[str, str]:
+    """Return fixed literal method and route-kind labels for preview-mode refusal logs.
+
+    Avoids echoing caller-derived path segments (such as `/secrets/<name>`) into log records
+    so CodeQL `py/clear-text-logging-sensitive-data` stays clear.
+    """
+    safe_method = _PREVIEW_HTTP_METHODS.get(method, "WRITE")
+    for token, kind in _PREVIEW_ROUTE_KINDS:
+        if token in normalized_path:
+            return safe_method, kind
+    return safe_method, "github-api"
+
+
+def require_preview_write_allowed(
+    method: str,
+    endpoint: str,
+    *,
+    body: Any = None,
+    settings: Settings | None = None,
+) -> None:
+    """Refuse any GitHub write request when `service.preview` is enabled (#9558).
+
+    Logs one WARNING naming the HTTP method and route kind and raises
+    `GitHubApiAccessRefusedError` before any request reaches the transport.
+    """
+    normalized_method = method.strip().upper()
+    normalized_path = normalize_gh_api_path(endpoint)
+    document: str | None = None
+    operation_name: str | None = None
+    if normalized_path == CONST_GH_API_GRAPHQL_ENDPOINT and isinstance(body, Mapping):
+        raw_doc = body.get("query")
+        raw_op = body.get("operationName")
+        document = raw_doc if isinstance(raw_doc, str) else None
+        operation_name = raw_op if isinstance(raw_op, str) else None
+    if not is_write_request(
+        GitHubRequest(
+            normalized_method,
+            normalized_path,
+            document=document,
+            operation_name=operation_name,
+        )
+    ):
+        return
+    if settings is None:
+        from devops_cli.config.settings import load_settings
+
+        settings = load_settings()
+    if not settings.service.preview:
+        return
+    safe_method, route_kind = _preview_log_target(normalized_method, normalized_path)
+    logger.warning("Refused GitHub write in preview mode: %s %s", safe_method, route_kind)
+    raise GitHubApiAccessRefusedError(
+        f"GitHub write {normalized_method} {normalized_path} is refused in preview mode "
+        "(service.preview is true).",
+        method=normalized_method,
+        endpoint=normalized_path,
+        route_class="preview_mode",
+    )
+
+
 def require_gh_api_access(method: str, endpoint: str) -> None:
-    """Refuse a protected mutating request when `core.caller.is_agent_caller()` is true."""
+    """Refuse a protected mutating request when `core.caller.is_agent_caller()` is true, and
+    refuse any mutating request when `service.preview` is enabled."""
+    require_preview_write_allowed(method, endpoint)
     match = classify_protected_route(method, endpoint)
     if match is None or not is_agent_caller():
         return
@@ -131,4 +224,5 @@ __all__ = [
     "normalize_gh_api_path",
     "require_gh_api_access",
     "require_gh_api_argv_access",
+    "require_preview_write_allowed",
 ]

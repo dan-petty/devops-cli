@@ -58,3 +58,25 @@ def test_record_git_runs() -> None:
     recorded = record_all()
     write_all(recorded)
     assert len(list(TRANSCRIPTS.iterdir())) >= len(recorded)
+
+
+@pytest.mark.record
+@pytest.mark.live("kube-linter")
+def test_record_the_kube_linter_run_over_the_data_folder_fixture() -> None:
+    """Record the kube-linter run over the fixture that holds a `.data` folder, with the pattern
+    that a scan of the folder gives it (#9856)."""
+    from tests.support.scanner_recording import record_kube_linter_data_folder_run
+
+    written = record_kube_linter_data_folder_run(FIXTURES)
+    assert written.is_file()
+
+
+@pytest.mark.record
+@pytest.mark.live("kube-linter")
+def test_record_the_kube_linter_builds_under_the_data_folder() -> None:
+    """Record how many kustomizations kube-linter builds under a `.data` folder with a `file://`
+    remote base, with and without the ignore pattern of a scan (#9856)."""
+    from tests.support.scanner_recording import record_kube_linter_build_counts
+
+    written = record_kube_linter_build_counts(FIXTURES)
+    assert written.is_file()

@@ -616,6 +616,13 @@ ROADMAP_PARKED_ITEMS = Instrument(
     "implement filter of the settings select it for neither row. No row can move it, so it is "
     "not stalled. A label set that goes away gets 0 once",
 )
+ROADMAP_AGING_ITEMS = Instrument(
+    "devops_cli_roadmap_aging_items",
+    InstrumentKind.GAUGE,
+    "1",
+    "Open roadmap items whose age from creation is above the 7-day completed-issue lead time p85, "
+    "counted by repo and phase. Omitted when the last 7 days hold no completed issue",
+)
 ROADMAP_ISSUE_BRANCHES = Instrument(
     "devops_cli_roadmap_issue_branches",
     InstrumentKind.GAUGE,
@@ -1160,6 +1167,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_ITEMS,
     ROADMAP_STALLED_ITEMS,
     ROADMAP_PARKED_ITEMS,
+    ROADMAP_AGING_ITEMS,
     ROADMAP_ISSUE_BRANCHES,
     ROADMAP_CLAIM_AGE,
     ROADMAP_CLAIMS,
@@ -1396,6 +1404,7 @@ __all__ = [
     "RESEARCH_OPEN_FINDINGS",
     "REVIEW_DURATION",
     "ROADMAP_AGE_LABELS",
+    "ROADMAP_AGING_ITEMS",
     "ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE",
     "ROADMAP_ALTERNATIVES_SEARCHES",
     "ROADMAP_ALTERNATIVES_TOTAL",

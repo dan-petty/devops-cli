@@ -6,9 +6,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Final
 
-from statsmodels.stats.proportion import proportion_confint
-
 _WILSON_ALPHA: Final[float] = 0.05
+
+
+def proportion_confint(
+    count: int, nobs: int, *, alpha: float = _WILSON_ALPHA, method: str = "wilson"
+) -> tuple[float, float]:
+    """Lazily delegate to `statsmodels.stats.proportion.proportion_confint` (#9197)."""
+    from statsmodels.stats.proportion import proportion_confint as _proportion_confint
+
+    low, high = _proportion_confint(count, nobs, method=method, alpha=alpha)
+    return float(low), float(high)
 
 
 @dataclass(frozen=True, slots=True)

@@ -158,9 +158,10 @@ class GatewayCallModel(WrapperModel):
         self.served_model = None
         self.served_backend = None
         try:
+            effective_settings = merge_model_settings(self.settings, model_settings)
             with _last_error():
                 response = await self._calls.request(
-                    messages, model_settings, model_request_parameters
+                    messages, effective_settings, model_request_parameters
                 )
             self.served_model = gateway_served_model.get()
             self.served_backend = gateway_served_backend.get()
@@ -182,7 +183,8 @@ class GatewayCallModel(WrapperModel):
         self.served_model = None
         self.served_backend = None
         try:
-            call = super()._start_request_deadline(model_settings, stream=False)
+            effective_settings = merge_model_settings(self.settings, model_settings)
+            call = super()._start_request_deadline(effective_settings, stream=False)
             sends = FallbackModel(
                 *[_Send(self.wrapped, call)] * self._sends, fallback_on=failed_before_first_event
             )
@@ -190,7 +192,10 @@ class GatewayCallModel(WrapperModel):
                 with _last_error():
                     stream = await stack.enter_async_context(
                         sends.request_stream(
-                            messages, model_settings, model_request_parameters, run_context
+                            messages,
+                            effective_settings,
+                            model_request_parameters,
+                            run_context,
                         )
                     )
                 self.served_model = gateway_served_model.get()

@@ -720,3 +720,91 @@ def test_catalog_colors_assign_each_entity_a_series_role(tmp_path: Path) -> None
 
     reason = _refusal(tmp_path, lambda doc: doc.__setitem__("colors", {"github": "cat.9"}))
     assert "colors" in reason
+
+
+def test_shipped_catalog_issue_lead_time_percentiles_exclusions_and_empty_window() -> None:
+    """The shipped catalog gives `listing.issue_lead_time_p50` and `listing.issue_lead_time_p85`
+    by nearest rank over completed issues in the window, leaves out `not_planned`, pull requests
+    and out-of-window closes, gives no value for an empty window, and matches the Python
+    nearest-rank helper (#9702)."""
+    import json
+    from datetime import timedelta
+
+    import jq
+
+    from devops_cli.github.metrics import nearest_rank_percentile
+
+    catalog = load_catalog()
+    facts = {fact.id: fact for fact in catalog.facts}
+    p50_fact = facts["listing.issue_lead_time_p50"]
+    p85_fact = facts["listing.issue_lead_time_p85"]
+
+    for fact in (p50_fact, p85_fact):
+        assert (fact.reader, fact.section, fact.query, fact.unit) == (
+            "listing",
+            "activity",
+            "repos/{repo}/issues?state=all",
+            "h",
+        )
+        assert fact.value is not None
+        assert fact.n is not None
+
+    close_time = WINDOW.end - timedelta(hours=1)
+    completed = [
+        {
+            "number": hours,
+            "pull_request": False,
+            "state": "closed",
+            "state_reason": "completed",
+            "created_at": (close_time - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "closed_at": close_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        for hours in range(1, 21)
+    ]
+    excluded = [
+        {
+            "number": 101,
+            "pull_request": False,
+            "state": "closed",
+            "state_reason": "not_planned",
+            "created_at": (close_time - timedelta(hours=100)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "closed_at": close_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+        {
+            "number": 102,
+            "pull_request": True,
+            "state": "closed",
+            "state_reason": "completed",
+            "created_at": (close_time - timedelta(hours=200)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "closed_at": close_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+        {
+            "number": 103,
+            "pull_request": False,
+            "state": "closed",
+            "state_reason": "completed",
+            "created_at": (WINDOW.start - timedelta(hours=301)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "closed_at": (WINDOW.start - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        },
+    ]
+    args = {
+        "start": WINDOW.start.timestamp(),
+        "end": WINDOW.end.timestamp(),
+    }
+    payload = json.dumps(completed + excluded)
+
+    p50_val = list(jq.compile(p50_fact.value, args=args).input_text(payload).all())
+    p85_val = list(jq.compile(p85_fact.value, args=args).input_text(payload).all())
+    p50_n = list(jq.compile(p50_fact.n, args=args).input_text(payload).all())
+    p85_n = list(jq.compile(p85_fact.n, args=args).input_text(payload).all())
+
+    assert (p50_val, p85_val, p50_n, p85_n) == ([10.0], [17.0], [20], [20])
+    assert nearest_rank_percentile([float(h) for h in range(1, 21)], 85) == p85_val[0]
+    assert nearest_rank_percentile([float(h) for h in range(1, 21)], 50) == p50_val[0]
+    assert nearest_rank_percentile([], 85) is None
+
+    empty_payload = json.dumps(excluded)
+    assert list(jq.compile(p50_fact.value, args=args).input_text(empty_payload).all()) == []
+    assert list(jq.compile(p85_fact.value, args=args).input_text(empty_payload).all()) == []
+    assert list(jq.compile(p50_fact.n, args=args).input_text(empty_payload).all()) == [0]
+    assert list(jq.compile(p85_fact.n, args=args).input_text(empty_payload).all()) == [0]

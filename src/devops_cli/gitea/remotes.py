@@ -35,7 +35,7 @@ _GIT_CONFIG_KEY_MISSING = 5
 class SeedResult(NamedTuple):
     """The outcome of the seed push of one clone."""
 
-    state: Literal["pushed", "current", "planned", "failed"]
+    state: Literal["pushed", "current", "planned", "no_origin", "failed"]
     # The last lines of the output of git, set when the push failed.
     error: str = ""
     # True when the output of git shows that a hook of the clone stopped the push.
@@ -44,9 +44,13 @@ class SeedResult(NamedTuple):
     @property
     def cell(self) -> str:
         """The text of the `seeded` column of the table."""
-        return {"pushed": "yes", "current": "current", "planned": "planned", "failed": "failed"}[
-            self.state
-        ]
+        return {
+            "pushed": "yes",
+            "current": "current",
+            "planned": "planned",
+            "no_origin": "no origin",
+            "failed": "failed",
+        }[self.state]
 
 
 class CloneRemotes(NamedTuple):
@@ -181,7 +185,7 @@ def _remove_old_helper(repo_dir: Path, old_remote_url: str, gitea_url: str) -> N
 
 def _ensure_remote_git_config(
     repo_dir: Path, target_url: str, gitea_url: str, *, dry_run: bool
-) -> str:
+) -> tuple[str, bool]:
     remotes_res = run_subprocess(
         ["git", "-C", str(repo_dir), "remote", "-v"],
         check=False,
@@ -189,6 +193,7 @@ def _ensure_remote_git_config(
         text=True,
     )
     remotes_lines = [line.split()[0] for line in remotes_res.stdout.splitlines() if line.strip()]
+    has_origin = "origin" in remotes_lines
     if "gitea" not in remotes_lines:
         if not dry_run:
             run_subprocess(
@@ -224,7 +229,7 @@ def _ensure_remote_git_config(
         _git_config_must(repo_dir, "--add", helper_key, _HELPER_VALUE)
         _git_config_must(repo_dir, "checkout.defaultRemote", "origin")
         _git_config_must(repo_dir, "remote.gitea.tagOpt", "--no-tags")
-    return remote_action
+    return remote_action, has_origin
 
 
 def _output_tail(stdout: str, stderr: str) -> str:
@@ -352,10 +357,15 @@ def ensure_clone_remotes(
     )
     target_url = f"{settings.gitea.url}/{owner}/{name}.git"
     gitea_url = settings.gitea.url or ""
-    remote_action = _ensure_remote_git_config(repo_dir, target_url, gitea_url, dry_run=dry_run)
-    seed = _seed_remote_branches(
-        repo_dir, default_branch, settings.gitea.github_branches, dry_run=dry_run
+    remote_action, has_origin = _ensure_remote_git_config(
+        repo_dir, target_url, gitea_url, dry_run=dry_run
     )
+    if not has_origin:
+        seed = SeedResult("no_origin")
+    else:
+        seed = _seed_remote_branches(
+            repo_dir, default_branch, settings.gitea.github_branches, dry_run=dry_run
+        )
 
     return CloneRemotes(created_repo, protected_count, remote_action, seed)
 
@@ -603,6 +613,9 @@ def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
         text=True,
     )
     remotes = [line.strip() for line in remotes_res.stdout.splitlines() if line.strip()]
+    if "origin" not in remotes:
+        print_info(f"{label}: no origin", prefix=False)
+        return True
     if "gitea" not in remotes:
         return True
 

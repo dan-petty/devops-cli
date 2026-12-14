@@ -57,6 +57,8 @@ class ProcessCall:
     extra_allowed_env: frozenset[str] = frozenset()
     # Whether the real runner would give the child a `TMPDIR` folder of its own (#9775).
     private_tmpdir: bool = False
+    # Optional cancellation probe passed to `run_subprocess` (#9787).
+    cancel_probe: Callable[[], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -550,6 +552,7 @@ class ProcessFake:
         new_session: bool = True,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
         private_tmpdir: bool = False,
+        cancel_probe: Callable[[], None] | None = None,
     ) -> ProcessCall:
         """Validate env overrides through `build_subprocess_env`, record the call, and return it."""
         core_process.build_subprocess_env(
@@ -574,8 +577,11 @@ class ProcessFake:
             new_session=new_session,
             extra_allowed_env=frozenset(extra_allowed_env or ()),
             private_tmpdir=private_tmpdir,
+            cancel_probe=cancel_probe,
         )
         self.calls.append(call)
+        if cancel_probe is not None:
+            cancel_probe()
         return call
 
     def run(
@@ -614,6 +620,7 @@ class ProcessFake:
             isolate_env=kwargs.get("isolate_env", True),
             extra_allowed_env=kwargs.get("extra_allowed_env"),
             private_tmpdir=kwargs.get("private_tmpdir", False),
+            cancel_probe=kwargs.get("cancel_probe"),
         )
 
         if is_dry_run() and not (local_read or intent in ("read", "local_read")):

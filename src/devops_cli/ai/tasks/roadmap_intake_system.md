@@ -20,25 +20,28 @@ Return one JSON object and nothing else, with these keys:
 - `related_reason`: one line that says what the two items share and how their changes differ, or an empty string.
 - `type`: exactly one of the `types` values. Code takes the type from the Conventional Commit prefix of the title, and uses your `type` only for a title with no such prefix.
 - `type_reason`: one line.
-- `priority`: exactly one of `P0-Critical`, `P1-High`, `P2-Medium` or `P3-Low`.
-  Choose `P0-Critical` for:
-  - an issue that is causing user-facing problems on a website or a service;
-  - anything causing data corruption;
-  - problems causing violations of the SLI/SLO thresholds for SRE standards;
-  - live critical security vulnerabilities or issues;
-  - any issue causing service jobs to fail;
-  - any issue that is blocking another P0 issue;
-  - any issue causing CI to fail or be very slow.
-  Choose `P1-High` for:
-  - any issue causing increased error rates or performance degradation;
-  - any issue causing an increased need for retries or multiple attempts;
-  - any issue causing increased AI spend without an equivalent benefit to the performance of the task;
-  - any issue blocking another P1 issue;
-  - live high security vulnerabilities or issues.
-  Choose `P2-Medium` for:
-  - a normal item of the backlog with no immediate blocker or deadline.
-  Choose `P3-Low` for:
-  - a small improvement or an idea that nothing waits for.
+- `priority_facts`: a list of urgency facts copied verbatim from the candidate's `title` or `body` (empty list `[]` when no P0 or P1 criterion holds). Each item is `{"criterion": <key>, "quote": <verbatim substring>}`. Code checks every quote against the full title and body, checks blocker criteria against the blocked issue under a `Dependencies` heading, and derives the Priority from the passing facts.
+  P0 criterion keys:
+  - `user_facing_problem`: an issue causing user-facing problems on a website or service;
+  - `data_corruption`: anything causing data corruption;
+  - `slo_violation`: problems causing violations of the SLI/SLO thresholds for SRE standards;
+  - `live_critical_security`: live critical security vulnerabilities or issues;
+  - `service_jobs_fail`: a Service job or a production CronJob does not do its task (an audit job that reports a finding is not a failed job);
+  - `blocks_p0`: this item blocks another P0 issue named under a `Dependencies` heading;
+  - `ci_fails`: a required check fails on `main` or on a pull request (a manual after-merge check is not a CI failure);
+  - `ci_slow`: a required check averages more than 6 minutes (the 5 minute limit plus the 1 minute tolerance of `AGENTS.md`; one slow run is not an average).
+  P1 criterion keys:
+  - `error_rate_degradation`: increased error rates or performance degradation;
+  - `retries`: an increased need for retries or multiple attempts;
+  - `ai_spend`: increased AI spend without an equivalent benefit to task performance;
+  - `blocks_p1`: this item blocks another P1 issue named under a `Dependencies` heading;
+  - `live_high_security`: live high security vulnerabilities or issues.
+  Counterexamples that do not qualify as P0 or P1 facts:
+  - a latent risk is not live;
+  - a feature that never worked is not a regression;
+  - the severity of an incident does not move to its fix item;
+  - a working fallback is not a degradation.
+- `priority`: fallback Priority, one of `P0-Critical`, `P1-High`, `P2-Medium` or `P3-Low`. Use `P2-Medium` (normal backlog item with no immediate blocker or deadline) or `P3-Low` (small improvement or idea that nothing waits for) when `priority_facts` is empty and no confirmed P0 evidence applies.
 - `priority_reason`: one line.
 - `value`: `High`, `Medium` or `Low`: how much the change is worth to the project's users.
 - `value_reason`: one line.

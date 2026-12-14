@@ -366,6 +366,10 @@ def _classify_with_job(
         return "deadline", False
     if not has_replacement and (pod_cls := _pod_failure_class(pods)) is not None:
         return pod_cls, False
+    if job_obj.workflow and job_obj.exit_code is None:
+        # Argo reads only the exit code of the container `main`. A Workflow that ended with none
+        # lost its pod to a disruption, or an init container ended it (#6594).
+        return "evicted", False
     return "failed", False
 
 
@@ -404,8 +408,12 @@ def _free_stale_unit(
         and job_obj.labels.get(ITEM_LABEL) != str(item.number)
     ):
         return None
+    # The stage unit is a Workflow (#6594), so a stage unit with no object is one too.
+    workflow = job_obj.workflow if job_obj is not None else ck_job is CheckoutJob.STAGE
     pods: tuple[JobPodSnapshot, ...] = (
-        () if (job_obj is not None and job_obj.state is JobState.SUCCEEDED) else api.job_pods(unit)
+        ()
+        if (job_obj is not None and job_obj.state is JobState.SUCCEEDED)
+        else api.job_pods(unit, workflow=workflow)
     )
     cls, should_delete = _classify_unit(
         item.number, job_obj, pods, deadline, now, in_process=ck_job in _IN_PROCESS_JOBS
@@ -414,7 +422,7 @@ def _free_stale_unit(
         return None
     try:
         if should_delete and job_obj is not None and job_obj.state is JobState.RUNNING:
-            api.delete_job(unit)
+            api.delete_unit(job_obj)
         if ck_job is CheckoutJob.STAGE:
             from devops_cli.roadmap.stage.stage_submit import recover_stage_checkout
 
@@ -464,7 +472,9 @@ def recover_checkouts(
     recovered: list[RecoveredCheckout] = []
     if candidates:
         api = jobs or ClusterJobs()
-        held_jobs = {job.name: job for job in api.list_jobs({REPO_LABEL: RepoRef(repo).repo_label})}
+        held_jobs = {
+            job.name: job for job in api.list_units({REPO_LABEL: RepoRef(repo).repo_label})
+        }
         recovered = [
             entry
             for cand in candidates

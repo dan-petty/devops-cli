@@ -43,7 +43,7 @@ from devops_cli.git.git_plans import (
 from devops_cli.git.operations import (
     clone_repo,
     current_branch,
-    fetch_all,
+    fetch_all_remotes,
     iter_workspace_repos,
     parse_clone_destination,
     pull_tracking,
@@ -352,21 +352,30 @@ def _sync_single_repo(
     no_gitea: bool,
 ) -> bool:
     failed = False
+    fetch_errors: dict[str, GitOperationError] = {}
     try:
-        fetch_all(repo_dir)
+        fetch_errors = fetch_all_remotes(repo_dir)
     except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
         print_error(f"{label}: {exc}")
         return False
 
-    try:
-        if pull:
-            pull_tracking(repo_dir)
-        print_success(f"{label}")
-    except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
+    for remote, fetch_exc in fetch_errors.items():
         failed = True
-        print_error(f"{label}: {exc}")
+        print_error(f"{label} ({remote}): {fetch_exc}")
 
-    if not no_gitea and settings.gitea.url:
+    origin_failed = "origin" in fetch_errors
+
+    if not origin_failed:
+        try:
+            if pull:
+                pull_tracking(repo_dir)
+            if not failed:
+                print_success(f"{label}")
+        except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
+            failed = True
+            print_error(f"{label}: {exc}")
+
+    if not no_gitea and settings.gitea.url and not origin_failed:
         from devops_cli.gitea.remotes import sync_repo_to_gitea
 
         try:

@@ -71,6 +71,7 @@ from devops_cli.roadmap.stores import store as roadmap_store
 from devops_cli.roadmap.stores.store import (
     Change,
     ChangeKind,
+    CloseReason,
     GitHubState,
     ImplementRecordKey,
     ImplementResult,
@@ -91,6 +92,7 @@ from devops_cli.telemetry.instruments import (
     PROJECT_TRAFFIC_REFERRERS,
     PROJECT_TRAFFIC_VIEWS,
     PROJECT_TRAFFIC_VIEWS_UNIQUES,
+    ROADMAP_AGING_ITEMS,
     ROADMAP_CLAIM_AGE,
     ROADMAP_CLAIMS,
     ROADMAP_ITEM_AGE,
@@ -222,12 +224,53 @@ class ItemAgeMetric(BaseModel):
 
 
 class ItemPhaseMetric(BaseModel):
-    """The item count, stalled count and parked count for one pipeline phase (#5495, #9202)."""
+    """The item count, stalled count, parked count and aging count for one pipeline phase
+    (#5495, #9202, #9702)."""
 
     phase: str
     count: int = 0
     stalled_count: int = 0
     parked_count: int = 0
+    aging_count: int | None = None
+
+
+_AGING_WINDOW_DAYS: Final[int] = 7
+
+
+def nearest_rank_percentile(values: Sequence[float], percentile: int) -> float | None:
+    """Nearest-rank `percentile` (1..100) of `values`, or None when `values` is empty (#9702)."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = (percentile * len(ordered) + 99) // 100
+    return ordered[rank - 1]
+
+
+def _is_aging(item: Item, now: datetime.datetime, aging_p85_seconds: float | None) -> bool:
+    """Whether an open `item` is older than the 7-day completed-issue lead time p85 (#9702)."""
+    return (
+        aging_p85_seconds is not None
+        and item.created_at is not None
+        and _age_seconds(now, item.created_at) > aging_p85_seconds
+    )
+
+
+def _completed_issue_lead_time_p85_seconds(
+    all_items: Iterable[Item], now: datetime.datetime
+) -> float | None:
+    """The 85th percentile lead time in seconds of issues closed as completed in the last 7 days,
+    or None when the window holds no completed issue (#9702)."""
+    window_start = now - datetime.timedelta(days=_AGING_WINDOW_DAYS)
+    lead_times = [
+        _age_seconds(item.closed_at, item.created_at)
+        for item in all_items
+        if item.state is GitHubState.CLOSED
+        and item.state_reason == CloseReason.COMPLETED
+        and item.created_at is not None
+        and item.closed_at is not None
+        and window_start < item.closed_at <= now
+    ]
+    return nearest_rank_percentile(lead_times, 85)
 
 
 class ProjectMetricsReport(BaseModel):
@@ -785,7 +828,9 @@ def get_item_age_metrics(
     the open pull requests (`_drafted_pulls`, #6559).
     """
     now = clock()
-    items = [item for item in store.items() if item.state is GitHubState.OPEN]
+    all_items = list(store.items())
+    items = [item for item in all_items if item.state is GitHubState.OPEN]
+    aging_p85_seconds = _completed_issue_lead_time_p85_seconds(all_items, now)
     if pulls is None:
         pulls = _drafted_pulls(store, items)
     held = read_item_label_times(label_times_record) if label_times_record is not None else None
@@ -808,11 +853,15 @@ def get_item_age_metrics(
     counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
     stalled_counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
     parked_counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
+    aging_counts: dict[str, int] = {p.value: 0 for p in ACTIVE_PHASES}
     claims: list[datetime.datetime] = []
 
     for item in items:
         item_phase = derive_phase(item, pulls=pulls).value
         counts[item_phase] = counts.get(item_phase, 0) + 1
+        aging_counts[item_phase] = aging_counts.get(item_phase, 0) + int(
+            _is_aging(item, now, aging_p85_seconds)
+        )
         age = derive_phase_age(item, times=times, pulls=pulls, now=now)
         if _is_parked(item, item_phase, stage_filter, implement_filter):
             parked_counts[item_phase] = parked_counts.get(item_phase, 0) + 1
@@ -846,6 +895,7 @@ def get_item_age_metrics(
             count=counts.get(p.value, 0),
             stalled_count=stalled_counts.get(p.value, 0),
             parked_count=parked_counts.get(p.value, 0),
+            aging_count=(aging_counts.get(p.value, 0) if aging_p85_seconds is not None else None),
         )
         for p in ACTIVE_PHASES
         if counts.get(p.value, 0) > 0
@@ -1255,17 +1305,21 @@ process, by the `repo` label of the repository."""
 _sent_phase_series: dict[str, set[str]] = {}
 """The phases that the last snapshot of each repository sent in this process, by the `repo` label
 of the repository (#5495)."""
+_sent_aging_phase_series: dict[str, set[str]] = {}
+"""The phases for which the last snapshot sent `ROADMAP_AGING_ITEMS`, by `repo` (#9702)."""
 
 
 def reset_sent_phase_series() -> None:
     """Forget the phase series sent, as a new process has sent none (#5495)."""
     _sent_phase_series.clear()
+    _sent_aging_phase_series.clear()
 
 
 def reset_sent_item_series() -> None:
     """Forget the items and phase series sent, as a new process has sent none (#2263, #5495)."""
     _sent_item_series.clear()
     _sent_phase_series.clear()
+    _sent_aging_phase_series.clear()
 
 
 def _emit_item_counts(repo: dict[str, str], items: list[ItemCountMetric]) -> None:
@@ -1282,19 +1336,28 @@ def _emit_item_counts(repo: dict[str, str], items: list[ItemCountMetric]) -> Non
 
 
 def _emit_item_phases(repo: dict[str, str], phases: list[ItemPhaseMetric]) -> None:
-    """Send the item, stalled and parked counts of each phase that holds open items, and 0 once
-    for each phase that emptied (#5495, #9202)."""
+    """Send the item, stalled, parked and aging counts of each phase that holds open items, and
+    0 once for each phase that emptied (#5495, #9202, #9702). Omit the aging gauge when a round
+    has no 7-day completed-issue p85 (`aging_count` is None)."""
     current_phases = {p.phase for p in phases if p.count > 0}
     for gone in _sent_phase_series.get(repo["repo"], set()) - current_phases:
         emit(ROADMAP_ITEMS, 0.0, {**repo, "phase": gone})
         emit(ROADMAP_STALLED_ITEMS, 0.0, {**repo, "phase": gone})
         emit(ROADMAP_PARKED_ITEMS, 0.0, {**repo, "phase": gone})
+    current_aging_phases = {p.phase for p in phases if p.count > 0 and p.aging_count is not None}
+    if current_aging_phases:
+        for gone in _sent_aging_phase_series.get(repo["repo"], set()) - current_aging_phases:
+            emit(ROADMAP_AGING_ITEMS, 0.0, {**repo, "phase": gone})
     for p in phases:
         if p.count > 0:
             emit(ROADMAP_ITEMS, float(p.count), {**repo, "phase": p.phase})
             emit(ROADMAP_STALLED_ITEMS, float(p.stalled_count), {**repo, "phase": p.phase})
             emit(ROADMAP_PARKED_ITEMS, float(p.parked_count), {**repo, "phase": p.phase})
+            if p.aging_count is not None:
+                emit(ROADMAP_AGING_ITEMS, float(p.aging_count), {**repo, "phase": p.phase})
     _sent_phase_series[repo["repo"]] = current_phases
+    if current_aging_phases:
+        _sent_aging_phase_series[repo["repo"]] = current_aging_phases
 
 
 def _emit_traffic(repo: dict[str, str], traffic: TrafficSummaryMetric) -> None:
@@ -1369,6 +1432,7 @@ __all__ = [
     "get_milestone_metrics",
     "get_release_cadence_metrics",
     "get_repository_traffic_metrics",
+    "nearest_rank_percentile",
     "reset_refused_paths",
     "reset_sent_item_series",
     "reset_sent_phase_series",

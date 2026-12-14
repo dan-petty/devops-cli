@@ -416,21 +416,15 @@ class K8sCommandHelp:
         "with only its arguments changed, follow its log and exit with its exit code."
     )
     run_job_template: str = (
-        "The CronJob whose template makes the Job: default is CronJob devops-cli, runner is "
+        "The CronJob whose template makes the Job: default is CronJob devops-cli, and runner is "
         "CronJob devops-cli-runner, the pod of the implement job (it sets "
-        "roadmap.implement.in_runner), and stage is CronJob roadmap-stage, the pod of the stage "
-        "job of one item."
+        "roadmap.implement.in_runner)."
     )
     run_job_repo: str = (
-        "owner/name of the one repository the runner Job or the stage Job may use. The Job's "
-        "GitHub token names only that repository. Required with --template runner and --template "
-        "stage, and used with no other template. The Job carries labels of the repository, and "
-        "the command creates no Job while another Job with the same labels has not ended."
-    )
-    run_job_item: str = (
-        "The issue number of a stage Job: the label roadmap.devops-cli/item of the Job. Required "
-        "with --template stage, and used with no other template. Pass the same number to "
-        "`roadmap stage --job-item`."
+        "owner/name of the one repository the runner Job may use. The Job's GitHub token names "
+        "only that repository. Required with --template runner, and used with no other template. "
+        "The Job carries a label of the repository, and the command creates no Job while another "
+        "Job with the same label has not ended."
     )
     run_job_args: str = "The devops arguments the Job runs, after `--`."
     run_job_wait: str = (
@@ -1369,6 +1363,11 @@ class PRCommandHelp:
     thread_ids: str = "One or more review thread GraphQL IDs to resolve."
     unresolved_only: str = "Filter to display only unresolved review discussion threads."
     reply_body: str = "Reply message text to append directly to the review thread."
+    review_record_head: str = "Commit SHA of the pull request head that was reviewed."
+    review_record_verdict: str = "Review outcome: clean or defects."
+    review_record_lens: str = "Review lens (persona name)."
+    review_record_command: str = "Verification command run during the review (repeatable)."
+    review_records_json: str = "Emit current-head and stale review records as JSON."
     monitor: str = (
         "Monitor PR checks, Copilot review sessions, and unresolved threads until ready for merge."
     )
@@ -1664,13 +1663,18 @@ class RoadmapCommandHelp:
     )
     eval_intake: str = (
         "Run the intake duplicate evaluation set against the model of the task intake and "
-        "print the score of each case. For each case intake plans the candidate in a roadmap "
-        "that holds the case's item and nothing else, and writes nothing. The run makes one "
-        "intake call for each case, one at a time, and no embedding or GitHub request; it "
-        "reads the type labels from .github/labels.yml of this checkout. It prints whether "
-        "intake agrees with the person's verdict for each case, and the precision and the "
-        "recall of the duplicate verdict. It exits 0 when every case ran, and 1 when a case "
-        "could not run."
+        "print the score of each case. With --priority, score the Priority that intake sets "
+        "for each regression case against the corrected Priority. For each case intake plans "
+        "the candidate in a seeded roadmap and writes nothing. The run makes one intake call "
+        "for each case, one at a time, and no embedding or GitHub request; it reads the type "
+        "labels from .github/labels.yml of this checkout. It prints whether intake agrees "
+        "with the person's verdict for each case (or each case's Priority with --priority), "
+        "and exits 0 when every case ran and passed its bar, and 1 when a case could not run "
+        "or the pass bar failed."
+    )
+    eval_intake_priority: str = (
+        "Score the Priority that intake sets for each of the 17 regression cases instead of "
+        "running the duplicate evaluation."
     )
     eval_intake_dry_run: str = (
         "Make no request: list the cases and the intake call that a run makes for each."
