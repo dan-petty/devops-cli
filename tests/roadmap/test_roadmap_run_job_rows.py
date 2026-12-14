@@ -467,7 +467,7 @@ def test_the_implement_runner_root_span_carries_the_row(
     from devops_cli.ai.client import factory
     from devops_cli.core import process_hardening
     from devops_cli.roadmap import run
-    from devops_cli.roadmap.implement import implement, implement_phases
+    from devops_cli.roadmap.implement import implement
     from devops_cli.roadmap.implement.implement import ImplementPlan
     from devops_cli.roadmap.phases import guard
     from devops_cli.roadmap.stage.stage import LeftOut
@@ -479,14 +479,24 @@ def test_the_implement_runner_root_span_carries_the_row(
     )
     monkeypatch.delenv("TRACEPARENT", raising=False)
     monkeypatch.setattr(guard, "require_runner", lambda _repo: None)
-    monkeypatch.setattr(implement_phases, "require_runner", lambda _repo: None)
-    monkeypatch.setattr(implement_phases, "deny_environment_reads", lambda: None)
     monkeypatch.setattr(process_hardening, "deny_environment_reads", lambda: None)
     monkeypatch.setattr(factory, "get_task_model", lambda _task: None)
     monkeypatch.setattr(implement, "plan_implement", lambda *_, **__: plan)
     monkeypatch.setattr(run, "model_clone", lambda _repo: tmp_path)
 
-    result = cli("roadmap", "implement", "--repo", REPO, "--item", "1", "--confirm")
+    result = cli(
+        "roadmap",
+        "implement",
+        "--repo",
+        REPO,
+        "--item",
+        "1",
+        "--confirm",
+        "--phase",
+        "prepare",
+        "--work",
+        str(tmp_path / "phase"),
+    )
 
     assert result.exit_code == 0, result.output
     (root_span,) = [span for span in otlp.spans if span.parent_span_id is None]

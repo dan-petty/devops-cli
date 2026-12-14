@@ -375,11 +375,20 @@ def test_in_a_runner_the_command_starts_no_job_and_keeps_the_guard(
     roadmap_store: InMemoryRoadmapStore,
     cluster_jobs: JobCluster,
     config: Callable[..., Path],
+    tmp_path: Path,
 ) -> None:
     config(roadmap={"implement": {"in_runner": True}})
     number = _item(roadmap_store)
 
-    result = _implement(cli, number, "--confirm")
+    result = _implement(
+        cli,
+        number,
+        "--confirm",
+        "--phase",
+        "prepare",
+        "--work",
+        str(tmp_path / "phase"),
+    )
 
     assert (
         result.exit_code,
