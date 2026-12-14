@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.344.0](https://github.com/dan-petty/devops-cli/compare/v0.343.0...v0.344.0) (2026-12-14)
+
+
+### Features
+
+* **k8s:** gate each branch on the cluster before it reaches GitHub ([#9831](https://github.com/dan-petty/devops-cli/issues/9831)) ([5fd28a3](https://github.com/dan-petty/devops-cli/commit/5fd28a3fbd98264cc6c450faa193ce168f21d75d))
+* **roadmap:** share the job record lock in valkey-roadmap ([#9844](https://github.com/dan-petty/devops-cli/issues/9844)) ([f8946f2](https://github.com/dan-petty/devops-cli/commit/f8946f2e7790a6c9e1d04b30b32e324c4827cd40)), closes [#4564](https://github.com/dan-petty/devops-cli/issues/4564)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.3 ([#9845](https://github.com/dan-petty/devops-cli/issues/9845)) ([dfd8e86](https://github.com/dan-petty/devops-cli/commit/dfd8e865cc6bcd87b40da55e29a7251e7b415127))
+* **k8s:** never adopt a live MCP server token into the keyring ([#9812](https://github.com/dan-petty/devops-cli/issues/9812)) ([7abd154](https://github.com/dan-petty/devops-cli/commit/7abd1543d2173d8ad38af770b216d9f4271f7cc3))
+
 ## [0.343.0](https://github.com/dan-petty/devops-cli/compare/v0.342.10...v0.343.0) (2026-12-14)
 
 

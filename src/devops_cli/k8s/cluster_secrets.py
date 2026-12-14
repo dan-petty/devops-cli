@@ -100,9 +100,10 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "user router on >{router} ~roadmap:v1:brain-* ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
     "~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel ~roadmap:pause "
     "~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* ~roadmap:v1:failures:* "
+    "~roadmap:v1:lock:record:* "
     "+@all -@dangerous\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
-    "~roadmap:v1:intake:* ~roadmap:v1:failures:* "
+    "~roadmap:v1:intake:* ~roadmap:v1:failures:* ~roadmap:v1:lock:record:* "
     "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous\n"
 )
 # LiteLLM refuses a master key without this prefix.
@@ -275,8 +276,9 @@ class SecretEntry:
 
     A keyring value the keyring lacks is adopted from the live `adopt_from` key (the entry's
     own key when None), else made by `generator`; otherwise a required entry fails and an
-    optional one is skipped. A derived value is never adopted or generated. Every value must
-    start with `value_prefix`.
+    optional one is skipped. With `adopt` False, the push never takes a live value into the
+    keyring: when the keyring entry is empty, it keeps the live value. A derived value is never
+    adopted or generated. Every value must start with `value_prefix`.
     """
 
     key: str
@@ -285,6 +287,7 @@ class SecretEntry:
     generator: SecretGenerator | None = None
     adopt_from: SecretKeyRef | None = None
     value_prefix: str = ""
+    adopt: bool = True
 
 
 @dataclass(frozen=True)
@@ -675,10 +678,13 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The bearer token of the MCP server, which refuses to start without it. The pod reads the
     # token at start, so a change restarts it. The server accepts one token, so the keys of the
     # stage and implement clients in Secret devops/devops-cli read the same keyring entry.
-    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750), never
-    # from `argocd.token` or `grafana.token`: those give the admin access of the person who runs
-    # the push, and each client of /planning/mcp acts with the tokens of the pod. Without
-    # `grafana.mcp_token` the pod reads Grafana as the anonymous user.
+    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750). They
+    # never come from `argocd.token` or `grafana.token`, which give the admin access of the person
+    # who runs the push. Each client of /planning/mcp acts with the tokens of the pod. Without
+    # `grafana.mcp_token`, the pod reads Grafana as the anonymous user. The two token keys never
+    # adopt a live value, because a push older than #9750 wrote the admin tokens there. With an
+    # empty keyring entry, the push keeps the live value and stores no copy (#9778). The token
+    # commands of k8s/README.md replace an old admin token.
     ClusterSecret(
         namespace="devops",
         name="mcp-server",
@@ -693,11 +699,13 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 "DEVOPS_CLI_ARGOCD_TOKEN",
                 KeyringSource.for_credential("argocd.mcp_token"),
                 required=False,
+                adopt=False,
             ),
             SecretEntry(
                 "DEVOPS_CLI_GRAFANA_TOKEN",
                 KeyringSource.for_credential("grafana.mcp_token"),
                 required=False,
+                adopt=False,
             ),
         ),
         restarts=(Workload("deployment", "mcp-server"),),
@@ -889,6 +897,24 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         ),
         labels={"app.kubernetes.io/name": "openrouter-reconcile"},
     ),
+    # The read-only Gitea token of the pods of WorkflowTemplate `branch-gate` (#9756). The prep
+    # pod reads it from key `token` with `secretKeyRef` and clones the commit under test. A
+    # person makes the Gitea user and its token once (k8s/README.md, Branch Gate), and stores the
+    # token with `devops config set gitea.gate_token --from-file -`. Each Workflow pod reads the
+    # Secret at its start, so no workload restarts. A push with no token skips it.
+    ClusterSecret(
+        namespace="devops",
+        name="branch-gate-gitea",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "token",
+                KeyringSource.for_credential("gitea.gate_token"),
+                required=False,
+            ),
+        ),
+        labels={"app.kubernetes.io/name": "branch-gate"},
+    ),
 )
 
 # The Secrets that serve an optional feature: a workload starts without one, and only that
@@ -900,6 +926,7 @@ OPTIONAL_FEATURE_SECRETS: Final[tuple[str, ...]] = (
     "research/searxng-metrics-auth",
     "devops/qdrant-research-token",
     "devops/openrouter-activity",
+    "devops/branch-gate-gitea",
 )
 
 

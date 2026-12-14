@@ -1,9 +1,9 @@
 {
  "valkey_py": "6.2.0",
  "server": {
-  "valkey_version": "9.2.2"
+  "valkey_version": "9.2.1"
  },
- "acl_template_sha256": "1235ba8eb15c8026e7b0a916a6f5711ef67b7d7ca7ff08314fe38c406a2832d8",
+ "acl_template_sha256": "898918bd3a8f037a2fb01213c0dcdd317544336f772fdba2a74dc62b562d271a",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797114845\r\n$6\r\n538120\r\n"
+    "reply": "*2\r\n$10\r\n1797220838\r\n$6\r\n734188\r\n"
    },
    {
     "command": [
@@ -726,6 +726,179 @@
      "roadmap:v1:sentinel"
     ],
     "reply": ":1\r\n"
+   }
+  ],
+  "router_and_sweep_acquire_record_lock": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "PX",
+     "60000",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:v1:lock:record:example/app:1"
+    ],
+    "reply": "$23\r\nfixed-record-lock-token\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "a4e8783852e6b949f9ef3a97212805108459a890",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "60000",
+     "1"
+    ],
+    "reply": "-NOSCRIPT No matching script.\r\n"
+   },
+   {
+    "command": [
+     "SCRIPT",
+     "LOAD",
+     "\n        local token = redis.call('get', KEYS[1])\n        if not token or token ~= ARGV[1] then\n            return 0\n        end\n        local expiration = redis.call('pttl', KEYS[1])\n        if not expiration then\n            expiration = 0\n        end\n        if expiration < 0 then\n            return 0\n        end\n\n        local newttl = ARGV[2]\n        if ARGV[3] == \"0\" then\n            newttl = ARGV[2] + expiration\n        end\n        redis.call('pexpire', KEYS[1], newttl)\n        return 1\n    "
+    ],
+    "reply": "$40\r\na4e8783852e6b949f9ef3a97212805108459a890\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "a4e8783852e6b949f9ef3a97212805108459a890",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "60000",
+     "1"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "c3f8721cbb97f72bc19e972846bd7aaf91901658",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token"
+    ],
+    "reply": "-NOSCRIPT No matching script.\r\n"
+   },
+   {
+    "command": [
+     "SCRIPT",
+     "LOAD",
+     "\n        local token = redis.call('get', KEYS[1])\n        if not token or token ~= ARGV[1] then\n            return 0\n        end\n        redis.call('del', KEYS[1])\n        return 1\n    "
+    ],
+    "reply": "$40\r\nc3f8721cbb97f72bc19e972846bd7aaf91901658\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "c3f8721cbb97f72bc19e972846bd7aaf91901658",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "PX",
+     "60000",
+     "NX"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:v1:lock:record:example/app:1"
+    ],
+    "reply": "$23\r\nfixed-record-lock-token\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "a4e8783852e6b949f9ef3a97212805108459a890",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "60000",
+     "1"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "EVALSHA",
+     "c3f8721cbb97f72bc19e972846bd7aaf91901658",
+     "1",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "agent",
+     "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:v1:lock:record:example/app:1",
+     "fixed-record-lock-token",
+     "EX",
+     "60",
+     "NX"
+    ],
+    "reply": "-NOPERM User agent has no permissions to run the 'set' command\r\n"
    }
   ]
  }

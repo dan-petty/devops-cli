@@ -21,6 +21,14 @@ Do not run bare `gh` commands. The `pre-commit` hooks and the `devops pr` comman
 4. On a rebase conflict in a generated document, run `git checkout --ours <file>` (in a rebase, "ours" is `main`). Then run `uv run devops docs generate`, `git add <file>` and `git rebase --continue`.
 5. Run `uv run devops pr update-branch <number>` only when a required check failed on the head and its fix is on `main`.
 
+## Run the Branch Gate Before You Push to GitHub
+
+The gate is in trial. Run it only when the owner asks, until 30 runs show a mean of 300 s or less ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
+
+1. Run `git push gitea <branch>`. The hooks run on this push, as on each git action.
+2. Run `argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait`. Exit 0 means that every group passed. The summary at the end of the log gives the end of the log of each failed step.
+3. Run `git push origin <branch>` only when the gate passed. The gate does not run `make test-bwrap`, `Semantic PR title`, the security scan report, the gitleaks range scan or the GitHub-only rulesets ([CONTRIBUTING.md](../../../CONTRIBUTING.md#the-branch-gate)).
+
 ## Open and Advance a Pull Request
 
 Follow the draft, monitoring, thread-resolution, ready, done, and final-report rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#pull-request-life-cycle):

@@ -696,6 +696,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             None,
             (),
         ),
+        (
+            "devops/branch-gate-gitea",
+            "token",
+            "devops",
+            False,
+            None,
+            None,
+            (),
+        ),
     ]
 
 
@@ -862,10 +871,11 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
             f"user router on >{values.get('router')} ~roadmap:v1:brain-* ~roadmap:v1:limits:* "
             "~roadmap:v1:hold:* ~roadmap:v1:halt:* ~roadmap:v1:delivery:* ~roadmap:v1:sentinel "
             "~roadmap:pause ~roadmap:v1:sched:* ~roadmap:v1:intake:* ~roadmap:v1:release:* "
-            "~roadmap:v1:failures:* +@all -@dangerous",
+            "~roadmap:v1:failures:* ~roadmap:v1:lock:record:* +@all -@dangerous",
             f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
             "~roadmap:v1:halt:* ~roadmap:v1:intake:* ~roadmap:v1:failures:* "
-            "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous",
+            "~roadmap:v1:lock:record:* %R~roadmap:v1:sentinel %R~roadmap:v1:brain-* "
+            "+@all -@dangerous",
         ],
     )
 
@@ -1094,7 +1104,7 @@ def test_the_gitea_dry_run_lists_its_secret_and_restart_with_no_value() -> None:
     output = result.output
     order = [
         "kubectl get namespace gitea --ignore-not-found -o name --context test-ctx",
-        "kubectl get secret/gitea-admin -n gitea --ignore-not-found -o json",
+        "kubectl get secret/gitea-admin -n gitea --ignore-not-found --show-managed-fields -o json",
         "keyring read devops-cli/gitea_admin_password",
         "kubectl apply --server-side --field-manager=devops-cli --force-conflicts -f -",
         "kubectl get deployment/gitea -n gitea --ignore-not-found -o name",
@@ -1220,7 +1230,7 @@ def test_dry_run_makes_no_request_and_prints_the_requests_in_order() -> None:
     order = [
         "keyring read devops-cli/keyring-unlock-probe",
         "kubectl get namespace llm --ignore-not-found -o name --context test-ctx",
-        "kubectl get secret/llm-gateway-secrets -n llm --ignore-not-found -o json",
+        "kubectl get secret/llm-gateway-secrets -n llm --ignore-not-found --show-managed-fields -o json",
         "keyring read devops-cli/llm_gateway_master_key",
         "keyring write devops-cli/llm_gateway_master_key",
         "kubectl apply --server-side --field-manager=devops-cli --force-conflicts -f -",
@@ -1284,6 +1294,56 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [{**i, "data": sorted(i["data"])} for i in applied],
         ["<>"] * 12,
     )
+
+
+def test_the_dry_run_lists_no_keyring_write_for_a_key_that_never_adopts() -> None:
+    """The token keys of devops/mcp-server never adopt a live value and have no generator, so a
+    push never writes their keyring entries (#9778). A push can generate the MCP token, so its
+    write stays in the list."""
+    selected, _ = secrets_by_ref(["devops/mcp-server"])
+    requests = dry_run_push(selected, PushOptions(context="test-ctx")).requests
+    assert [r.target for r in requests if r.method == "keyring write"] == ["devops-cli/mcp_token"]
+
+
+def test_the_dry_run_names_the_live_value_that_a_token_key_keeps() -> None:
+    """With an empty keyring entry, a token key of devops/mcp-server keeps its live value, so the
+    applied Secret of the dry run names it (#9778)."""
+    output = _push("--only", "devops/mcp-server", "--dry-run").output
+    assert (
+        '"DEVOPS_CLI_ARGOCD_TOKEN": "<base64 of keyring argocd_mcp_token, else of the live '
+        'value, else left out>"' in output
+    )
+
+
+@pytest.mark.parametrize(
+    ("adopt", "generator", "writes"),
+    [
+        pytest.param(True, None, ["devops-cli/example_token"], id="adopts"),
+        pytest.param(False, SecretGenerator("hex", 32), ["devops-cli/example_token"], id="makes"),
+        pytest.param(False, None, [], id="neither"),
+    ],
+)
+def test_the_dry_run_lists_a_keyring_write_only_for_a_key_that_can_get_a_value(
+    adopt: bool, generator: SecretGenerator | None, writes: list[str]
+) -> None:
+    """A push stores a keyring value that it adopts or generates, so the dry run lists the write
+    of a key that adopts or has a generator, and of no other key (#9778)."""
+    secret = ClusterSecret(
+        namespace="example",
+        name="example",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "TOKEN",
+                KeyringSource("example_token"),
+                required=False,
+                generator=generator,
+                adopt=adopt,
+            ),
+        ),
+    )
+    requests = dry_run_push([secret], PushOptions(context="test-ctx")).requests
+    assert [r.target for r in requests if r.method == "keyring write"] == writes
 
 
 def test_the_dry_run_lists_the_rollout_status_of_each_restart_it_lists(

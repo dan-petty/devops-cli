@@ -39,6 +39,7 @@ resources:
 - configmap-sandbox.yaml
 - configmap-overrides.yaml
 - configmap-roadmap-limits.yaml
+- configmap-branch-gate.yaml
 - cronjob.yaml
 - cronjob-runner.yaml
 - cronjob-stage.yaml
@@ -60,6 +61,7 @@ resources:
 - networkpolicy-roadmap-usage-errors.yaml
 - networkpolicy-roadmap-brain.yaml
 - networkpolicy-roadmap-incident.yaml
+- networkpolicy-branch-gate.yaml
 - workflowtemplate-rag-ingest.yaml
 - cronworkflow-rag-ingest.yaml
 - workflowtemplate-infra-drift.yaml
@@ -83,6 +85,7 @@ resources:
 - workflowtemplate-project-review.yaml
 - cronworkflow-project-review.yaml
 - workflowtemplate-devops-cli-noop.yaml
+- workflowtemplate-branch-gate.yaml
 - artifact-repositories.yaml
 - workflowtemplate-argo-artifacts-test.yaml
 - browser-relay

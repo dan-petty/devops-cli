@@ -69,6 +69,7 @@ class EntryState(StrEnum):
     GENERATED = "generated"
     ROTATED = "rotated"
     SKIPPED = "skipped"
+    KEPT = "kept"
     DIFFERS = "differs"
     MISSING = "missing"
     INVALID = "invalid"
@@ -81,6 +82,7 @@ _PLAN_LABELS: dict[EntryState, str] = {
     EntryState.GENERATED: "would generate",
     EntryState.ROTATED: "would rotate",
     EntryState.SKIPPED: "would skip",
+    EntryState.KEPT: "would keep",
 }
 
 
@@ -244,8 +246,10 @@ def _is_text(value: str) -> bool:
 
 
 def _encode(value: str) -> str:
-    """Encode a value for a Secret's `data` with the standard library."""
-    return base64.b64encode(value.encode("utf-8")).decode("ascii")
+    """Encode a value for a Secret's `data` with the standard library. `surrogateescape` turns a
+    live value that `_decode` read back into its own bytes, so a kept value is applied
+    unchanged."""
+    return base64.b64encode(value.encode("utf-8", errors="surrogateescape")).decode("ascii")
 
 
 def _data_keys_of(managed_fields: Iterable[dict[str, Any]], *, mine: bool) -> frozenset[str]:
@@ -270,8 +274,19 @@ def _namespace_args(namespace: str) -> list[str]:
 
 def _secret_args(namespace: str, name: str) -> list[str]:
     """`secret/NAME` rather than `secret NAME`: the output masker hides a word after "secret",
-    which would turn a printed command into `kubectl get secret <masked-token>`."""
-    return ["get", f"secret/{name}", "-n", namespace, "--ignore-not-found", "-o", "json"]
+    which would turn a printed command into `kubectl get secret <masked-token>`. Since
+    Kubernetes 1.21, `-o json` leaves `managedFields` out without `--show-managed-fields`, and
+    `LiveSecret` reads the owners of the keys from it (#9827)."""
+    return [
+        "get",
+        f"secret/{name}",
+        "-n",
+        namespace,
+        "--ignore-not-found",
+        "--show-managed-fields",
+        "-o",
+        "json",
+    ]
 
 
 def _kubectl(
@@ -377,6 +392,8 @@ def _missing_hint(secret: ClusterSecret, entry: SecretEntry, reason: str) -> str
     source = entry.source
     if reason:
         return f"{secret.ref} {entry.key}: {reason}"
+    if isinstance(source, KeyringSource) and not entry.adopt:
+        return f"{secret.ref} {entry.key}: keyring {source.key} is empty{_store_hint(source)}"
     if isinstance(source, KeyringSource):
         adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
         return (
@@ -392,6 +409,17 @@ def _absent(entry: SecretEntry, problem: str) -> EntryPlan:
     """A value no source holds: a required entry fails, an optional one is skipped."""
     state = EntryState.MISSING if entry.required else EntryState.SKIPPED
     return EntryPlan(entry, state, problem=problem)
+
+
+def _kept(secret: ClusterSecret, entry: SecretEntry, source: KeyringSource, live: str) -> EntryPlan:
+    """The live value of a key that never adopts, when its keyring entry is empty. The push
+    applies the value unchanged and stores no copy. A key left out of the apply would lose a
+    value that the push wrote earlier, because server-side apply removes it (#9778, #9827)."""
+    problem = (
+        f"{secret.ref} {entry.key}: keyring {source.key} is empty, so the push keeps the live "
+        f"value and stores no copy{_store_hint(source)}"
+    )
+    return EntryPlan(entry, EntryState.KEPT, live, problem=problem)
 
 
 def _compare(
@@ -445,8 +473,8 @@ def _plan_entry(
     lives: _LiveSecrets,
     rotate: bool,
 ) -> EntryPlan:
-    """Resolve one key: the source's value, else adopt the live one, else generate, else fail.
-    A derived key is built from its inputs."""
+    """Resolve one key: the source's value, else adopt the live one (or keep it, when the entry
+    never adopts), else generate, else fail. A derived key is built from its inputs."""
     source = entry.source
     live_value = live.data.get(entry.key) if live else None
     if isinstance(source, (DerivedSource, QdrantJwtSource)):
@@ -456,8 +484,11 @@ def _plan_entry(
         return _compare(secret, entry, value, live_value, rotate, origin=source.label)
     if not isinstance(source, KeyringSource):
         return _absent(entry, _missing_hint(secret, entry, reason))
+    if not entry.adopt and live_value is not None:
+        return _kept(secret, entry, source, live_value)
     adopt_ref = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
-    adopted, state, origin = lives.value(adopt_ref), EntryState.ADOPTED, f"live {adopt_ref}"
+    adopted = lives.value(adopt_ref) if entry.adopt else None
+    state, origin = EntryState.ADOPTED, f"live {adopt_ref}"
     if adopted is not None and not _is_text(adopted):
         problem = f"{secret.ref} {entry.key}: {origin} is not UTF-8 text, so it is not adopted"
         return EntryPlan(entry, EntryState.INVALID, problem=problem)
@@ -520,19 +551,47 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
 
 
 def describe_problems(plan: PushPlan) -> str:
-    """One message naming every missing source and every differing live value, with the action
-    that the caller of the push gave for a differing value."""
+    """One message naming every missing source and every differing live value. A differing key
+    that adopts gets the action that the caller of the push gave; a key that never adopts gets
+    its own, because a delete of its keyring entry keeps the live value and adopts nothing."""
     problems = plan.problems()
-    differs = [entry.problem for entry in problems if entry.state is EntryState.DIFFERS]
+    differs = [entry for entry in problems if entry.state is EntryState.DIFFERS]
+    adopting = [entry.problem for entry in differs if entry.entry.adopt]
+    never_adopting = [entry.problem for entry in differs if not entry.entry.adopt]
+    never_adopting_refs = sorted(
+        {
+            secret_plan.secret.ref
+            for secret_plan in plan.secrets
+            for entry in secret_plan.entries
+            if entry.state is EntryState.DIFFERS and not entry.entry.adopt
+        }
+    )
     others = [entry.problem for entry in problems if entry.state is not EntryState.DIFFERS]
     parts = []
     if others:
         parts.append("Missing or invalid sources: " + "; ".join(others) + ".")
-    if differs:
+    if adopting:
         parts.append(
-            f"Live values differ from the keyring: {', '.join(differs)}. {plan.differs_hint}"
+            f"Live values differ from the keyring: {', '.join(adopting)}. {plan.differs_hint}"
+        )
+    if never_adopting:
+        parts.append(
+            "Live values differ from the keyring, and the push never adopts them: "
+            f"{', '.join(never_adopting)}. {_no_adopt_hint(never_adopting_refs)}"
         )
     return " ".join(parts)
+
+
+def _no_adopt_hint(refs: Sequence[str]) -> str:
+    """What a person does about a differing live value of a key that never adopts. The keyring
+    value can be a revoked token, so the replace names its Secrets and its condition, and a
+    delete of the keyring entry keeps the live value with no keyring copy (#9778)."""
+    only = " ".join(f"--only {ref}" for ref in refs)
+    return (
+        f"When the keyring values work, replace the live values with `devops k8s push-secrets "
+        f"{only} --rotate`. Otherwise, delete their keyring entries: the push then keeps the "
+        "live values and stores no copy."
+    )
 
 
 def _secret_manifest(secret: ClusterSecret, data: dict[str, str]) -> dict[str, Any]:
@@ -782,7 +841,11 @@ class _RequestPlan:
 
 
 def _placeholder(entry: SecretEntry) -> str:
-    """What stands in an applied Secret's `data` for an entry's value."""
+    """What stands in an applied Secret's `data` for an entry's value. A key that never adopts
+    keeps its live value when its keyring entry is empty, as `_kept` does."""
+    if isinstance(entry.source, KeyringSource) and not entry.adopt:
+        optional = ", else left out" if not entry.required else ""
+        return f"<base64 of {entry.source.label}, else of the live value{optional}>"
     optional = ", left out when it has none" if not entry.required else ""
     return f"<base64 of {entry.source.label}{optional}>"
 
@@ -823,7 +886,9 @@ def _plan_writes(requests: _RequestPlan, selected: Sequence[ClusterSecret]) -> N
     options = requests.options
     for secret in selected:
         for entry in secret.entries:
-            if isinstance(entry.source, KeyringSource):
+            if isinstance(entry.source, KeyringSource) and (
+                entry.adopt or entry.generator is not None
+            ):
                 key = entry.source.key
                 stored = f"keyring {key} was empty and a value was adopted or generated"
                 requests.keyring("write", key, (*_when_present(secret, options), stored))

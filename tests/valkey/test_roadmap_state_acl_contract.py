@@ -51,6 +51,15 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
     "metrics_reads_appendonly": ({"appendonly": "no"}, "NoPermissionError"),
     "router_writes_and_sweep_requires_the_sentinel": (True, None, 1),
     "check_writes_the_sentinel_as_router": ("written on a new store", True, 1, 1),
+    "router_and_sweep_acquire_record_lock": (
+        True,
+        True,
+        True,
+        True,
+        True,
+        True,
+        "NoPermissionError",
+    ),
 }
 
 
@@ -166,6 +175,15 @@ def test_init_sentinel_as_router_leaves_exists_sentinel_1() -> None:
     the template, and `EXISTS roadmap:v1:sentinel` then gives 1 (#9468, criterion c)."""
     assert _replay(_scenario("check_writes_the_sentinel_as_router")) == (
         EXPECTED["check_writes_the_sentinel_as_router"],
+        [],
+        0,
+    )
+
+
+def test_router_and_sweep_acquire_extend_and_release_record_lock() -> None:
+    """Both router and sweep hold `~roadmap:v1:lock:record:*` and run lock commands; agent cannot."""
+    assert _replay(_scenario("router_and_sweep_acquire_record_lock")) == (
+        EXPECTED["router_and_sweep_acquire_record_lock"],
         [],
         0,
     )

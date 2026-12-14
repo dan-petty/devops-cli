@@ -473,6 +473,199 @@ def test_a_missing_keyring_value_is_adopted_from_the_live_secret(
     )
 
 
+def test_the_token_keys_of_the_mcp_server_never_adopt_a_live_value(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A push older than #9750 wrote the admin tokens `argocd.token` and `grafana.token` to the
+    token keys of Secret devops/mcp-server. With empty keyring entries for the MCP tokens, the
+    push stores nothing and applies the live values unchanged. A key left out of the apply would
+    lose its value to server-side apply, so the pod would restart with no token (#9778)."""
+    backend = _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    live = {
+        "DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN,
+        "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-admin-session-0001",
+        "DEVOPS_CLI_GRAFANA_TOKEN": "glsa_admin_0001",
+    }
+    cluster.add_secret("devops", "mcp-server", live, manager="devops-cli")
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server")
+
+    assert (
+        result.exit_code,
+        backend.writes,
+        [
+            {key: base64.b64decode(value).decode() for key, value in item["data"].items()}
+            for item in cluster.applied_items()
+        ],
+        cluster.commands("kubectl", "rollout", "restart"),
+        "DEVOPS_CLI_ARGOCD_TOKEN (keyring argocd_mcp_token) kept" in result.output,
+    ) == (0, {}, [live], [], True)
+
+
+_ARGOCD_KEPT = (
+    "devops/mcp-server DEVOPS_CLI_ARGOCD_TOKEN: keyring argocd_mcp_token is empty, so the push "
+    "keeps the live value and stores no copy; store it with `devops config set "
+    "argocd.mcp_token`"
+)
+
+
+@pytest.mark.parametrize(
+    ("live", "manager", "state", "warning"),
+    [
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN},
+            "devops-cli",
+            "would skip",
+            "devops/mcp-server DEVOPS_CLI_ARGOCD_TOKEN: keyring argocd_mcp_token is empty; "
+            "store it with `devops config set argocd.mcp_token`",
+            id="no-live-value",
+        ),
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-0001"},
+            "kubectl-client-side-apply",
+            "would keep",
+            _ARGOCD_KEPT,
+            id="value-of-another-manager",
+        ),
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-0001"},
+            "devops-cli",
+            "would keep",
+            _ARGOCD_KEPT,
+            id="value-of-the-push",
+        ),
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": ""},
+            "devops-cli",
+            "would keep",
+            _ARGOCD_KEPT,
+            id="empty-value-of-the-push",
+        ),
+    ],
+)
+def test_the_plan_of_a_token_key_tells_what_the_push_does_to_the_live_value(
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    keyring_store: FakeKeyring,
+    live: dict[str, str],
+    manager: str,
+    state: str,
+    warning: str,
+) -> None:
+    """A token key with no keyring value keeps a live value, whatever field manager wrote it, so
+    the plan restarts no pod (#9778, #9827)."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret("devops", "mcp-server", live, manager=manager)
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server", "--plan")
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        f"DEVOPS_CLI_ARGOCD_TOKEN (keyring argocd_mcp_token) {state}," in output,
+        warning in output,
+        "would restart: none" in output,
+    ) == (0, True, True, True)
+
+
+def test_a_kept_live_value_that_is_not_utf8_is_applied_unchanged(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A kept value goes back to the cluster byte for byte, so its pod does not restart."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": "placeholder"},
+        manager="devops-cli",
+    )
+    _set_raw(cluster, "devops", "mcp-server", "DEVOPS_CLI_ARGOCD_TOKEN", b"\xffargocd\xfe")
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server")
+
+    assert (
+        result.exit_code,
+        [item["data"]["DEVOPS_CLI_ARGOCD_TOKEN"] for item in cluster.applied_items()],
+        cluster.commands("kubectl", "rollout", "restart"),
+    ) == (0, [base64.b64encode(b"\xffargocd\xfe").decode()], [])
+
+
+def test_a_live_key_that_no_row_writes_restarts_the_workloads(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """Server-side apply removes a live key that the push owns alone and no longer writes, such
+    as the key of a removed row. The push reads the owners with `--show-managed-fields`, so it
+    sees the change and restarts the workloads (#9827)."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_RETIRED_KEY": "retired-value-0001"},
+        manager="devops-cli",
+    )
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server")
+
+    assert (result.exit_code, cluster.commands("kubectl", "rollout", "restart")) == (
+        0,
+        [["kubectl", "rollout", "restart", "deployment/mcp-server", "-n", "devops"]],
+    )
+
+
+def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A delete of the keyring entry of a key that never adopts keeps the live value and stores
+    no copy, so the stop does not offer to adopt it. The replace names only the Secrets of such
+    keys (#9778)."""
+    backend = _install(
+        monkeypatch,
+        cluster,
+        keyring_store,
+        values={
+            "mcp_token": MCP_TOKEN,
+            "argocd_mcp_token": "argocd-keyring-0001",
+            "qdrant_api_key": QDRANT_KEY,
+            "qdrant_read_only_api_key": QDRANT_READ_ONLY_KEY,
+        },
+    )
+    cluster.add_secret(
+        "llm",
+        "qdrant-api-key",
+        {"api-key": "qdrant-live-other-0001", "read-only-api-key": QDRANT_READ_ONLY_KEY},
+    )
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {
+            "DEVOPS_CLI_MCP_TOKEN": "mcp-live-other-0001",
+            "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-other-0001",
+        },
+        manager="devops-cli",
+    )
+
+    result = _push("--only", "devops/mcp-server", "--only", "llm/qdrant-api-key")
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "Live values differ from the keyring: llm/qdrant-api-key api-key, devops/mcp-server "
+        "DEVOPS_CLI_MCP_TOKEN. Rerun "
+        "with --rotate to replace them with the keyring's, or delete the keyring entry to adopt "
+        "the live value." in output,
+        "Live values differ from the keyring, and the push never adopts them: devops/mcp-server "
+        "DEVOPS_CLI_ARGOCD_TOKEN. When the keyring values work, replace the live values with "
+        "`devops k8s push-secrets --only devops/mcp-server --rotate`. Otherwise, delete their "
+        "keyring entries: the push then keeps the live values and stores no copy." in output,
+        backend.writes,
+        cluster.applies(),
+    ) == (1, True, True, {}, [])
+
+
 def test_a_generated_value_is_stored_in_the_keyring_before_the_apply(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
@@ -899,6 +1092,7 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             "grafana_mcp_token",
             "infra_ssh_private_key",
             "openrouter_management_key",
+            "gitea_gate_token",
             "renovate_github_app_private_key",
             "qdrant_api_key",
             "qdrant_read_only_api_key",

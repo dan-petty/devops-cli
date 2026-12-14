@@ -42,6 +42,7 @@ from fakeredis import FakeServer, FakeValkey
 from limits.storage.redis import RedisStorage
 from redis.exceptions import ConnectionError as RedisConnectionError
 from valkey import exceptions as valkey_exceptions
+from valkey.lock import Lock as ValkeyPyLock
 
 from devops_cli.valkey.client import ValkeyClient
 from tests.support.waits import POLL_INTERVAL_SECONDS, THREAD_HANDOFF_BOUND_SECONDS
@@ -104,6 +105,71 @@ _MOVING_WINDOW_SHA = hashlib.sha1(
 _ACQUIRE_MOVING_WINDOW_SHA = hashlib.sha1(
     RedisStorage.SCRIPT_ACQUIRE_MOVING_WINDOW, usedforsecurity=False
 ).hexdigest()
+_LOCK_RELEASE_SHA = hashlib.sha1(
+    ValkeyPyLock.LUA_RELEASE_SCRIPT.encode("utf-8"), usedforsecurity=False
+).hexdigest()
+_LOCK_EXTEND_SHA = hashlib.sha1(
+    ValkeyPyLock.LUA_EXTEND_SCRIPT.encode("utf-8"), usedforsecurity=False
+).hexdigest()
+_LOCK_REACQUIRE_SHA = hashlib.sha1(
+    ValkeyPyLock.LUA_REACQUIRE_SCRIPT.encode("utf-8"), usedforsecurity=False
+).hexdigest()
+
+
+def _decode_arg(value: Any) -> str:
+    return value.decode("utf-8") if isinstance(value, bytes) else str(value)
+
+
+def _eval_lock_release(server: FakeServer, key: str, token: str) -> int:
+    """In-memory Python equivalent of `valkey.lock.Lock.LUA_RELEASE_SCRIPT`."""
+    conn = FakeValkey(server=server, decode_responses=True)
+    if conn.get(key) != token:
+        return 0
+    conn.delete(key)
+    return 1
+
+
+def _eval_lock_extend(
+    server: FakeServer, key: str, token: str, additional_ms: int, replace_ttl: str
+) -> int:
+    """In-memory Python equivalent of `valkey.lock.Lock.LUA_EXTEND_SCRIPT`."""
+    conn = FakeValkey(server=server, decode_responses=True)
+    if conn.get(key) != token:
+        return 0
+    expiration = int(conn.pttl(key))
+    if expiration < 0:
+        return 0
+    new_ttl = additional_ms if replace_ttl == "1" else additional_ms + expiration
+    conn.pexpire(key, new_ttl)
+    return 1
+
+
+def _eval_lock_reacquire(server: FakeServer, key: str, token: str, timeout_ms: int) -> int:
+    """In-memory Python equivalent of `valkey.lock.Lock.LUA_REACQUIRE_SCRIPT`."""
+    conn = FakeValkey(server=server, decode_responses=True)
+    if conn.get(key) != token:
+        return 0
+    conn.pexpire(key, timeout_ms)
+    return 1
+
+
+def _try_lock_script(server: FakeServer, sha: str, args: tuple[Any, ...]) -> tuple[bool, Any]:
+    """Intercept `EVALSHA` for `valkey.lock.Lock` scripts on `FakeServer`."""
+    if sha == _LOCK_RELEASE_SHA and len(args) >= 5:
+        return True, _eval_lock_release(server, _decode_arg(args[3]), _decode_arg(args[4]))
+    if sha == _LOCK_EXTEND_SHA and len(args) >= 7:
+        return True, _eval_lock_extend(
+            server,
+            _decode_arg(args[3]),
+            _decode_arg(args[4]),
+            int(args[5]),
+            _decode_arg(args[6]),
+        )
+    if sha == _LOCK_REACQUIRE_SHA and len(args) >= 6:
+        return True, _eval_lock_reacquire(
+            server, _decode_arg(args[3]), _decode_arg(args[4]), int(args[5])
+        )
+    return False, None
 
 
 def _eval_limits_moving_window(server: FakeServer, key: str, expiry: float, length: int) -> Any:
@@ -165,6 +231,8 @@ def _try_limits_script(server: FakeServer, args: tuple[Any, ...]) -> tuple[bool,
                 int(args[6]),
                 int(args[7]),
             )
+        if numkeys == 1:
+            return _try_lock_script(server, sha, args)
     return False, None
 
 

@@ -25,6 +25,7 @@ import valkey
 from valkey.exceptions import ResponseError
 
 from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
+from devops_cli.roadmap.record_lock import record_lock_key
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, SharedState
 from devops_cli.valkey.client import ValkeyClient
 from devops_cli.valkey.endpoint import parse_valkey_url
@@ -45,6 +46,9 @@ DELIVERY_KEY = "roadmap:v1:delivery:acl-probe"
 # The maintenance pause of the Service, and the end time of the pause of the scenario (#8979).
 PAUSE_KEY = "roadmap:pause"
 PAUSE_END = "2026-12-11T12:00:00Z"
+# Fixed token for deterministic record lock ACL recording (#4564).
+RECORD_LOCK_KEY = record_lock_key("example/app", 1)
+RECORD_LOCK_TOKEN = "fixed-record-lock-token"
 # A script that reads its key, as the moving window scripts of `limits` do.
 SCRIPT = "return redis.call('LLEN', KEYS[1])"
 # How long a client waits for a reply of the server or of the replay.
@@ -224,6 +228,25 @@ def check_writes_the_sentinel_as_router(client: valkey.Valkey) -> tuple[Any, ...
     return row.result, row.passed, client.exists(SENTINEL_KEY), client.delete(SENTINEL_KEY)
 
 
+def router_and_sweep_acquire_record_lock(client: valkey.Valkey) -> tuple[Any, ...]:
+    """Both router and sweep acquire, extend and release a record lock; agent is refused (#4564)."""
+    product = _product(client)
+    router_lock = product.lock(RECORD_LOCK_KEY, timeout=60, thread_local=False)
+    r_acq = router_lock.acquire(blocking=False, token=RECORD_LOCK_TOKEN)
+    r_own = router_lock.owned()
+    r_ext = router_lock.extend(60, replace_ttl=True)
+    router_lock.release()
+    _auth(client, "sweep")
+    sweep_lock = product.lock(RECORD_LOCK_KEY, timeout=60, thread_local=False)
+    s_acq = sweep_lock.acquire(blocking=False, token=RECORD_LOCK_TOKEN)
+    s_own = sweep_lock.owned()
+    s_ext = sweep_lock.extend(60, replace_ttl=True)
+    sweep_lock.release()
+    _auth(client, "agent")
+    agent_refused = _refusal(lambda: client.set(RECORD_LOCK_KEY, RECORD_LOCK_TOKEN, nx=True, ex=60))
+    return r_acq, r_own, r_ext, s_acq, s_own, s_ext, agent_refused
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -251,5 +274,8 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     ),
     AclScenario(
         "check_writes_the_sentinel_as_router", "router", check_writes_the_sentinel_as_router
+    ),
+    AclScenario(
+        "router_and_sweep_acquire_record_lock", "router", router_and_sweep_acquire_record_lock
     ),
 )
