@@ -298,3 +298,10 @@ def test_plan_mode_ledger_guard_starts_one_job_per_head(
     _route_open_pulls(github_api, [_graphql_green_bot_pr(pull, issue, HEAD_B)])
     watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
     assert len(_created_review_jobs(runner_cluster)) == 2
+
+
+def test_review_job_name_truncates_names_longer_than_63_chars() -> None:
+    """`review_job_name` truncates overlong names to <= 63 chars with no trailing hyphen."""
+    long_name = review_job_name(12345678901234567890, HEAD_A)
+    assert len(long_name) <= 63
+    assert not long_name.endswith("-")
