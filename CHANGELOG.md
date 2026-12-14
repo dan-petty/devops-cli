@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.347.1](https://github.com/dan-petty/devops-cli/compare/v0.347.0...v0.347.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **roadmap:** run the project review child with -P -m devops_cli.entry ([#9926](https://github.com/dan-petty/devops-cli/issues/9926)) ([7a73750](https://github.com/dan-petty/devops-cli/commit/7a73750b6f1c871e7372f14c19a3141aac44372e)), closes [#9923](https://github.com/dan-petty/devops-cli/issues/9923)
+
+
+### Code Refactoring
+
+* **github:** remove project template and views commands ([#9931](https://github.com/dan-petty/devops-cli/issues/9931)) ([a47afb8](https://github.com/dan-petty/devops-cli/commit/a47afb85e4e16ac3925b4869845576a34cd9dc4c))
+
 ## [0.347.0](https://github.com/dan-petty/devops-cli/compare/v0.346.0...v0.347.0) (2026-12-14)
 
 
