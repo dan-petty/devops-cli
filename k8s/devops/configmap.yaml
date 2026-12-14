@@ -274,10 +274,17 @@ data:
       # chose 6 on 2026-11-16. The code default is 2.
       model_jobs: 6
       # The alternatives row takes `first_pass_limit` items in a round while an item has no
-      # check, and `limit` items after, when every item has a check and a round only rechecks.
+      # check, the highest priority first, and no recheck in that round. It takes `limit` items
+      # after, when every item has a check and a round only rechecks (#9817). While one item has
+      # no check, the next round starts 20 minutes after the last one, not at the interval of the
+      # row: a new P0 or P1 item then waits 20 minutes at most. 104 items in 7 days at 0.0034 USD
+      # each, so 3 items in a round hold the cost near 0.73 USD a day for new items. A round with
+      # no item to check reads the listing only.
       alternatives:
         limit: 5
-        first_pass_limit: 20
+        first_pass_limit: 3
+        backlog_interval_minutes: 20
+        backlog_threshold: 1
         # The reference step after the verdict of an item (#4672): `off`, `plan` or `on`. `plan`
         # writes the verified links to the log and counts them, and changes no issue. The switch
         # to `on` is #6588.
