@@ -341,7 +341,6 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
                 "VALKEY_BRAIN_PASSWORD",
                 "VALKEY_SWEEP_PASSWORD",
             ],
-            "devops/roadmap-service-llm-key": ["api-key"],
             "devops/qdrant-api-key": ["api-key"],
             "devops/qdrant-research-token": ["api-key"],
         },
@@ -1129,7 +1128,6 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             DEVOPS_CACHE_VALKEY_SWEEP_KEY,
             DEVOPS_CACHE_VALKEY_BRAIN_KEY,
             DEVOPS_CACHE_VALKEY_AGENT_KEY,
-            "roadmap_service_llm_key",
             "mcp_token",
             "argocd_mcp_token",
             "grafana_mcp_token",
@@ -1535,3 +1533,26 @@ def test_push_secrets_builds_qdrant_research_jwt_without_leaking_key(
     assert "exp" not in claims
     assert QDRANT_KEY not in result.output
     assert token not in result.output
+
+
+def test_product_cluster_secrets_omits_eso_owned_roadmap_service_llm_key() -> None:
+    """Product CLUSTER_SECRETS SHALL hold no row for ESO-owned devops/roadmap-service-llm-key (#9841)."""
+    assert all(secret.ref != "devops/roadmap-service-llm-key" for secret in CLUSTER_SECRETS)
+
+
+def test_push_secrets_plan_skips_eso_owned_roadmap_service_llm_key(
+    cluster: FakeCluster, stub_keyring: FakeKeyring
+) -> None:
+    """`devops k8s push-secrets --plan` for devops does not stop on ESO-owned roadmap-service-llm-key (#9841)."""
+    cluster.add_secret(
+        "devops",
+        "roadmap-service-llm-key",
+        {"api-key": "sk-eso-live-different-value"},
+        manager="externalsecrets.external-secrets.io/roadmap-service-llm-key",
+    )
+
+    result = _push("--stack", "devops", "--plan")
+
+    assert result.exit_code == 0, result.output
+    assert "devops/roadmap-service-llm-key" not in result.output
+    assert "Live values differ from the keyring" not in result.output
