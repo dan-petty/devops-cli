@@ -105,7 +105,6 @@ FULL_KEYRING = {
     "searxng_secret_key": SEARXNG_SECRET,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
     "mcp_token": MCP_TOKEN,
-    "roadmap_service_llm_key": "sk-virtual-service-0001",
 }
 TABLE_REFS = {secret.ref for secret in CLUSTER_SECRETS}
 
