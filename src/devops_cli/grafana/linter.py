@@ -38,14 +38,18 @@ _AXIS_UNIT_SUFFIX_RE: Final[re.Pattern[str]] = re.compile(r"\([^()]+\)\s*$")
 _TIME_SERIES_PANEL_TYPES: Final[frozenset[str]] = frozenset({"timeseries", "graph"})
 _COUNTER_NO_VALUE_PANEL_TYPES: Final[frozenset[str]] = frozenset({"stat", "barchart", "bargauge"})
 _TABLE_NO_EVENTS_TEXT: Final[str] = "No events in range"
-_BLOCKED_PANEL_ISSUES: Final[dict[str, str]] = {
-    "devops_cli:job_point_grade:grade7d": "dan-petty/homelab#293",
-    "devops_cli:job_success_ratio:ratio7d": "dan-petty/homelab#293",
-    "devops_cli:job_attempts:sum7d": "dan-petty/homelab#293",
-    "devops_cli:job_first_pass_ratio:ratio7d": "dan-petty/homelab#293",
-    "devops_cli:job_infra_share:ratio7d": "dan-petty/homelab#293",
-    "devops_cli:job_tokens_per_success:ratio7d": "dan-petty/homelab#293",
-}
+_JOB_GRADE_BLOCKING_ISSUE: Final[str] = "dan-petty/homelab#293"
+_BLOCKED_PANEL_ISSUES: Final[dict[str, str]] = dict.fromkeys(
+    (
+        "devops_cli:job_point_grade:grade7d",
+        "devops_cli:job_success_ratio:ratio7d",
+        "devops_cli:job_attempts:sum7d",
+        "devops_cli:job_first_pass_ratio:ratio7d",
+        "devops_cli:job_infra_share:ratio7d",
+        "devops_cli:job_tokens_per_success:ratio7d",
+    ),
+    _JOB_GRADE_BLOCKING_ISSUE,
+)
 _DURATION_UNITS: Final[frozenset[str]] = frozenset({"s", "ms"})
 _RATE_WINDOW_FUNCTIONS: Final[frozenset[str]] = frozenset({"rate", "irate", "increase", "delta"})
 _VALID_RATE_WINDOWS: Final[frozenset[str]] = frozenset(
