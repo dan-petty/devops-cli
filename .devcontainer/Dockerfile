@@ -25,18 +25,16 @@ RUN UV_PYTHON_DOWNLOADS=never uv export --locked --no-dev --extra review --no-em
 # counts tokens with no download. /run/user/1000 holds the container-local session bus of
 # gnome-keyring; /tmp is shared.
 FROM devtools AS venv
-# Each uv step with a cache mount copies its packages, because the mount is gone after the step. The
-# image sets no UV_LINK_MODE, so in the running container a worktree on the `.data` volume links its
-# packages from the uv cache in `.data/cache/uv` (#9913).
 # hadolint ignore=DL3064
 ENV PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
     TIKTOKEN_CACHE_DIR=/usr/local/share/tiktoken
 RUN install -d -m 0700 -o 1000 -g 1000 /run/user/1000
 RUN --mount=type=bind,from=lock,source=/lock/requirements.txt,target=/tmp/requirements.txt \
     --mount=type=cache,target=/root/.cache/uv \
     UV_PYTHON_DOWNLOADS=never uv venv --python /usr/bin/python3.15 /opt/devops-cli/.venv \
-    && uv pip sync --python /opt/devops-cli/.venv/bin/python --link-mode copy --require-hashes /tmp/requirements.txt \
+    && uv pip sync --python /opt/devops-cli/.venv/bin/python --require-hashes /tmp/requirements.txt \
     && /opt/devops-cli/.venv/bin/python -c "import tiktoken; tiktoken.get_encoding('cl100k_base'); tiktoken.get_encoding('o200k_base')"
 
 # The base stage: base tools and venv without the project package. The Dev Containers CLI builds
@@ -55,7 +53,7 @@ FROM venv AS builder
 COPY pyproject.toml README.md /tmp/devops-cli/
 COPY src/ /tmp/devops-cli/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --python /opt/devops-cli/.venv/bin/python --link-mode copy --no-deps /tmp/devops-cli
+    uv pip install --python /opt/devops-cli/.venv/bin/python --no-deps /tmp/devops-cli
 
 # Only the Dev Containers CLI of the devtools image. The build action
 # (.github/actions/devcontainer-image) exports this stage to the runner and builds the image with
