@@ -1,0 +1,1268 @@
+"""Human-ready presentation formatting and Chart.js view models for project reviews."""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+
+from devops_cli.roadmap.project_review.data import (
+    CiCdReview,
+    Fact,
+    FactStatus,
+    MetricHistoryDelta,
+    RepoReadiness,
+    ReviewData,
+    ReviewHistory,
+    SloHistoryDelta,
+    SreReview,
+)
+
+_MINUS: Final[str] = "\u2212"
+_NBSP: Final[str] = "\u00a0"
+_ACRONYMS: Final[dict[str, str]] = {
+    "slo": "SLO",
+    "slo1": "SLO 1",
+    "slo2": "SLO 2",
+    "sli": "SLI",
+    "pr": "PR",
+    "prs": "PRs",
+    "ci": "CI",
+    "cd": "CD",
+    "cpu": "CPU",
+    "io": "I/O",
+    "dns": "DNS",
+    "gpu": "GPU",
+    "usd": "USD",
+    "cli": "CLI",
+    "llm": "LLM",
+    "p50": "p50",
+    "p85": "p85",
+    "p90": "p90",
+    "p95": "p95",
+    "p99": "p99",
+    "5xx": "5xx",
+    "argocd": "Argo CD",
+    "openspec": "OpenSpec",
+    "renovate": "Renovate",
+    "valkey": "Valkey",
+    "maxmemory": "maxmemory",
+}
+
+_FACT_LABELS: Final[dict[str, str]] = {
+    "git.commits": "Commits",
+    "git.commit_types": "Commits by type",
+    "git.net_change": "Net code change",
+    "git.churn": "Total code churn",
+    "git.releases": "Release tags by bump",
+    "git.release_tags": "Release tags",
+    "git.hotspots": "Most changed files",
+    "lizard.complexity": "Cyclomatic complexity",
+    "functional.change": "Functional changes",
+    "listing.issues_opened": "Issues opened",
+    "listing.issues_closed": "Issues closed",
+    "listing.pulls_merged": "Pull requests merged",
+    "listing.merged_titles": "Merged pull request titles",
+    "listing.issues_work": "Issues active in window",
+    "listing.pulls_work": "Pull requests merged in window",
+    "listing.work_by_label": "Work by label value",
+    "listing.lead_time_median": "PR merge lead time (median)",
+    "listing.issue_lead_time_p50": "Issue lead time (p50)",
+    "listing.issue_lead_time_p85": "Issue lead time (p85)",
+    "listing.alternatives_last_checked": "Issues checked for alternatives",
+    "github.releases": "GitHub releases published",
+    "github.release_list": "GitHub release details",
+    "github_runs.main_push_runs": "Main-branch CI runs",
+    "github.code_scanning_opened": "Code-scanning alerts opened",
+    "github.code_scanning_fixed": "Code-scanning alerts fixed",
+    "openspec.deltas": "OpenSpec requirement deltas",
+    "openspec.unread_changes": "Unread OpenSpec changes",
+    "openspec.requirements": "OpenSpec total requirements",
+    "listing.renovate_opened": "Renovate PRs opened",
+    "listing.renovate_merged": "Renovate PRs merged",
+    "prometheus.oldest_pending_update": "Oldest pending dependency update",
+    "prometheus.gateway_spend": "LLM gateway spend",
+    "prometheus.cli_spend": "CLI model spend",
+}
+
+_DETAIL_ONLY_FACTS: Final[frozenset[str]] = frozenset(
+    {
+        "listing.merged_titles",
+        "listing.issues_work",
+        "listing.pulls_work",
+        "listing.work_by_label",
+        "github.release_list",
+        "git.release_tags",
+    }
+)
+
+
+def human_label(raw_id: str) -> str:
+    """Convert a dotted metric identifier or snake_case header into readable sentence case."""
+    if raw_id in _FACT_LABELS:
+        return _FACT_LABELS[raw_id]
+    tail = raw_id.split(".", 1)[-1]
+    parts = [p for p in tail.replace("-", "_").split("_") if p]
+    if not parts:
+        return raw_id
+    words: list[str] = []
+    for idx, part in enumerate(parts):
+        lower = part.lower()
+        if lower in _ACRONYMS:
+            words.append(_ACRONYMS[lower])
+        elif idx == 0:
+            words.append(lower.capitalize())
+        else:
+            words.append(lower)
+    return " ".join(words)
+
+
+def format_number(value: float | int, *, decimals: int | None = None) -> str:
+    """Format a number with thousands separators and true minus sign (DESIGN.md T4)."""
+    sign = _MINUS if value < 0 else ""
+    mag = abs(float(value))
+    if decimals is not None:
+        return f"{sign}{mag:,.{decimals}f}"
+    if mag == int(mag):
+        return f"{sign}{int(mag):,}"
+    if mag >= 100:
+        return f"{sign}{mag:,.1f}"
+    return f"{sign}{mag:,.2f}"
+
+
+def format_duration(seconds: float | None) -> str:
+    """Format a duration in seconds as a concise human string (`42 s`, `3m 12s`, `1.4 h`)."""
+    if seconds is None:
+        return "-"
+    if seconds < 60:
+        return f"{format_number(seconds, decimals=0 if seconds >= 10 else 1)}{_NBSP}s"
+    if seconds < 3600:
+        mins = int(seconds // 60)
+        rem = round(seconds % 60)
+        if rem == 60:
+            mins += 1
+            rem = 0
+        return f"{mins}m{_NBSP}{rem:02d}s"
+    hours = seconds / 3600.0
+    return f"{format_number(hours, decimals=1)}{_NBSP}h"
+
+
+def format_bytes(num_bytes: float) -> str:
+    """Format bytes using IEC binary prefixes (KiB, MiB, GiB)."""
+    mag = abs(num_bytes)
+    sign = _MINUS if num_bytes < 0 else ""
+    for unit, step in (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024)):
+        if mag >= step:
+            return f"{sign}{mag / step:,.1f}{_NBSP}{unit}"
+    return f"{sign}{int(mag):,}{_NBSP}B"
+
+
+def format_ratio_pct(ratio: float | None, *, decimals: int = 1) -> str:
+    """Format a 0..1 ratio as a percentage string (`99.4 %`)."""
+    if ratio is None:
+        return "-"
+    return f"{format_number(ratio * 100.0, decimals=decimals)}%"
+
+
+def format_delta_pp(current: float | None, baseline: float | None) -> dict[str, str]:
+    """Return display text and tone (`ok`, `warn`, `fail`, `neutral`) for a ratio delta in pp."""
+    if current is None or baseline is None:
+        return {"text": "No baseline", "tone": "neutral"}
+    diff_pp = (current - baseline) * 100.0
+    if abs(diff_pp) < 0.05:
+        return {"text": "0.0 pp vs avg", "tone": "neutral"}
+    prefix = "+" if diff_pp > 0 else _MINUS
+    tone = "ok" if diff_pp > 0 else ("fail" if diff_pp <= -5.0 else "warn")
+    return {"text": f"{prefix}{abs(diff_pp):.1f} pp vs avg", "tone": tone}
+
+
+def format_delta_pct(
+    current: float | None, baseline: float | None, *, lower_is_better: bool = False
+) -> dict[str, str]:
+    """Return display text and tone for a relative % delta against a historical average."""
+    if current is None or baseline is None or baseline == 0:
+        return {"text": "No baseline", "tone": "neutral"}
+    pct = ((current - baseline) / abs(baseline)) * 100.0
+    if abs(pct) < 0.5:
+        return {"text": "0% vs avg", "tone": "neutral"}
+    prefix = "+" if pct > 0 else _MINUS
+    improved = pct < 0 if lower_is_better else pct > 0
+    if improved:
+        tone = "ok"
+    elif abs(pct) >= 20.0:
+        tone = "fail"
+    else:
+        tone = "warn"
+    return {"text": f"{prefix}{abs(pct):.0f}% vs avg", "tone": tone}
+
+
+def _format_code_lines_mapping(val: Mapping[str, Any]) -> str:
+    all_b = val.get("all")
+    if not isinstance(all_b, Mapping):
+        return "-"
+    files = int(all_b.get("files", 0))
+    added = int(all_b.get("added", 0))
+    deleted = int(all_b.get("deleted", 0))
+    if files == 0 and added == 0 and deleted == 0:
+        return "0 lines"
+    base = f"+{added:,} / {_MINUS}{deleted:,} ({files:,} files)"
+    gen_b = val.get("generated")
+    if isinstance(gen_b, Mapping) and int(gen_b.get("files", 0)) > 0:
+        return f"{base}, {int(gen_b['files']):,} generated"
+    return base
+
+
+def _format_count_mapping(val: Mapping[str, Any]) -> str:
+    if not val:
+        return "None"
+    parts: list[str] = []
+    for key, item in val.items():
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            parts.append(f"{key}: {format_number(item)}")
+        elif isinstance(item, Mapping):
+            nested = ", ".join(
+                f"{nk}={format_number(nv) if isinstance(nv, (int, float)) else nv}"
+                for nk, nv in item.items()
+            )
+            parts.append(f"{key} ({nested})")
+        else:
+            parts.append(f"{key}: {item}")
+    if len(parts) > 4:
+        return ", ".join(parts[:4]) + f" (+{len(parts) - 4} more)"
+    return ", ".join(parts)
+
+
+def format_fact_display(fact: Fact) -> tuple[str, bool]:
+    """Return `(human_text, is_numeric)` for an OK fact (never raw truncated JSON)."""
+    val = fact.value
+    unit = fact.unit.strip()
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if unit == "ratio":
+            return format_ratio_pct(float(val)), True
+        if unit == "bytes":
+            return format_bytes(float(val)), True
+        if unit == "USD":
+            return f"${format_number(val, decimals=2)}", True
+        if unit == "s":
+            return format_duration(float(val)), True
+        return format_number(val), True
+    if isinstance(val, Mapping):
+        if fact.id in {"git.net_change", "git.churn"}:
+            return _format_code_lines_mapping(val), False
+        return _format_count_mapping(val), False
+    if isinstance(val, list):
+        if not val:
+            return "None", False
+        return f"{len(val):,} {unit or 'items'}", True
+    return str(val), False
+
+
+def status_mark_key(raw: str) -> str:
+    """Map review/SLO/fact status words into the 4 DESIGN.md T6 mark keys."""
+    lower = raw.strip().lower()
+    if lower in {"ok", "met", "pass", "passed", "success", "completed", "merged"}:
+        return "OK"
+    if lower in {"warn", "at risk", "skipped", "expired", "low sample", "cancelled", "opened"}:
+        return "Warn"
+    if lower in {"fail", "failed", "error", "breached", "not met", "worse"}:
+        return "Fail"
+    return "Info"
+
+
+def _fact_map(data: ReviewData) -> dict[str, Fact]:
+    return {fact.id: fact for fact in data.facts}
+
+
+def _int_fact(facts: Mapping[str, Fact], fact_id: str) -> int | None:
+    fact = facts.get(fact_id)
+    if fact is None or fact.status is not FactStatus.OK:
+        return None
+    if isinstance(fact.value, (int, float)) and not isinstance(fact.value, bool):
+        return int(fact.value)
+    if fact.n is not None:
+        return int(fact.n)
+    return None
+
+
+def _float_fact(facts: Mapping[str, Fact], fact_id: str) -> float | None:
+    fact = facts.get(fact_id)
+    if fact is None or fact.status is not FactStatus.OK:
+        return None
+    if isinstance(fact.value, (int, float)) and not isinstance(fact.value, bool):
+        return float(fact.value)
+    return None
+
+
+def _delta_by_id(history: ReviewHistory | None) -> dict[str, MetricHistoryDelta]:
+    if history is None:
+        return {}
+    return {item.fact_id: item for item in history.metric_deltas}
+
+
+def _fallback_ci_from_fact(facts: Mapping[str, Fact]) -> dict[str, Any]:
+    fact = facts.get("github_runs.main_push_runs")
+    if fact is None or fact.status is not FactStatus.OK or not isinstance(fact.value, Mapping):
+        return {"has_data": False, "source_note": "No CI/CD workflow run data recorded."}
+    statuses = {str(k): int(v) for k, v in fact.value.items() if isinstance(v, (int, float))}
+    total = int(fact.n or sum(statuses.values()))
+    succeeded = statuses.get("success", 0)
+    failed = statuses.get("failure", 0)
+    cancelled = statuses.get("cancelled", 0)
+    rate = (succeeded / total) if total > 0 else None
+    return {
+        "has_data": True,
+        "from_detail": False,
+        "total_runs": total,
+        "succeeded": succeeded,
+        "failed": failed,
+        "cancelled": cancelled,
+        "success_rate": rate,
+        "success_rate_text": format_ratio_pct(rate),
+        "avg_duration_text": "-",
+        "median_duration_text": "-",
+        "p95_duration_text": "-",
+        "hist_days": 0,
+        "hist_total_runs": 0,
+        "hist_success_rate": None,
+        "hist_success_rate_text": "-",
+        "hist_avg_duration_text": "-",
+        "rate_delta": {"text": "No historical baseline", "tone": "neutral"},
+        "duration_delta": {"text": "No historical baseline", "tone": "neutral"},
+        "workflows": [],
+        "daily": [],
+        "statuses": statuses,
+        "status_mark": "OK"
+        if (rate is not None and rate >= 0.9)
+        else ("Info" if total == 0 else "Warn"),
+        "source_note": "Main-branch push runs from GitHub Actions (run durations require a fresh review run).",
+    }
+
+
+def build_ci_cd_context(
+    data: ReviewData, facts: Mapping[str, Fact]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build CI/CD presentation context and Chart.js specs."""
+    ci: CiCdReview | None = data.ci_cd
+    charts: list[dict[str, Any]] = []
+    if ci is None:
+        ctx = _fallback_ci_from_fact(facts)
+        if ctx["has_data"] and ctx["total_runs"] > 0:
+            statuses = ctx["statuses"]
+            charts.append(
+                {
+                    "id": "chart-ci-status",
+                    "kind": "bar",
+                    "title": "Main-branch CI runs by status",
+                    "caption": f"Completed GitHub Actions runs on main ({data.window.id}).",
+                    "unit": "runs",
+                    "valueTitle": "Runs",
+                    "labels": [human_label(k) for k in statuses],
+                    "datasets": [
+                        {
+                            "label": "Runs",
+                            "data": list(statuses.values()),
+                            "color": "cat2",
+                        }
+                    ],
+                }
+            )
+        return ctx, charts
+
+    if ci.status is not FactStatus.OK:
+        return (
+            {
+                "has_data": False,
+                "from_detail": True,
+                "status_mark": status_mark_key(ci.status.value),
+                "source_note": ci.reason or f"CI/CD collection {ci.status.value}.",
+            },
+            [],
+        )
+
+    rate_delta = format_delta_pp(ci.success_rate, ci.hist_success_rate)
+    dur_delta = format_delta_pct(ci.avg_duration_s, ci.hist_avg_duration_s, lower_is_better=True)
+    mark = "Info"
+    if ci.total_runs > 0 and ci.success_rate is not None:
+        if ci.success_rate >= 0.95:
+            mark = "OK"
+        elif ci.success_rate >= 0.80:
+            mark = "Warn"
+        else:
+            mark = "Fail"
+
+    workflow_rows = [
+        {
+            "name": wf.name,
+            "runs": format_number(wf.runs),
+            "succeeded": format_number(wf.succeeded),
+            "failed": format_number(wf.failed),
+            "success_rate": format_ratio_pct(wf.success_rate),
+            "hist_success_rate": format_ratio_pct(wf.hist_success_rate),
+            "rate_delta": format_delta_pp(wf.success_rate, wf.hist_success_rate),
+            "avg_duration": format_duration(wf.avg_duration_s),
+            "hist_avg_duration": format_duration(wf.hist_avg_duration_s),
+            "dur_delta": format_delta_pct(
+                wf.avg_duration_s, wf.hist_avg_duration_s, lower_is_better=True
+            ),
+            "status_mark": (
+                "OK"
+                if (wf.success_rate is not None and wf.success_rate >= 0.95)
+                else (
+                    "Info"
+                    if wf.runs == 0
+                    else ("Warn" if (wf.success_rate or 0) >= 0.8 else "Fail")
+                )
+            ),
+        }
+        for wf in ci.workflows
+    ]
+
+    if ci.daily:
+        rate_refs = (
+            [
+                {
+                    "axis": "y",
+                    "value": round(ci.hist_success_rate * 100.0, 1),
+                    "label": f"Historical avg ({ci.hist_success_rate * 100:.1f}%)",
+                    "color": "muted",
+                }
+            ]
+            if ci.hist_success_rate is not None
+            else []
+        )
+        charts.append(
+            {
+                "id": "chart-ci-daily-success",
+                "kind": "line",
+                "title": "Daily CI/CD success rate vs. historical average",
+                "caption": (
+                    f"Completed workflow run success rate per UTC day compared with the "
+                    f"{ci.hist_days}-day historical average ({data.window.id})."
+                ),
+                "unit": "%",
+                "valueTitle": "Success rate (%)",
+                "suggestedMax": 100,
+                "labels": [pt.date for pt in ci.daily],
+                "datasets": [
+                    {
+                        "label": "Daily success rate",
+                        "data": [
+                            round(pt.success_rate * 100.0, 1)
+                            if pt.success_rate is not None
+                            else None
+                            for pt in ci.daily
+                        ],
+                        "color": "ok",
+                        "fill": True,
+                    }
+                ],
+                "referenceLines": rate_refs,
+            }
+        )
+        dur_refs = (
+            [
+                {
+                    "axis": "y",
+                    "value": round(ci.hist_avg_duration_s, 1),
+                    "label": f"Historical avg ({format_duration(ci.hist_avg_duration_s)})",
+                    "color": "muted",
+                }
+            ]
+            if ci.hist_avg_duration_s is not None
+            else []
+        )
+        charts.append(
+            {
+                "id": "chart-ci-daily-duration",
+                "kind": "bar",
+                "title": "Daily CI/CD mean duration vs. historical average",
+                "caption": (
+                    f"Average completed workflow run duration per UTC day against the "
+                    f"{ci.hist_days}-day average ({data.window.id})."
+                ),
+                "unit": "s",
+                "valueTitle": "Duration",
+                "labels": [pt.date for pt in ci.daily],
+                "datasets": [
+                    {
+                        "label": "Mean duration",
+                        "data": [
+                            round(pt.avg_duration_s, 1) if pt.avg_duration_s is not None else 0
+                            for pt in ci.daily
+                        ],
+                        "color": "accent",
+                    }
+                ],
+                "referenceLines": dur_refs,
+            }
+        )
+
+    active_wfs = [wf for wf in ci.workflows if wf.runs > 0 or wf.hist_runs > 0][:10]
+    if active_wfs:
+        charts.append(
+            {
+                "id": "chart-ci-workflows-duration",
+                "kind": "horizontal-bar",
+                "title": "Workflow duration: current window vs. historical average",
+                "caption": f"Mean duration by workflow compared with the trailing {ci.hist_days}-day average.",
+                "unit": "s",
+                "valueTitle": "Mean duration",
+                "labels": [wf.name for wf in active_wfs],
+                "datasets": [
+                    {
+                        "label": f"Current ({data.window.id})",
+                        "data": [
+                            round(wf.avg_duration_s, 1) if wf.avg_duration_s is not None else 0
+                            for wf in active_wfs
+                        ],
+                        "color": "cat1",
+                    },
+                    {
+                        "label": f"Historical avg ({ci.hist_days}d)",
+                        "data": [
+                            round(wf.hist_avg_duration_s, 1)
+                            if wf.hist_avg_duration_s is not None
+                            else 0
+                            for wf in active_wfs
+                        ],
+                        "color": "neutral",
+                    },
+                ],
+            }
+        )
+
+    return (
+        {
+            "has_data": True,
+            "from_detail": True,
+            "total_runs": ci.total_runs,
+            "succeeded": ci.succeeded,
+            "failed": ci.failed,
+            "cancelled": ci.cancelled,
+            "success_rate": ci.success_rate,
+            "success_rate_text": format_ratio_pct(ci.success_rate),
+            "avg_duration_text": format_duration(ci.avg_duration_s),
+            "median_duration_text": format_duration(ci.median_duration_s),
+            "p95_duration_text": format_duration(ci.p95_duration_s),
+            "hist_days": ci.hist_days,
+            "hist_total_runs": ci.hist_total_runs,
+            "hist_success_rate": ci.hist_success_rate,
+            "hist_success_rate_text": format_ratio_pct(ci.hist_success_rate),
+            "hist_avg_duration_text": format_duration(ci.hist_avg_duration_s),
+            "rate_delta": rate_delta,
+            "duration_delta": dur_delta,
+            "workflows": workflow_rows,
+            "daily": ci.daily,
+            "status_mark": mark,
+            "source_note": (
+                f"Compared against {ci.hist_total_runs:,} completed runs over the prior {ci.hist_days} days."
+                if ci.hist_total_runs > 0
+                else "No completed runs in the trailing historical window for comparison."
+            ),
+        },
+        charts,
+    )
+
+
+def _readiness_summary(readiness: Sequence[RepoReadiness]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for entry in readiness:
+        counts: Counter[str] = Counter()
+        not_met: list[str] = []
+        for fact in entry.facts:
+            state = (
+                str(fact.value.get("state", fact.status.value))
+                if isinstance(fact.value, Mapping)
+                else fact.status.value
+            )
+            counts[state] += 1
+            if state == "not met":
+                not_met.append(f"{fact.id}: {fact.definition}")
+        met = counts.get("met", 0)
+        unmet = counts.get("not met", 0)
+        unread = counts.get("not readable", 0)
+        mark = "OK" if unmet == 0 and met > 0 else ("Fail" if unmet > 0 else "Info")
+        rows.append(
+            {
+                "repo": entry.repo,
+                "met": met,
+                "not_met": unmet,
+                "not_readable": unread,
+                "total": len(entry.facts),
+                "status_mark": mark,
+                "not_met_items": not_met,
+            }
+        )
+    return rows
+
+
+def build_sre_context(
+    data: ReviewData, history: ReviewHistory | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build SRE & reliability changes context and Chart.js specs."""
+    sre: SreReview | None = data.sre
+    charts: list[dict[str, Any]] = []
+    delta_map: dict[str, SloHistoryDelta] = (
+        {item.slo: item for item in history.sre_deltas} if history is not None else {}
+    )
+    slo_rows: list[dict[str, Any]] = []
+    slo_tiles: list[dict[str, Any]] = []
+
+    if sre is not None and sre.slos:
+        met_count = sum(1 for r in sre.slos if r.status == "met")
+        at_risk = sum(1 for r in sre.slos if r.status == "at risk")
+        breached = sum(1 for r in sre.slos if r.status == "breached")
+        min_budget = min(r.budget_left.value for r in sre.slos)
+        max_burn = max(
+            (r.burn_rate.value for r in sre.slos if r.burn_rate is not None), default=None
+        )
+
+        slo_tiles = [
+            {
+                "label": "SLOs met",
+                "value": f"{met_count} / {len(sre.slos)}",
+                "status": "Fail" if breached else ("Warn" if at_risk else "OK"),
+                "sub": f"{breached} breached, {at_risk} at risk"
+                if (breached or at_risk)
+                else "All targets healthy",
+            },
+            {
+                "label": "Lowest error budget left",
+                "value": format_ratio_pct(min_budget),
+                "status": "Fail" if min_budget < 0 else ("Warn" if min_budget <= 0.25 else "OK"),
+                "sub": "Across tracked Sloth SLOs",
+            },
+            {
+                "label": "Peak window burn rate",
+                "value": f"{format_number(max_burn, decimals=2)}\u00d7"
+                if max_burn is not None
+                else "-",
+                "status": "Fail"
+                if (max_burn or 0) >= 6
+                else ("Warn" if (max_burn or 0) > 1 else "OK"),
+                "sub": "1.0\u00d7 is steady budget pace",
+            },
+            {
+                "label": "Stage SLI",
+                "value": format_ratio_pct(sre.stage_sli.value)
+                if sre.stage_sli is not None
+                else "-",
+                "status": (
+                    "OK"
+                    if sre.stage_sli is not None and sre.stage_sli.value >= 0.99
+                    else ("Info" if sre.stage_sli is None else "Warn")
+                ),
+                "sub": "7-day roadmap stage outcome ratio",
+            },
+        ]
+
+        for row in sre.slos:
+            delta = delta_map.get(row.slo)
+            sli_val = row.sli.value if row.sli is not None else None
+            slo_rows.append(
+                {
+                    "slo": row.slo,
+                    "service": row.service,
+                    "name": row.name,
+                    "objective": format_ratio_pct(row.objective, decimals=2),
+                    "sli": format_ratio_pct(sli_val, decimals=2),
+                    "hist_sli": format_ratio_pct(delta.hist_avg_sli, decimals=2) if delta else "-",
+                    "sli_delta": format_delta_pp(sli_val, delta.hist_avg_sli if delta else None),
+                    "budget_left": format_ratio_pct(row.budget_left.value),
+                    "budget_delta": format_delta_pp(
+                        row.budget_left.value, delta.hist_avg_budget_left if delta else None
+                    ),
+                    "burn_rate": (
+                        f"{format_number(row.burn_rate.value, decimals=2)}\u00d7"
+                        if row.burn_rate is not None
+                        else "-"
+                    ),
+                    "status": row.status,
+                    "status_mark": status_mark_key(row.status),
+                    "events": format_number(row.events.value, decimals=0),
+                }
+            )
+
+        hist_budget_series = [
+            round(delta.hist_avg_budget_left * 100.0, 1)
+            if (delta := delta_map.get(row.slo)) is not None
+            and delta.hist_avg_budget_left is not None
+            else None
+            for row in sre.slos
+        ]
+        charts.append(
+            {
+                "id": "chart-sre-budget",
+                "kind": "horizontal-bar",
+                "title": "Error budget remaining by SLO",
+                "caption": (
+                    f"Error budget remaining (%) per SLO ({data.window.id})"
+                    + (" compared with historical average." if delta_map else ".")
+                ),
+                "unit": "%",
+                "valueTitle": "Error budget remaining (%)",
+                "suggestedMax": 100,
+                "labels": [row.slo for row in sre.slos],
+                "datasets": [
+                    {
+                        "label": f"Current ({data.window.id})",
+                        "data": [round(row.budget_left.value * 100.0, 1) for row in sre.slos],
+                        "color": "cat1",
+                    },
+                    *(
+                        [
+                            {
+                                "label": "Historical average",
+                                "data": hist_budget_series,
+                                "color": "neutral",
+                            }
+                        ]
+                        if any(val is not None for val in hist_budget_series)
+                        else []
+                    ),
+                ],
+                "referenceLines": [
+                    {"axis": "x", "value": 25, "label": "At-risk threshold (25%)", "color": "warn"},
+                    {"axis": "x", "value": 0, "label": "Exhausted (0%)", "color": "error"},
+                ],
+            }
+        )
+
+    readiness_rows = _readiness_summary(data.readiness)
+    incident = sre.incident if sre is not None else None
+    has_any = bool(slo_rows or incident or readiness_rows)
+    return (
+        {
+            "has_data": has_any,
+            "slo_tiles": slo_tiles,
+            "slo_rows": slo_rows,
+            "incident": incident,
+            "readiness_rows": readiness_rows,
+            "prior_count": len(history.prior_windows) if history else 0,
+        },
+        charts,
+    )
+
+
+def _extract_releases(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
+    by_tag: dict[str, dict[str, Any]] = {}
+    gh_rel = facts.get("github.release_list")
+    if gh_rel is not None and gh_rel.status is FactStatus.OK and isinstance(gh_rel.value, list):
+        for item in gh_rel.value:
+            if not isinstance(item, Mapping):
+                continue
+            tag = str(item.get("tag_name") or "")
+            if not tag:
+                continue
+            by_tag[tag] = {
+                "tag": tag,
+                "name": str(item.get("name") or tag),
+                "date": str(item.get("published_at") or item.get("created_at") or "")[:10],
+                "prerelease": bool(item.get("prerelease", False)),
+                "source": "GitHub release",
+            }
+    git_tags = facts.get("git.release_tags")
+    if (
+        git_tags is not None
+        and git_tags.status is FactStatus.OK
+        and isinstance(git_tags.value, list)
+    ):
+        for item in git_tags.value:
+            if not isinstance(item, Mapping):
+                continue
+            tag = str(item.get("tag") or "")
+            if not tag or tag in by_tag:
+                continue
+            by_tag[tag] = {
+                "tag": tag,
+                "name": tag,
+                "date": str(item.get("created") or "")[:10],
+                "prerelease": False,
+                "source": "Git tag",
+            }
+    return sorted(by_tag.values(), key=lambda r: (r["date"], r["tag"]), reverse=True)
+
+
+def _as_int(value: Any) -> int:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def _as_str_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(lbl) for lbl in value]
+    return []
+
+
+def _extract_work_items(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    issues_fact = facts.get("listing.issues_work")
+    if (
+        issues_fact is not None
+        and issues_fact.status is FactStatus.OK
+        and isinstance(issues_fact.value, list)
+    ):
+        for row in issues_fact.value:
+            if not isinstance(row, Mapping):
+                continue
+            action = str(row.get("action") or row.get("state") or "issue")
+            reason = row.get("state_reason")
+            outcome = (
+                f"{action} ({reason})"
+                if reason and "closed" in action
+                else action.replace("_", " ")
+            )
+            labels = _as_str_list(row.get("labels"))
+            items.append(
+                {
+                    "number": f"#{row.get('number', '')}",
+                    "kind": "issue",
+                    "kind_label": "Issue",
+                    "title": str(row.get("title") or ""),
+                    "outcome": outcome,
+                    "status_mark": status_mark_key("completed" if "closed" in action else "opened"),
+                    "labels": labels,
+                    "milestone": str(row.get("milestone") or "-"),
+                }
+            )
+    pulls_fact = facts.get("listing.pulls_work")
+    if (
+        pulls_fact is not None
+        and pulls_fact.status is FactStatus.OK
+        and isinstance(pulls_fact.value, list)
+    ):
+        for row in pulls_fact.value:
+            if not isinstance(row, Mapping):
+                continue
+            labels = _as_str_list(row.get("labels"))
+            items.append(
+                {
+                    "number": f"#{row.get('number', '')}",
+                    "kind": "pull",
+                    "kind_label": "Pull request",
+                    "title": str(row.get("title") or ""),
+                    "outcome": "merged",
+                    "status_mark": "OK",
+                    "labels": labels,
+                    "milestone": str(row.get("milestone") or "-"),
+                }
+            )
+    if not items:
+        merged_titles = facts.get("listing.merged_titles")
+        if (
+            merged_titles is not None
+            and merged_titles.status is FactStatus.OK
+            and isinstance(merged_titles.value, list)
+        ):
+            for idx, title in enumerate(merged_titles.value, start=1):
+                items.append(
+                    {
+                        "number": f"PR-{idx}",
+                        "kind": "pull",
+                        "kind_label": "Pull request",
+                        "title": str(title),
+                        "outcome": "merged",
+                        "status_mark": "OK",
+                        "labels": [],
+                        "milestone": "-",
+                    }
+                )
+    return items
+
+
+def _extract_label_breakdown(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
+    fact = facts.get("listing.work_by_label")
+    if fact is None or fact.status is not FactStatus.OK or not isinstance(fact.value, list):
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in fact.value:
+        if not isinstance(item, Mapping):
+            continue
+        rows.append(
+            {
+                "label": str(item.get("label") or "unlabeled"),
+                "family": str(item.get("family") or "other"),
+                "issues_opened": _as_int(item.get("issues_opened")),
+                "issues_closed": _as_int(item.get("issues_closed")),
+                "pulls_merged": _as_int(item.get("pulls_merged")),
+                "total": _as_int(item.get("total")),
+            }
+        )
+    return rows
+
+
+def build_work_breakdown_context(
+    data: ReviewData, facts: Mapping[str, Fact]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build work breakdown by issue, release, commit type, and label values + Chart.js specs."""
+    charts: list[dict[str, Any]] = []
+    releases = _extract_releases(facts)
+    work_items = _extract_work_items(facts)
+    label_rows = _extract_label_breakdown(facts)
+    all_labels = sorted({lbl for item in work_items for lbl in item["labels"]})
+
+    commit_types_fact = facts.get("git.commit_types")
+    commit_types: dict[str, int] = (
+        {
+            str(k): int(v)
+            for k, v in commit_types_fact.value.items()
+            if isinstance(v, (int, float)) and int(v) > 0
+        }
+        if commit_types_fact is not None
+        and commit_types_fact.status is FactStatus.OK
+        and isinstance(commit_types_fact.value, Mapping)
+        else {}
+    )
+    if commit_types:
+        ordered_types = sorted(commit_types.items(), key=lambda pair: (-pair[1], pair[0]))
+        charts.append(
+            {
+                "id": "chart-work-commit-types",
+                "kind": "horizontal-bar",
+                "title": "Commits by conventional type",
+                "caption": f"Distribution of commits across change categories ({data.window.id}).",
+                "unit": "commits",
+                "valueTitle": "Commits",
+                "labels": [pair[0] for pair in ordered_types],
+                "datasets": [
+                    {
+                        "label": "Commits",
+                        "data": [pair[1] for pair in ordered_types],
+                        "color": "cat1",
+                    }
+                ],
+            }
+        )
+
+    if label_rows:
+        top_labels = label_rows[:12]
+        charts.append(
+            {
+                "id": "chart-work-by-label",
+                "kind": "stacked-horizontal",
+                "title": "Work breakdown by label value",
+                "caption": (
+                    f"Issues closed, issues opened, and pull requests merged per label ({data.window.id})."
+                ),
+                "unit": "items",
+                "valueTitle": "Work items",
+                "labels": [row["label"] for row in top_labels],
+                "datasets": [
+                    {
+                        "label": "Issues closed",
+                        "data": [row["issues_closed"] for row in top_labels],
+                        "color": "ok",
+                    },
+                    {
+                        "label": "Pull requests merged",
+                        "data": [row["pulls_merged"] for row in top_labels],
+                        "color": "cat1",
+                    },
+                    {
+                        "label": "Issues opened",
+                        "data": [row["issues_opened"] for row in top_labels],
+                        "color": "cat2",
+                    },
+                ],
+            }
+        )
+
+    by_family: dict[str, int] = defaultdict(int)
+    for row in label_rows:
+        by_family[row["family"]] += row["total"]
+    family_summary = [
+        {"family": fam, "total": count}
+        for fam, count in sorted(by_family.items(), key=lambda p: (-p[1], p[0]))
+    ]
+
+    return (
+        {
+            "releases": releases,
+            "work_items": work_items,
+            "label_rows": label_rows,
+            "family_summary": family_summary,
+            "all_labels": all_labels,
+            "commit_types": commit_types,
+        },
+        charts,
+    )
+
+
+def build_metrics_charts(
+    data: ReviewData, history: ReviewHistory | None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Build historical metric delta table rows and Chart.js specs for key metric changes."""
+    if history is None or not history.metric_deltas:
+        return [], []
+    comparable = [
+        item
+        for item in history.metric_deltas
+        if item.hist_avg is not None and (item.current != 0 or item.hist_avg != 0)
+    ]
+    rows: list[dict[str, Any]] = []
+    for item in comparable:
+        lower_better = any(
+            tok in item.fact_id
+            for tok in ("latency", "lead_time", "error", "spend", "restarts", "pressure", "throttl")
+        )
+        delta = format_delta_pct(item.current, item.hist_avg, lower_is_better=lower_better)
+        rows.append(
+            {
+                "fact_id": item.fact_id,
+                "label": human_label(item.fact_id),
+                "section": human_label(item.section),
+                "unit": item.unit,
+                "current": format_number(item.current),
+                "previous": format_number(item.previous) if item.previous is not None else "-",
+                "hist_avg": format_number(item.hist_avg) if item.hist_avg is not None else "-",
+                "delta": delta,
+                "pct_change": (
+                    round(((item.current - item.hist_avg) / abs(item.hist_avg)) * 100.0, 1)
+                    if item.hist_avg
+                    else None
+                ),
+            }
+        )
+
+    charts: list[dict[str, Any]] = []
+    pct_items = [r for r in rows if r["pct_change"] is not None][:12]
+    if pct_items:
+        charts.append(
+            {
+                "id": "chart-metrics-delta",
+                "kind": "horizontal-bar",
+                "title": "Key metrics change vs. historical average (%)",
+                "caption": (
+                    f"Percentage change in {data.window.id} relative to the average of "
+                    f"{len(history.prior_windows)} prior window(s)."
+                ),
+                "unit": "%",
+                "valueTitle": "Change vs. historical average (%)",
+                "beginAtZero": False,
+                "labels": [r["label"] for r in pct_items],
+                "datasets": [
+                    {
+                        "label": "% vs historical average",
+                        "data": [r["pct_change"] for r in pct_items],
+                        "color": "accent",
+                    }
+                ],
+                "referenceLines": [
+                    {"axis": "x", "value": 0, "label": "Historical average (0%)", "color": "muted"}
+                ],
+            }
+        )
+
+    trend_candidates = [
+        item
+        for item in history.metric_deltas
+        if item.fact_id
+        in {"git.commits", "listing.pulls_merged", "listing.issues_opened", "listing.issues_closed"}
+        and len(item.series) >= 2
+    ]
+    if trend_candidates:
+        labels = [pt.window_id for pt in trend_candidates[0].series]
+        palette = ["cat1", "cat2", "cat3", "ok"]
+        charts.append(
+            {
+                "id": "chart-activity-trend",
+                "kind": "line",
+                "title": "Delivery volume trend across review windows",
+                "caption": f"Commits, merged pull requests, and issues across {len(labels)} windows.",
+                "unit": "items",
+                "valueTitle": "Count",
+                "labels": labels,
+                "datasets": [
+                    {
+                        "label": human_label(item.fact_id),
+                        "data": [pt.value for pt in item.series],
+                        "color": palette[idx % len(palette)],
+                    }
+                    for idx, item in enumerate(trend_candidates)
+                ],
+            }
+        )
+    return rows, charts
+
+
+def build_kpi_strip(
+    data: ReviewData,
+    facts: Mapping[str, Fact],
+    ci_ctx: Mapping[str, Any],
+    sre_ctx: Mapping[str, Any],
+    history: ReviewHistory | None,
+) -> list[dict[str, Any]]:
+    """Build top-level executive KPI cards."""
+    deltas = _delta_by_id(history)
+    commits = _int_fact(facts, "git.commits")
+    prs = _int_fact(facts, "listing.pulls_merged")
+    issues_opened = _int_fact(facts, "listing.issues_opened")
+    issues_closed = _int_fact(facts, "listing.issues_closed")
+    releases = _int_fact(facts, "github.releases")
+    if releases is None:
+        releases = _int_fact(facts, "git.releases")
+
+    commit_delta = deltas.get("git.commits")
+    pr_delta = deltas.get("listing.pulls_merged")
+    pr_lead = _float_fact(facts, "listing.lead_time_median")
+
+    kpis: list[dict[str, Any]] = [
+        {
+            "label": "Commits",
+            "value": format_number(commits) if commits is not None else "-",
+            "delta": format_delta_pct(
+                float(commits) if commits is not None else None,
+                commit_delta.hist_avg if commit_delta else None,
+            ),
+            "status": "OK" if (commits or 0) > 0 else "Info",
+        },
+        {
+            "label": "Pull requests merged",
+            "value": format_number(prs) if prs is not None else "-",
+            "delta": (
+                {"text": f"Median {format_number(pr_lead, decimals=0)} min", "tone": "neutral"}
+                if pr_lead is not None
+                else format_delta_pct(
+                    float(prs) if prs is not None else None,
+                    pr_delta.hist_avg if pr_delta else None,
+                )
+            ),
+            "status": "OK" if (prs or 0) > 0 else "Info",
+        },
+        {
+            "label": "Issues closed / opened",
+            "value": (
+                f"{format_number(issues_closed or 0)} / {format_number(issues_opened or 0)}"
+                if (issues_closed is not None or issues_opened is not None)
+                else "-"
+            ),
+            "delta": {
+                "text": f"{format_number(releases or 0)} releases shipped",
+                "tone": "neutral",
+            },
+            "status": "OK" if (issues_closed or 0) > 0 else "Info",
+        },
+        {
+            "label": "CI/CD success rate",
+            "value": ci_ctx.get("success_rate_text", "-") if ci_ctx.get("has_data") else "-",
+            "delta": ci_ctx.get("rate_delta", {"text": "No runs", "tone": "neutral"}),
+            "status": ci_ctx.get("status_mark", "Info"),
+        },
+        {
+            "label": "CI/CD avg duration",
+            "value": ci_ctx.get("avg_duration_text", "-") if ci_ctx.get("has_data") else "-",
+            "delta": ci_ctx.get("duration_delta", {"text": "No runs", "tone": "neutral"}),
+            "status": "Info"
+            if not ci_ctx.get("from_detail")
+            else ci_ctx.get("status_mark", "Info"),
+        },
+    ]
+
+    slo_rows = sre_ctx.get("slo_rows") or []
+    if slo_rows:
+        met = sum(1 for r in slo_rows if r["status"] == "met")
+        kpis.append(
+            {
+                "label": "SLOs met",
+                "value": f"{met} / {len(slo_rows)}",
+                "delta": {
+                    "text": f"vs {sre_ctx.get('prior_count', 0)} prior windows"
+                    if sre_ctx.get("prior_count")
+                    else "First SRE window",
+                    "tone": "neutral",
+                },
+                "status": "OK" if met == len(slo_rows) else "Warn",
+            }
+        )
+    else:
+        ok_count = sum(1 for f in data.facts if f.status is FactStatus.OK)
+        kpis.append(
+            {
+                "label": "Metric coverage",
+                "value": f"{ok_count} / {len(data.facts)}",
+                "delta": {
+                    "text": f"{format_ratio_pct(ok_count / len(data.facts) if data.facts else 0)} measured",
+                    "tone": "neutral",
+                },
+                "status": "OK" if ok_count == len(data.facts) else "Info",
+            }
+        )
+    return kpis
+
+
+def build_executive_summary(
+    data: ReviewData,
+    facts: Mapping[str, Fact],
+    ci_ctx: Mapping[str, Any],
+    sre_ctx: Mapping[str, Any],
+) -> str:
+    """Compose a concise, human-readable executive lead paragraph from `ReviewData`."""
+    commits = _int_fact(facts, "git.commits") or 0
+    prs = _int_fact(facts, "listing.pulls_merged") or 0
+    issues_closed = _int_fact(facts, "listing.issues_closed") or 0
+    issues_opened = _int_fact(facts, "listing.issues_opened") or 0
+    releases = _int_fact(facts, "github.releases")
+    if releases is None:
+        releases = _int_fact(facts, "git.releases") or 0
+
+    parts: list[str] = [
+        f"During {data.window.id}, {data.repo} recorded {commits:,} commits, "
+        f"{prs:,} merged pull requests, {issues_closed:,} closed issues ({issues_opened:,} opened), "
+        f"and {releases:,} releases."
+    ]
+    if ci_ctx.get("has_data") and ci_ctx.get("total_runs", 0) > 0:
+        ci_line = f"CI/CD completed {ci_ctx['total_runs']:,} runs at {ci_ctx['success_rate_text']} success"
+        if ci_ctx.get("from_detail") and ci_ctx.get("avg_duration_text") != "-":
+            ci_line += f" with a mean duration of {ci_ctx['avg_duration_text']}"
+        parts.append(f"{ci_line}.")
+    slo_rows = sre_ctx.get("slo_rows") or []
+    if slo_rows:
+        met = sum(1 for r in slo_rows if r["status"] == "met")
+        parts.append(f"SRE tracking reported {met} of {len(slo_rows)} SLOs meeting objective.")
+    ok_count = sum(1 for f in data.facts if f.status is FactStatus.OK)
+    err_count = sum(1 for f in data.facts if f.status is FactStatus.ERROR)
+    cov = f"{ok_count} of {len(data.facts)} catalog metrics were measured"
+    if err_count:
+        cov += f" ({err_count} source errors)"
+    if data.disagreements:
+        cov += f", with {len(data.disagreements)} cross-source disagreements"
+    parts.append(f"{cov}.")
+    return " ".join(parts)
+
+
+def group_unavailable_facts(facts: Sequence[Fact]) -> list[dict[str, Any]]:
+    """Group skipped, expired, and errored facts by `(status, reason)` so noise stays collapsed."""
+    grouped: dict[tuple[str, str], list[Fact]] = defaultdict(list)
+    for fact in facts:
+        if fact.status is FactStatus.OK:
+            continue
+        reason = (fact.reason or fact.status.value).strip()
+        grouped[(fact.status.value, reason)].append(fact)
+    order = {"error": 0, "expired": 1, "skipped": 2}
+    groups: list[dict[str, Any]] = []
+    for (status, reason), members in sorted(
+        grouped.items(), key=lambda item: (order.get(item[0][0], 9), -len(item[1]), item[0][1])
+    ):
+        groups.append(
+            {
+                "status": status,
+                "status_mark": status_mark_key(status),
+                "reason": reason,
+                "count": len(members),
+                "facts": [
+                    {
+                        "id": f.id,
+                        "label": human_label(f.id),
+                        "section": human_label(f.section),
+                        "source": f.source,
+                        "anchor": f"fact-{f.id.replace('.', '-')}",
+                    }
+                    for f in members
+                ],
+            }
+        )
+    return groups
+
+
+def is_detail_only_fact(fact_id: str) -> bool:
+    """Return True when a fact is rendered in a dedicated breakdown table instead of the summary table."""
+    return fact_id in _DETAIL_ONLY_FACTS

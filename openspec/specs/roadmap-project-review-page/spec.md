@@ -90,12 +90,12 @@ Every figure SHALL have one numbered caption with its n and its window, and one 
 - **WHEN** The page builder renders a fixture review data file of each window kind.
 - **THEN** The HTML holds one numbered caption with n and the window and one `<details>` table view for each figure.
 
-### Requirement: Static page with no script or URL
-The review page SHALL hold no `<script>` element and no absolute URL.
+### Requirement: Static page with cluster-hosted Chart.js and no external URL
+The review page SHALL hold no absolute external URL and SHALL load its Chart.js bundle and review runtime scripts from relative asset paths stored in the cluster content store (or local `assets/` on offline rebuild), paired with accessible `<details>` data tables.
 
-#### Scenario: No script and no URL
+#### Scenario: Relative scripts and no external URL
 - **WHEN** The page builder renders a fixture review data file.
-- **THEN** The HTML holds no `<script>` element and no absolute URL, and each URL-valued attribute is a relative path.
+- **THEN** The HTML holds no absolute external URL, each script `src` and link `href` is a relative path pointing to the shared assets or store navigation, and every figure provides an accessible `<details>` table view.
 
 ### Requirement: Seven-day page size
 The 7-day review page SHALL be 1,200,000 bytes or less.

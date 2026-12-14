@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.project_review.assets import stage_local_assets
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import Fact, FactStatus, ReviewData
 from devops_cli.roadmap.project_review.figures import figure_spec
+from devops_cli.roadmap.project_review.history import resolve_history_for_data
 from devops_cli.roadmap.project_review.page import page_figures, render_review_page
 
 
@@ -75,16 +78,37 @@ def _load_review_data(data_path: Path) -> ReviewData:
         ) from error
 
 
-def rebuild_review(data_path: Path) -> list[Path]:
-    """Write `review.html`, `summary.md`, and `charts/<id>.vl.json` beside `data_path` offline."""
+def rebuild_review(
+    data_path: Path,
+    *,
+    asset_base: str | None = None,
+    breadcrumbs: Sequence[Mapping[str, str]] | None = None,
+) -> list[Path]:
+    """Write `review.html`, `summary.md`, local `assets/` (when offline), and `charts/<id>.vl.json`."""
     data = _load_review_data(data_path)
     catalog = load_catalog()
+    history = resolve_history_for_data(data, data_path=data_path)
     folder = data_path.parent
     folder.mkdir(parents=True, exist_ok=True)
 
     written: list[Path] = []
+    if asset_base is None:
+        effective_asset_base = "assets"
+        written.extend(stage_local_assets(folder))
+    else:
+        effective_asset_base = asset_base
+
     html_path = folder / "review.html"
-    html_path.write_text(render_review_page(data, catalog=catalog), encoding="utf-8")
+    html_path.write_text(
+        render_review_page(
+            data,
+            catalog=catalog,
+            asset_base=effective_asset_base,
+            history=history,
+            breadcrumbs=breadcrumbs,
+        ),
+        encoding="utf-8",
+    )
     written.append(html_path)
 
     summary_path = folder / "summary.md"

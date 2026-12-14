@@ -35,3 +35,4 @@ GEMINI.md linguist-generated=true
 # language counts, and `devops ai rag index` leaves them out of the index. The tiktoken
 # vocabularies are the data of tiktoken.
 tests/fixtures/tiktoken/*.tiktoken linguist-vendored
+src/devops_cli/roadmap/project_review/assets/vendor/*.js linguist-vendored

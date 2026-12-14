@@ -39,6 +39,7 @@ _TEMPLATE_PATH = (
 class _FigureStats:
     fact_id: str | None
     svgs: int = 0
+    canvases: int = 0
     details: int = 0
     figcaption: str = ""
 
@@ -48,6 +49,7 @@ class _PageInspector(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.viewport_metas: list[dict[str, str | None]] = []
         self.scripts: int = 0
+        self.script_srcs: list[str] = []
         self.url_attrs: list[str] = []
         self.titles: list[str] = []
         self.styles: list[str] = []
@@ -64,6 +66,18 @@ class _PageInspector(HTMLParser):
             if val is not None:
                 self.url_attrs.append(val)
 
+    def _handle_figure_child(self, tag: str) -> None:
+        assert self._current_figure is not None
+        if tag == "svg":
+            self._current_figure.svgs += 1
+        elif tag == "canvas":
+            self._current_figure.canvases += 1
+        elif tag == "details":
+            self._current_figure.details += 1
+        elif tag == "figcaption":
+            self._in_figcaption = True
+            self._figcaption_parts.clear()
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr_map = dict(attrs)
         self._record_url_attrs(attr_map)
@@ -71,19 +85,16 @@ class _PageInspector(HTMLParser):
             self.viewport_metas.append(attr_map)
         elif tag == "script":
             self.scripts += 1
+            if attr_map.get("src"):
+                self.script_srcs.append(str(attr_map["src"]))
         elif tag == "title" and self._current_figure is None:
             self._in_title = True
         elif tag == "style":
             self._in_style = True
         elif tag == "figure":
             self._current_figure = _FigureStats(fact_id=attr_map.get("data-fact-id"))
-        elif tag == "svg" and self._current_figure is not None:
-            self._current_figure.svgs += 1
-        elif tag == "details" and self._current_figure is not None:
-            self._current_figure.details += 1
-        elif tag == "figcaption" and self._current_figure is not None:
-            self._in_figcaption = True
-            self._figcaption_parts.clear()
+        elif self._current_figure is not None:
+            self._handle_figure_child(tag)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -186,10 +197,13 @@ def test_page_holds_one_viewport_meta_and_the_inline_report_css(kind: WindowKind
     assert report_css() in styles_text
     assert "padding-inline:" in styles_text
     assert "<title>Review &lt; v2</title>" in html_text
-    assert doc.scripts == 0
+    assert doc.scripts == 3
+    assert any("chart.umd.min.js" in src for src in doc.script_srcs)
+    assert any("report.js" in src for src in doc.script_srcs)
     assert all(not _ABS_URL_RE.search(url) for url in doc.url_attrs)
-    assert len(doc.figures) == 2
-    for fig in doc.figures:
+    fact_figs = [fig for fig in doc.figures if fig.fact_id is not None]
+    assert len(fact_figs) == 2
+    for fig in fact_figs:
         assert fig.details == 1
         assert data.window.id in fig.figcaption
         assert "n=" in fig.figcaption
@@ -339,7 +353,7 @@ def test_page_renders_wide_time_series_nested_mappings_and_non_ok_facts() -> Non
     doc = _inspect(html_text)
 
     assert "loki.url is unset" in html_text
-    assert 'class="has-wide"' in html_text
+    assert 'data-wide="true"' in html_text
     wide_figs = [fig for fig in doc.figures if fig.fact_id == "prometheus.latency_series"]
     assert len(wide_figs) == 1
-    assert wide_figs[0].svgs == 4
+    assert wide_figs[0].canvases == 1

@@ -16,11 +16,13 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_EPIC_LABEL,
 )
 from devops_cli.config.settings import Settings, load_settings
+from devops_cli.design.report import report_css
 from devops_cli.exceptions import StoreError, StoreImmutablePathError
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.github.client import GitHubClient, IssueView
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.project_review.assets import bucket_asset_base, shared_assets
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import DATA_FILENAME, ReviewData, WindowKind
 from devops_cli.roadmap.project_review.page import page_figures
@@ -188,27 +190,109 @@ def _preflight_window(
 
 
 def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
-    title = html.escape(f"Project reviews: {repo}")
-    items = "\n".join(
-        f'    <li><a href="{html.escape(entry["path"])}">{html.escape(entry["id"])}</a> '
-        f"({html.escape(entry['kind'])})</li>"
-        for entry in entries
-    )
+    title = html.escape(f"Project reviews — {repo}")
+    css = report_css()
+    newest_first = list(reversed(entries))
+    if newest_first:
+        rows = []
+        for entry in newest_first:
+            win_id = html.escape(entry["id"])
+            kind = html.escape(entry.get("kind", "week"))
+            path = html.escape(entry["path"])
+            start_day = html.escape((entry.get("start") or "")[:10])
+            end_day = html.escape((entry.get("end") or "")[:10])
+            period = f"{start_day} to {end_day}" if start_day and end_day else "-"
+            summary_path = html.escape(entry["path"].removesuffix("index.html") + "summary.md")
+            data_path = html.escape(f"{entry['id']}/data.json")
+            rows.append(
+                "              <tr>\n"
+                f'                <td><a href="{path}"><strong>{win_id}</strong></a></td>\n'
+                f"                <td>{kind}</td>\n"
+                f'                <td class="num">{period}</td>\n'
+                f'                <td><a href="{path}">Report</a> · '
+                f'<a href="{summary_path}">Summary</a> · '
+                f'<a href="{data_path}">Data</a></td>\n'
+                "              </tr>"
+            )
+        table_block = (
+            '      <p class="table-caption" id="repo-windows">Table 1. Published review windows (newest first).</p>\n'
+            '      <div class="scroll-box" tabindex="0" role="region" aria-labelledby="repo-windows">\n'
+            "        <table>\n"
+            "          <thead>\n"
+            "            <tr>\n"
+            "              <th>Window</th>\n"
+            "              <th>Kind</th>\n"
+            '              <th class="num">Period (UTC)</th>\n'
+            "              <th>Artifacts</th>\n"
+            "            </tr>\n"
+            "          </thead>\n"
+            "          <tbody>\n" + "\n".join(rows) + "\n          </tbody>\n"
+            "        </table>\n"
+            "      </div>\n"
+        )
+    else:
+        table_block = '      <p class="empty-state">No review windows have been published for this repository yet.</p>\n'
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
         "<head>\n"
         '  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '  <meta name="color-scheme" content="light dark">\n'
         f"  <title>{title}</title>\n"
+        f"  <style>\n{css}\n  </style>\n"
         "</head>\n"
         "<body>\n"
-        f"  <h1>{title}</h1>\n"
-        "  <ul>\n"
-        f"{items}\n"
-        "  </ul>\n"
+        '  <main class="report-frame">\n'
+        '    <div class="report-content report-content--wide">\n'
+        '      <header class="report-topbar">\n'
+        '        <nav class="breadcrumb" aria-label="Breadcrumb">\n'
+        '          <a href="../../../index.html">Reports</a>\n'
+        '          <span aria-hidden="true">/</span>\n'
+        '          <a href="../../index.html">Project reviews</a>\n'
+        '          <span aria-hidden="true">/</span>\n'
+        f'          <span aria-current="page">{html.escape(repo)}</span>\n'
+        "        </nav>\n"
+        "      </header>\n"
+        f"      <h1>{title}</h1>\n"
+        f'      <p class="report-byline">{len(entries)} published review window'
+        f"{'' if len(entries) == 1 else 's'}.</p>\n"
+        f"{table_block}"
+        "    </div>\n"
+        "  </main>\n"
         "</body>\n"
         "</html>\n"
     )
+
+
+def _publish_shared_assets(
+    settings: Settings, *, private: bool, store_client: StoreClient
+) -> list[str]:
+    """Ensure Chart.js and report runtime JS exist once in the shared cluster file share."""
+    asset_kind = "report-assets-private" if private else "report-assets"
+    spec = resolve_content_kind(asset_kind)
+    uploaded: list[str] = []
+    for asset in shared_assets():
+        res = publish_file(
+            asset_kind,
+            asset.local_path,
+            key=asset.rel_key,
+            replace=True,
+            settings=settings,
+        )
+        if res.status == "pending":
+            raise StoreError(
+                MESSAGES.roadmap.review_publish_pending.format(
+                    key=res.key, folder=asset.local_path.parent
+                ),
+                bucket=spec.bucket,
+                key=res.key,
+                endpoint=store_client.endpoint_url,
+                unreachable=True,
+            )
+        if res.status == "uploaded":
+            uploaded.append(res.key)
+    return uploaded
 
 
 def _update_window_list(
@@ -351,11 +435,30 @@ def publish_review(
     cfg = settings or load_settings()
     web_base = require_web_base_url(cfg)
     require_s3_endpoint(cfg)
-    rebuild_review(data_path)
 
     client_gh = gh or get_github_session().client
     is_private = client_gh.get_repo_private(data.repo)
     page_kind, data_kind = _review_kinds(private=is_private, window_kind=data.window.kind)
+    owner, _, name = data.repo.partition("/")
+    page_spec = resolve_content_kind(page_kind)
+    page_index_key = f"{page_spec.prefix}{owner}/{name}/{data.window.id}/index.html"
+    asset_base = bucket_asset_base(page_index_key)
+    if data.window.kind is WindowKind.VERSION:
+        crumbs = [
+            {"label": "Reports", "href": "../../../../../index.html"},
+            {"label": "Project reviews", "href": "../../../../index.html"},
+            {"label": data.repo, "href": f"../../../../{owner}/{name}/index.html"},
+            {"label": data.window.id, "href": ""},
+        ]
+    else:
+        crumbs = [
+            {"label": "Reports", "href": "../../../../index.html"},
+            {"label": "Project reviews", "href": "../../../index.html"},
+            {"label": data.repo, "href": "../index.html"},
+            {"label": data.window.id, "href": ""},
+        ]
+    rebuild_review(data_path, asset_base=asset_base, breadcrumbs=crumbs)
+
     artifacts = _window_artifacts(folder, data, page_kind=page_kind, data_kind=data_kind)
     report_url = _report_url(web_base, private=is_private, page_index_key=artifacts[0].full_key)
     store_client = build_client_from_settings(cfg)
@@ -364,6 +467,7 @@ def publish_review(
     skipped: list[str] = []
     try:
         unchanged = _preflight_window(store_client, artifacts, replace=replace)
+        uploaded.extend(_publish_shared_assets(cfg, private=is_private, store_client=store_client))
         for artifact in artifacts:
             if artifact.full_key in unchanged:
                 skipped.append(artifact.full_key)

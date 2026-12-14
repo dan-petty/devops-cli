@@ -25,7 +25,10 @@ from devops_cli.roadmap.project_review.catalog import (
     namespaces_value,
     utc_text,
 )
+from devops_cli.roadmap.project_review.cicd import collect_ci_cd
 from devops_cli.roadmap.project_review.data import (
+    CiCdReview,
+    Collection,
     Fact,
     FactStatus,
     RepoReadiness,
@@ -45,6 +48,8 @@ from devops_cli.roadmap.project_review.git_read import (
     tag_args,
     tag_commit_args,
 )
+from devops_cli.roadmap.project_review.history import collect_review_history
+from devops_cli.roadmap.project_review.readers import Reads
 from devops_cli.roadmap.project_review.readiness import (
     collect_readiness,
     planned_readiness,
@@ -166,15 +171,35 @@ def run_review(
             tags=tags,
             now=moment,
         )
+    all_facts = [*facts, *result.facts]
+    ci_cd: CiCdReview | None = None
+    collection = result.collection
+    if any(fact.reader == "github_runs" for fact in active_catalog.facts):
+        ci_reads = Reads()
+        ci_cd = collect_ci_cd(context.session(), repo, window, ci_reads, now=moment)
+        if ci_reads.counts:
+            merged_reads = dict(result.collection.reads)
+            for kind_key, count in ci_reads.counts.items():
+                merged_reads[str(kind_key)] = merged_reads.get(str(kind_key), 0) + count
+            collection = Collection(reads=merged_reads, seconds=result.collection.seconds)
+    history = collect_review_history(
+        repo,
+        window,
+        all_facts,
+        sre,
+        review_root=review_folder(repo, window.id).parent,
+    )
     return ReviewData(
         repo=repo,
         window=window,
-        facts=[*facts, *result.facts],
+        facts=all_facts,
         disagreements=result.disagreements,
-        collection=result.collection,
+        collection=collection,
         readiness=readiness,
         sre=sre,
         self_improvement=self_improvement,
+        ci_cd=ci_cd,
+        history=history,
     )
 
 
