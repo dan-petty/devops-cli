@@ -609,3 +609,197 @@ def test_pr_merge_dry_run_sends_no_write_and_prints_plan(
     assert refuse_requests == []
     assert _gh_calls(process_fake) == []
     assert f"gh pr merge 1 --repo {_HOMELAB} --squash --match-head-commit {_HEAD}" in result.output
+
+
+def test_pr_merge_supports_pr_review_and_discussion_urls_and_rejects_bad_urls(
+    cli: CliRunnerFn,
+    agent_caller: None,
+    config: Callable[..., Any],
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """`--review` supports `#pullrequestreview-` and `#discussion_r` URLs and refuses bad URLs."""
+    del agent_caller
+    config(pr={"merge": {"agent_repositories": [_HOMELAB]}})
+
+    bad = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        "https://example.com/not-a-review",
+        "--dry-run",
+    )
+    assert bad.exit_code != 0
+    assert "Invalid --review" in bad.output
+
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/pulls/1",
+        github_json(_pull_payload(repo=_HOMELAB, number=1, head_sha=_HEAD)),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/commits/{_HEAD}",
+        github_json(_commit_payload(sha=_HEAD)),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/pulls/1/reviews/77",
+        github_json({"id": 77, "body": f"LGTM {_HEAD}", "submitted_at": _REVIEW_AFTER}),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/pulls/comments/88",
+        github_json(
+            {
+                "id": 88,
+                "body": f"Checked {_HEAD}",
+                "created_at": _REVIEW_AFTER,
+                "pull_request_url": f"https://api.github.com/repos/{_HOMELAB}/pulls/99",
+            }
+        ),
+    )
+    expected_merge = [
+        "gh",
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--squash",
+        "--match-head-commit",
+        _HEAD,
+        "--auto",
+    ]
+    process_fake.answer(expected_merge, ProcessAnswer(stdout="Auto-merge enabled\n"))
+
+    ok_review = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        f"https://github.com/{_HOMELAB}/pull/1#pullrequestreview-77",
+        "--auto",
+    )
+    assert ok_review.exit_code == 0, ok_review.output
+
+    forged_discussion = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        f"https://github.com/{_HOMELAB}/pull/1#discussion_r88",
+        "--auto",
+    )
+    assert forged_discussion.exit_code != 0
+    assert "#1" in forged_discussion.output
+
+
+def test_pr_merge_handles_forged_issue_comment_unread_checks_gh_error_and_bad_config(
+    cli: CliRunnerFn,
+    agent_caller: None,
+    config: Callable[..., Any],
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+) -> None:
+    """Covers forged issue_url, unreadable checks, gh merge exit error, and config validation."""
+    del agent_caller
+    from pydantic import ValidationError
+
+    from devops_cli.config.settings import PrMergeConfig
+
+    with pytest.raises(ValidationError, match=r"pr\.merge\.agent_repositories"):
+        PrMergeConfig(agent_repositories=["not-a-repo"])
+
+    config(pr={"merge": {"agent_repositories": [_HOMELAB]}})
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/pulls/1",
+        github_json(_pull_payload(repo=_HOMELAB, number=1, head_sha=_HEAD, body="")),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{_HOMELAB}/issues/comments/999",
+        github_json(_comment_payload(repo=_HOMELAB, item=42, comment_id=999)),
+    )
+    forged = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        f"https://github.com/{_HOMELAB}/pull/1#issuecomment-999",
+        "--auto",
+    )
+    assert forged.exit_code != 0
+    assert "another item" in forged.output
+
+    review_url = _route_valid_merge_reads(github_api, repo=_HOMELAB, number=1)
+    checks_cmd = [
+        "gh",
+        "pr",
+        "checks",
+        "1",
+        "--json",
+        "name,state,bucket,workflow,link",
+        "--repo",
+        _HOMELAB,
+    ]
+    process_fake.answer(checks_cmd, ProcessAnswer(returncode=1, stderr="api unavailable"))
+    unread = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        review_url,
+    )
+    assert unread.exit_code != 0
+    assert "could not be read" in unread.output
+
+    merge_cmd = [
+        "gh",
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--squash",
+        "--match-head-commit",
+        _HEAD,
+        "--auto",
+    ]
+    process_fake.answer(merge_cmd, ProcessAnswer(returncode=1, stderr="merge blocked by ruleset"))
+    gh_err = cli(
+        "pr",
+        "merge",
+        "1",
+        "--repo",
+        _HOMELAB,
+        "--match-head-commit",
+        _HEAD,
+        "--review",
+        review_url,
+        "--auto",
+    )
+    assert gh_err.exit_code == 1
+    assert "merge blocked by ruleset" in gh_err.output
