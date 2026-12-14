@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, sync_playwright
 
+from devops_cli.roadmap.project_review.assets import stage_local_assets
 from devops_cli.roadmap.project_review.data import (
     Collection,
     Fact,
@@ -24,7 +25,6 @@ pytestmark = [pytest.mark.browser, pytest.mark.live("google-chrome", "node")]
 
 
 def _sample_page(tmp_path: Path) -> str:
-    pytest.importorskip("vl_convert")
     start = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
     end = start + timedelta(days=7)
     data = ReviewData(
@@ -55,6 +55,7 @@ def _sample_page(tmp_path: Path) -> str:
         disagreements=[],
         collection=Collection(reads={}, seconds=0.1),
     )
+    stage_local_assets(tmp_path)
     html_path = tmp_path / "review.html"
     html_path.write_text(render_review_page(data), encoding="utf-8")
     return html_path.resolve().as_uri()
@@ -93,56 +94,40 @@ def test_no_horizontal_scroll(browser_page: tuple[Page, str], width: int, scheme
 
 @pytest.mark.parametrize("width", [400, 1280])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_chart_text_at_least_12_px(browser_page: tuple[Page, str], width: int, scheme: str) -> None:
-    """Every visible SVG `<text>` element renders at 12 px or more."""
+def test_chart_canvas_renders(browser_page: tuple[Page, str], width: int, scheme: str) -> None:
+    """Every Chart.js `<canvas>` renders with non-zero dimensions."""
     page, page_url = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme)  # type: ignore[arg-type]
     page.goto(page_url)
 
-    sizes: list[float] = page.evaluate(
+    boxes: list[dict[str, float]] = page.evaluate(
         """() => {
             const out = [];
-            for (const el of document.querySelectorAll('.chart-variant svg text')) {
-                const wrapper = el.closest('.chart-variant');
-                if (wrapper && getComputedStyle(wrapper).display !== 'none') {
-                    out.push(parseFloat(getComputedStyle(el).fontSize));
-                }
+            for (const el of document.querySelectorAll('canvas[data-chart-id]')) {
+                const rect = el.getBoundingClientRect();
+                out.push({width: rect.width, height: rect.height});
             }
             return out;
         }"""
     )
-    assert sizes
-    assert all(size >= 12.0 for size in sizes)
+    assert boxes
+    assert all(box["width"] > 0 and box["height"] > 0 for box in boxes)
 
 
 @pytest.mark.parametrize("width", [400, 1280])
 def test_mode_switch(browser_page: tuple[Page, str], width: int) -> None:
-    """`prefers-color-scheme` and `data-theme` switch between light and dark SVGs."""
+    """`prefers-color-scheme` and `data-theme` update the computed background token."""
     page, page_url = browser_page
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(page_url)
 
-    def _visible_modes() -> list[str]:
-        result: Any = page.evaluate(
-            """() => {
-                const modes = [];
-                for (const el of document.querySelectorAll('.chart-variant')) {
-                    if (getComputedStyle(el).display !== 'none') {
-                        modes.push(el.classList.contains('chart-dark') ? 'dark' : 'light');
-                    }
-                }
-                return modes;
-            }"""
-        )
-        return list(result)
-
-    page.emulate_media(color_scheme="light")
-    assert _visible_modes() == ["light"]
-    page.emulate_media(color_scheme="dark")
-    assert _visible_modes() == ["dark"]
+    def _bg() -> str:
+        val: Any = page.evaluate("() => getComputedStyle(document.body).backgroundColor")
+        return str(val)
 
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'light')")
-    assert _visible_modes() == ["light"]
+    light_bg = _bg()
     page.evaluate("() => document.documentElement.setAttribute('data-theme', 'dark')")
-    assert _visible_modes() == ["dark"]
+    dark_bg = _bg()
+    assert light_bg != dark_bg

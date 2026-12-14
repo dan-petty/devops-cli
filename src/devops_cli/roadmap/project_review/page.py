@@ -1,4 +1,4 @@
-"""Offline static HTML page builder for project review data (#4720)."""
+"""Offline static HTML page builder for project review data with Chart.js visualizations."""
 
 from __future__ import annotations
 
@@ -9,17 +9,38 @@ from typing import Any, Final
 
 from devops_cli.design import ThemeMode
 from devops_cli.design.report import report_css, report_environment
+from devops_cli.roadmap.project_review.assets import (
+    CHART_JS_REL_PATH,
+    REPORT_JS_REL_PATH,
+    asset_href,
+)
 from devops_cli.roadmap.project_review.catalog import Catalog, load_catalog
-from devops_cli.roadmap.project_review.data import Fact, FactStatus, ReviewData
+from devops_cli.roadmap.project_review.data import (
+    Fact,
+    FactStatus,
+    ReviewData,
+    ReviewHistory,
+)
 from devops_cli.roadmap.project_review.figures import (
-    NARROW_WIDTH,
     WIDE_CHART_TYPES,
-    WIDE_WIDTH,
     FigureKind,
     ReviewFigure,
     figure_kind,
-    figure_spec,
-    svg_markup,
+)
+from devops_cli.roadmap.project_review.presentation import (
+    build_ci_cd_context,
+    build_executive_summary,
+    build_kpi_strip,
+    build_metrics_charts,
+    build_sre_context,
+    build_work_breakdown_context,
+    format_delta_pct,
+    format_fact_display,
+    format_number,
+    group_unavailable_facts,
+    human_label,
+    is_detail_only_fact,
+    status_mark_key,
 )
 
 _TEMPLATES_DIR: Final[Path] = Path(__file__).with_name("templates")
@@ -42,6 +63,22 @@ _BUILTIN_SECTION_TITLES: Final[dict[str, str]] = {
     "changes": "Changes",
     "complexity": "Complexity",
 }
+_DEDICATED_FIGURE_IDS: Final[frozenset[str]] = frozenset(
+    {
+        "git.commits",
+        "git.commit_types",
+        "git.net_change",
+        "git.churn",
+        "git.releases",
+        "git.release_tags",
+        "github_runs.main_push_runs",
+        "listing.issues_work",
+        "listing.pulls_work",
+        "listing.work_by_label",
+        "listing.merged_titles",
+        "github.release_list",
+    }
+)
 
 
 def _fact_entity(fact: Fact, catalog: Catalog) -> str:
@@ -220,7 +257,7 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
 
 
 def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[ReviewFigure]:
-    """Return one `ReviewFigure` per OK fact in `data` plus `self_improvement` figures (#5219)."""
+    """Return one `ReviewFigure` per OK fact with `n` in `data` plus `self_improvement` figures."""
     active_catalog = catalog or load_catalog()
     figures: list[ReviewFigure] = []
     for fact in data.facts:
@@ -235,7 +272,7 @@ def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[Re
             ReviewFigure(
                 fact_id=fact.id,
                 section=fact.section,
-                title=fact.id,
+                title=human_label(fact.id),
                 caption=f"{summary} (n={fact.n}, {data.window.id}).",
                 n=fact.n,
                 window=data.window,
@@ -248,83 +285,152 @@ def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[Re
     return figures
 
 
-def _format_fact_value(fact: Fact) -> str:
-    if fact.status is not FactStatus.OK:
-        return fact.reason or fact.status.value
-    text = json.dumps(fact.value, separators=(",", ":"))
-    return text if len(text) <= 80 else f"{text[:77]}..."
-
-
-def _table_columns_and_rows(rows: tuple[dict[str, Any], ...]) -> tuple[list[str], list[list[str]]]:
-    columns: list[str] = []
+def _clean_table_columns_and_rows(
+    rows: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[list[dict[str, Any]]]]:
+    raw_cols: list[str] = []
     for row in rows:
         for key in row:
-            if key not in columns:
-                columns.append(key)
-    table_rows = [[str(row.get(col, "-")) for col in columns] for row in rows]
-    return columns, table_rows
+            if key == "entity":
+                continue
+            if key not in raw_cols:
+                raw_cols.append(key)
+    numeric_flags: list[bool] = []
+    for col in raw_cols:
+        vals = [row.get(col) for row in rows if row.get(col) not in (None, "-")]
+        is_num = bool(vals) and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals
+        )
+        numeric_flags.append(is_num)
+    columns = [
+        {"key": col, "label": human_label(col), "is_num": is_num}
+        for col, is_num in zip(raw_cols, numeric_flags, strict=True)
+    ]
+    formatted_rows: list[list[dict[str, Any]]] = []
+    for row in rows:
+        cells: list[dict[str, Any]] = []
+        for col, is_num in zip(raw_cols, numeric_flags, strict=True):
+            raw = row.get(col, "-")
+            if raw is None or raw == "":
+                text = "-"
+            elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                text = format_number(raw)
+            else:
+                text = str(raw)
+            cells.append({"text": text, "is_num": is_num})
+        formatted_rows.append(cells)
+    return columns, formatted_rows
+
+
+def _figure_chart_spec(figure: ReviewFigure, chart_id: str) -> dict[str, Any] | None:
+    kind = figure_kind(figure.n)
+    is_table = figure.chart_type != "dot_interval" and kind is FigureKind.TABLE
+    if is_table:
+        return None
+    if figure.chart_type == "dot_interval":
+        labels: list[str] = []
+        points: list[dict[str, Any]] = []
+        intervals: list[dict[str, Any]] = []
+        for row in figure.rows:
+            val = row.get("value")
+            low = row.get("ci_low")
+            high = row.get("ci_high")
+            if not (isinstance(val, (int, float)) and not isinstance(val, bool)):
+                continue
+            if not (isinstance(low, (int, float)) and isinstance(high, (int, float))):
+                continue
+            lbl = str(row.get("label", ""))
+            idx = len(labels)
+            labels.append(lbl)
+            points.append({"x": float(val), "y": lbl})
+            intervals.append({"index": idx, "low": float(low), "high": float(high)})
+        if not points:
+            return None
+        return {
+            "id": chart_id,
+            "kind": "dot-interval",
+            "title": figure.title,
+            "caption": figure.caption,
+            "unit": figure.unit,
+            "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
+            "labels": labels,
+            "datasets": [{"label": figure.title, "data": points, "color": "cat1"}],
+            "intervals": intervals,
+        }
+
+    numeric_rows = [
+        row
+        for row in figure.rows
+        if isinstance(row.get("value"), (int, float)) and not isinstance(row.get("value"), bool)
+    ]
+    if len(numeric_rows) < 2 and figure.chart_type != "time-series":
+        return None
+    if figure.chart_type == "time-series":
+        labels = [str(row.get("time") or row.get("label", "")) for row in numeric_rows]
+        return {
+            "id": chart_id,
+            "kind": "line",
+            "title": figure.title,
+            "caption": figure.caption,
+            "unit": figure.unit,
+            "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
+            "labels": labels,
+            "datasets": [
+                {
+                    "label": figure.title,
+                    "data": [float(row["value"]) for row in numeric_rows],
+                    "color": "cat1",
+                    "fill": True,
+                }
+            ],
+        }
+    return {
+        "id": chart_id,
+        "kind": "horizontal-bar",
+        "title": figure.title,
+        "caption": figure.caption,
+        "unit": figure.unit,
+        "valueTitle": f"{human_label(figure.unit)} ({figure.unit})",
+        "labels": [str(row.get("label", "")) for row in numeric_rows[:15]],
+        "datasets": [
+            {
+                "label": figure.title,
+                "data": [float(row["value"]) for row in numeric_rows[:15]],
+                "color": "cat1",
+            }
+        ],
+    }
 
 
 def _render_figure_context(
-    figure: ReviewFigure, index: int, colors: Mapping[str, str]
-) -> dict[str, Any]:
-    kind = figure_kind(figure.n)
-    is_table = figure.chart_type != "dot_interval" and kind is FigureKind.TABLE
-    has_wide = not is_table and figure.chart_type in WIDE_CHART_TYPES
-    narrow_light_svg = ""
-    narrow_dark_svg = ""
-    wide_light_svg = ""
-    wide_dark_svg = ""
-    if not is_table:
-        narrow_spec = figure_spec(figure, width=NARROW_WIDTH, roles=colors)
-        if narrow_spec is None:
-            is_table = True
-            has_wide = False
-        else:
-            narrow_light_svg = svg_markup(
-                narrow_spec, mode="light", title=figure.title, description=figure.caption
-            )
-            narrow_dark_svg = svg_markup(
-                narrow_spec, mode="dark", title=figure.title, description=figure.caption
-            )
-            if has_wide:
-                wide_spec = figure_spec(figure, width=WIDE_WIDTH, roles=colors)
-                if wide_spec is not None:
-                    wide_light_svg = svg_markup(
-                        wide_spec, mode="light", title=figure.title, description=figure.caption
-                    )
-                    wide_dark_svg = svg_markup(
-                        wide_spec, mode="dark", title=figure.title, description=figure.caption
-                    )
-    columns, table_rows = _table_columns_and_rows(figure.rows)
-    return {
-        "index": index,
+    figure: ReviewFigure, section_number: int, fig_index: int
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    chart_id = f"chart-fig-{figure.fact_id.replace('.', '-')}-{fig_index}"
+    spec = _figure_chart_spec(figure, chart_id)
+    columns, table_rows = _clean_table_columns_and_rows(figure.rows)
+    ctx = {
+        "index": f"{section_number}-{fig_index}",
         "fact_id": figure.fact_id,
+        "title": figure.title,
         "caption": figure.caption,
         "n": figure.n,
-        "is_table": is_table,
-        "has_wide": has_wide,
-        "narrow_light_svg": narrow_light_svg,
-        "narrow_dark_svg": narrow_dark_svg,
-        "wide_light_svg": wide_light_svg,
-        "wide_dark_svg": wide_dark_svg,
+        "is_table": spec is None,
+        "has_wide": spec is not None and figure.chart_type in WIDE_CHART_TYPES,
+        "chart_id": chart_id if spec is not None else None,
         "columns": columns,
         "table_rows": table_rows,
     }
+    return ctx, spec
 
 
 def _rows_table(
     title: str, rows: Sequence[Mapping[str, Any]], *, link_fact_id: str | None = None
 ) -> dict[str, Any]:
-    cols: list[str] = []
-    for row in rows:
-        for key in row:
-            if key not in cols:
-                cols.append(key)
+    columns, formatted_rows = _clean_table_columns_and_rows(rows)
     return {
         "title": title,
-        "columns": cols,
-        "rows": [[str(row.get(c, "-")) for c in cols] for row in rows],
+        "columns": columns,
+        "rows": formatted_rows,
         "link_fact_id": link_fact_id,
         "note": None,
     }
@@ -335,10 +441,12 @@ def _self_improvement_subsections(data: ReviewData, number: int) -> list[dict[st
     if si is None:
         return []
     subs: list[dict[str, Any]] = []
+    sub_idx = 0
     if si.expired:
+        sub_idx += 1
         subs.append(
             {
-                "title": f"{number}.1 Window expired",
+                "title": f"{number}.{sub_idx} Window expired",
                 "note": si.expired_reason or "expired",
                 "columns": [],
                 "rows": [],
@@ -347,29 +455,32 @@ def _self_improvement_subsections(data: ReviewData, number: int) -> list[dict[st
         )
     effect_display = [*si.effects, *si.invalid_signal_lines]
     specs: tuple[tuple[str, Sequence[Mapping[str, Any]], str | None, str | None], ...] = (
-        (f"{number}.1 Job grades", si.grades, None, None),
-        (f"{number}.2 Leading failure modes and items", si.failure_modes, None, None),
+        ("Job grades", si.grades, None, None),
+        ("Leading failure modes and items", si.failure_modes, None, None),
         (
-            f"{number}.3 Improvements and their effect",
+            "Improvements and their effect",
             effect_display,
-            f"loop.coverage={si.loop_coverage:.2f}" if si.loop_coverage is not None else None,
+            f"Loop coverage: {si.loop_coverage * 100:.1f}%"
+            if si.loop_coverage is not None
+            else None,
             None,
         ),
-        (f"{number}.4 Tool friction", si.usage_ranked, None, None),
-        (f"{number}.5 Efficiency at job grade 80 or better", si.efficiency_rows, None, None),
-        (f"{number}.6 Model tier candidates", si.tier_candidates, None, None),
-        (f"{number}.7 Configuration and ADR changes", si.config_changes, None, None),
-        (f"{number}.8 Open owner decisions", si.owner_decisions, None, None),
+        ("Tool friction", si.usage_ranked, None, None),
+        ("Efficiency at job grade 80 or better", si.efficiency_rows, None, None),
+        ("Model tier candidates", si.tier_candidates, None, None),
+        ("Configuration and ADR changes", si.config_changes, None, None),
+        ("Open owner decisions", si.owner_decisions, None, None),
         (
-            f"{number}.9 Configuration in force and coverage",
+            "Configuration in force and coverage",
             [*si.config_limits, *si.coverage_rows],
             None,
             "prometheus.runner_jobs_slo2",
         ),
     )
-    for title, rows, note, link_id in specs:
+    for label, rows, note, link_id in specs:
         if rows or note is not None:
-            sub = _rows_table(title, rows, link_fact_id=link_id)
+            sub_idx += 1
+            sub = _rows_table(f"{number}.{sub_idx} {label}", rows, link_fact_id=link_id)
             if note is not None:
                 sub["note"] = note
             subs.append(sub)
@@ -394,56 +505,130 @@ def _section_order(data: ReviewData, catalog: Catalog) -> list[tuple[str, str]]:
     return [(sec_id, titles.get(sec_id, sec_id.replace("_", " ").title())) for sec_id in ordered]
 
 
-def render_review_page(
+def _safe_json_for_script(payload: Any) -> str:
+    """Serialize JSON safely for embedding inside `<script type="application/json">`."""
+    return json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+
+
+def _build_metric_sections(
     data: ReviewData,
+    catalog: Catalog,
+    figures: Sequence[ReviewFigure],
+    history: ReviewHistory | None,
     *,
-    catalog: Catalog | None = None,
-    title: str | None = None,
-    theme: ThemeMode | None = None,
-) -> str:
-    """Render `data` into one static, self-contained HTML page."""
-    active_catalog = catalog or load_catalog()
-    figures = page_figures(data, catalog=active_catalog)
+    start_number: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     figs_by_section: dict[str, list[ReviewFigure]] = {}
     for fig in figures:
+        if fig.fact_id in _DEDICATED_FIGURE_IDS and fig.n < 5:
+            continue
         figs_by_section.setdefault(fig.section, []).append(fig)
 
+    delta_map = {item.fact_id: item for item in history.metric_deltas} if history else {}
     sections: list[dict[str, Any]] = []
-    fig_counter = 0
-    for number, (sec_id, sec_title) in enumerate(_section_order(data, active_catalog), start=1):
+    chart_specs: list[dict[str, Any]] = []
+
+    visible_number = start_number
+    for sec_id, sec_title in _section_order(data, catalog):
         sec_facts = [fact for fact in data.facts if fact.section == sec_id]
-        summary_rows = [
-            {
-                "id": fact.id,
-                "value": _format_fact_value(fact),
-                "unit": fact.unit,
-                "status": fact.status.value,
-                "source": fact.source,
-            }
+        ok_facts = [
+            fact
             for fact in sec_facts
+            if fact.status is FactStatus.OK and not is_detail_only_fact(fact.id)
         ]
+        unavailable_count = sum(1 for f in sec_facts if f.status is not FactStatus.OK)
+        summary_rows: list[dict[str, Any]] = []
+        for fact in ok_facts:
+            val_text, is_num = format_fact_display(fact)
+            delta = delta_map.get(fact.id)
+            delta_info = (
+                format_delta_pct(delta.current, delta.hist_avg)
+                if delta is not None and delta.hist_avg is not None
+                else {"text": "-", "tone": "neutral"}
+            )
+            summary_rows.append(
+                {
+                    "id": fact.id,
+                    "label": human_label(fact.id),
+                    "definition": fact.definition,
+                    "value": val_text,
+                    "is_num": is_num,
+                    "unit": fact.unit,
+                    "delta": delta_info,
+                    "status_mark": status_mark_key(fact.status.value),
+                    "source": fact.source,
+                }
+            )
+        sec_figs = figs_by_section.get(sec_id, ())
+        has_measured = bool(
+            summary_rows
+            or sec_figs
+            or (sec_id == "self_improvement" and data.self_improvement is not None)
+        )
+        number = visible_number if has_measured else 0
         rendered_figs: list[dict[str, Any]] = []
-        for fig in figs_by_section.get(sec_id, ()):
-            fig_counter += 1
-            rendered_figs.append(_render_figure_context(fig, fig_counter, active_catalog.colors))
+        for fig_idx, fig in enumerate(sec_figs, start=1):
+            fig_ctx, spec = _render_figure_context(fig, number, fig_idx)
+            rendered_figs.append(fig_ctx)
+            if spec is not None:
+                chart_specs.append(spec)
         subsections = (
             _self_improvement_subsections(data, number) if sec_id == "self_improvement" else []
         )
+        has_measured = bool(summary_rows or rendered_figs or subsections)
+        if has_measured:
+            visible_number += 1
         sections.append(
             {
                 "number": number,
                 "id": sec_id,
                 "title": sec_title,
                 "summary_rows": summary_rows,
+                "unavailable_count": unavailable_count,
                 "figures": rendered_figs,
                 "subsections": subsections,
+                "has_measured": has_measured,
             }
         )
+    return sections, chart_specs
 
-    ok_count = sum(1 for fact in data.facts if fact.status is FactStatus.OK)
-    page_title = title if title is not None else f"Project review: {data.repo} ({data.window.id})"
+
+def render_review_page(
+    data: ReviewData,
+    *,
+    catalog: Catalog | None = None,
+    title: str | None = None,
+    theme: ThemeMode | None = None,
+    asset_base: str = "assets",
+    history: ReviewHistory | None = None,
+    breadcrumbs: Sequence[Mapping[str, str]] | None = None,
+) -> str:
+    """Render `data` into a presentation-ready static HTML page with Chart.js visualizations."""
+    active_catalog = catalog or load_catalog()
+    active_history = history or data.history
+    facts_by_id = {fact.id: fact for fact in data.facts}
+    figures = page_figures(data, catalog=active_catalog)
+
+    sre_ctx, sre_charts = build_sre_context(data, active_history)
+    ci_ctx, ci_charts = build_ci_cd_context(data, facts_by_id)
+    work_ctx, work_charts = build_work_breakdown_context(data, facts_by_id)
+    metric_delta_rows, metric_charts = build_metrics_charts(data, active_history)
+    kpis = build_kpi_strip(data, facts_by_id, ci_ctx, sre_ctx, active_history)
+    summary = build_executive_summary(data, facts_by_id, ci_ctx, sre_ctx)
+    coverage_groups = group_unavailable_facts(data.facts)
+
+    sections, section_charts = _build_metric_sections(
+        data,
+        active_catalog,
+        figures,
+        active_history,
+        start_number=5,
+    )
+    all_charts = [*sre_charts, *ci_charts, *work_charts, *metric_charts, *section_charts]
+
+    page_title = title if title is not None else f"{data.repo} — Project review ({data.window.id})"
     collection_summary = (
-        ", ".join(f"{kind} {count}" for kind, count in sorted(data.collection.reads.items()))
+        ", ".join(f"{kind}: {count}" for kind, count in sorted(data.collection.reads.items()))
         or "none"
     )
     window_ctx = {
@@ -451,25 +636,52 @@ def render_review_page(
         "kind": data.window.kind.value,
         "start_utc": data.window.start.strftime("%Y-%m-%d %H:%M UTC"),
         "end_utc": data.window.end.strftime("%Y-%m-%d %H:%M UTC"),
+        "base_short": data.window.base_sha[:10],
+        "head_short": data.window.head_sha[:10],
+        "previous_id": data.window.previous_id,
     }
-    summary = (
-        f"Window {data.window.id} recorded {len(data.facts)} facts ({ok_count} ok), "
-        f"{len(figures)} figures, and {len(data.disagreements)} disagreements."
-    )
     narrative_paragraphs = (
         [para.text for para in data.narrative.paragraphs] if data.narrative is not None else []
     )
+    default_breadcrumbs = (
+        list(breadcrumbs)
+        if breadcrumbs is not None
+        else [
+            {"label": "Reports", "href": "../../../../index.html"},
+            {"label": "Project reviews", "href": "../../../index.html"},
+            {"label": data.repo, "href": "../index.html"},
+            {"label": data.window.id, "href": ""},
+        ]
+    )
+
     return (
         report_environment(_TEMPLATES_DIR)
         .get_template(_TEMPLATE_NAME)
         .render(
             title=page_title,
+            repo=data.repo,
             theme=theme,
             css=report_css(),
+            chart_js_src=asset_href(asset_base, CHART_JS_REL_PATH),
+            report_js_src=asset_href(asset_base, REPORT_JS_REL_PATH),
+            charts_json=_safe_json_for_script(all_charts),
+            breadcrumbs=default_breadcrumbs,
             window=window_ctx,
             summary=summary,
+            kpis=kpis,
             narrative_paragraphs=narrative_paragraphs,
+            sre=sre_ctx,
+            sre_charts=sre_charts,
+            ci_cd=ci_ctx,
+            ci_charts=ci_charts,
+            work=work_ctx,
+            work_charts=work_charts,
+            metric_delta_rows=metric_delta_rows,
+            metric_charts=metric_charts,
             sections=sections,
+            disagreements=data.disagreements,
+            coverage_groups=coverage_groups,
             collection_summary=collection_summary,
+            prior_windows=active_history.prior_windows if active_history else [],
         )
     )

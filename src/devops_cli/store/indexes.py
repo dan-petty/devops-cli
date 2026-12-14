@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import html
 import json
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Final
 
+from devops_cli.design.report import report_css
 from devops_cli.store.client import StoreClient
 from devops_cli.store.kinds import (
     ContentKindSpec,
@@ -14,6 +17,41 @@ from devops_cli.store.kinds import (
     index_keys,
     kinds_for_bucket,
 )
+
+_KIND_DISPLAY: Final[dict[str, tuple[str, str]]] = {
+    "project-review": (
+        "Project reviews",
+        "Weekly and periodic engineering reviews covering SRE, CI/CD, metrics, and work breakdown.",
+    ),
+    "project-review-private": (
+        "Project reviews (private)",
+        "Private repository engineering reviews covering SRE, CI/CD, metrics, and work breakdown.",
+    ),
+    "project-review-version": (
+        "Version reviews",
+        "Release-to-release engineering reviews across version tag ranges.",
+    ),
+    "project-review-version-private": (
+        "Version reviews (private)",
+        "Private release-to-release engineering reviews across version tag ranges.",
+    ),
+    "review-window": (
+        "Review windows",
+        "Published standalone window summaries and verification proofs.",
+    ),
+    "study": (
+        "Design studies",
+        "Recorded architecture and operational design studies.",
+    ),
+    "review-session": (
+        "Code review sessions",
+        "Archived AI-assisted code review session artifacts.",
+    ),
+    "gateway-failures": (
+        "Gateway failures",
+        "Captured LLM gateway failure diagnostics.",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -54,6 +92,157 @@ class BucketKindEntry:
         }
 
 
+def _format_size(num_bytes: int) -> str:
+    for unit, step in (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024)):
+        if num_bytes >= step:
+            return f"{num_bytes / step:,.1f}\u00a0{unit}"
+    return f"{num_bytes:,}\u00a0B"
+
+
+def _kind_meta(kind_name: str) -> tuple[str, str]:
+    if kind_name in _KIND_DISPLAY:
+        return _KIND_DISPLAY[kind_name]
+    title = kind_name.replace("-", " ").capitalize()
+    return (title, f"Published {kind_name} artifacts.")
+
+
+def _html_shell(*, title: str, breadcrumbs: Sequence[tuple[str, str]], body: str) -> bytes:
+    escaped_title = html.escape(title)
+    css = report_css()
+    crumb_parts: list[str] = []
+    for idx, (label, href) in enumerate(breadcrumbs):
+        if idx > 0:
+            crumb_parts.append('<span aria-hidden="true">/</span>')
+        if href:
+            crumb_parts.append(f'<a href="{html.escape(href)}">{html.escape(label)}</a>')
+        else:
+            crumb_parts.append(f'<span aria-current="page">{html.escape(label)}</span>')
+    crumb_html = "\n          ".join(crumb_parts)
+    doc = (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '  <meta name="color-scheme" content="light dark">\n'
+        f"  <title>{escaped_title}</title>\n"
+        f"  <style>\n{css}\n  </style>\n"
+        "</head>\n"
+        "<body>\n"
+        '  <main class="report-frame">\n'
+        '    <div class="report-content report-content--wide">\n'
+        '      <header class="report-topbar">\n'
+        '        <nav class="breadcrumb" aria-label="Breadcrumb">\n'
+        f"          {crumb_html}\n"
+        "        </nav>\n"
+        "      </header>\n"
+        f"{body}"
+        "    </div>\n"
+        "  </main>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+    return doc.encode("utf-8")
+
+
+def _project_review_directory_html(
+    spec: ContentKindSpec, entries: Sequence[IndexObjectEntry]
+) -> str:
+    """Group `<owner>/<repo>/<window>/index.html` objects into a human-friendly repo table."""
+    repos_windows: dict[str, dict[str, dict[str, str]]] = defaultdict(lambda: defaultdict(dict))
+    repo_index_href: dict[str, str] = {}
+    for entry in entries:
+        rel = entry.key.removeprefix(spec.prefix)
+        parts = rel.split("/")
+        if len(parts) == 3 and parts[2] == "index.html":
+            repo = f"{parts[0]}/{parts[1]}"
+            repo_index_href[repo] = rel
+        elif len(parts) == 4 and parts[3] in {"index.html", "summary.md", "data.json"}:
+            repo = f"{parts[0]}/{parts[1]}"
+            window_id = parts[2]
+            repos_windows[repo][window_id][parts[3]] = rel
+
+    if not repos_windows:
+        return ""
+
+    rows: list[str] = []
+    for repo in sorted(repos_windows):
+        windows = repos_windows[repo]
+        ordered_windows = sorted(windows, reverse=True)
+        latest_id = ordered_windows[0]
+        latest_files = windows[latest_id]
+        latest_href = latest_files.get("index.html") or latest_files.get("summary.md") or ""
+        repo_cell = (
+            f'<a href="{html.escape(repo_index_href[repo])}"><strong>{html.escape(repo)}</strong></a>'
+            if repo in repo_index_href
+            else f"<strong>{html.escape(repo)}</strong>"
+        )
+        latest_cell = (
+            f'<a href="{html.escape(latest_href)}"><strong>{html.escape(latest_id)}</strong></a>'
+            if latest_href
+            else html.escape(latest_id)
+        )
+        window_links: list[str] = []
+        for win_id in ordered_windows[:6]:
+            files = windows[win_id]
+            target = files.get("index.html")
+            if target:
+                window_links.append(f'<a href="{html.escape(target)}">{html.escape(win_id)}</a>')
+            else:
+                window_links.append(html.escape(win_id))
+        if len(ordered_windows) > 6:
+            window_links.append(f"+{len(ordered_windows) - 6} more")
+        rows.append(
+            "              <tr>\n"
+            f"                <td>{repo_cell}</td>\n"
+            f"                <td>{latest_cell}</td>\n"
+            f'                <td class="num">{len(ordered_windows)}</td>\n'
+            f"                <td>{' · '.join(window_links)}</td>\n"
+            "              </tr>"
+        )
+    return (
+        '      <p class="table-caption" id="published-repos">Table 1. Published project reviews by repository (latest first).</p>\n'
+        '      <div class="scroll-box" tabindex="0" role="region" aria-labelledby="published-repos">\n'
+        "        <table>\n"
+        "          <thead>\n"
+        "            <tr>\n"
+        "              <th>Repository</th>\n"
+        "              <th>Latest review</th>\n"
+        '              <th class="num">Windows</th>\n'
+        "              <th>Recent windows</th>\n"
+        "            </tr>\n"
+        "          </thead>\n"
+        "          <tbody>\n" + "\n".join(rows) + "\n          </tbody>\n"
+        "        </table>\n"
+        "      </div>\n"
+    )
+
+
+def _raw_objects_table_html(spec: ContentKindSpec, entries: Sequence[IndexObjectEntry]) -> str:
+    rows: list[str] = []
+    for entry in entries:
+        rel_href = entry.key.removeprefix(spec.prefix)
+        rows.append(
+            "              <tr>\n"
+            f'                <td><a href="{html.escape(rel_href)}"><code>{html.escape(entry.key)}</code></a></td>\n'
+            f'                <td class="num">{html.escape(_format_size(entry.size))}</td>\n'
+            "              </tr>"
+        )
+    return (
+        '      <div class="scroll-box" tabindex="0" role="region" aria-label="Stored artifacts">\n'
+        "        <table>\n"
+        "          <thead>\n"
+        "            <tr>\n"
+        "              <th>Object key</th>\n"
+        '              <th class="num">Size</th>\n'
+        "            </tr>\n"
+        "          </thead>\n"
+        "          <tbody>\n" + "\n".join(rows) + "\n          </tbody>\n"
+        "        </table>\n"
+        "      </div>\n"
+    )
+
+
 def render_index_json(spec: ContentKindSpec, entries: Sequence[IndexObjectEntry]) -> bytes:
     """Render deterministic `index.json` bytes for one content kind."""
     payload = {
@@ -66,32 +255,40 @@ def render_index_json(spec: ContentKindSpec, entries: Sequence[IndexObjectEntry]
 
 
 def render_index_html(spec: ContentKindSpec, entries: Sequence[IndexObjectEntry]) -> bytes:
-    """Render simple escaped HTML listing all indexed artifacts under `spec`."""
-    title = html.escape(f"devops-cli store: {spec.name}")
-    items = []
-    for entry in entries:
-        rel_href = entry.key.removeprefix(spec.prefix)
-        items.append(
-            f'    <li><a href="{html.escape(rel_href)}">{html.escape(entry.key)}</a>'
-            f" ({entry.size} bytes)</li>"
+    """Render presentation-ready HTML index for all artifacts under `spec`."""
+    kind_title, kind_desc = _kind_meta(spec.name)
+    is_project_review = spec.name.startswith("project-review")
+    grouped = _project_review_directory_html(spec, entries) if is_project_review else ""
+
+    if entries:
+        raw_table = _raw_objects_table_html(spec, entries)
+        if grouped:
+            objects_block = (
+                grouped + '      <details class="coverage-details">\n'
+                f"        <summary>All stored objects ({len(entries)})</summary>\n"
+                + raw_table
+                + "      </details>\n"
+            )
+        else:
+            objects_block = (
+                '      <p class="table-caption" id="stored-objects">Table 1. Published artifacts.</p>\n'
+                + raw_table
+            )
+    else:
+        objects_block = (
+            '      <p class="empty-state">No artifacts have been published here yet.</p>\n'
         )
-    list_body = "\n".join(items)
-    doc = (
-        "<!DOCTYPE html>\n"
-        '<html lang="en">\n'
-        "<head>\n"
-        '  <meta charset="utf-8">\n'
-        f"  <title>{title}</title>\n"
-        "</head>\n"
-        "<body>\n"
-        f"  <h1>{title}</h1>\n"
-        "  <ul>\n"
-        f"{list_body}\n"
-        "  </ul>\n"
-        "</body>\n"
-        "</html>\n"
+
+    body = (
+        f"      <h1>{html.escape(kind_title)}</h1>\n"
+        f'      <p class="report-byline">{html.escape(kind_desc)}</p>\n'
+        f"{objects_block}"
     )
-    return doc.encode("utf-8")
+    return _html_shell(
+        title=f"{kind_title} — devops-cli reports",
+        breadcrumbs=[("Reports", "../index.html"), (kind_title, "")],
+        body=body,
+    )
 
 
 def render_bucket_index_json(bucket: str, entries: Sequence[BucketKindEntry]) -> bytes:
@@ -104,39 +301,39 @@ def render_bucket_index_json(bucket: str, entries: Sequence[BucketKindEntry]) ->
 
 
 def render_bucket_index_html(bucket: str, entries: Sequence[BucketKindEntry]) -> bytes:
-    """Render escaped HTML listing populated content kinds at a bucket root."""
-    title = html.escape(f"devops-cli store: {bucket}")
+    """Render presentation-ready HTML landing page listing populated content kinds at a bucket root."""
     if entries:
-        items = []
+        cards: list[str] = []
         for entry in entries:
-            noun = "object" if entry.object_count == 1 else "objects"
-            items.append(
-                f'    <li><a href="{html.escape(entry.prefix)}">{html.escape(entry.kind)}</a>'
-                f" ({entry.object_count} {noun})</li>"
+            kind_title, kind_desc = _kind_meta(entry.kind)
+            noun = "artifact" if entry.object_count == 1 else "artifacts"
+            cards.append(
+                f'        <a class="index-card" href="{html.escape(entry.prefix)}">\n'
+                f'          <span class="index-card-title">{html.escape(kind_title)}</span>\n'
+                f'          <span class="index-card-meta">{html.escape(kind_desc)}</span>\n'
+                f'          <span class="metric-sub">{html.escape(entry.kind)} · {entry.object_count:,} {noun}</span>\n'
+                "        </a>"
             )
-        body_block = "  <ul>\n" + "\n".join(items) + "\n  </ul>\n"
+        body_block = (
+            '      <section class="index-cards" aria-label="Report collections">\n'
+            + "\n".join(cards)
+            + "\n      </section>\n"
+        )
     else:
-        body_block = "  <p>No reports have been published to this bucket yet.</p>\n"
-    doc = (
-        "<!DOCTYPE html>\n"
-        '<html lang="en">\n'
-        "<head>\n"
-        '  <meta charset="utf-8">\n'
-        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"  <title>{title}</title>\n"
-        "  <style>\n"
-        "    body { font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 40rem; padding: 0 1rem; color: #1f2328; background: #ffffff; }\n"
-        "    a { color: #0969da; }\n"
-        "    @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } a { color: #58a6ff; } }\n"
-        "  </style>\n"
-        "</head>\n"
-        "<body>\n"
-        f"  <h1>{title}</h1>\n"
+        body_block = (
+            '      <p class="empty-state">No reports have been published to this bucket yet.</p>\n'
+        )
+
+    body = (
+        f"      <h1>Engineering reports</h1>\n"
+        f'      <p class="report-byline">Published technical reviews and artifacts in store bucket <code>{html.escape(bucket)}</code>.</p>\n'
         f"{body_block}"
-        "</body>\n"
-        "</html>\n"
     )
-    return doc.encode("utf-8")
+    return _html_shell(
+        title=f"Engineering reports — {bucket}",
+        breadcrumbs=[("Reports", "")],
+        body=body,
+    )
 
 
 def _match_kind_for_key(
@@ -183,6 +380,8 @@ def rebuild_bucket_index(
 
     entries: list[BucketKindEntry] = []
     for kind in bucket_kinds:
+        if not kind.listed_in_bucket_index:
+            continue
         kind_html, _kind_json = index_keys(kind)
         has_kind_index = kind_html in listed_keys or kind.name in active_kind_names
         count = len(keys_by_kind[kind.name])

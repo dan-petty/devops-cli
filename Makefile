@@ -94,3 +94,10 @@ design-tokens:
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-argocd-light.css src/devops_cli/design/hosted/tokens-argocd-dark.css src/devops_cli/design/css/hosted/argocd.css > src/devops_cli/design/hosted/argocd.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-gitea-light.css src/devops_cli/design/hosted/tokens-gitea-dark.css src/devops_cli/design/hosted/tokens-gitea-dark-explicit.css src/devops_cli/design/css/hosted/gitea.css > src/devops_cli/design/hosted/gitea.css
 	cat src/devops_cli/design/tokens-base.css src/devops_cli/design/hosted/tokens-homepage-light.css src/devops_cli/design/hosted/tokens-homepage-dark.css src/devops_cli/design/css/hosted/homepage.css > src/devops_cli/design/hosted/homepage.css
+
+# Vendor Chart.js UMD bundle from pinned package-lock.json into project review package assets.
+.PHONY: review-assets
+review-assets:
+	mkdir -p src/devops_cli/roadmap/project_review/assets/vendor
+	cp node_modules/chart.js/dist/chart.umd.min.js src/devops_cli/roadmap/project_review/assets/vendor/chart.umd.min.js
+	@python3 -c 'from pathlib import Path; p = Path("src/devops_cli/roadmap/project_review/assets/vendor/chart.umd.min.js"); b = p.read_bytes(); p.write_bytes(b if b.endswith(b"\n") else b + b"\n")'

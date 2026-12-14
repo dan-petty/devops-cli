@@ -59,8 +59,20 @@ def test_content_kind_lookup_resolves_buckets_prefixes_visibility_and_immutabili
         "project-review-private",
         "project-review-version",
         "project-review-version-private",
+        "report-assets",
+        "report-assets-private",
         "gateway-failures",
     }
+    assert (
+        resolve_content_kind("report-assets").bucket,
+        resolve_content_kind("report-assets").prefix,
+        resolve_content_kind("report-assets").listed_in_bucket_index,
+    ) == ("reports", "assets/", False)
+    assert (
+        resolve_content_kind("report-assets-private").bucket,
+        resolve_content_kind("report-assets-private").prefix,
+        resolve_content_kind("report-assets-private").listed_in_bucket_index,
+    ) == ("reports-private", "assets/", False)
     assert (
         resolve_content_kind("project-review").bucket,
         resolve_content_kind("project-review").prefix,
@@ -189,11 +201,13 @@ def test_bucket_index_helpers_and_rebuild_writes_root_index_with_populated_kinds
     """Rebuilding a kind index also writes bucket-root index.html/index.json for populated kinds only."""
     assert bucket_index_keys() == ("index.html", "index.json")
     assert [spec.name for spec in kinds_for_bucket("reports")] == [
+        "report-assets",
         "project-review",
         "project-review-version",
         "review-window",
     ]
     assert [spec.name for spec in kinds_for_bucket("reports-private")] == [
+        "report-assets-private",
         "gateway-failures",
         "project-review-private",
         "project-review-version-private",

@@ -353,6 +353,147 @@ class SelfImprovementReview(BaseModel):
     )
 
 
+class CiWorkflowStat(BaseModel):
+    """Per-workflow CI/CD success and duration stats vs. the historical baseline."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(description="GitHub Actions workflow display name.")
+    runs: int = Field(default=0, description="Completed runs in the current window.")
+    succeeded: int = Field(default=0, description="Successful runs in the current window.")
+    failed: int = Field(default=0, description="Failed or timed-out runs in the current window.")
+    cancelled: int = Field(default=0, description="Cancelled runs in the current window.")
+    success_rate: float | None = Field(default=None, description="Window success ratio in [0, 1].")
+    avg_duration_s: float | None = Field(default=None, description="Window mean duration (s).")
+    median_duration_s: float | None = Field(default=None, description="Window median duration (s).")
+    hist_runs: int = Field(default=0, description="Completed runs in the historical baseline.")
+    hist_success_rate: float | None = Field(
+        default=None, description="Historical baseline success ratio in [0, 1]."
+    )
+    hist_avg_duration_s: float | None = Field(
+        default=None, description="Historical baseline mean duration (s)."
+    )
+
+
+class CiDailyPoint(BaseModel):
+    """One UTC calendar day of CI/CD run counts, success rate, and mean duration."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    date: str = Field(description="UTC date `YYYY-MM-DD`.")
+    runs: int = Field(default=0, description="Completed runs on this date.")
+    succeeded: int = Field(default=0, description="Successful runs on this date.")
+    failed: int = Field(default=0, description="Failed or timed-out runs on this date.")
+    success_rate: float | None = Field(default=None, description="Daily success ratio in [0, 1].")
+    avg_duration_s: float | None = Field(default=None, description="Daily mean duration (s).")
+
+
+class CiCdReview(BaseModel):
+    """CI/CD workflow success and duration compared against a trailing historical baseline."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    total_runs: int = Field(default=0, description="Completed runs in the review window.")
+    succeeded: int = Field(default=0, description="Successful runs in the review window.")
+    failed: int = Field(default=0, description="Failed or timed-out runs in the review window.")
+    cancelled: int = Field(default=0, description="Cancelled runs in the review window.")
+    success_rate: float | None = Field(default=None, description="Window success ratio in [0, 1].")
+    avg_duration_s: float | None = Field(default=None, description="Window mean duration (s).")
+    median_duration_s: float | None = Field(default=None, description="Window median duration (s).")
+    p95_duration_s: float | None = Field(default=None, description="Window p95 duration (s).")
+    hist_days: int = Field(default=28, description="Trailing historical baseline span in days.")
+    hist_total_runs: int = Field(default=0, description="Completed runs in the baseline span.")
+    hist_success_rate: float | None = Field(
+        default=None, description="Historical baseline success ratio in [0, 1]."
+    )
+    hist_avg_duration_s: float | None = Field(
+        default=None, description="Historical baseline mean duration (s)."
+    )
+    hist_median_duration_s: float | None = Field(
+        default=None, description="Historical baseline median duration (s)."
+    )
+    workflows: list[CiWorkflowStat] = Field(
+        default_factory=list, description="Per-workflow breakdown sorted by run volume."
+    )
+    daily: list[CiDailyPoint] = Field(
+        default_factory=list, description="Daily CI/CD trend across the review window."
+    )
+    status: FactStatus = Field(default=FactStatus.OK, description="Collection status.")
+    reason: str = Field(default="", description="Reason when collection was skipped or errored.")
+
+
+class SloHistoryDelta(BaseModel):
+    """Comparison of one SLO against the previous window and historical average."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    slo: str = Field(description="SLO identifier (`<service>/<name>`).")
+    service: str = Field(description="Service name.")
+    name: str = Field(description="SLO name.")
+    objective: float = Field(description="SLO objective ratio in (0, 1].")
+    current_sli: float | None = Field(default=None, description="Current window SLI ratio.")
+    prev_sli: float | None = Field(default=None, description="Previous window SLI ratio.")
+    hist_avg_sli: float | None = Field(default=None, description="Historical average SLI ratio.")
+    current_budget_left: float | None = Field(default=None, description="Current budget left.")
+    prev_budget_left: float | None = Field(default=None, description="Previous budget left.")
+    hist_avg_budget_left: float | None = Field(
+        default=None, description="Historical average budget left."
+    )
+    current_burn_rate: float | None = Field(default=None, description="Current burn rate.")
+    prev_burn_rate: float | None = Field(default=None, description="Previous burn rate.")
+    hist_avg_burn_rate: float | None = Field(
+        default=None, description="Historical average burn rate."
+    )
+    current_status: str = Field(default="", description="Current SLO status.")
+    prev_status: str = Field(default="", description="Previous SLO status.")
+
+
+class MetricTrendPoint(BaseModel):
+    """One window point in a multi-window metric series."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    window_id: str = Field(description="Review window identifier.")
+    value: float = Field(description="Numeric metric value in that window.")
+
+
+class MetricHistoryDelta(BaseModel):
+    """Comparison of one numeric metric against the previous window and historical average."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    fact_id: str = Field(description="Fact identifier.")
+    section: str = Field(description="Report section identifier.")
+    unit: str = Field(description="Metric unit.")
+    current: float = Field(description="Current window numeric value.")
+    previous: float | None = Field(default=None, description="Previous window numeric value.")
+    hist_avg: float | None = Field(
+        default=None, description="Historical average across prior windows."
+    )
+    series: list[MetricTrendPoint] = Field(
+        default_factory=list, description="Chronological multi-window series ending at current."
+    )
+
+
+class ReviewHistory(BaseModel):
+    """Historical comparison computed from prior review windows for the same repository."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    prior_windows: list[str] = Field(
+        default_factory=list, description="Prior window IDs included in the historical baseline."
+    )
+    previous_window_id: str | None = Field(
+        default=None, description="Most recent prior window ID before this window."
+    )
+    sre_deltas: list[SloHistoryDelta] = Field(
+        default_factory=list, description="SLO changes vs. previous window and historical average."
+    )
+    metric_deltas: list[MetricHistoryDelta] = Field(
+        default_factory=list, description="Key metric changes vs. previous and historical average."
+    )
+
+
 class ReviewData(BaseModel):
     """The contents of `data.json`."""
 
@@ -388,6 +529,14 @@ class ReviewData(BaseModel):
     self_improvement: SelfImprovementReview | None = Field(
         default=None,
         description="Self-improvement grades, fix effects, friction, owner decisions, and limits (#5219).",
+    )
+    ci_cd: CiCdReview | None = Field(
+        default=None,
+        description="CI/CD workflow success and duration compared against a historical baseline.",
+    )
+    history: ReviewHistory | None = Field(
+        default=None,
+        description="SRE and metric deltas compared against prior review windows.",
     )
 
 

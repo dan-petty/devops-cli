@@ -1,8 +1,23 @@
+{%- macro status_mark(state, label="") -%}
+{%- set display = label if label else state -%}
+{%- if state == "OK" -%}
+<span class="status-mark status-ok"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.5 7 10.5 11 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>{{ display }}</span></span>
+{%- elif state == "Warn" -%}
+<span class="status-mark status-warn"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 15,14 1,14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><line x1="8" y1="6" x2="8" y2="10" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="12" r="0.8" fill="currentColor"/></svg><span>{{ display }}</span></span>
+{%- elif state == "Fail" -%}
+<span class="status-mark status-fail"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="5,1.5 11,1.5 14.5,5 14.5,11 11,14.5 5,14.5 1.5,11 1.5,5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 6 10 10M10 6 6 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>{{ display }}</span></span>
+{%- elif state == "Info" -%}
+<span class="status-mark status-info"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="8" y1="7" x2="8" y2="11.5" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="4.8" r="0.8" fill="currentColor"/></svg><span>{{ display }}</span></span>
+{%- else -%}
+{{ display }}
+{%- endif -%}
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>{{ title }}</title>
   <style>
 {{ css | safe }}
@@ -10,75 +25,6 @@
 .report-frame {
   padding-inline: max(var(--size-gutter), env(safe-area-inset-left))
     max(var(--size-gutter), env(safe-area-inset-right));
-}
-
-figure svg {
-  min-width: 0;
-  max-width: 100%;
-  height: auto;
-}
-
-.chart-variant {
-  display: none;
-}
-
-.chart-narrow.chart-light {
-  display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .chart-narrow.chart-light {
-    display: none;
-  }
-  :root:not([data-theme="light"]) .chart-narrow.chart-dark {
-    display: block;
-  }
-}
-
-:root[data-theme="dark"] .chart-narrow.chart-light {
-  display: none;
-}
-
-:root[data-theme="dark"] .chart-narrow.chart-dark {
-  display: block;
-}
-
-:root[data-theme="light"] .chart-narrow.chart-dark {
-  display: none;
-}
-
-:root[data-theme="light"] .chart-narrow.chart-light {
-  display: block;
-}
-
-@media (min-width: 40rem) {
-  figure.has-wide .chart-narrow {
-    display: none;
-  }
-  figure.has-wide .chart-wide.chart-light {
-    display: block;
-  }
-  :root[data-theme="dark"] figure.has-wide .chart-wide.chart-light {
-    display: none;
-  }
-  :root[data-theme="dark"] figure.has-wide .chart-wide.chart-dark {
-    display: block;
-  }
-  :root[data-theme="light"] figure.has-wide .chart-wide.chart-dark {
-    display: none;
-  }
-  :root[data-theme="light"] figure.has-wide .chart-wide.chart-light {
-    display: block;
-  }
-}
-
-@media (min-width: 40rem) and (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) figure.has-wide .chart-wide.chart-light {
-    display: none;
-  }
-  :root:not([data-theme="light"]) figure.has-wide .chart-wide.chart-dark {
-    display: block;
-  }
 }
 
 details.figure-table {
@@ -95,11 +41,48 @@ details.figure-table summary {
 </head>
 <body>
   <main class="report-frame">
-    <div class="report-content">
-      <h1>{{ title }}</h1>
-      <p class="report-byline">{{ window.kind }} {{ window.id }} · {{ window.start_utc }} to {{ window.end_utc }}</p>
+    <div class="report-content report-content--wide">
+      <header class="report-topbar">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          {% for crumb in breadcrumbs %}
+            {% if not loop.first %}<span aria-hidden="true">/</span>{% endif %}
+            {% if crumb.href %}
+              <a href="{{ crumb.href }}">{{ crumb.label }}</a>
+            {% else %}
+              <span aria-current="page">{{ crumb.label }}</span>
+            {% endif %}
+          {% endfor %}
+        </nav>
+        <div class="theme-switcher" role="group" aria-label="Color theme">
+          <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true">System</button>
+          <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        </div>
+      </header>
 
-      <section class="report-summary" aria-label="Summary">
+      <h1>{{ title }}</h1>
+      <p class="report-byline">
+        {{ window.kind | capitalize }} {{ window.id }}
+        · {{ window.start_utc }} to {{ window.end_utc }}
+        · Commits <code>{{ window.base_short }}..{{ window.head_short }}</code>
+        {% if prior_windows %}· Baseline: {{ prior_windows | length }} prior window{% if prior_windows | length != 1 %}s{% endif %}{% endif %}
+      </p>
+
+      <nav class="section-nav" aria-label="Report sections">
+        <a href="#sre">1. SRE &amp; reliability</a>
+        <a href="#ci-cd">2. CI/CD performance</a>
+        <a href="#work-breakdown">3. Work breakdown</a>
+        <a href="#metrics">4. Metrics &amp; trends</a>
+        {% for section in sections %}
+          {% if section.has_measured %}
+          <a href="#{{ section.id }}">{{ section.number }}. {{ section.title }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if disagreements %}<a href="#disagreements">Disagreements</a>{% endif %}
+        <a href="#method-and-data">Coverage &amp; method</a>
+      </nav>
+
+      <section class="report-summary" aria-label="Executive summary">
         <p>{{ summary }}</p>
       </section>
 
@@ -111,19 +94,492 @@ details.figure-table summary {
       </section>
       {% endif %}
 
+      <section class="kpi-grid" aria-label="Headline indicators">
+        {% for kpi in kpis %}
+        <div class="kpi-card">
+          <span class="kpi-label">{{ kpi.label }}</span>
+          <span class="kpi-value">{{ kpi.value }}</span>
+          <div class="kpi-meta">
+            {{ status_mark(kpi.status) }}
+            <span class="delta-{{ kpi.delta.tone }}">{{ kpi.delta.text }}</span>
+          </div>
+        </div>
+        {% endfor %}
+      </section>
+
+      {# ── 1. SRE & reliability changes ─────────────────────────────────────── #}
+      <section id="sre">
+        <h2>1. SRE and reliability changes</h2>
+        {% if sre.slo_tiles %}
+        <div class="slo-band" role="region" aria-label="SLO summary tiles">
+          {% for tile in sre.slo_tiles %}
+          <div class="slo-tile">
+            <span class="slo-label">{{ tile.label }}</span>
+            <span class="slo-value">{{ tile.value }}</span>
+            {{ status_mark(tile.status) }}
+            <span class="metric-sub">{{ tile.sub }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if sre_charts %}
+        <div class="chart-grid">
+          {% for chart in sre_charts %}
+          <figure class="chart-card" data-chart-figure="{{ chart.id }}">
+            <p class="chart-title">{{ chart.title }}</p>
+            <div class="chart-canvas-wrap">
+              <canvas data-chart-id="{{ chart.id }}" role="img" aria-label="{{ chart.title }}"></canvas>
+              <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+            </div>
+            <figcaption>Figure 1-{{ loop.index }}. {{ chart.caption }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if sre.slo_rows %}
+        <p class="table-caption" id="table-sre-slos">Table 1-1. SLO attainment, error budget remaining, and burn rate ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-slos">
+          <table>
+            <thead>
+              <tr>
+                <th>SLO</th>
+                <th class="num">Objective</th>
+                <th class="num">Current SLI</th>
+                <th class="num">Historical avg</th>
+                <th class="num">SLI change</th>
+                <th class="num">Budget left</th>
+                <th class="num">Burn rate</th>
+                <th class="num">Events</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in sre.slo_rows %}
+              <tr>
+                <td><code>{{ row.slo }}</code></td>
+                <td class="num">{{ row.objective }}</td>
+                <td class="num">{{ row.sli }}</td>
+                <td class="num">{{ row.hist_sli }}</td>
+                <td class="num"><span class="delta-{{ row.sli_delta.tone }}">{{ row.sli_delta.text }}</span></td>
+                <td class="num">{{ row.budget_left }}</td>
+                <td class="num">{{ row.burn_rate }}</td>
+                <td class="num">{{ row.events }}</td>
+                <td>{{ status_mark(row.status_mark, row.status) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% elif not sre.incident and not sre.readiness_rows %}
+        <p class="empty-state">No Sloth SLO metrics or SRE incidents were recorded for this window. Configure Prometheus and Sloth SLO specs to track reliability changes over time.</p>
+        {% endif %}
+
+        {% if sre.incident %}
+        <h3>Postmortem summary</h3>
+        <p>{{ sre.incident.summary }}</p>
+        {% if sre.incident.root_cause %}
+        <p><strong>Root cause:</strong> {{ sre.incident.root_cause }}</p>
+        {% endif %}
+        {% if sre.incident.timeline %}
+        <p class="table-caption" id="table-sre-timeline">Table 1-2. Incident timeline (UTC).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-timeline">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Source</th>
+                <th>Event</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for entry in sre.incident.timeline %}
+              <tr>
+                <td class="num"><code>{{ entry.time_utc }}</code></td>
+                <td>{{ entry.source }}</td>
+                <td>{{ entry.event }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% if sre.incident.action_items %}
+        <p class="table-caption" id="table-sre-actions">Table 1-3. Postmortem action items.</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-actions">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Type</th>
+                <th>Owner role</th>
+                <th>Issue</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in sre.incident.action_items %}
+              <tr>
+                <td>{{ item.item }}</td>
+                <td>{{ item.type }}</td>
+                <td>{{ item.owner_role }}</td>
+                <td>{{ item.issue }}</td>
+                <td>{{ item.state }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% endif %}
+
+        {% if sre.readiness_rows %}
+        <h3>Production readiness across repositories</h3>
+        <p class="table-caption" id="table-sre-readiness">Table 1-4. Repository production readiness checks ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-readiness">
+          <table>
+            <thead>
+              <tr>
+                <th>Repository</th>
+                <th class="num">Met</th>
+                <th class="num">Not met</th>
+                <th class="num">Not readable</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in sre.readiness_rows %}
+              <tr>
+                <td>
+                  <code>{{ r.repo }}</code>
+                  {% if r.not_met_items %}
+                  <details class="figure-table">
+                    <summary>Unmet checks ({{ r.not_met }})</summary>
+                    <ul>
+                      {% for item in r.not_met_items %}
+                      <li>{{ item }}</li>
+                      {% endfor %}
+                    </ul>
+                  </details>
+                  {% endif %}
+                </td>
+                <td class="num">{{ r.met }}</td>
+                <td class="num">{{ r.not_met }}</td>
+                <td class="num">{{ r.not_readable }}</td>
+                <td>{{ status_mark(r.status_mark) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </section>
+
+      {# ── 2. CI/CD success and duration vs. historical average ─────────────── #}
+      <section id="ci-cd">
+        <h2>2. CI/CD success and duration vs. historical average</h2>
+        {% if ci_cd.has_data %}
+        <div class="slo-band" role="region" aria-label="CI/CD headline metrics">
+          <div class="slo-tile">
+            <span class="slo-label">Completed runs</span>
+            <span class="slo-value">{{ ci_cd.total_runs }}</span>
+            {{ status_mark(ci_cd.status_mark) }}
+            <span class="metric-sub">{{ ci_cd.succeeded }} passed · {{ ci_cd.failed }} failed · {{ ci_cd.cancelled }} cancelled</span>
+          </div>
+          <div class="slo-tile">
+            <span class="slo-label">Success rate</span>
+            <span class="slo-value">{{ ci_cd.success_rate_text }}</span>
+            <span class="delta-{{ ci_cd.rate_delta.tone }}">{{ ci_cd.rate_delta.text }}</span>
+            <span class="metric-sub">Historical avg: {{ ci_cd.hist_success_rate_text }}</span>
+          </div>
+          <div class="slo-tile">
+            <span class="slo-label">Mean duration</span>
+            <span class="slo-value">{{ ci_cd.avg_duration_text }}</span>
+            <span class="delta-{{ ci_cd.duration_delta.tone }}">{{ ci_cd.duration_delta.text }}</span>
+            <span class="metric-sub">Historical avg: {{ ci_cd.hist_avg_duration_text }}</span>
+          </div>
+          <div class="slo-tile">
+            <span class="slo-label">Median / p95 duration</span>
+            <span class="slo-value">{{ ci_cd.median_duration_text }}</span>
+            <span class="metric-sub">p95: {{ ci_cd.p95_duration_text }}</span>
+          </div>
+        </div>
+        <p class="report-byline">{{ ci_cd.source_note }}</p>
+
+        {% if ci_charts %}
+        <div class="chart-grid{% if ci_charts | length >= 2 %} chart-grid--two{% endif %}">
+          {% for chart in ci_charts %}
+          <figure class="chart-card" data-chart-figure="{{ chart.id }}">
+            <p class="chart-title">{{ chart.title }}</p>
+            <div class="chart-canvas-wrap">
+              <canvas data-chart-id="{{ chart.id }}" role="img" aria-label="{{ chart.title }}"></canvas>
+              <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+            </div>
+            <figcaption>Figure 2-{{ loop.index }}. {{ chart.caption }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if ci_cd.workflows %}
+        <p class="table-caption" id="table-ci-workflows">Table 2-1. CI/CD workflows compared with the trailing {{ ci_cd.hist_days }}-day baseline ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-ci-workflows">
+          <table>
+            <thead>
+              <tr>
+                <th>Workflow</th>
+                <th class="num">Runs</th>
+                <th class="num">Passed</th>
+                <th class="num">Failed</th>
+                <th class="num">Success rate</th>
+                <th class="num">Hist. rate</th>
+                <th class="num">Rate delta</th>
+                <th class="num">Mean time</th>
+                <th class="num">Hist. time</th>
+                <th class="num">Time delta</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for wf in ci_cd.workflows %}
+              <tr>
+                <td>{{ wf.name }}</td>
+                <td class="num">{{ wf.runs }}</td>
+                <td class="num">{{ wf.succeeded }}</td>
+                <td class="num">{{ wf.failed }}</td>
+                <td class="num">{{ wf.success_rate }}</td>
+                <td class="num">{{ wf.hist_success_rate }}</td>
+                <td class="num"><span class="delta-{{ wf.rate_delta.tone }}">{{ wf.rate_delta.text }}</span></td>
+                <td class="num">{{ wf.avg_duration }}</td>
+                <td class="num">{{ wf.hist_avg_duration }}</td>
+                <td class="num"><span class="delta-{{ wf.dur_delta.tone }}">{{ wf.dur_delta.text }}</span></td>
+                <td>{{ status_mark(wf.status_mark) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+        {% else %}
+        <p class="empty-state">{{ ci_cd.source_note }}</p>
+        {% endif %}
+      </section>
+
+      {# ── 3. Work breakdown by issue, release, and label values ────────────── #}
+      <section id="work-breakdown">
+        <h2>3. Work breakdown by issue, release, and label</h2>
+
+        {% if work_charts %}
+        <div class="chart-grid{% if work_charts | length >= 2 %} chart-grid--two{% endif %}">
+          {% for chart in work_charts %}
+          <figure class="chart-card" data-chart-figure="{{ chart.id }}">
+            <p class="chart-title">{{ chart.title }}</p>
+            <div class="chart-canvas-wrap">
+              <canvas data-chart-id="{{ chart.id }}" role="img" aria-label="{{ chart.title }}"></canvas>
+              <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the tables below.</p>
+            </div>
+            <figcaption>Figure 3-{{ loop.index }}. {{ chart.caption }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <h3>3.1 Releases</h3>
+        {% if work.releases %}
+        <p class="table-caption" id="table-work-releases">Table 3-1. Releases shipped in {{ window.id }}.</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-work-releases">
+          <table>
+            <thead>
+              <tr>
+                <th>Tag</th>
+                <th>Title</th>
+                <th>Date (UTC)</th>
+                <th>Type</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rel in work.releases %}
+              <tr>
+                <td><code>{{ rel.tag }}</code></td>
+                <td>{{ rel.name }}</td>
+                <td class="num">{{ rel.date or "-" }}</td>
+                <td>{{ "Pre-release" if rel.prerelease else "Release" }}</td>
+                <td>{{ rel.source }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="empty-state">No releases or version tags were cut during {{ window.id }}.</p>
+        {% endif %}
+
+        <h3>3.2 Breakdown by label value</h3>
+        {% if work.label_rows %}
+        <p class="table-caption" id="table-work-labels">Table 3-2. Active issues and merged pull requests grouped by label value ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-work-labels">
+          <table>
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Family</th>
+                <th class="num">Issues closed</th>
+                <th class="num">PRs merged</th>
+                <th class="num">Issues opened</th>
+                <th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in work.label_rows %}
+              <tr>
+                <td><button type="button" class="label-pill" data-filter-label-pill="{{ row.label }}">{{ row.label }}</button></td>
+                <td>{{ row.family }}</td>
+                <td class="num">{{ row.issues_closed }}</td>
+                <td class="num">{{ row.pulls_merged }}</td>
+                <td class="num">{{ row.issues_opened }}</td>
+                <td class="num">{{ row.total }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="empty-state">No labeled issues or merged pull requests were recorded in {{ window.id }}.</p>
+        {% endif %}
+
+        <h3>3.3 Issues and merged pull requests</h3>
+        {% if work.work_items %}
+        <div class="filter-bar" role="region" aria-label="Filter work items">
+          <label for="work-filter-search">Search</label>
+          <input id="work-filter-search" type="search" placeholder="Filter by title, number, or label">
+          <label for="work-filter-kind">Kind</label>
+          <select id="work-filter-kind">
+            <option value="all">All items</option>
+            <option value="issue">Issues</option>
+            <option value="pull">Pull requests</option>
+          </select>
+          {% if work.all_labels %}
+          <label for="work-filter-label">Label</label>
+          <select id="work-filter-label">
+            <option value="all">All labels</option>
+            {% for lbl in work.all_labels %}
+            <option value="{{ lbl }}">{{ lbl }}</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+          <span class="filter-count" id="work-filter-count">Showing {{ work.work_items | length }} of {{ work.work_items | length }} items</span>
+        </div>
+        <p class="table-caption" id="table-work-items">Table 3-3. Issues opened or closed and pull requests merged ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-work-items">
+          <table>
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Kind</th>
+                <th>Title</th>
+                <th>Outcome</th>
+                <th>Labels</th>
+                <th>Milestone</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in work.work_items %}
+              <tr data-work-item data-work-kind="{{ item.kind }}" data-work-labels="{{ item.labels | join('|') }}">
+                <td class="num"><code>{{ item.number }}</code></td>
+                <td>{{ item.kind_label }}</td>
+                <td>{{ item.title }}</td>
+                <td>{{ status_mark(item.status_mark, item.outcome) }}</td>
+                <td>
+                  <div class="label-pills">
+                    {% for lbl in item.labels %}
+                    <span class="label-pill">{{ lbl }}</span>
+                    {% else %}
+                    -
+                    {% endfor %}
+                  </div>
+                </td>
+                <td>{{ item.milestone }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="empty-state">No issues or merged pull requests were recorded during {{ window.id }}.</p>
+        {% endif %}
+      </section>
+
+      {# ── 4. Metrics & historical trends ───────────────────────────────────── #}
+      <section id="metrics">
+        <h2>4. Metrics and historical comparison</h2>
+        {% if metric_charts %}
+        <div class="chart-grid{% if metric_charts | length >= 2 %} chart-grid--two{% endif %}">
+          {% for chart in metric_charts %}
+          <figure class="chart-card" data-chart-figure="{{ chart.id }}">
+            <p class="chart-title">{{ chart.title }}</p>
+            <div class="chart-canvas-wrap">
+              <canvas data-chart-id="{{ chart.id }}" role="img" aria-label="{{ chart.title }}"></canvas>
+              <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+            </div>
+            <figcaption>Figure 4-{{ loop.index }}. {{ chart.caption }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if metric_delta_rows %}
+        <p class="table-caption" id="table-metric-deltas">Table 4-1. Measured metrics compared against previous window and historical average ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-metric-deltas">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>Section</th>
+                <th class="num">Current</th>
+                <th class="num">Previous</th>
+                <th class="num">Historical avg</th>
+                <th>Unit</th>
+                <th class="num">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in metric_delta_rows %}
+              <tr>
+                <td>{{ row.label }}</td>
+                <td>{{ row.section }}</td>
+                <td class="num">{{ row.current }}</td>
+                <td class="num">{{ row.previous }}</td>
+                <td class="num">{{ row.hist_avg }}</td>
+                <td>{{ row.unit }}</td>
+                <td class="num"><span class="delta-{{ row.delta.tone }}">{{ row.delta.text }}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="empty-state">No prior review windows are stored locally yet for multi-window metric deltas. Subsequent weekly reviews automatically compare against up to 8 prior windows.</p>
+        {% endif %}
+      </section>
+
+      {# ── Detailed measured catalog sections ───────────────────────────────── #}
       {% for section in sections %}
       <section id="{{ section.id }}">
+        {% if section.has_measured %}
         <h2>{{ section.number }}. {{ section.title }}</h2>
         {% if section.summary_rows %}
         {% set table_id = "summary-table-" ~ section.number %}
-        <p class="table-caption" id="{{ table_id }}">Table {{ section.number }}-1. {{ section.title }} summary ({{ window.id }}).</p>
+        <p class="table-caption" id="{{ table_id }}">Table {{ section.number }}-1. {{ section.title }} measured metrics ({{ window.id }}).</p>
         <div class="scroll-box" tabindex="0" role="region" aria-labelledby="{{ table_id }}">
           <table>
             <thead>
               <tr>
-                <th>Fact</th>
+                <th>Metric</th>
                 <th class="num">Value</th>
                 <th>Unit</th>
+                <th class="num">Vs. historical avg</th>
                 <th>Status</th>
                 <th>Source</th>
               </tr>
@@ -131,10 +587,14 @@ details.figure-table summary {
             <tbody>
               {% for row in section.summary_rows %}
               <tr id="fact-{{ row.id | replace('.', '-') }}">
-                <td>{{ row.id }}</td>
-                <td class="num">{{ row.value }}</td>
+                <td>
+                  <strong>{{ row.label }}</strong>
+                  <span class="metric-sub">{{ row.definition }} (<code>{{ row.id }}</code>)</span>
+                </td>
+                <td{% if row.is_num %} class="num"{% endif %}>{{ row.value }}</td>
                 <td>{{ row.unit }}</td>
-                <td>{{ row.status }}</td>
+                <td class="num"><span class="delta-{{ row.delta.tone }}">{{ row.delta.text }}</span></td>
+                <td>{{ status_mark(row.status_mark) }}</td>
                 <td>{{ row.source }}</td>
               </tr>
               {% endfor %}
@@ -144,14 +604,13 @@ details.figure-table summary {
         {% endif %}
 
         {% for fig in section.figures %}
-        <figure data-fact-id="{{ fig.fact_id }}"{% if fig.has_wide %} class="has-wide"{% endif %}>
-          {% if not fig.is_table %}
-          <div class="chart-variant chart-narrow chart-light">{{ fig.narrow_light_svg | safe }}</div>
-          <div class="chart-variant chart-narrow chart-dark">{{ fig.narrow_dark_svg | safe }}</div>
-          {% if fig.has_wide %}
-          <div class="chart-variant chart-wide chart-light">{{ fig.wide_light_svg | safe }}</div>
-          <div class="chart-variant chart-wide chart-dark">{{ fig.wide_dark_svg | safe }}</div>
-          {% endif %}
+        <figure class="chart-card" data-fact-id="{{ fig.fact_id }}"{% if fig.has_wide %} data-wide="true"{% endif %}>
+          {% if not fig.is_table and fig.chart_id %}
+          <p class="chart-title">{{ fig.title }}</p>
+          <div class="chart-canvas-wrap">
+            <canvas data-chart-id="{{ fig.chart_id }}" role="img" aria-label="{{ fig.title }}"></canvas>
+            <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+          </div>
           {% endif %}
           <figcaption>Figure {{ fig.index }}. {{ fig.caption }}</figcaption>
           <details class="figure-table">
@@ -161,7 +620,7 @@ details.figure-table summary {
                 <thead>
                   <tr>
                     {% for col in fig.columns %}
-                    <th>{{ col }}</th>
+                    <th{% if col.is_num %} class="num"{% endif %}>{{ col.label }}</th>
                     {% endfor %}
                   </tr>
                 </thead>
@@ -169,7 +628,7 @@ details.figure-table summary {
                   {% for trow in fig.table_rows %}
                   <tr>
                     {% for cell in trow %}
-                    <td>{{ cell }}</td>
+                    <td{% if cell.is_num %} class="num"{% endif %}>{{ cell.text }}</td>
                     {% endfor %}
                   </tr>
                   {% endfor %}
@@ -193,7 +652,7 @@ details.figure-table summary {
               <thead>
                 <tr>
                   {% for col in sub.columns %}
-                  <th>{{ col }}</th>
+                  <th{% if col.is_num %} class="num"{% endif %}>{{ col.label }}</th>
                   {% endfor %}
                 </tr>
               </thead>
@@ -201,7 +660,7 @@ details.figure-table summary {
                 {% for srow in sub.rows %}
                 <tr>
                   {% for cell in srow %}
-                  <td>{{ cell }}</td>
+                  <td{% if cell.is_num %} class="num"{% endif %}>{{ cell.text }}</td>
                   {% endfor %}
                 </tr>
                 {% endfor %}
@@ -211,14 +670,90 @@ details.figure-table summary {
           {% endif %}
         </div>
         {% endfor %}
+        {% endif %}
       </section>
       {% endfor %}
 
-      <section>
-        <h2>Method and data</h2>
-        <p>Reads recorded: {{ collection_summary }}.</p>
+      {% if disagreements %}
+      <section id="disagreements">
+        <h2>Cross-source disagreements</h2>
+        <p class="table-caption" id="table-disagreements">Table D-1. Fact pairs exceeding agreement tolerance ({{ window.id }}).</p>
+        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-disagreements">
+          <table>
+            <thead>
+              <tr>
+                <th>Check</th>
+                <th>Left fact</th>
+                <th class="num">Left value</th>
+                <th>Right fact</th>
+                <th class="num">Right value</th>
+                <th class="num">Difference</th>
+                <th class="num">Tolerance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for pair in disagreements %}
+              <tr>
+                <td><code>{{ pair.id }}</code><span class="metric-sub">{{ pair.definition }}</span></td>
+                <td><code>{{ pair.left }}</code></td>
+                <td class="num">{{ pair.left_value }}</td>
+                <td><code>{{ pair.right }}</code></td>
+                <td class="num">{{ pair.right_value }}</td>
+                <td class="num">{{ "%.1f%%" | format(pair.difference * 100) }}</td>
+                <td class="num">{{ "%.1f%%" | format(pair.tolerance * 100) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {% endif %}
+
+      <section id="method-and-data">
+        <h2>Data coverage and method</h2>
+        {% if coverage_groups %}
+        <p>Unavailable metrics are grouped by source condition below rather than repeated across empty section tables.</p>
+        {% for grp in coverage_groups %}
+        <details class="coverage-details">
+          <summary>
+            {{ status_mark(grp.status_mark, grp.status | capitalize) }}
+            <strong>{{ grp.count }} metric{% if grp.count != 1 %}s{% endif %}</strong>
+            <span>— {{ grp.reason }}</span>
+          </summary>
+          <div class="scroll-box" tabindex="0" role="region" aria-label="{{ grp.status }} metrics">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Identifier</th>
+                  <th>Section</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for f in grp.facts %}
+                <tr id="{{ f.anchor }}">
+                  <td>{{ f.label }}</td>
+                  <td><code>{{ f.id }}</code></td>
+                  <td>{{ f.section }}</td>
+                  <td>{{ f.source }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        {% endfor %}
+        {% else %}
+        <p>All catalog metrics were measured successfully for this window.</p>
+        {% endif %}
+        <p class="report-byline">Reads recorded: {{ collection_summary }}.</p>
       </section>
     </div>
   </main>
+
+  <script id="review-charts-data" type="application/json">{{ charts_json | safe }}</script>
+  <script defer src="{{ chart_js_src }}"></script>
+  <script defer src="{{ report_js_src }}"></script>
 </body>
 </html>

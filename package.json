@@ -4,6 +4,7 @@
   "devDependencies": {
     "@conventional-commits/parser": "0.4.1",
     "@fission-ai/openspec": "2.4.1",
+    "chart.js": "4.6.3",
     "style-dictionary": "5.8.0"
   },
   "overrides": {

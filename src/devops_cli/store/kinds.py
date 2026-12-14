@@ -17,6 +17,7 @@ class ContentKindSpec:
     prefix: str
     visibility: Literal["web", "private"]
     immutable: bool
+    listed_in_bucket_index: bool = True
 
 
 CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
@@ -68,6 +69,22 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
         prefix="project-review/version/",
         visibility="private",
         immutable=True,
+    ),
+    "report-assets": ContentKindSpec(
+        name="report-assets",
+        bucket="reports",
+        prefix="assets/",
+        visibility="web",
+        immutable=False,
+        listed_in_bucket_index=False,
+    ),
+    "report-assets-private": ContentKindSpec(
+        name="report-assets-private",
+        bucket="reports-private",
+        prefix="assets/",
+        visibility="private",
+        immutable=False,
+        listed_in_bucket_index=False,
     ),
     "gateway-failures": ContentKindSpec(
         name="gateway-failures",

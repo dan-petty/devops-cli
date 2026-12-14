@@ -90,6 +90,91 @@ facts:
       [.[] | select(.pull_request and (.merged_at | inwin))] | length
     unit: pull requests
     definition: The titles of the pull requests merged after the start up to the end.
+  - id: listing.issues_work
+    reader: listing
+    section: activity
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and ((.created_at | inwin) or (.closed_at | inwin)))
+        | {
+            number: .number,
+            title: .title,
+            state: .state,
+            state_reason: (.state_reason // null),
+            labels: (.labels // []),
+            milestone: (.milestone // null),
+            action: (if (.created_at | inwin) and (.closed_at | inwin) then "opened_and_closed"
+                     elif (.closed_at | inwin) then "closed"
+                     else "opened" end),
+            created_at: .created_at,
+            closed_at: (.closed_at // null)
+          }]
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and ((.created_at | inwin) or (.closed_at | inwin)))]
+      | length
+    unit: issues
+    definition: >-
+      Issues opened or closed in the window, with number, title, outcome, labels, and milestone.
+  - id: listing.pulls_work
+    reader: listing
+    section: activity
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select(.pull_request and (.merged_at | inwin))
+        | {
+            number: .number,
+            title: .title,
+            labels: (.labels // []),
+            milestone: (.milestone // null),
+            created_at: .created_at,
+            merged_at: .merged_at
+          }]
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select(.pull_request and (.merged_at | inwin))] | length
+    unit: pull requests
+    definition: >-
+      Pull requests merged in the window, with number, title, labels, and milestone.
+  - id: listing.work_by_label
+    reader: listing
+    section: activity
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [
+        .[]
+        | (if .pull_request then
+             (if (.merged_at | inwin) then "pull_merged" else empty end)
+           else
+             (if (.closed_at | inwin) then "issue_closed"
+              elif (.created_at | inwin) then "issue_opened"
+              else empty end)
+           end) as $kind
+        | ((.labels // []) | if length == 0 then ["unlabeled"] else . end)[]
+        | {label: ., kind: $kind}
+      ]
+      | group_by(.label)
+      | map({
+          label: .[0].label,
+          family: (if (.[0].label | contains("/")) then (.[0].label | split("/")[0]) else "other" end),
+          issues_opened: ([.[] | select(.kind == "issue_opened")] | length),
+          issues_closed: ([.[] | select(.kind == "issue_closed")] | length),
+          pulls_merged: ([.[] | select(.kind == "pull_merged")] | length),
+          total: length
+        })
+      | sort_by(-(.total), .label)
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select(
+        (.pull_request and (.merged_at | inwin))
+        or ((.pull_request | not) and ((.created_at | inwin) or (.closed_at | inwin)))
+      )] | length
+    unit: items
+    definition: >-
+      Breakdown of issues opened or closed and pull requests merged in the window by label value.
   - id: listing.lead_time_median
     reader: listing
     section: activity
@@ -175,6 +260,27 @@ facts:
       [.[] | select((.draft | not) and (.created_at | inwin))] | length
     unit: releases
     definition: The GitHub releases created after the start up to the end, drafts left out.
+  - id: github.release_list
+    reader: github
+    section: activity
+    query: repos/{repo}/releases
+    newest_first: created_at
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.draft | not) and (.created_at | inwin))
+        | {
+            tag_name: .tag_name,
+            name: (.name // .tag_name),
+            created_at: .created_at,
+            published_at: (.published_at // .created_at),
+            prerelease: (.prerelease // false)
+          }]
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.draft | not) and (.created_at | inwin))] | length
+    unit: releases
+    definition: >-
+      Non-draft GitHub releases created in the window, with tag name, title, date, and prerelease flag.
   - id: github_runs.main_push_runs
     reader: github_runs
     section: activity
