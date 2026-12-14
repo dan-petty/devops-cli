@@ -353,7 +353,8 @@ def _sized(job: dict[str, Any]) -> tuple[Any, ...]:
 def test_a_plan_with_few_files_gets_the_same_job_as_a_plan_with_many(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, api: GitHubApiFake, kube: FakeCluster
 ) -> None:
-    """The table has one row, so the number of files of a plan does not size the Job (#8213)."""
+    """The implement Job always gets the first row of the ladder, so the number of files of a plan
+    does not size the Job (#8213)."""
     push_staged_branch(stage_repo, tasks=_plan_of(0))
     seed_staged(store)
     _round(store, stage_repo)

@@ -2729,6 +2729,56 @@ def test_native_teardown_stack_llm_deletes_the_gateway_kustomization(
     )
 
 
+@pytest.mark.parametrize(
+    ("args", "kustomizations"),
+    [
+        (
+            [
+                "deploy-stack",
+                "--no-push-secrets",
+                "--stack",
+                "llm",
+                "--domain",
+                _DOMAIN,
+                "--no-wait",
+            ],
+            {("apply", str(Path("k8s", "llm", "gateway")))},
+        ),
+        (
+            ["teardown-stack", "--stack", "all"],
+            {
+                ("delete", "k8s"),
+                ("delete", str(Path("k8s", "object-store"))),
+                ("delete", str(Path("k8s", "llm", "gateway"))),
+            },
+        ),
+    ],
+    ids=["deploy", "teardown"],
+)
+def test_each_kustomization_call_of_a_stack_runs_with_a_private_tmpdir(
+    args: list[str],
+    kustomizations: set[tuple[str, str]],
+    make_cluster: ClusterFactory,
+    process_fake: ProcessFake,
+    cli: Any,
+) -> None:
+    """`kubectl apply -k` and `kubectl delete -k` clone each remote base of the kustomization into
+    `TMPDIR`, and a stopped call keeps its clone there (#9775). Each such call of deploy-stack and
+    teardown-stack gets a private `TMPDIR`, which the process runner removes: the root
+    kustomization, a post-Helm one and one of the manifests of a stack."""
+    make_cluster(argo=False)
+    answer_no_pending_releases(process_fake)
+
+    res = cli("k8s", *args, "--k8s-dir", "k8s", *_CONTEXT)
+
+    calls = [call for call in process_fake.calls if call.argv[2:3] == ("-k",)]
+    assert (
+        res.exit_code,
+        kustomizations - {(call.argv[1], call.argv[3]) for call in calls},
+        {call.private_tmpdir for call in calls},
+    ) == (0, set(), {True})
+
+
 def test_teardown_stack_skips_post_helm_delete_when_crd_not_installed(
     make_cluster: ClusterFactory,
 ) -> None:

@@ -193,6 +193,7 @@ def test_process_runner_seam() -> None:
             extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
             local_read: bool = False,
             intent: str | None = None,
+            private_tmpdir: bool = False,
         ) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(
                 args=["custom"], returncode=0, stdout="custom output"

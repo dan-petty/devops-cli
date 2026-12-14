@@ -169,14 +169,16 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
           # DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: two tool children run at once. The server holds
-          # about 355 MiB and a `gh issue triage` child about 400 MiB (#9765).
+          # about 355 MiB and a `gh issue triage` child about 400 MiB (#9765). Each slot gets one
+          # core: a child start takes about 2.3 s of CPU, and with 1 core the CFS quota throttled 2
+          # children that started at once (#9824).
           resources:
             requests:
               cpu: 100m
               memory: 512Mi
               ephemeral-storage: 256Mi
             limits:
-              cpu: "1"
+              cpu: "2"
               memory: 1536Mi
               ephemeral-storage: 1Gi
       volumes:

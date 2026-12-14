@@ -101,7 +101,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
+from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import (
     CREATED_AT_ANNOTATION,
     ModelSlots,
@@ -151,7 +151,6 @@ _RESULT_CONTAINERS: Final[tuple[str, ...]] = (
 # The `job` value of the result line of each step (`FixChecksReport.to_json`, `FixConflictReport`).
 _STEP_JOB: Final[str] = "fix_checks"
 _CONFLICT_STEP_JOB: Final[str] = "fix_conflict"
-_ROW = RUNNER_SIZES[0]
 # The units that the record of one item keeps, the last written first to go after the others.
 _MAX_UNITS: Final[int] = 8
 # Fix-conflict results that end resolution of a conflicting head without retry (#5028).
@@ -337,7 +336,7 @@ def fix_unit(
         repo=ref,
         item=due.item,
         args=fix_args(repo, due, confirm=confirm),
-        size=_ROW,
+        size=runner_size(ServiceRow.FIX_CHECKS),
         name=ref.unit_name(ServiceRow.FIX_CHECKS, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={
@@ -352,14 +351,14 @@ def fix_unit(
 def fix_conflict_unit(
     repo: str, due: FixConflictDue, *, attempt: int, confirm: bool, suspend: bool, now: datetime
 ) -> RunnerUnit:
-    """The runner unit of attempt `attempt` of a fix-conflict unit (`RUNNER_SIZES[0]`, #5028)."""
+    """The runner unit of attempt `attempt` of a fix-conflict unit (`runner_size`, #5028, #9813)."""
     ref = RepoRef(repo)
     return RunnerUnit(
         row=ServiceRow.FIX_CONFLICT,
         repo=ref,
         item=due.item,
         args=fix_conflict_args(repo, due, confirm=confirm),
-        size=_ROW,
+        size=runner_size(ServiceRow.FIX_CONFLICT),
         name=ref.unit_name(ServiceRow.FIX_CONFLICT, _attempt_key(due, attempt), due.item),
         deadline=fix_checks_deadline(load_settings().roadmap.implement),
         annotations={

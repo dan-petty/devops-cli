@@ -632,15 +632,23 @@ def _start(
     cwd: Path,
     wall_seconds: float,
     env: dict[str, str] | None = None,
+    private_tmpdir: bool = False,
 ) -> ToolResult:
     """Start `command` through `run_subprocess` and answer how it ended.
 
     The command gets an empty standard input, never the one of the caller. Under `devops mcp` that
-    is the request stream of the client (#1079).
+    is the request stream of the client (#1079). With `private_tmpdir`, the command gets a `TMPDIR`
+    of its own, which the process runner removes when the command ends.
     """
     try:
         ended = run_subprocess(
-            command, cwd=cwd, env=env, timeout=wall_seconds, check=False, input=""
+            command,
+            cwd=cwd,
+            env=env,
+            timeout=wall_seconds,
+            check=False,
+            input="",
+            private_tmpdir=private_tmpdir,
         )
     except subprocess.TimeoutExpired as expired:
         return ToolResult(
@@ -675,7 +683,9 @@ class DirectToolExecutor:
     tools, and the tools of a review in the pod of a runner Job (#3827). A review outside that pod
     runs its tools in the sandbox. A scan must end as it ended before the seam existed, so a
     checkout that git cannot read does not stop it: the record of the run holds no commit.
-    Otherwise the record is built as the sandbox executor builds it.
+    Otherwise the record is built as the sandbox executor builds it. Each tool gets a `TMPDIR` of
+    its own, as the `/tmp` of the sandbox is its own: kube-linter keeps a clone of each remote
+    base of a kustomization there (#9775).
     """
 
     def run(self, request: ToolRequest) -> ToolResult:
@@ -704,6 +714,7 @@ class DirectToolExecutor:
             cwd=request.cwd or request.workdir,
             wall_seconds=request.limits.wall_seconds,
             env=request.env or None,
+            private_tmpdir=True,
         )
 
     def settle(self, result: ToolResult, *, success: bool) -> None:
