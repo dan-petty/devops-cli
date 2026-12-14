@@ -30,6 +30,7 @@ from pydantic import ConfigDict, TypeAdapter
 
 from devops_cli.config.commands import BIN_GIT, BIN_UV
 from devops_cli.config.constants import (
+    CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS,
     CONST_GITHUB_CLONE_URL,
     CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE,
     CONST_ROADMAP_DOCS_AUDIT_GROUPS_MAX_BYTES,
@@ -38,13 +39,14 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import RowMode
 from devops_cli.config.settings import load_settings
 from devops_cli.core.binaries import require_binary
-from devops_cli.core.process import run_subprocess
+from devops_cli.core.process import run_subprocess, token_permissions_scope
 from devops_cli.core.repo import is_ignored_by_git
 from devops_cli.docs.inventory import hand_written_documents
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions import ConfigurationError, GitOperationError
 from devops_cli.exceptions.roadmap import PhaseOutputError
 from devops_cli.exceptions.tools import ToolExecutionError
+from devops_cli.github.app_installation import row_token_permissions
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.lang import MESSAGES
@@ -764,24 +766,16 @@ def _reconcile(
     )
 
 
-def run_docs_audit(
+def _audit_docs_audit(
     repo: str,
     *,
-    mode: RowMode | None = None,
-    confirm: bool = False,
-    dry_run: bool = False,
-    clone_dir: Path | None = None,
-    session: GitHubSession | None = None,
-    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
-    now: datetime | None = None,
+    active_mode: RowMode,
+    confirm: bool,
+    clone_dir: Path | None,
+    session: GitHubSession | None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None,
+    now: datetime | None,
 ) -> DocsAuditResult:
-    """Audit repository documentation links, lint, style, stale pages, and gaps (#5155)."""
-    active_mode = _active_mode(mode)
-    if active_mode == "off":
-        return _skipped(repo)
-    if dry_run:
-        return dry_run_docs_audit(repo, mode=active_mode)
-
     recorded: list[PlannedRequest] = []
     with TemporaryDirectory(prefix="devops-docs-audit-") as tmp:
         work_dir = Path(tmp)
@@ -800,12 +794,43 @@ def run_docs_audit(
     )
 
 
+def run_docs_audit(
+    repo: str,
+    *,
+    mode: RowMode | None = None,
+    confirm: bool = False,
+    dry_run: bool = False,
+    clone_dir: Path | None = None,
+    session: GitHubSession | None = None,
+    filer: Callable[[NewCandidate], CandidateOutcome | int | None] | None = None,
+    now: datetime | None = None,
+) -> DocsAuditResult:
+    """Audit repository documentation links, lint, style, stale pages, and gaps (#5155)."""
+    active_mode = _active_mode(mode)
+    if active_mode == "off":
+        return _skipped(repo)
+    if dry_run:
+        return dry_run_docs_audit(repo, mode=active_mode)
+
+    with token_permissions_scope(row_token_permissions(ServiceRow.DOCS_AUDIT)):
+        return _audit_docs_audit(
+            repo,
+            active_mode=active_mode,
+            confirm=confirm,
+            clone_dir=clone_dir,
+            session=session,
+            filer=filer,
+            now=now,
+        )
+
+
 def prepare_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None = None) -> None:
     """The phase `prepare` (#9270): make the run folder and clone `repo` into its `work/`. It runs
     no code of the clone. In mode `off` it clones nothing."""
     if _active_mode(mode) == "off":
         return
-    _clone_repo(repo, folders.make().work, [])
+    with token_permissions_scope(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS):
+        _clone_repo(repo, folders.make().work, [])
 
 
 def collect_docs_audit(repo: str, folders: RunFolders, *, mode: RowMode | None = None) -> None:
@@ -853,16 +878,17 @@ def publish_docs_audit(
     active_mode = _active_mode(mode)
     if active_mode == "off":
         return _skipped(repo)
-    groups = _read_groups(repo, folders)
-    return _reconcile(
-        repo,
-        groups,
-        mode=active_mode,
-        confirm=confirm,
-        session=session,
-        filer=filer,
-        now=now,
-    )
+    with token_permissions_scope(row_token_permissions(ServiceRow.DOCS_AUDIT)):
+        groups = _read_groups(repo, folders)
+        return _reconcile(
+            repo,
+            groups,
+            mode=active_mode,
+            confirm=confirm,
+            session=session,
+            filer=filer,
+            now=now,
+        )
 
 
 __all__ = [
