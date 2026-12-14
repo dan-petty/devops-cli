@@ -33,3 +33,10 @@ The repository SHALL check in `tests/fixtures/kb_gold_set/run_chunker_before.jso
 #### Scenario: Offline chunker comparison confirms exact_identifier did not fall
 - **WHEN** `tests/ai/benchmark/test_retrieval_eval.py` scores `run_chunker_before.json` and `run_main.json` on the 62 study queries with no network access
 - **THEN** `exact_identifier` nDCG@10 is `0.5953` before, `0.7807` after, and the mean delta is `+0.1855` (`95% CI [+0.0835, +0.2946]`, `p < 0.01`)
+
+### Requirement: Retrieval eval tests import SciPy lazily
+`tests/ai/benchmark/test_retrieval_eval.py` SHALL import `scipy` inside test functions rather than at module level so repo-wide `ruff check` (`TID253`) passes.
+
+#### Scenario: Ruff check passes on retrieval eval tests
+- **WHEN** `uv run ruff check` runs on the repository
+- **THEN** it exits 0 with no `banned-module-level-imports` error in `tests/ai/benchmark/test_retrieval_eval.py`
