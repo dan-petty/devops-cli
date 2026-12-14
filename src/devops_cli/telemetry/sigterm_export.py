@@ -32,12 +32,15 @@ that the export needs. So the export runs in a thread of its own, and the handle
 at most `_EXPORT_SECONDS`, well below the grace period of 30 s that a pod has by default.
 
 When the handler before is the default action or None, that branch ends the process, and the
-children that devops started would run on as orphans (#8514). So the handler refuses a new child,
-starts the stop of the recorded children beside the export, and waits for both on one deadline of
-`DEFAULT_CHILD_STOP_GRACE_SECONDS`: a stop that stalls never drops the export. The stop runs in a
-thread of its own, so it never waits on a lock that the interrupted thread holds. A handler before
-that ignores the signal or handles it leaves the process running, so the children stay, and the
-handler before owns the next step.
+children that devops started would run on as orphans (#8514). So the handler refuses a new child
+and starts the export on its thread. Then it runs the stop of the recorded children itself: the
+walk, SIGTERM, the stop grace, SIGKILL to each survivor and the removal of the private folders.
+The stop takes no lock (#9818). Only after the stop does the handler wait for the export, until
+`_EXPORT_SECONDS` after its start, set the default action and send SIGTERM again. So the steps run
+in sequence, and the process ends only after the SIGKILL and the removal (#9816). A stalled export
+never delays the stop, and a stalled stop never cuts the export short. A second SIGTERM during the
+stop starts no second stop. A handler before that ignores the signal or handles it leaves the
+process running, so the children stay, and the handler before owns the next step.
 """
 
 from __future__ import annotations
@@ -49,8 +52,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
-
-from devops_cli.config.defaults import DEFAULT_CHILD_STOP_GRACE_SECONDS
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -81,6 +82,9 @@ _COMMAND_EXIT_RECORDED = False
 _COMMAND_EXIT_COUNTED = False
 _DEFER_SIGTERM = False
 _PENDING_SIGTERM: tuple[SigtermExport, int, FrameType | None] | None = None
+# Whether the handler runs the stop of the recorded children now. A second SIGTERM during the stop
+# returns at once, so it starts no second stop and the first stop still ends (#9816).
+_STOP_RUNNING = False
 
 
 def command_labels(name: str, status: str) -> dict[str, str]:
@@ -187,8 +191,9 @@ def _refuse_new_children() -> None:
 
 
 def _stop_seam_children(sig: int) -> None:
-    """Stop each child that the process seam recorded, and each of its descendants. A process that
-    never loaded the seam started no child, and an import here could wait for the import lock."""
+    """Stop each child that the process seam recorded, and each of its descendants, and remove
+    the private folders, on the thread of the handler (#9816). A process that never loaded the seam
+    started no child, and an import here could wait for the import lock."""
     process = sys.modules.get(_PROCESS_MODULE)
     if process is not None:
         process.stop_children(sig)
@@ -242,37 +247,52 @@ class SigtermExport:
             _PENDING_SIGTERM = (self, signum, frame)
             return
         if stop:
-            _refuse_new_children()
-        # The record is taken here, on the main thread, so a second signal finds none (#9219).
-        record = take_command_in_flight() if stop else None
-        export = threading.Thread(
-            target=_export_sigterm_telemetry,
-            args=(record,),
-            name="devops-otel-sigterm",
-            daemon=True,
-        )
-        threads = [export]
-        if stop:
-            threads.append(
-                threading.Thread(
-                    target=_stop_seam_children,
-                    args=(signum,),
-                    name="devops-child-stop",
-                    daemon=True,
-                )
-            )
-        for thread in threads:
-            thread.start()
-        deadline = time.monotonic() + (
-            DEFAULT_CHILD_STOP_GRACE_SECONDS if stop else _EXPORT_SECONDS
-        )
-        for thread in threads:
-            thread.join(max(0.0, deadline - time.monotonic()))
+            self._stop(signum)
+            return
+        _start_export(None).join(_EXPORT_SECONDS)
         if callable(self.previous):
             self.previous(signum, frame)
-        elif self.previous != signal.SIG_IGN:
+
+    @staticmethod
+    def _stop(signum: int) -> None:
+        """Refuse new children, start the export, stop the recorded children on this thread, then
+        wait for the export until `_EXPORT_SECONDS` after the start and end the process with the
+        default action (#9816). A fault of the stop goes to `sys.excepthook`, and the process still
+        ends."""
+        global _STOP_RUNNING
+        if _STOP_RUNNING:
+            return
+        _STOP_RUNNING = True
+        start = time.monotonic()
+        _refuse_new_children()
+        # The record is taken here, on the main thread, so a second signal finds none (#9219).
+        export = _start_export(take_command_in_flight())
+        try:
+            _stop_seam_children(signum)
+        except BaseException as error:
+            sys.excepthook(type(error), error, error.__traceback__)
+            raise
+        finally:
+            export.join(max(0.0, start + _EXPORT_SECONDS - time.monotonic()))
             signal.signal(signum, signal.SIG_DFL)
-            signal.raise_signal(signum)
+            try:
+                signal.raise_signal(signum)
+            finally:
+                # The send returns only when the process lives on, as PID 1 does.
+                _STOP_RUNNING = False
+
+
+def _start_export(record: CommandInFlight | None) -> threading.Thread:
+    """Start the export of the telemetry on a daemon thread of its own: the main thread can hold a
+    lock that the export needs (#5916)."""
+    export = threading.Thread(
+        target=_export_sigterm_telemetry,
+        args=(record,),
+        name="devops-otel-sigterm",
+        daemon=True,
+    )
+    export.start()
+    return export
 
 
 def install_sigterm_export() -> None:

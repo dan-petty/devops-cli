@@ -1083,7 +1083,8 @@ def stop_children(sig: int = signal.SIGTERM) -> None:
 
     A SIGTERM handler calls this function through the loaded module, so it reads the runner
     without `_PROCESS_RUNNER_LOCK`: a handler must not wait on a lock that the interrupted thread
-    can hold. No step of the stop takes a lock (#9818).
+    can hold. No step of the stop takes a lock (#9818), and both SIGTERM handlers run it on the
+    main thread (#9816).
     """
     runner = _PROCESS_RUNNER if _PROCESS_RUNNER is not None else DefaultProcessRunner()
     runner.stop_children(sig)

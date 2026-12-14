@@ -797,6 +797,8 @@ def test_a_stop_removes_the_private_tmpdir_of_a_call_that_has_not_ended(
     )
 
 
+# The child reads one line of its standard input before it writes its `TMPDIR`. The runner writes
+# the input only after it records the child, so the SIGTERM of the test finds a recorded child.
 _SIGTERM_CHILD = """
 import sys
 
@@ -805,7 +807,8 @@ from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
 install_sigterm_export()
 run_subprocess(
-    ["sh", "-c", 'printf "%s\\n" "$TMPDIR" > "$1"; exec sleep 600', "sh", sys.argv[1]],
+    ["sh", "-c", 'read -r _; printf "%s\\n" "$TMPDIR" > "$1"; exec sleep 600', "sh", sys.argv[1]],
+    input="go\\n",
     private_tmpdir=True,
 )
 """

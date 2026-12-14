@@ -1,4 +1,4 @@
-"""Fresh interpreters whose SIGTERM stop must end a child that ignores SIGTERM (#9818).
+"""Fresh interpreters whose SIGTERM stop must end a child that ignores SIGTERM (#9816, #9818).
 
 Each program runs in a fresh interpreter with `PYTHONPATH` on the `src` of this tree, so a replay
 on the base runs the base source. Before it imports the process seam and the handlers, it sets
@@ -14,7 +14,8 @@ its standard input before it writes its `TMPDIR` and its pids, and the interpret
 line. The runner writes the input only after it records the child, so a test that sees the pids
 sees a recorded child.
 
-`TRAP_PROGRAM` runs the child on a worker thread. When the test writes a line to its
+`STOP_PROGRAM` runs the child on the main thread under `install_sigterm_export()`. The test sends
+the SIGTERM. `TRAP_PROGRAM` runs the child on a worker thread. When the test writes a line to its
 standard input, it puts a `dict` subclass in place of one registry of the seam. The first `pop` of
 the main thread removes the entry, then sends SIGTERM, so the handler runs inside a write of the
 registry. The handler is `SigtermExport` (`export`) or the handler of `sigterm_raises` (`kill`).
@@ -43,10 +44,27 @@ from tests.support.paths import REPO_ROOT
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
 STOP_GRACE_SECONDS: Final[float] = 2.0
-"""The stop grace of each fresh interpreter."""
+"""The stop grace of each fresh interpreter. The race of #9816 shows at every grace."""
 
 HANG_SECONDS: Final[float] = STOP_GRACE_SECONDS + THREAD_HANDOFF_BOUND_SECONDS
 """When the watchdog of a fresh interpreter ends it with exit 1 and the stack of each thread."""
+
+STOP_PROGRAM: Final[str] = """
+import faulthandler
+import sys
+
+from devops_cli.config import defaults
+
+defaults.DEFAULT_CHILD_STOP_GRACE_SECONDS = float(sys.argv[1])
+
+from devops_cli.core.process import run_subprocess
+from devops_cli.telemetry.sigterm_export import install_sigterm_export
+
+install_sigterm_export()
+faulthandler.dump_traceback_later(float(sys.argv[2]), exit=True)
+run_subprocess(sys.argv[3:], input="go\\n", private_tmpdir=True, timeout=700)
+"""
+"""argv: the grace, the watchdog seconds, then the argv of the child."""
 
 TRAP_PROGRAM: Final[str] = """
 import contextlib
@@ -124,6 +142,10 @@ class FreshInterpreter:
     def child_started(self) -> bool:
         """Whether the child wrote its pids while the interpreter ran."""
         return wait_while_running(self.watch.started, self.process)
+
+    def sigterm_recorded(self) -> bool:
+        """Whether the child recorded a SIGTERM while the interpreter ran."""
+        return wait_while_running(lambda: "term" in self.signals(), self.process)
 
     def signals(self) -> list[str]:
         """The signals that the child recorded."""

@@ -2128,8 +2128,8 @@ CONST_EXIT_COMMAND_NOT_FOUND: int = 127
 CONST_CHILD_TMPDIR_PREFIX: Final[str] = "devops-child-tmp-"
 """The name prefix of the `TMPDIR` folder that the process runner makes for a child with
 `private_tmpdir` (#9775). A folder with this prefix that outlives its devops-cli process was left
-by a SIGKILL or a SIGHUP of that process, or by a SIGTERM when a child outlived the stop grace
-(#9816)."""
+by a SIGKILL or a SIGHUP of that process. One example is a SIGKILL from the sender before the
+SIGTERM handler ends, such as a parent devops that stops this process."""
 # `fnmatch` patterns of the upper-case keys that `build_subprocess_env` refuses from a caller
 # (#2205, #2429). Sources: the page above each family, and the sudo env_delete list.
 CONST_CODE_LOADING_ENV_PATTERNS: Final[tuple[str, ...]] = (
