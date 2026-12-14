@@ -375,7 +375,8 @@ def get_all_env_var_specs() -> list[EnvVarSpec]:
             None,
             False,
             "Absolute path to project configuration file; outside devops-cli's own "
-            "repository, the only one a `devops review` command reads",
+            "repository, the only one a review command reads (`devops review`, `devops ai review`, "
+            "`devops roadmap review`)",
         ),
         EnvVarSpec(
             CONST_CONFIG_OVERRIDE_ENV,

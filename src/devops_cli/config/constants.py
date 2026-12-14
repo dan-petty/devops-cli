@@ -680,11 +680,12 @@ CONST_CLI_ROOT_LEVEL_COMMANDS: Final[frozenset[str]] = frozenset({"format", "lin
 # The logger of the one record of a failed command (#8408). `main` writes the record, and the log
 # bridge of telemetry exports its INFO records, as it does the result line of a roadmap job.
 CONST_COMMAND_RESULT_LOGGER: Final[str] = "devops_cli.command_result"
-# The command words that run a `devops review` command, which reads a tree devops-cli does not
-# own: the root command enters that rule before it opens the command's span and so builds the
-# process's tracer, whose endpoint a project config could otherwise name (#972).
+# The command words that run a review, which reads a tree devops-cli does not own: `devops review`,
+# `devops ai review` and `devops roadmap review`, whose `run` reads the clone of the reviewed
+# repository (#9959). The root command enters that rule before it opens the command's span and so
+# builds the process's tracer, whose endpoint a project config could otherwise name (#972).
 CONST_REVIEW_COMMAND_WORDS: Final[frozenset[tuple[str, ...]]] = frozenset(
-    {("review",), ("ai", "review")}
+    {("review",), ("ai", "review"), ("roadmap", "review")}
 )
 # The word a devops-cli command line starts with, and the module behind it: the `devops`
 # script calls `devops_cli.entry:main`. `telemetry profile` runs only a command line starting

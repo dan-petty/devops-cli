@@ -1047,7 +1047,9 @@ class DocGenerator:
             "resolves in its own order: the OS keyring, Vault, its variable, and last the config "
             "file, for a credential that a config file can hold.",
             "",
-            "A `devops review` command reads a tree it does not own. Started in a repository "
+            "A review command reads a tree it does not own: a command under `devops review`, "
+            "`devops ai review` or `devops roadmap review`, whose `run` reads the clone of the "
+            "reviewed repository (#9959). Started in a repository "
             "other than devops-cli's own, it looks for no project configuration, reading only the "
             "file `DEVOPS_CLI_CONFIG` names, and it resolves a relative data path under "
             "`~/.local/share/devops-cli` rather than under that repository, so its default data "
