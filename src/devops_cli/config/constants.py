@@ -2830,6 +2830,32 @@ CONST_TF_DRIFT_IGNORED_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = Mapping
         "registry.terraform.io/integrations/github": frozenset({"etag"}),
     }
 )
+# The refresh drift that `devops tf drift` and the drift check of `devops tf converge` do not count
+# for one resource type of a provider: for each pair of a provider and a resource type, the
+# attributes that can change alone. The rule reads this mapping with the provider mapping above, and
+# it ignores an entry when the union of the two sets holds each changed attribute. The provider
+# integrations/github (v6.13.0) keeps `vulnerability_alerts` on `github_repository` as a deprecated
+# and computed copy of the setting that `github_repository_vulnerability_alerts` manages. Each
+# refresh reads the alerts endpoint and sets the copy. A refresh-only plan writes no state, so the
+# copy stays stale after the alerts resource turns the setting on. The provider ignores the
+# deprecated `ignore_vulnerability_alerts_during_read` (integrations/terraform-provider-github#3039).
+# Delete the `vulnerability_alerts` entry when a provider release of integrations/github removes the
+# deprecated attribute `vulnerability_alerts` from `github_repository` (#3039, milestone v7.0.0) and
+# the Renovate update to that release in dan-petty/homelab reaches it. Then a
+# `github-settings-drift` run must exit 0 and list no ignored `vulnerability_alerts` entry (#9821).
+# #9771 deletes the `etag` entry of the provider mapping above, and it keeps this entry.
+CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES: Final[Mapping[tuple[str, str], frozenset[str]]] = (
+    MappingProxyType(
+        {
+            ("registry.opentofu.org/integrations/github", "github_repository"): frozenset(
+                {"vulnerability_alerts"}
+            ),
+            ("registry.terraform.io/integrations/github", "github_repository"): frozenset(
+                {"vulnerability_alerts"}
+            ),
+        }
+    )
+)
 
 # ── `devops tf converge` (ADR 0046, ADR 0063, #8160, #8902, #9121) ──
 # Default roots that `devops tf converge` runs on, each with the repository that holds it.

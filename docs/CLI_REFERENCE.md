@@ -385,7 +385,7 @@ and draft readiness. |
 |  | `devops tf force-unlock [OPTIONS] <directory>` | Release a stuck OpenTofu state lock by lock ID. |
 |  | `devops tf status <directory>` | Show OpenTofu directory state, initialization status, and provider plugins. |
 |  | `devops tf graph [OPTIONS] <directory>` | Inspect the OpenTofu resource dependency graph and plan-JSON blast radius. |
-|  | `devops tf drift [OPTIONS] <directory>` | Detect live drift with a refresh-only plan. Ignore etag-only drift of integrations/github. |
+|  | `devops tf drift [OPTIONS] <directory>` | Detect live drift with a refresh-only plan. Ignore etag and vulnerability_alerts drift. |
 |  | `devops tf drift-stacks [OPTIONS]` | Print the tf.stacks entries that the GitHub settings drift run plans: each entry with a repo and a tf/github/ path. Exit 1 when no entry qualifies. |
 |  | `devops tf converge [OPTIONS] <directory>` | Converge an allowed GitHub settings root: move the rules, plan, check, apply, check drift. |
 |  | `devops tf deploy-cloud [OPTIONS]` | Deploy cloud Kubernetes infrastructure for AWS, Azure, or GCP from an infra checkout. |

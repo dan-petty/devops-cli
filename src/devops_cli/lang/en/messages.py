@@ -1808,9 +1808,15 @@ class TfMessages:
     drift_in_sync: str = "✓ Configuration and state agree on all {count} resource(s)."
     drift_summary: str = "{drifted} drifted, {ignored} ignored, {synced} in sync."
     drift_plan_changes: str = "The refresh-only plan changes these outputs: {outputs}."
-    drift_ignored_reason: str = (
-        "only {attributes} changed. The provider {provider} keeps a different value for each "
-        "token (integrations/terraform-provider-github#3694)."
+    drift_ignored_reason: str = "only {attributes} changed. {reason}"
+    drift_ignored_etag_reason: str = (
+        "The provider {provider} keeps a different value for each token "
+        "(integrations/terraform-provider-github#3694)."
+    )
+    drift_ignored_vulnerability_alerts_reason: str = (
+        "The provider {provider} keeps `vulnerability_alerts` on `github_repository` as a "
+        "deprecated copy. The resource `github_repository_vulnerability_alerts` holds the setting "
+        "itself, so the copy stays stale until the next apply."
     )
     drift_ignored: str = "Ignored: {reason}"
     converge_drift_ignored: str = "  ignored drift: {address}: {reason}"
