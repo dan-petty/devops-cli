@@ -5,8 +5,9 @@ The product rules, which watch the `devops_cli_` series, live in
 (`serverFiles.devops_cli_alerting_rules.yml`), the second values file of the Prometheus chart
 (#5292). The environment repository holds the first values file, with the rules of the
 environment and the `rule_files` of the server. A rule over a series nothing in the stack serves
-never fires, so an expression may name only the series in `SERVED_SERIES`, each served by a scrape
-or by the OpenTelemetry collector of the environment. The k3s server runs the controller manager,
+never fires, so an expression may name only the series in `SERVED_SERIES`, each served by a scrape,
+by the OpenTelemetry collector of the environment, by a Prometheus recording rule group, or by the
+Loki ruler's remote write. The k3s server runs the controller manager,
 scheduler and proxy in its own process, so no scrape targets them and none of their series is
 listed: a rule over them would fire on the missing target, as `KubeControllerManagerDown`,
 `KubeSchedulerDown` and `KubeProxyDown` did.
@@ -56,6 +57,11 @@ from devops_cli.telemetry import instruments as _instruments
 from devops_cli.telemetry.instruments import (
     AI_REQUESTS_TOTAL,
     AI_SPEND_USD_TOTAL,
+    BRAIN_READS_TOTAL,
+    BRAIN_SYNC_LAG,
+    BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
+    BRAIN_TASK_RUNS_TOTAL,
+    BRAIN_UNDURABLE_ENTRIES,
     COMMAND_TOTAL,
     DECISION_POINT_TOTAL,
     GITHUB_RATE_LIMIT_LIMIT,
@@ -66,6 +72,7 @@ from devops_cli.telemetry.instruments import (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RESEARCH_OPEN_FINDINGS,
     ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS,
+    ROADMAP_ISSUE_BRANCHES,
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
     ROADMAP_TOOL_CALLS_PER_RUN,
@@ -459,6 +466,93 @@ SERVED_SERIES = frozenset(
         # The resource attributes of each stream that the OTLP receiver of Prometheus writes, one
         # series for each stream of a job and instance (#4697).
         "target_info",
+        # Project brain metrics sent through the OpenTelemetry collector (#9612).
+        BRAIN_READS_TOTAL.name,
+        BRAIN_SYNC_LAG.name,
+        BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name,
+        BRAIN_TASK_RUNS_TOTAL.name,
+        BRAIN_UNDURABLE_ENTRIES.name,
+        # Open roadmap issue branch gauge sent through the OpenTelemetry collector (#9612).
+        ROADMAP_ISSUE_BRANCHES.name,
+        # Per-minute job result metrics recorded by the Loki ruler and remote-written to Prometheus
+        # (`k8s/devops/monitoring/loki-rules-values.yaml`, #9612).
+        "devops_cli:job_attempts:count1m",
+        "devops_cli:job_cost_usd_micros:sum1m",
+        "devops_cli:job_gh_requests:sum1m",
+        "devops_cli:job_model_calls:sum1m",
+        "devops_cli:job_seconds:sum1m",
+        "devops_cli:job_tokens:sum1m",
+        # Job grade and efficiency series recorded by Prometheus rule group `roadmap-job-grades`
+        # (`k8s/devops/monitoring/prometheus-rules-values.yaml`, #9612).
+        "devops_cli:job_all_attempts:sum6h",
+        "devops_cli:job_all_attempts:sum24h",
+        "devops_cli:job_all_attempts:sum7d",
+        "devops_cli:job_attempts:sum6h",
+        "devops_cli:job_attempts:sum24h",
+        "devops_cli:job_attempts:sum7d",
+        "devops_cli:job_attempts:sum28d",
+        "devops_cli:job_baseline_ready:bool",
+        "devops_cli:job_cost_usd_micros_efficiency_signal:bool7d",
+        "devops_cli:job_cost_usd_micros_per_success:median7d",
+        "devops_cli:job_cost_usd_micros_per_success:median28d",
+        "devops_cli:job_cost_usd_micros_per_success:p90_28d",
+        "devops_cli:job_cost_usd_micros_per_success:ratio1m",
+        "devops_cli:job_cost_usd_micros_per_success:ratio6h",
+        "devops_cli:job_cost_usd_micros_per_success:ratio24h",
+        "devops_cli:job_cost_usd_micros_per_success:ratio7d",
+        "devops_cli:job_first_pass_attempts:sum6h",
+        "devops_cli:job_first_pass_attempts:sum24h",
+        "devops_cli:job_first_pass_attempts:sum7d",
+        "devops_cli:job_first_pass_ratio:ratio6h",
+        "devops_cli:job_first_pass_ratio:ratio24h",
+        "devops_cli:job_first_pass_ratio:ratio7d",
+        "devops_cli:job_gh_requests_per_success:ratio6h",
+        "devops_cli:job_gh_requests_per_success:ratio24h",
+        "devops_cli:job_gh_requests_per_success:ratio7d",
+        "devops_cli:job_grade:grade6h",
+        "devops_cli:job_grade:grade24h",
+        "devops_cli:job_grade:grade7d",
+        "devops_cli:job_infra_share:ratio6h",
+        "devops_cli:job_infra_share:ratio24h",
+        "devops_cli:job_infra_share:ratio7d",
+        "devops_cli:job_model_calls_per_success:ratio6h",
+        "devops_cli:job_model_calls_per_success:ratio24h",
+        "devops_cli:job_model_calls_per_success:ratio7d",
+        "devops_cli:job_point_grade:grade6h",
+        "devops_cli:job_point_grade:grade24h",
+        "devops_cli:job_point_grade:grade7d",
+        "devops_cli:job_seconds_efficiency_signal:bool7d",
+        "devops_cli:job_seconds_per_success:median7d",
+        "devops_cli:job_seconds_per_success:median28d",
+        "devops_cli:job_seconds_per_success:p90_28d",
+        "devops_cli:job_seconds_per_success:ratio1m",
+        "devops_cli:job_seconds_per_success:ratio6h",
+        "devops_cli:job_seconds_per_success:ratio24h",
+        "devops_cli:job_seconds_per_success:ratio7d",
+        "devops_cli:job_success_pchart_lower:ratio7d",
+        "devops_cli:job_success_ratio:ratio6h",
+        "devops_cli:job_success_ratio:ratio24h",
+        "devops_cli:job_success_ratio:ratio7d",
+        "devops_cli:job_success_ratio:ratio28d",
+        "devops_cli:job_success_wilson_lower:ratio6h",
+        "devops_cli:job_success_wilson_lower:ratio24h",
+        "devops_cli:job_success_wilson_lower:ratio7d",
+        "devops_cli:job_success_wilson_upper:ratio6h",
+        "devops_cli:job_success_wilson_upper:ratio24h",
+        "devops_cli:job_success_wilson_upper:ratio7d",
+        "devops_cli:job_successes:sum6h",
+        "devops_cli:job_successes:sum24h",
+        "devops_cli:job_successes:sum7d",
+        "devops_cli:job_successes:sum28d",
+        "devops_cli:job_tokens_efficiency_signal:bool7d",
+        "devops_cli:job_tokens_per_success:median7d",
+        "devops_cli:job_tokens_per_success:median28d",
+        "devops_cli:job_tokens_per_success:p90_28d",
+        "devops_cli:job_tokens_per_success:ratio1m",
+        "devops_cli:job_tokens_per_success:ratio6h",
+        "devops_cli:job_tokens_per_success:ratio24h",
+        "devops_cli:job_tokens_per_success:ratio7d",
+        "devops_cli:job_under_normal:bool7d",
     }
 )
 
@@ -483,6 +577,55 @@ def _unserved(expression: str) -> list[str]:
         for selector in selectors(expression)
         if selector.metric not in SERVED_SERIES
     ]
+
+
+def _unserved_in_rules(groups: list[dict[str, Any]]) -> list[str]:
+    """Each unserved selector across every alerting and recording rule expression of `groups`."""
+    return [
+        finding
+        for group in groups
+        for rule in group.get("rules", [])
+        for finding in _unserved(str(rule.get("expr", "")))
+    ]
+
+
+def test_each_product_rule_expression_names_only_served_series() -> None:
+    """Every alerting and recording rule expression in the product rules selects only SERVED_SERIES (#9612)."""
+    findings = [
+        f"{file_key}: {finding}"
+        for file_key, rules in _rule_files().items()
+        for finding in _unserved_in_rules(rules.get("groups", []))
+    ]
+    assert findings == []
+
+
+def test_the_rule_check_reports_an_unlisted_series() -> None:
+    """`_unserved_in_rules` flags an expression that selects a series absent from SERVED_SERIES (#9612)."""
+    expr = 'absent(kube_scheduler_schedule_attempts_total{job="kube-scheduler"})'
+    groups = [{"name": "probe", "rules": [{"alert": "Probe", "expr": expr}]}]
+    findings = _unserved_in_rules(groups)
+    assert len(findings) == 1
+    assert expr in findings[0]
+    assert "kube_scheduler_schedule_attempts_total" in findings[0]
+
+
+def test_each_recorded_product_series_is_served() -> None:
+    """Every `record` name in the product rule files is listed in SERVED_SERIES (#9612)."""
+    missing = [
+        f"{file_key}/{group['name']}: {rule['record']}"
+        for file_key, rules in _rule_files().items()
+        for group in rules.get("groups", [])
+        for rule in group.get("rules", [])
+        if rule.get("record") and rule["record"] not in SERVED_SERIES
+    ]
+    assert missing == []
+
+
+def test_the_module_docstring_names_each_series_source() -> None:
+    """The module docstring names all four sources of series in SERVED_SERIES (#9612)."""
+    doc = (__doc__ or "").casefold()
+    for source in ("scrape", "opentelemetry collector", "recording rule group", "loki ruler"):
+        assert source in doc, f"missing source {source!r} in module docstring"
 
 
 @pytest.mark.parametrize(
