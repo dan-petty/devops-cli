@@ -778,14 +778,17 @@ ROADMAP_STEP_SECONDS = Instrument(
     "devops_cli_roadmap_step_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Seconds that one step of a roadmap job took, one sample for each call of the step, by repo, "
-    "row, step and result: ok or error. The labels are those of devops_cli_roadmap_row_seconds "
-    "with a step. The stage row sends select and apply. The implement row "
-    "sends publish with the same labels (#4067): the push of the branch and the draft. A stop "
-    "pushes nothing and adds no sample. The intake row sends read, parse, embed, neighbour, model "
-    "and write (#7595). One repository adds at most 4 series for the stage row "
-    "(2 steps and 2 results), 2 series for the implement row (1 step and 2 results) and 12 series "
-    "for the intake row (6 steps and 2 results): 18 series. The histogram buckets add none",
+    "Seconds that one step of a roadmap job or lane round took, one sample for each call of the "
+    "step, by repo, row, step and result: ok or error, plus optional lane in Service rounds "
+    "(#9199). The labels are those of devops_cli_roadmap_row_seconds with a step. The stage row "
+    "sends select and apply. The implement row sends publish with the same labels (#4067): the "
+    "push of the branch and the draft. A stop pushes nothing and adds no sample. The intake row "
+    "sends read, parse, embed, neighbour, model and write (#7595). Service lane rounds send "
+    "changes, newest_issue, comment_stamps, idle_check and listing under row round (or the active "
+    "row name for listing inside a row) with lane. One repository adds at most 4 series for the "
+    "stage row (2 steps and 2 results), 2 series for the implement row (1 step and 2 results), "
+    "12 series for the intake row (6 steps and 2 results), and up to 200 series for lane round "
+    "steps (19 lanes, 5 steps and 2 results): up to 218 series. The histogram buckets add none",
 )
 ROADMAP_INTAKE_CANDIDATES_TOTAL = Instrument(
     "devops_cli_roadmap_intake_candidates_total",

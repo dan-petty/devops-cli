@@ -719,4 +719,4 @@ def test_step_name_values_are_unique_one_word_strings() -> None:
     values = [step.value for step in failure_module.StepName]
 
     assert len(values) == len(set(values))
-    assert all(value.isalpha() and value == value.lower() for value in values)
+    assert all(value.isidentifier() and value == value.lower() for value in values)

@@ -290,30 +290,50 @@ class IncrementalListing:
     ) -> dict[int, IssueRecord]:
         """Every issue and pull request of `repo` by number, the newest first. `read_issues`
         reads the listing of a query and parses each issue it gets."""
-        started = self.clock()
-        holder = _holder(repo)
-        with holder.lock:
-            held = None
-            if not self.full:
-                if holder.snapshot is None:
-                    holder.snapshot = self._fit(self.snapshots.load(repo), started)
-                held = self._fit(holder.snapshot, started)
-            left = self._left.setdefault(repo.casefold(), set())
-            if held is None:
-                listed = {issue.number: issue for issue in read_issues(FULL_LISTING)}
-                full_at = started
-                left.clear()
-            else:
-                changed = read_issues(changed_listing(held.watermark))
-                left.difference_update(issue.number for issue in changed)
-                kept = [issue for issue in held.issues if issue.number not in left]
-                listed = merged(kept, changed)
-                full_at = held.full_at
-            self._keep(holder, repo, listed, full_at=full_at, started=started)
-        from devops_cli.roadmap.stores.item_read_model import write_listing_read_model
+        from devops_cli.core import clock as core_clock
+        from devops_cli.roadmap.failure import StepName
+        from devops_cli.roadmap.step_metrics import (
+            current_step_lane,
+            current_step_row,
+            observe_step,
+        )
+        from devops_cli.telemetry.tracer import trace_span
 
-        write_listing_read_model(repo, listed.values())
-        return listed
+        with (
+            observe_step(repo, current_step_row(), StepName.LISTING, lane=current_step_lane()),
+            trace_span("roadmap.listing read", {"repository": repo}) as span,
+        ):
+            started = self.clock()
+            holder = _holder(repo)
+            wait_started = core_clock.monotonic()
+            with holder.lock:
+                lock_wait_seconds = core_clock.monotonic() - wait_started
+                held = None
+                if not self.full:
+                    if holder.snapshot is None:
+                        holder.snapshot = self._fit(self.snapshots.load(repo), started)
+                    held = self._fit(holder.snapshot, started)
+                left = self._left.setdefault(repo.casefold(), set())
+                if held is None:
+                    mode = "full"
+                    listed = {issue.number: issue for issue in read_issues(FULL_LISTING)}
+                    full_at = started
+                    left.clear()
+                else:
+                    mode = "incremental"
+                    changed = read_issues(changed_listing(held.watermark))
+                    left.difference_update(issue.number for issue in changed)
+                    kept = [issue for issue in held.issues if issue.number not in left]
+                    listed = merged(kept, changed)
+                    full_at = held.full_at
+                self._keep(holder, repo, listed, full_at=full_at, started=started)
+            span.set_attribute("mode", mode)
+            span.set_attribute("issue_count", len(listed))
+            span.set_attribute("lock_wait_seconds", lock_wait_seconds)
+            from devops_cli.roadmap.stores.item_read_model import write_listing_read_model
+
+            write_listing_read_model(repo, listed.values())
+            return listed
 
     def drop(self, repo: str, number: int) -> None:
         """Keep the record of number `number` out of the later reads of `repo`, and so out of
