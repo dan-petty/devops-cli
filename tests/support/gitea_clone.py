@@ -34,7 +34,7 @@ class ScriptedClone:
 
     git_fake: GitFake
     path: Path
-    origin_url: str = "https://github.com/myorg/myrepo.git"
+    origin_url: str | None = "https://github.com/myorg/myrepo.git"
     default_branch: str = "main"
     origin_branches: dict[str, str] = field(default_factory=lambda: {"main": SHA_A})
     # The URL of the `gitea` remote, or None while the clone has no such remote.
@@ -81,16 +81,27 @@ class ScriptedClone:
         return handler(words[1:])
 
     def _symbolic_ref(self, _args: tuple[str, ...]) -> ProcessAnswer:
+        if self.origin_url is None:
+            return ProcessAnswer(
+                returncode=128, stderr="fatal: ref refs/remotes/origin/HEAD is not a symbolic ref\n"
+            )
         return ProcessAnswer(stdout=f"origin/{self.default_branch}\n")
 
     def _remote(self, args: tuple[str, ...]) -> ProcessAnswer:
         if args == ():
-            return ProcessAnswer(stdout="origin\n" + ("gitea\n" if self.gitea_remote else ""))
+            names = []
+            if self.origin_url:
+                names.append("origin")
+            if self.gitea_remote:
+                names.append("gitea")
+            return ProcessAnswer(stdout="\n".join(names) + ("\n" if names else ""))
         if args == ("-v",):
-            lines = [f"origin {self.origin_url} (fetch)"]
+            lines = []
+            if self.origin_url:
+                lines.append(f"origin {self.origin_url} (fetch)")
             if self.gitea_remote:
                 lines.append(f"gitea {self.gitea_remote} (fetch)")
-            return ProcessAnswer(stdout="\n".join(lines) + "\n")
+            return ProcessAnswer(stdout="\n".join(lines) + ("\n" if lines else ""))
         if args == ("get-url", "gitea"):
             return ProcessAnswer(stdout=f"{self.gitea_remote}\n")
         if args[:2] in (("add", "gitea"), ("set-url", "gitea")):

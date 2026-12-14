@@ -432,6 +432,10 @@ def test_repos_sync_skips_push_after_failed_fetch(
         ["git", "-C", str(clone_dir), "fetch", "--prune", "origin"],
         ProcessAnswer(returncode=128, stderr="fatal: remote error"),
     )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"],
+        ProcessAnswer(),
+    )
 
     result = cli("repos", "sync", "--base-dir", str(repos_dir))
     assert result.exit_code == 1
@@ -760,3 +764,153 @@ def test_sync_repo_to_gitea_direct_unit_cases(tmp_path: Path, git_fake: GitFake)
         ProcessAnswer(returncode=1, stdout="", stderr="fatal: remote repository not found\n"),
     )
     assert sync_repo_to_gitea(repo_dir, "sample", settings) is False
+
+
+def test_repos_sync_skips_gitea_push_when_clone_has_no_origin(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """repos sync reports 'no origin', starts no Gitea push, and exits 0 when origin is absent (#9809)."""
+    _setup_config(keyring_store)
+    repos_dir = tmp_path / "repos"
+    clone_dir = repos_dir / "myorg" / "localonly"
+    clone_dir.mkdir(parents=True)
+    (clone_dir / ".git").mkdir()
+
+    git_fake.answer(["git", "-C", str(clone_dir), "remote"], ProcessAnswer(stdout="gitea\n"))
+    git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
+        ProcessAnswer(returncode=1),
+    )
+
+    result = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert result.exit_code == 0
+    assert "no origin" in result.output.lower()
+    assert not any("push" in call.argv for call in git_fake.calls)
+
+
+def test_repos_sync_survives_dead_secondary_remote_and_pushes_to_gitea(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """A failed fetch on a non-origin remote reports the remote, still fetches origin and pushes to Gitea, and exits 1 (#9809)."""
+    _setup_config(keyring_store)
+    repos_dir = tmp_path / "repos"
+    clone_dir = repos_dir / "myorg" / "myrepo"
+    clone_dir.mkdir(parents=True)
+    (clone_dir / ".git").mkdir()
+
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "remote"], ProcessAnswer(stdout="advisory\norigin\ngitea\n")
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "fetch", "--prune", "advisory"],
+        ProcessAnswer(returncode=128, stderr="ERROR: Repository not found.\n"),
+    )
+    git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "origin"], ProcessAnswer())
+    git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
+        ProcessAnswer(stdout="origin\n"),
+    )
+    git_fake.answer(["git", "-C", str(clone_dir), "pull", "origin", "main"], ProcessAnswer())
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+        ProcessAnswer(stdout="origin/main\n"),
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(refname:strip=3)",
+            "refs/remotes/origin",
+        ],
+        ProcessAnswer(stdout="main\n"),
+    )
+    _answer_branch_state(git_fake, clone_dir, origin={"main": SHA_B}, gitea={"main": SHA_A})
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "push",
+            "--porcelain",
+            "gitea",
+            "refs/remotes/origin/main:refs/heads/main",
+        ],
+        ProcessAnswer(
+            stdout="To https://git.example.com/myorg/myrepo.git\n \trefs/remotes/origin/main:refs/heads/main\t[updated]\nDone\n"
+        ),
+    )
+
+    result = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert result.exit_code == 1
+    assert "advisory" in result.output
+    assert any(
+        call.argv == ("git", "-C", str(clone_dir), "fetch", "--prune", "origin")
+        for call in git_fake.calls
+    )
+    assert any(
+        call.argv
+        == (
+            "git",
+            "-C",
+            str(clone_dir),
+            "push",
+            "--porcelain",
+            "gitea",
+            "refs/remotes/origin/main:refs/heads/main",
+        )
+        for call in git_fake.calls
+    )
+
+
+def test_repos_sync_skips_gitea_push_when_origin_fetch_fails(
+    cli: Callable[..., Any],
+    isolate_devops_cli_config: Path,
+    keyring_store: FakeKeyring,
+    git_fake: GitFake,
+    tmp_path: Path,
+) -> None:
+    """A failed fetch of origin stops the Gitea push because origin/main is stale, while still fetching other remotes (#9809)."""
+    _setup_config(keyring_store)
+    repos_dir = tmp_path / "repos"
+    clone_dir = repos_dir / "myorg" / "myrepo"
+    clone_dir.mkdir(parents=True)
+    (clone_dir / ".git").mkdir()
+
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "remote"], ProcessAnswer(stdout="origin\ngitea\n")
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone_dir), "fetch", "--prune", "origin"],
+        ProcessAnswer(returncode=128, stderr="fatal: could not read from remote repository\n"),
+    )
+    git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
+
+    result = cli("repos", "sync", "--base-dir", str(repos_dir))
+
+    assert result.exit_code == 1
+    assert "origin" in result.output
+    assert any(
+        call.argv == ("git", "-C", str(clone_dir), "fetch", "--prune", "gitea")
+        for call in git_fake.calls
+    )
+    assert not any("push" in call.argv for call in git_fake.calls)
