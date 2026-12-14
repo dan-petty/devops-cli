@@ -11,6 +11,7 @@ from typing import Any, Final
 
 from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.roadmap.project_review.catalog import ReaderKind, utc_text
 from devops_cli.roadmap.project_review.data import (
     CiCdReview,
@@ -24,6 +25,13 @@ from devops_cli.roadmap.project_review.readers import PagedSession, Reads
 _GITHUB_ACTIONS_RETENTION_DAYS: Final[int] = 90
 _BASELINE_WINDOWS: Final[int] = 4
 _MAX_RUN_PAGES: Final[int] = 10
+_SAMPLED_PAGES_PER_SLICE: Final[int] = 2
+_MAX_WINDOW_SLICES: Final[int] = 14
+_BASELINE_SLICES: Final[int] = 7
+_SAMPLING_NOTE: Final[str] = (
+    "Sampled up to 200 completed runs per time slice because repository volume "
+    "exceeded GitHub's 1,000-run query cap."
+)
 _SUCCESS_CONCLUSIONS: Final[frozenset[str]] = frozenset({"success"})
 _FAILURE_CONCLUSIONS: Final[frozenset[str]] = frozenset(
     {"failure", "timed_out", "action_required", "startup_failure"}
@@ -98,28 +106,141 @@ def _extract_runs(page: Any) -> list[Mapping[str, Any]]:
     return []
 
 
-def _fetch_completed_runs(
+def _extract_total_count(page: Any) -> int | None:
+    if isinstance(page, Mapping):
+        raw = page.get("total_count")
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+            return raw
+    return None
+
+
+def _is_page_cap_error(exc: DevOpsCLIError) -> bool:
+    return isinstance(exc, GitHubUnreadError) and "max_pages" in exc.details
+
+
+def _split_time_slices(
+    low: datetime, high: datetime, target_slices: int
+) -> list[tuple[datetime, datetime]]:
+    total_s = int((high - low).total_seconds())
+    if total_s <= 0 or target_slices <= 1:
+        return [(low, high)]
+    count = min(target_slices, total_s)
+    return [
+        (
+            low + timedelta(seconds=(total_s * idx) // count),
+            low + timedelta(seconds=(total_s * (idx + 1)) // count),
+        )
+        for idx in range(count)
+    ]
+
+
+def _dedupe_runs(runs: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    seen_ids: set[int] = set()
+    unique: list[Mapping[str, Any]] = []
+    for entry in runs:
+        run_id = entry.get("id")
+        if isinstance(run_id, int) and not isinstance(run_id, bool):
+            if run_id in seen_ids:
+                continue
+            seen_ids.add(run_id)
+        unique.append(entry)
+    return unique
+
+
+def _read_range_runs(
     session: PagedSession,
     repo: str,
-    hist_start: datetime,
-    end: datetime,
+    low: datetime,
+    high: datetime,
     reads: Reads,
-) -> list[Mapping[str, Any]]:
-    created_range = f"{utc_text(hist_start)}..{utc_text(end)}"
+    *,
+    max_pages: int,
+    abort_on_overflow: bool,
+) -> tuple[list[Mapping[str, Any]], bool] | None:
+    created_range = f"{utc_text(low)}..{utc_text(high)}"
     path = (
         f"/repos/{repo}/actions/runs?status=completed&created={created_range}"
         f"&per_page={DEFAULT_GH_REST_PER_PAGE}"
     )
     collected: list[Mapping[str, Any]] = []
-    for page in session.pages(path, max_pages=_MAX_RUN_PAGES):
-        reads.add(ReaderKind.GITHUB_RUNS)
-        rows = _extract_runs(page)
-        if not rows:
-            break
-        collected.extend(rows)
-        if len(rows) < DEFAULT_GH_REST_PER_PAGE:
-            break
-    return collected
+    total_count: int | None = None
+    pages_read = 0
+    try:
+        for page in session.pages(path, max_pages=max_pages):
+            reads.add(ReaderKind.GITHUB_RUNS)
+            pages_read += 1
+            if pages_read == 1:
+                total_count = _extract_total_count(page)
+                if (
+                    abort_on_overflow
+                    and total_count is not None
+                    and total_count > max_pages * DEFAULT_GH_REST_PER_PAGE
+                ):
+                    return None
+            rows = _extract_runs(page)
+            if not rows:
+                break
+            collected.extend(rows)
+            if len(rows) < DEFAULT_GH_REST_PER_PAGE:
+                break
+            if not abort_on_overflow and pages_read >= max_pages:
+                capped = (total_count is not None and total_count > len(collected)) or len(
+                    rows
+                ) == DEFAULT_GH_REST_PER_PAGE
+                return collected, capped
+    except DevOpsCLIError as exc:
+        if abort_on_overflow and _is_page_cap_error(exc):
+            return None
+        raise
+    return collected, False
+
+
+def _fetch_completed_runs(
+    session: PagedSession,
+    repo: str,
+    hist_start: datetime,
+    window: ReviewWindow,
+    reads: Reads,
+) -> tuple[list[Mapping[str, Any]], bool]:
+    whole = _read_range_runs(
+        session,
+        repo,
+        hist_start,
+        window.end,
+        reads,
+        max_pages=_MAX_RUN_PAGES,
+        abort_on_overflow=True,
+    )
+    if whole is not None:
+        return whole
+
+    window_days = max(1, int(((window.end - window.start).total_seconds() + 86399) // 86400))
+    window_slices = _split_time_slices(
+        window.start, window.end, min(window_days, _MAX_WINDOW_SLICES)
+    )
+    baseline_slices = (
+        _split_time_slices(hist_start, window.start, _BASELINE_SLICES)
+        if hist_start < window.start
+        else []
+    )
+
+    collected: list[Mapping[str, Any]] = []
+    sampled = False
+    for s_low, s_high in (*window_slices, *baseline_slices):
+        slice_result = _read_range_runs(
+            session,
+            repo,
+            s_low,
+            s_high,
+            reads,
+            max_pages=_SAMPLED_PAGES_PER_SLICE,
+            abort_on_overflow=False,
+        )
+        if slice_result is not None:
+            rows, capped = slice_result
+            collected.extend(rows)
+            sampled = sampled or capped
+    return _dedupe_runs(collected), sampled
 
 
 def summarize_ci_runs(
@@ -223,11 +344,14 @@ def collect_ci_cd(
     span = max(timedelta(days=7), window.end - window.start)
     hist_start = max(cutoff, window.start - span * _BASELINE_WINDOWS)
     try:
-        runs = _fetch_completed_runs(session, repo, hist_start, window.end, reads)
+        runs, sampled = _fetch_completed_runs(session, repo, hist_start, window, reads)
     except DevOpsCLIError as exc:
         first_line = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         return CiCdReview(status=FactStatus.ERROR, reason=first_line)
-    return summarize_ci_runs(runs, window, hist_start=hist_start)
+    summary = summarize_ci_runs(runs, window, hist_start=hist_start)
+    if sampled:
+        return summary.model_copy(update={"reason": _SAMPLING_NOTE})
+    return summary
 
 
 def merge_ci_workflows(

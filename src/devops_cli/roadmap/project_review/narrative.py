@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
 from pydantic_ai import ModelRetry, UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelAPIError, UserError
 
 from devops_cli.ai.client.factory import build_agent
 from devops_cli.ai.client.models import AIClientError
@@ -377,7 +378,15 @@ def generate_review_narrative(
                     model_name=model_name,
                 )
             )
-    except UnexpectedModelBehavior, ModelRetry, AIClientError, TimeoutError, OSError:
+    except (
+        ModelAPIError,
+        UnexpectedModelBehavior,
+        ModelRetry,
+        UserError,
+        AIClientError,
+        TimeoutError,
+        OSError,
+    ):
         return _emit_fallback(data, calls, model_name=model_name, estimated_cost=estimated_cost)
 
     emit(PROJECT_REVIEW_NARRATIVE_TOTAL, 1, {"result": "model"})
