@@ -1,5 +1,5 @@
-"""The measures of the answer step of `devops roadmap resolve` (#4808): the gold-set gate of a live
-run, and the useful share of the answers.
+"""The measures of the steward rows `resolve` (#4808) and `split` (#8307): the gold-set gate of a
+live `resolve` run, and the useful share of the items that a row acted on.
 
 **Gold-set gate.** A live run writes answers to GitHub, so it starts only when the score of the
 last gold-set run passes: at least 52 of the 58 gold answers match in class and source, each of the
@@ -7,14 +7,20 @@ last gold-set run passes: at least 52 of the 58 gold answers match in class and 
 is a file of the data directory. With no file, 0 answers match and the gate refuses.
 
 **Useful share.** An answered item is useful when its status changes or it closes within 7 days of
-the answer. A live run marks each answered item once, after its 7 days, and counts it in
-`devops_cli_roadmap_resolve_useful_total`; the share is the useful count over all of them.
+the answer. A split item is useful when a part gets a Status label other than `status/new`, or
+closes, within 7 days of `split.filed_at`. A live run marks each item once, after its 7 days, and
+counts it in `devops_cli_roadmap_row_useful_total` with the label `row`; the share of a row is its
+useful count over all of its counts. One helper, `measure_useful`, holds the window and the
+marking for the two rows.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -26,16 +32,18 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_RESOLVE_GOLD_OWNER_QUESTIONS,
     CONST_ROADMAP_RESOLVE_GOLD_P_STEPS,
     CONST_ROADMAP_RESOLVE_GOLD_SCORE_PATH,
-    CONST_ROADMAP_RESOLVE_USEFUL_DAYS,
+    CONST_ROADMAP_USEFUL_DAYS,
 )
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.stores.store import (
     ChangeKind,
     ItemField,
     ResolveRecordKey,
+    SplitRecordKey,
     family_prefix,
+    field_label,
 )
-from devops_cli.telemetry.instruments import ROADMAP_RESOLVE_USEFUL_TOTAL, emit
+from devops_cli.telemetry.instruments import ROADMAP_ROW_USEFUL_TOTAL, emit
 
 if TYPE_CHECKING:
     from devops_cli.roadmap.stores.store import Change, Item, RoadmapStore
@@ -148,20 +156,89 @@ def _is_state_change(change: Change) -> bool:
     return change.kind in _LABEL_KINDS and (change.label or "").lower().startswith(status)
 
 
-def _answered_at(item: Item) -> datetime | None:
-    raw = item.job_record.get(ResolveRecordKey.ANSWERED_AT)
+def _split_part_numbers(item: Item) -> frozenset[int]:
+    """The issue numbers of the parts that the split row filed for `item`."""
+    try:
+        entries = json.loads(item.job_record.get(SplitRecordKey.PARTS) or "[]")
+    except ValueError:
+        return frozenset()
+    if not isinstance(entries, list):
+        return frozenset()
+    return frozenset(
+        entry["number"]
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("number"), int)
+    )
+
+
+def _is_part_move(change: Change) -> bool:
+    """Whether a part got a Status label other than the first `status/new`, or closed."""
+    if change.kind is ChangeKind.CLOSED:
+        return True
+    label = (change.label or "").lower()
+    return (
+        change.kind is ChangeKind.LABELED
+        and label.startswith(family_prefix(ItemField.STATUS))
+        and label != field_label(ItemField.STATUS, "New")
+    )
+
+
+def _resolve_useful(item: Item, changes: Sequence[Change]) -> bool:
+    return any(change.number == item.number and _is_state_change(change) for change in changes)
+
+
+def _split_useful(item: Item, changes: Sequence[Change]) -> bool:
+    parts = _split_part_numbers(item)
+    return any(change.number in parts and _is_part_move(change) for change in changes)
+
+
+class UsefulRow(StrEnum):
+    """The steward rows that measure a useful share; the value is the `row` label of the count."""
+
+    RESOLVE = "resolve"
+    SPLIT = "split"
+
+
+@dataclass(frozen=True)
+class _RowMeasure:
+    """What differs between the rows: the record key of the time the row acted, the key of the
+    mark, and the test of the changes in the window."""
+
+    acted_at: ResolveRecordKey | SplitRecordKey
+    mark: ResolveRecordKey | SplitRecordKey
+    useful: Callable[[Item, Sequence[Change]], bool]
+
+
+_ROW_MEASURES: Final[dict[UsefulRow, _RowMeasure]] = {
+    UsefulRow.RESOLVE: _RowMeasure(
+        ResolveRecordKey.ANSWERED_AT, ResolveRecordKey.USEFUL, _resolve_useful
+    ),
+    UsefulRow.SPLIT: _RowMeasure(SplitRecordKey.FILED_AT, SplitRecordKey.USEFUL, _split_useful),
+}
+
+
+def _acted_at(item: Item, key: ResolveRecordKey | SplitRecordKey) -> datetime | None:
+    raw = item.job_record.get(key)
     return datetime.fromisoformat(raw) if raw else None
 
 
-def measure_useful(store: RoadmapStore, *, now: datetime, write: bool) -> float | None:
-    """The useful share of the answered items whose 7 days ended and that hold no mark yet, or None
-    when no item is due. With `write`, each item gets its mark and one count."""
-    window = timedelta(days=CONST_ROADMAP_RESOLVE_USEFUL_DAYS)
+def measure_useful(
+    store: RoadmapStore,
+    *,
+    now: datetime,
+    write: bool,
+    row: UsefulRow = UsefulRow.RESOLVE,
+) -> float | None:
+    """The useful share of the items of `row` whose 7 days ended and that hold no mark yet, or
+    None when no item is due. With `write`, each item gets its mark and one count with the label
+    `row`."""
+    measure = _ROW_MEASURES[row]
+    window = timedelta(days=CONST_ROADMAP_USEFUL_DAYS)
     due = [
         (item, at)
         for item in store.items()
-        if item.job_record.get(ResolveRecordKey.USEFUL) is None
-        and (at := _answered_at(item)) is not None
+        if item.job_record.get(measure.mark) is None
+        and (at := _acted_at(item, measure.acted_at)) is not None
         and at + window <= now
     ]
     if not due:
@@ -169,20 +246,17 @@ def measure_useful(store: RoadmapStore, *, now: datetime, write: bool) -> float 
     changes = store.changes_since(min(at for _, at in due))
     outcomes: list[bool] = []
     for item, at in due:
-        useful = any(
-            change.number == item.number and at < change.at <= at + window
-            for change in changes
-            if _is_state_change(change)
-        )
+        useful = measure.useful(item, [c for c in changes if at < c.at <= at + window])
         outcomes.append(useful)
         if write:
-            store.set_marks(item, {ResolveRecordKey.USEFUL: str(useful).lower()})
-            emit(ROADMAP_RESOLVE_USEFUL_TOTAL, 1, {"useful": str(useful).lower()})
+            store.set_marks(item, {measure.mark: str(useful).lower()})
+            emit(ROADMAP_ROW_USEFUL_TOTAL, 1, {"row": row.value, "useful": str(useful).lower()})
     return useful_share(outcomes)
 
 
 __all__ = [
     "GoldScore",
+    "UsefulRow",
     "gold_gate_problem",
     "gold_score_path",
     "live_run_problem",

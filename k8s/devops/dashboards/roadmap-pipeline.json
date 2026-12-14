@@ -2017,7 +2017,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Share of measured resolve answers followed by item state change or closure within 7 days from devops_cli_roadmap_resolve_useful_total.",
+      "description": "Share of measured steward row items followed by state change or closure within 7 days from devops_cli_roadmap_row_useful_total.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2052,9 +2052,9 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\",useful=\"true\"}[$__range])) or sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\"}[$__range])) * 0) / clamp_min(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~\"$job\"}[$__range])), 1)",
+          "expr": "(sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~\"$job\",useful=\"true\"}[$__range])) or sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~\"$job\"}[$__range])) * 0) / clamp_min(sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~\"$job\"}[$__range])), 1)",
           "instant": true,
-          "legendFormat": "useful share",
+          "legendFormat": "{{row}}",
           "refId": "A"
         }
       ],

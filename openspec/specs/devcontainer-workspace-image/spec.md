@@ -15,12 +15,12 @@ The devcontainer of this repository: it uses the published image, mounts no cach
 - **AND** in the workspace container, `printenv` shows each variable of the `containerEnv` of `.devcontainer/image/devcontainer.json` with the value of the image
 
 ### Requirement: The workspace devcontainer mounts no cache volume
-`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace. It SHALL set `UV_CACHE_DIR` in `containerEnv` to `.data/cache/uv` of the workspace, on the `devops-cli-data` volume, so that a `uv sync` in an agent worktree links its packages from the cache.
+`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace. It SHALL set `UV_CACHE_DIR` in `containerEnv` to `.data/uv-cache` of the workspace, and `UV_LINK_MODE` to `hardlink`. This folder is on the `devops-cli-data` volume, outside the folders that `devops workspace clean` prunes. A `uv sync` in an agent worktree then links its packages from the cache.
 
 #### Scenario: No mount targets a cache folder
 - **WHEN** a person runs `findmnt -rn -o TARGET` in the workspace container
 - **THEN** no target is the folder `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace
-- **AND** `printenv UV_CACHE_DIR` prints the path of `.data/cache/uv` of the workspace
+- **AND** `printenv UV_CACHE_DIR UV_LINK_MODE` prints the path of `.data/uv-cache` of the workspace and `hardlink`
 
 #### Scenario: A worktree links its packages from the cache
 - **WHEN** a person runs `uv sync --all-groups --all-extras` in a new worktree in `.data/agent/worktrees/` of the workspace container
