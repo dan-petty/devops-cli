@@ -1,3 +1,12 @@
+## MODIFIED Requirements
+
+### Requirement: The start check covers each set that the Service App mints
+`SERVICE_PERMISSION_SETS` SHALL hold `ROW_TOKEN_PERMISSIONS` and each permission set that the Service App mints for the Service and for the cluster jobs, with the read set of the resolve pod, the pages-health set and the incident set. `check_installation_grant()` SHALL compare the union of these sets with the grant of each installation. The tuple SHALL NOT hold `CONST_RENOVATE_GITHUB_APP_TOKEN_PERMISSIONS`, because the Renovate App mints that set.
+
+#### Scenario: The read set of the resolve pod is in the check
+- **WHEN** a test in `tests/github/test_service_app_grant.py` reads `SERVICE_PERMISSION_SETS`
+- **THEN** the tuple holds 10 mappings: `ROW_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_READ_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS`, `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS` and `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`, in that order
+
 ## ADDED Requirements
 
 ### Requirement: The incident step asks for the incident permissions
@@ -19,15 +28,6 @@ return, so a run asks for the incident set in place of the roadmap jobs' set and
 - **WHEN** a test in `tests/github/test_incident_token_permissions.py` reads
   `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`
 - **THEN** the mapping is exactly `{"contents": "write", "issues": "write", "metadata": "read"}`
-
-### Requirement: The installation grant check covers the incident set
-`SERVICE_PERMISSION_SETS` SHALL hold `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`, so
-`check_installation_grant()` compares the grant of each installation with the incident set.
-
-#### Scenario: The grant check names ten mappings
-- **WHEN** a test in `tests/github/test_service_app_grant.py` reads `SERVICE_PERMISSION_SETS`
-- **THEN** the tuple holds 10 mappings, and the last is
-  `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS`
 
 ### Requirement: The incident set keeps the labels and the commander of the issue POST
 The incident set SHALL hold `contents: write`, because GitHub drops the labels and the assignee of

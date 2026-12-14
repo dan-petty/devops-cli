@@ -26,7 +26,9 @@ assignee and comment writes (#9554).
   in mode `on` with `confirm=True` whose mint asks for exactly the incident set. Update
   `tests/github/test_service_app_grant.py` to expect ten mappings.
 - Add one dated `Status History` line to ADR 0059 that names the set and the reason for
-  `contents: write`, and name the constant in `tests/invariants/test_adr_records.py`.
+  `contents: write`. Add one line to ADR 0069, because its Consequences say the token of the step
+  asks for the permissions of the Service. Name the constant in
+  `tests/invariants/test_adr_records.py`.
 - Name the set in the comment of `k8s/devops/cronjob-roadmap-incident.yaml`.
 - No setting, command or message changes. The only manifest change is a comment in the incident
   CronJob. The change fits one pull request.

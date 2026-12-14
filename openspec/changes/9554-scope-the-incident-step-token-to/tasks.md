@@ -39,6 +39,11 @@
   CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS, with contents: write so GitHub keeps the labels and
   the assignee of the issue POST (#9554).` Do not edit the body and do not remove the 2026-12-12
   line, because the body-hash test fails on a body edit and the ADR rules allow only an added line.
+  Add one dated line to the `Status History` of
+  `docs/adr/0069-the-incident-step-runs-outside-the-service-rounds.md`, because its Consequences
+  say the token of the step asks for the permissions of the Service: `2026-12-14: Fact out of
+  date: the token of the step asks for CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS, not the
+  permissions of the Service (#9554).` Do not edit its body.
   Add `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` to the expected tuple of
   `tests/invariants/test_adr_records.py::test_adr_0059_keeps_all_token_sets_guards_and_restated_rules`.
   - Verification: `$ uv run pytest -q tests/invariants/test_adr_records.py`

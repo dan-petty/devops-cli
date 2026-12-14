@@ -2,10 +2,10 @@
 
 ## Context
 
-See `proposal.md` - Why. `token_permissions_scope` (`src/devops_cli/core/process.py:342`) sets the
-phase permission map that `active_token_permissions()` (`:335`) reads. Two paths mint with it: a
-git or gh child through `_github_pin` (`:722`), and a session request through
-`_lookup_session_token` (`:471`). `configured_app(permissions=active_token_permissions())` then
+See `proposal.md` - Why. `token_permissions_scope` (`src/devops_cli/core/process.py:346`) sets the
+phase permission map that `active_token_permissions()` (`:339`) reads. Two paths mint with it: a
+git or gh child through `_github_pin` (`:726`), and a session request through
+`_lookup_session_token` (`:475`). `configured_app(permissions=active_token_permissions())` then
 sets `GitHubApp.permissions`, which `_token_permissions`
 (`src/devops_cli/github/app_installation.py:666`) returns before it reads
 `service.github_app.token_repository` (`:674-679`). So a scope replaces both the roadmap jobs' set
@@ -21,7 +21,7 @@ returns the skip in mode `off`, returns the dry run, and then enters
 The step sends 7 GitHub endpoints (`proposal.md` - Feasibility): 2 Contents reads, 2 Issues reads
 and 3 Issues write rows, where the comment row groups a list, a create and an edit. It runs no
 repository trigger and no SLO-budget trigger (`include_repo_triggers=False` and
-`include_slo_triggers=False`, `incident.py:711-712`), so it reads no branch, check run, workflow run
+`include_slo_triggers=False`, `src/devops_cli/roadmap/steps/incident.py:90-91`), so it reads no branch, check run, workflow run
 or pull request. `GET /rate_limit` needs no permission.
 
 `ROW_TOKEN_PERMISSIONS` is keyed by `ServiceRow` (`src/devops_cli/github/repo_ref.py:54-75`), which
@@ -88,7 +88,7 @@ The installation token reaches each repository of the installation.
 `run_incident_step` keeps its mode `off` return, and then enters
 `token_permissions_scope(CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS)` around the
 `run_incident_job` call. The scope covers every mint of the run: the session, a git child and a gh
-child all read `active_token_permissions()` (`core/process.py:335`). The module adds the import of
+child all read `active_token_permissions()` (`core/process.py:339`). The module adds the import of
 `token_permissions_scope` from `devops_cli.core.process`, and the constant joins the existing
 `devops_cli.config.constants` import.
 
@@ -104,7 +104,7 @@ mint asks for the 9-permission broad set, so the test fails there. This follows 
 test (`tests/github/test_github_app_identity.py:700`), which reads the mint body instead of
 `active_token_permissions()`.
 
-### 6. ADR 0059 gets a `Status History` line only
+### 6. ADR 0059 and ADR 0069 get a `Status History` line only
 
 The ADR body is fixed by `body-hash`
 (`docs/adr/0059-github-app-token-sets-and-write-guards.md`). `docs/adr/README.md:47-55` allows an
@@ -113,7 +113,8 @@ out-of-date fact, and to fix a broken link. `tests/docs/test_docs_adr_records.py
 body without the `Status History`. So the change adds one line after the 2026-12-12 line and leaves
 that line in place: the new line records the fact that replaces it. The constant is added to the
 expected tuple of `tests/invariants/test_adr_records.py`, and the new line holds the constant, so
-the test passes.
+the test passes. ADR 0069 gets one line too, because its Consequences say the token of the step
+asks for the permissions of the Service. Its body stays as it is.
 
 ### 7. The CronJob comment is a task, not a spec requirement
 
@@ -157,7 +158,7 @@ and prove it with `git grep` and kubeconform.
   live check before the pull request is ready confirms the POST. If `contents: read` keeps them, a
   follow-up can narrow the set.
 - **The step loses `actions` and `checks` read.** → The step runs no repository trigger
-  (`incident.py:711-712`), so it reads no check run or workflow run.
+  (`src/devops_cli/roadmap/steps/incident.py:90-91`), so it reads no check run or workflow run.
 - **The step loses `administration` and `repository_hooks` read.** → No step of the CronJob reads a
   hook or the traffic, and `_token_permissions` gives the metrics set only to a token that names no
   repository (`app_installation.py:674-679`).
