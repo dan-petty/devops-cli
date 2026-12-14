@@ -1,9 +1,9 @@
 # promtool rule unit tests of the alert group roadmap-stewards in
-# k8s/devops/monitoring/prometheus-rules-values.yaml (#4822).
+# k8s/devops/monitoring/prometheus-rules-values.yaml (#4822, #8886).
 rule_files:
   - roadmap-stewards.rules.yaml
 
-evaluation_interval: 2m
+evaluation_interval: 1h
 
 tests:
   - name: A row spend above 1 USD in a day fires
@@ -35,10 +35,10 @@ tests:
         alertname: RoadmapStewardSpendDailyHigh
         exp_alerts: []
 
-  - name: Two periods of the resolve row with no success
+  - name: Two failed resolve runs with no success
     interval: 4h
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Failed"}'
         values: '0 1 2'
     alert_rule_test:
       - eval_time: 8h
@@ -46,40 +46,93 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              repo: dan-petty/devops-cli
             exp_annotations:
-              summary: "No resolve run succeeded for dan-petty/devops-cli in the last 8 hours"
-              description: "The resolve row ran for dan-petty/devops-cli in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+              summary: "No resolve run succeeded in the last 8 hours"
+              description: "CronWorkflow roadmap-resolve ran in the last 8 hours with no Succeeded run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and run `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
 
-  - name: A success in the two periods
+  - name: One successful resolve run in the window
     interval: 4h
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Failed"}'
         values: '0 1 2'
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="success"}'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}'
         values: '0 0 1'
     alert_rule_test:
       - eval_time: 8h
         alertname: RoadmapResolveNoSuccess
         exp_alerts: []
 
-  - name: The eight hour boundary
-    interval: 1m
+  - name: Two failed split runs with no success
+    interval: 6h
     input_series:
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="success"}'
-        values: '0 1x500'
-      - series: 'devops_cli_service_jobs_total{job="roadmap-service", instance="roadmap-service", repo="dan-petty/devops-cli", lane="resolve", row="resolve", result="error"}'
-        values: '0x239 1x240 2x21'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Failed"}'
+        values: '0 1 2'
     alert_rule_test:
-      - eval_time: 7h59m
-        alertname: RoadmapResolveNoSuccess
-        exp_alerts: []
-      - eval_time: 8h01m
-        alertname: RoadmapResolveNoSuccess
+      - eval_time: 12h
+        alertname: RoadmapSplitNoSuccess
         exp_alerts:
           - exp_labels:
               severity: warning
-              repo: dan-petty/devops-cli
             exp_annotations:
-              summary: "No resolve run succeeded for dan-petty/devops-cli in the last 8 hours"
-              description: "The resolve row ran for dan-petty/devops-cli in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+              summary: "No split run succeeded in the last 12 hours"
+              description: "CronWorkflow roadmap-split ran in the last 12 hours with no Succeeded run across two 6-hour schedule periods. Check logs of CronWorkflow roadmap-split and run `devops roadmap split --dry-run` (k8s/README.md, Alerting)."
+
+  - name: One successful split run in the window
+    interval: 6h
+    input_series:
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Failed"}'
+        values: '0 1 2'
+      - series: 'argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Succeeded"}'
+        values: '0 0 1'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: RoadmapSplitNoSuccess
+        exp_alerts: []
+
+  - name: Eight useful counts out of twenty
+    interval: 1d
+    input_series:
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="true"}'
+        values: '0+0x13 8'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="false"}'
+        values: '0+0x13 12'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-split", row="split", useful="true"}'
+        values: '0+0x13 8'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-split", row="split", useful="false"}'
+        values: '0+0x13 12'
+    alert_rule_test:
+      - eval_time: 14d
+        alertname: RoadmapResolveUsefulShareLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Resolve useful share fell to 40% over 14 days"
+              description: "Less than 50% of marked resolve items changed state or closed within 7 days over the last 14 days (at least 20 items measured). Propose setting roadmap.resolve.mode to plan in a pull request and inspect recent resolve answers (k8s/README.md, Alerting)."
+      - eval_time: 14d
+        alertname: RoadmapSplitUsefulShareLow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Split useful share fell to 40% over 14 days"
+              description: "Less than 50% of marked split items changed state or closed within 7 days over the last 14 days (at least 20 items measured). Propose setting roadmap.split.mode to plan in a pull request and inspect recent split proposals (k8s/README.md, Alerting)."
+
+  - name: Twelve out of twenty and eight out of nineteen
+    interval: 1d
+    input_series:
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="true"}'
+        values: '0+0x13 12'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="false"}'
+        values: '0+0x13 8'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-split", row="split", useful="true"}'
+        values: '0+0x13 8'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-split", row="split", useful="false"}'
+        values: '0+0x13 11'
+    alert_rule_test:
+      - eval_time: 14d
+        alertname: RoadmapResolveUsefulShareLow
+        exp_alerts: []
+      - eval_time: 14d
+        alertname: RoadmapSplitUsefulShareLow
+        exp_alerts: []

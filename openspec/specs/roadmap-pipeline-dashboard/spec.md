@@ -56,25 +56,25 @@ The `"Gateway Spend by Repository"` panel SHALL use `currencyUSD`, filter `repo=
 - **THEN** the panel outputs separate USD totals for each repository and `no repository` for `repo="None"`
 
 ### Requirement: Steward row in the roadmap pipeline dashboard
-The roadmap pipeline dashboard `k8s/devops/dashboards/roadmap-pipeline.json` SHALL hold a row `Steward Rows` with the panels `Steward Inbox by Kind`, `Steward Row Runs by Result`, `Steward Row Spend`, and `Steward Useful Share`, each reading a declared metric filtered by `$job`.
+`k8s/devops/dashboards/roadmap-pipeline.json` SHALL hold row `Steward Rows` with panels `Steward Inbox by Kind`, `Steward Row Runs by Result`, `Steward Row Spend`, and `Steward Useful Share`. Panel id 10 SHALL read `argo_workflows_workflowtemplate_triggered_total{name=~"roadmap-resolve|roadmap-split"}` by `name` and `phase` without `$job` or `$repo`; the other three SHALL read declared `devops_cli_*` metrics filtered by `$job`.
 
 #### Scenario: The dashboard lint accepts the steward row
 - **WHEN** `uv run devops grafana dashboards lint k8s/devops/dashboards/roadmap-pipeline.json` runs
 - **THEN** the command exits 0 and reports no error for the four steward panels
 
 ### Requirement: Steward spend and resolve no-success alert rules
-`k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL define the group `roadmap-stewards` with `RoadmapStewardSpendDailyHigh` (24-hour resolve and split spend above 1 USD) and `RoadmapResolveNoSuccess` (resolve ran in 8 hours with no `result="success"`), each with `severity: warning` and `for: 0m`.
+`k8s/devops/monitoring/prometheus-rules-values.yaml` SHALL define the group `roadmap-stewards` with `RoadmapStewardSpendDailyHigh`, `RoadmapResolveNoSuccess` (8h on `argo_workflows_workflowtemplate_triggered_total`), `RoadmapSplitNoSuccess` (12h on `argo_workflows_workflowtemplate_triggered_total`), `RoadmapResolveUsefulShareLow`, and `RoadmapSplitUsefulShareLow` (< 0.5 over 14d with >= 20 items), each with `severity: warning` and `for: 0m`.
 
 #### Scenario: Promtool alert tests pass
 - **WHEN** `promtool test rules tests/fixtures/prometheus_rules/roadmap_stewards_tests.yaml` runs
-- **THEN** spend above 1 USD fires while spend at or below 1 USD stays quiet, and resolve without success fires at 8h01m while remaining quiet when a success exists within 8h
+- **THEN** spend above 1 USD fires, resolve/split no-success alerts fire on failed runs without Succeeded and stay quiet after a success, and useful-share alerts fire at 8/20 while staying quiet at 12/20 and 8/19
 
 ### Requirement: Runbook entry for each steward alert
-`k8s/README.md` SHALL list `RoadmapStewardSpendDailyHigh` and `RoadmapResolveNoSuccess` in the Alerting table with their fire condition, `for`, severity, and `Do this` step.
+`k8s/README.md` SHALL list `RoadmapStewardSpendDailyHigh`, `RoadmapResolveNoSuccess`, `RoadmapSplitNoSuccess`, `RoadmapResolveUsefulShareLow`, and `RoadmapSplitUsefulShareLow` in the Alerting table with `argo_workflows_workflowtemplate_triggered_total`, their fire condition, `for`, severity, and `Do this` step.
 
 #### Scenario: Alerting table validation passes
 - **WHEN** `uv run pytest tests/prometheus/test_k8s_monitoring_alerting.py` runs
-- **THEN** both alerts are present and well-formed in `k8s/README.md`
+- **THEN** all five alerts are present and well-formed in `k8s/README.md`
 
 ### Requirement: SLO blocks of the pipeline SLOs
 The roadmap pipeline dashboard `k8s/devops/dashboards/roadmap-pipeline.json` SHALL hold, before the row `Roadmap Pipeline`, one block for each of the SLOs `service="roadmap-service", slo="rounds"` and `service="runner-jobs", slo="duration"`. Each block SHALL have a row, the four SLO tiles, the burn-rate chart and the budget chart.

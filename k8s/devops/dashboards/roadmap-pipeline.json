@@ -1819,7 +1819,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Resolve and split steward row runs over time by row and result from devops_cli_service_jobs_total. The lines show the 2 row and result pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
+      "description": "Resolve and split steward WorkflowTemplate runs over time by name and phase from argo_workflows_workflowtemplate_triggered_total. The lines show the 2 name and phase pairs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692, #8886).",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1938,8 +1938,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) and on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end()))",
-          "legendFormat": "{{row}} / {{result}}",
+          "expr": "(sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval]))) and on (name, phase) topk(1, sum_over_time((sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval])))[$__range:$__interval] @ end()))",
+          "legendFormat": "{{name}} / {{phase}}",
           "refId": "A"
         },
         {
@@ -1947,8 +1947,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) and on (row, result) (topk(2, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())) unless on (row, result) topk(1, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())))",
-          "legendFormat": "{{row}} / {{result}}",
+          "expr": "(sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval]))) and on (name, phase) (topk(2, sum_over_time((sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval])))[$__range:$__interval] @ end())) unless on (name, phase) topk(1, sum_over_time((sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "legendFormat": "{{name}} / {{phase}}",
           "refId": "B"
         },
         {
@@ -1956,7 +1956,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval]))) unless on (row, result) topk(2, sum_over_time((sum by (row, result) (increase(devops_cli_service_jobs_total{job=~\"$job\",repo=~\"$repo\",row=~\"resolve|split\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval]))) unless on (name, phase) topk(2, sum_over_time((sum by (name, phase) (increase(argo_workflows_workflowtemplate_triggered_total{name=~\"roadmap-resolve|roadmap-split\"}[$__interval])))[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }

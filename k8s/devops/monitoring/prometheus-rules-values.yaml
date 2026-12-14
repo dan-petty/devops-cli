@@ -856,7 +856,8 @@ serverFiles:
             annotations:
               summary: "Decision point {{ $labels.point }} fell back in {{ $value | humanizePercentage }} of calls over 1h"
               description: "More than 20% of decisions for point {{ $labels.point }} used the fallback resolver for 1 hour. Read decision records in Loki and check ai.decision_model and the cuts file of the point (docs/CLUSTER.md, Roadmap service)."
-      # Steward rows: daily spend and resolve no-success over two 4-hour periods (#4822).
+      # Steward rows: daily spend, no-success windows from Argo WorkflowTemplate triggers, and
+      # 14-day useful-share alerts (#4822, #8886).
       - name: roadmap-stewards
         rules:
           - alert: RoadmapStewardSpendDailyHigh
@@ -870,15 +871,60 @@ serverFiles:
               description: "The resolve and split rows together spent more than 1 USD in the last 24 hours. Check the Steward Row Spend panel on the roadmap pipeline dashboard and stop the failing row if spend exceeds its cap (k8s/README.md, Alerting)."
           - alert: RoadmapResolveNoSuccess
             expr: >-
-              sum by (repo) (increase(devops_cli_service_jobs_total{row="resolve"}[8h])) > 0
-              unless on (repo)
-              sum by (repo) (increase(devops_cli_service_jobs_total{row="resolve", result="success"}[8h])) > 0
+              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve"}[8h])) > 0
+              unless
+              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-resolve", phase="Succeeded"}[8h])) > 0
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: "No resolve run succeeded for {{ $labels.repo }} in the last 8 hours"
-              description: "The resolve row ran for {{ $labels.repo }} in the last 8 hours with no successful run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+              summary: "No resolve run succeeded in the last 8 hours"
+              description: "CronWorkflow roadmap-resolve ran in the last 8 hours with no Succeeded run across two 4-hour schedule periods. Check logs of CronWorkflow roadmap-resolve and run `devops roadmap resolve --dry-run` (k8s/README.md, Alerting)."
+          - alert: RoadmapSplitNoSuccess
+            expr: >-
+              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-split"}[12h])) > 0
+              unless
+              sum(increase(argo_workflows_workflowtemplate_triggered_total{name="roadmap-split", phase="Succeeded"}[12h])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "No split run succeeded in the last 12 hours"
+              description: "CronWorkflow roadmap-split ran in the last 12 hours with no Succeeded run across two 6-hour schedule periods. Check logs of CronWorkflow roadmap-split and run `devops roadmap split --dry-run` (k8s/README.md, Alerting)."
+          - alert: RoadmapResolveUsefulShareLow
+            expr: >-
+              (
+                (
+                  sum(increase(devops_cli_roadmap_row_useful_total{row="resolve", useful="true"}[14d]))
+                  or sum(increase(devops_cli_roadmap_row_useful_total{row="resolve"}[14d])) * 0
+                )
+                / clamp_min(sum(increase(devops_cli_roadmap_row_useful_total{row="resolve"}[14d])), 1)
+                < 0.5
+              )
+              and sum(increase(devops_cli_roadmap_row_useful_total{row="resolve"}[14d])) >= 20
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'Resolve useful share fell to {{ $value | humanizePercentage }} over 14 days'
+              description: "Less than 50% of marked resolve items changed state or closed within 7 days over the last 14 days (at least 20 items measured). Propose setting roadmap.resolve.mode to plan in a pull request and inspect recent resolve answers (k8s/README.md, Alerting)."
+          - alert: RoadmapSplitUsefulShareLow
+            expr: >-
+              (
+                (
+                  sum(increase(devops_cli_roadmap_row_useful_total{row="split", useful="true"}[14d]))
+                  or sum(increase(devops_cli_roadmap_row_useful_total{row="split"}[14d])) * 0
+                )
+                / clamp_min(sum(increase(devops_cli_roadmap_row_useful_total{row="split"}[14d])), 1)
+                < 0.5
+              )
+              and sum(increase(devops_cli_roadmap_row_useful_total{row="split"}[14d])) >= 20
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'Split useful share fell to {{ $value | humanizePercentage }} over 14 days'
+              description: "Less than 50% of marked split items changed state or closed within 7 days over the last 14 days (at least 20 items measured). Propose setting roadmap.split.mode to plan in a pull request and inspect recent split proposals (k8s/README.md, Alerting)."
       # First-token stall and latency alerts per hosted model group (#5999). LiteLLM failure
       # counters miss in-stream stalls (on 2026-11-16 deepseek-v4.1-flash-1017 had 202 calls,
       # 27 counted failures, and only 156 first-token samples). Subtracting the TTFT _count
