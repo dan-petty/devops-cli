@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.343.0](https://github.com/dan-petty/devops-cli/compare/v0.342.10...v0.343.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** start the alternatives check at once for a new P0 or P1 ([#9829](https://github.com/dan-petty/devops-cli/issues/9829)) ([e337a05](https://github.com/dan-petty/devops-cli/commit/e337a05941575baed82a92168079f7129449b90e))
+
 ## [0.342.10](https://github.com/dan-petty/devops-cli/compare/v0.342.9...v0.342.10) (2026-12-14)
 
 
