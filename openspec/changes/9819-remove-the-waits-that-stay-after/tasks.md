@@ -25,8 +25,16 @@
 - [ ] 3.2 Write the spec deltas.
   - Verification: `$ uv run devops openspec validate --all --strict`
 
+## 4. The judge refusals are grouped by finding and the largest group is fixed
+
+- [ ] 4.1 Count the refusals of the last 7 days with `devops roadmap eval grades --window 7d` (the `Failed checks:` count of `judge_refused`; the widest window is 7 days, so the 7 days before come from the `Last error:` report lines in Loki), read the first open finding of each refusal from `refine.failure` and `refine.judge_findings` of the items and from the `Last error:` part of the report lines, put findings with the same leading rule into one group, and write each group with its count in the body of the pull request. State the count of refusals that the records gave against the count of the report.
+  - Verification: `$ uv run devops roadmap eval grades --repo dan-petty/devops-cli --window 7d`
+- [ ] 4.2 Write one regression test for the finding of the largest group: the test builds the proposal or the input that raised that finding, and it fails on the current code.
+  - Verification: `$ uv run pytest -n 0 -q <the new test file>` fails before task 4.3 and passes after it.
+- [ ] 4.3 Fix the cause of the largest group in the refine prompt or in the check that raised the finding, and name the file and the line in the body of the pull request. If the groups show no common cause, or the largest group has no fix in the prompt or the check, return #9819 as partly built with the groups as the evidence, and do not write compensating code.
+  - Verification: `$ uv run pytest -n 0 -q <the new test file> tests/roadmap/refine`
+
 ## Workflow follow-up
 
-- Part 3 of #9819, the grouping of the judge refusals by finding and the fix of their common cause, is a follow-up issue, `fix(roadmap): group the judge refusals by finding and fix the common cause`. The `refine_judge` result line holds no finding type (`src/devops_cli/roadmap/refine/refine_judge.py:165-182`), so the refusals of the last 14 days cannot be grouped. That issue adds the count of each finding type to the line, groups the refusals of 14 days, and fixes the largest group with a regression case.
-- Pending an agent: 7 days after the release that carries this change, run `uv run devops roadmap eval funnel --since 2026-12-15 --repo dan-petty/devops-cli` and post the row `New (placed) to Ready` (items, median and p90) in one comment on #9819; the change holds its target when the median is below 3600 s and the p90 below 21600 s. The window starts on the day after this plan, and the report splits no Priority, so the row covers every item of the window.
+- The third acceptance criterion of #9819, the refusal rate of new refine calls, is checked in the same comment with `uv run devops roadmap eval grades --window 7d --repo dan-petty/devops-cli` (the share of `judge_refused` among the refine failed checks): 7 days after the release that carries this change, run `uv run devops roadmap eval funnel --since 2026-12-15 --repo dan-petty/devops-cli` and post the row `New (placed) to Ready` (items, median and p90) in one comment on #9819; the change holds its target when the median is below 3600 s and the p90 below 21600 s. The window starts on the day after this plan, and the report splits no Priority, so the row covers every item of the window.
 - Pending a person: merge the pull request, because only a person merges a pull request outside homelab.
