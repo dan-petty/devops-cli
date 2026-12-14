@@ -72,6 +72,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_secret_list`](#gh_secret_list) | `true` | List repository, environment, or organization secrets via gh secret list. |
 | [`gh_status`](#gh_status) | `true` | Show issues, pull requests, and notifications across subscribed repositories via gh status. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
+| [`grafana_search`](#grafana_search) | `true` | Search Grafana dashboards and folders by query string. |
 | [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before you list or call a tool of a domain: a tool of a domain that the session did not hydrate is unknown to it. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
 | [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with its default checks. A .polaris.yaml at the root of the repository that holds the environment tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else from the project profile of the current repository or of an infra repo. |
 | [`k8s_bootstrap`](#k8s_bootstrap) | `false` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
@@ -105,6 +106,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_threads_reply`](#pr_threads_reply) | `false` | Post an in-thread reply to a PR review discussion thread. |
 | [`pr_threads_resolve`](#pr_threads_resolve) | `false` | Programmatically mark one or more PR review discussion threads as resolved. |
 | [`pr_update_branch`](#pr_update_branch) | `false` | Merge the base branch into a pull request only when a required check failed on its head. |
+| [`pr_view`](#pr_view) | `true` | View details of a pull request. |
 | [`prometheus_query`](#prometheus_query) | `true` | Execute an instant PromQL query. |
 | [`repos_list`](#repos_list) | `true` | List all cloned repositories. |
 | [`repos_sync`](#repos_sync) | `false` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.  GitHub owns the default branch. devops repos sync carries the default branch from origin to Gitea without force. Pass --no-gitea to skip pushing to Gitea. |
@@ -1191,6 +1193,19 @@ List all dashboards.
 |---|---|---|---|---|
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
+### `grafana_search`
+
+Search Grafana dashboards and folders by query string.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `query` | `string` | No | `` | Search query. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
 ### `hydrate_tool_domain`
 
 Advertise the tools for one domain, which are withheld from the listing by default.
@@ -1792,6 +1807,23 @@ Merge the base branch into a pull request only when a required check failed on i
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `expected_head_sha` | `string` | No | - | Expected SHA of the pull request's HEAD ref for optimistic locking. |
 | `dispatch_ci` | `boolean` | No | `False` | Dispatch the ci.yml workflow on the head branch after updating. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `pr_view`
+
+View details of a pull request.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `number` | `integer` | Yes | - | Pull request number. |
+| `comments` | `boolean` | No | `False` | View pull request comments. |
+| `json_fields` | `string` | No | - | Output JSON with the specified fields (comma-separated). |
+| `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
+| `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `prometheus_query`
