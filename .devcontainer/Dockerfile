@@ -25,6 +25,8 @@ RUN UV_PYTHON_DOWNLOADS=never uv export --locked --no-dev --extra review --no-em
 # counts tokens with no download. /run/user/1000 holds the container-local session bus of
 # gnome-keyring; /tmp is shared.
 FROM devtools AS venv
+# UV_LINK_MODE=copy: a child repository keeps its uv cache on another mount than its checkout,
+# so a hardlink fails with a warning. This repository sets `hardlink` in containerEnv (#9944).
 # hadolint ignore=DL3064
 ENV PYTHONUNBUFFERED=1 \
     UV_LINK_MODE=copy \

@@ -104,3 +104,10 @@ The `Static Analysis` job SHALL copy the `tofu` of the devtools image with `.git
 #### Scenario: CI
 - **WHEN** the live check reads the log of the `Static Analysis` job of a pull request
 - **THEN** the step `Copy the tools of the devtools image` restores the commands from the cache, or on a miss builds the `devtools-bin` stage from the tag and the digest of the devtools image, and the step `Put the tools of the devtools image on PATH` puts `tofu` on the path of the job
+
+### Requirement: The image copies uv packages
+The devcontainer image SHALL set `UV_LINK_MODE=copy` in its environment, so that a child repository, whose uv cache is on another mount than its checkout, installs packages with no `Failed to hardlink` warning. A workspace that keeps its uv cache on the mount of its checkouts SHALL set its own `UV_LINK_MODE` in `containerEnv`.
+
+#### Scenario: The image sets the copy mode
+- **WHEN** a person runs `printenv UV_LINK_MODE` in a container of the image with no `containerEnv`
+- **THEN** it prints `copy`
