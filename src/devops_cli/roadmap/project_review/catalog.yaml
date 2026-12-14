@@ -109,6 +109,48 @@ facts:
     definition: >-
       The median time from the open to the merge of the pull requests merged in the window.
       n is the number of those pull requests.
+  - id: listing.issue_lead_time_p50
+    reader: listing
+    section: activity
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and .state_reason == "completed" and (.closed_at | inwin)
+          and .created_at != null)
+        | ((.closed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) / 3600]
+      | sort
+      | if length == 0 then empty
+        else .[((50 * length + 99) / 100 | floor) - 1] end
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and .state_reason == "completed" and (.closed_at | inwin)
+          and .created_at != null)] | length
+    unit: h
+    definition: >-
+      Lead time from the creation to the close of the issues closed as completed in the window, at
+      the 50th percentile by nearest rank. It is lead time from creation, not Kanban cycle time.
+      n is the number of those issues.
+  - id: listing.issue_lead_time_p85
+    reader: listing
+    section: activity
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and .state_reason == "completed" and (.closed_at | inwin)
+          and .created_at != null)
+        | ((.closed_at | fromdateiso8601) - (.created_at | fromdateiso8601)) / 3600]
+      | sort
+      | if length == 0 then empty
+        else .[((85 * length + 99) / 100 | floor) - 1] end
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and .state_reason == "completed" and (.closed_at | inwin)
+          and .created_at != null)] | length
+    unit: h
+    definition: >-
+      Lead time from the creation to the close of the issues closed as completed in the window, at
+      the 85th percentile by nearest rank. It is lead time from creation, not Kanban cycle time.
+      n is the number of those issues.
   - id: listing.alternatives_last_checked
     reader: listing
     section: activity

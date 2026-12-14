@@ -2449,3 +2449,143 @@ def test_collect_project_metrics_report_skips_workflow_runs_and_milestones_when_
     assert any("actions/runs" in c for c in default_calls)
     assert any("milestones" in c for c in default_calls)
     assert default.repo == "example/test-repo"
+
+
+def test_aging_items_counts_open_items_above_7d_p85_and_emits_gauge(
+    otlp: FakeCollector,
+) -> None:
+    """With 20 completed issues in the last 7 days having lead times 1 h to 20 h (p85 = 17 h),
+    an open item created 18 h ago counts as aging in its phase and an open item created 16 h ago
+    does not. `_emit_item_phases` emits `devops_cli_roadmap_aging_items` by repo and phase and
+    emits 0 once when a phase empties (#9702)."""
+    from devops_cli.telemetry.instruments import ROADMAP_AGING_ITEMS
+
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    now_offset = 3600 * 24 * 10  # Day 10
+    now_dt = AGES_START + datetime.timedelta(seconds=now_offset)
+
+    # Seed 20 completed issues closed 1 h before `now` with lead times 1 h..20 h.
+    close_dt = now_dt - datetime.timedelta(hours=1)
+    for hours in range(1, 21):
+        clock.at(now_offset - 3600 * (hours + 1))
+        store.seed_issue(
+            f"completed {hours}h",
+            state=GitHubState.CLOSED,
+            state_reason="completed",
+            fields={ItemField.PRIORITY: "P2-Medium"},
+            closed_at=close_dt,
+        )
+
+    # Excluded from 7-day p85: a not_planned close and a close older than 7 days.
+    clock.at(now_offset - 3600 * 101)
+    store.seed_issue(
+        "not planned 100h",
+        state=GitHubState.CLOSED,
+        state_reason="not_planned",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        closed_at=close_dt,
+    )
+    clock.at(now_offset - 3600 * (24 * 9))
+    store.seed_issue(
+        "old completed",
+        state=GitHubState.CLOSED,
+        state_reason="completed",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        closed_at=now_dt - datetime.timedelta(days=8),
+    )
+
+    # Open item created 18 h ago in Ready (> 17 h -> aging).
+    clock.at(now_offset - 3600 * 18)
+    aging_num = _seeded_item(store, "aging ready item")
+    _write_field(store, aging_num, ItemField.STATUS, "Ready")
+
+    # Open item created 16 h ago in New (<= 17 h -> not aging).
+    clock.at(now_offset - 3600 * 16)
+    fresh_num = _seeded_item(store, "fresh new item")
+    _write_field(store, fresh_num, ItemField.STATUS, "New")
+
+    clock.at(now_offset)
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+    aging_by_phase = {metric.phase: metric.aging_count for metric in phases}
+    assert aging_by_phase["ready"] == 1
+    assert aging_by_phase["new"] == 0
+
+    report1 = ProjectMetricsReport(
+        repo=REPO,
+        generated_at="2026-11-17 00:00:00 UTC",
+        item_phases=phases,
+    )
+    emit_project_metrics_telemetry(report1)
+
+    ready_pts = [
+        p
+        for attrs, p in otlp.points(ROADMAP_AGING_ITEMS.name)
+        if attrs == {"repo": REPO, "phase": "ready"}
+    ]
+    new_pts = [
+        p
+        for attrs, p in otlp.points(ROADMAP_AGING_ITEMS.name)
+        if attrs == {"repo": REPO, "phase": "new"}
+    ]
+    assert (ready_pts, new_pts) == ([1.0], [0.0])
+
+    # Move the ready item to New so the ready phase empties -> emits 0 once for ready.
+    _write_field(store, aging_num, ItemField.STATUS, "New")
+    _, _, phases2, _ = get_item_age_metrics(store, REPO, clock)
+    report2 = ProjectMetricsReport(
+        repo=REPO,
+        generated_at="2026-11-17 00:01:00 UTC",
+        item_phases=phases2,
+    )
+    emit_project_metrics_telemetry(report2)
+
+    ready_pts_after = [
+        p
+        for attrs, p in otlp.points(ROADMAP_AGING_ITEMS.name)
+        if attrs == {"repo": REPO, "phase": "ready"}
+    ]
+    new_pts_after = [
+        p
+        for attrs, p in otlp.points(ROADMAP_AGING_ITEMS.name)
+        if attrs == {"repo": REPO, "phase": "new"}
+    ]
+    assert (ready_pts_after, new_pts_after) == ([1.0, 0.0], [0.0, 1.0])
+
+
+def test_aging_items_omits_gauge_when_no_completed_issue_in_last_7_days(
+    otlp: FakeCollector,
+) -> None:
+    """When the last 7 days hold no completed issue, `get_item_age_metrics` sets `aging_count` to
+    None and `_emit_item_phases` emits no `devops_cli_roadmap_aging_items` series (#9702)."""
+    from devops_cli.telemetry.instruments import ROADMAP_AGING_ITEMS
+
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    now_offset = 3600 * 24 * 10
+    now_dt = AGES_START + datetime.timedelta(seconds=now_offset)
+
+    clock.at(now_offset - 3600 * 24 * 9)
+    store.seed_issue(
+        "old completed",
+        state=GitHubState.CLOSED,
+        state_reason="completed",
+        fields={ItemField.PRIORITY: "P2-Medium"},
+        closed_at=now_dt - datetime.timedelta(days=8),
+    )
+    clock.at(now_offset - 3600 * 20)
+    open_num = _seeded_item(store, "open ready")
+    _write_field(store, open_num, ItemField.STATUS, "Ready")
+
+    clock.at(now_offset)
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+    assert phases
+    assert all(metric.aging_count is None for metric in phases)
+
+    report = ProjectMetricsReport(
+        repo=REPO,
+        generated_at="2026-11-17 00:00:00 UTC",
+        item_phases=phases,
+    )
+    emit_project_metrics_telemetry(report)
+    assert otlp.points(ROADMAP_AGING_ITEMS.name) == []
