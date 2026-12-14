@@ -171,7 +171,7 @@ def test_checkout_raises_when_the_fetch_fails_and_keeps_the_branch_it_had(
 
     message = str(raised.value)
     assert (
-        "git fetch --prune origin failed" in message,
+        "fetch --prune origin failed" in message,
         "does not appear to be a git repository" in message,
         head_of_clone(clone_path),
     ) == (True, True, before)
@@ -209,8 +209,8 @@ def test_checkout_raises_when_origin_head_names_no_branch(
 
     message = str(raised.value)
     assert (
-        "git remote set-head origin --auto failed" in message,
-        "Cannot determine remote HEAD" in message,
+        "git symbolic-ref" in message,
+        "remote set-head" not in message,
     ) == (True, True)
 
 
@@ -394,3 +394,72 @@ def test_a_blobless_checkout_clones_with_no_blobs_and_the_default_clone_takes_th
         ["clone", "--filter=blob:none"],
         ["clone", str(main_remote)],
     ]
+
+
+def test_second_sync_runs_only_fetch_symbolic_ref_and_checkout(
+    tmp_path: Path, main_remote: Path, child_argvs: list[list[str]]
+) -> None:
+    """A second `ensure_checkout` of one clone in one process runs only fetch, symbolic-ref, and
+    checkout (#9217)."""
+    data_dir = tmp_path / "data"
+    ensure_checkout(REPO, data_dir, remote_url=str(main_remote))
+    child_argvs.clear()
+
+    ensure_checkout(REPO, data_dir, remote_url=str(main_remote))
+
+    git_cmds = [" ".join(argv) for argv in child_argvs if argv and Path(argv[0]).name == "git"]
+    assert len(git_cmds) == 3
+    assert "remote.origin.followRemoteHEAD=always" in git_cmds[0]
+    assert "fetch" in git_cmds[0]
+    assert "symbolic-ref" in git_cmds[1]
+    assert "checkout" in git_cmds[2]
+    joined = "\n".join(git_cmds)
+    assert "remote set-head" not in joined
+    assert "reset --hard" not in joined
+    assert " config " not in joined
+
+
+def test_checkout_follows_a_default_branch_rename(
+    tmp_path: Path, git_sim: SimulatedGit, child_argvs: list[list[str]]
+) -> None:
+    """`ensure_checkout` follows a remote default branch rename from `main` to `trunk` (#9217)."""
+    bare = git_sim.make_bare_remote(tmp_path)
+    data_dir = tmp_path / "data"
+    clone_path = ensure_checkout(REPO, data_dir, remote_url=str(bare))
+    assert head_of_clone(clone_path)[1] == "main"
+
+    trunk_tip = _advance_bare_remote(bare, "trunk", onto="main")
+    git_sim.remotes[str(bare)]["default_branch"] = "trunk"
+    del git_sim.remotes[str(bare)]["branches"]["main"]
+
+    ensure_checkout(REPO, data_dir, remote_url=str(bare))
+
+    assert git_sim.clones[str(clone_path)]["origin_head"] == "trunk"
+    assert head_of_clone(clone_path) == (trunk_tip, "trunk")
+
+
+def test_clone_identity_is_written_on_first_sync(
+    tmp_path: Path, git_sim: SimulatedGit, child_argvs: list[list[str]]
+) -> None:
+    """An existing clone without identity gets `user.name` and `user.email` on its first sync in a
+    process (#9217)."""
+    from devops_cli.roadmap import run as roadmap_run
+
+    bare = git_sim.make_bare_remote(tmp_path)
+    data_dir = tmp_path / "data"
+    clone_path = ensure_checkout(REPO, data_dir, remote_url=str(bare))
+    git_sim.clones[str(clone_path)]["config"].clear()
+    roadmap_run._CONFIGURED_CLONES.discard(clone_path.resolve())
+
+    ensure_checkout(REPO, data_dir, remote_url=str(bare))
+
+    assert git_in(clone_path, "config", "user.name") == "test-bot"
+    assert git_in(clone_path, "config", "user.email") == "4242+test-bot@users.noreply.github.com"
+
+
+def test_ensure_checkout_docstring_names_current_steps() -> None:
+    """`ensure_checkout.__doc__` describes fetch, symbolic-ref, and checkout without `remote set-head`."""
+    doc = ensure_checkout.__doc__ or ""
+    assert "remote set-head" not in doc
+    assert "symbolic-ref" in doc
+    assert "checkout" in doc

@@ -57,6 +57,7 @@ set -eu
 test "$(id -u)" = 1000
 gh --version
 git --version
+python -c 'import re, subprocess; v = subprocess.check_output(["git", "--version"], text=True).strip(); m = re.search(r"(\d+)\.(\d+)", v); assert m and (int(m.group(1)), int(m.group(2))) >= (2, 48), f"git < 2.48: {v}"'
 openspec --version
 # The onboard rows of the Service render the template with the program copier (#7785).
 copier --version

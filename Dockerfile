@@ -173,11 +173,16 @@ FROM python:3.15-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec5
 # tini: PID 1 of the Service and MCP server containers, which reaps each orphan of `git` and `gh`.
 # With `devops` as PID 1, each orphan stayed a zombie until the pod reached its process limit
 # (#8405), as in the runner (#8054).
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-    git \
+# git comes from Debian trixie-backports (>= 2.48) so `git -c remote.origin.followRemoteHEAD=always
+# fetch --prune origin` updates refs/remotes/origin/HEAD without an extra remote set-head call (#9217).
+RUN printf 'Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie-backports\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n' \
+    > /etc/apt/sources.list.d/trixie-backports.sources \
+    && apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     ca-certificates \
     libatomic1 \
     tini \
+    && apt-get install -y --no-install-recommends -t trixie-backports git \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/python3.15/site-packages/pip* /usr/local/bin/pip*
 

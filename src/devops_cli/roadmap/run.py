@@ -448,11 +448,42 @@ def _resolve_roadmap_repo_path(
     return target
 
 
+_CONFIGURED_CLONES: set[Path] = set()
+
+
+def _git_subcommand_name(cmd: Sequence[str]) -> str:
+    """First non-flag git subcommand word from `cmd` for `GitOperationError.operation`."""
+    skip_next = False
+    for arg in cmd[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg in ("-c", "-C"):
+            skip_next = True
+            continue
+        if arg.startswith("-"):
+            continue
+        return arg
+    return cmd[1] if len(cmd) > 1 else "git"
+
+
 def _default_branch(clone_dir: Path) -> str:
-    """Fetch origin with pruning and return origin's default branch, its HEAD as git reports it
-    (#1366). Any git failure raises `subprocess.CalledProcessError`."""
-    for step in (("fetch", "--prune", "origin"), ("remote", "set-head", "origin", "--auto")):
-        run_subprocess([CONST_GIT_CLI, *step], cwd=clone_dir, check=True, quiet=True)
+    """Fetch origin with pruning and `remote.origin.followRemoteHEAD=always`, then return origin's
+    default branch from `refs/remotes/origin/HEAD` (#1366, #9217). Any git failure raises
+    `subprocess.CalledProcessError`."""
+    run_subprocess(
+        [
+            CONST_GIT_CLI,
+            "-c",
+            "remote.origin.followRemoteHEAD=always",
+            "fetch",
+            "--prune",
+            "origin",
+        ],
+        cwd=clone_dir,
+        check=True,
+        quiet=True,
+    )
     return (
         run_subprocess(
             [CONST_GIT_CLI, "symbolic-ref", "refs/remotes/origin/HEAD"],
@@ -483,15 +514,17 @@ def ensure_checkout(
 
     The clone rows (`needs_clone`) rely on this contract:
 
-    - Origin is fetched with `--prune`, so the remote-tracking branches are origin's branches and
-      no others. Tags follow git's defaults: the clone takes every tag, a later fetch takes each
+    - Origin is fetched with `--prune` and `-c remote.origin.followRemoteHEAD=always`, so the
+      remote-tracking branches and `refs/remotes/origin/HEAD` match origin without an extra round
+      trip (#9217). Tags follow git's defaults: the clone takes every tag, a later fetch takes each
       tag on a commit the clone then has, and the prune removes none.
-    - HEAD is a named local branch, never detached, reset hard to origin's tip of its default
-      branch (origin's HEAD, read again with `remote set-head --auto`); a tracked change a failed
-      job left in the clone is discarded (`checkout --force`). Branches and origin's HEAD are read
-      as full ref names, so no tag can shadow them.
+    - HEAD is a named local branch, never detached, moved to origin's tip of its default branch
+      (read with `symbolic-ref refs/remotes/origin/HEAD` and checked out with `checkout --force -B`);
+      a tracked change a failed job left in the clone is discarded by `checkout --force`. Branches
+      and origin's HEAD are read as full ref names, so no tag can shadow them.
     - `user.name` is the session's login, and `user.email` the email GitHub links to that
-      account, `<id>+<login>@users.noreply.github.com`.
+      account, `<id>+<login>@users.noreply.github.com`, written at clone time and on the first sync
+      of each clone in a process.
     - A git command that exits non-zero raises `GitOperationError` naming the command and git's
       reason, credentials masked. A timeout or a missing `git` binary propagates as
       `run_subprocess` raises it.
@@ -499,25 +532,31 @@ def ensure_checkout(
     clone_dir = _resolve_roadmap_repo_path(data_dir, repo, dirname, error_cls=GitOperationError)
     clone_dir.parent.mkdir(parents=True, exist_ok=True)
     url = remote_url or CONST_GITHUB_CLONE_URL.format(repo=repo)
+    resolved_clone = clone_dir.resolve()
     try:
-        if not (clone_dir / ".git").exists():
+        is_new = not (clone_dir / ".git").exists()
+        if is_new:
             filters = ["--filter=blob:none"] if blobless else []
             run_subprocess(
                 [CONST_GIT_CLI, "clone", *filters, url, str(clone_dir)], check=True, quiet=True
             )
         branch = _default_branch(clone_dir)
-        name, email = _commit_author()
-        for step in (
-            ("checkout", "--force", "-B", branch, f"refs/remotes/origin/{branch}"),
-            ("reset", "--hard", f"refs/remotes/origin/{branch}"),
-            ("config", "user.name", name),
-            ("config", "user.email", email),
-        ):
-            run_subprocess([CONST_GIT_CLI, *step], cwd=clone_dir, check=True, quiet=True)
+        run_subprocess(
+            [CONST_GIT_CLI, "checkout", "--force", "-B", branch, f"refs/remotes/origin/{branch}"],
+            cwd=clone_dir,
+            check=True,
+            quiet=True,
+        )
+        if is_new or resolved_clone not in _CONFIGURED_CLONES:
+            name, email = _commit_author()
+            for step in (("config", "user.name", name), ("config", "user.email", email)):
+                run_subprocess([CONST_GIT_CLI, *step], cwd=clone_dir, check=True, quiet=True)
+            _CONFIGURED_CLONES.add(resolved_clone)
     except subprocess.CalledProcessError as exc:
         reason = str(exc.stderr or exc.stdout or "").strip()
         raise GitOperationError(
-            mask_secrets(f"{shlex.join(exc.cmd)} failed: {reason}"), operation=exc.cmd[1]
+            mask_secrets(f"{shlex.join(exc.cmd)} failed: {reason}"),
+            operation=_git_subcommand_name(exc.cmd),
         ) from exc
     return clone_dir
 
