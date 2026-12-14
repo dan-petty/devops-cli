@@ -159,7 +159,7 @@ Every new test follows these rules. Some of them name a path, fixture or check t
 - A mock host is `example.com`, with no subdomain.
 - Bandit scans `tests/` (the hook `bandit-tests`). A test binds a socket to `127.0.0.1` or `::1`, and writes under `tmp_path`. Use `# nosec BXXX` only on a literal that the test examines.
 - No test sets `RLIMIT_NPROC`, which Linux counts for every process of the user in the container, and no test starts processes without a bound ([ARCHITECTURE.md](../ARCHITECTURE.md), section 7).
-- Every test runs in the devcontainer and on a stock GitHub-hosted runner, and needs no package install or host change on either. No test skips for a missing program; only the opt-in `bwrap` suite keeps a capability skip when the host cannot create the sandbox, and its skip reason names the missing capability.
+- Tests run in the devcontainer and on a stock GitHub-hosted runner with no host change and no external tool install. Under the project-dependency exception (#8930), CI jobs that check, test, or run `devops-cli` install only the project's locked Python virtual environment via `.github/actions/setup-toolchain` (`uv sync --locked` from the pull request's `uv.lock`) so every pull request tests its own lock file; external tools come from the pinned devtools image. The workflows allowed to run `setup-toolchain` are listed in [docs/SDLC.md](SDLC.md). No test skips for a missing program; only the opt-in `bwrap` suite keeps a capability skip when the host cannot create the sandbox, and its skip reason names the missing capability.
 
 ### Property tests
 

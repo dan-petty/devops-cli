@@ -95,20 +95,99 @@ def test_runtime_code_keeps_the_source_files_and_no_document() -> None:
 
 
 def test_the_main_function_refuses_and_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import json
 
-    from devops_cli.core import repo as core_repo
     from devops_cli.github.release_title import main
+
+    config_path = tmp_path / "release-please-config.json"
+    config_path.write_text(json.dumps(CONFIG), encoding="utf-8")
+    files = tmp_path / "files.txt"
+    files.write_text("src/devops_cli/commands/docs.py\n", encoding="utf-8")
+
+    refused = main(
+        ["--title", "docs(cli): a change", "--files", str(files), "--config", str(config_path)]
+    )
+    passed = main(
+        ["--title", "refactor(cli): a change", "--files", str(files), "--config", str(config_path)]
+    )
+
+    assert (refused, passed) == (1, 0)
+    out = capsys.readouterr().out
+    assert "::error:" in out
+    assert "ships a release" in out
+
+
+def _run_isolated_release_title(args: list[str], *, cwd: Path) -> tuple[int, str, str]:
+    """Run `python -S -m devops_cli.github.release_title` with `PYTHONPATH=src` and no venv (#8930)."""
+    import os
+    import subprocess
+    import sys
+
+    from tests.support.paths import REPO_ROOT
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k in {"PATH", "HOME", "SYSTEMROOT", "TEMP", "TMP", "LC_ALL", "LANG"}
+    }
+    env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    proc = subprocess.run(
+        [sys.executable, "-S", "-m", "devops_cli.github.release_title", *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+@pytest.mark.live("python")
+def test_release_title_help_lists_config_option_without_venv(tmp_path: Path) -> None:
+    """`python -S -m devops_cli.github.release_title --help` lists `--config` and its default (#8930)."""
+    code, stdout, stderr = _run_isolated_release_title(["--help"], cwd=tmp_path)
+
+    assert code == 0, stderr
+    assert "--config" in stdout
+    assert "release-please-config.json" in stdout
+
+
+@pytest.mark.live("python")
+def test_release_title_hidden_type_exits_1_without_venv(tmp_path: Path) -> None:
+    """A hidden title type exits 1 under `python -S` with no installed third-party packages (#8930)."""
+    import json
 
     (tmp_path / "release-please-config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
     files = tmp_path / "files.txt"
     files.write_text("src/devops_cli/commands/docs.py\n", encoding="utf-8")
-    monkeypatch.setattr(core_repo, "find_repo_root", lambda: tmp_path)
 
-    refused = main(["--title", "docs(cli): a change", "--files", str(files)])
-    passed = main(["--title", "refactor(cli): a change", "--files", str(files)])
+    code, stdout, stderr = _run_isolated_release_title(
+        ["--title", "docs(cli): a change", "--files", str(files)],
+        cwd=tmp_path,
+    )
 
-    assert (refused, passed) == (1, 0)
-    assert "::error:" in capsys.readouterr().out
+    assert code == 1
+    assert "ModuleNotFoundError" not in stderr
+    assert "`docs` ships no release" in stdout
+
+
+@pytest.mark.live("python")
+def test_release_title_release_type_exits_0_without_venv(tmp_path: Path) -> None:
+    """A releasable title type exits 0 and prints the release decision under `python -S` (#8930)."""
+    import json
+
+    (tmp_path / "release-please-config.json").write_text(json.dumps(CONFIG), encoding="utf-8")
+    files = tmp_path / "files.txt"
+    files.write_text("src/devops_cli/commands/docs.py\n", encoding="utf-8")
+
+    code, stdout, stderr = _run_isolated_release_title(
+        ["--title", "feat(cli): a change", "--files", str(files)],
+        cwd=tmp_path,
+    )
+
+    assert code == 0, stderr
+    assert "ModuleNotFoundError" not in stderr
+    assert "ships a release" in stdout
