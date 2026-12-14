@@ -12,7 +12,9 @@
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_exposure_table.py`
 - [ ] 1.5 Update `tests/ai/mcp/test_k8s_logql.py` so `LOGS_TOOL_PARAMETERS` has no `follow`; update `tests/ai/mcp/test_mcp_roles.py` so the stdio assertion keeps `dry_run`, `json_fields`, `jq_expr`, `template` and `json_output` and asserts that `follow` is absent; update `tests/commands/k8s/test_k8s.py` so the `--interval` refusal stays and the `_PATH_PARAM_RESTRICTIONS` assertion and its import are gone.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_k8s_logql.py tests/ai/mcp/test_mcp_roles.py tests/commands/k8s/test_k8s.py`
-- [ ] 1.6 Regenerate the stdio tool listing snapshot with `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`, review that the diff removes only the `watch` and `follow` properties and their descriptions, and keep the regenerated snapshot.
+- [ ] 1.6 Update `test_no_tool_text_names_a_flag_that_the_tool_does_not_publish` in `tests/ai/mcp/test_mcp_tool_registry.py`: import `_GLOBALLY_DENIED_PARAM_NAMES` from `devops_cli.ai.mcp.generator` and skip a flag whose parameter name is in that set. Add a line to its docstring that says why. A flag that the test skips is a flag that the schema leaves out on purpose.
+  Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_tool_registry.py`
+- [ ] 1.7 Regenerate the stdio tool listing snapshot with `uv run pytest tests/ai/mcp/test_mcp_tool_listing.py --snapshot-update`, review that the diff removes only the `watch` and `follow` properties and their descriptions, and keep the regenerated snapshot.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_tool_listing.py`
 
 ## 2. Regenerate the MCP tool catalogue (docs)
@@ -24,7 +26,9 @@
 
 - [ ] 3.1 Run the MCP and k8s test files together.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp tests/commands/k8s/test_k8s.py`
-- [ ] 3.2 Run the lint target of the repository.
+- [ ] 3.2 Run `uv run devops openspec validate 9786-deny-watch-and-follow-on-every --strict`, which checks the new `k8s-security-stream` spec delta.
+  Verification: `$ uv run devops openspec validate 9786-deny-watch-and-follow-on-every --strict`
+- [ ] 3.3 Run the lint target of the repository.
   Verification: `$ make lint`
 
 ## Workflow follow-up

@@ -9,7 +9,7 @@ A generated MCP tool that publishes `watch` or `follow` holds its call open unti
 - The generator denies `watch` and `follow` for every generated tool through one rule, in place of the `("k8s", "pods")` entry. The `allowed` sets of `k8s logs` and `k8s security-stream` lose `follow`.
 - The options that act only with `watch` or `follow` leave the schema in the same change, because they do nothing once the denied option is gone: `interval` of `argo_cd_applications_list` and `argo_cd_applications_get`, `debounce_ms` of `review_path`, and `duration` of `k8s_security_stream` with its 1 to 30 bound. Per-path `denied` entries and one `allowed` set carry them. `interval` of other tools, such as `pr_monitor`, and `duration` of `k8s_chaos` stay, because they do not depend on `watch` or `follow`.
 - Every generated tool omits both options from its published input schema. This covers the stdio server and each role server, which read the same generated tools. A call that gives one of the options is refused as `HALLUCINATED_PARAM` before the MCP dispatcher starts a command.
-- The published schema of a tool is observable to an MCP client, so the change carries a spec delta: one new capability for the options of a generated tool, and two modified capabilities whose requirements name `follow` on the stdio server.
+- The published schema of a tool is observable to an MCP client, so the change carries a spec delta: one new capability for the options of a generated tool, and three modified capabilities whose requirements name `follow` or `duration` on the stdio server.
 - Tests prove that no tool of the stdio server publishes `watch`, `follow` or one of the companion options, and that the argo list tool and `k8s_logs` refuse the option before dispatch. The `--interval` removal test of `k8s pods` stays, and the stdio tool listing snapshot is regenerated.
 
 The change fits one pull request.
@@ -22,17 +22,19 @@ The change fits one pull request.
 
 ### Modified Capabilities
 
+- `k8s-security-stream`: the requirement that the MCP tool bounds `duration` to 1 to 30 is removed, because the tool publishes no `duration`. The CLI bound 1 to 3600 moves to a new requirement.
 - `k8s-logs`: the published parameters of the `k8s_logs` tool no longer hold `follow`.
 - `mcp-role-endpoint-tools`: the stdio server no longer keeps `follow` and `watch`, so the requirement and its stdio scenario say only that a role endpoint leaves them out.
 
 ## Impact
 
 - `src/devops_cli/ai/mcp/generator.py`: one module-level deny rule, the removed `("k8s", "pods")` entry, the two `allowed` sets that lose `follow`, the `duration` entry and its bound in the `allowed` set of `k8s security-stream`, and three per-path `denied` entries for the companion options.
+- `openspec/specs/k8s-security-stream/spec.md`: the requirement for the 1 to 30 bound of the tool is removed by the delta.
 - `tests/ai/mcp/test_mcp_tool_schemas.py`, `tests/ai/mcp/test_mcp_argument_refusal.py`: the new schema and refusal tests, and the removed `duration` bound row.
-- `tests/ai/mcp/test_mcp_exposure_table.py`, `tests/ai/mcp/test_k8s_logql.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/commands/k8s/test_k8s.py`: the tests that name the removed options or the removed deny entry.
+- `tests/ai/mcp/test_mcp_tool_registry.py`, `tests/ai/mcp/test_mcp_exposure_table.py`, `tests/ai/mcp/test_k8s_logql.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/commands/k8s/test_k8s.py`: the tests that name the removed options or the removed deny entry. The registry test skips the flags of the global deny rule.
 - `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`: the regenerated listing.
 - `docs/MCP_TOOLS.md`: regenerated, so the parameter tables of the five tools lose the removed rows.
-- No command, CLI option, message, dependency, manifest or configuration change. The purpose text of a tool, which is the help text of its command, keeps its words about `--watch` and `--follow` (see design.md).
+- No command, CLI option, message, dependency, manifest or configuration change. The purpose text of a tool, which is the help text of its command, keeps its words about `--watch` and `--follow` (see design.md), and the registry test skips those two flags.
 
 ## Feasibility
 

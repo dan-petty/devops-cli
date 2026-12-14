@@ -48,6 +48,8 @@ These are per-path entries and not names in the global set, because `interval` i
 
 The purpose of a generated tool is the help text of its command. The text of `argo_cd_applications_get` and `argo_cd_applications_list` names `--watch`, and the `tail` parameter of `k8s_security_stream` says that it applies only without `--follow`. The CLI keeps both options and the text is correct for the command, so the plan does not change a docstring, which would change the help of the command for a person. A model that reads `--watch` cannot set it: a call that gives `watch` is refused with `HALLUCINATED_PARAM` and the reply names the valid parameters. The `duration` row and the `follow` row of the parameter tables in `docs/MCP_TOOLS.md` go away with the options.
 
+The test `test_no_tool_text_names_a_flag_that_the_tool_does_not_publish` (`tests/ai/mcp/test_mcp_tool_registry.py`) fails on this text, because it reports each `--flag` in a tool text that the schema lacks. The fix is in the test and not in the help strings: the flags that `_GLOBALLY_DENIED_PARAM_NAMES` denies are left out of the schema on purpose, so the test skips a flag whose parameter name is in that set. The test keeps its check for every other flag. After the change, the test reports no item for `argo_cd_applications_list --watch`, `argo_cd_applications_get --watch` and `k8s_security_stream --follow`. No help string changes, so no CLI help spec changes.
+
 ### The exposure-table test applies the same rule
 
 `tests/ai/mcp/test_mcp_exposure_table.py` builds its expected parameters from `_PATH_PARAM_RESTRICTIONS` alone. Import `_GLOBALLY_DENIED_PARAM_NAMES` and skip those names in the expected list, so the test checks the rule instead of contradicting it.
