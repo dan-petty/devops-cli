@@ -42,6 +42,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store", "app_slug", "openspec_pass
 
 IMPLEMENT_ROW = next(row for row in NO_MODEL_ROWS if row.name == "implement")
 JOBS = ("batch", "v1", "jobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 CRONJOBS = ("batch", "v1", "cronjobs")
 LABELS = {"implement-repo": repository_label(STAGE_REPO)}
 START = datetime(2026, 11, 2, 10, 0, tzinfo=UTC)
@@ -486,11 +487,26 @@ def _round(store: InMemoryRoadmapStore, repo: StageRepo) -> None:
 
 
 def _created(kube: FakeCluster) -> dict[str, Any]:
-    (job,) = kube.custom_objects.objects[JOBS]
-    return job
+    (workflow,) = kube.custom_objects.objects[WORKFLOWS]
+    return workflow
 
 
-def test_a_round_creates_the_job_with_the_extension_as_its_deadline_and_the_annotation(
+def _running_workflow_status(started: datetime) -> dict[str, Any]:
+    stamp = started.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {
+        "phase": "Running",
+        "startedAt": stamp,
+        "nodes": {
+            "step-agent": {
+                "type": "Pod",
+                "phase": "Running",
+                "startedAt": stamp,
+            }
+        },
+    }
+
+
+def test_a_round_creates_the_workflow_with_the_progress_annotation(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -501,18 +517,17 @@ def test_a_round_creates_the_job_with_the_extension_as_its_deadline_and_the_anno
 
     _round(store, staged_repo)
 
-    job = _created(kube)
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    annotation = (PROGRESS_AT, job["metadata"]["annotations"][PROGRESS_AT])
+    workflow = _created(kube)
+    annotation = (PROGRESS_AT, workflow["metadata"]["annotations"][PROGRESS_AT])
     assert (
-        job["spec"]["activeDeadlineSeconds"],
+        workflow["spec"]["workflowTemplateRef"],
         annotation[0],
         int(START.timestamp()) <= int(annotation[1]) <= int(datetime.now(UTC).timestamp()),
-        container["resources"]["limits"]["memory"],
-    ) == (EXTENSION, PROGRESS_AT, True, "16Gi")
+        kube.custom_objects.objects.get(JOBS, []),
+    ) == ({"name": "roadmap-implement"}, PROGRESS_AT, True, [])
 
 
-def test_a_later_round_extends_the_deadline_of_the_job_it_created(
+def test_a_later_round_extends_the_deadline_of_the_workflow_it_created(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -522,18 +537,25 @@ def test_a_later_round_extends_the_deadline_of_the_job_it_created(
     seed_staged(store)
     _round(store, staged_repo)
     started = datetime.now(UTC).replace(microsecond=0)
-    _created(kube)["status"] = {"startTime": started.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    _created(kube)["status"] = _running_workflow_status(started)
     _log(kube, "Tool call: read_file, ok.\n")
     now.shift(900)
 
     _round(store, staged_repo)
 
-    seen = int(_created(kube)["metadata"]["annotations"][PROGRESS_AT])
-    assert 0 <= _deadline(kube) - EXTENSION - (seen - int(started.timestamp())) <= 1
+    wf = _created(kube)
+    seen = int(wf["metadata"]["annotations"][PROGRESS_AT])
+    assert wf["metadata"]["annotations"][PROGRESS]
+    assert (
+        0
+        <= wf["spec"]["activeDeadlineSeconds"] - EXTENSION - (seen - int(started.timestamp()))
+        <= 1
+    )
+    assert wf["spec"]["activeDeadlineSeconds"] <= CEILING
 
 
 @pytest.mark.usefixtures("no_continuation")
-def test_the_report_of_a_stalled_job_names_the_silence(
+def test_the_report_of_a_stalled_workflow_patches_shutdown_and_names_the_silence(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -542,10 +564,12 @@ def test_the_report_of_a_stalled_job_names_the_silence(
 ) -> None:
     number = seed_staged(store)
     _round(store, staged_repo)
-    _created(kube)["status"] = {"startTime": "2026-11-02T10:00:00Z"}
+    _created(kube)["status"] = _running_workflow_status(START)
     now.shift(STALL)
     _round(store, staged_repo)
-    _created(kube)["status"]["conditions"] = [{"type": "Failed", "status": "True"}]
+    assert _created(kube)["spec"]["shutdown"] == "Terminate"
+    assert _created(kube)["metadata"]["annotations"][STALLED] == str(STALL)
+    _created(kube)["status"]["phase"] = "Failed"
 
     _round(store, staged_repo)
 
@@ -560,8 +584,34 @@ def test_the_report_of_a_stalled_job_names_the_silence(
     ) == (True, "timeout")
 
 
+def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    """Requirement: Queued Workflow waiting for item mutex with no running step pod is not stalled (#3105)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _created(kube)["status"] = {
+        "phase": "Running",
+        "startedAt": START.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "nodes": {},
+        "synchronization": {"mutex": {"waiting": [{"holder": "other-wf"}]}},
+    }
+    now.shift(STALL + 600)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert STALLED not in wf["metadata"]["annotations"]
+    assert "shutdown" not in wf["spec"]
+    assert "activeDeadlineSeconds" not in wf["spec"]
+
+
 @pytest.mark.usefixtures("no_continuation")
-def test_the_report_of_a_job_that_did_not_stall_does_not_mention_a_stall(
+def test_the_report_of_a_workflow_that_did_not_stall_does_not_mention_a_stall(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
     api: GitHubApiFake,
@@ -570,7 +620,7 @@ def test_the_report_of_a_job_that_did_not_stall_does_not_mention_a_stall(
 ) -> None:
     number = seed_staged(store)
     _round(store, staged_repo)
-    _created(kube)["status"] = {"conditions": [{"type": "Failed", "status": "True"}]}
+    _created(kube)["status"] = {"phase": "Failed"}
 
     _round(store, staged_repo)
 

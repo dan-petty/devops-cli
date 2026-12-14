@@ -111,6 +111,7 @@ def _jobs() -> dict[ServiceRow, dict[str, Any]]:
 
 
 RUNNER_ROWS = frozenset(ServiceRow) - {
+    ServiceRow.IMPLEMENT,
     ServiceRow.STAGE,
     ServiceRow.REFINE,
     ServiceRow.ALTERNATIVES,
@@ -136,7 +137,6 @@ def test_each_unit_carries_the_row_of_its_job_type() -> None:
     first row (#9813)."""
     units = probe_units(_settings(), NOW)
     assert {row: (unit.size.cpu, unit.size.memory) for row, unit in units.items()} == {
-        ServiceRow.IMPLEMENT: ("4", "16Gi"),
         ServiceRow.FIX_CHECKS: ("4", "16Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
         ServiceRow.REVIEW: ("4", "16Gi"),

@@ -26,6 +26,7 @@ from enum import StrEnum
 from typing import Any
 
 from devops_cli.config.constants import (
+    CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_JOB_LABEL,
     CONST_RUNNER_PHASE_AGENT,
     CONST_RUNNER_PHASE_PREPARE,
@@ -44,6 +45,8 @@ JOB_POD_SELECTOR_LABEL = "batch.kubernetes.io/job-name"
 WORKFLOW_POD_SELECTOR_LABEL = "workflows.argoproj.io/workflow"
 # The WorkflowTemplate of the stage unit (k8s/devops/workflowtemplate-stage.yaml).
 STAGE_WORKFLOW_TEMPLATE = "roadmap-stage"
+# The WorkflowTemplate of the implement unit (k8s/devops/workflowtemplate-roadmap-implement.yaml).
+IMPLEMENT_WORKFLOW_TEMPLATE = "roadmap-implement"
 # The WorkflowTemplate of the per-item alternatives unit (#4573).
 ALTERNATIVES_WORKFLOW_TEMPLATE = "roadmap-alternatives"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
@@ -333,6 +336,60 @@ def stage_workflow(
         },
         "spec": {
             "workflowTemplateRef": {"name": STAGE_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
+    }
+
+
+def implement_workflow_arguments(
+    repo: RepoRef, item: int, *, branch: str, worktree: str
+) -> dict[str, str]:
+    """The parameters of WorkflowTemplate `roadmap-implement` for `item` (#3105)."""
+    owner, name = repo.path_parts
+    return {
+        "repo": repo.display,
+        "repository": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "lock": f"{owner}.{name}",
+        "item": str(item),
+        "branch": branch,
+        "worktree": worktree,
+    }
+
+
+def implement_workflow(
+    repo: RepoRef,
+    item: int,
+    name: str,
+    *,
+    branch: str,
+    worktree: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The Workflow `name` of the implement unit of `item` (#3105). Its `spec` holds only
+    `workflowTemplateRef` (`roadmap-implement`) and `arguments`, as the admission policy
+    `roadmap-service-workflows` admits."""
+    arguments = implement_workflow_arguments(repo, item, branch=branch, worktree=worktree)
+    moment = now or datetime.now(UTC)
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, **runner_job_labels(repo, item)},
+            "annotations": {
+                REPOSITORY_ANNOTATION: repo.key,
+                BRANCH_ANNOTATION: branch,
+                WORKTREE_ANNOTATION: worktree,
+                CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(moment.timestamp())),
+            },
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": IMPLEMENT_WORKFLOW_TEMPLATE},
             "arguments": {
                 "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
             },

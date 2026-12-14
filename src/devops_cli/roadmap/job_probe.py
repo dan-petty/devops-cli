@@ -48,13 +48,12 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     RUNNER_TEMPLATE,
     JobTemplate,
-    repository_label,
+    implement_workflow,
     stage_workflow,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.fix_checks_row import FixConflictDue, FixDue, fix_conflict_unit, fix_unit
-from devops_cli.roadmap.implement.implement_submit import implement_unit
 from devops_cli.roadmap.job_launcher import RunnerUnit, dry_run, refusal_noted
 from devops_cli.roadmap.review_row import ReviewDue, review_unit
 from devops_cli.roadmap.stage.stage_submit import stage_deadline_at
@@ -101,15 +100,6 @@ def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUni
         due = FixDue(pull=PROBE_NUMBER, head=PROBE_KEY, check=PROBE_KEY, item=PROBE_NUMBER)
         conflict = FixConflictDue(
             pull=PROBE_NUMBER, base=_PROBE_BASE, head=PROBE_KEY, item=PROBE_NUMBER
-        )
-        units[ServiceRow.IMPLEMENT] = implement_unit(
-            repo,
-            PROBE_NUMBER,
-            name=ref.unit_name(ServiceRow.IMPLEMENT, PROBE_KEY, PROBE_NUMBER),
-            label=repository_label(repo),
-            branch=PROBE_KEY,
-            source=PROBE_KEY,
-            now=now,
         )
         units[ServiceRow.FIX_CHECKS] = fix_unit(
             repo, due, attempt=1, confirm=True, suspend=False, now=now
@@ -187,6 +177,22 @@ def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> str:
         return api.create_workflow(workflow, dry_run=True)
 
 
+def _send_implement(api: ClusterJobs, repo: str, now: datetime) -> str:
+    """The dry-run create of the implement Workflow of the probe of `repo` (#3105, #9493)."""
+    ref = RepoRef(repo)
+    name = ref.unit_name(ServiceRow.IMPLEMENT, PROBE_KEY, PROBE_NUMBER)
+    workflow = implement_workflow(
+        ref,
+        PROBE_NUMBER,
+        name,
+        branch=PROBE_KEY,
+        worktree=PROBE_KEY,
+        now=now,
+    )
+    with refusal_noted(ServiceRow.IMPLEMENT, ref):
+        return api.create_workflow(workflow, dry_run=True)
+
+
 def _send_runner(api: ClusterJobs, cronjobs: _RoundCronJobs, unit: RunnerUnit) -> str:
     """The dry-run create of the Job of `unit`, from CronJob `devops-cli-runner`, which the round
     reads once for its six runner kinds. A missing CronJob fails the runner kinds only."""
@@ -215,8 +221,17 @@ def run_job_probe(
     cronjobs = _RoundCronJobs(api)
     sends: list[tuple[ServiceRow, str, Callable[[], str]]] = []
     if active.service.repos:
-        stage_repo = active.service.repos[0]
-        sends.append((ServiceRow.STAGE, stage_repo, partial(_send_stage, api, stage_repo, moment)))
+        primary_repo = active.service.repos[0]
+        sends.append(
+            (ServiceRow.STAGE, primary_repo, partial(_send_stage, api, primary_repo, moment))
+        )
+        sends.append(
+            (
+                ServiceRow.IMPLEMENT,
+                primary_repo,
+                partial(_send_implement, api, primary_repo, moment),
+            )
+        )
     sends.extend(
         (row, unit.repo.key, partial(_send_runner, api, cronjobs, unit))
         for row, unit in units.items()
