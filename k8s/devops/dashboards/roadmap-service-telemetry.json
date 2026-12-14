@@ -3246,7 +3246,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end()))",
+          "expr": "(sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) topk(1, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end()))",
           "legendFormat": "{{repo}}",
           "refId": "A"
         },
@@ -3255,7 +3255,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "expr": "(sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) and on (repo) (topk(2, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())) unless on (repo) topk(1, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
           "legendFormat": "{{repo}}",
           "refId": "B"
         },
@@ -3264,7 +3264,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) (increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
+          "expr": "sum((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))) unless on (repo) topk(2, sum_over_time((sum by (repo) ((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval])))[$__range:$__interval] @ end())))",
           "legendFormat": "Other",
           "refId": "C"
         }
@@ -3311,7 +3311,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(devops_cli_ai_tokens_total{row=\"stage\",server!=\"cache\",type!=\"reasoning\"}[$__interval])) / sum(increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
+          "expr": "sum(increase(devops_cli_ai_tokens_total{row=\"stage\",server!=\"cache\",type!=\"reasoning\"}[$__interval])) / sum((last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]) unless last_over_time(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval] offset $__interval)) or increase(devops_cli_roadmap_stage_total{job=~\"$job\",repo=~\"$repo\",result=\"staged\"}[$__interval]))",
           "legendFormat": "tokens / plan PR",
           "refId": "A"
         }
