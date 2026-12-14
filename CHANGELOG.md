@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.344.1](https://github.com/dan-petty/devops-cli/compare/v0.344.0...v0.344.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ai:** end the stream deadline failure of roadmap agent jobs ([#9840](https://github.com/dan-petty/devops-cli/issues/9840)) ([65bc89b](https://github.com/dan-petty/devops-cli/commit/65bc89b8d34cf58b1f7634442b115af0d84d4a0d)), closes [#9837](https://github.com/dan-petty/devops-cli/issues/9837)
+
 ## [0.344.0](https://github.com/dan-petty/devops-cli/compare/v0.343.0...v0.344.0) (2026-12-14)
 
 
