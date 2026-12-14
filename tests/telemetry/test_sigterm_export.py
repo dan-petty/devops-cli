@@ -50,7 +50,7 @@ from tests.support.fakes.otlp import (
 )
 from tests.support.fakes.process import FakeChild, ProcessAnswer, ProcessFake
 from tests.support.paths import REPO_ROOT
-from tests.support.waits import wait_while_running
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_while_running
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -305,6 +305,134 @@ def test_an_ignored_or_handled_sigterm_keeps_the_children(
         signal_recorder.calls,
         later.returncode,
     ) == ([], [], [signal.SIGTERM], [], 0)
+
+
+def test_the_handler_stops_the_children_on_the_main_thread_before_it_raises(
+    process_fake: ProcessFake, signal_recorder: _Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handler runs the stop of the recorded children on the thread of the handler, which is
+    the main thread. It sets the default action and sends SIGTERM again only after the stop
+    returns (#9816)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    _a_live_child(process_fake)
+    stop = process_fake.stop_children
+
+    def stop_on_the_calling_thread(sig: int = signal.SIGTERM) -> None:
+        signal_recorder.calls.append(("stop", sig, threading.current_thread()))
+        stop(sig)
+
+    monkeypatch.setattr(process_fake, "stop_children", stop_on_the_calling_thread)
+
+    SigtermExport(previous=signal.SIG_DFL)(signal.SIGTERM, None)
+
+    assert (process_fake.stop_signals, signal_recorder.calls) == (
+        [(4321, signal.SIGTERM)],
+        [
+            ("stop", signal.SIGTERM, threading.main_thread()),
+            ("signal", signal.SIGTERM, signal.SIG_DFL),
+            ("raise", signal.SIGTERM, None),
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("can't start new thread"), OSError("the stop failed")],
+    ids=["export_thread_does_not_start", "stop_fails"],
+)
+def test_a_fault_of_the_handler_still_ends_the_process_and_a_later_sigterm_stops_again(
+    process_fake: ProcessFake,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    """A pod at its limit of pids cannot start the export thread, and a stop can fail. The fault
+    goes to `sys.excepthook` and then out of the handler. The handler still stops the children,
+    sets the default action and sends SIGTERM again. So a later SIGTERM runs the whole stop again
+    (#9816)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+
+    _a_live_child(process_fake)
+    faults = [error]
+    hooked: list[BaseException] = []
+    start = threading.Thread.start
+    stop = process_fake.stop_children
+
+    def start_or_fail(thread: threading.Thread) -> None:
+        if isinstance(error, RuntimeError) and faults and thread.name == "devops-otel-sigterm":
+            raise faults.pop()
+        start(thread)
+
+    def stop_or_fail(sig: int = signal.SIGTERM) -> None:
+        signal_recorder.calls.append(("stop", sig, None))
+        if isinstance(error, OSError) and faults:
+            raise faults.pop()
+        stop(sig)
+
+    monkeypatch.setattr(sys, "excepthook", lambda _kind, value, _trace: hooked.append(value))
+    monkeypatch.setattr(threading.Thread, "start", start_or_fail)
+    monkeypatch.setattr(process_fake, "stop_children", stop_or_fail)
+    handler = SigtermExport(previous=signal.SIG_DFL)
+
+    with pytest.raises(type(error)) as raised:
+        handler(signal.SIGTERM, None)
+    handler(signal.SIGTERM, None)
+
+    stop_call = ("stop", signal.SIGTERM, None)
+    end = [("signal", signal.SIGTERM, signal.SIG_DFL), ("raise", signal.SIGTERM, None)]
+    assert (raised.value, hooked, process_fake.stop_signals, signal_recorder.calls) == (
+        error,
+        [error],
+        [(4321, signal.SIGTERM)],
+        [stop_call, *end, stop_call, *end],
+    )
+
+
+@pytest.mark.parametrize(
+    "previous", [signal.SIG_DFL, signal.SIG_IGN], ids=["default_action", "ignored"]
+)
+def test_the_flush_of_the_export_ends_before_the_handler_stops_waiting_for_it(
+    otlp: FakeCollector,
+    signal_recorder: _Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    previous: int,
+) -> None:
+    """Another flush holds the tracer for 0.5 s, so the flush of the export starts late. The
+    collector holds each metrics export, so each flush waits to its bound. The flush of the export
+    still ends before the handler stops waiting for it, so the wait of the handler never cuts off
+    a flush that keeps to its bound (ARCHITECTURE.md, Nested Time Limits)."""
+    from devops_cli.telemetry.sigterm_export import SigtermExport
+    from devops_cli.telemetry.tracer import get_tracer
+
+    held = threading.Event()
+    release = threading.Event()
+    export = otlp.export
+
+    def hold_metrics(otlp_signal: OtlpSignal, body: bytes, content_type: str) -> None:
+        if otlp_signal == OtlpSignal.METRICS:
+            held.set()
+            release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        export(otlp_signal, body, content_type)
+
+    monkeypatch.setattr(otlp, "export", hold_metrics)
+    emit(AI_TOKENS_TOTAL, 120.0, _TOKENS)
+    other_flush = threading.Thread(target=get_tracer().flush, args=(0.5,))
+    other_flush.start()
+    try:
+        flush_holds = held.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        before = set(threading.enumerate())
+        SigtermExport(previous=previous)(signal.SIGTERM, None)
+        exporting = [
+            thread.name
+            for thread in threading.enumerate()
+            if thread not in before and thread.name == "devops-otel-sigterm"
+        ]
+    finally:
+        release.set()
+        other_flush.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert (flush_holds, exporting) == (True, [])
 
 
 _STUB = "tests.support.sigterm_commands:app"
