@@ -86,6 +86,8 @@ devops gh app-token [OPTIONS]
 |---|---|---|---|
 | `--app` | `choice (renovate|service)` | - | The GitHub App whose settings give the token. |
 | `--write` | `path` | - | The file that gets the token. The command replaces it, and the new file has mode 0600. |
+| `--row` | `choice (implement|stage|refine|alternatives|intake|sweep|metrics|brain|resolve|group|split|watch|fix-checks|fix-conflict|infra-plan|infra-apply|docs-audit)` | - | Service row whose token permission set to request (--app service only; default: read-only). |
+| `--repo`, `-R` | `string` | - | Repository as owner/name to scope the token to (--app service only; default: all repositories). |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

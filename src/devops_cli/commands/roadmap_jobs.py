@@ -282,6 +282,9 @@ def alternatives_cmd(
     item: Annotated[
         int | None, typer.Option("--item", min=1, help=HELP.roadmap.alternatives_item)
     ] = None,
+    job_item: Annotated[
+        int | None, typer.Option("--job-item", min=1, help=HELP.roadmap.alternatives_job_item)
+    ] = None,
     limit: Annotated[
         int | None, typer.Option("--limit", min=1, help=HELP.roadmap.alternatives_limit)
     ] = None,
@@ -298,18 +301,46 @@ def alternatives_cmd(
 ) -> None:
     """Check open items for an open, maintained tool that already covers their need."""
     _one_mode(dry_run=dry_run, plan=plan_only, confirm=confirm)
+    if item is not None and job_item is not None:
+        _refuse(MESSAGES.roadmap.alternatives_item_and_job_item)
     target = _target(repo)
     from devops_cli.roadmap import alternatives as job
 
     if dry_run or is_dry_run():
-        planned = job.dry_run_alternatives(target, item=item, limit=limit)
+        planned = job.dry_run_alternatives(target, item=item or job_item, limit=limit)
         render_dry_run("alternatives", target, planned.requests, planned.write_requests)
         return
-    with _exit_on_failure("Could not check for alternatives"):
+    from contextlib import ExitStack
+
+    from devops_cli.github.app_installation import row_token_permissions
+    from devops_cli.github.repo_ref import ServiceRow
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
+    from devops_cli.roadmap.shared_state import install_shared_windows
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    with _exit_on_failure("Could not check for alternatives"), ExitStack() as stack:
+        stack.enter_context(token_permissions_scope(row_token_permissions(ServiceRow.ALTERNATIVES)))
+        if job_item is not None:
+            from devops_cli.github.rate_limiter import disable_quota_ledger, set_request_gate
+
+            _set_runner_row("alternatives")
+            stack.enter_context(job_lines_to_stderr())
+            stack.enter_context(request_scope(repo=target, row="alternatives"))
+            stack.enter_context(repo_scope(target))
+            if install_shared_windows(target, optional=True) is not None:
+                stack.callback(set_request_gate, None)
+                stack.callback(disable_quota_ledger, disabled=False)
         _, store = _open_store(target)
         writer = job.AlternativesWriter(store, target) if confirm else None
         plan = job.plan_alternatives(
-            store, repo=target, item_number=item, limit=limit, writer=writer, source=source
+            store,
+            repo=target,
+            item_number=item,
+            job_item=job_item,
+            limit=limit,
+            writer=writer,
+            source=source,
         )
     write_stdout(job.render_alternatives_plan(plan) + "\n")
     if writer is None:

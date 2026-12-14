@@ -67,6 +67,7 @@ resources:
 - cronworkflow-infra-drift.yaml
 - workflowtemplate-github-settings-drift.yaml
 - cronworkflow-github-settings-drift.yaml
+- workflowtemplate-roadmap-alternatives.yaml
 - workflowtemplate-roadmap-resolve.yaml
 - cronworkflow-roadmap-resolve.yaml
 - workflowtemplate-roadmap-split.yaml
