@@ -9,6 +9,7 @@ import logging
 import os
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -23,6 +24,7 @@ import psutil  # noqa: TID251
 import tenacity
 
 from devops_cli.config.constants import (
+    CONST_CHILD_TMPDIR_PREFIX,
     CONST_CODE_LOADING_ENV_PATTERNS,
     CONST_DATA_EGRESS_ENV_VARS,
     CONST_EXIT_COMMAND_NOT_FOUND,
@@ -72,6 +74,8 @@ _PIDFD_SIGNAL_PROCESS_GROUP = 4
 _LIVE_CHILDREN: dict[int, Any] = {}
 _CHILD_STOP_LOCK = threading.Lock()
 _STOPPING = False
+# The `TMPDIR` folder of each call with `private_tmpdir` that has not ended, by its path (#9775).
+_PRIVATE_TMPDIRS: dict[str, tempfile.TemporaryDirectory[str]] = {}
 
 # How long a child of its own session has to end after the SIGINT of a Ctrl+C, before its tree
 # gets SIGTERM: the wait of `subprocess.run` for a child after a Ctrl+C (#6691).
@@ -912,6 +916,37 @@ def _child_ended(child: Any) -> bool:
         return True
 
 
+@contextlib.contextmanager
+def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
+    """A `TMPDIR` folder for one child in the temporary folder of the process, or None when
+    `enabled` is False (#9775). The folder stays recorded until the call ends, so that a stop
+    removes it too. The record does not depend on the pid of the child: `_run_child` forgets the
+    child before this block removes the folder. `TemporaryDirectory` resets the permissions of the
+    read-only objects of a git clone, and ignores an entry that a stop removed first."""
+    if not enabled:
+        yield None
+        return
+    folder = tempfile.TemporaryDirectory(prefix=CONST_CHILD_TMPDIR_PREFIX)
+    with _CHILD_STOP_LOCK:
+        _PRIVATE_TMPDIRS[folder.name] = folder
+    try:
+        yield folder.name
+    finally:
+        with _CHILD_STOP_LOCK:
+            _PRIVATE_TMPDIRS.pop(folder.name, None)
+        folder.cleanup()
+
+
+def _remove_private_tmpdirs() -> None:
+    """Remove the `TMPDIR` folder of each call that has not ended (#9775). The stop of the
+    recorded children calls it after the children ended: a SIGTERM that ends the process with its
+    default action runs no `with` block, so the folders of `_private_tmpdir` stay otherwise."""
+    with _CHILD_STOP_LOCK:
+        folders = list(_PRIVATE_TMPDIRS.values())
+    for folder in folders:
+        folder.cleanup()
+
+
 def _record_child(child: Any) -> None:
     """Record a child that a seam method started, so the stop of a SIGTERM finds it (#8514)."""
     with _CHILD_STOP_LOCK:
@@ -960,6 +995,13 @@ def _wait_for_children_to_end(children: list[Any], deadline: float) -> None:
 
 
 def _stop_recorded_children(sig: int) -> None:
+    """Stop each recorded child and its descendants, then remove the `TMPDIR` folder of each call
+    with `private_tmpdir` that has not ended, also when no child still runs (#8514, #9775)."""
+    _signal_recorded_children(sig)
+    _remove_private_tmpdirs()
+
+
+def _signal_recorded_children(sig: int) -> None:
     """Stop each child that the seam recorded and each of its descendants, as a SIGTERM does
     (#8514).
 
@@ -1138,6 +1180,7 @@ class ProcessRunner(Protocol):
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
         local_read: bool = False,
         intent: str | None = None,
+        private_tmpdir: bool = False,
     ) -> subprocess.CompletedProcess[str]: ...
 
     def spawn_detached(
@@ -1292,7 +1335,8 @@ class DefaultProcessRunner:
         sig: int = signal.SIGTERM,
     ) -> None:
         """Signal each child that the seam recorded and each of its descendants, then SIGKILL each
-        survivor after `DEFAULT_CHILD_STOP_GRACE_SECONDS` (#8514)."""
+        survivor after `DEFAULT_CHILD_STOP_GRACE_SECONDS` (#8514), and remove the private `TMPDIR`
+        folder of each call that has not ended (#9775)."""
         _stop_recorded_children(sig)
 
     def process_start_ticks(self, pid: int) -> int | None:
@@ -1355,6 +1399,7 @@ class DefaultProcessRunner:
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
         local_read: bool = False,
         intent: str | None = None,
+        private_tmpdir: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         full_cmd = list(cmd)
         _validate_subprocess_cwd(cwd)
@@ -1388,11 +1433,14 @@ class DefaultProcessRunner:
         body = input.encode("utf-8") if input is not None and not text else input
 
         with (
+            _private_tmpdir(private_tmpdir) as tmpdir,
             trace_span(
                 f"subprocess.{bin_name}",
                 attributes=_subprocess_span_attributes(full_cmd, bin_name, cwd, timeout),
             ) as span_h,
         ):
+            if tmpdir is not None:
+                sub_env["TMPDIR"] = tmpdir
             get_tracer().inject_trace_env(sub_env)
             try:
                 proc = _run_child(
@@ -1476,9 +1524,12 @@ def run_subprocess(
     extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
     local_read: bool = False,
     intent: str | None = None,
+    private_tmpdir: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a subprocess command with unified timeout bounds, dry-run reporting,
-    W3C trace context propagation, OpenTelemetry tracing, and ambient environment isolation."""
+    W3C trace context propagation, OpenTelemetry tracing, and ambient environment isolation.
+    With `private_tmpdir`, the child gets `TMPDIR` set to a folder of its own, which the runner
+    removes when the call ends or a stop ends the child (#9775)."""
     return get_process_runner().run(
         cmd,
         input=input,
@@ -1493,6 +1544,7 @@ def run_subprocess(
         extra_allowed_env=extra_allowed_env,
         local_read=local_read,
         intent=intent,
+        private_tmpdir=private_tmpdir,
     )
 
 

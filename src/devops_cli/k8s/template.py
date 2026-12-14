@@ -113,7 +113,8 @@ def _build_kustomize_dir(
     """Run kustomize build on a directory without template substitution. With `local_read`, the
     build runs also in a dry run, as a read of the local folder. With `offline`, the build gets
     the environment `CONST_K8S_KUSTOMIZE_OFFLINE_ENV`, so a remote target at a host that is not a
-    loopback address fails the build at once (#6681)."""
+    loopback address fails the build at once (#6681). The build clones each remote base into
+    `TMPDIR`, so it gets a private one, which the process runner removes (#9775)."""
     cmd = ["kubectl", "kustomize", str(target_dir)]
     proc = run_subprocess(
         cmd,
@@ -123,6 +124,7 @@ def _build_kustomize_dir(
         text=True,
         timeout=DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
         local_read=local_read,
+        private_tmpdir=True,
     )
     if proc.returncode != 0:
         err_msg = (proc.stderr or proc.stdout or "kubectl kustomize failed").strip()

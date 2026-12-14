@@ -52,3 +52,21 @@ def test_kustomize_commands(
     # Invalid namespace
     res_bad_ns = cli("kustomize", "apply", str(kust_dir), "--namespace", "INVALID_NAMESPACE!@#")
     assert res_bad_ns.exit_code != 0
+
+
+def test_each_kustomize_command_runs_its_child_with_a_private_tmpdir(
+    tmp_path: Path, cli: Any, process_fake: ProcessFake
+) -> None:
+    """kustomize and kubectl clone each remote base into `TMPDIR`, and a stopped child keeps its
+    clone there (#9775). `build`, `diff` and `apply` give their child a private `TMPDIR`, which
+    the process runner removes."""
+    kust_dir = tmp_path / "overlay"
+    kust_dir.mkdir()
+    (kust_dir / "kustomization.yaml").write_text("resources: []\n", encoding="utf-8")
+
+    codes = [cli("kustomize", verb, str(kust_dir)).exit_code for verb in ("build", "diff", "apply")]
+
+    assert (codes, [(call.argv[:2], call.private_tmpdir) for call in process_fake.calls]) == (
+        [0, 0, 0],
+        [(("kustomize", "build"), True), (("kubectl", "diff"), True), (("kubectl", "apply"), True)],
+    )
