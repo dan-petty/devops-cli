@@ -119,6 +119,8 @@ The decision point `brain.reference_relevance` (ADR 0071, item 7) asks the decis
 
 ## What a check writes
 
+In the cluster, the Service `alternatives` row submits one Argo Workflow of WorkflowTemplate `roadmap-alternatives` for each selected item without waiting and makes no model call in the Service pod (#4573). Each pod runs `devops roadmap alternatives --repo <owner/name> --job-item <n> --confirm`, makes a temporary depth-1 shallow clone when `--source` is omitted to read deployed inventory paths, reads the brain digest before its model call, counts GitHub requests in the shared request windows of `valkey-roadmap`, and uses a token with only the permissions of `ServiceRow.ALTERNATIVES`.
+
 With `--confirm`, a check does these things:
 
 1. It replaces the block `devops-roadmap-alternatives` in the body of the item and records the check in the job record. One request writes both, so a stop never leaves the new block without the record of the check.

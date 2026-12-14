@@ -27,7 +27,12 @@ from devops_cli.config.constants import (
 )
 from devops_cli.config.defaults import DEFAULT_FIRECRAWL_SEARCH_URL
 from devops_cli.exceptions.git import GitHubRateLimitError
-from devops_cli.roadmap.alternatives import AlternativesReply, Verdict
+from devops_cli.roadmap.alternatives import (
+    AlternativesReply,
+    AlternativesWriter,
+    Verdict,
+    plan_alternatives,
+)
 from devops_cli.roadmap.run import _run_alternatives_adapter
 from devops_cli.roadmap.stores.store import AlternativesRecordKey, ItemField
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -139,7 +144,7 @@ def test_killed_between_items_the_first_two_checks_are_written_and_the_others_ha
     model = _Model(monkeypatch, kill_at=3)
 
     with pytest.raises(WorkerKilled, match="worker was killed"):
-        _run_alternatives_adapter(store, repo=REPO)
+        plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
 
     first, second, _killed = model.asked
     nothing = (False, False, False)
@@ -162,7 +167,7 @@ def test_rate_limit_in_the_write_of_check_two_ends_the_round_and_keeps_check_one
     )
 
     with pytest.raises(GitHubRateLimitError, match="No requests are left"):
-        _run_alternatives_adapter(store, repo=REPO)
+        plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
 
     nothing = (False, False, False)
     assert (
@@ -177,10 +182,13 @@ def test_the_round_of_the_row_copies_each_written_check_into_the_brain_index(
     monkeypatch: pytest.MonkeyPatch,
     roadmap_state_valkey: ValkeyCacheTier,
     valkey_server: FakeServer,
+    cluster: Any,
 ) -> None:
-    """After its checks, the row runs `brain-sync` (#4676): the index of `valkey-roadmap` holds
-    one item entry for each of the 5 checks of the round, each with the verdict of its block."""
+    """After reading the listing, the row runs `brain-sync` (#4676, #4573): the index of
+    `valkey-roadmap` holds one item entry for each checked item in the listing, each with the
+    verdict of its block."""
     _Model(monkeypatch)
+    plan_alternatives(store, repo=REPO, writer=AlternativesWriter(store, REPO))
 
     _run_alternatives_adapter(store, repo=REPO)
 

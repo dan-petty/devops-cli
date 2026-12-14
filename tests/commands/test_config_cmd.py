@@ -111,6 +111,7 @@ def test_github_token_is_not_a_config_option() -> None:
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_ID", False),
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID", False),
             ("DEVOPS_CLI_RENOVATE_GITHUB_APP_PRIVATE_KEY", True),
+            ("DEVOPS_CLI_ROADMAP_ALTERNATIVES_GITHUB_TOKEN_FILE", False),
             ("DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE", False),
             ("DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID", False),
             ("DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK", False),
