@@ -67,12 +67,10 @@ class Job(StrEnum):
     STATUS_SYNC = "status-sync"
     CLEANUP = "cleanup"
     STOP = "stop"
-    COMMENT_CONFLICT = "comment-conflict"
 
 
 _DUE_STEP_TO_JOB: Final[dict[DueStep, Job]] = {
     DueStep.READY: Job.READY,
-    DueStep.COMMENT_CONFLICT: Job.COMMENT_CONFLICT,
     DueStep.STOP: Job.STOP,
     DueStep.FIX_CHECKS: Job.FIX_CHECKS,
     DueStep.FIX_CONFLICT: Job.FIX_CONFLICT,
