@@ -5,7 +5,7 @@ name: Release
 # auto-merge. When it merges after its checks pass, the next run creates the tag vX.Y.Z and its
 # GitHub release. Its job runs in the environment release, which holds the variable
 # RELEASE_APP_CLIENT_ID and the secret RELEASE_APP_PRIVATE_KEY of the release App, and only main
-# deploys to it (github/repository.yaml). The repository holds no secret of its own.
+# deploys to it (the OpenTofu module of dan-petty/infra). The repository holds no secret of its own.
 # The caller must pass the secret by name, and the job gets the value of the secret of the
 # environment. The caller passes no other secret: no `secrets: inherit`.
 # The caller pins the commit of the release tag of dan-petty/github-workflows that rendered this
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   release:
     name: Release
-    uses: dan-petty/github-workflows/.github/workflows/release.yml@777eeab544932b0c47830c143d0649c141cedbf5 # v0.12.0
+    uses: dan-petty/github-workflows/.github/workflows/release.yml@358ec3b7e5c39829ab9d9ef4bc9a3ae58a7a863e # v0.19.0
     # The token of the release App writes the release; the job token gets no permission.
     permissions: {}
     secrets:
@@ -36,14 +36,13 @@ jobs:
   # after it creates the release (!cancelled()): a later run finds no new release. It gives the
   # workflow the tag of the release and its commit, which can be older than the commit of the run.
   # It passes no secret. Change the permissions with
-  # `copier update --data release_publish_permissions=<mapping>`, not here. zizmor asks for the form
-  # `$/` of the call, which actionlint 1.7.12 refuses (rhysd/actionlint#711), so the line of the
-  # call ignores this one rule.
+  # `copier update --data release_publish_permissions=<mapping>`, not here. The call uses the form
+  # `$/` of a workflow of the same repository, as zizmor asks (rule self-repository).
   publish:
     name: Publish
     needs: release
     if: ${{ !cancelled() && needs.release.outputs.release_created == 'true' }}
-    uses: ./.github/workflows/publish.yml # zizmor: ignore[self-repository]
+    uses: $/.github/workflows/publish.yml
     permissions:
       attestations: write
       contents: write
@@ -53,3 +52,25 @@ jobs:
     with:
       tag-name: ${{ needs.release.outputs.tag_name }}
       sha: ${{ needs.release.outputs.sha }}
+
+  # The draft repository advisories that the release makes due. The reusable workflow publishes them
+  # with a token of the release App, which needs the permission "Repository security advisories: Read
+  # and write". The job runs only in a run that created a release, also when the release job fails
+  # after it creates the release (!cancelled()). It gets contents: read, which the job token of the
+  # reusable workflow needs to list the tags.
+  # It also needs the job publish and runs only when that job succeeded, because a release can stay a
+  # draft until the publish workflow publishes it, and an advisory must not become public before its
+  # release.
+  advisories:
+    name: Advisories
+    needs:
+      - release
+      - publish
+    if: ${{ !cancelled() && needs.release.outputs.release_created == 'true' && needs.publish.result == 'success' }}
+    uses: dan-petty/github-workflows/.github/workflows/advisories.yml@358ec3b7e5c39829ab9d9ef4bc9a3ae58a7a863e # v0.19.0
+    permissions:
+      contents: read
+    with:
+      tag-name: ${{ needs.release.outputs.tag_name }}
+    secrets:
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
