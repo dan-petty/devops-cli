@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from devops_cli.config.constants import CONST_STORE_PENDING_RELPATH
-from devops_cli.core.repo import resolve_store_path
+from devops_cli.config.settings import load_settings
+from devops_cli.core.repo import resolve_review_data_path
 from devops_cli.exceptions.store import StoreError
 from devops_cli.telemetry.instruments import STORE_PENDING_UPLOADS, emit
 
@@ -50,8 +51,11 @@ class PendingUpload:
 
 
 def pending_queue_path() -> Path:
-    """Return the resolved path of `store/pending.jsonl` under the active data directory."""
-    return resolve_store_path(CONST_STORE_PENDING_RELPATH)
+    """Return the resolved path of `store/pending.jsonl` under the data directory where a review
+    keeps its data (`core.repo.resolve_review_data_path`). A project review queues an upload that
+    `devops store sync` sends, so the two commands must find one file, inside a review and out
+    (#9976)."""
+    return resolve_review_data_path(load_settings().data.dir / CONST_STORE_PENDING_RELPATH)
 
 
 def set_pending_uploads_gauge(count: int) -> None:

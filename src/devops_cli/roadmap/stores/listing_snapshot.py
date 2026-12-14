@@ -188,12 +188,16 @@ def _report(message: str, path: Path, error: Exception) -> None:
 
 def _state_dir(state_dir: Path | None) -> Path:
     """`state_dir`, or the state directory of the roadmap, which is `roadmap` under the data
-    directory."""
+    directory where a review keeps its data (`core.repo.resolve_review_data_path`). A project
+    review reads the snapshot that intake writes, so the two commands must find one directory,
+    inside a review and out (#9976)."""
     if state_dir is not None:
         return state_dir
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.repo import resolve_review_data_path
     from devops_cli.roadmap.run import service_state_dir
 
-    return service_state_dir()
+    return service_state_dir(resolve_review_data_path(load_settings().data.dir))
 
 
 def snapshot_root(state_dir: Path | None = None) -> Path:

@@ -39,7 +39,6 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     LISTING_SCHEMA_KEY,
     ListingSnapshot,
     review_listing,
-    snapshot_root,
 )
 from devops_cli.roadmap.stores.store import IssueRecord
 from devops_cli.roadmap.version_compare import VersionAttempt
@@ -644,7 +643,7 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
     limits = collect_config_limits(settings, live_config={"roadmap.intake.limit": 20})
     assert limits
 
-    # Also exercise FileSnapshotStore lookup helper directly with `review_listing` and `run_review`.
+    # `run_review` grades the jobs from the snapshot that the dispatch of a review keeps.
     import yaml
 
     from devops_cli.roadmap.project_review.catalog import load_catalog
@@ -671,9 +670,8 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
         ),
         encoding="utf-8",
     )
-    from devops_cli.core.repo import resolve_data_path
-
-    store = review_listing(snapshot_root(resolve_data_path(load_settings().data.dir)))
+    # The snapshot goes where the dispatch of a review keeps it (#9976).
+    store = review_listing()
     store.save(snapshot)
     assert store.load("dan-petty/devops-cli") is not None
     reviewed = run_review(
