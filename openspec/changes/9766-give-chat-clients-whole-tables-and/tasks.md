@@ -9,11 +9,11 @@
 
 ## 2. Output bound and finalizer (behavior)
 
-- [ ] 2.1 Add failing tests to `tests/ai/mcp/test_mcp_output_bounds.py`. The tests cover a JSON list over the bound, a JSON object with a list over the bound, a JSON object with no list over the bound, 200 lines of text over the bound, and each hand-written text tool.
+- [ ] 2.1 Add failing tests to `tests/ai/mcp/test_mcp_output_bounds.py`, one per scenario of `specs/mcp-tool-output/spec.md`: a JSON list, a JSON object with one list, a JSON object with two lists, 200 lines of text, one line of 5000 characters, a JSON object with no list, and two lists that are each over the bound (each over-bound JSON text printed with an indent of 2 where the scenario says so). The hand-written tests stub `scan_osv`, `check_threat_intel` and the uv audit function in `devops_cli.ai.tools.builtin_tools` with a result that holds a GitHub token for the three tools that call them, and replace `devops_cli.security.sanitizer.mask_secrets` with a stub for all four hand-written text tools (`k8s_tempo_info` takes no argument, so only the stub mask covers it). The resource test uses the dispatcher fake and reads `get_config_resource`.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py`
-- [ ] 2.2 Change `_bound_output` in `src/devops_cli/ai/mcp/server.py` to parse JSON over the bound, keep valid JSON with `records` and `_meta.dropped`, drop records from an object's list, and cut text at a complete line. JSON that dropping records cannot bring under the bound takes the line cut.
+- [ ] 2.2 Change `_bound_output` in `src/devops_cli/ai/mcp/server.py` to parse JSON over the bound, keep valid JSON with `records` and `_meta.dropped`, drop records from the longest list of an object, and cut text at a complete line. JSON that dropping records cannot bring under the bound takes the line cut of the original text.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py`
-- [ ] 2.3 Add `_finalize_tool_output` to `src/devops_cli/ai/mcp/server.py`. It masks secrets and then bounds the text. Route `_run_mcp_cmd` and the four hand-written text tools through it. Keep `hydrate_tool_domain` as a structured object.
+- [ ] 2.3 Add `_finalize_tool_output` to `src/devops_cli/ai/mcp/server.py`. It masks secrets and then bounds the text. Route `_run_mcp_cmd` and the four hand-written text tools through it. The resources that call `_run_mcp_cmd` need no edit. Leave `resource://libraries/indexed`, `resource://mcp/tools` and `hydrate_tool_domain` as they are.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py tests/ai/mcp/test_mcp_dispatcher.py`
 
 ## 3. Checks

@@ -17,8 +17,9 @@ See proposal.md for the problem.
 **Goals:**
 
 - A generated tool table keeps its column heads at 120 columns.
-- A JSON list, or a JSON object with a list-valued field, over the bound stays valid JSON and gives a dropped count, when dropping records brings it to 4000 characters or less.
+- A JSON list, or a JSON object with a list-valued field, over the bound stays valid JSON and gives a dropped count, when dropping records from one list brings it to 4000 characters or less.
 - Text over the bound, and JSON that dropping records cannot bring to 4000 characters or less, ends at a complete line.
+- A resource whose body is a `devops` command gets the same mask and bound as a tool.
 - Every text output of a hand-written tool goes through the secret mask and the bound.
 
 **Non-Goals:**
@@ -27,13 +28,15 @@ See proposal.md for the problem.
 - Add a dependency or a FastMCP middleware.
 - Change the return type of `hydrate_tool_domain`.
 - Keep the whitespace of JSON that the bound rewrites.
-- Keep JSON valid when dropping records cannot bring it to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields are too large). It takes the line bound and can be invalid JSON.
+- Keep JSON valid when dropping records cannot bring it to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields or other lists are too large). It takes the line bound and can be invalid JSON.
+- Drop records from more than one list of an object. Only the longest list loses records.
+- Mask or bound `resource://libraries/indexed` and `resource://mcp/tools`. They build their text in the server process (`src/devops_cli/ai/mcp/server.py:281-300`, `337-345`), and no child output reaches them.
 
 ## Decisions
 
 ### One finalizer masks then bounds
 
-Add `_finalize_tool_output(text: str) -> str` to `src/devops_cli/ai/mcp/server.py`. It returns `_bound_output(mask_secrets(text.strip()))`. `_run_mcp_cmd` calls it, and the four hand-written text tools call it. The mask runs first because a mask can change the length of the text; the bound then gives the final 4000-character limit. `hydrate_tool_domain` returns a dictionary and does not call it.
+Add `_finalize_tool_output(text: str) -> str` to `src/devops_cli/ai/mcp/server.py`. It returns `_bound_output(mask_secrets(text.strip()))`, and it imports `mask_secrets` from `devops_cli.security.sanitizer` inside the function, as `_run_mcp_cmd` does today, so a test replaces `devops_cli.security.sanitizer.mask_secrets`. `_run_mcp_cmd` calls it, and the four hand-written text tools call it. Each resource that runs a `devops` command calls `_run_mcp_cmd` (directly, or through `_run_mcp_resource`, which sends the returned text to subscribers), so it gets the finalizer with no edit, and its subscribers get the bounded text. `k8s_tempo_info` takes no argument and returns a fixed text, so only the replaced mask proves its path. The mask runs first because a mask can change the length of the text; the bound then gives the final 4000-character limit. `hydrate_tool_domain` returns a dictionary and does not call it.
 
 Rejected: a call in each tool without a shared helper. The current defect shows the cost: the hand-written tools return raw text (`src/devops_cli/ai/mcp/server.py:99-140`). A new tool can skip the call again.
 
@@ -41,7 +44,13 @@ Rejected: a FastMCP middleware. `ResponseLimitingMiddleware` cuts at a byte boun
 
 ### JSON over the bound keeps a record boundary
 
-`_bound_output` parses the text with `json.loads` only when the text is over the bound. A JSON list becomes `{"records": <kept>, "_meta": {"dropped": <n>}}`. A JSON object keeps its fields; the bound drops items from the end of its list-valued field, longest list first, and adds `_meta.dropped`. If the object already has a `_meta` dictionary, the bound adds the key; if `_meta` is not a dictionary, it replaces it. A binary search finds the largest kept list that fits. If the text is over the bound even with an empty list, or the value has no list, the text takes the line bound. JSON that fits stays unchanged.
+`_bound_output` parses the text with `json.loads` only when the text is over the bound. The bound serializes JSON with `json.dumps(value, separators=(",", ":"), ensure_ascii=False)`, and it counts the characters of that text, `_meta` included.
+
+- A JSON list becomes `{"records": <kept>, "_meta": {"dropped": <n>}}`.
+- A JSON object keeps its fields. The bound picks one list-valued field of the object: the one with the longest serialization, and the first one in key order on a tie. It drops items from the end of that list and sets `_meta` to `{"dropped": <n>}`, which replaces a `_meta` field that the object already has. The other fields, other lists included, stay whole.
+- A binary search finds the largest kept list that fits.
+- If the text is over the bound even with the picked list empty (for example, two lists that are each over the bound), or the value has no list, the line bound cuts the original masked text, not the serialization.
+- JSON that fits stays unchanged.
 
 Rejected: the character cut. The probe gives `JSONDecodeError` at char 4001.
 
@@ -49,7 +58,7 @@ Rejected: wrap an object as `{"records": [<object>], ...}`. The wrapper adds siz
 
 ### Text over the bound ends at a line
 
-`_bound_output` keeps the longest prefix that ends at a newline and fits with `DEFAULT_TRUNCATION_SUFFIX`, then appends the suffix. If no complete line fits, it returns the suffix alone. The result has no partial line and at most 4000 characters.
+`_bound_output` keeps the longest prefix that ends before a newline and fits with `DEFAULT_TRUNCATION_SUFFIX`, then appends the suffix. If no complete line fits (for example, one line of 5000 characters, or compact JSON on one line), it returns the suffix alone. The result has no partial line and at most 4000 characters.
 
 Rejected: the character cut. It leaves a partial line.
 
@@ -66,7 +75,8 @@ Rejected: `COLUMNS=200`. The issue probe gives 1673 padding characters of 2662 a
 - JSON is re-serialized, so its whitespace changes → clients parse JSON, and the tests use `json.loads`.
 - Dropped records lose data → `_meta.dropped` gives the count, and the client can ask for less data.
 - `mask_secrets` changes a JSON string → the result stays valid JSON in the common case; if the parse fails after masking, the line bound returns text.
-- A JSON value over the bound with no droppable record list gets line-bound text, not JSON → the issue names `prometheus_query` and `brain_search`, and both hold a list; the spec names this case in a scenario.
+- A JSON value over the bound with no droppable record list gets line-bound text, not JSON → the issue names `prometheus_query` and `brain_search`. The first returns `{"query", "status", "series": [...]}` (`src/devops_cli/commands/prometheus.py:152-160`) and the second returns `{"records": [...], "tier"}` (`src/devops_cli/roadmap/brain_service.py:143`). Each holds one top-level list. The spec names the cases with no list, or with two lists that are over the bound, in scenarios.
+- A JSON resource over the bound is rewritten, and a subscriber gets the rewritten text → the subscriber gets what a read returns, so both stay equal.
 - 160 columns adds padding to a narrow table → `_combine_output_parts` removes the trailing spaces of each line.
 
 ## Rejected alternatives

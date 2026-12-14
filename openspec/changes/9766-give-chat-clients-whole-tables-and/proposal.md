@@ -7,9 +7,9 @@ The MCP server of devops-cli gives chat clients cut tables and invalid JSON (#97
 ## What Changes
 
 - The dispatcher sets `COLUMNS=160` in the environment of the child `devops` process and removes trailing spaces from each output line. A generated tool table of 120 columns keeps its column heads whole.
-- The output bound parses JSON before it cuts. A JSON list over 4000 characters becomes an object with a `records` list and a `_meta.dropped` count. A JSON object over the bound drops records from its list-valued field and keeps its other fields. Text over the bound ends at a complete line. JSON that dropping records cannot bring to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields are too large) takes the line bound and is no longer valid JSON.
-- One finalizer masks secrets and then bounds the text. Generated tools and the four hand-written tools that return text use it: `security_intel_package`, `security_intel_network`, `scan_uv_audit` and `k8s_tempo_info`. `hydrate_tool_domain` returns a structured object and keeps its return type.
-- Tests in `tests/ai/mcp/test_mcp_dispatcher.py` and `tests/ai/mcp/test_mcp_output_bounds.py` prove the table width, the JSON record bound, the line bound and the hand-written mask.
+- The output bound parses JSON before it cuts. A JSON list over 4000 characters becomes an object with a `records` list and a `_meta.dropped` count. A JSON object over the bound drops records from its longest list-valued field and keeps its other fields, other lists included. Text over the bound ends at a complete line. JSON that dropping records cannot bring to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields or other lists are too large) takes the line bound and is no longer valid JSON.
+- One finalizer masks secrets and then bounds the text. Generated tools and the four hand-written tools that return text use it: `security_intel_package`, `security_intel_network`, `scan_uv_audit` and `k8s_tempo_info`. Each resource whose body is a `devops` command already calls `_run_mcp_cmd`, so it gets the same finalizer: a resource that returns JSON over the bound gets the record rewrite, and its subscribers get the rewritten text. The resources `resource://libraries/indexed` and `resource://mcp/tools` build their text in the server process, and the change leaves them as they are. `hydrate_tool_domain` returns a structured object and keeps its return type.
+- Tests in `tests/ai/mcp/test_mcp_dispatcher.py` and `tests/ai/mcp/test_mcp_output_bounds.py` prove the table width, the JSON record bound, the line bound, the hand-written mask and a resource.
 
 The change fits one pull request.
 
@@ -17,7 +17,7 @@ The change fits one pull request.
 
 ### New Capabilities
 
-- `mcp-tool-output`: how an MCP tool masks and bounds the text that it returns, with record-bound JSON and line-bound text.
+- `mcp-tool-output`: how an MCP tool or resource masks and bounds the text that it returns, with record-bound JSON and line-bound text.
 
 ### Modified Capabilities
 
@@ -26,7 +26,7 @@ The change fits one pull request.
 ## Impact
 
 - `src/devops_cli/ai/mcp/dispatcher.py`: set the child `COLUMNS` and remove trailing spaces of each line.
-- `src/devops_cli/ai/mcp/server.py`: record-bound JSON, line-bound text, and the shared finalizer.
+- `src/devops_cli/ai/mcp/server.py`: record-bound JSON, line-bound text, and the shared finalizer. The resources that call `_run_mcp_cmd` (`src/devops_cli/ai/mcp/server.py:146-155`, `159-333`) get it with no edit.
 - `src/devops_cli/config/constants.py`: the child column count.
 - `tests/ai/mcp/test_mcp_dispatcher.py` and `tests/ai/mcp/test_mcp_output_bounds.py`: the new tests.
 - No dependency, API, manifest or configuration change.
