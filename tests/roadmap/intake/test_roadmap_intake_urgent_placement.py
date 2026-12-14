@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.roadmap.intake.intake_model import ModelProposal
+from devops_cli.roadmap.intake.intake_model import ModelPriorityFact, ModelProposal
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.roadmap_run import (
     NOW,
@@ -27,9 +27,15 @@ def placed_priority(store: InMemoryRoadmapStore) -> str | None:
 
 
 def _proposal(priority: str) -> ModelProposal:
+    facts: list[ModelPriorityFact] = []
+    if priority == "P0-Critical":
+        facts = [ModelPriorityFact(criterion="ci_fails", quote="candidate")]
+    elif priority == "P1-High":
+        facts = [ModelPriorityFact(criterion="retries", quote="candidate")]
     return ModelProposal(
         type="type/feature",
         type_reason="feature.",
+        priority_facts=facts,
         priority=priority,
         priority_reason="reason.",
         value="High",

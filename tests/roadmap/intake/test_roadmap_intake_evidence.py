@@ -67,8 +67,8 @@ def test_a_p0_feature_with_verified_evidence_lands_in_the_backlog_at_p0(roadmap:
 def test_evidence_the_entry_points_caller_attaches_is_trusted_and_the_source_is_kept(
     roadmap: Roadmap,
 ) -> None:
-    """An agent's text earns no P0, but evidence its caller attached does, once GitHub confirms
-    it; the source link ends the filed body."""
+    """Confirmed evidence on an agent-filed item earns P0, as does evidence its caller attached;
+    the source link ends the filed body (#9557)."""
     commit = Evidence(kind=EvidenceKind.REGRESSION_COMMIT, value="abc1234")
     roadmap.store.seed_evidence(commit)
     model = FakeModel(proposals={"fix: attached": REGRESSION, "fix: claimed": REGRESSION})
@@ -96,7 +96,35 @@ def test_evidence_the_entry_points_caller_attaches_is_trusted_and_the_source_is_
         roadmap.fields(attached.number or 0)[1::3],
         roadmap.fields(claimed.number or 0)[1::3],
         body.endswith("## Source\n\nSource: https://example.test/review/1"),
-    ) == (("P0-Critical", None), ("P1-High", None), True)
+    ) == (("P0-Critical", None), ("P0-Critical", None), True)
+
+
+def test_agent_labeled_issue_with_confirmed_evidence_in_text_gets_p0_and_absent_value_gets_p1(
+    roadmap: Roadmap,
+) -> None:
+    """An issue labeled source/agent earns P0 from confirmed verbatim evidence, not an absent one."""
+    roadmap.store.seed_evidence(Evidence(kind=EvidenceKind.REGRESSION_COMMIT, value="abc1234"))
+    cited = roadmap.issue(
+        "fix: agent cited",
+        "Introduced by abc1234.",
+        labels=("source/agent",),
+        author="NONE",
+    )
+    absent = roadmap.issue(
+        "fix: agent absent",
+        "It broke last week.",
+        labels=("source/agent",),
+        author="NONE",
+    )
+    roadmap.run(
+        FakeModel(proposals={"fix: agent cited": REGRESSION, "fix: agent absent": REGRESSION})
+    )
+    assert (roadmap.fields(cited)[1], roadmap.fields(absent)[1]) == ("P0-Critical", "P1-High")
+
+
+def test_p0_granted_message_does_not_say_trusted_source() -> None:
+    """An agent-filed item needs no author trust test, so the grant text holds no `trusted source`."""
+    assert "trusted source" not in MESSAGES.roadmap.intake_p0_granted.casefold()
 
 
 def test_a_filed_candidate_names_its_source_under_its_own_heading() -> None:

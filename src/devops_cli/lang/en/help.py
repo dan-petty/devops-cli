@@ -1664,13 +1664,18 @@ class RoadmapCommandHelp:
     )
     eval_intake: str = (
         "Run the intake duplicate evaluation set against the model of the task intake and "
-        "print the score of each case. For each case intake plans the candidate in a roadmap "
-        "that holds the case's item and nothing else, and writes nothing. The run makes one "
-        "intake call for each case, one at a time, and no embedding or GitHub request; it "
-        "reads the type labels from .github/labels.yml of this checkout. It prints whether "
-        "intake agrees with the person's verdict for each case, and the precision and the "
-        "recall of the duplicate verdict. It exits 0 when every case ran, and 1 when a case "
-        "could not run."
+        "print the score of each case. With --priority, score the Priority that intake sets "
+        "for each regression case against the corrected Priority. For each case intake plans "
+        "the candidate in a seeded roadmap and writes nothing. The run makes one intake call "
+        "for each case, one at a time, and no embedding or GitHub request; it reads the type "
+        "labels from .github/labels.yml of this checkout. It prints whether intake agrees "
+        "with the person's verdict for each case (or each case's Priority with --priority), "
+        "and exits 0 when every case ran and passed its bar, and 1 when a case could not run "
+        "or the pass bar failed."
+    )
+    eval_intake_priority: str = (
+        "Score the Priority that intake sets for each of the 17 regression cases instead of "
+        "running the duplicate evaluation."
     )
     eval_intake_dry_run: str = (
         "Make no request: list the cases and the intake call that a run makes for each."

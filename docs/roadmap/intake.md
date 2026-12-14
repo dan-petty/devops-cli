@@ -24,7 +24,7 @@ For each candidate, intake sets these fields on GitHub:
 1. A `type/*` label and a `scope/*` label, from the Conventional Commit title. The model picks the type only for a title that has no Conventional Commit type.
 2. The label `status/new`.
 3. A Value label and an Effort label.
-4. A reason comment, only when the labels do not show a fact: a scope that `.github/labels.yml` does not declare, the reason of a Priority other than P2-Medium or of a P0 decision on evidence, the possible original and the related item. The comment does not state the labels again.
+4. A reason comment, only when the labels do not show a fact: a scope that `.github/labels.yml` does not declare, the Priority reason when the final Priority is not P2-Medium or when the proposal cites evidence, names a checked or refused urgency fact, or is capped from P0 or P1, the possible original and the related item. The comment does not state the labels again.
 5. The `priority/*` label, last. The item then goes to the backlog.
 
 Existing labels stay. Intake sets no milestone, and an existing milestone on an issue stays. Assign milestones with `devops gh issue edit`.
@@ -35,27 +35,31 @@ A new candidate has a source, which is the link that its caller gives. Intake wr
 
 ### Priority criteria
 
-The triage model proposes the priority (`P0-Critical`, `P1-High`, `P2-Medium` and `P3-Low`), and Jev does not. The triage model is the model of the task `ai.tasks.intake` (variable `DEVOPS_CLI_AI_TASK_INTAKE_MODEL`), a task of intake alone (#5903). The old task `ai.tasks.triage` does not move it.
+The triage model returns urgency facts (`priority_facts`, each with a criterion key and a verbatim quote from the candidate text) and a fallback priority (`P0-Critical`, `P1-High`, `P2-Medium` and `P3-Low`); Jev does not. The triage model is the model of the task `ai.tasks.intake` (variable `DEVOPS_CLI_AI_TASK_INTAKE_MODEL`), a task of intake alone (#5903). The old task `ai.tasks.triage` does not move it.
+
+Code checks each urgency fact against the title and full body (and for `blocks_p0` / `blocks_p1`, confirms that the item blocks a matching-priority issue under a `Dependencies` heading). Code then computes the Priority in this order: a passing P0 fact gives `P0-Critical`; otherwise confirmed evidence gives `P0-Critical`; otherwise a passing P1 fact gives `P1-High`; otherwise a model `P0-Critical` caps at `P1-High`; otherwise a model `P1-High` caps at `P2-Medium`; otherwise the model's `P2-Medium` or `P3-Low` stands. The reason comment records every checked and refused fact and any cap.
 
 A candidate receives `P0-Critical` when it meets at least one of these criteria:
 
-- It causes a user-facing problem on a website or a service.
-- It causes data corruption.
-- It causes a violation of the SLI/SLO thresholds for SRE standards.
-- It is a live critical security vulnerability or defect.
-- It causes service jobs to fail.
-- It blocks another P0 issue.
-- It causes CI to fail or be very slow.
+- `user_facing_problem`: It causes a user-facing problem on a website or a service.
+- `data_corruption`: It causes data corruption.
+- `slo_violation`: It causes a violation of the SLI/SLO thresholds for SRE standards.
+- `live_critical_security`: It is a live critical security vulnerability or defect.
+- `service_jobs_fail`: A Service job or a production CronJob does not do its task. An audit job that reports a finding is not a failed job.
+- `blocks_p0`: It blocks another P0 issue under a `Dependencies` heading.
+- It causes CI to fail or be very slow: `ci_fails` means a required check fails on `main` or on a pull request (a manual after-merge check is not a CI failure), and `ci_slow` means a required check averages more than 6 minutes (the 5 minute limit and the 1 minute tolerance of `AGENTS.md`; one slow run is not an average).
 
 A candidate receives `P1-High` when it meets at least one of these criteria:
 
-- It causes increased error rates or performance degradation.
-- It causes an increased need for retries or multiple attempts.
-- It causes increased AI spend without an equivalent benefit to task performance.
-- It blocks another P1 issue.
-- It is a live high security vulnerability or defect.
+- `error_rate_degradation`: It causes increased error rates or performance degradation.
+- `retries`: It causes an increased need for retries or multiple attempts.
+- `ai_spend`: It causes increased AI spend without an equivalent benefit to task performance.
+- `blocks_p1`: It blocks another P1 issue under a `Dependencies` heading.
+- `live_high_security`: It is a live high security vulnerability or defect.
 
-A candidate that has no urgent impact receives `P2-Medium` or `P3-Low`. Verified evidence (a commit SHA, a failed run ID or an advisory ID) from a trusted author can also confirm `P0-Critical`.
+Four counterexamples do not qualify as P0 or P1 facts: a latent risk is not live, a feature that never worked is not a regression, the severity of an incident does not move to its fix item, and a working fallback is not a degradation.
+
+A candidate that has no urgent impact receives `P2-Medium` or `P3-Low`. Confirmed evidence (a commit SHA, a failed run ID or an advisory ID) verbatim in the text or attached by the caller can also grant `P0-Critical`: an agent-filed item needs no author trust test, while any other item requires an author with write access.
 
 ## Duplicates
 
@@ -89,7 +93,7 @@ One request holds a question for each field that has a fixed list:
 
 ### Mode `on`
 
-Jev writes no text, so the reason lines say which option Jev chose and how sure it was. Jev gives no evidence for a P0 and no related item. The proposal goes to the same checks as the proposal of the `triage` model, so the checks decide which values stand, and a flagged duplicate only flags: the candidate is still placed.
+Jev writes no text, so the reason lines say which option Jev chose and how sure it was. Jev gives no urgency facts, no evidence for a P0 and no related item, so a Jev proposal receives `P2-Medium` unless caller-attached evidence is confirmed. The proposal goes to the same checks as the proposal of the `triage` model, so the checks decide which values stand, and a flagged duplicate only flags: the candidate is still placed.
 
 Intake uses the `triage` model for the whole proposal when a Jev request fails, times out after 30 seconds, or gives a choice or score with a confidence below the prior `0.60` cut in `src/devops_cli/roadmap/intake/intake_proposal_cuts.json`.
 

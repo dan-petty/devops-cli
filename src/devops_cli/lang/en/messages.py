@@ -5065,8 +5065,18 @@ class RoadmapMessages:
     intake_comment_field: str = "- {field}: {value}. {reason}"
     intake_comment_field_reason: str = "- {field}: {reason}"
     intake_p0_granted: str = (
-        "P0: the {kind} {value} is evidence GitHub confirms, from a trusted source."
+        "P0: the {kind} {value} is evidence GitHub confirms, in the text of an agent-filed item "
+        "or from an author with write access."
     )
+    intake_fact_checked: str = "checked {criterion} ({quote})"
+    intake_fact_refused: str = "refused {criterion} ({quote}): {why}"
+    intake_fact_refused_empty_quote: str = "refused {criterion}: {why}"
+    intake_fact_refused_quote: str = "quote is not in the title or body"
+    intake_fact_refused_blocker: str = (
+        "no blocked issue under Dependencies holds that priority or higher"
+    )
+    intake_priority_capped_p0: str = "capped from P0 to P1: no checked fact or confirmed evidence."
+    intake_priority_capped_p1: str = "capped from P1 to P2: no checked fact."
     intake_p0_refused: str = (
         "The {kind} {value} does not set P0: {why}. An agent can set P0 with the label "
         "priority/p0-critical, and a second agent checks the evidence in one comment."
@@ -5098,9 +5108,6 @@ class RoadmapMessages:
     intake_note_related_rejected: str = (
         "the model named #{number} as related, which is not one of the nearest items, so it "
         "was rejected."
-    )
-    intake_note_priority_capped: str = (
-        "the model proposed {priority}, and it can propose only P1 to P3, so {capped} stands."
     )
     intake_note_evidence_dropped: str = (
         "the model's evidence ({kind} {value}) is not a GHSA ID, a run id or a commit SHA, so it "
@@ -5143,6 +5150,19 @@ class RoadmapMessages:
     intake_eval_labels_missing: str = (
         "This checkout has no {path}. The evaluation reads the type labels from it, as intake "
         "reads them from the repository. Run the command in a checkout that has the file."
+    )
+    intake_eval_priority_title: str = (
+        "# Intake priority evaluation: {cases} case(s), the intake model {model} at {gateway}"
+    )
+    intake_eval_priority_case: str = (
+        "- {status}: {name}: recorded {recorded}, corrected {corrected}, run {run}."
+    )
+    intake_eval_priority_summary: str = (
+        "Priority matches: {matched} of {cases} case(s) (pass bar: {bar})."
+    )
+    intake_eval_priority_bar_failed: str = (
+        "Priority evaluation failed the pass bar: {matched} of {cases} matched (need at least "
+        "{bar}, with P0-Critical on all required P0 cases)."
     )
     intake_jev_fallback: str = (
         "Jev could not decide the proposal, so the triage model decides it: {error}"

@@ -61,6 +61,7 @@ LABELS_YML = (REPO_ROOT / ".github" / "labels.yml").read_text(encoding="utf-8")
 DEFAULT_PROPOSAL: dict[str, Any] = {
     "type": "type/feature",
     "type_reason": "it adds a capability.",
+    "priority_facts": [],
     "priority": "P2-Medium",
     "priority_reason": "useful, not urgent.",
     "value": "Medium",
@@ -154,10 +155,10 @@ class Roadmap:
             **seeded,
         )
 
-    def finished(self, title: str, **options: Any) -> int:
+    def finished(self, title: str, *, priority: str = "P3-Low", **options: Any) -> int:
         """An item a job finished: an issue with a Priority."""
         number = self.issue(title, **options)
-        self.store.set_field(self.item(number), ItemField.PRIORITY, "P3-Low")
+        self.store.set_field(self.item(number), ItemField.PRIORITY, priority)
         return number
 
     def item(self, number: int) -> Item:
@@ -214,7 +215,7 @@ def possible_duplicate_line(original: int, change: str) -> str:
 
 REGRESSION = {
     "type": "type/bug",
-    "priority": "P1-High",
+    "priority": "P0-Critical",
     "evidence": {"kind": "regression_commit", "value": "abc1234"},
 }
 

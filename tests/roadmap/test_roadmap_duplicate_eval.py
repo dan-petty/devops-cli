@@ -22,6 +22,7 @@ CASES = load_cases()
 PROPOSAL: dict[str, Any] = {
     "type": "type/feature",
     "type_reason": "it adds a capability.",
+    "priority_facts": [],
     "priority": "P2-Medium",
     "priority_reason": "useful, not urgent.",
     "value": "Medium",

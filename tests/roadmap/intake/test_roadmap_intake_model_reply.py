@@ -95,6 +95,32 @@ def test_the_reply_schema_refuses_an_empty_type() -> None:
     assert [error["loc"] for error in caught.value.errors()] == [("type",)]
 
 
+def test_the_reply_schema_requires_priority_facts_with_known_criteria() -> None:
+    """The reply schema requires priority_facts and constrains criterion to the written keys (#9557)."""
+    from devops_cli.roadmap.intake.priority import PRIORITY_FACT_KEYS
+
+    schema_cls = _reply_schema(("type/bug", "type/feature"))
+    json_schema = schema_cls.model_json_schema()
+
+    assert "priority_facts" in json_schema["required"]
+    fact_defs = [
+        defn
+        for defn in json_schema.get("$defs", {}).values()
+        if "criterion" in defn.get("properties", {})
+    ]
+    assert len(fact_defs) == 1
+    assert fact_defs[0]["properties"]["criterion"]["enum"] == list(PRIORITY_FACT_KEYS)
+
+    with pytest.raises(ValidationError) as caught:
+        schema_cls.model_validate(
+            {
+                **DEFAULT_PROPOSAL,
+                "priority_facts": [{"criterion": "made_up", "quote": "some quote"}],
+            }
+        )
+    assert any(error["loc"][:1] == ("priority_facts",) for error in caught.value.errors())
+
+
 def test_a_request_with_no_types_keeps_type_as_free_text() -> None:
     schema = _reply_schema(()).model_json_schema()
 
