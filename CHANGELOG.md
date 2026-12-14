@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.357.0](https://github.com/dan-petty/devops-cli/compare/v0.356.0...v0.357.0) (2026-12-14)
+
+
+### Features
+
+* **pr:** add read-only merge-check command ([#10029](https://github.com/dan-petty/devops-cli/issues/10029)) ([63e857d](https://github.com/dan-petty/devops-cli/commit/63e857dc0d0512e3567c212ef1dfb5d0a5fa482f)), closes [#9737](https://github.com/dan-petty/devops-cli/issues/9737)
+
 ## [0.356.0](https://github.com/dan-petty/devops-cli/compare/v0.355.0...v0.356.0) (2026-12-14)
 
 
