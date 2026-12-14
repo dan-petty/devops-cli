@@ -39,6 +39,6 @@
 - **WHEN** `promtool test rules` evaluates the recorded budget ratio at 0.24, the share of the 120 requests that GitHub counted
 - **THEN** `RoadmapServiceGitHubRequestsHigh` stays quiet
 
-#### Scenario: A stage Job's reading stays out of the ratio
-- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of the ratio rule with `job=~"roadmap-service|roadmap-.+"` and `job!="roadmap-stage"`, a `roadmap-service` spent count of 250 and a `roadmap-stage` spent count of 450, both of a limit of 500
+#### Scenario: A Job reading stays out of the ratio
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of the ratio rule with `job=~"roadmap-service|roadmap-.+"` and `job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"`, a `roadmap-service` spent count of 250 and spent counts of 450, 400, 350 and 300 for the jobs `roadmap-stage`, `roadmap-implement`, `roadmap-fix-checks` and `roadmap-fix-conflict`, each of a limit of 500
 - **THEN** the case records the ratio at 0.5, the reading of the Service alone
