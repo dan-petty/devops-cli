@@ -344,18 +344,29 @@ repos:
       # is off: the check reads the render of `k8s/devops`, not the files of a commit. kubectl
       # clones each remote base into `TMPDIR` and keeps the clone when a signal stops it, so the
       # render gets a folder of its own, which the EXIT trap removes. Each signal trap exits, so a
-      # stopped hook fails and does not go on (#9775).
+      # stopped hook fails and does not go on (#9775). `bash` with `pipefail` fails when kustomize
+      # fails, and a 0-resource summary fails closed (#9806).
       - id: kubeconform
         name: kubeconform (rendered product base k8s/devops)
-        entry: sh -c
+        entry: bash -c
         args:
           - |
+            set -o pipefail
             d=$(mktemp -d) || exit 1
             trap 'rm -rf "$d"' EXIT
             trap 'exit 129' HUP
             trap 'exit 130' INT
             trap 'exit 143' TERM
-            TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -
+            out=$(TMPDIR="$d" kubectl kustomize k8s/devops | kubeconform -strict -summary -schema-location default -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b50f3fbc45169a14b6d2d3f767b32fd96ef4a3fa/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -)
+            rc=$?
+            printf '%s\n' "$out"
+            [ "$rc" -eq 0 ] || exit "$rc"
+            case "$out" in
+              *"Summary: 0 resource"*|*"Summary: 0 resources"*)
+                echo "kubeconform checked 0 resources" >&2
+                exit 1
+                ;;
+            esac
         language: unsupported
         files: ^k8s/
         pass_filenames: false
