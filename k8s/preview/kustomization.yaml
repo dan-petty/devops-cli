@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Preview stack for a pull request with the `preview` label (#8874; dan-petty/homelab#331).
+# Argo CD deploys this kustomization into namespace `trial-pr-<number>` (created by the
+# environment) and overrides the Service image tag with the pull request head commit SHA.
+# It holds no cluster-scoped object, no Namespace object, and no Secret or Secret reference.
+resources:
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
