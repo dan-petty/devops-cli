@@ -187,4 +187,15 @@ To help us triage and remediate the issue rapidly, please include:
 - **Initial Triage & Acknowledgment**: Within **24 hours** of receipt.
 - **Vulnerability Assessment & Severity Rating**: Within **48 hours** using CVSS v3.1 scoring.
 - **Patch Development & Release**: Critical security fixes merge into `main` and ship in a release within **72 hours** of triage confirmation.
-- **Public Disclosure**: Coordinated after the patch release is confirmed and deployed.
+- **Public Disclosure**: The release workflow (`.github/workflows/release.yml`, calling `advisories.yml`) automatically publishes a draft advisory after the release that holds its fix is public. It publishes a draft only when each `vulnerabilities[].patched_versions` entry names a version at or below the released version.
+
+### Advisory Preparation Rule
+
+When the public pull request with the fix merges to `main`, an agent with the owner's `gh` login on a workstation runs these steps:
+
+1. Close each open pull request in the temporary private fork with a comment that names the public pull request.
+2. Set `vulnerabilities[].patched_versions` to the version of the open release pull request, and set `vulnerable_version_range` to `< <that version>`.
+3. Verify that the advisory holds a severity, a description, and an affected product, and add each field that is missing.
+4. Request a CVE with `POST /repos/{owner}/{repo}/security-advisories/{ghsa_id}/cve` when `cve_id` is absent.
+
+The agent never sets `patched_versions` before the fix is on `main`.
