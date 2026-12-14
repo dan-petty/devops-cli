@@ -105,7 +105,6 @@ FULL_KEYRING = {
     "searxng_secret_key": SEARXNG_SECRET,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
     "mcp_token": MCP_TOKEN,
-    "roadmap_service_llm_key": "sk-virtual-service-0001",
 }
 TABLE_REFS = {secret.ref for secret in CLUSTER_SECRETS}
 
@@ -633,6 +632,35 @@ def test_a_live_key_that_no_row_writes_restarts_the_workloads(
     )
 
 
+def test_a_live_key_that_another_manager_also_owns_is_not_removed(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """Server-side apply keeps a live key that no row writes while another field manager also
+    owns it. So neither the plan nor the push lists the key as removed, and no workload
+    restarts (#9857)."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_RETIRED_KEY": "retired-value-0001"},
+        manager="devops-cli",
+    )
+    cluster.secrets[("devops", "mcp-server")]["metadata"]["managedFields"].append(
+        {"manager": "kubectl-edit", "fieldsV1": {"f:data": {"f:DEVOPS_CLI_RETIRED_KEY": {}}}}
+    )
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    plan_output = " ".join(_push("--only", "devops/mcp-server", "--plan").output.split())
+    result = _push("--only", "devops/mcp-server")
+
+    assert (
+        "would remove" in plan_output,
+        "would restart: none" in plan_output,
+        result.exit_code,
+        cluster.commands("kubectl", "rollout", "restart"),
+    ) == (False, True, 0, [])
+
+
 def test_a_foreign_live_key_with_no_row_is_not_listed_as_removed(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
@@ -662,8 +690,9 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
     cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
 ) -> None:
     """A delete of the keyring entry of a key that never adopts keeps the live value and stores
-    no copy, so the stop does not offer to adopt it. The replace names only the Secrets of such
-    keys (#9778)."""
+    no copy, so the stop does not offer to adopt it. The replace names each Secret of such keys
+    once, and a plan comes first, because a replace also rotates the other differing keys of
+    those Secrets (#9778, #9857)."""
     backend = _install(
         monkeypatch,
         cluster,
@@ -671,6 +700,7 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
         values={
             "mcp_token": MCP_TOKEN,
             "argocd_mcp_token": "argocd-keyring-0001",
+            "grafana_mcp_token": "grafana-keyring-0001",
             "qdrant_api_key": QDRANT_KEY,
             "qdrant_read_only_api_key": QDRANT_READ_ONLY_KEY,
         },
@@ -686,6 +716,7 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
         {
             "DEVOPS_CLI_MCP_TOKEN": "mcp-live-other-0001",
             "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-other-0001",
+            "DEVOPS_CLI_GRAFANA_TOKEN": "grafana-live-other-0001",
         },
         manager="devops-cli",
     )
@@ -700,9 +731,12 @@ def test_a_differing_token_key_gets_advice_for_a_key_that_never_adopts(
         "with --rotate to replace them with the keyring's, or delete the keyring entry to adopt "
         "the live value." in output,
         "Live values differ from the keyring, and the push never adopts them: devops/mcp-server "
-        "DEVOPS_CLI_ARGOCD_TOKEN. When the keyring values work, replace the live values with "
-        "`devops k8s push-secrets --only devops/mcp-server --rotate`. Otherwise, delete their "
-        "keyring entries: the push then keeps the live values and stores no copy." in output,
+        "DEVOPS_CLI_ARGOCD_TOKEN, devops/mcp-server DEVOPS_CLI_GRAFANA_TOKEN. When the keyring "
+        "values work, first run `devops k8s push-secrets --only devops/mcp-server --context "
+        "test-ctx --rotate --plan`. The plan shows each key that a replace changes, and other "
+        "keys of these Secrets can rotate too. If the plan is correct, run the command again "
+        "without `--plan`. Otherwise, delete their keyring entries: the push then keeps the live "
+        "values and stores no copy." in output,
         backend.writes,
         cluster.applies(),
     ) == (1, True, True, {}, [])

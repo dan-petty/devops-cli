@@ -42,7 +42,7 @@ The cluster Secret table SHALL be the rows of `cluster-secrets.toml` of the envi
 - **THEN** it exits 1 and starts no `kubectl` and no `helm`
 
 ### Requirement: A command that needs only product rows needs no environment tree
-`devops config set <key> --generate` for a key that a product row generates, and `devops k8s bootstrap-roadmap-key`, SHALL read the product rows only. `--generate` for another key SHALL read the table of the environment tree.
+`devops config set <key> --generate` for a key that a product row generates SHALL read the product rows only. `--generate` for another key SHALL read the table of the environment tree.
 
 #### Scenario: A product key with no tree
 - **WHEN** `devops config set mcp.token --generate` runs with no environment tree

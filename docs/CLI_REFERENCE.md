@@ -107,7 +107,6 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops k8s bootstrap [OPTIONS]` | Bootstrap homelab Kubernetes cluster with Minikube, Calico, and ingress. |
 |  | `devops k8s bootstrap-openwebui [OPTIONS]` | Bootstrap or activate a local administrator account for Open-WebUI. |
 |  | `devops k8s bootstrap-mattermost [OPTIONS]` | Bootstrap Mattermost teams, channels, and incoming webhooks in Kubernetes. |
-|  | `devops k8s bootstrap-roadmap-key [OPTIONS]` | Bootstrap LiteLLM virtual key and Secret for roadmap-service. |
 |  | `devops k8s deploy-stack [OPTIONS]` | Deploy one stack (infra, llm, logging, research, devops, gitea, chat) or all of them to Kubernetes with Helm and Kustomize. |
 |  | `devops k8s sync-secrets [OPTIONS]` | Copy chart-generated admin credentials (Argo CD, Grafana) from the cluster into the OS keyring. |
 |  | `devops k8s push-secrets [OPTIONS]` | Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the reverse of sync-secrets). Adopts live values the keyring lacks, generates the ones nobody types, and never replaces a live value without --rotate. The Argo CD and Grafana token keys of devops/mcp-server never adopt. A push from a keyring without their values keeps the live values, stores no copy and shows `would keep` in --plan. |

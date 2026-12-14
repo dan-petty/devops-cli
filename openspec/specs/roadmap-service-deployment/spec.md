@@ -74,17 +74,6 @@ The roadmap Service Deployment SHALL read `DEVOPS_CLI_AI_API_KEY` from key `api-
 - **WHEN** a person runs `kubectl -n devops get deployment roadmap-service -o yaml` on the cluster
 - **THEN** `DEVOPS_CLI_AI_API_KEY` has one `secretKeyRef` to `roadmap-service-llm-key` with key `api-key`, the pod template has no `envFrom`, and each other variable names its key of `devops-cli`
 
-### Requirement: The roadmap key bootstrap command provisions the virtual key
-`devops k8s bootstrap-roadmap-key` SHALL read the gateway master key from Secret `llm-gateway-secrets` in namespace `llm`. With no stored key, or with `--force`, it SHALL call `POST /key/generate` with `models`, `max_budget`, `budget_duration` and `rpm_limit` and no `key_alias`, store the key in the OS keyring as `roadmap_service.llm_key`, and apply Secret `roadmap-service-llm-key` in namespace `devops` with key `api-key`. The dry run SHALL send no request.
-
-#### Scenario: The command bootstraps the roadmap service key
-- **WHEN** `devops k8s bootstrap-roadmap-key` runs without `--dry-run` and the keyring holds no key
-- **THEN** it generates a virtual key on the LiteLLM gateway, saves it to the OS keyring, pushes Secret `roadmap-service-llm-key` to namespace `devops`, and gives the key the alias `roadmap-service`
-
-#### Scenario: Dry run makes no external modifications
-- **WHEN** `devops k8s bootstrap-roadmap-key --dry-run` runs
-- **THEN** it lists the steps of the run without calling the gateway, writing to the keyring, or modifying the cluster
-
 ### Requirement: The ConfigMap template holds the doubled stage limits
 The ConfigMap template `k8s/devops/configmap.yaml` SHALL set each attempt limit of `roadmap.stage` to two times its code default.
 
@@ -163,11 +152,11 @@ The Service image of `Dockerfile` SHALL carry the `node` binary of a digest-pinn
 - **THEN** the major version equals the content of `.node-version`, because `service-deps` copies the `node` binary from the digest-pinned `node` stage
 
 ### Requirement: Documented gateway key of the Service and Jobs
-The `devops/roadmap-service-llm-key` bullet of the Cluster Secrets section of `k8s/README.md` SHALL state that only the roadmap Service Deployment reads `DEVOPS_CLI_AI_API_KEY` from Secret `roadmap-service-llm-key`, while the stage Job and the runner Jobs read `DEVOPS_CLI_AI_API_KEY` from Secret `devops-cli`, naming the owner decision of 2026-11-20 (`#2695`, comment `7045868447`).
+The `devops/roadmap-service-llm-key` bullet of the Cluster Secrets section of `k8s/README.md` SHALL state that only the roadmap Service Deployment reads `DEVOPS_CLI_AI_API_KEY` from Secret `roadmap-service-llm-key`. The bullet SHALL state that the stage Job, the runner Jobs, the CronJobs, the WorkflowTemplates and the MCP server read `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key` (#7075).
 
 #### Scenario: Stage and runner Job keys in README
 - **WHEN** a reader inspects the `devops/roadmap-service-llm-key` bullet of `k8s/README.md`
-- **THEN** the bullet states that both the stage Job and the runner Jobs read `DEVOPS_CLI_AI_API_KEY` from Secret `devops-cli`, Deployment `devops/roadmap-service` reads `DEVOPS_CLI_AI_API_KEY` from Secret `roadmap-service-llm-key`, the 2026-11-20 owner decision (`#2695`, comment `7045868447`) is named, and no claim says the stage Job uses its own virtual key
+- **THEN** the bullet states that Deployment `devops/roadmap-service` reads `DEVOPS_CLI_AI_API_KEY` from Secret `roadmap-service-llm-key`, the stage Job and the runner Jobs read it from Secret `devops-jobs-llm-key`, and no claim says that a Job reads it from Secret `devops-cli`
 
 ### Requirement: The bridge resolves typesafe/jev-1.14 and auto to decision models
 `resolve_pydantic_ai_model` SHALL resolve `typesafe/jev-1.14` to `SystemOneModel` and `"auto"` to a `FallbackModel` of a `DecisionModel`. `SystemOneModel` SHALL post to `systemone` under `ai.gateway_url`, which the gateway of the environment tree serves as a pass-through.
@@ -213,110 +202,6 @@ The ConfigMap template `k8s/devops/configmap.yaml` SHALL set the model of `ai.ta
 - **WHEN** `uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files` runs on the template
 - **THEN** the model of the task `implement` is a group of the gateway
 
-### Requirement: The default models of the roadmap key are the models of the Service configuration
-With no `--models`, `devops k8s bootstrap-roadmap-key` SHALL send as `models` each model that the Service configuration names, with each name one time: `ai.model`, `ai.decision_model` and the model of each task of `ai.tasks`. It SHALL read the names from `configmap.yaml` of the product base, which is `k8s/devops` of the current repository unless `--product-dir` names another. `--models` SHALL replace the list.
-
-#### Scenario: The default models are the models of the Service configuration
-- **WHEN** the command mints a key with no `--models`, and `configmap.yaml` of the product base sets `ai.model`, `ai.decision_model` and the model of each task to four different names in all
-- **THEN** `models` of the request to `/key/generate` holds those four names and no other name
-
-#### Scenario: A changed Service configuration changes the list
-- **WHEN** the model of one task in `configmap.yaml` changes to a new name and the command mints a key with no `--models`
-- **THEN** `models` of the request holds the new name
-
-#### Scenario: A given list replaces the default
-- **WHEN** the command mints a key with `--models "example/model-a, example/model-b"` and the product base holds no `configmap.yaml`
-- **THEN** `models` of the request holds `example/model-a` and `example/model-b` only
-
-### Requirement: The roadmap key bootstrap command mints no key without the model names
-When `devops k8s bootstrap-roadmap-key` needs the model names of the Service configuration and cannot read them, it SHALL end with an error that names the file and the cause. When `--models` holds no model name, it SHALL end with a usage error, because the gateway reads an empty list as each model. In both cases it SHALL send no request to the gateway, store no key and apply no Secret.
-
-#### Scenario: The model names cannot be read
-- **WHEN** the command runs with no `--models` and no stored key, and the product base holds no readable `configmap.yaml`
-- **THEN** it exits with a status that is not 0 and an error that names the file and the cause, sends no request to the gateway, stores no key and applies no Secret
-
-#### Scenario: The Service configuration holds a setting that the package refuses
-- **WHEN** the command runs with no `--models` and no stored key, and the section `ai` of `configmap.yaml` holds a key that the installed package does not know
-- **THEN** it exits with a status that is not 0 and an error that names the file and the setting, and sends no request to the gateway
-
-#### Scenario: A given list holds no model name
-- **WHEN** the command runs with `--models ""`
-- **THEN** it exits with a usage error that names `--models`, sends no request to the gateway, stores no key and applies no Secret
-
-### Requirement: The budget of the roadmap key has a reset period
-`devops k8s bootstrap-roadmap-key` SHALL send `--budget` as `max_budget` and `--budget-duration` as `budget_duration`, the period after which the gateway resets the spend of the key. The dry run of a new key SHALL print the model list, the budget and the period.
-
-#### Scenario: The request holds the budget and its period
-- **WHEN** the command mints a key with `--budget 25 --budget-duration 30d --rpm 30`
-- **THEN** the request holds `max_budget` 25, `budget_duration` `30d` and `rpm_limit` 30
-
-#### Scenario: The dry run prints the key options
-- **WHEN** `devops k8s bootstrap-roadmap-key --dry-run` runs with no stored key
-- **THEN** the output holds the model list, the budget and the budget period, and the command sends no request
-
-### Requirement: The roadmap key bootstrap command replaces a key in one run
-With `--force`, or with no stored key, `devops k8s bootstrap-roadmap-key` SHALL replace the key of the alias in this order: mint the new key, store it in the keyring, apply the Secret also when its live value differs from the keyring, delete each key that holds the alias and the key that the keyring held before the run (`POST /key/delete`), and give the new key the alias (`POST /key/update`). It SHALL read HTTP 404 of a delete request as no key to delete.
-
-#### Scenario: A key holds the alias
-- **WHEN** the command runs with `--force`, and the keyring and the live Secret hold the key that holds the alias on the gateway
-- **THEN** the command exits with status 0, the keyring and the Secret hold the new key, the gateway holds one key under the alias, which is the new key, and the gateway does not hold the old key
-
-#### Scenario: The old key stays until the Secret holds the new key
-- **WHEN** the command replaces a key
-- **THEN** the first request to `/key/delete` comes after the apply of the Secret and the restart of `deployment/roadmap-service`
-
-#### Scenario: The live Secret differs from the keyring
-- **WHEN** the command runs with `--force` and the live Secret holds a value that is not the stored key
-- **THEN** the command exits with status 0, the Secret holds the new key, and the output does not hold `--rotate`
-
-### Requirement: A failed step of a key replacement names the step and the state
-When a step after the mint fails, `devops k8s bootstrap-roadmap-key` SHALL end with an error that names the step and what the keyring, the Secret and the gateway hold, and it SHALL run no later step. A second run with `--force` SHALL end with one key under the alias.
-
-#### Scenario: A step after the mint fails
-- **WHEN** the gateway answers HTTP 500 to `/key/delete` during a replacement
-- **THEN** the command exits with a status that is not 0, the error names the step and says that the keyring and the Secret hold the new key, and the command sends no request to `/key/update`
-
-#### Scenario: A second run after a failed run
-- **WHEN** a replacement stopped after it stored the new key, and the command runs with `--force` again
-- **THEN** the gateway holds one key under the alias, the key of the second run, and it does not hold the key of the failed run
-
-### Requirement: The roadmap key bootstrap command gives a stored key the model names of the Service
-With a stored key and no `--force`, `devops k8s bootstrap-roadmap-key` SHALL read the model names of the stored key with `GET /key/info`, and SHALL send `POST /key/update` with the names of the key and then each model name of the Service configuration, or of `--models`, that the key does not hold. It SHALL mint no key and change no key value. After the update it SHALL push the Secret.
-
-#### Scenario: The Service configuration names a new model
-- **WHEN** the command runs with a stored key that holds two model names, one of them a name that the Service configuration does not hold, and the Service configuration names one more model
-- **THEN** `models` of the request to `/key/update` holds the two names of the key and then the new name, the keyring and the Secret hold the same key, and the command sends no request to `/key/generate` and restarts no workload
-
-#### Scenario: The dry run with a stored key
-- **WHEN** `devops k8s bootstrap-roadmap-key --dry-run` runs with a stored key
-- **THEN** the output holds the model names of the Service configuration and the steps of the run, and the command sends no request
-
-### Requirement: The roadmap key bootstrap command removes no model name of a stored key
-The run of `devops k8s bootstrap-roadmap-key` with a stored key SHALL remove no model name of the key. It SHALL send no update when the key holds each name, or when the model list of the key is empty, which the gateway reads as each model. When the gateway holds no key with the stored value, it SHALL end with an error that names `--force`.
-
-#### Scenario: The key holds each name
-- **WHEN** the command runs with a stored key that holds each model name of the Service configuration
-- **THEN** it sends no request to `/key/update`
-
-#### Scenario: The key permits each model
-- **WHEN** the command runs with a stored key whose model list is empty
-- **THEN** it sends no request to `/key/update`
-
-#### Scenario: The gateway does not hold the stored key
-- **WHEN** the command runs with a stored key that the gateway deleted
-- **THEN** it exits with a status that is not 0 and an error that names `--force`, sends no request to `/key/update` and applies no Secret
-
-### Requirement: The roadmap key bootstrap command names commands that exist when the live Secret differs
-When the push of `devops k8s bootstrap-roadmap-key` refuses a live value that differs from the keyring, the message SHALL name `devops k8s push-secrets --only devops/roadmap-service-llm-key --rotate` and `devops k8s bootstrap-roadmap-key --force`. The message of `devops k8s push-secrets` for a live value that differs SHALL name its option `--rotate`.
-
-#### Scenario: The stored key differs from the live Secret
-- **WHEN** the command runs with a stored key and no `--force`, and the live Secret holds another value
-- **THEN** it exits with a status that is not 0, applies no Secret, and the message names `devops k8s push-secrets --only devops/roadmap-service-llm-key --rotate` and `devops k8s bootstrap-roadmap-key --force`
-
-#### Scenario: The message of push-secrets
-- **WHEN** `devops k8s push-secrets --only llm/qdrant-api-key` runs and the live value differs from the keyring
-- **THEN** the message tells the person to run the command again with `--rotate`
-
 ### Requirement: The Service image reaps the orphans of a command
 The entrypoint of the Service image SHALL start `devops` under an init process that is PID 1 of the container and reaps each orphaned child process.
 
@@ -334,26 +219,3 @@ Container `service` of `deployment/roadmap-service` SHALL set `MALLOC_ARENA_MAX`
 #### Scenario: The arena cap is live
 - **WHEN** a pod of the merged image has run 3 hours, `kubectl -n devops get deployment roadmap-service -o jsonpath='{.spec.template.spec.containers[?(@.name=="service")].env[?(@.name=="MALLOC_ARENA_MAX")].value}'` runs, and `uv run devops prometheus query 'max(container_memory_working_set_bytes{namespace="devops", container="service"})'` runs at hour 1 and hour 3
 - **THEN** the jsonpath prints `2`, and the working set at hour 3 is within 100 MiB of its value at hour 1 with restart count 0
-
-### Requirement: A key replacement deletes the old key after the rollout
-
-In a key replacement, `devops k8s bootstrap-roadmap-key` SHALL send the first `POST /key/delete` only after `kubectl rollout status` of `deployment/roadmap-service` has passed. A failed rollout SHALL stop the run before any delete or alias update, and the error SHALL name the step `push the Secret`.
-
-#### Scenario: The delete waits for the rollout
-
-- **WHEN** the command replaces a key with `--force`
-- **THEN** the `kubectl rollout status` call for `deployment/roadmap-service` comes after the `kubectl rollout restart` call and before the first request to `/key/delete`
-
-#### Scenario: A failed rollout stops the replacement
-
-- **WHEN** the command replaces a key with `--force` and `kubectl rollout status` exits non-zero
-- **THEN** the command exits with a status that is not 0, the error names the step `push the Secret`, and the gateway receives no request to `/key/delete` and no request to `/key/update`
-
-### Requirement: The key bootstrap docs state the wait
-
-The `devops/roadmap-service-llm-key` bullet of `k8s/README.md` SHALL state that the command waits for the rollout of the Deployment before it deletes the old key, and SHALL NOT state that the command does not wait for the new pod.
-
-#### Scenario: The README states the wait
-
-- **WHEN** a reader looks for the wait in the `devops/roadmap-service-llm-key` bullet of `k8s/README.md`
-- **THEN** the bullet says that the command waits for the rollout, and `git grep "does not wait for the new pod" -- k8s` prints nothing
