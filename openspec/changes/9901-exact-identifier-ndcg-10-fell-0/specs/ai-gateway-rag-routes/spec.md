@@ -2,7 +2,7 @@
 
 ### Requirement: The RAG query plan holds the request that a search sends
 
-`plan_ai_rag_query` SHALL plan the request that a search sends: a dense prefetch and a text prefetch on `content` of limit 100 with one filter, and a third text prefetch with that filter and the code identifier of the query, when it holds one. It SHALL plan the fusion `rrf` with `k` 61 and one weight for each prefetch, a `limit` that equals `top_k`, the include-list `CONST_RAG_RESULT_PAYLOAD_FIELDS` and no score threshold. It SHALL build the filter with the code that a search runs.
+`plan_ai_rag_query` SHALL plan a dense prefetch and a `content` text prefetch of limit 100 that hold one filter, and a third text prefetch for the code identifier of the query, when it holds one. It SHALL plan the fusion `rrf` with `k` 61 and one weight for each prefetch, a `limit` that equals `top_k`, the include-list `CONST_RAG_RESULT_PAYLOAD_FIELDS` and no score threshold. It SHALL build the filter with the code that a search runs, and with the task repository of the run or none.
 
 #### Scenario: The body of the query plan
 
