@@ -242,7 +242,9 @@ def test_a_stream_that_stalls_after_its_first_event_ends_at_the_call_deadline(
         return httpx2.Response(200, headers={"content-type": SSE}, content=body())
 
     calls = _gateway(web, stall)
-    base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", _settings()).wrapped
+    base_model = pydantic_ai_bridge.resolve_pydantic_ai_model(
+        "devops-coder", settings=_settings()
+    ).wrapped
     model = GatewayCallModel(base_model, max_retries=1, request_timeout=0.3)
 
     with pytest.raises(ModelRequestTimeout) as raised:
@@ -282,6 +284,32 @@ def test_one_deadline_covers_every_send_of_a_call(capabilities: list[Any]) -> No
 
     with pytest.raises(ModelRequestTimeout) as raised:
         Agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
+
+    assert (raised.value.timeout, len(sends)) == (0.5, 2)
+
+
+def test_one_deadline_covers_every_send_of_a_call_that_is_not_streamed() -> None:
+    """A call that is not streamed keeps one deadline over all its sends. The first send fails to
+    connect after 0.4 s, and the second answers 0.3 s after it starts, so the call times out."""
+    from pydantic_ai.messages import ModelResponse
+
+    from devops_cli.ai.models.gateway import GatewayCallModel
+
+    sends: list[int] = []
+
+    class _SlowGateway(TestModel):
+        async def request(self, *args: Any, **kwargs: Any) -> ModelResponse:
+            sends.append(1)
+            if len(sends) == 1:
+                await anyio.sleep(0.4)
+                raise ModelConnectionError(self.model_name, "refused", phase="connect")
+            await anyio.sleep(0.3)
+            return await super().request(*args, **kwargs)
+
+    model = GatewayCallModel(_SlowGateway(), max_retries=1, request_timeout=0.5)
+
+    with pytest.raises(ModelRequestTimeout) as raised:
+        Agent(model).run_sync("go")
 
     assert (raised.value.timeout, len(sends)) == (0.5, 2)
 
