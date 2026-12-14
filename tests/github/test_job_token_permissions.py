@@ -103,3 +103,15 @@ def test_mint_row_installation_token_requires_row_argument(
     with pytest.raises(TypeError, match="row"):
         fn(app=_app(rsa_pem))
     assert github_api.requested == []
+
+
+def test_docs_audit_row_permissions_hold_required_reads_and_issues_write_only() -> None:
+    """`ROW_TOKEN_PERMISSIONS[ServiceRow.DOCS_AUDIT]` grants only the 6 expected permissions (#9536)."""
+    assert dict(ROW_TOKEN_PERMISSIONS[ServiceRow.DOCS_AUDIT]) == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "read",
+    }

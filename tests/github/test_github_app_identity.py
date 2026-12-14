@@ -1146,3 +1146,131 @@ def test_a_403_with_retry_after_holds_the_header(
 
     mints = [req for req in app_identity.requested if req == f"POST {API}{MINT}"]
     assert (len(mints), clock.monotonic() >= 30.0, 30.0 in clock.waits) == (2, True, True)
+
+
+def _seed_docs_audit_search(api: GitHubApiFake) -> None:
+    """Seed fake GitHub quotas and empty finding-issue search response (#9536)."""
+    import time
+
+    from devops_cli.github import rate_limiter
+
+    limiter = rate_limiter.get_github_rate_limiter()
+    limiter.update_quota("search", remaining=30, limit=30, reset_epoch=time.time() + 600.0)
+    limiter.update_quota("core", remaining=5000, limit=5000, reset_epoch=time.time() + 3600.0)
+
+    def _search(request: httpx2.Request) -> httpx2.Response | None:
+        if request.url.path == "/search/issues":
+            return github_json({"total_count": 0, "incomplete_results": False, "items": []})
+        return None
+
+    api.serve(_search)
+
+
+def _last_mint_permissions(api: GitHubApiFake) -> dict[str, str]:
+    mints = [r for r in api.sent if r.method == "POST" and r.url.path == MINT]
+    permissions: dict[str, str] = json.loads(mints[-1].content)["permissions"]
+    return permissions
+
+
+def test_docs_audit_run_asks_for_docs_audit_row_permissions(
+    app_identity: GitHubApiFake, tmp_path: Path
+) -> None:
+    """`run_docs_audit` mints its App token with `row_token_permissions(ServiceRow.DOCS_AUDIT)` (#9536)."""
+    from devops_cli.roadmap.steps.docs_audit import run_docs_audit
+
+    _seed_docs_audit_search(app_identity)
+    app_identity.route("POST", MINT, _installation_token("ghs_docs_run", timedelta(hours=1)))
+    clone = tmp_path / "empty-clone"
+    clone.mkdir()
+
+    result = run_docs_audit("example-org/app", mode="on", confirm=True, clone_dir=clone)
+
+    assert result.plan is not None
+    assert _last_mint_permissions(app_identity) == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "read",
+    }
+
+
+def test_docs_audit_publish_phase_asks_for_docs_audit_row_permissions(
+    app_identity: GitHubApiFake, tmp_path: Path
+) -> None:
+    """`publish_docs_audit` mints its App token with `row_token_permissions(ServiceRow.DOCS_AUDIT)` (#9536)."""
+    from devops_cli.config.constants import CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.steps.docs_audit import publish_docs_audit
+
+    _seed_docs_audit_search(app_identity)
+    app_identity.route("POST", MINT, _installation_token("ghs_docs_pub", timedelta(hours=1)))
+    folders = RunFolders(tmp_path / "run").make()
+    group = {
+        "repo": "example-org/app",
+        "job": "docs-audit",
+        "check": "links",
+        "key": "README.md",
+        "kind": "docs",
+        "findings": [{"location": "README.md:1", "rule": "MD057", "text": "Broken link"}],
+        "area": "",
+        "category": "links",
+        "title": "fix broken links in README.md",
+    }
+    (folders.make_out() / CONST_ROADMAP_DOCS_AUDIT_GROUPS_FILE).write_text(
+        json.dumps([group]), encoding="utf-8"
+    )
+
+    result = publish_docs_audit("example-org/app", folders, mode="plan")
+
+    assert result.plan is not None
+    assert len(result.plan.creates) == 1
+    assert _last_mint_permissions(app_identity) == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "read",
+    }
+
+
+def test_docs_audit_prepare_phase_asks_for_prepare_permissions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`prepare_docs_audit` runs `_clone_repo` inside `CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS` (#9536)."""
+    import subprocess
+
+    from devops_cli.config.constants import CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS
+    from devops_cli.core.process import active_token_permissions
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.steps import docs_audit as docs_audit_mod
+
+    recorded: list[dict[str, str] | None] = []
+
+    def _record_clone(
+        argv: list[str], *_args: Any, **_kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        recorded.append(active_token_permissions())
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(docs_audit_mod, "run_subprocess", _record_clone)
+    folders = RunFolders(tmp_path / "run")
+
+    docs_audit_mod.prepare_docs_audit("example-org/app", folders, mode="plan")
+
+    assert recorded == [dict(CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS)]
+
+
+def test_docs_audit_mode_off_and_dry_run_mint_no_token(app_identity: GitHubApiFake) -> None:
+    """`run_docs_audit` in mode `off` or with `dry_run=True` mints no App token (#9536)."""
+    from devops_cli.roadmap.steps.docs_audit import run_docs_audit
+
+    app_identity.route("POST", MINT, _installation_token("ghs_unused", timedelta(hours=1)))
+
+    off_result = run_docs_audit("example-org/app", mode="off")
+    dry_result = run_docs_audit("example-org/app", mode="plan", dry_run=True)
+
+    assert (off_result.dry_run, dry_result.dry_run) == (False, True)
+    assert [r for r in app_identity.sent if r.method == "POST" and r.url.path == MINT] == []
