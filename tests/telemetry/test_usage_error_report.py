@@ -891,7 +891,7 @@ def test_hinted_precedes_passthrough_candidate(
 ) -> None:
     """A hinted unknown command under a matching group classifies as hinted, not passthrough (#6598)."""
     lines = [
-        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "gh pr", "merge", hinted=True)
+        _entry(f"2026-11-2{day}T10:0{idx}:00Z", "unknown_command", "gh pr", "show", hinted=True)
         for idx, day in enumerate((1, 1, 2, 2, 3))
     ]
     _write_ledger(tmp_path, monkeypatch, lines)
@@ -899,7 +899,7 @@ def test_hinted_precedes_passthrough_candidate(
     report = build_usage_error_report(
         since=_WINDOW_SINCE,
         until=_WINDOW_UNTIL,
-        passthrough_paths={"gh pr merge": ("devops gh pr merge",)},
+        passthrough_paths={"gh pr show": ("devops gh pr show",)},
     )
     assert len(report.rows) == 1
     assert report.rows[0].proposal_class == ProposalClass.HINTED

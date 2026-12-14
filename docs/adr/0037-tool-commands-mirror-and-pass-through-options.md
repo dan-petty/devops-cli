@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded-by: ["0074"]
 date: 2026-11-12
 decision-makers: [owner]
 issue: 6597
@@ -46,3 +47,4 @@ Chosen option: "Central pass-through registry (`REGISTRY`) with mirrored tool ve
 ## Status History
 
 - 2026-11-12: Recorded the owner request from #5223 in #6597.
+- 2026-12-14: Superseded by [ADR 0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) to allow policy-guarded `devops pr merge` (#9564).

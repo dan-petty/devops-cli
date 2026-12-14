@@ -220,7 +220,7 @@ def test_docs_check_ignores_angle_bracket_placeholder_and_reads_nested_readme(
 
     (tmp_path / "k8s").mkdir()
     (tmp_path / "k8s" / "README.md").write_text(
-        "Use `devops pr merge 123`.\n",
+        "Use `devops pr nonexistent 123`.\n",
         encoding="utf-8",
     )
     ok_nested, errors_nested = DocGenerator(tmp_path).check_docs(tmp_path, docs={}, check_argv=True)

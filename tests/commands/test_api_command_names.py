@@ -1,4 +1,4 @@
-"""Verify single-route HTTP API command names match route nouns and verbs per ADR 0037 (#5230)."""
+"""Verify single-route HTTP API command names match route nouns and verbs per ADR 0074 (#5230)."""
 
 from __future__ import annotations
 
