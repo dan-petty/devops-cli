@@ -229,11 +229,16 @@ The rule group `roadmap-service-items` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** each `devops_cli_` selector uses `job="roadmap-service"` and names a series that the Service sends
 
 ### Requirement: A stuck item warns and is named
-`RoadmapServiceItemStuck` SHALL fire when `devops_cli_roadmap_stalled_items` is above 0 for 1 hour. Its summary SHALL name the repository, the phase, and the oldest item number that `devops_cli_roadmap_oldest_item_number` holds for the same `repo` and `phase`.
+
+`RoadmapServiceItemStuck` SHALL fire when the stalled item count of a repository and phase is above 0 for 1 hour. The rule SHALL read `devops_cli_roadmap_stalled_items` through `max by (repo, phase)`, so two series of one repository and phase give the count once. Its summary SHALL name the repository, the phase and the count of stalled items. Its description SHALL say that an item that neither the stage row nor the implement row takes is parked and does not count.
+
+#### Scenario: Two pod series during a roll
+- **WHEN** `promtool test rules` evaluates two series of 28 for one repository and phase
+- **THEN** the alert fires with the value 28, and its summary names 28
 
 #### Scenario: A Blocked item over a day
 - **WHEN** `promtool test rules` evaluates `devops_cli_roadmap_stalled_items` with a value above 0 for 1 hour
-- **THEN** the alert fires and its summary names the item number
+- **THEN** the alert fires and its summary names the count
 
 #### Scenario: A Ready item with a plan
 - **WHEN** `promtool test rules` evaluates stalled items in phase `planned` over 1 hour

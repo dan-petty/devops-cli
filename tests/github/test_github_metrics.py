@@ -27,6 +27,7 @@ from devops_cli.github.item_label_times import (
 from devops_cli.github.metrics import (
     ItemAgeMetric,
     ItemCountMetric,
+    ItemPhaseMetric,
     LabelTaxonomyMetric,
     MilestoneMetric,
     ProjectMetricsReport,
@@ -1672,6 +1673,27 @@ def _write_field(store: InMemoryRoadmapStore, number: int, field: ItemField, val
     store.set_field(item, field, value)
 
 
+def _seeded_typed_item(store: InMemoryRoadmapStore, type_label: str) -> int:
+    """An Item with a priority and a `type/*` label, which the store writes as an Item."""
+    return store.seed_issue(
+        "a typed item", labels=(type_label,), fields={ItemField.PRIORITY: "P2-Medium"}
+    )
+
+
+def _set_row_filters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take only bug and security items in the stage row and the implement row, as the cluster
+    does (#7975, #9202)."""
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_STAGE_FILTER", "status=ready,type=bug,type=security")
+    monkeypatch.setenv(
+        "DEVOPS_CLI_ROADMAP_IMPLEMENT_FILTER",
+        "status=ready,status=planned,type=bug,type=security",
+    )
+
+
+def _phase_metric(phases: list[ItemPhaseMetric], phase: str) -> ItemPhaseMetric:
+    return next(metric for metric in phases if metric.phase == phase)
+
+
 def _age_of(ages: list[ItemAgeMetric], phase: str) -> ItemAgeMetric:
     return next(age for age in ages if age.phase == phase)
 
@@ -2263,6 +2285,98 @@ def test_a_phase_that_empties_sends_zero_once(
 
     points3 = [p for attrs, p in otlp.points(ROADMAP_ITEMS.name) if attrs.get("phase") == "ready"]
     assert points3 == [1.0, 0.0]
+
+
+def test_a_ready_feature_item_is_parked_and_not_stalled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With bug-only row filters, a Ready feature older than the stall limit is parked, not
+    stalled: no row takes it (#9202)."""
+    _set_row_filters(monkeypatch)
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_typed_item(store, "type/feature")
+    _write_field(store, number, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "ready") == ItemPhaseMetric(
+        phase="ready", count=1, stalled_count=0, parked_count=1
+    )
+
+
+def test_a_ready_bug_item_is_not_parked_and_stays_stalled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With bug-only row filters, a Ready bug older than the stall limit stays stalled: the stage
+    row takes it (#9202)."""
+    _set_row_filters(monkeypatch)
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_typed_item(store, "type/bug")
+    _write_field(store, number, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "ready") == ItemPhaseMetric(
+        phase="ready", count=1, stalled_count=1, parked_count=0
+    )
+
+
+def test_a_planned_feature_item_is_parked_and_not_stalled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With bug-only row filters, a Planned feature older than the stall limit is parked, not
+    stalled: the implement row takes only bug and security items (#9202)."""
+    _set_row_filters(monkeypatch)
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_typed_item(store, "type/feature")
+    _write_field(store, number, ItemField.STATUS, "Planned")
+    clock.at(3600 * 30)
+
+    _, _, phases, _ = get_item_age_metrics(store, REPO, clock)
+
+    assert _phase_metric(phases, "planned") == ItemPhaseMetric(
+        phase="planned", count=1, stalled_count=0, parked_count=1
+    )
+
+
+def test_the_parked_gauge_is_sent_for_a_parked_item_and_zero_once_when_the_phase_empties(
+    otlp: FakeCollector,
+    tmp_path: Path,
+    git_fake: GitFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parked Ready item sends the parked gauge 1 for its repo and phase, and 0 once when the
+    phase empties (#9202)."""
+    from devops_cli.telemetry.instruments import ROADMAP_PARKED_ITEMS
+
+    _set_row_filters(monkeypatch)
+    clock = AgesClock()
+    store = InMemoryRoadmapStore(clock=clock)
+    number = _seeded_typed_item(store, "type/feature")
+    _write_field(store, number, ItemField.STATUS, "Ready")
+    clock.at(3600 * 30)
+    report1 = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    emit_project_metrics_telemetry(report1)
+
+    points1 = [
+        p for attrs, p in otlp.points(ROADMAP_PARKED_ITEMS.name) if attrs.get("phase") == "ready"
+    ]
+    assert points1 == [1.0]
+
+    _write_field(store, number, ItemField.STATUS, "Blocked")
+
+    report2 = _collect(
+        tmp_path, git_fake, monkeypatch, GitHubFake(REPO), store, clock, item_ages=True
+    )
+    emit_project_metrics_telemetry(report2)
+
+    points2 = [
+        p for attrs, p in otlp.points(ROADMAP_PARKED_ITEMS.name) if attrs.get("phase") == "ready"
+    ]
+    assert points2 == [1.0, 0.0]
 
 
 def test_each_claimant_kind_gets_a_sample(otlp: FakeCollector) -> None:

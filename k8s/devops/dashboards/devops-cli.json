@@ -236,7 +236,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The calls of the selected job, command and sub-command in each hour, ok and error together. Each bar is the hour before its time (Min interval 1h). Metric: histogram_count of devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops config, sends no point to this histogram (#5192). Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The calls of the selected job, command and sub-command in each hour, all statuses together. Each bar is the hour before its time (Min interval 1h). Metric: histogram_count of devops_cli_subcommand_duration_seconds. A run of a command group with no sub-command, such as devops config, sends no point to this histogram (#5192). Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1428,7 +1428,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub requests in the time range that GitHub refused with a rate limit, or that got a 5xx for a read or a safe write of the GitHub session, and that devops-cli sent again after a wait. A range with no throttle shows 0. Metric: histogram_count of devops_cli_github_throttle_wait_seconds. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
+      "description": "The GitHub requests in the time range that GitHub refused with a rate limit, or that got a 5xx for a read or a safe write of the GitHub session, or that ended the reply of a safe write early without an applied write, and that devops-cli sent again after a wait. A range with no throttle shows 0. Metric: histogram_count of devops_cli_github_throttle_wait_seconds. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low.",
       "fieldConfig": {
         "defaults": {
           "color": {

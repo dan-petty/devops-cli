@@ -304,6 +304,25 @@ def test_the_pull_request_state_blocks_unless_excused(
     assert (list(verdict.blockers), list(verdict.advisories)) == (blockers, advisories)
 
 
+def test_a_green_draft_is_a_blocker_without_allow_draft_and_no_blocker_with_it(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A draft that passes every check is a blocker, so `devops pr monitor` exits 2 for a green
+    draft. `ReadinessOptions(allow_draft=True)` turns the draft into an advisory, so
+    `devops pr monitor --allow-draft` exits 0 (#9220)."""
+    blocked, allowed = (
+        _assess(tmp_path, _pr(draft=True)),
+        _assess(tmp_path, _pr(draft=True), allow_draft=True),
+    )
+
+    assert (
+        [blocker.kind for blocker in blocked.blocking],
+        [blocker.kind for blocker in allowed.blocking],
+        [advisory.level for advisory in allowed.advisories],
+        allowed.is_ready,
+    ) == ([BlockerKind.DRAFT], [], [AdvisoryLevel.WARNING], True)
+
+
 @pytest.mark.parametrize(
     ("runs", "options", "blockers", "advisories", "pending"),
     [

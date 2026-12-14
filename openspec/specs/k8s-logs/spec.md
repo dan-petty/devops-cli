@@ -83,27 +83,27 @@ A Loki query SHALL resolve the host of the Loki URL one time, at the connect, an
 
 ### Requirement: The MCP tool k8s_logs publishes no Loki URL
 
-The MCP tool `k8s_logs` SHALL publish `pod`, `query_arg`, `query`, `container`, `namespace`, `follow`, `tail`, `limit`, `since` and `dry_run`, and no `loki_url`. Its LogQL query SHALL go to the configured Loki (`loki.url`), else through the Grafana datasource proxy of `grafana.url`, else fall back to `kubectl logs`. The path SHALL be `/loki/api/v1/query_range`. A call that gives `loki_url` SHALL fail and send no request, and `devops k8s logs` SHALL keep `--loki-url`.
+The MCP tool `k8s_logs` of the stdio server SHALL publish `pod`, `query_arg`, `query`, `container`, `namespace`, `follow`, `tail`, `limit`, `since` and `dry_run`, and no `loki_url`. Its LogQL query SHALL go to the configured Loki (`loki.url`), else through the Grafana datasource proxy of `grafana.url`, else fall back to `kubectl logs`. The path SHALL be `/loki/api/v1/query_range`. A call that gives `loki_url` SHALL fail and send no request, and `devops k8s logs` SHALL keep `--loki-url`.
 
 #### Scenario: The tool schema
-- **WHEN** an MCP client lists the tools
+- **WHEN** an MCP client lists the tools of the stdio server
 - **THEN** `k8s_logs` publishes `pod`, `query_arg`, `query`, `container`, `namespace`, `follow`, `tail`, `limit`, `since` and `dry_run`, and no `loki_url`
 
 #### Scenario: A call that gives a Loki URL
-- **WHEN** a client calls `k8s_logs` with `loki_url` set to a loopback URL, or to a URL whose host answers a private address
+- **WHEN** a client of the stdio server calls `k8s_logs` with `loki_url` set to a loopback URL, or to a URL whose host answers a private address
 - **THEN** the call fails and the socket gets no dial to that host
 - **AND** the error holds no text from an answer of that host
 
 #### Scenario: The default Loki
-- **WHEN** a client calls `k8s_logs` with a LogQL query and no `loki_url`, and `loki.url` and `grafana.url` are not set
+- **WHEN** a client of the stdio server calls `k8s_logs` with a LogQL query and no `loki_url`, and `loki.url` and `grafana.url` are not set
 - **THEN** the tool falls back to `kubectl logs` and sends no HTTP request to `localhost:3100`
 
 #### Scenario: A configured Loki
-- **WHEN** a client calls `k8s_logs` with a LogQL query and no `loki_url`, and `loki.url` is `http://example.com:3100`
+- **WHEN** a client of the stdio server calls `k8s_logs` with a LogQL query and no `loki_url`, and `loki.url` is `http://example.com:3100`
 - **THEN** the tool sends `GET /loki/api/v1/query_range` with the query to `example.com` on port 3100
 
 #### Scenario: A configured Loki and a call that gives a Loki URL
-- **WHEN** `loki.url` is `http://example.com:3100` and a client calls `k8s_logs` with `loki_url` set to `http://127.0.0.1:3100`
+- **WHEN** `loki.url` is `http://example.com:3100` and a client of the stdio server calls `k8s_logs` with `loki_url` set to `http://127.0.0.1:3100`
 - **THEN** the call fails and the socket gets no dial
 
 #### Scenario: The command keeps its URL option
@@ -305,3 +305,18 @@ The help of the option `--loki-url` SHALL name the `loki.url` setting and the Gr
 #### Scenario: The page size of a request
 - **WHEN** the read runs with the default page size
 - **THEN** each request holds `limit` 5000 and `direction` `BACKWARD`
+
+### Requirement: The kubectl reads of a pod reach its API server
+Each kubectl child of `devops k8s logs` and of the runner of the `devops k8s` commands SHALL get `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT` from the environment, so kubectl uses the ServiceAccount of a pod that has no kubeconfig. When the native read of one pod fails, the command SHALL run `kubectl logs`, which picks the default container and the namespace of the context.
+
+#### Scenario: Each kubectl read gets the in-cluster address
+- **WHEN** `uv run pytest -q tests/commands/k8s/test_k8s_logs_native.py -k in_cluster_address` sets both keys, makes the native read fail with 403, and runs `devops k8s logs` for one pod, with `--follow`, and for a LogQL query with no Loki
+- **THEN** each `kubectl logs` child may take both keys from the environment.
+
+#### Scenario: kubectl keeps its defaults
+- **WHEN** `uv run pytest -q tests/commands/k8s/test_k8s_logs_native.py -k defaults_to_kubectl` makes the native read of pod `web-0` fail with 400
+- **THEN** the command runs `kubectl logs web-0 --tail=50` with no `--container` and exits 0.
+
+#### Scenario: The MCP tool names the cause
+- **WHEN** after the release, an agent sends a JSON-RPC `tools/call` request for `k8s_logs` with pod `no-such-pod` to `/planning/mcp`, one time with namespace `devops` and one time with namespace `kube-system`, with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`
+- **THEN** the first text holds `NotFound`, the second holds `Forbidden`, and neither holds `localhost:8080`.

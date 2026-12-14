@@ -132,7 +132,10 @@ devops argo cd applications COMMAND [ARGS]...
 
 devops argo cd applications list: List all ArgoCD applications.
 
-The Repo column shows the first source of an Application with several sources.
+The Repo column shows the first source of an Application with several sources. A failed read
+of Argo CD, such as a refused token, ends the command with the error and a non-zero exit
+status. With --watch, a failed refresh shows the error in place of the table, and the next
+refresh reads again.
 
 ```bash
 devops argo cd applications list [OPTIONS]

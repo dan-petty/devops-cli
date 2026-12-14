@@ -32,6 +32,7 @@ from devops_cli.config.constants import (
     CONST_MCP_WITHHELD_TAG,
 )
 from devops_cli.config.defaults import (
+    DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS,
     DEFAULT_MCP_SERVER_PORT,
     DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS,
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
@@ -428,8 +429,14 @@ def run_mcp_server(
     # nothing until the process sets an SDK provider. One install covers every transport (#9218).
     install_library_spans()
     if token is not None:
+        from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher, install_mcp_dispatcher
         from devops_cli.ai.mcp.remote import serve_streamable_http
 
+        # The role endpoints run two tool commands at the same time, so one slow call does not
+        # hold back the other clients (#9765). The stdio server keeps one slot.
+        install_mcp_dispatcher(
+            SubprocessDispatcher(max_commands=DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS)
+        )
         serve_streamable_http(host, port, token)
     elif transport == "sse":
         mcp.run(transport="sse", host=host, port=port)

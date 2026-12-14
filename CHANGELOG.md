@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.7](https://github.com/dan-petty/devops-cli/compare/v0.342.6...v0.342.7) (2026-12-13)
+
+
+### Bug Fixes
+
+* **k8s:** make the admission policy texts name each key and path ([9749466](https://github.com/dan-petty/devops-cli/commit/974946622b3316d19690bc70c3272169f9ad7f1a))
+* **k8s:** name each key and path in the policy texts ([#9803](https://github.com/dan-petty/devops-cli/issues/9803)) ([9749466](https://github.com/dan-petty/devops-cli/commit/974946622b3316d19690bc70c3272169f9ad7f1a))
+
+## [0.342.6](https://github.com/dan-petty/devops-cli/compare/v0.342.5...v0.342.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **argo:** fail the list when Argo CD refuses the token ([#9777](https://github.com/dan-petty/devops-cli/issues/9777)) ([e53ac88](https://github.com/dan-petty/devops-cli/commit/e53ac884e47b70bdb3fe77eb659b1cf73c66df63))
+* **deps:** update dan-petty/devtools Docker tag to v1.14.1 ([#9802](https://github.com/dan-petty/devops-cli/issues/9802)) ([aa2e7bd](https://github.com/dan-petty/devops-cli/commit/aa2e7bd4dc369525eb2dd9846acc15fb100521ef))
+* **k8s:** give kubectl the in-cluster address of the API server ([#9785](https://github.com/dan-petty/devops-cli/issues/9785)) ([9779795](https://github.com/dan-petty/devops-cli/commit/9779795ce53eed3d17cb52f358faba42fb4ec9b7))
+* **mcp:** fit the role tools to chat clients ([#9779](https://github.com/dan-petty/devops-cli/issues/9779)) ([35b8712](https://github.com/dan-petty/devops-cli/commit/35b8712b4bbad68570bb3ba910a46098063387d6))
+* **security:** give the fixed version of each OSV advisory ([#9782](https://github.com/dan-petty/devops-cli/issues/9782)) ([1c7cab7](https://github.com/dan-petty/devops-cli/commit/1c7cab720bbccc3e8e5cca6d8ba9aa9097bc7f96)), closes [#9770](https://github.com/dan-petty/devops-cli/issues/9770)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the dead WarnNearLimits branch of windowed ([#9796](https://github.com/dan-petty/devops-cli/issues/9796)) ([4c5b7f0](https://github.com/dan-petty/devops-cli/commit/4c5b7f02e07e28880695b547b204b1242c99fa36)), closes [#9794](https://github.com/dan-petty/devops-cli/issues/9794)
+
 ## [0.342.5](https://github.com/dan-petty/devops-cli/compare/v0.342.4...v0.342.5) (2026-12-13)
 
 

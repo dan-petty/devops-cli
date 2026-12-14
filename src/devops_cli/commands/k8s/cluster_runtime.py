@@ -9,6 +9,7 @@ from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_DOCKER_DEFAULT_UNIX_SOCKET,
+    CONST_K8S_IN_CLUSTER_API_SERVER_ENV,
     CONST_PODMAN_ROOTFUL_SOCKET_PATH,
 )
 from devops_cli.config.defaults import DEFAULT_SUBPROCESS_TIMEOUT_SECONDS
@@ -54,6 +55,8 @@ def _run_cmd(
                     f"KUBECONFIG cannot point to forbidden system directory: '{clean_entry}'."
                 )
 
+    # In a pod with no kubeconfig, kubectl and helm find the API server only through the address
+    # that Kubernetes sets in the container (#9740).
     return run_subprocess(
         cmd,
         input=input,
@@ -62,6 +65,7 @@ def _run_cmd(
         capture_output=capture,
         text=True,
         timeout=timeout,
+        extra_allowed_env=CONST_K8S_IN_CLUSTER_API_SERVER_ENV,
     )
 
 

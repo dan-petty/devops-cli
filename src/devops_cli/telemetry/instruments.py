@@ -14,6 +14,7 @@ are declared in the config constants and are no instrument of this module.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
@@ -79,8 +80,10 @@ COMMAND_TOTAL = Instrument(
     "devops_cli_command_total",
     InstrumentKind.COUNTER,
     "1",
-    "Commands run, by command and status: ok, error or terminated. A command that SIGTERM ends "
-    "with the default action counts as terminated (#9219)",
+    "Commands run, by command, status, caller and version. The status is ok, verdict for a "
+    "command that reports a check result, usage for a usage error of Typer, error, or terminated "
+    "for a command that SIGTERM ends with the default action (#9219, #9220). The caller is "
+    "person, agent, ci or mcp, and the version is the release of the running build",
 )
 COMMAND_DURATION = Instrument(
     "devops_cli_command_duration_seconds",
@@ -104,7 +107,10 @@ SUBCOMMAND_DURATION = Instrument(
     "devops_cli_subcommand_duration_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Sub-command wall time, by command group, sub-command (the command path below devops, such as pr threads reply) and status: ok or error",
+    "Sub-command wall time, by command group, sub-command (the command path below devops, such as "
+    "pr threads reply), status and caller. The status is ok, verdict for a command that reports a "
+    "check result, usage for a usage error of Typer, or error. The caller is person, agent, ci or "
+    "mcp",
 )
 SUBPROCESS_DURATION = Instrument(
     "devops_cli_subprocess_duration_seconds",
@@ -310,7 +316,8 @@ GITHUB_THROTTLE_WAIT = Instrument(
     "s",
     "Time devops-cli waited before it sent a refused GitHub request again, by resource: one "
     "observation for each throttle. GitHub refused the request with a rate limit, or the GitHub "
-    "session got a 5xx for a read or a safe write",
+    "session got a 5xx for a read or a safe write, or the reply of a safe write ended early and the "
+    "read-back showed that GitHub did not apply the write",
 )
 GITHUB_GRAPHQL_POINTS_TOTAL = Instrument(
     "devops_cli_github_graphql_points_total",
@@ -597,7 +604,17 @@ ROADMAP_STALLED_ITEMS = Instrument(
     "1",
     "Stalled open roadmap items counted by repo and phase. An item is stalled when its phase "
     "age is over the stall limit, no unit runs, it has no person cause and no claim. A tracker "
-    "is never stalled",
+    "is never stalled. A Ready or Planned item that neither the stage row nor the implement row "
+    "selects is parked and is not stalled",
+)
+ROADMAP_PARKED_ITEMS = Instrument(
+    "devops_cli_roadmap_parked_items",
+    InstrumentKind.GAUGE,
+    "1",
+    "Parked open roadmap items counted by repo and phase. A parked item is one that neither the "
+    "stage row nor the implement row takes: it is Ready or Planned, and the stage filter and the "
+    "implement filter of the settings select it for neither row. No row can move it, so it is "
+    "not stalled. A label set that goes away gets 0 once",
 )
 ROADMAP_ISSUE_BRANCHES = Instrument(
     "devops_cli_roadmap_issue_branches",
@@ -1142,6 +1159,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_OLDEST_ITEM,
     ROADMAP_ITEMS,
     ROADMAP_STALLED_ITEMS,
+    ROADMAP_PARKED_ITEMS,
     ROADMAP_ISSUE_BRANCHES,
     ROADMAP_CLAIM_AGE,
     ROADMAP_CLAIMS,
@@ -1207,6 +1225,18 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     DEPENDENCIES_LIBYEARS,
     DEPENDENCY_UPDATE_OLDEST_PENDING_SECONDS,
 )
+
+
+@functools.cache
+def caller_label() -> str:
+    """The caller of this process for the command metrics: `person`, `agent`, `ci` or `mcp`.
+
+    `usage_caller()` reads only the environment, so the process reads it once and keeps the value
+    (#9220). A test that changes the environment clears the cache.
+    """
+    from devops_cli.telemetry.usage_errors import usage_caller
+
+    return usage_caller().value
 
 
 def emit(instrument: Instrument, value: float, attributes: dict[str, Any] | None = None) -> None:
@@ -1382,6 +1412,7 @@ __all__ = [
     "ROADMAP_OLDEST_ITEM",
     "ROADMAP_P0_INFLOW_TOTAL",
     "ROADMAP_PAGE_FETCHES_TOTAL",
+    "ROADMAP_PARKED_ITEMS",
     "ROADMAP_PERSON_CAUSE_AGE",
     "ROADMAP_PERSON_CAUSE_INFLOW_TOTAL",
     "ROADMAP_PERSON_CAUSE_OUTFLOW_TOTAL",
@@ -1423,6 +1454,7 @@ __all__ = [
     "backend_name",
     "bounded_label",
     "bounded_model_label",
+    "caller_label",
     "emit",
     "prime_counter",
     "sent_series",

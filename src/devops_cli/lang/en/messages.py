@@ -4653,12 +4653,17 @@ class RoadmapMessages:
             "release": "Review it, then merge it (G3): {url}",
             "person_ready": "Review it, then merge it (G2): {url}",
             "person_draft": (
-                "Wait for the checks with `devops pr monitor {number} --repo {repo}`, "
-                "then run `devops pr ready {number} --repo {repo}`."
+                "Wait for the checks with `devops pr monitor {number} --repo {repo} "
+                "--allow-draft --no-require-reviews`, then run "
+                "`devops pr ready {number} --repo {repo}`."
             ),
-            "draft_old": ("Finish the draft, then run `devops pr monitor {number} --repo {repo}`."),
+            "draft_old": (
+                "Finish the draft, then run `devops pr monitor {number} --repo {repo} "
+                "--allow-draft --no-require-reviews`."
+            ),
             "draft_failed": (
-                "Fix the failed check, then run `devops pr monitor {number} --repo {repo}`."
+                "Fix the failed check, then run `devops pr monitor {number} --repo {repo} "
+                "--allow-draft --no-require-reviews`."
             ),
             "split": (
                 "Run `devops roadmap refine --item {number} --confirm` first, file the parts of "

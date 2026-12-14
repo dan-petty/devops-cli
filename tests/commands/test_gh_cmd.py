@@ -334,6 +334,16 @@ def test_gh_issues_triage_reports_the_items_and_the_candidates(
     ) == (0, True, True, True, False, False, True, True, True)
 
 
+def test_gh_issues_triage_opens_the_roadmap_store_once(
+    roadmap_store: InMemoryRoadmapStore, roadmap_store_repos: list[str]
+) -> None:
+    """The audit and the counts read one store: each store lists every issue of the
+    repository, so a second store doubles the time and the memory of the command (#9765)."""
+    roadmap_store.seed_issue("item", labels=("type/bug", "scope/cli", "priority/p2-medium"))
+    result = runner.invoke(app, ["issue", "triage", "--repo", "dan-petty/devops-cli"])
+    assert (result.exit_code, roadmap_store_repos) == (0, ["dan-petty/devops-cli"])
+
+
 def test_gh_issues_triage_does_not_hide_a_failed_read(
     roadmap_store: InMemoryRoadmapStore,
 ) -> None:

@@ -3,9 +3,9 @@
 ## Context
 
 See `proposal.md` - Why. The policy `roadmap-service-jobs`
-(`k8s/devops/roadmap-service/admissionpolicy.yaml`) holds 130 comment lines. Validation 12 is the
-`valueFrom` rule at `:181-211`: its comment at `:181-188`, its expression at `:189-209` and its
-message at `:210`. The runner env rule that pins the 3 paths is at `:142-154`.
+(`k8s/devops/roadmap-service/admissionpolicy.yaml`) holds 136 comment lines on `origin/main`.
+Validation 12 is the `valueFrom` rule at `:196-225`: its comment at `:196-203`, its expression at
+`:204-224` and its message at `:225`. The runner env rule that pins the 3 paths is at `:153-169`.
 
 The living spec `openspec/specs/roadmap-stage/job/spec.md:19-32` holds the requirement "The
 admission policy admits a stage Job of the Service with its own rules" with 3 scenarios.
@@ -28,7 +28,7 @@ No check of the repository reads the text of a manifest: the hooks `kubeconform`
 
 **Non-Goals:**
 
-- Name each key in the message of validation 12. It names `sweep` (`:210`), the key that the issue
+- Name each key in the message of validation 12. It names `sweep` (`:225`), the key that the issue
   asks for.
 - Fix the duplicate env entries of #9514, which keeps its own change and pull request.
 - Add a check that reads the policy text or the spec text.
@@ -53,21 +53,21 @@ one.
 
 The scenario already lists the rules that a refused stage Job breaks. The change replaces its
 `secretKeyRef` phrase with the 7 keys beside their 3 Secrets and keeps the MCP server key as the
-example of a key that the rule refuses. A reader then compares the policy expression at `:194-207`
+example of a key that the rule refuses. A reader then compares the policy expression at `:204-224`
 with one sentence.
 
 No requirement is added for the message of validation 12. The message already names `sweep`
-(`:210`), which is the one key that the issue asks it to add, and no command of the repository
+(`:225`), which is the one key that the issue asks it to add, and no command of the repository
 reads a message. A requirement for a text that no check reads states a claim that a reviewer can
 break with no failure, and it duplicates the requirement that owns the rules of the policy.
 
 ### Decision 3: Wrap the 3 comment lines over 100 characters
 
 The probe `awk '/^[[:space:]]*#/ && length > 100 { print FNR ":" length }'
-k8s/devops/roadmap-service/admissionpolicy.yaml` prints `139:101`, `270:103` and `293:101` of the
-130 comment lines. The other 127 lines and line 16 (91 characters) stay as they are. The wrap moves
-whole words to a new comment line at the indent `    # `, so no word, no CEL expression and no
-`message` changes.
+k8s/devops/roadmap-service/admissionpolicy.yaml` on `origin/main` prints `150:101`, `290:103` and
+`316:101` of the 136 comment lines. The other 133 lines and line 16 (91 characters) stay as they
+are. The wrap moves whole words to a new comment line at the indent `    # `, so no word, no CEL
+expression and no `message` changes.
 
 The 3 lines are comments of the YAML document, not entries of the object: a YAML parser drops them,
 so the `ValidatingAdmissionPolicy` object that Argo CD compares and syncs keeps its content. The
@@ -86,9 +86,9 @@ for the object.
 ## Rejected alternatives
 
 - **Rewrite the message of validation 12 to name each of the 5 keys of Secret `devops-cli`.** The
-  issue asks for key `sweep` only, and the message already names it (`:210`). The message is 540
+  issue asks for key `sweep` only, and the message already names it (`:225`). The message is 540
   characters on that line, and no check reads it: longer text adds a second list that drifts from
-  the CEL list at `:194-207` with no failure to show it.
+  the CEL list at `:204-224` with no failure to show it.
 - **Add a test that reads the policy text or the spec text.** `openspec/config.yaml:30` says that a
   scenario of a manifest names a validator command, and "never a test that reads the file: no test
   asserts a value of a manifest or a config file". `CONTRIBUTING.md:11` gives a document or a
@@ -111,7 +111,7 @@ for the object.
   change that adds a key must edit the scenario. The scenario names each key beside its Secret, and
   the tasks give the `grep` census that a reviewer runs after the archive.
 - **A wrap can make a comment read wrong.** The wrap moves whole words to a new line at the same
-  indent, and the diff is 3 changed lines and 3 added lines. `kubectl kustomize` and the
+  indent, and the diff changes 7 lines and adds 1. `kubectl kustomize` and the
   `kubeconform` hook prove that the file still parses and matches the schema.
 
 ## Migration Plan

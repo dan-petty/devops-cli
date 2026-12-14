@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-10
 decision-makers: [owner]
 issue: 9193
 amends: ["0006"]
+superseded-by: ["0070"]
 body-hash: b436b1c588530646eeb3ffdc5307134e4a62c29ab3df8fd36ee3feb231ecff48
 ---
 
@@ -58,3 +59,4 @@ Amends sections `Retries` and `Conditional requests` of [ADR 0006](0006-github-s
 ## Status History
 
 2026-12-10: Amends ADR 0006 sections Retries and Conditional requests (#9193).
+2026-12-12: Superseded by ADR 0070.

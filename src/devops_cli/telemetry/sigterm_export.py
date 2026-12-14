@@ -84,8 +84,22 @@ _PENDING_SIGTERM: tuple[SigtermExport, int, FrameType | None] | None = None
 
 
 def command_labels(name: str, status: str) -> dict[str, str]:
-    """The labels of one `devops_cli_command_total` point of the command `name`."""
-    return {"command": name, "status": status}
+    """The labels of one `devops_cli_command_total` point of the command `name`: its status, the
+    caller of the process and the release of the running build (#9220).
+
+    The imports stay in the function: the CLI starts with neither module, and this module loads
+    before them. The `version` label keeps the series of two releases apart, because a Job gives
+    its processes one `service.instance.id`.
+    """
+    from devops_cli import __version__
+    from devops_cli.telemetry.instruments import caller_label
+
+    return {
+        "command": name,
+        "status": status,
+        "caller": caller_label(),
+        "version": __version__,
+    }
 
 
 def record_command_in_flight(name: str, start_time: float, span: Any) -> None:

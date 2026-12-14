@@ -169,8 +169,9 @@ def test_a_job_draft_older_than_the_setting_has_one_line(store: InMemoryRoadmapS
     assert [(line.number, line.subject) for line in lines] == [
         (draft, "plan (draft, no update for more than 7 days)")
     ]
-    assert (
-        lines[0].clear == f"Finish the draft, then run `devops pr monitor {draft} --repo {REPO}`."
+    assert lines[0].clear == (
+        f"Finish the draft, then run `devops pr monitor {draft} --repo {REPO} "
+        "--allow-draft --no-require-reviews`."
     )
 
 
@@ -191,7 +192,8 @@ def test_a_job_draft_with_a_failed_check_has_one_line(store: InMemoryRoadmapStor
         (draft, "plan (draft, a check failed)")
     ]
     assert lines[0].clear == (
-        f"Fix the failed check, then run `devops pr monitor {draft} --repo {REPO}`."
+        f"Fix the failed check, then run `devops pr monitor {draft} --repo {REPO} "
+        "--allow-draft --no-require-reviews`."
     )
 
 
@@ -341,7 +343,8 @@ def test_the_pull_requests_of_people_are_listed_apart_and_a_draft_is_marked(
     assert inbox.people[0].clear == f"Review it, then merge it (G2): {_url(ready)}"
     assert "draft" in inbox.people[1].subject
     assert inbox.people[1].clear == (
-        f"Wait for the checks with `devops pr monitor {draft} --repo {REPO}`, "
+        f"Wait for the checks with `devops pr monitor {draft} --repo {REPO} "
+        "--allow-draft --no-require-reviews`, "
         f"then run `devops pr ready {draft} --repo {REPO}`."
     )
 

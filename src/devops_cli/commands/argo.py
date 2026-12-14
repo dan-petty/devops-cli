@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
+import httpx2
 import typer
 
 from devops_cli.argo.client import ArgoCDEndpoint, resolve_argocd_endpoint
@@ -47,6 +48,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.core.validation import validate_k8s_name
 from devops_cli.dry_run import dry_run_class, is_dry_run
 from devops_cli.dry_run.requests import render_request_plan
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.argo import ArgoError, ArgoWorkflowTimeoutError
 from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.gitea.exceptions import GiteaAccessBlocked
@@ -54,7 +56,9 @@ from devops_cli.lang import ERRORS, HELP, MESSAGES
 from devops_cli.models.argo import ArgoCDApp, ArgoResourceState, ArgoRolloutState
 from devops_cli.output import (
     PanelPayload,
+    RenderableType,
     TablePayload,
+    Text,
     format_argo_app_status_panel,
     format_argo_apps_table,
     print,
@@ -204,7 +208,10 @@ def cd_apps_list(
 ) -> None:
     """devops argo cd applications list: List all ArgoCD applications.
 
-    The Repo column shows the first source of an Application with several sources.
+    The Repo column shows the first source of an Application with several sources. A failed read
+    of Argo CD, such as a refused token, ends the command with the error and a non-zero exit
+    status. With --watch, a failed refresh shows the error in place of the table, and the next
+    refresh reads again.
     """
     if dry_run or is_dry_run():
         from devops_cli.argo.argo_plans import plan_argocd_apps_list
@@ -212,49 +219,65 @@ def cd_apps_list(
         render_request_plan("Plan for listing Argo CD applications", plan_argocd_apps_list())
         return
 
-    def _build_apps_table() -> TablePayload:
-        settings = load_settings()
-        endpoint = _argocd(settings)
-        rows: list[list[str]] = []
-        try:
-            with endpoint.client() as client:
-                resp = argocd_api_request(
-                    settings,
-                    endpoint.headers,
-                    lambda sent: client.get(
-                        f"{endpoint.base_url}/api/v1/applications",
-                        headers=sent,
-                        timeout=DEFAULT_HTTP_TIMEOUT_SECONDS,
-                    ),
-                )
-            data = resp.json()
-            items = (data.get("items") or []) if isinstance(data, dict) else []
-        except Exception as exc:  # noqa: BLE001
-            rows.append([f"[status.error]Error: {exc}[/status.error]", "—", "—", "—", "—"])
-            return format_argo_apps_table(rows)
-        for item in items:
-            app_info = ArgoCDApp.from_api_item(item)
-            sync_c = "green" if app_info.sync_status == "Synced" else "yellow"
-            health_c = "green" if app_info.health_status == "Healthy" else "red"
-            rows.append(
-                [
-                    app_info.name,
-                    app_info.project,
-                    f"[{sync_c}]{app_info.sync_status}[/{sync_c}]",
-                    f"[{health_c}]{app_info.health_status}[/{health_c}]",
-                    app_info.repo_url,
-                ]
-            )
-        return format_argo_apps_table(rows)
-
     if watch:
         from devops_cli.watchers.live_resource import LiveResourceWatcher
 
         LiveResourceWatcher(
-            lambda: _build_apps_table().render(), interval_seconds=interval, name="argo_apps_list"
+            _argocd_apps_view, interval_seconds=interval, name="argo_apps_list"
         ).watch()
     else:
-        print(_build_apps_table())
+        print(_argocd_apps_table(_read_argocd_apps()))
+
+
+def _read_argocd_apps() -> list[dict[str, Any]]:
+    """Read the Applications from the API of Argo CD; a failed read raises its error (#9768)."""
+    settings = load_settings()
+    endpoint = _argocd(settings)
+    with endpoint.client() as client:
+        resp = argocd_api_request(
+            settings,
+            endpoint.headers,
+            lambda sent: client.get(
+                f"{endpoint.base_url}/api/v1/applications",
+                headers=sent,
+                timeout=DEFAULT_HTTP_TIMEOUT_SECONDS,
+            ),
+        )
+    data = resp.json()
+    return (data.get("items") or []) if isinstance(data, dict) else []
+
+
+def _argocd_apps_table(items: list[dict[str, Any]]) -> TablePayload:
+    """The table of the Applications `items`, one row for each Application."""
+    rows: list[list[str]] = []
+    for item in items:
+        app_info = ArgoCDApp.from_api_item(item)
+        sync_c = "green" if app_info.sync_status == "Synced" else "yellow"
+        health_c = "green" if app_info.health_status == "Healthy" else "red"
+        rows.append(
+            [
+                app_info.name,
+                app_info.project,
+                f"[{sync_c}]{app_info.sync_status}[/{sync_c}]",
+                f"[{health_c}]{app_info.health_status}[/{health_c}]",
+                app_info.repo_url,
+            ]
+        )
+    return format_argo_apps_table(rows)
+
+
+def _argocd_apps_view() -> RenderableType:
+    """The view of one refresh of `applications list --watch` (#9768).
+
+    A failed read shows its error in place of the table, and the watch goes on: the next refresh
+    reads again, as after a new token or a restart of Argo CD. The error is plain text, so markup
+    in the reply of Argo CD shows as text.
+    """
+    try:
+        items = _read_argocd_apps()
+    except (DevOpsCLIError, httpx2.HTTPError, ValueError) as exc:
+        return Text(f"✗ {exc}", style="status.error")
+    return _argocd_apps_table(items).render()
 
 
 # =============================================================================

@@ -47,6 +47,60 @@ def test_a_branch_behind_main_is_refused_with_the_fix_and_passes_after_a_rebase(
     assert "git fetch origin && git rebase origin/main" in refused.stdout
 
 
+@pytest.fixture
+def current_and_behind(behind: Path, git: Git) -> Path:
+    """`behind`, and a branch `current` at `origin/main`. `HEAD` stays on `feature`, which is behind."""
+    git(behind, "branch", "current", "origin/main")
+    return behind
+
+
+def test_a_first_push_refuses_a_pushed_ref_that_is_behind_main_when_head_is_current(
+    current_and_behind: Path, git: Git
+) -> None:
+    """The first push of a whole history: pre-commit sets no `PRE_COMMIT_TO_REF`, only the pushed
+    ref. The hook checks that ref and not `HEAD`, which holds `origin/main` here."""
+    git(current_and_behind, "switch", "current")
+
+    result = run_branch_current_hook(
+        current_and_behind, "refs/heads/feature", to_ref=None, local_branch="refs/heads/feature"
+    )
+
+    assert result.returncode == 1
+    assert "git fetch origin && git rebase origin/main" in result.stdout
+
+
+def test_a_first_push_passes_a_pushed_ref_that_holds_main_when_head_is_behind(
+    current_and_behind: Path,
+) -> None:
+    """The other side: `HEAD` is behind `origin/main`, and the pushed ref is not."""
+    result = run_branch_current_hook(
+        current_and_behind, "refs/heads/current", to_ref=None, local_branch="refs/heads/current"
+    )
+
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("to_ref", "local_branch", "returncode"),
+    [
+        ("current", "refs/heads/feature", 0),
+        ("feature", "refs/heads/current", 1),
+        (None, None, 1),
+    ],
+    ids=["pushed-commit-outranks-pushed-ref", "pushed-commit-is-behind", "neither-means-head"],
+)
+def test_the_range_ends_at_the_pushed_commit_else_the_pushed_ref_else_head(
+    current_and_behind: Path, to_ref: str | None, local_branch: str | None, returncode: int
+) -> None:
+    """`HEAD` is `feature`, which is behind `origin/main`: only the pushed commit, set with the
+    pushed ref, and the pushed ref alone name another end of the range."""
+    result = run_branch_current_hook(
+        current_and_behind, "refs/heads/current", to_ref=to_ref, local_branch=local_branch
+    )
+
+    assert result.returncode == returncode, result.stdout
+
+
 @pytest.mark.parametrize("branch", ["refs/tags/v1.0.0", ""])
 def test_a_push_of_no_branch_passes(behind: Path, branch: str) -> None:
     """A tag, and a run that is no `git push`, as the scoped checks of the implement Job are."""

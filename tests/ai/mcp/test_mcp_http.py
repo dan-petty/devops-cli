@@ -48,7 +48,7 @@ def test_each_role_endpoint_lists_the_tools_of_its_role(client: TestClient) -> N
     planning, implementation, review = (
         _tool_names(client, role) for role in ("planning", "implementation", "review")
     )
-    assert (len(planning), len(implementation), len(review)) == (30, 17, 18)
+    assert (len(planning), len(implementation), len(review)) == (25, 16, 17)
     assert "k8s_pods" in planning
     assert "brain_search" in implementation
     assert "brain_show" in review
@@ -176,3 +176,35 @@ def test_the_remote_transport_refuses_a_non_loopback_host_without_allow_remote(
 def test_the_token_comes_from_the_mcp_token_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEVOPS_CLI_MCP_TOKEN", f"  {_TOKEN}\n")
     assert resolve_token() == _TOKEN
+
+
+def test_the_stop_grace_outlasts_each_tool_of_a_role_endpoint() -> None:
+    """Deployment `mcp-server` waits `CONST_MCP_SERVER_STOP_GRACE_SECONDS` before Kubernetes kills
+    the pod: first the preStop sleep, then the calls in flight, each up to its own timeout plus
+    the stop of a timed-out child and its tree (#9765). The wait for a command slot counts
+    against the timeout. A tool with no row of the exposure table is a tool of the server module;
+    the test gives it `DEFAULT_MCP_TOOL_TIMEOUT_SECONDS`, the longest timeout that a tool of that
+    module may use."""
+    from devops_cli.ai.mcp.roles import named_job_tools
+    from devops_cli.config.constants import (
+        CONST_MCP_EXPOSURE_TABLE,
+        CONST_MCP_SERVER_PRESTOP_SLEEP_SECONDS,
+        CONST_MCP_SERVER_STOP_GRACE_SECONDS,
+    )
+    from devops_cli.config.defaults import (
+        DEFAULT_CHILD_STOP_GRACE_SECONDS,
+        DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
+        DEFAULT_SHELL_STOP_GRACE_SECONDS,
+    )
+
+    table = {
+        "_".join(path).replace("-", "_"): timeout for path, timeout, *_ in CONST_MCP_EXPOSURE_TABLE
+    }
+    longest = max(table.get(name, DEFAULT_MCP_TOOL_TIMEOUT_SECONDS) for name in named_job_tools())
+    stop = (
+        CONST_MCP_SERVER_PRESTOP_SLEEP_SECONDS
+        + longest
+        + DEFAULT_SHELL_STOP_GRACE_SECONDS
+        + DEFAULT_CHILD_STOP_GRACE_SECONDS
+    )
+    assert CONST_MCP_SERVER_STOP_GRACE_SECONDS > stop

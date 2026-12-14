@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
+from devops_cli.ai.mcp.dispatcher import SubprocessDispatcher, get_mcp_dispatcher
 from devops_cli.commands.mcp import app
+from devops_cli.config.defaults import DEFAULT_MCP_MAX_CONCURRENT_COMMANDS
 
 
 def _plan_lines(output: str) -> list[str]:
@@ -89,6 +91,20 @@ def test_mcp_serve_starts_what_its_plan_lists(cli: Any) -> None:
         f"BIND tcp {kwargs['host']}:{kwargs['port']}",
         f"START mcp server ({kwargs['transport']})",
     ]
+
+
+def test_serve_runs_the_tools_of_the_stdio_server_on_its_own_slots(cli: Any) -> None:
+    """The stdio server serves its tools on `DEFAULT_MCP_MAX_CONCURRENT_COMMANDS` slots: one
+    command runs at a time on a workstation (#8518, #9765)."""
+    served: list[int] = []
+
+    def serve(*_args: Any, **_kwargs: Any) -> None:
+        served.append(cast(SubprocessDispatcher, get_mcp_dispatcher()).max_commands)
+
+    with patch("fastmcp.FastMCP.run", side_effect=serve):
+        result = cli(["mcp", "serve"])
+
+    assert (result.exit_code, served) == (0, [DEFAULT_MCP_MAX_CONCURRENT_COMMANDS])
 
 
 @pytest.fixture

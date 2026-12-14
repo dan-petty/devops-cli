@@ -7,6 +7,12 @@ hold does not exist on its server, so a call by name fails there. The servers sh
 they have no domain visibility rule and no `hydrate_tool_domain`, so the hydrated domains that the
 stdio server keeps for each session are never read (#3219).
 
+A role endpoint publishes each tool in the form that a chat client can use in the pod (#9741,
+#9767). The description of a tool is the purpose of its entry in `src/devops_cli/roadmap/tools.py`.
+The endpoint leaves out the options that give a chat client no data (`_LEFT_OUT_OPTIONS`) and the
+LogQL mode of `k8s_logs`, which needs a service that the pod cannot reach. The pod has no git
+checkout, so `repo` is required. The stdio server keeps the full tools.
+
 The server checks the bearer token before any tool runs, with a constant-time comparison, and
 refuses to start without one. The `ops` role has no endpoint.
 """
@@ -17,18 +23,25 @@ import asyncio
 import hashlib
 import hmac
 import logging
-from typing import Any, Final
+from collections.abc import Callable
+from typing import Annotated, Any, Final
 
 from fastapi import FastAPI
 from fastmcp import FastMCP
 from fastmcp.server.auth import AccessToken, AuthProvider, TokenVerifier
 from fastmcp.server.middleware import Middleware
+from fastmcp.tools import Tool
+from fastmcp.tools.tool_transform import ArgTransform
 from fastmcp.utilities.lifespan import combine_lifespans
+from pydantic import Field
 
+from devops_cli.ai.mcp.generator import REPO_MAX_LENGTH
 from devops_cli.ai.mcp.roles import JOB_ROLES, tools_for_role
 from devops_cli.ai.mcp.server import ArgumentContractMiddleware, mcp
+from devops_cli.config.constants import CONST_K8S_SUBDOMAIN_RE
 from devops_cli.exceptions import SecurityError
-from devops_cli.lang import ERRORS
+from devops_cli.lang import ERRORS, HELP
+from devops_cli.roadmap.tools import TOOLS
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +53,33 @@ _HEALTH_PATH: Final = "/healthz"
 _MIN_TOKEN_LENGTH: Final = 32
 # The one caller that the bearer token names: the gateway in front of the server.
 _CLIENT_ID: Final = "mcp-gateway"
+# The options that a role endpoint does not publish. A chat client pays for each option in each
+# chat, and these give it no data: `dry_run` only plans the command; `json_fields`, `jq_expr`,
+# `template` and `color` shape the output for a person at a terminal; `json_output` repeats the
+# `--json` that the brain tools always send, or `output_format`; and `follow`, `watch` and
+# `interval` hold the call open. `output_format` stays as the one choice of the output form.
+_LEFT_OUT_OPTIONS: Final = frozenset(
+    {
+        "dry_run",
+        "json_fields",
+        "jq_expr",
+        "template",
+        "color",
+        "json_output",
+        "follow",
+        "watch",
+        "interval",
+    }
+)
+# The option that names the repository of a GitHub or brain tool. The pod has no git checkout, so
+# a call without it cannot find its repository.
+_REPO_OPTION: Final = "repo"
+# The form of `repo` that `validate_owner_repo` (`src/devops_cli/core/passthrough.py`) accepts:
+# owner/name, with no host and no dot in the owner. The tool still runs that check, which also
+# refuses a name of `.` or `..`.
+_REPO_PATTERN: Final = r"^[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+$"
+# The options of `k8s_logs` that only its LogQL mode reads.
+_LOGQL_OPTIONS: Final = ("query_arg", "query", "limit", "since")
 
 
 class BearerTokenVerifier(TokenVerifier):
@@ -92,12 +132,59 @@ def resolve_token() -> str:
     return check_token(token.strip() if token else token)
 
 
+def _logs_of_one_pod() -> dict[str, ArgTransform]:
+    """The transforms of `k8s_logs`: on a role endpoint, it reads the logs of one named pod.
+
+    The command selects its LogQL mode for `query`, for `query_arg`, and for a `pod` that starts
+    with `{` (`_is_logql_request` in `src/devops_cli/commands/k8s/cluster_context.py`). That mode
+    reads Loki through `loki.url` or through the Loki datasource of `grafana.url`, and Loki holds
+    the logs of each namespace. So the endpoint hides the LogQL options and requires a `pod` that
+    is an RFC 1123 subdomain, which a LogQL selector is not.
+    """
+    pod = ArgTransform(
+        type=Annotated[str, Field(pattern=CONST_K8S_SUBDOMAIN_RE.pattern)],
+        required=True,
+        description=HELP.mcp.role_pod,
+    )
+    return {name: ArgTransform(hide=True) for name in _LOGQL_OPTIONS} | {"pod": pod}
+
+
+# The transforms of one tool, which it gets beside the transforms of each role tool.
+_TOOL_TRANSFORMS: Final[dict[str, Callable[[], dict[str, ArgTransform]]]] = {
+    "k8s_logs": _logs_of_one_pod,
+}
+
+
+def role_tool(tool: Tool) -> Tool:
+    """`tool` in the form that a role endpoint publishes.
+
+    The description is the purpose of the registry entry of the tool. A hidden option keeps the
+    default of the stdio tool, and a call that gives one is refused before the tool runs. `repo` is
+    a required owner/name. FastMCP tool transformation forwards each call to `tool`, so the call
+    runs the same code as on the stdio server.
+    """
+    options = tool.parameters.get("properties", {})
+    transforms = {
+        name: ArgTransform(hide=True) for name in sorted(_LEFT_OUT_OPTIONS & set(options))
+    }
+    if _REPO_OPTION in options:
+        transforms[_REPO_OPTION] = ArgTransform(
+            type=Annotated[str, Field(max_length=REPO_MAX_LENGTH, pattern=_REPO_PATTERN)],
+            required=True,
+            description=HELP.mcp.role_repo,
+        )
+    if own := _TOOL_TRANSFORMS.get(tool.name):
+        transforms |= own()
+    return Tool.from_tool(tool, description=TOOLS[tool.name].purpose, transform_args=transforms)
+
+
 def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP:
     """A server that holds the tools of `role` and no other tool.
 
     The tools are the registered objects of the stdio server, so a tool runs the same code on
-    either transport. The server has no domain visibility rule and no hydrate tool, and it offers no
-    resource or prompt: a resource runs a command with no role check.
+    either transport. A job role publishes each tool through `role_tool`; the `ops` role, which no
+    endpoint serves, keeps the full tools. The server has no domain visibility rule and no hydrate
+    tool, and it offers no resource or prompt: a resource runs a command with no role check.
     """
     server = FastMCP(
         name=f"devops-cli-{role}",
@@ -105,7 +192,7 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
         auth=auth,
     )
     for tool in tools_for_role(role, asyncio.run(mcp._list_tools())):
-        server.add_tool(tool)
+        server.add_tool(role_tool(tool) if role in JOB_ROLES else tool)
     # The audit is the outer layer, so it also logs a call that the argument contract refuses.
     server.add_middleware(RoleAuditMiddleware(role))
     server.add_middleware(ArgumentContractMiddleware(server))
@@ -148,8 +235,9 @@ def build_http_app(token: str) -> FastAPI:
 
 
 def serve_streamable_http(host: str, port: int, token: str) -> None:
-    """Serve the role endpoints on `host:port` until the process stops."""
-    import uvicorn
+    """Serve the role endpoints on `host:port` until the process stops. uvicorn starts through
+    the server-start seam, as for `devops serve`."""
+    from devops_cli.server.start import get_server_starter
 
     # The root logger has no handler in this process, so the audit line would go nowhere.
     if not logger.handlers:
@@ -158,4 +246,4 @@ def serve_streamable_http(host: str, port: int, token: str) -> None:
         logger.addHandler(handler)
         logger.setLevel(logging.INFO)
         logger.propagate = False
-    uvicorn.run(build_http_app(token), host=host, port=port, log_level="info")
+    get_server_starter().start(build_http_app(token), host=host, port=port, log_level="info")

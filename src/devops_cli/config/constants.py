@@ -304,6 +304,14 @@ CONST_MCP_LAZY_DOMAINS: Final[frozenset[str]] = frozenset(
 # MCP read bound, and `constants.py` cannot import it from `defaults.py`, which imports this module.
 CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS: Final[float] = 300.0
 CONST_MCP_ROADMAP_CONSOLIDATE_TIMEOUT_SECONDS: Final[float] = 900.0
+# The preStop sleep of Deployment `mcp-server`: the endpoint of the pod leaves the Service before
+# SIGTERM makes the server close its port, so no new connection meets a closed port (#9765).
+CONST_MCP_SERVER_PRESTOP_SLEEP_SECONDS: Final[int] = 5
+# The termination grace of Deployment `mcp-server` (#9765). On SIGTERM the server takes no new
+# request and waits for the calls in flight, so the grace outlasts the preStop sleep, the longest
+# timeout of a tool that a role endpoint serves (300 s) and the stop of a timed-out child.
+# `roadmap consolidate` is in no role, so its timeout of 900 s does not count.
+CONST_MCP_SERVER_STOP_GRACE_SECONDS: Final[int] = 330
 
 # Command exposure table: (command_path, timeout_seconds, read_only, format_json)
 # A role server and a client choose tools by the read-only flag. A tool whose command writes local
@@ -1061,6 +1069,11 @@ CONST_GITHUB_UNAUTHENTICATED_PATTERNS: tuple[str, ...] = (
 )
 # gh's exit status for a command that requires authentication (`gh help exit-codes`).
 CONST_GH_AUTH_REQUIRED_EXIT_CODE: Final[int] = 4
+# What gh writes when its decode of a reply that ended early fails: the error text of Go's
+# `encoding/json`, "unexpected end of JSON input", as the other rows of this table are held
+# lower-cased. The reply gave no HTTP status, so `run_gh` reads the object back before it sends a
+# safe write again (#9355).
+CONST_GH_TRUNCATED_REPLY_TEXT: Final[str] = "unexpected end of json input"
 # The HTTP status gh names on stderr: `gh api` writes `<message> (HTTP <status>)` or
 # `HTTP <status>`, and its other commands go-gh's `HTTP <status>: <message> (<url>)`.
 CONST_GH_HTTP_STATUS_RE: Final[re.Pattern[str]] = re.compile(r"\bHTTP (?P<status>\d{3})\b")
@@ -4086,9 +4099,9 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,058 tokens in total; the cap keeps at least a 1000-token margin.
+# The 45 ADRs in force keep newest ADR 0072 at 330 tokens of options and 11,298 tokens in total; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
-CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12200
+CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
 # exception, so it has no class of its own.
 CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR: Final[str] = "RefusedReply"
@@ -4917,6 +4930,12 @@ CONST_K8S_POD_EVENT_FIELD_SELECTOR: Final[str] = (
 # Set by the kubelet in every pod, and read by the client's in-cluster loader: outside a
 # pod there is no service account to connect with.
 CONST_K8S_SERVICE_HOST_ENV: Final[str] = "KUBERNETES_SERVICE_HOST"
+# The address of the API server, which Kubernetes sets in each container of a pod. The in-cluster
+# configuration of client-go, which kubectl, helm and OpenTofu use, reads both. Neither holds a
+# credential: the client reads the token of the ServiceAccount from its file (#9323, #9740).
+CONST_K8S_IN_CLUSTER_API_SERVER_ENV: Final[frozenset[str]] = frozenset(
+    {CONST_K8S_SERVICE_HOST_ENV, "KUBERNETES_SERVICE_PORT"}
+)
 # What the dashboard banner names when it connects with the pod's service account.
 CONST_K8S_IN_CLUSTER_CONTEXT: Final[str] = "in-cluster"
 # The default local Minikube cluster context.

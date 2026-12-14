@@ -38,6 +38,18 @@ class CommandRun:
 COMMAND_RUN: ContextVar[CommandRun | None] = ContextVar("devops_command_run", default=None)
 
 
+class VerdictExit(typer.Exit):
+    """The exit of a command that reports a check result: a blocker, a pending check, a draft or a
+    timeout. It is not a command error, so the command metrics record the status `verdict` (#9220).
+    """
+
+
+# `main._delegate` clears it before it runs a command and reads it for the status of
+# `devops_cli_command_total`. Click gives `main.py` only the exit code, so each command of an
+# `OTelTyper` app sets the status here when it ends (#9220).
+COMMAND_STATUS: ContextVar[str | None] = ContextVar("devops_command_status", default=None)
+
+
 def wrapped_error(error: BaseException) -> BaseException | None:
     """The error that describes how a command ended: `error`, or for an exit the error it wraps.
 
@@ -66,23 +78,39 @@ def error_type(error: BaseException) -> str:
 
 
 def _subcommand_labels(cmd_name: str, command_path: str | None) -> dict[str, str]:
-    """The command group and the sub-command that `devops_cli_subcommand_duration_seconds` is sent by.
+    """The command group, the sub-command and the caller that
+    `devops_cli_subcommand_duration_seconds` is sent by.
 
     Click's command path, such as `devops pr threads reply`, gives the command group (`pr`) and
     the path below `devops` (`pr threads reply`). Leaf names repeat across groups (`config list`,
     `pr list`), so the dashboard reads the full path (#2700). A command with no group above it
-    names itself in both labels.
+    names itself in both labels. The caller reads the environment, so the process reads it once.
     """
+    from devops_cli.telemetry.instruments import caller_label
+
+    caller = caller_label()
     words = (command_path or "").split()[1:]
     if not words:
-        return {"command": cmd_name, "sub_command": cmd_name}
-    return {"command": words[0], "sub_command": " ".join(words)}
+        return {"command": cmd_name, "sub_command": cmd_name, "caller": caller}
+    return {"command": words[0], "sub_command": " ".join(words), "caller": caller}
+
+
+def _command_status(exc: Exception) -> str:
+    """The status of a command that an exception ended: `verdict` for a verdict exit, `usage` for a
+    usage error of Typer, `ok` for the exit code 0, else `error` (#9220)."""
+    if isinstance(exc, VerdictExit):
+        return "verdict"
+    if isinstance(exc, typer.TyperException):
+        return "usage"
+    exit_code = getattr(exc, "exit_code", getattr(exc, "code", None))
+    return "ok" if exit_code == 0 else "error"
 
 
 def _record_cli_success(span_h: Any, cmd_name: str, labels: dict[str, str], dur: float) -> None:
     """Record telemetry attributes, events, and metrics for successful CLI command execution."""
     from devops_cli.telemetry.instruments import SUBCOMMAND_DURATION, emit
 
+    COMMAND_STATUS.set("ok")
     span_h.set_attribute("cli.duration_seconds", dur)
     span_h.set_attribute("cli.status", "ok")
     span_h.add_event(
@@ -97,8 +125,9 @@ def _record_cli_failure(
 ) -> None:
     """Record telemetry attributes, events, and metrics for failed or exiting CLI command."""
     exit_code = getattr(exc, "exit_code", getattr(exc, "code", None))
-    is_clean_exit = exit_code == 0
-    status_str = "ok" if is_clean_exit else "error"
+    status_str = _command_status(exc)
+    is_clean_exit = status_str == "ok"
+    COMMAND_STATUS.set(status_str)
     span_h.set_attribute("cli.duration_seconds", dur)
     span_h.set_attribute("cli.status", status_str)
     if exit_code is not None:
@@ -130,7 +159,7 @@ def _record_cli_failure(
                 detail["error"] = message
                 span_h.set_attribute("error.message", message)
         span_h.add_event("subcommand_failed", {"command": cmd_name, **detail})
-        emit(SUBCOMMAND_DURATION, dur, {**labels, "status": "error"})
+        emit(SUBCOMMAND_DURATION, dur, {**labels, "status": status_str})
 
 
 def _execute_traced_cli_command(

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
 
-from devops_cli.config.constants import CONST_LOKI_PAGE_LIMIT
+from devops_cli.config.constants import CONST_K8S_IN_CLUSTER_API_SERVER_ENV, CONST_LOKI_PAGE_LIMIT
 from devops_cli.config.defaults import (
     DEFAULT_K8S_NAMESPACE,
     DEFAULT_LOG_QUERY_LIMIT,
@@ -327,7 +327,7 @@ def execute_kubectl_logql(
         has_filter=bool(substring_filters),
         raw_query=query.raw_query,
     )
-    proc = run_subprocess(cmd, check=False)
+    proc = run_subprocess(cmd, check=False, extra_allowed_env=CONST_K8S_IN_CLUSTER_API_SERVER_ENV)
     stderr_text = proc.stderr.strip()
     if proc.returncode != 0 or (not proc.stdout.strip() and stderr_text):
         raise _kubectl_failure_error(query.raw_query, stderr_text, proc.returncode)

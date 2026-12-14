@@ -33,6 +33,7 @@ from tests.support.copilot_review_payloads import (
 )
 from tests.support.fakes.clock import ClockFake
 from tests.support.fakes.github import GitHubApiFake, github_json, route_compare_files, route_file
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.roadmap_store import (
     InMemoryRoadmapStore,
@@ -1237,6 +1238,146 @@ def test_the_monitor_holds_the_pull_request_to_its_review_gate(
     monitored.api.route("GET", _REVIEWS, github_json(reviews))
     exit_code, output = _monitor(cli, "--timeout", "120", *flags)
     assert (exit_code, says in output) == (code, True), output
+
+
+@pytest.mark.parametrize(
+    ("flags", "code", "says"),
+    [
+        pytest.param((), 2, "is in draft status", id="draft"),
+        pytest.param(("--allow-draft",), 0, "READY FOR MERGING", id="allow_draft"),
+    ],
+)
+def test_the_monitor_exits_zero_for_a_green_draft_only_with_allow_draft(
+    cli: Callable[..., Any],
+    monitored: _GitHub,
+    flags: tuple[str, ...],
+    code: int,
+    says: str,
+) -> None:
+    """`CONTRIBUTING.md` asks for `devops pr monitor` after a draft opens, so a green draft exits 2
+    unless the run passes `--allow-draft`, which turns the draft into an advisory (#9220)."""
+    _draft(monitored)
+    exit_code, output = _monitor(cli, "--timeout", "120", *flags)
+    assert (exit_code, says in output) == (code, True), output
+
+
+@pytest.mark.parametrize(
+    ("flags", "code", "says"),
+    [
+        pytest.param(
+            ("--allow-draft",),
+            2,
+            "requires review approval before merging",
+            id="allow_draft-no-review",
+        ),
+        pytest.param(
+            ("--allow-draft", "--no-require-reviews"),
+            0,
+            "READY FOR MERGING",
+            id="allow_draft-not-required",
+        ),
+    ],
+)
+def test_the_monitor_holds_a_draft_to_the_review_gate_with_allow_draft(
+    cli: Callable[..., Any],
+    monitored: _GitHub,
+    flags: tuple[str, ...],
+    code: int,
+    says: str,
+) -> None:
+    """`--allow-draft` excuses the draft alone: the review gate still blocks an unreviewed draft,
+    unless the run also passes `--no-require-reviews` (#9220)."""
+    monitored.api.route("GET", _REVIEWS, github_json([]))
+    _draft(monitored)
+    exit_code, output = _monitor(cli, "--timeout", "120", *flags)
+    assert (exit_code, says in output) == (code, True), output
+
+
+def test_the_monitor_records_the_status_verdict_for_a_blocker(
+    cli: Callable[..., Any], monitored: _GitHub, otlp: FakeCollector
+) -> None:
+    """A blocker gives `pr monitor --format json` the exit code 2 and the command metrics the
+    status `verdict`, not a command error (#9220)."""
+    _draft(monitored)
+    result = cli(
+        "pr",
+        "monitor",
+        "335",
+        "--repo",
+        _REPO,
+        "--settle-timeout",
+        "0",
+        "--format",
+        "json",
+    )
+    (point,) = otlp.points("devops_cli_command_total")
+
+    assert (result.exit_code, json.loads(result.output)["exit_code"], point[0]["status"]) == (
+        2,
+        2,
+        "verdict",
+    ), result.output
+
+
+def _verdict_points(otlp: FakeCollector) -> list[str]:
+    """The `status` of every `devops_cli_command_total` point the run recorded."""
+    return [point[0]["status"] for point in otlp.points("devops_cli_command_total")]
+
+
+@pytest.mark.parametrize(
+    ("setup", "code"),
+    [
+        pytest.param(_failing, 1, id="failed-check"),
+        pytest.param(_running, 8, id="pending-check"),
+    ],
+)
+def test_pr_checks_records_the_status_verdict_for_a_failed_or_pending_check(
+    cli: Callable[..., Any],
+    github: _GitHub,
+    otlp: FakeCollector,
+    setup: Callable[[_GitHub], None],
+    code: int,
+) -> None:
+    """`devops pr checks` exits 1 for a failed check and 8 for a pending check. Both are
+    verdicts, so the command metrics record the status `verdict`, not a command error (#9220)."""
+    setup(github)
+    result = cli("pr", "checks", "335", "--repo", _REPO)
+
+    assert (result.exit_code, _verdict_points(otlp)) == (code, ["verdict"]), result.output
+
+
+@pytest.mark.parametrize(
+    ("setup", "code"),
+    [
+        pytest.param(_draft, 2, id="blocker"),
+        pytest.param(_failing, 1, id="failed-check"),
+        pytest.param(_running, 3, id="timeout"),
+    ],
+)
+def test_the_table_monitor_records_the_status_verdict_for_each_non_zero_exit(
+    cli: Callable[..., Any],
+    monitored: _GitHub,
+    otlp: FakeCollector,
+    setup: Callable[[_GitHub], None],
+    code: int,
+) -> None:
+    """The table format of `pr monitor` exits 1 for a failed check, 2 for another blocker and 3
+    on the timeout. Each is a verdict and records the status `verdict` (#9220)."""
+    setup(monitored)
+    exit_code, output = _monitor(cli, "--timeout", "120")
+
+    assert (exit_code, _verdict_points(otlp)) == (code, ["verdict"]), output
+
+
+def test_the_monitor_records_the_status_verdict_for_a_closed_pull_request(
+    cli: Callable[..., Any], monitored: _GitHub, otlp: FakeCollector
+) -> None:
+    """A pull request that closed without a merge gives `pr monitor` the exit code 2 and the
+    status `verdict` (#9220)."""
+    monitored.pull(_pr(state="closed", merged=False))
+    exit_code, output = _monitor(cli, "--timeout", "600")
+
+    assert (exit_code, _verdict_points(otlp)) == (2, ["verdict"]), output
 
 
 def test_monitor_failed_check_hint_names_devops_gh(
