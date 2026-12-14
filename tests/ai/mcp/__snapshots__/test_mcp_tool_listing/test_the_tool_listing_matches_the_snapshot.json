@@ -1163,19 +1163,9 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
-        "interval": {
-          "default": 3.0,
-          "description": "Auto-refresh polling interval in seconds.",
-          "type": "number"
-        },
         "name": {
           "description": "Application name.",
           "type": "string"
-        },
-        "watch": {
-          "default": false,
-          "description": "Watch application status changes live.",
-          "type": "boolean"
         }
       },
       "required": [
@@ -1192,16 +1182,6 @@
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "interval": {
-          "default": 3.0,
-          "description": "Auto-refresh polling interval in seconds.",
-          "type": "number"
-        },
-        "watch": {
-          "default": false,
-          "description": "Watch application status changes live.",
           "type": "boolean"
         }
       },
@@ -3862,11 +3842,6 @@
           "description": "Preview execution plan without mutating external state.",
           "type": "boolean"
         },
-        "follow": {
-          "default": false,
-          "description": "Follow stream or log output in real time.",
-          "type": "boolean"
-        },
         "limit": {
           "default": 100,
           "description": "Max lines for LogQL query",
@@ -3978,18 +3953,6 @@
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "duration": {
-          "default": 30,
-          "description": "Observation window in seconds. It applies only with --follow.",
-          "maximum": 30,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "follow": {
-          "default": false,
-          "description": "Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once.",
           "type": "boolean"
         },
         "json_output": {
@@ -5686,11 +5649,6 @@
           "default": null,
           "description": "Max concurrent workers for parallel review. Through the gateway it is capped at the gateway's backend slots."
         },
-        "debounce_ms": {
-          "default": 500,
-          "description": "Debounce window in milliseconds for filesystem watcher.",
-          "type": "integer"
-        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",
@@ -5792,11 +5750,6 @@
           ],
           "default": null,
           "description": "File(s) or directory(ies) to review."
-        },
-        "watch": {
-          "default": false,
-          "description": "Continuously watch target paths for changes and review only the changed files.",
-          "type": "boolean"
         }
       },
       "type": "object"

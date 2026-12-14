@@ -23,6 +23,7 @@ def test_mcp_tool_schema_and_argv_parsing(
 ) -> None:
     """Walk exposure table, assert schema properties match Click parameters and argv parses."""
     from devops_cli.ai.mcp.generator import (
+        _GLOBALLY_DENIED_PARAM_NAMES,
         _IGNORED_PARAM_NAMES,
         _JSON_PARAM_NAMES,
         _PATH_PARAM_RESTRICTIONS,
@@ -41,6 +42,7 @@ def test_mcp_tool_schema_and_argv_parsing(
         p.name
         for p in click_cmd.params
         if p.name not in _IGNORED_PARAM_NAMES
+        and p.name not in _GLOBALLY_DENIED_PARAM_NAMES
         and not (format_json and p.name in _JSON_PARAM_NAMES)
         and (not restrictions or p.name not in restrictions.get("denied", ()))
         and (not restrictions or p.name in restrictions.get("allowed", {p.name}))

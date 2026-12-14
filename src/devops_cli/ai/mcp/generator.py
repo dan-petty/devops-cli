@@ -26,6 +26,9 @@ from devops_cli.lang import HELP
 from devops_cli.main import _COMMAND_SPECS
 
 _IGNORED_PARAM_NAMES: frozenset[str] = frozenset({"help", "install_completion", "show_completion"})
+# `watch` and `follow` run until a person stops the command, so a tool call that sets one holds
+# the client until the tool timeout and then fails (#9786). The command keeps both options.
+_GLOBALLY_DENIED_PARAM_NAMES: frozenset[str] = frozenset({"watch", "follow"})
 # The most characters of a `repo` option of a GitHub tool. The role endpoints use the same bound
 # (`src/devops_cli/ai/mcp/remote.py`).
 REPO_MAX_LENGTH: Final = 200
@@ -284,8 +287,10 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
     ("valkey", "info"): {"allowed": frozenset({"section"}), "required": frozenset()},
     ("valkey", "get"): {"allowed": frozenset({"key"}), "required": frozenset()},
     ("sandbox", "deploy"): {"denied": frozenset({"env"})},
-    # `watch` runs until Ctrl+C, so a tool call that sets it never returns (#8505).
-    ("k8s", "pods"): {"denied": frozenset({"watch"})},
+    # An option that acts only with `watch` or `follow` does nothing once the option is gone.
+    ("argo", "cd", "applications", "list"): {"denied": frozenset({"interval"})},
+    ("argo", "cd", "applications", "get"): {"denied": frozenset({"interval"})},
+    ("review", "path"): {"denied": frozenset({"debounce_ms"})},
     ("valkey", "flush"): {
         "allowed": frozenset({"all_databases", "dry_run"}),
         "required": frozenset(),
@@ -393,17 +398,13 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "required": frozenset(),
     },
     # No `output`: the command prints the stream, so the model needs no file.
-    # A follow call waits `duration` and then reads for up to 20 s, so 30 s of wait plus the read
-    # stays under the 60 s budget of the row in `CONST_MCP_EXPOSURE_TABLE`. The CLI keeps 1 to 3600.
     ("k8s", "security-stream"): {
         "allowed": frozenset(
             {
                 "namespace",
                 "label",
                 "severity",
-                "duration",
                 "tail",
-                "follow",
                 "simulate",
                 "dry_run",
                 "output_format",
@@ -411,7 +412,6 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
             }
         ),
         "required": frozenset(),
-        "bounds": {"duration": {"ge": 1, "le": 30}},
     },
     # No `cert_path` or `key_path`: the command reads the certificate from its configured store.
     ("k8s", "create-tls-secret"): {
@@ -446,7 +446,6 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
                 "query",
                 "container",
                 "namespace",
-                "follow",
                 "tail",
                 "limit",
                 "since",
@@ -579,7 +578,7 @@ def _introspect_command_parameters(
     restrictions = _PATH_PARAM_RESTRICTIONS.get(path)
     param_bounds = restrictions.get("bounds", {}) if restrictions else {}
     for p in click_cmd.params:
-        if p.name in _IGNORED_PARAM_NAMES:
+        if p.name in _IGNORED_PARAM_NAMES or p.name in _GLOBALLY_DENIED_PARAM_NAMES:
             continue
         if format_json and p.name in _JSON_PARAM_NAMES:
             continue

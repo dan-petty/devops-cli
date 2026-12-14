@@ -166,6 +166,54 @@ async def test_every_published_keyword_is_one_a_refusal_can_describe() -> None:
     )
 
 
+async def test_no_generated_tool_publishes_a_long_running_option() -> None:
+    """`watch` and `follow` run until a person stops the command, so no tool publishes them.
+
+    A call that set one held the client until the tool timeout and then failed (#9786). The
+    options that act only with them leave the schema too, because they would do nothing.
+    """
+    schemas = await published_schemas()
+    long_running = {"watch", "follow"}
+    published = {
+        name
+        for name in (
+            "argo_cd_applications_list",
+            "argo_cd_applications_get",
+            "review_path",
+            "k8s_logs",
+            "k8s_security_stream",
+        )
+        if name in schemas
+    }
+    named = sorted(
+        name for name, schema in schemas.items() if set(schema["properties"]) & long_running
+    )
+    companions = sorted(
+        (name, option)
+        for name, option in (
+            ("argo_cd_applications_list", "interval"),
+            ("argo_cd_applications_get", "interval"),
+            ("review_path", "debounce_ms"),
+            ("k8s_security_stream", "duration"),
+        )
+        if option in schemas[name]["properties"]
+    )
+    kept = sorted(
+        (name, option)
+        for name, option in (
+            ("pr_monitor", "interval"),
+            ("k8s_chaos", "duration"),
+        )
+        if option in schemas[name]["properties"]
+    )
+    assert (len(published), named, companions, kept) == (
+        5,
+        [],
+        [],
+        [("k8s_chaos", "duration"), ("pr_monitor", "interval")],
+    )
+
+
 def test_describe_schema_states_what_a_property_accepts() -> None:
     """Expected types are read from the schema's keywords, never from a rejected value."""
     from devops_cli.ai.mcp.argument_contract import describe_schema

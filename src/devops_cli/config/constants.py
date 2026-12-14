@@ -2762,12 +2762,18 @@ CONST_FULL_RUN_TRIGGER_NAMES: Final[frozenset[str]] = frozenset(
 # profile and the `addopts` value of a normal run, and a test that reads them passes (#5599).
 # `-n 0` comes after `addopts` and overrides their `-n logical`: the replay starts no xdist
 # worker.
+# The replay writes its JUnit report in the `legacy` family. The default family, `xunit2`, holds
+# no property, so `record_property` warns, and the suite turns a warning into an error: a test
+# that passes in a normal run would error at setup on base and on the head (#9786). Both families
+# give a case the same `classname` and `name`, so the replay reads the report as before.
 CONST_FAIL_TO_PASS_PYTEST_FLAGS: Final[tuple[str, ...]] = (
     "-n",
     "0",
     "-p",
     "no:cacheprovider",
     "--continue-on-collection-errors",
+    "-o",
+    "junit_family=legacy",
 )
 CONST_FAIL_TO_PASS_JUNIT_TAG_STATUS: Final[dict[str, str]] = {
     "failure": "failed",

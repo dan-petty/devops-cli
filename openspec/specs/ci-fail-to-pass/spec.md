@@ -156,6 +156,19 @@ The pytest run of the replay SHALL keep the `addopts` of the tree that it runs i
 - **WHEN** the replay runs a test that reads `addopts` and the number of xdist workers, in a project whose `addopts` give `-n 2`
 - **THEN** the test reads the `addopts` of the project and 0 workers, and the JUnit report of the replay gives it as passed
 
+### Requirement: A test that records a JUnit property passes in the replay
+
+The replay SHALL write its JUnit report in a family that holds the property of a test, so a test
+that calls `record_property` passes in the replay when it passes in a normal run. The suite turns
+every warning into an error, and pytest warns that `record_property` records into no `xunit2`
+report, which the default family writes.
+
+#### Scenario: A test records a property
+
+- **WHEN** the replay runs a test that calls `record_property` in a project whose `filterwarnings`
+  turns a warning into an error
+- **THEN** the JUnit report of the replay gives the test as passed and holds its property
+
 ### Requirement: File-level collection error without passing head cases is refused
 `_repaired_and_refused` SHALL refuse a file-level collection error when any head case of that file does not pass or when the head report holds no case for that file.
 

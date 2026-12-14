@@ -3435,8 +3435,7 @@ def test_watching_pods_sends_no_timeout_and_asks_for_bookmarks(cluster: FakeClus
 
 
 def test_k8s_pods_rejects_removed_interval_option(cluster: FakeCluster) -> None:
-    """`devops k8s pods` removes `--interval`, `HELP.k8s.interval`, and its MCP deny entry (#8561)."""
-    from devops_cli.ai.mcp.generator import _PATH_PARAM_RESTRICTIONS
+    """`devops k8s pods` removes `--interval` and `HELP.k8s.interval` (#8561)."""
     from devops_cli.commands.k8s import app as k8s_app
     from devops_cli.lang import HELP
 
@@ -3445,7 +3444,6 @@ def test_k8s_pods_rejects_removed_interval_option(cluster: FakeCluster) -> None:
     assert result.exit_code == 2
     assert "--interval" in result.output
     assert not hasattr(HELP.k8s, "interval")
-    assert "interval" not in _PATH_PARAM_RESTRICTIONS[("k8s", "pods")]["denied"]
 
 
 def test_deploy_stack_creates_empty_history_configmap_before_patching_when_absent(
