@@ -41,7 +41,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "For each stage of a RAG query in the time range: the queries, and the p50, p95 and mean of the duration. total is the whole query, from embedding the query to the ranked results. embedding is the query embedding through the gateway. search is the Qdrant searches, which run at once, so the stage takes as long as the slower search. ranking is the local ranking of the results. Each quantile is its own, so the stages need not add up to total. Queries sent before #975 carry no stage and are left out. Metric: devops_cli_rag_query_duration_ms. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a share or a quantile can come out high or low.",
+      "description": "For each stage of a RAG query in the time range: the queries, and the p50, p95 and mean of the duration. total is the whole query, from embedding the query to the ranked results. embedding is the query embedding through the gateway. search is the Qdrant searches, which run at once, so the stage takes as long as the slower search. ranking is the local ranking of the results. rerank is the gateway cross-encoder. Each quantile is its own, so the stages need not add up to total. Queries sent before #975 carry no stage and are left out. Metric: devops_cli_rag_query_duration_ms. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a share or a quantile can come out high or low.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -108,7 +108,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(histogram_count(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking\"}[$__range]))))",
+          "expr": "round(histogram_count(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range]))))",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -119,7 +119,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking\"}[$__range])))",
+          "expr": "histogram_quantile(0.5, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -130,7 +130,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking\"}[$__range])))",
+          "expr": "histogram_quantile(0.95, sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
           "refId": "C",
           "instant": true,
           "range": false,
@@ -141,7 +141,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_avg(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking\"}[$__range])))",
+          "expr": "histogram_avg(sum by (stage) (increase(devops_cli_rag_query_duration_ms{job=~\"$job\",stage=~\"total|embedding|search|ranking|rerank\"}[$__range])))",
           "refId": "D",
           "instant": true,
           "range": false,

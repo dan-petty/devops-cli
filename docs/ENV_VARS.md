@@ -20,6 +20,8 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_AI_OLLAMA_URLS` | `ai.ollama_urls` | No | Ollama service URLs (comma-separated) |
 | `DEVOPS_CLI_AI_PROVIDER` | `ai.provider` | No | AI provider (ollama \| claude \| copilot \| openai) |
 | `DEVOPS_CLI_AI_RAG_ENABLED` | `ai.rag.enabled` | No | Retrieve related code and documents from the Qdrant index for AI tasks |
+| `DEVOPS_CLI_AI_RAG_RERANK_CANDIDATES` | `ai.rag.rerank_candidates` | No | Maximum number of fused RAG candidates sent to the gateway cross-encoder reranker |
+| `DEVOPS_CLI_AI_RAG_RERANK_MODEL` | `ai.rag.rerank_model` | No | Cross-encoder model name sent to the AI gateway /v1/rerank endpoint |
 | `DEVOPS_CLI_AI_RAG_TOP_K` | `ai.rag.top_k` | No | Number of results that a RAG retrieval returns |
 | `DEVOPS_CLI_AI_REASONING_EFFORT` | `ai.reasoning_effort` | No | AI reasoning effort level (none, minimal, low, medium, high, xhigh or max) |
 | `DEVOPS_CLI_AI_REFERENCE_EMBEDDING_MODEL` | `ai.reference_embedding_model` | No | Hosted embedding model whose genai-prices price values the local embedding tokens in the AI spend reports |

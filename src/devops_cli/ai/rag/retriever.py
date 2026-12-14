@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from devops_cli.ai.personas import Persona
 from devops_cli.ai.rag.embeddings import EmbedderProtocol, EmbeddingsError
 from devops_cli.ai.rag.models import CodeChunk, RAGContext, SearchResult
+from devops_cli.ai.rag.reranker import GatewayReranker
 from devops_cli.ai.rag.scope import task_repository
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import DEFAULT_RAG_MAX_CHARS, DEFAULT_RAG_MAX_CHUNKS_PER_FILE
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.telemetry import trace_span
-from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, emit
+from devops_cli.telemetry.instruments import RAG_QUERY_DURATION, RAG_RERANK_TOTAL, emit
 
 logger = logging.getLogger(__name__)
 
@@ -304,6 +305,9 @@ class SemanticRetriever:
         self.embedder = embedder
         self.collection = collection
         self.default_top_k = default_top_k
+        self.reranker: GatewayReranker | None = (
+            GatewayReranker(embedder) if getattr(embedder, "is_gateway", False) is True else None
+        )
 
     def _verify_collection_for_search(self) -> None:
         """Verify once per process that the points of the collection match the query model."""
@@ -374,11 +378,12 @@ class SemanticRetriever:
             search_span.set_attribute("rag.hybrid", hybrid)
 
             self._verify_collection_for_search()
+            fetch_limit = max(k, self.reranker.max_candidates) if self.reranker is not None else k
             with _timed_stage("search"):
                 raw_results: list[dict[str, Any]] = self.qdrant.search_points(
                     self.collection,
                     query_vec,
-                    limit=k,
+                    limit=fetch_limit,
                     filter_payload=active_filter,
                     query_text=query if hybrid else None,
                     prefetch_limit=CONST_RAG_PREFETCH_LIMIT,
@@ -388,6 +393,13 @@ class SemanticRetriever:
 
             with _timed_stage("ranking"):
                 results = _project_search_results(raw_results)
+
+            if self.reranker is not None and results:
+                rerank_start = time.perf_counter()
+                results, rerank_outcome = self.reranker.rerank(query, results, top_k=k)
+                _observe_stage("rerank", rerank_start, rerank_outcome)
+                emit(RAG_RERANK_TOTAL, 1, {"outcome": rerank_outcome})
+                search_span.set_attribute("rag.rerank_outcome", rerank_outcome)
 
             search_span.set_attribute("rag.results_count", len(results))
             if results:

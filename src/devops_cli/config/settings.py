@@ -123,6 +123,8 @@ from devops_cli.config.defaults import (
     DEFAULT_RAG_CHUNK_SIZE,
     DEFAULT_RAG_DATA_DIR,
     DEFAULT_RAG_EMBEDDING_MODEL,
+    DEFAULT_RAG_RERANK_CANDIDATES,
+    DEFAULT_RAG_RERANK_MODEL,
     DEFAULT_RAG_TOP_K,
     DEFAULT_REPOS_BASE_DIR,
     DEFAULT_RESEARCH_JUDGE_DAILY_TOKEN_LIMIT,
@@ -817,6 +819,15 @@ class AIRAGConfig(BaseModel):
         description="Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks",
         default=DEFAULT_RAG_CHUNK_OVERLAP,
         ge=0,
+    )
+    rerank_model: Annotated[str, Variable()] = Field(
+        description="Cross-encoder model name sent to the AI gateway /v1/rerank endpoint",
+        default=DEFAULT_RAG_RERANK_MODEL,
+    )
+    rerank_candidates: Annotated[int, Variable()] = Field(
+        description="Maximum number of fused RAG candidates sent to the gateway cross-encoder reranker",
+        default=DEFAULT_RAG_RERANK_CANDIDATES,
+        gt=0,
     )
 
 

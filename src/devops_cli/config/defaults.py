@@ -302,6 +302,10 @@ DEFAULT_VALKEY_EMBEDDING_TTL_SECONDS: int = 604800  # 7 days TTL for cached chun
 DEFAULT_RAG_TOP_K: int = 5
 DEFAULT_RAG_CHUNK_SIZE: int = 2400
 DEFAULT_RAG_CHUNK_OVERLAP: int = 240
+DEFAULT_RAG_RERANK_MODEL: Final[str] = "Alibaba-NLP/gte-reranker-modernbert-base"
+DEFAULT_RAG_RERANK_CANDIDATES: Final[int] = 50
+# Read timeout for gateway /v1/rerank requests, kept below DEFAULT_RAG_EMBEDDING_TIMEOUT (#4972).
+DEFAULT_RAG_RERANK_TIMEOUT: Final[float] = 5.0
 DEFAULT_RAG_CACHE_DIR = DEFAULT_RAG_DATA_DIR
 
 # ── Tracing & Telemetry Defaults ──────────────────────────────────────────────
