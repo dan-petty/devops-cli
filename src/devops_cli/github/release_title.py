@@ -106,10 +106,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--title", required=True)
     parser.add_argument("--files", required=True, type=Path)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path(RELEASE_CONFIG_PATH),
+        help=f"Config file (default: {RELEASE_CONFIG_PATH}).",
+    )
     args = parser.parse_args(argv)
-    from devops_cli.core.repo import find_repo_root
-
-    config = json.loads((find_repo_root() / RELEASE_CONFIG_PATH).read_text(encoding="utf-8"))
+    config = json.loads(args.config.read_text(encoding="utf-8"))
     paths = [
         line.strip() for line in args.files.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
@@ -117,6 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if problem is not None:
         print(f"::error::{problem}")
         return 1
+    print("OK: title type ships a release.")
     return 0
 
 
