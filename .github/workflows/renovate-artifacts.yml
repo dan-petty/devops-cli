@@ -1,0 +1,48 @@
+name: Renovate Artifacts
+
+# Scans open dan-petty-renovate[bot] pull requests every 6 hours for failed `renovate/artifacts`
+# `uv.lock` checks and files or links a `fix(deps)` roadmap candidate (#8847).
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: renovate-artifacts
+  cancel-in-progress: false
+
+env:
+  DO_NOT_TRACK: "1"
+  UV_MANAGED_PYTHON: "1"
+
+jobs:
+  renovate-artifacts:
+    name: Intake Failed Renovate uv.lock Checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      issues: write
+      pull-requests: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up uv toolchain
+        uses: ./.github/actions/setup-toolchain
+        with:
+          cache-suffix: renovate-artifacts
+          save-uv-cache: "false"
+          compile-bytecode: "false"
+          tooling-cache-paths: ""
+
+      - name: Inspect failed Renovate uv.lock pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: uv run devops roadmap renovate-artifacts --repo "$GITHUB_REPOSITORY"

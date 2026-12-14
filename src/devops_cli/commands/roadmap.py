@@ -45,6 +45,7 @@ from devops_cli.commands.roadmap_jobs import (
     intake_cmd,
     pause_cmd,
     refine_cmd,
+    renovate_artifacts_cmd,
     repair_cmd,
     resolve_cmd,
     resume_cmd,
@@ -80,6 +81,7 @@ app.command("inbox", help=HELP.roadmap.inbox)(inbox_cmd)
 app.command("registries", help=HELP.roadmap.registries)(registries_cmd)
 app.command("repair", help=HELP.roadmap.repair)(repair_cmd)
 app.command("finding-issues", help=HELP.roadmap.finding_issues)(finding_issues_cmd)
+app.command("renovate-artifacts", help=HELP.roadmap.renovate_artifacts)(renovate_artifacts_cmd)
 app.command("pause", help=HELP.roadmap.pause)(pause_cmd)
 app.command("resume", help=HELP.roadmap.resume)(resume_cmd)
 app.command("halt", help=HELP.roadmap.halt)(halt_cmd)
