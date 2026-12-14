@@ -9,9 +9,9 @@
 
 ## 2. Dispatcher cancellation and slot
 
-- [ ] 2.1 Write the failing tests in `tests/ai/mcp/test_dispatcher_cancellation.py` named `stopped_call`, `normal_child`, `default_probe` and `timeout_slot`, with a small `ProcessRunner` fake whose `run` records the request and calls `cancel_probe`; update `tests/ai/mcp/test_mcp_dispatcher.py` so `slot_back` gives the second call `timeout=1`, and add `no_time_left`.
+- [ ] 2.1 Write the failing tests in `tests/ai/mcp/test_dispatcher_cancellation.py` named `stopped_call`, `normal_child`, `default_probe` and `timeout_slot`, with a small `ProcessRunner` fake whose `run` records the request and then answers, raises `TimeoutExpired`, or calls `cancel_probe` until it raises (`stopped_call` runs the dispatch in an AnyIO worker thread with `anyio.to_thread.run_sync` and cancels its task; `default_probe` calls the probe from a plain thread); update `tests/ai/mcp/test_mcp_dispatcher.py` so `slot_back` gives the second call `timeout=1`, and add `no_time_left`.
   - Verification: `$ uv run pytest -q -n 4 tests/ai/mcp/test_dispatcher_cancellation.py tests/ai/mcp/test_mcp_dispatcher.py`
-- [ ] 2.2 Add `_check_cancelled`, pass `cancel_probe` to `run_subprocess`, return exit code 124 with the no-slot text when `remaining <= 0`, and keep the timeout and `OSError` handling in `src/devops_cli/ai/mcp/dispatcher.py`.
+- [ ] 2.2 Add `_check_cancelled`, pass `cancel_probe` to `run_subprocess`, return exit code 124 with the no-slot text when a call that waited for its slot (`wait_start` is not None) has `remaining <= 0` (a call that found a free slot at once keeps the whole timeout), and keep the timeout and `OSError` handling in `src/devops_cli/ai/mcp/dispatcher.py`.
   - Verification: `$ uv run pytest -q -n 4 tests/ai/mcp/test_dispatcher_cancellation.py tests/ai/mcp/test_mcp_dispatcher.py`
 
 ## 3. Streamable-http options and event-stream sessions

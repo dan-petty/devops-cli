@@ -14,11 +14,11 @@ The dispatcher SHALL run each tool call as one child process: the Python interpr
 - **THEN** The dispatch returns exit code 0 and the text `Success`.
 
 #### Scenario: A normal child keeps its result
-- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k normal_child` dispatches a call whose child exits with code 7 and writes `out` to stdout and `err` to stderr
-- **THEN** the dispatch returns exit code 7, a text that holds `out` and `err`, and the slot is free.
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k normal_child` dispatches a call over a runner fake that answers exit code 7, `out` on stdout and `err` on stderr, and then dispatches a second call on the same one slot with a timeout of 5 s
+- **THEN** the first dispatch returns exit code 7 and a text that holds `out` and `err`, and the second dispatch returns the answer of the fake.
 
 ### Requirement: The wait for a slot counts against the timeout of the call
-The dispatcher SHALL wait for a free slot for at most the timeout of the call, and SHALL give the child only the part of the timeout that the wait left. When no slot is free within the timeout, or the wait leaves no time, the call SHALL start no child and SHALL return exit code 124 and a message that names the command.
+The dispatcher SHALL wait for a free slot for at most the timeout of the call, and SHALL give the child only the part of the timeout that the wait left. When no slot is free within the timeout, or a call that had to wait for its slot finds no time left, the call SHALL start no child and SHALL return exit code 124 and a message that names the command. A call that finds a free slot at once SHALL give its child the whole timeout.
 
 #### Scenario: No free slot
 - **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_dispatcher.py -k no_free_slot` dispatches a slow command on a dispatcher with one slot, and then a second command with a timeout of 0 s
@@ -54,11 +54,11 @@ The dispatcher SHALL wait for a free slot for at most the timeout of the call, a
 ## ADDED Requirements
 
 ### Requirement: A cancelled call stops its child and frees its slot
-The dispatcher SHALL pass a cancellation probe to the process runner. When a client stops a running call, the probe SHALL raise, the process runner SHALL stop the child process tree, the dispatch SHALL re-raise the cancellation, and the dispatcher SHALL release the slot.
+The dispatcher SHALL pass a cancellation probe to the process runner. When a client stops a running call, the probe SHALL raise, the dispatch SHALL re-raise the error, and the dispatcher SHALL release the slot. The process runner stops the child process tree (see `process-seam`).
 
 #### Scenario: A stopped call
-- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k stopped_call` dispatches a call whose cancellation probe raises while its child runs
-- **THEN** the child ends, the dispatch raises the cancellation, and a second dispatch gets the slot with a timeout of 5 s and returns its child result.
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k stopped_call` dispatches a call on one slot from an AnyIO worker thread (`anyio.to_thread.run_sync`) over a runner fake whose `run` calls the `cancel_probe` that it receives until the probe raises, and cancels the task of that thread, and then dispatches a second call with a timeout of 5 s
+- **THEN** the runner fake received a `cancel_probe`, the first dispatch raised the error of the probe, and the second dispatch returns the answer of the fake.
 
 ### Requirement: The default cancellation probe
 The default cancellation probe SHALL call `anyio.from_thread.check_cancelled()` and SHALL treat the `RuntimeError` that the call raises outside an AnyIO worker thread as no cancellation.
@@ -68,8 +68,8 @@ The default cancellation probe SHALL call `anyio.from_thread.check_cancelled()` 
 - **THEN** the probe returns and raises no `RuntimeError`.
 
 ### Requirement: A timeout keeps its stop and its slot
-The dispatcher SHALL keep its timeout stop and SHALL release the slot after a timeout.
+The dispatcher SHALL return exit code 124 for a child that the runner reports as timed out, and SHALL release the slot.
 
 #### Scenario: A child that outlives its timeout
-- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k timeout_slot` dispatches a child that sleeps past a 1 s timeout
-- **THEN** the dispatcher returns exit code 124, the child ends, and the next dispatch gets the slot with a timeout of 5 s.
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_dispatcher_cancellation.py -k timeout_slot` dispatches a call with a timeout of 1 s over a runner fake that raises `subprocess.TimeoutExpired`, and then dispatches a second call on the same one slot with a timeout of 5 s
+- **THEN** the first dispatch returns exit code 124 and `Command timed out after 1 seconds`, and the second dispatch returns the answer of the fake.

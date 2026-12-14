@@ -59,9 +59,9 @@ def _check_cancelled() -> None:
 
 ### The dispatcher passes the probe and returns 124 when no time is left
 
-`SubprocessDispatcher._run_child` passes `cancel_probe=_check_cancelled`. The `finally` of `dispatch` releases the slot after a cancellation, a timeout or a normal result. When the slot wait ends and `remaining <= 0`, `dispatch` logs the no-slot warning and returns exit code 124 with the no-slot text; it starts no child.
+`SubprocessDispatcher._run_child` passes `cancel_probe=_check_cancelled`. The `finally` of `dispatch` releases the slot after a cancellation, a timeout or a normal result. A call that found a free slot at once has no `wait_start`; its child gets the whole timeout, even when the timeout is 0. Only a call that waited for its slot (`wait_start` is not None) computes `remaining`; when `remaining <= 0`, `dispatch` logs the no-slot warning and returns exit code 124 with the no-slot text, and starts no child.
 
-`tests/ai/mcp/test_dispatcher_cancellation.py` installs a small `ProcessRunner` fake with `set_process_runner`. Its `run` records the request, calls `cancel_probe` and raises the probe's error. The test does not start a real child; the `cancel_probe` test in `tests/core/test_process_contract.py` proves the real child stop. `docs/TESTING.md` keeps real child processes in that contract suite, and ADR 0051 names it as the proof of the tree stop, so the real-child case lives there and no new test file starts a child. `ProcessFake.run` accepts the same keyword and calls the probe once, so the contract suite holds both runners. The test floor calls `reset_process_runner` at teardown.
+`tests/ai/mcp/test_dispatcher_cancellation.py` installs a small `ProcessRunner` fake with `set_process_runner`. Its `run` records the request, then answers, raises `TimeoutExpired`, or calls `cancel_probe` until it raises, as the test needs. The `stopped_call` test runs the dispatch in an AnyIO worker thread and cancels its task, so the default probe raises with no patch. The test does not start a real child, and no scenario of `mcp-dispatch` claims that a child ends; the `cancel_probe` test in `tests/core/test_process_contract.py` proves the real child stop. `docs/TESTING.md` keeps real child processes in that contract suite, and ADR 0051 names it as the proof of the tree stop, so the real-child case lives there and no new test file starts a child. `ProcessFake.run` accepts the same keyword and calls the probe once, so the contract suite holds both runners. The test floor calls `reset_process_runner` at teardown.
 
 ### Turn both streamable-http options off
 
@@ -89,7 +89,7 @@ Add to `src/devops_cli/ai/mcp/server.py`:
 
 ### The failed-child test uses a 1 s timeout
 
-`ProcessFake.run` reads `timeout=0` as no limit, but the real `communicate(timeout=0)` raises `TimeoutExpired` at once. The failed-child test (`test_a_call_whose_child_fails_gives_its_slot_back`) and its `mcp-dispatch` scenario use `timeout=1`. The no-slot test keeps `timeout=0`, because it checks the wait and starts no child.
+`ProcessFake.run` reads `timeout=0` as no limit, but the real `communicate(timeout=0)` raises `TimeoutExpired` at once. The failed-child test (`test_a_call_whose_child_fails_gives_its_slot_back`) and its `mcp-dispatch` scenario use `timeout=1` for the second call, so the test does not rely on that fake reading. That call finds a free slot, so it never returns 124 for lack of time. The no-slot test keeps `timeout=0` for its second call, because the slot is busy and `acquire(timeout=0)` fails at once.
 
 ## Rejected alternatives
 
