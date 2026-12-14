@@ -408,12 +408,12 @@ also_copy = [
 ]
 
 [tool.uv]
-# uv has no setting that reports an OSV lookup error as a warning or lengthens its retry, so an
-# already-synced `uv run` aborts before its program starts when api.osv.dev does not resolve. The
-# check therefore runs where a package can arrive: an install step sets UV_MALWARE_CHECK=1, and a
-# check hook and an interactive shell set it to 0 (#4881). The setting turns off the experimental
-# warnings of `uv audit`, `uv check` and the malware check. `UV_MALWARE_CHECK=1` turns the check on,
-# and `UV_MALWARE_CHECK=0` turns it off.
+# uv has no setting that reports an OSV lookup error as a warning or lengthens its retry
+# (https://github.com/astral-sh/uv/issues/23537), so an already-synced `uv run` aborts before its
+# program starts when api.osv.dev does not resolve. The check therefore runs where a package can
+# arrive: an install step sets UV_MALWARE_CHECK=1, and a check hook and an interactive shell set it
+# to 0 (#4881). The setting turns off the experimental warnings of `uv audit`, `uv check` and the
+# malware check. `UV_MALWARE_CHECK=1` turns the check on, and `UV_MALWARE_CHECK=0` turns it off.
 preview-features = ["malware-check", "check-command", "audit-command"]
 
 [tool.ty.environment]
