@@ -11,8 +11,10 @@ from typing import Any
 from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
-    REPORT_JS_REL_PATH,
+    UI_CSS_REL_PATH,
+    UI_JS_REL_PATH,
     bucket_asset_base,
+    shared_assets,
     stage_local_assets,
 )
 from devops_cli.roadmap.project_review.cicd import (
@@ -106,8 +108,16 @@ def test_bucket_asset_base_and_local_staging(tmp_path: Path) -> None:
 
     staged = stage_local_assets(tmp_path)
     assert (tmp_path / "assets" / CHART_JS_REL_PATH).is_file()
-    assert (tmp_path / "assets" / REPORT_JS_REL_PATH).is_file()
-    assert len(staged) == 2
+    assert (tmp_path / "assets" / UI_CSS_REL_PATH).is_file()
+    assert (tmp_path / "assets" / UI_JS_REL_PATH).is_file()
+    assert len(staged) == 3
+
+    # Strict CSP (script-src 'self', zero eval / new Function) and pre-commit <= 500 KiB guard.
+    for asset in shared_assets():
+        raw = asset.local_path.read_text(encoding="utf-8")
+        assert asset.local_path.stat().st_size < 500 * 1024
+        assert "eval(" not in raw
+        assert "new Function(" not in raw
 
 
 def test_summarize_ci_runs_computes_window_and_historical_baseline() -> None:
@@ -453,8 +463,11 @@ def test_render_review_page_includes_chartjs_sre_cicd_work_breakdown_and_grouped
     history = build_review_history(w2, current.facts, current.sre, [prior])
     html_text = render_review_page(current, asset_base="../../../../assets", history=history)
 
+    assert f'href="../../../../assets/{UI_CSS_REL_PATH}"' in html_text
     assert f'src="../../../../assets/{CHART_JS_REL_PATH}"' in html_text
-    assert f'src="../../../../assets/{REPORT_JS_REL_PATH}"' in html_text
+    assert f'src="../../../../assets/{UI_JS_REL_PATH}"' in html_text
+    assert 'id="devops-ui-root" data-ui-mode="review"' in html_text
+    assert 'id="review-page-data"' in html_text
     assert '<meta name="color-scheme" content="light dark">' in html_text
     assert "+120 / \u221230 (4 files)" in html_text
     assert '{"all":' not in html_text
@@ -486,14 +499,17 @@ def test_render_review_page_includes_chartjs_sre_cicd_work_breakdown_and_grouped
     assert (tmp_path / "offline" / "assets" / CHART_JS_REL_PATH) in written
 
 
-def test_store_indexes_render_human_directory_with_design_tokens() -> None:
-    """Bucket root and project-review index pages render token-styled grouped navigation."""
+def test_store_indexes_render_human_directory_with_hummingbird_vue_bundle() -> None:
+    """Bucket root and project-review index pages load the shared Hummingbird + Vue bundle."""
     bucket_html = render_bucket_index_html(
         "reports",
         [BucketKindEntry(kind="project-review", prefix="project-review/", object_count=10)],
     ).decode("utf-8")
     assert "Project reviews" in bucket_html
-    assert "--color-bg" in bucket_html
+    assert f'href="assets/{UI_CSS_REL_PATH}"' in bucket_html
+    assert f'src="assets/{UI_JS_REL_PATH}"' in bucket_html
+    assert 'id="devops-ui-root" data-ui-mode="index"' in bucket_html
+    assert 'id="store-index-data"' in bucket_html
     assert '<meta name="color-scheme" content="light dark">' in bucket_html
 
     spec = resolve_content_kind("project-review")
@@ -508,7 +524,17 @@ def test_store_indexes_render_human_directory_with_design_tokens() -> None:
     assert "acme/app" in kind_html
     assert "2026-W46" in kind_html
     assert "All stored objects (3)" in kind_html
-    assert "--color-bg" in kind_html
+    assert f'href="../assets/{UI_CSS_REL_PATH}"' in kind_html
+    assert f'src="../assets/{UI_JS_REL_PATH}"' in kind_html
+    match = re.search(
+        r'<script id="store-index-data" type="application/json">(.*?)</script>',
+        kind_html,
+        re.S,
+    )
+    assert match is not None
+    index_payload = json.loads(match.group(1))
+    assert index_payload["view"] == "project-review-kind"
+    assert index_payload["repos"][0]["repo"] == "acme/app"
 
 
 def test_collect_ci_cd_fetches_pages_handles_errors_and_cancelled_runs() -> None:

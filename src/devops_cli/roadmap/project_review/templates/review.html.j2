@@ -19,44 +19,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{{ title }}</title>
+  <link rel="stylesheet" href="{{ ui_css_src }}">
   <style>
-{{ css | safe }}
-
 .report-frame {
-  padding-inline: max(var(--size-gutter), env(safe-area-inset-left))
-    max(var(--size-gutter), env(safe-area-inset-right));
-}
-
-details.figure-table {
-  margin-top: var(--space-2);
-}
-
-details.figure-table summary {
-  cursor: pointer;
-  color: var(--color-fg-muted);
-  font-family: var(--font-family-sans);
-  font-size: var(--font-size-sm);
+  padding-inline: max(1rem, env(safe-area-inset-left))
+    max(1rem, env(safe-area-inset-right));
 }
   </style>
 </head>
 <body>
-  <main class="report-frame">
+  <div id="devops-ui-root" data-ui-mode="review">
+  <main class="report-frame mx-auto max-w-6xl py-8">
     <div class="report-content report-content--wide">
-      <header class="report-topbar">
-        <nav class="breadcrumb" aria-label="Breadcrumb">
+      <header class="report-topbar mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-4">
+        <nav aria-label="Breadcrumb">
+          <ol class="breadcrumb mb-0">
           {% for crumb in breadcrumbs %}
-            {% if not loop.first %}<span aria-hidden="true">/</span>{% endif %}
             {% if crumb.href %}
-              <a href="{{ crumb.href }}">{{ crumb.label }}</a>
+              <li class="breadcrumb-item"><a href="{{ crumb.href }}">{{ crumb.label }}</a></li>
             {% else %}
-              <span aria-current="page">{{ crumb.label }}</span>
+              <li class="breadcrumb-item active" aria-current="page">{{ crumb.label }}</li>
             {% endif %}
           {% endfor %}
+          </ol>
         </nav>
-        <div class="theme-switcher" role="group" aria-label="Color theme">
-          <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true">System</button>
-          <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Light</button>
-          <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Dark</button>
+        <div id="devops-theme-switcher" class="theme-switcher btn-group btn-group-sm" role="group" aria-label="Color theme">
+          <button type="button" class="btn btn-primary" data-theme-choice="system" aria-pressed="true">System</button>
+          <button type="button" class="btn btn-outline-secondary" data-theme-choice="light" aria-pressed="false">Light</button>
+          <button type="button" class="btn btn-outline-secondary" data-theme-choice="dark" aria-pressed="false">Dark</button>
         </div>
       </header>
 
@@ -82,15 +72,19 @@ details.figure-table summary {
         <a href="#method-and-data">Coverage &amp; method</a>
       </nav>
 
-      <section class="report-summary" aria-label="Executive summary">
-        <p>{{ summary }}</p>
+      <section class="report-summary card mb-4" aria-label="Executive summary">
+        <div class="card-body p-4">
+          <p class="m-0 text-sm leading-relaxed">{{ summary }}</p>
+        </div>
       </section>
 
       {% if narrative_paragraphs %}
-      <section class="report-narrative" aria-label="Narrative">
-        {% for para in narrative_paragraphs %}
-        <p>{{ para }}</p>
-        {% endfor %}
+      <section class="report-narrative mb-6" aria-label="Narrative">
+        <div id="devops-openui-slot">
+          {% for para in narrative_paragraphs %}
+          <div class="card mb-2"><div class="card-body p-4"><p class="m-0 text-sm leading-relaxed">{{ para }}</p></div></div>
+          {% endfor %}
+        </div>
       </section>
       {% endif %}
 
@@ -385,6 +379,7 @@ details.figure-table summary {
         </div>
         {% endif %}
 
+        <div id="devops-work-breakdown-app">
         <h3>3.1 Releases</h3>
         {% if work.releases %}
         <p class="table-caption" id="table-work-releases">Table 3-1. Releases shipped in {{ window.id }}.</p>
@@ -509,6 +504,7 @@ details.figure-table summary {
         {% else %}
         <p class="empty-state">No issues or merged pull requests were recorded during {{ window.id }}.</p>
         {% endif %}
+        </div>
       </section>
 
       {# ── 4. Metrics & historical trends ───────────────────────────────────── #}
@@ -751,9 +747,11 @@ details.figure-table summary {
       </section>
     </div>
   </main>
+  </div>
 
+  <script id="review-page-data" type="application/json">{{ page_data_json | safe }}</script>
   <script id="review-charts-data" type="application/json">{{ charts_json | safe }}</script>
   <script defer src="{{ chart_js_src }}"></script>
-  <script defer src="{{ report_js_src }}"></script>
+  <script defer src="{{ ui_js_src }}"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""Shared web asset helpers for project review HTML pages and cluster file share publishing."""
+"""Shared Vue 3, Hummingbird, OpenUI, and Chart.js asset helpers for cluster publishing (ADR 0075)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from typing import Final
 CHART_JS_VERSION: Final[str] = "4.6.3"
 ASSETS_DIR: Final[Path] = Path(__file__).with_name("assets")
 CHART_JS_REL_PATH: Final[str] = f"vendor/chart.js/{CHART_JS_VERSION}/chart.umd.min.js"
-REPORT_JS_REL_PATH: Final[str] = "project-review/report.js"
+UI_CSS_REL_PATH: Final[str] = "ui/devops-ui.css"
+UI_JS_REL_PATH: Final[str] = "ui/devops-ui.iife.js"
 
 
 @dataclass(frozen=True)
@@ -22,15 +23,19 @@ class SharedAsset:
 
 
 def shared_assets() -> tuple[SharedAsset, ...]:
-    """Return the packaged Chart.js and report runtime assets in deterministic upload order."""
+    """Return the packaged Chart.js and Vue + Hummingbird + OpenUI assets in deterministic order."""
     return (
         SharedAsset(
             rel_key=CHART_JS_REL_PATH,
             local_path=ASSETS_DIR / "vendor" / "chart.umd.min.js",
         ),
         SharedAsset(
-            rel_key=REPORT_JS_REL_PATH,
-            local_path=ASSETS_DIR / "report.js",
+            rel_key=UI_CSS_REL_PATH,
+            local_path=ASSETS_DIR / "ui" / "devops-ui.css",
+        ),
+        SharedAsset(
+            rel_key=UI_JS_REL_PATH,
+            local_path=ASSETS_DIR / "ui" / "devops-ui.iife.js",
         ),
     )
 
@@ -50,7 +55,7 @@ def bucket_asset_base(page_key: str) -> str:
 
 
 def stage_local_assets(folder: Path, *, asset_dir_name: str = "assets") -> list[Path]:
-    """Copy packaged Chart.js and report runtime assets into `<folder>/<asset_dir_name>/`."""
+    """Copy packaged Chart.js and Vue + Hummingbird + OpenUI assets into `<folder>/<asset_dir_name>/`."""
     written: list[Path] = []
     root = folder / asset_dir_name
     for asset in shared_assets():

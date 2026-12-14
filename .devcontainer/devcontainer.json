@@ -36,7 +36,8 @@
         "rust-lang.rust-analyzer",
         "firefox-devtools.vscode-firefox-debug",
         "kilocode.Kilo-Code",
-        "saoudrizwan.claude-dev"
+        "saoudrizwan.claude-dev",
+        "Vue.volar"
       ],
       "settings": {
         "telemetry.telemetryLevel": "off",
@@ -91,7 +92,8 @@
         "rust-lang.rust-analyzer",
         "firefox-devtools.vscode-firefox-debug",
         "kilocode.Kilo-Code",
-        "saoudrizwan.claude-dev"
+        "saoudrizwan.claude-dev",
+        "Vue.volar"
       ],
       "settings": {
         "telemetry.telemetryLevel": "off",

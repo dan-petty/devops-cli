@@ -1,0 +1,258 @@
+import { resolveChartPalette, type ChartPalette } from "./theme";
+
+export interface ChartDatasetSpec {
+  label: string;
+  data: Array<number | null>;
+  color?: string;
+  colors?: string[];
+  fill?: boolean;
+}
+
+export interface ChartReferenceLineSpec {
+  axis?: "x" | "y";
+  value: number;
+  label?: string;
+  color?: string;
+}
+
+export interface ChartSpec {
+  id: string;
+  kind?: "bar" | "horizontal-bar" | "line" | "doughnut";
+  title?: string;
+  caption?: string;
+  unit?: string;
+  valueTitle?: string;
+  suggestedMax?: number;
+  labels: string[];
+  datasets: ChartDatasetSpec[];
+  referenceLines?: ChartReferenceLineSpec[];
+}
+
+declare global {
+  interface Window {
+    Chart?: any;
+  }
+}
+
+const DEFAULT_KEYS = ["cat1", "cat2", "cat3", "cat4", "cat5", "cat6"];
+
+function pickColor(palette: ChartPalette, key: string | undefined, idx: number): string {
+  const k = key || DEFAULT_KEYS[idx % DEFAULT_KEYS.length];
+  return palette.colors[k] || palette.colors.accent;
+}
+
+function withAlpha(color: string, alpha: number): string {
+  if (!color) return `rgba(59, 130, 246, ${alpha})`;
+  if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
+    let hex = color.slice(1);
+    if (hex.length === 3) {
+      hex = hex
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    }
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  const match = color.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+  if (match) {
+    return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+  }
+  return color;
+}
+
+export function formatChartValue(value: number | null | undefined, unit?: string): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "-";
+  if (unit === "%") return `${Number(value).toFixed(1)}%`;
+  if (unit === "s") {
+    if (value < 60) return `${Math.round(value)} s`;
+    if (value < 3600) {
+      const m = Math.floor(value / 60);
+      const s = Math.round(value % 60);
+      return `${m}m ${String(s).padStart(2, "0")}s`;
+    }
+    return `${(value / 3600).toFixed(1)} h`;
+  }
+  if (unit === "pp") return `${value >= 0 ? "+" : ""}${Number(value).toFixed(1)} pp`;
+  return unit ? `${Number(value).toLocaleString()} ${unit}` : Number(value).toLocaleString();
+}
+
+function referenceLinesPlugin(palette: ChartPalette) {
+  return {
+    id: "devopsReferenceLines",
+    afterDatasetsDraw(chart: any) {
+      const refs: ChartReferenceLineSpec[] =
+        chart.options?.plugins?.devopsReferenceLines?.lines || [];
+      if (!refs.length) return;
+      const { ctx, chartArea, scales } = chart;
+      if (!chartArea) return;
+      ctx.save();
+      ctx.font = `600 11px ${palette.sans}`;
+      for (const ref of refs) {
+        const axisKey = ref.axis === "x" ? "x" : "y";
+        const scale = scales[axisKey];
+        if (!scale) continue;
+        const px = scale.getPixelForValue(ref.value);
+        if (!Number.isFinite(px)) continue;
+        const stroke = pickColor(palette, ref.color || "muted", 0);
+        ctx.strokeStyle = stroke;
+        ctx.fillStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        if (axisKey === "y") {
+          if (px < chartArea.top || px > chartArea.bottom) continue;
+          ctx.moveTo(chartArea.left, px);
+          ctx.lineTo(chartArea.right, px);
+        } else {
+          if (px < chartArea.left || px > chartArea.right) continue;
+          ctx.moveTo(px, chartArea.top);
+          ctx.lineTo(px, chartArea.bottom);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (ref.label) {
+          ctx.textBaseline = "bottom";
+          if (axisKey === "y") {
+            ctx.textAlign = "right";
+            ctx.fillText(ref.label, chartArea.right - 4, Math.max(chartArea.top + 12, px - 3));
+          } else {
+            ctx.textAlign = "left";
+            ctx.fillText(ref.label, px + 4, chartArea.top + 12);
+          }
+        }
+      }
+      ctx.restore();
+    },
+  };
+}
+
+export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): any | null {
+  const ChartCtor = window.Chart;
+  if (!ChartCtor) return null;
+
+  const palette = resolveChartPalette();
+  const isHorizontal = spec.kind === "horizontal-bar";
+  const isDoughnut = spec.kind === "doughnut";
+  const isLine = spec.kind === "line";
+  const chartType = isHorizontal ? "bar" : spec.kind || "bar";
+
+  const datasets = (spec.datasets || []).map((ds, idx) => {
+    const baseColor = pickColor(palette, ds.color, idx);
+    if (isDoughnut) {
+      const sliceColors = (ds.data || []).map((_, sIdx) =>
+        pickColor(palette, ds.colors?.[sIdx], sIdx),
+      );
+      return {
+        label: ds.label,
+        data: ds.data,
+        backgroundColor: sliceColors,
+        borderColor: palette.surface,
+        borderWidth: 2,
+      };
+    }
+    if (isLine) {
+      return {
+        label: ds.label,
+        data: ds.data,
+        borderColor: baseColor,
+        backgroundColor: ds.fill ? withAlpha(baseColor, 0.16) : baseColor,
+        fill: Boolean(ds.fill),
+        tension: 0.25,
+        pointRadius: 3.5,
+        pointHoverRadius: 5,
+        borderWidth: 2,
+      };
+    }
+    const barColors = ds.colors
+      ? ds.colors.map((c, cIdx) => pickColor(palette, c, cIdx))
+      : baseColor;
+    return {
+      label: ds.label,
+      data: ds.data,
+      backgroundColor: barColors,
+      borderRadius: 4,
+      maxBarThickness: 36,
+    };
+  });
+
+  const valueAxis = isHorizontal ? "x" : "y";
+  const catAxis = isHorizontal ? "y" : "x";
+  const scales = isDoughnut
+    ? {}
+    : {
+        [catAxis]: {
+          ticks: {
+            color: palette.muted,
+            font: { family: palette.sans, size: 12 },
+            autoSkip: true,
+            maxRotation: isHorizontal ? 0 : 40,
+          },
+          grid: { display: false },
+          border: { color: palette.grid },
+        },
+        [valueAxis]: {
+          beginAtZero: true,
+          suggestedMax: spec.suggestedMax,
+          title: spec.valueTitle
+            ? {
+                display: true,
+                text: spec.valueTitle,
+                color: palette.muted,
+                font: { family: palette.sans, size: 12, weight: "600" },
+              }
+            : { display: false },
+          ticks: {
+            color: palette.muted,
+            font: { family: palette.sans, size: 12 },
+            callback: (val: number) => formatChartValue(val, spec.unit),
+          },
+          grid: { color: palette.grid },
+          border: { color: palette.grid },
+        },
+      };
+
+  return new ChartCtor(canvas.getContext("2d"), {
+    type: chartType,
+    data: { labels: spec.labels || [], datasets },
+    plugins: [referenceLinesPlugin(palette)],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      indexAxis: isHorizontal ? "y" : "x",
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: {
+          display: isDoughnut || datasets.length > 1,
+          position: "top",
+          labels: {
+            color: palette.fg,
+            font: { family: palette.sans, size: 12 },
+            boxWidth: 12,
+            padding: 12,
+          },
+        },
+        tooltip: {
+          backgroundColor: palette.surface,
+          titleColor: palette.fg,
+          bodyColor: palette.fg,
+          borderColor: palette.border,
+          borderWidth: 1,
+          padding: 10,
+          callbacks: {
+            label: (ctx: any) => {
+              const raw = isHorizontal ? ctx.parsed?.x : isDoughnut ? ctx.parsed : ctx.parsed?.y;
+              const prefix = ctx.dataset?.label ? `${ctx.dataset.label}: ` : "";
+              return `${prefix}${formatChartValue(raw, spec.unit)}`;
+            },
+          },
+        },
+        devopsReferenceLines: { lines: spec.referenceLines || [] },
+      },
+      scales,
+    },
+  });
+}

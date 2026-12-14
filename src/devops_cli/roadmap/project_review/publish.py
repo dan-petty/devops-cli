@@ -16,13 +16,18 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_EPIC_LABEL,
 )
 from devops_cli.config.settings import Settings, load_settings
-from devops_cli.design.report import report_css
 from devops_cli.exceptions import StoreError, StoreImmutablePathError
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.github.client import GitHubClient, IssueView
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.project_review.assets import bucket_asset_base, shared_assets
+from devops_cli.roadmap.project_review.assets import (
+    UI_CSS_REL_PATH,
+    UI_JS_REL_PATH,
+    asset_href,
+    bucket_asset_base,
+    shared_assets,
+)
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import DATA_FILENAME, ReviewData, WindowKind
 from devops_cli.roadmap.project_review.page import page_figures
@@ -191,8 +196,11 @@ def _preflight_window(
 
 def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
     title = html.escape(f"Project reviews — {repo}")
-    css = report_css()
+    asset_base = "../../../assets"
+    ui_css = html.escape(asset_href(asset_base, UI_CSS_REL_PATH))
+    ui_js = html.escape(asset_href(asset_base, UI_JS_REL_PATH))
     newest_first = list(reversed(entries))
+    window_items: list[dict[str, str]] = []
     if newest_first:
         rows = []
         for entry in newest_first:
@@ -202,36 +210,61 @@ def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
             start_day = html.escape((entry.get("start") or "")[:10])
             end_day = html.escape((entry.get("end") or "")[:10])
             period = f"{start_day} to {end_day}" if start_day and end_day else "-"
-            summary_path = html.escape(entry["path"].removesuffix("index.html") + "summary.md")
-            data_path = html.escape(f"{entry['id']}/data.json")
+            summary_rel = entry["path"].removesuffix("index.html") + "summary.md"
+            summary_path = html.escape(summary_rel)
+            data_rel = f"{entry['id']}/data.json"
+            data_path = html.escape(data_rel)
+            window_items.append(
+                {
+                    "id": entry["id"],
+                    "kind": entry.get("kind", "week"),
+                    "period": period,
+                    "report_href": entry["path"],
+                    "summary_href": summary_rel,
+                    "data_href": data_rel,
+                }
+            )
             rows.append(
                 "              <tr>\n"
                 f'                <td><a href="{path}"><strong>{win_id}</strong></a></td>\n'
-                f"                <td>{kind}</td>\n"
-                f'                <td class="num">{period}</td>\n'
+                f'                <td><span class="badge badge-subtle-secondary">{kind}</span></td>\n'
+                f'                <td class="tabular-nums">{period}</td>\n'
                 f'                <td><a href="{path}">Report</a> · '
                 f'<a href="{summary_path}">Summary</a> · '
                 f'<a href="{data_path}">Data</a></td>\n'
                 "              </tr>"
             )
         table_block = (
-            '      <p class="table-caption" id="repo-windows">Table 1. Published review windows (newest first).</p>\n'
-            '      <div class="scroll-box" tabindex="0" role="region" aria-labelledby="repo-windows">\n'
-            "        <table>\n"
+            '      <div class="card"><div class="card-body p-0"><div class="table-scroll">\n'
+            '        <table class="table mb-0 text-sm">\n'
             "          <thead>\n"
             "            <tr>\n"
             "              <th>Window</th>\n"
             "              <th>Kind</th>\n"
-            '              <th class="num">Period (UTC)</th>\n'
+            "              <th>Period (UTC)</th>\n"
             "              <th>Artifacts</th>\n"
             "            </tr>\n"
             "          </thead>\n"
             "          <tbody>\n" + "\n".join(rows) + "\n          </tbody>\n"
             "        </table>\n"
-            "      </div>\n"
+            "      </div></div></div>\n"
         )
     else:
-        table_block = '      <p class="empty-state">No review windows have been published for this repository yet.</p>\n'
+        table_block = '      <p class="text-sm text-muted">No review windows have been published for this repository yet.</p>\n'
+
+    payload = {
+        "view": "repo-windows",
+        "title": f"Project reviews — {repo}",
+        "subtitle": f"{len(entries)} published review window{'' if len(entries) == 1 else 's'}.",
+        "breadcrumbs": [
+            {"label": "Reports", "href": "../../../index.html"},
+            {"label": "Project reviews", "href": "../../index.html"},
+            {"label": repo, "href": ""},
+        ],
+        "windows": window_items,
+        "json_href": "index.json",
+    }
+    safe_json = json.dumps(payload, separators=(",", ":")).replace("<", "\\u003c")
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n'
@@ -240,26 +273,26 @@ def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '  <meta name="color-scheme" content="light dark">\n'
         f"  <title>{title}</title>\n"
-        f"  <style>\n{css}\n  </style>\n"
+        f'  <link rel="stylesheet" href="{ui_css}">\n'
         "</head>\n"
         "<body>\n"
-        '  <main class="report-frame">\n'
-        '    <div class="report-content report-content--wide">\n'
-        '      <header class="report-topbar">\n'
-        '        <nav class="breadcrumb" aria-label="Breadcrumb">\n'
-        '          <a href="../../../index.html">Reports</a>\n'
-        '          <span aria-hidden="true">/</span>\n'
-        '          <a href="../../index.html">Project reviews</a>\n'
-        '          <span aria-hidden="true">/</span>\n'
-        f'          <span aria-current="page">{html.escape(repo)}</span>\n'
-        "        </nav>\n"
+        '  <div id="devops-ui-root" data-ui-mode="index">\n'
+        '    <main class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">\n'
+        '      <header class="mb-6 border-b border-subtle pb-4">\n'
+        '        <nav aria-label="Breadcrumb"><ol class="breadcrumb mb-0">\n'
+        '          <li class="breadcrumb-item"><a href="../../../index.html">Reports</a></li>\n'
+        '          <li class="breadcrumb-item"><a href="../../index.html">Project reviews</a></li>\n'
+        f'          <li class="breadcrumb-item active" aria-current="page">{html.escape(repo)}</li>\n'
+        "        </ol></nav>\n"
         "      </header>\n"
         f"      <h1>{title}</h1>\n"
-        f'      <p class="report-byline">{len(entries)} published review window'
+        f'      <p class="text-sm text-muted">{len(entries)} published review window'
         f"{'' if len(entries) == 1 else 's'}.</p>\n"
         f"{table_block}"
-        "    </div>\n"
-        "  </main>\n"
+        "    </main>\n"
+        "  </div>\n"
+        f'  <script id="store-index-data" type="application/json">{safe_json}</script>\n'
+        f'  <script defer src="{ui_js}"></script>\n'
         "</body>\n"
         "</html>\n"
     )

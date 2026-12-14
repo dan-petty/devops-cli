@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any, Final
 
 from devops_cli.design import ThemeMode
-from devops_cli.design.report import report_css, report_environment
+from devops_cli.design.report import report_environment
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
-    REPORT_JS_REL_PATH,
+    UI_CSS_REL_PATH,
+    UI_JS_REL_PATH,
     asset_href,
 )
 from devops_cli.roadmap.project_review.catalog import Catalog, load_catalog
@@ -643,6 +644,29 @@ def render_review_page(
     narrative_paragraphs = (
         [para.text for para in data.narrative.paragraphs] if data.narrative is not None else []
     )
+    narrative_items = (
+        [
+            {
+                "kind": para.kind,
+                "source": para.source,
+                "model_name": para.model_name,
+                "text": para.text,
+            }
+            for para in data.narrative.paragraphs
+        ]
+        if data.narrative is not None
+        else []
+    )
+    page_data_payload = {
+        "summary_text": summary,
+        "narratives": narrative_items,
+        "work_breakdown": {
+            "issues": work_ctx.get("issues", []),
+            "pulls": work_ctx.get("pulls", []),
+            "releases": work_ctx.get("releases", []),
+            "labels": work_ctx.get("label_rows", []),
+        },
+    }
     default_breadcrumbs = (
         list(breadcrumbs)
         if breadcrumbs is not None
@@ -661,9 +685,10 @@ def render_review_page(
             title=page_title,
             repo=data.repo,
             theme=theme,
-            css=report_css(),
+            ui_css_src=asset_href(asset_base, UI_CSS_REL_PATH),
             chart_js_src=asset_href(asset_base, CHART_JS_REL_PATH),
-            report_js_src=asset_href(asset_base, REPORT_JS_REL_PATH),
+            ui_js_src=asset_href(asset_base, UI_JS_REL_PATH),
+            page_data_json=_safe_json_for_script(page_data_payload),
             charts_json=_safe_json_for_script(all_charts),
             breadcrumbs=default_breadcrumbs,
             window=window_ctx,
