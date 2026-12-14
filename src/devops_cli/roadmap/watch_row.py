@@ -1516,6 +1516,63 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
     _check_closed_stage_plans(ctx)
 
 
+def _run_conflict_round(
+    ctx: _WatchContext,
+    default_branch: str,
+    ledger_path: Path,
+) -> FixChecksRound:
+    """Launch due fix-conflict Jobs and persist unlinked conflict units to the ledger."""
+    unlinked_units = {
+        pr: entry.conflict_units for pr, entry in ctx.recorded_pulls.items() if entry.conflict_units
+    }
+    before_unlinked = dict(unlinked_units)
+    try:
+        conflicts = run_fix_conflict_round(
+            ctx.repo,
+            ctx.conflict_due,
+            now=ctx.current_time,
+            store=ctx.store,
+            unlinked_units=unlinked_units,
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        conflicts = round_failed(ctx.repo, error, metric=None, label="fix-conflict")
+
+    if unlinked_units != before_unlinked:
+        for pr_num, units_text in unlinked_units.items():
+            prior = ctx.recorded_pulls.get(pr_num)
+            if prior is not None:
+                ctx.recorded_pulls[pr_num] = prior.model_copy(update={"conflict_units": units_text})
+            else:
+                ctx.recorded_pulls[pr_num] = WatchLedgerEntry(
+                    head="",
+                    verdict=PRVerdict.CONFLICT.value,
+                    base=default_branch,
+                    conflict_units=units_text,
+                )
+        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+    return conflicts
+
+
+def _run_review_launcher_round(ctx: _WatchContext, ledger_path: Path) -> ReviewRound:
+    """Launch due review Jobs and persist started review heads to the ledger."""
+    due_reviews = tuple(
+        ctx.review_due_details[pull] for pull in ctx.review_due if pull in ctx.review_due_details
+    )
+    try:
+        reviews = run_review_round(
+            ctx.repo,
+            due_reviews,
+            now=ctx.current_time,
+            recorded_pulls=ctx.recorded_pulls,
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        logger.warning("Review launcher round failed for %s: %s", ctx.repo, error)
+        return ReviewRound()
+    if reviews.started:
+        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+    return reviews
+
+
 def watch_round(
     store: RoadmapStore,
     *,
@@ -1571,51 +1628,8 @@ def watch_round(
     except (KubernetesError, ConfigurationError) as error:
         fixes = round_failed(repo, error)
 
-    unlinked_units = {
-        pr: entry.conflict_units for pr, entry in ctx.recorded_pulls.items() if entry.conflict_units
-    }
-    before_unlinked = dict(unlinked_units)
-    try:
-        conflicts = run_fix_conflict_round(
-            repo,
-            ctx.conflict_due,
-            now=current_time,
-            store=store,
-            unlinked_units=unlinked_units,
-        )
-    except (KubernetesError, ConfigurationError) as error:
-        conflicts = round_failed(repo, error, metric=None, label="fix-conflict")
-
-    if unlinked_units != before_unlinked:
-        for pr_num, units_text in unlinked_units.items():
-            prior = ctx.recorded_pulls.get(pr_num)
-            if prior is not None:
-                ctx.recorded_pulls[pr_num] = prior.model_copy(update={"conflict_units": units_text})
-            else:
-                ctx.recorded_pulls[pr_num] = WatchLedgerEntry(
-                    head="",
-                    verdict=PRVerdict.CONFLICT.value,
-                    base=default_branch,
-                    conflict_units=units_text,
-                )
-        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
-
-    due_reviews = tuple(
-        ctx.review_due_details[pull] for pull in ctx.review_due if pull in ctx.review_due_details
-    )
-    try:
-        reviews = run_review_round(
-            repo,
-            due_reviews,
-            now=current_time,
-            recorded_pulls=ctx.recorded_pulls,
-        )
-    except (KubernetesError, ConfigurationError) as error:
-        logger.warning("Review launcher round failed for %s: %s", repo, error)
-        reviews = ReviewRound()
-    else:
-        if reviews.started:
-            WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+    conflicts = _run_conflict_round(ctx, default_branch, ledger_path)
+    reviews = _run_review_launcher_round(ctx, ledger_path)
 
     return WatchRoundResult(
         watched=ctx.watched_count,
