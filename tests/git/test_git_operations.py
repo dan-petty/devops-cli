@@ -602,10 +602,10 @@ def test_clone_repo_gives_git_the_app_installation_token_only_in_its_environment
     assert token not in " ".join(argv) + url + caplog.text
 
 
-def test_clone_argv_adds_the_branch_when_a_ref_is_given() -> None:
+def test_clone_argv_adds_the_branch_when_a_ref_is_given(tmp_path: Path) -> None:
     """`clone_argv` adds `--branch <ref>` when `ref` is non-empty and omits it when empty (#9513)."""
     url = "https://github.com/dan-petty/infra.git"
-    dest = Path("/tmp/repo")
+    dest = tmp_path / "repo"
     assert clone_argv(url, dest, depth=1, ref="feature") == [
         "git",
         "clone",
@@ -615,7 +615,7 @@ def test_clone_argv_adds_the_branch_when_a_ref_is_given() -> None:
         "1",
         "--",
         url,
-        "/tmp/repo",
+        str(dest),
     ]
     assert clone_argv(url, dest, depth=1, ref="") == [
         "git",
@@ -624,7 +624,7 @@ def test_clone_argv_adds_the_branch_when_a_ref_is_given() -> None:
         "1",
         "--",
         url,
-        "/tmp/repo",
+        str(dest),
     ]
     assert clone_argv(url, dest, depth=1, ref=None) == [
         "git",
@@ -633,7 +633,7 @@ def test_clone_argv_adds_the_branch_when_a_ref_is_given() -> None:
         "1",
         "--",
         url,
-        "/tmp/repo",
+        str(dest),
     ]
 
 
