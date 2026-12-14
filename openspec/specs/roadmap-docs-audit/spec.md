@@ -92,3 +92,10 @@ A defect line of `devops docs check` SHALL give a finding only when its file, af
 #### Scenario: Python warning lines on stderr
 - **WHEN** a test runs the step on a clone of devops-cli where `docs check` exits 1 with a defect line of `docs/TESTING.md` and the summary line on stdout, and with a warning line of a host path and a warning line of a path under `.venv` on stderr
 - **THEN** the step gives one `stale-docs` group, for `docs/TESTING.md`
+
+### Requirement: The docs-audit step turns the command check off for the devops-cli clone
+The docs-audit step SHALL pass `check_commands=False` to `collect_claim_groups` for a repository whose clone holds `src/devops_cli`, and SHALL call it with the default for each other repository.
+
+#### Scenario: The arguments of the claims check
+- **WHEN** a test runs the docs-audit collection for a fake clone that holds `src/devops_cli` and for one that holds none, and it records the arguments of `collect_claim_groups`
+- **THEN** the first call holds `check_commands=False` and the second call holds no `check_commands` argument
