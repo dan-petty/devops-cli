@@ -1,0 +1,160 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: The Service runs the check six times a day`
+- TO: `### Requirement: The Service runs the check at the interval of its backlog rule`
+
+## MODIFIED Requirements
+
+### Requirement: The check takes the items that need one, in order
+`devops roadmap alternatives` SHALL take an open Item whose Status is New or Ready and that passes the check of `roadmap-author-trust`, and no other item. It SHALL take a bot item with no review approval. It SHALL take the items with no check first, by priority and then by number, and no other item while one has no check. A run with none SHALL take the items whose check is older than `roadmap.alternatives.recheck_days` (30) or whose body changed. `--limit` (5) SHALL cap the run.
+
+#### Scenario: Unchecked items come before stale items
+- **WHEN** item 4 was checked 40 days ago, items 7 and 9 have no check, item 6 was checked 2 days ago with an unchanged body, and the run has `--limit 3`
+- **THEN** the run checks items 7 and 9, in that order, and does not check item 4 or item 6
+
+#### Scenario: A round with no unchecked item takes the stale items
+- **WHEN** item 4 was checked 40 days ago, item 6 was checked 2 days ago with an unchanged body, and no item has no check
+- **THEN** the run checks item 4 and does not check item 6
+
+#### Scenario: Unchecked items come by priority and then by number
+- **WHEN** item 3 is P3, item 5 is P1, item 6 is P0-Critical and item 7 is P1, and none has a check
+- **THEN** the run checks items 6, 5, 7 and 3, in that order
+
+#### Scenario: A changed body is checked again
+- **WHEN** item 3 was checked 2 days ago and a person edited its body since
+- **THEN** the run checks item 3
+
+#### Scenario: Only the job's own text changed
+- **WHEN** item 3 was checked 2 days ago and only the job's block and the refine section of its body changed since
+- **THEN** the run does not check item 3
+
+#### Scenario: A started, blocked or untrusted item is left out
+- **WHEN** one item is In Progress, one is Blocked, and one was opened by an account with no write access that the jobs do not trust
+- **THEN** the run checks none of them
+
+#### Scenario: An item of a bot
+- **WHEN** the Service App's bot opened item 3 and item 4, refine's review approved item 3, and no review approved item 4
+- **THEN** the run checks item 3 and item 4
+
+#### Scenario: An item of a bot whose body changed after the review
+- **WHEN** the Service App's bot opened item 3, refine's review approved it, and a person edited its body since
+- **THEN** the run checks item 3
+
+#### Scenario: An item of github-actions with no judge verdict
+- **WHEN** `github-actions[bot]` opened an open New item whose job record holds no `refine.judge`
+- **THEN** the run checks it
+
+#### Scenario: An item of a bot whose review refused it
+- **WHEN** the Service App's bot opened item 3 and its job record holds `refine.judge` `refused`
+- **THEN** the run checks item 3
+
+#### Scenario: An item whose check failed lately
+- **WHEN** item 5 has no check, its last check failed 1 day ago, and `roadmap.alternatives.retry_days` is 3
+- **THEN** the run does not check item 5
+
+#### Scenario: An item whose check failed long ago
+- **WHEN** item 5 has no check, its last check failed 4 days ago, and `roadmap.alternatives.retry_days` is 3
+- **THEN** the run checks item 5 in the order of an item with no check
+
+### Requirement: The limit of a round is a setting
+`roadmap.alternatives.limit` (default 5, at least 1) SHALL be the number of items that the row and `devops roadmap alternatives` check in one run when every eligible item has a check. `roadmap.alternatives.first_pass_limit` (default 20, at least 1) SHALL be that number while an eligible item has no check and its last check did not fail inside `roadmap.alternatives.retry_days`. `--limit` SHALL replace either for one run of the command.
+
+#### Scenario: The command without --limit
+- **WHEN** `roadmap.alternatives.limit` is 2 and `devops roadmap alternatives` runs without `--limit` on 4 items that have a check older than `roadmap.alternatives.recheck_days`
+- **THEN** the plan checks the 2 items with the oldest checks
+
+#### Scenario: The command with --limit
+- **WHEN** `roadmap.alternatives.first_pass_limit` is 20 and the command runs with `--limit 3` on 4 unchecked items
+- **THEN** the plan checks 3 items
+
+#### Scenario: A first pass
+- **WHEN** 25 items of one priority have no check, `roadmap.alternatives.limit` is 5 and `roadmap.alternatives.first_pass_limit` is 20
+- **THEN** the plan checks the 20 lowest numbers
+
+#### Scenario: Every item has a check
+- **WHEN** 8 items have a check older than `roadmap.alternatives.recheck_days`, `roadmap.alternatives.limit` is 5 and `roadmap.alternatives.first_pass_limit` is 20
+- **THEN** the plan checks 5 items
+
+#### Scenario: Items with a check join a first pass
+- **WHEN** 3 items have no check, 10 items have a check older than `roadmap.alternatives.recheck_days`, and the two limits are 5 and 20
+- **THEN** the plan checks the 3 unchecked items and no other item
+
+#### Scenario: A failed item does not hold the first pass
+- **WHEN** the only 2 items with no check failed 1 day ago, `roadmap.alternatives.retry_days` is 3, and 8 items have a check older than `roadmap.alternatives.recheck_days`
+- **THEN** the plan checks 5 items
+
+### Requirement: The Service runs the check at the interval of its backlog rule
+The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run, every `roadmap.alternatives.interval_minutes` (239) after its last success, or every `roadmap.alternatives.backlog_interval_minutes` while its last round counted `backlog_threshold` or more items with no check that it can take, and no item in the retry delay. A webhook hint SHALL NOT make it due, but the key `urgent_placed` SHALL. It SHALL fail a round only when it tried items and checked none.
+
+#### Scenario: A first run
+- **WHEN** a round runs on a roadmap whose `schedule.json` holds no success of the row
+- **THEN** the row runs once, after `refine`, with the job's plan and apply functions
+
+#### Scenario: Six times a day
+- **WHEN** the row succeeded 2 hours ago with no item that has no check, and a round runs
+- **THEN** the row does not run, and when the row succeeded 5 hours ago it runs
+
+#### Scenario: The backlog interval
+- **WHEN** `backlog_interval_minutes` is 20 and `backlog_threshold` is 1, the last round counted 1 item with no check, and the row succeeded 25 minutes ago
+- **THEN** the row runs
+
+#### Scenario: An item in the retry delay holds no backlog cadence
+- **WHEN** `backlog_interval_minutes` is 20, `backlog_threshold` is 1, the only item with no check failed 1 day ago, `roadmap.alternatives.retry_days` is 3, and the row succeeded 25 minutes ago with a round that counted that item
+- **THEN** the queue of the round is 0 and the row does not run until `roadmap.alternatives.interval_minutes` passed
+
+#### Scenario: A webhook hint
+- **WHEN** a round runs with a webhook hint that makes intake due and the row succeeded 2 hours ago
+- **THEN** the row does not run
+
+#### Scenario: The key of an urgent placement
+- **WHEN** every row is fresh by its interval and the batch holds the key `("internal", "roadmap", "urgent_placed")`
+- **THEN** the row `alternatives` is due, and each other row of the due table is not due
+
+#### Scenario: The limit of a round
+- **WHEN** `roadmap.alternatives.limit` is 2 and 4 items have a check older than `roadmap.alternatives.recheck_days`
+- **THEN** the round checks the 2 items with the oldest checks
+
+#### Scenario: A round of the first pass
+- **WHEN** 25 items of one priority have no check and the two limits are 5 and 20
+- **THEN** the round checks the 20 lowest numbers and writes their checks
+
+#### Scenario: A failed check
+- **WHEN** the model call for one item fails and the call for another succeeds
+- **THEN** the check of the second item is written, the failure of the first is recorded, and the row succeeds
+
+#### Scenario: Every check fails
+- **WHEN** the model call for each of 2 items fails
+- **THEN** the failure of each item is recorded and the row fails, naming both
+
+#### Scenario: A round with no item to check
+- **WHEN** every eligible item has a current check or a failure inside its delay
+- **THEN** the row makes no model call and succeeds
+
+#### Scenario: A dry run lists the row
+- **WHEN** `devops roadmap run --dry-run` runs on a roadmap whose rows are all due
+- **THEN** its `Due:` line ends with `alternatives`, after `refine`
+
+## ADDED Requirements
+
+### Requirement: A new P0 or P1 item has a fast lane
+A round of the row `alternatives` whose batch holds the key `("internal", "roadmap", "urgent_placed")` SHALL take only P0 and P1 items with no check whose last event of a Priority label is at least 600 seconds old, or that have none. It SHALL take them by priority and then by number, at most 4, and no recheck. The outcome of any round of the row SHALL say that it checked an urgent item when a check that it wrote is of a P0 or a P1 item.
+
+#### Scenario: A settled P1 item and a new P0 item
+- **WHEN** item 3 is P1 with its Priority label set 11 minutes ago, item 4 is P0-Critical with its Priority label set 2 minutes ago, item 5 is P2 with no check, and the round holds the key
+- **THEN** the round checks item 3 and no other item
+
+#### Scenario: A Priority that moved
+- **WHEN** item 3 is P1 with a Priority label set 30 minutes ago and again 3 minutes ago, and the round holds the key
+- **THEN** the round does not check item 3
+
+#### Scenario: The label of another family
+- **WHEN** item 3 is P1 with its Priority label set 30 minutes ago and the label `type/bug` set 1 minute ago, and the round holds the key
+- **THEN** the round checks item 3
+
+#### Scenario: The cap of the fast lane
+- **WHEN** 6 settled P1 items and 1 settled P0-Critical item have no check, and the round holds the key
+- **THEN** the round checks the P0-Critical item and 3 P1 items, by number
+
+#### Scenario: The outcome
+- **WHEN** a round writes the check of a P1 item
+- **THEN** the outcome of the row says that it checked an urgent item, and it does not when the round writes only the check of a P2 item

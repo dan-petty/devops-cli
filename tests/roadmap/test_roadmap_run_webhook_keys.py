@@ -9,6 +9,10 @@ from typing import Any
 
 import pytest
 
+from devops_cli.config.constants import (
+    CONST_ROADMAP_URGENT_CHECKED_KEY,
+    CONST_ROADMAP_URGENT_PLACED_KEY,
+)
 from devops_cli.roadmap.run import (
     DEFAULT_DUE_TABLE,
     JobOutcome,
@@ -80,39 +84,21 @@ def test_a_closed_plan_pull_request_makes_the_stage_implement_and_cleanup_rows_d
 
 
 @pytest.mark.parametrize(
-    ("action", "outcome", "wakes"),
-    [
-        ("edited", None, True),
-        ("edited", JobOutcome(), True),
-        ("opened", JobOutcome(placed_critical_or_p0=True), True),
-        ("reopened", JobOutcome(placed_critical_or_p0=True), True),
-        ("opened", JobOutcome(), False),
-        ("opened", None, False),
-    ],
+    ("action", "wakes"),
+    [("edited", True), ("opened", False), ("reopened", False), ("labeled", False)],
 )
-def test_a_scoped_update_wakes_the_other_lanes_for_an_edit_or_a_critical_placement(
-    action: str, outcome: JobOutcome | None, wakes: bool
-) -> None:
-    """An edit of an Item, and a placement of a critical fix or a P0 item, wake the other lanes;
-    another scoped update does not (#4412, #5553)."""
-    assert scoped_update_wakes_lanes(webhook_delivery(action, 7), outcome) is wakes
+def test_a_scoped_update_wakes_the_other_lanes_for_an_edit_only(action: str, wakes: bool) -> None:
+    """An edit of an Item wakes the other lanes with its key. A placement of a P0 or a P1 item
+    wakes the alternatives lane with an internal key and after a delay, not with this key
+    (#4412, #5553, #9817)."""
+    assert scoped_update_wakes_lanes(webhook_delivery(action, 7)) is wakes
 
 
 def test_a_closed_plan_pull_request_wakes_the_lanes_of_its_rows() -> None:
-    """A closed plan pull request wakes the lanes of the rows that it makes due, with no
-    placement of a critical fix and with no edit; a closed issue wakes no other lane
-    (#4414)."""
-    assert (
-        scoped_update_wakes_lanes(webhook_delivery("closed", 42, event="pull_request"), None)
-        is True
-    )
-    assert (
-        scoped_update_wakes_lanes(
-            webhook_delivery("closed", 42, event="pull_request"), JobOutcome()
-        )
-        is True
-    )
-    assert scoped_update_wakes_lanes(webhook_delivery("closed", 42), None) is False
+    """A closed plan pull request wakes the lanes of the rows that it makes due, with no edit; a
+    closed issue wakes no other lane (#4414)."""
+    assert scoped_update_wakes_lanes(webhook_delivery("closed", 42, event="pull_request")) is True
+    assert scoped_update_wakes_lanes(webhook_delivery("closed", 42)) is False
 
 
 def test_stale_refine_due_stamp_in_schedule_does_not_make_refine_due(
@@ -176,4 +162,56 @@ def test_run_due_jobs_processes_trigger_batch_subjects_before_poll_rows(
     assert (seen, clock.monotonic() - start < 300.0) == (
         [("stage", (42,)), ("metrics", (42,))],
         True,
+    )
+
+
+def test_an_urgent_placement_makes_due_the_alternatives_row_only(
+    roadmap_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The internal key of a placement of a P0 or a P1 item makes the alternatives row due with
+    every row fresh by its interval, and no other row (#9817)."""
+    stamp_successes(tmp_path, **{name: NOW for name in _ROWS})
+    ran: list[str] = []
+    result = poll_round(
+        roadmap_store,
+        tmp_path,
+        table=build_stub_table({name: recorded(ran, name) for name in _ROWS}),
+        batch={CONST_ROADMAP_URGENT_PLACED_KEY: 1},
+    )
+    assert (set(result), set(ran)) == ({"alternatives"}, {"alternatives"})
+
+
+def test_an_urgent_check_makes_due_the_refine_row_only(
+    roadmap_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """The internal key of the check of a P0 or a P1 item makes the refine row due with every
+    row fresh by its interval, and no other row (#9817)."""
+    stamp_successes(tmp_path, **{name: NOW for name in _ROWS})
+    ran: list[str] = []
+    result = poll_round(
+        roadmap_store,
+        tmp_path,
+        table=build_stub_table({name: recorded(ran, name) for name in _ROWS}),
+        batch={CONST_ROADMAP_URGENT_CHECKED_KEY: 1},
+    )
+    assert (set(result), set(ran)) == ({"refine"}, {"refine"})
+
+
+@pytest.mark.parametrize("action", ["opened", "reopened"])
+def test_a_plain_opened_delivery_makes_no_model_row_due(
+    action: str, roadmap_store: InMemoryRoadmapStore, tmp_path: Path
+) -> None:
+    """No GitHub action makes the alternatives row due, and `opened` does not make refine due: a
+    new item waits for its placement (#9817)."""
+    stamp_successes(tmp_path, **{name: NOW for name in _ROWS})
+    ran: list[str] = []
+    result = poll_round(
+        roadmap_store,
+        tmp_path,
+        table=build_stub_table({name: recorded(ran, name) for name in _ROWS}),
+        batch={("webhook", "issues", action): 1},
+    )
+    assert (set(result) & {"refine", "alternatives"}, set(ran) & {"refine", "alternatives"}) == (
+        set(),
+        set(),
     )

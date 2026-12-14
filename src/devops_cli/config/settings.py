@@ -1921,7 +1921,7 @@ class AlternativesConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
 
     first_pass_limit: int = Field(
-        description="Most items that one run of the alternatives check, or one Service round of it, checks while an item has no check",
+        description="Most items that one run of the alternatives check, or one Service round of it, checks while an item has no check: the round takes only items with no check, the highest priority first, and no recheck",
         default=DEFAULT_ROADMAP_ALTERNATIVES_FIRST_PASS_LIMIT,
         ge=1,
     )

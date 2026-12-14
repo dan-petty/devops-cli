@@ -4396,13 +4396,42 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "opened"),
     ("webhook", "issues", "reopened"),
 )
+# The source of a trigger that no GitHub delivery makes: a round of the Service or a timer of it
+# wakes a lane of its own accord (#9817).
+CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
+# The internal key that makes the alternatives row due: a scoped intake placed a P0 or a P1 item.
+# The Service enqueues it after the settle time. It is no GitHub action, so a plain `opened`
+# never makes the row due (#9817).
+CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (
+    CONST_SERVICE_SOURCE_INTERNAL,
+    "roadmap",
+    "urgent_placed",
+)
+# The internal key that makes the refine row due: the alternatives check of a P0 or a P1 item is
+# written, and the bot write sends no webhook (#9817).
+CONST_ROADMAP_URGENT_CHECKED_KEY: Final[tuple[str, str, str]] = (
+    CONST_SERVICE_SOURCE_INTERNAL,
+    "roadmap",
+    "urgent_checked",
+)
+# The minutes that an urgent item waits after its last Priority label event before the alternatives
+# check takes it into the fast lane: 15 of 17 Priority drops of a new item come within 10 minutes
+# (#9817).
+CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS: Final[int] = 600
+# The most items that one round of the fast lane of the alternatives check takes (#9817).
+CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT: Final[int] = 4
+CONST_ROADMAP_ALTERNATIVES_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
+    CONST_ROADMAP_URGENT_PLACED_KEY,
+)
 # The webhook keys that make the model rows and the implement row due (#4412): an edit changes
 # the text that refine and retitle read, a label change changes the set that refine, stage and
-# implement act on, and a close frees a `planned_limit` slot.
+# implement act on, and a close frees a `planned_limit` slot. The internal key of an urgent check
+# makes refine due after the alternatives check that it waits for (#9817).
 CONST_ROADMAP_REFINE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "edited"),
     ("webhook", "issues", "labeled"),
     ("webhook", "issues", "unlabeled"),
+    CONST_ROADMAP_URGENT_CHECKED_KEY,
 )
 CONST_ROADMAP_RETITLE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
     ("webhook", "issues", "edited"),
@@ -4497,6 +4526,11 @@ CONST_ROADMAP_PRIORITY_VALUES: Final[tuple[str, ...]] = (
 )
 CONST_ROADMAP_P0_PRIORITIES: Final[frozenset[str]] = frozenset(
     {CONST_ROADMAP_CRITICAL_PRIORITY, CONST_ROADMAP_P0_PRIORITY}
+)
+# The Priority values of an urgent item: a P0 item, or a P1 item. A new urgent item gets its
+# alternatives check at once (#9817).
+CONST_ROADMAP_URGENT_PRIORITIES: Final[frozenset[str]] = frozenset(
+    {*CONST_ROADMAP_P0_PRIORITIES, CONST_ROADMAP_P1_PRIORITY}
 )
 # The Priority values of an item that the stage job plans at `roadmap.stage.planned_limit` (#3692).
 CONST_ROADMAP_PLANNED_LIMIT_PRIORITIES: Final[tuple[str, ...]] = (

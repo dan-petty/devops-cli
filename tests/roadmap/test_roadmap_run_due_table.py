@@ -106,7 +106,7 @@ def test_the_default_table_is_the_three_lanes_in_order() -> None:
 def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path) -> None:
     """Intake is due by its interval, a first run, an opened issue's webhook and a reopen a poll
     reads; a close, a label and the store's own write make nothing due. Intake placing a
-    critical fix or a P0 item makes refine due in the same round."""
+    P0 or a P1 item makes refine due in the same round."""
     seeded_store._roadmap.clock = lambda: NOW - timedelta(minutes=UNDER_MINUTES - 1)
     person = seeded_store.as_actor("alice")
     planned_item = person.seed_issue("Planned bug", milestone=PLANNED, fields=PLACED)
@@ -138,7 +138,7 @@ def test_due_table_scenarios(seeded_store: InMemoryRoadmapStore, tmp_path: Path)
     own = due({POLL_KEY: 1})
     critical = build_stub_table(
         {
-            "intake": lambda **_: JobOutcome(placed_critical_or_p0=True),
+            "intake": lambda **_: JobOutcome(placed_urgent=True),
             "refine": lambda **_: JobOutcome(),
         }
     )
@@ -202,7 +202,7 @@ def test_order_and_cross_job_triggers(seeded_store: InMemoryRoadmapStore, tmp_pa
     under = NOW - timedelta(minutes=UNDER_MINUTES)
     stamp_successes(tmp_path, metrics=NOW - timedelta(minutes=5), intake=under, refine=under)
     critical = build_stub_table(
-        {"intake": make_runner("intake", JobOutcome(placed_critical_or_p0=True))},
+        {"intake": make_runner("intake", JobOutcome(placed_urgent=True))},
         include_refine=True,
     )
     cascaded = poll_round(seeded_store, tmp_path, table=critical, batch={OPENED: 1})

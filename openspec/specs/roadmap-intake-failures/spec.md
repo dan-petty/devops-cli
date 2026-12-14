@@ -37,17 +37,6 @@ Intake SHALL NOT count a candidate as failed when the write of the candidate rai
 - **WHEN** A test runs the intake job with the write of one of three candidates raising `RoadmapItemChangedError`.
 - **THEN** The job returns with no error, and the intake record holds that candidate.
 
-### Requirement: The refine stamp survives a failed placement
-A round that places a critical fix or a P0 item SHALL write the `refine_due` stamp before it raises for the failed placement of another candidate. A round SHALL NOT write the stamp for a P0 decision whose own placement failed or was refused as changed.
-
-#### Scenario: Another candidate fails
-- **WHEN** A test places a P0 candidate in a round in which the label write of another candidate raises `GitHubOperationError`.
-- **THEN** The round writes the `refine_due` stamp and then raises `RoadmapIntakeError`.
-
-#### Scenario: The P0 candidate itself fails or changed
-- **WHEN** A test makes the write of the P0 candidate raise `GitHubOperationError`, or `RoadmapItemChangedError`.
-- **THEN** The round writes no `refine_due` stamp.
-
 ### Requirement: The intake record keeps the failure of a placement
 After the writes of a round, the Service SHALL record each candidate whose placement failed in `IntakeRecord.failed`, by number, with the step `place`, the failure class, the count of failures and the time of the last one. A repeat SHALL add 1 to the count. A candidate that is placed, or that is no candidate any more, SHALL have no entry. A candidate with a changed Item SHALL have no entry. The item record SHALL get no mark. A record file with no `failed` field SHALL load with an empty `failed`.
 

@@ -165,4 +165,4 @@ def test_refine_due_is_not_stamped_when_the_p0_item_changed_and_the_round_has_no
         store=store, repo=REPO, repo_dir=repo_dir, now=NOW + timedelta(minutes=1), model=model
     )
 
-    assert (outcome.placed_critical_or_p0, (repo_dir / "schedule.json").exists()) == (False, False)
+    assert (outcome.placed_urgent, (repo_dir / "schedule.json").exists()) == (False, False)

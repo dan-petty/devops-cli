@@ -22,8 +22,10 @@ from devops_cli.config.constants import (
     CONST_GH_WEBHOOK_SIGNATURE_PREFIX,
     CONST_ISSUE_STATE_CLOSED,
     CONST_MAX_ERROR_DETAIL_LENGTH,
+    CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS,
     CONST_ROADMAP_PRIORITY_LABEL_PREFIX,
     CONST_ROADMAP_TRUSTED_AUTHORS,
+    CONST_ROADMAP_URGENT_PLACED_KEY,
     CONST_ROADMAP_WEBHOOK_EVENTS,
     CONST_SERVICE_EVENT_OTHER,
     CONST_SERVICE_MAX_BODY_BYTES,
@@ -55,6 +57,7 @@ from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from devops_cli.telemetry.repo_context import repo_scope
 
 if TYPE_CHECKING:
+    from devops_cli.roadmap.run import JobOutcome
     from devops_cli.server.service import ServiceManager
 
 logger = logging.getLogger(__name__)
@@ -404,6 +407,31 @@ def _fallback_lanes(
     return targets
 
 
+def _wake_for_placement(
+    service_manager: ServiceManager,
+    repo: str,
+    outcome: JobOutcome | None,
+    lanes_pool: tuple[str, ...],
+    groups: Any,
+    subject: int | None,
+) -> None:
+    """After a scoped update that placed a P0 or a P1 item, enqueue the internal key of a
+    placement on the lanes whose rows declare it, once the settle time ended. The wait keeps the
+    item out of the fast lane of the alternatives check while its Priority still moves (#9817)."""
+    from devops_cli.roadmap.run import routed_lanes
+
+    if outcome is None or not outcome.placed_urgent:
+        return
+    for lane in routed_lanes(CONST_ROADMAP_URGENT_PLACED_KEY, lanes_pool, groups):
+        service_manager.enqueue_trigger_after(
+            CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS,
+            repo,
+            *CONST_ROADMAP_URGENT_PLACED_KEY,
+            lane=lane,
+            subject=subject,
+        )
+
+
 def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
     """The roadmap jobs' consumer: each event their batch keys name runs a round in every lane of
     its repository, except the writes of the GitHub App's own bot. A subscribed event that can be
@@ -464,7 +492,8 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
                 store = get_roadmap_store(repo, listing=intake_listing(state_dir))
                 data_dir = state_dir.parent if state_dir else None
                 outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
-                if scoped_update_wakes_lanes(delivery, outcome):
+                _wake_for_placement(service_manager, repo, outcome, lanes_pool, groups, subject)
+                if scoped_update_wakes_lanes(delivery):
                     for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
                         service_manager.enqueue_trigger(
                             repo,
