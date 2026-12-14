@@ -55,3 +55,14 @@ When a round of the row `alternatives` writes the check of a P0 or a P1 item, th
 #### Scenario: A failed round
 - **WHEN** the row `alternatives` fails
 - **THEN** no lane gets a key
+
+### Requirement: A round where intake placed a P0 or a P1 item makes refine due
+In a round where the rows `intake` and `refine` run together, `refine` SHALL be due when the outcome of `intake` counts a placed item with the Priority critical, P0 or P1. A placed item of another Priority SHALL NOT make it due.
+
+#### Scenario: A P1 placement in the round
+- **WHEN** intake places a P1 item in a round and every row is fresh by its interval
+- **THEN** `refine` is due in that round
+
+#### Scenario: A P2 placement in the round
+- **WHEN** intake places a P2 item in a round and every row is fresh by its interval
+- **THEN** `refine` is not due in that round

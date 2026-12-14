@@ -9,8 +9,9 @@ The wait is in the alternatives row. It runs every 239 minutes, sorts unchecked 
 ## What Changes
 
 - `select_items` takes the unchecked items by priority and then by number, and takes only unchecked items while one exists: no recheck in that round.
-- `k8s/devops/configmap.yaml`: `roadmap.alternatives.first_pass_limit` is 3, `backlog_interval_minutes` is 20 and `backlog_threshold` is 1. The row runs every 20 minutes while an item has no check.
-- `IntakeApplied.placed_urgent` and `JobOutcome.placed_urgent` (renamed from `placed_critical_or_p0`) count P1 items as well.
+- `k8s/devops/configmap.yaml` and `k8s/devops/configmap-sandbox.yaml`: `roadmap.alternatives.first_pass_limit` is 3, `backlog_interval_minutes` is 20 and `backlog_threshold` is 1. The row runs every 20 minutes while an item has no check.
+- `IntakeApplied.placed_urgent` and `JobOutcome.placed_urgent` (renamed from `placed_critical_or_p0`) count P1 items as well. A round where intake and refine run together makes refine due after a P1 placement too.
+- `Coverage.takeable` counts the unchecked items that a round can take, which leaves out an item in the retry delay. `AlternativesPlan.queue` returns it in place of `Coverage.unchecked`, so an item whose check failed lately does not hold the 20 minute cadence. A round with only such items rechecks, and a recheck is no backlog round. The gauge of unchecked items still counts them.
 - The batch keys of the alternatives row and of refine gain the internal keys `internal/roadmap/urgent_placed` and `internal/roadmap/urgent_checked`. They are no GitHub action, so a plain `opened` never makes a model row due. The scoped update of an urgent placement no longer wakes lanes with the delivery key.
 - `ServiceManager.enqueue_trigger_after` enqueues the key of a placement on the alternatives lane after 10 minutes (`CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS`). A round with that key is the fast lane: at most 4 unchecked P0 and P1 items whose last Priority label event is at least 10 minutes old (`select_items(fast=True)`).
 - `LaneWaker` lets a round wake another lane. When the alternatives row writes the check of a P0 or a P1 item, it enqueues the key `urgent_checked` on the refine lane, so refine does not wait for its interval. The write of the bot sends no webhook.
@@ -42,7 +43,7 @@ None.
 Read on origin/main on 2026-12-14:
 
 - `src/devops_cli/roadmap/alternatives.py` `select_items` sorted `unchecked` by number and added the due rechecks. `first_pass_limit` capped the sum.
-- `RowCadenceConfig.backlog_interval_minutes` and `backlog_threshold` exist for the alternatives row (`AlternativesConfig` inherits them), and the queue of the row is the count of unchecked items (`AlternativesPlan.queue`).
+- `RowCadenceConfig.backlog_interval_minutes` and `backlog_threshold` exist for the alternatives row (`AlternativesConfig` inherits them), and the queue of the row was the count of unchecked items, also one in the retry delay (`AlternativesPlan.queue` returned `Coverage.unchecked`).
 - `CONST_ROADMAP_REFINE_BATCH_KEYS` holds `edited`, `labeled` and `unlabeled`. The wake of `run_scoped_update` after a P0 placement enqueued `("webhook", "issues", "opened")` on the refine lane, which no row declares.
 - `_own_write_refusal` in `webhooks.py` refuses each delivery of the bot, so the check that the alternatives row writes wakes nothing.
 - The due marks `refine_due` and `stage_due` are gone (#4565, ADR 0049).

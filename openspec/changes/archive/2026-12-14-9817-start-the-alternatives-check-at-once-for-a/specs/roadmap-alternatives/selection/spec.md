@@ -84,7 +84,7 @@
 - **THEN** the plan checks 5 items
 
 ### Requirement: The Service runs the check at the interval of its backlog rule
-The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run, every `roadmap.alternatives.interval_minutes` (239) after its last success, or every `roadmap.alternatives.backlog_interval_minutes` while its last round counted `backlog_threshold` or more items with no check. A webhook hint SHALL NOT make it due, but the key `urgent_placed` SHALL. It SHALL fail a round only when it tried items and checked none.
+The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run, every `roadmap.alternatives.interval_minutes` (239) after its last success, or every `roadmap.alternatives.backlog_interval_minutes` while its last round counted `backlog_threshold` or more items with no check that it can take, and no item in the retry delay. A webhook hint SHALL NOT make it due, but the key `urgent_placed` SHALL. It SHALL fail a round only when it tried items and checked none.
 
 #### Scenario: A first run
 - **WHEN** a round runs on a roadmap whose `schedule.json` holds no success of the row
@@ -97,6 +97,10 @@ The row `alternatives` SHALL come after `refine`. It SHALL be due on a first run
 #### Scenario: The backlog interval
 - **WHEN** `backlog_interval_minutes` is 20 and `backlog_threshold` is 1, the last round counted 1 item with no check, and the row succeeded 25 minutes ago
 - **THEN** the row runs
+
+#### Scenario: An item in the retry delay holds no backlog cadence
+- **WHEN** `backlog_interval_minutes` is 20, `backlog_threshold` is 1, the only item with no check failed 1 day ago, `roadmap.alternatives.retry_days` is 3, and the row succeeded 25 minutes ago with a round that counted that item
+- **THEN** the queue of the round is 0 and the row does not run until `roadmap.alternatives.interval_minutes` passed
 
 #### Scenario: A webhook hint
 - **WHEN** a round runs with a webhook hint that makes intake due and the row succeeded 2 hours ago
