@@ -277,8 +277,19 @@ def _namespace_args(namespace: str) -> list[str]:
 
 def _secret_args(namespace: str, name: str) -> list[str]:
     """`secret/NAME` rather than `secret NAME`: the output masker hides a word after "secret",
-    which would turn a printed command into `kubectl get secret <masked-token>`."""
-    return ["get", f"secret/{name}", "-n", namespace, "--ignore-not-found", "-o", "json"]
+    which would turn a printed command into `kubectl get secret <masked-token>`. Since
+    Kubernetes 1.21, `-o json` leaves `managedFields` out without `--show-managed-fields`, and
+    `LiveSecret` reads the owners of the keys from it (#9827)."""
+    return [
+        "get",
+        f"secret/{name}",
+        "-n",
+        namespace,
+        "--ignore-not-found",
+        "--show-managed-fields",
+        "-o",
+        "json",
+    ]
 
 
 def _kubectl(

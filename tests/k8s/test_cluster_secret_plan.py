@@ -1094,7 +1094,7 @@ def test_the_gitea_dry_run_lists_its_secret_and_restart_with_no_value() -> None:
     output = result.output
     order = [
         "kubectl get namespace gitea --ignore-not-found -o name --context test-ctx",
-        "kubectl get secret/gitea-admin -n gitea --ignore-not-found -o json",
+        "kubectl get secret/gitea-admin -n gitea --ignore-not-found --show-managed-fields -o json",
         "keyring read devops-cli/gitea_admin_password",
         "kubectl apply --server-side --field-manager=devops-cli --force-conflicts -f -",
         "kubectl get deployment/gitea -n gitea --ignore-not-found -o name",
@@ -1220,7 +1220,7 @@ def test_dry_run_makes_no_request_and_prints_the_requests_in_order() -> None:
     order = [
         "keyring read devops-cli/keyring-unlock-probe",
         "kubectl get namespace llm --ignore-not-found -o name --context test-ctx",
-        "kubectl get secret/llm-gateway-secrets -n llm --ignore-not-found -o json",
+        "kubectl get secret/llm-gateway-secrets -n llm --ignore-not-found --show-managed-fields -o json",
         "keyring read devops-cli/llm_gateway_master_key",
         "keyring write devops-cli/llm_gateway_master_key",
         "kubectl apply --server-side --field-manager=devops-cli --force-conflicts -f -",
