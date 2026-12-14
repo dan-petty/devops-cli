@@ -111,7 +111,6 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
@@ -1057,7 +1056,7 @@ def _run_implement_adapter(
         if result.fallback:
             logger.info(MESSAGES.roadmap.implement_round_fallback)
     raise_for_failed(result.status_failed, summary=MESSAGES.roadmap.status_sync_failed)
-    return JobOutcome()
+    return JobOutcome(queue=len(result.created) + int(result.waiting))
 
 
 def _run_watch_adapter(
@@ -1364,7 +1363,7 @@ NO_MODEL_ROWS: tuple[JobRow, ...] = (
     ),
     JobRow(
         name="implement",
-        interval=timedelta(minutes=DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES),
+        cadence=attrgetter("implement"),
         batch_keys=CONST_ROADMAP_STAGE_BATCH_KEYS,
         runner=_run_implement_adapter,
         needs_clone=True,

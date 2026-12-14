@@ -778,8 +778,8 @@ class RefinePlan:
     write_requests: tuple[PlannedRequest, ...] = ()
     web_search_off: str | None = None
     queue: int = 0
-    """The items that the selection ordered before the rules of each item and the limit: the
-    queue of the refine row (#5470). A run for a named item has none."""
+    """The ordered items less the items that wait (`selection.waiting`), keeping items after the
+    round limit: the queue of the refine row (#5470, #9204). A run for a named item has none."""
 
 
 @dataclass(frozen=True)
@@ -4846,9 +4846,9 @@ def _select_round(
     all_comments: dict[int, list[IssueComment]] | None = None,
     reads: BlockerReads | None = None,
 ) -> tuple[list[Item], list[WaitingItem], int]:
-    """The selection of `select_candidates`, and the count of the items that it ordered before
-    the rules of each item and the limit: the queue of the refine row (#5470). The selection of a
-    named item counts none. `frames` maps a question hash to the open item that holds its frame,
+    """The selection of `select_candidates`, and the count of the ordered items less the items in
+    `selection.waiting` (keeping items after the limit): the queue of the refine row (#5470,
+    #9204). The selection of a named item counts none. `frames` maps a question hash to the open item that holds its frame,
     which the selection reads itself when the caller gives none (#3077). `graph` is the declared
     dependencies of the open items of the round, which the selection reads itself when the caller
     gives none (#6449). `tracked_paths` is the set of files that the commit of the round tracks
@@ -4928,7 +4928,7 @@ def _select_round(
         except GitHubNotAnIssueError as gone:
             gone.require_issue(it.number)
             continue
-    return selection.selected, selection.waiting, len(ordered)
+    return selection.selected, selection.waiting, len(ordered) - len(selection.waiting)
 
 
 # ── Refine Engine ─────────────────────────────────────────────────────────────

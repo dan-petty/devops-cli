@@ -8,9 +8,10 @@ import pytest
 from pydantic import ValidationError
 
 from devops_cli.config import settings
-from devops_cli.config.settings import RoadmapConfig, RowCadenceConfig
+from devops_cli.config.defaults import DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES
+from devops_cli.config.settings import RoadmapConfig, RoadmapImplementConfig, RowCadenceConfig
 
-SECTIONS = ("intake", "stage", "refine", "alternatives")
+SECTIONS = ("intake", "stage", "implement", "refine", "alternatives")
 
 
 def _cadence(name: str) -> RowCadenceConfig:
@@ -35,9 +36,19 @@ def test_the_defaults_are_the_old_intervals_and_no_backlog_rule() -> None:
     assert found == {
         "intake": (29, None, None),
         "stage": (37, None, None),
+        "implement": (DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES, None, None),
         "refine": (7, None, None),
         "alternatives": (239, None, None),
     }
+
+
+def test_implement_config_validates_empty_mapping_with_default_interval() -> None:
+    """`RoadmapImplementConfig` inherits `RowCadenceConfig` with its default interval (#9204)."""
+    cfg = RoadmapImplementConfig.model_validate({})
+    assert isinstance(cfg, RowCadenceConfig)
+    assert cfg.interval_minutes == DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES
+    assert cfg.backlog_interval_minutes is None
+    assert cfg.backlog_threshold is None
 
 
 @pytest.mark.parametrize("name", SECTIONS)

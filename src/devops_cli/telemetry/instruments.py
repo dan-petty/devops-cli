@@ -761,9 +761,9 @@ ROADMAP_ROW_QUEUE_ITEMS = Instrument(
     InstrumentKind.GAUGE,
     "1",
     "Items in the queue of a roadmap row, by repo and row, as the last successful round of the row "
-    "counted them from the listing that it read (#5470). The rows intake, stage, refine "
-    "and alternatives send it. A round that fails or reads no listing sends nothing. One "
-    "repository adds at most 5 series",
+    "counted them from the listing that it read (#5470, #9204). The rows intake, stage, implement, "
+    "open, refine and alternatives send it. A round that fails or reads no listing sends nothing. "
+    "One repository adds at most 6 series",
 )
 ROADMAP_ROW_INTERVAL_SECONDS = Instrument(
     "devops_cli_roadmap_row_interval_seconds",
@@ -771,8 +771,8 @@ ROADMAP_ROW_INTERVAL_SECONDS = Instrument(
     "s",
     "Seconds from the start of a round of a roadmap row to the start of its next round, by repo "
     "and row: the backlog interval while the queue holds the backlog threshold or more items, else "
-    "the interval of the settings of the row (#5470). It is sent with "
-    "devops_cli_roadmap_row_queue_items. One repository adds at most 5 series",
+    "the interval of the settings of the row (#5470, #9204). It is sent with "
+    "devops_cli_roadmap_row_queue_items. One repository adds at most 6 series",
 )
 ROADMAP_STEP_SECONDS = Instrument(
     "devops_cli_roadmap_step_seconds",

@@ -171,6 +171,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_DEADLINE_STALL_SECONDS,
     DEFAULT_ROADMAP_IMPLEMENT_EFFORT,
     DEFAULT_ROADMAP_IMPLEMENT_FILTER,
+    DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_PARALLEL_JOBS,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_REQUESTS,
     DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
@@ -1643,9 +1644,13 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     _check_filter = field_validator("filter")(_check_filter_entries)
 
 
-class RoadmapImplementConfig(_EvaluateSettingsMixin):
+class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     _EVALUATE_SETTING: ClassVar[str] = "roadmap.implement.evaluate"
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    interval_minutes: Annotated[int, Variable()] = _interval_minutes(
+        DEFAULT_ROADMAP_IMPLEMENT_INTERVAL_MINUTES
+    )
 
     filter: Annotated[list[str], Variable()] = Field(
         description="The labels of the items that the implement job takes, as entries `family=value` over the families status, priority, type, value and effort: the values of one family are alternatives, and the families all apply; the job also takes only Ready and Planned items, and the item in progress of a Job that no round reported. `--filter` replaces the setting for one run",
