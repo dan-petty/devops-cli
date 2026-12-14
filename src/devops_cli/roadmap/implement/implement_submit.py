@@ -143,7 +143,7 @@ from devops_cli.roadmap.implement.implement import (
 )
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
+from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.job_launcher import RunnerUnit, is_service_poll_paused, launch, model_slots
 from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result, stop_names
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
@@ -679,10 +679,11 @@ def implement_unit(
     source: Path | str,
     now: datetime,
 ) -> RunnerUnit:
-    """The runner unit of the implement Job `name` of item `number` of `repo`: the args, the first
-    row of `RUNNER_SIZES`, the deadline of `roadmap.implement`, the labels `label` of the repository
-    and of the item, and the annotations of the progress time `now`, the branch and the clone
-    `source`.
+    """The runner unit of the implement Job `name` of item `number` of `repo`: the args, the
+    row of the size ladder for the implement Job (`runner_size`), the deadline of
+    `roadmap.implement`, the labels `label` of the repository and of the item, and the annotations
+    of the progress time `now`, the branch and the
+    clone `source`.
     Pure: `_create` and the probe of the Job creates both build the Job from it (#9493)."""
     ref = RepoRef(repo)
     return RunnerUnit(
@@ -690,7 +691,7 @@ def implement_unit(
         repo=ref,
         item=number,
         args=("roadmap", "implement", "--repo", repo, "--item", str(number), "--confirm"),
-        size=RUNNER_SIZES[0],
+        size=runner_size(ServiceRow.IMPLEMENT),
         name=name,
         deadline=load_settings().roadmap.implement.deadline_extension_seconds,
         labels={
