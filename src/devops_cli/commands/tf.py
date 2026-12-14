@@ -49,6 +49,7 @@ from devops_cli.output import (
     write_stderr,
     write_stdout,
 )
+from devops_cli.output.models import TableColumn
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, resolve_format
 from devops_cli.tf.env import tf_child_env
 from devops_cli.tf.tf_plans import (
@@ -605,7 +606,10 @@ def tf_graph(
             return
         print_table(
             title=MESSAGES.tf.table_title_blast_radius.format(address=resource),
-            columns=[("Impacted Address", "accent"), "Relationship"],
+            columns=[
+                TableColumn(header="Impacted Address", style="accent", overflow="fold"),
+                "Relationship",
+            ],
             rows=[[address, "direct"] for address in radius.direct_dependents]
             + [
                 [address, "transitive"]
@@ -633,7 +637,10 @@ def tf_graph(
 
     print_table(
         title=MESSAGES.tf.table_title_graph.format(directory=target.name),
-        columns=[("Address", "accent"), "Depends On"],
+        columns=[
+            TableColumn(header="Address", style="accent", overflow="fold"),
+            TableColumn(header="Depends On", overflow="fold"),
+        ],
         rows=_graph_rows(graph),
     )
     print_info(
@@ -716,7 +723,11 @@ def _emit_table_drift_report(target: Path, report: Any, plan_result: Any, exit_c
     if rows:
         print_table(
             title=MESSAGES.tf.table_title_drift.format(directory=target.name),
-            columns=[("Address", "accent"), "Changed Attributes", "Result"],
+            columns=[
+                TableColumn(header="Address", style="accent", overflow="fold"),
+                "Changed Attributes",
+                "Result",
+            ],
             rows=rows,
         )
         print_info(
