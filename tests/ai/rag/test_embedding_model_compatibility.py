@@ -54,9 +54,7 @@ def test_a_collection_refuses_an_index_run_with_a_different_model_and_keeps_its_
     assert len(qdrant.collections["devops_rag"]) == 1
 
 
-def test_search_checks_the_model_of_a_collection_once_per_process(
-    qdrant: Any, embedder: Any
-) -> None:
+def test_two_mismatched_searches_read_the_collection_twice(qdrant: Any, embedder: Any) -> None:
     _store_indexed_with(qdrant, embedder, OLD_MODEL)
     retriever = SemanticRetriever(
         qdrant=qdrant,
@@ -72,7 +70,70 @@ def test_search_checks_the_model_of_a_collection_once_per_process(
     with pytest.raises(EmbeddingsError) as raised:
         retriever.search("test query again")
     assert raised.value.error_code == "EMBEDDINGS_ERROR"
+    assert [call[0] for call in qdrant.calls].count("scroll_points") == 2
+
+
+def test_a_search_accepts_a_collection_rebuilt_with_a_new_model(qdrant: Any, embedder: Any) -> None:
+    embedder.model = OLD_MODEL
+    seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=OLD_MODEL)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+
+    retriever.search("first query")
+    qdrant.collections["devops_rag"].clear()
+    embedder.model = NEW_MODEL
+    seed_chunk(qdrant, embedder, "def b(): pass", embedding_model=NEW_MODEL)
+
+    retriever.search("second query")
+
+    names = [call[0] for call in qdrant.calls]
+    assert (names.count("scroll_points"), names.count("search_points")) == (2, 2)
+
+
+def test_a_search_with_the_old_model_after_a_rebuild_raises(qdrant: Any, embedder: Any) -> None:
+    embedder.model = OLD_MODEL
+    seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=OLD_MODEL)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+    retriever.search("first query")
+
+    qdrant.collections["devops_rag"].clear()
+    embedder.model = NEW_MODEL
+    seed_chunk(qdrant, embedder, "def b(): pass", embedding_model=NEW_MODEL)
+    retriever.search("second query")
+
+    embedder.model = OLD_MODEL
+    with pytest.raises(EmbeddingsError) as exc_info:
+        retriever.search("stale model query")
+
+    err = exc_info.value
+    assert (
+        err.details["collection_model"],
+        err.details["configured_model"],
+        NEW_MODEL in str(err),
+        OLD_MODEL in str(err),
+    ) == (NEW_MODEL, OLD_MODEL, True, True)
+
+
+def test_two_searches_with_one_model_read_the_collection_once(qdrant: Any, embedder: Any) -> None:
+    embedder.model = OLD_MODEL
+    seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=OLD_MODEL)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+
+    retriever.search("first query")
+    retriever.search("second query")
+
     assert [call[0] for call in qdrant.calls].count("scroll_points") == 1
+
+
+def test_a_search_accepts_a_cleared_collection(qdrant: Any, embedder: Any) -> None:
+    embedder.model = OLD_MODEL
+    seed_chunk(qdrant, embedder, "def a(): pass", embedding_model=OLD_MODEL)
+    retriever = SemanticRetriever(qdrant=qdrant, embedder=embedder, collection="devops_rag")
+    retriever.search("first query")
+
+    qdrant.collections["devops_rag"].clear()
+    embedder.model = NEW_MODEL
+
+    assert retriever.search("after clear") == []
 
 
 @pytest.mark.parametrize("held", ["no collection", "empty collection"])
