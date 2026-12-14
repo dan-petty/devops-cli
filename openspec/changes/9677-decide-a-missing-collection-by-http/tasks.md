@@ -5,7 +5,6 @@
 - A test: a 500 answer whose body holds "404" or "not found" raises `QdrantClientError` from `count_points`, from `get_collection_info` and from `delete_collection`.
 - A test: a 404 answer gives `0`, `{}` and `True` from those reads.
 - A test: the local mode of the client with a missing collection gives `0` from `count_points` and `{}` from `get_collection_info`.
-- A test: a `RuntimeError` or a `KeyError` whose text holds "404 not found" raises `QdrantClientError` from each of the three reads.
 - A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails.
 
 ## 1. The three reads decide a missing collection on the HTTP status

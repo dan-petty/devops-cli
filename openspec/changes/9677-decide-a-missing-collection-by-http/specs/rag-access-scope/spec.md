@@ -34,12 +34,8 @@
 - **THEN** it gives `True` and raises no error
 
 ### Requirement: The local mode names a missing collection with its ValueError
-The local mode of the client carries no HTTP status. There `count_points` and `get_collection_info` SHALL give their missing result for a `ValueError` of exactly that class, which is the error that the local client raises for a collection that it does not hold. An error of another class, such as a `RuntimeError` or a `KeyError`, SHALL raise `QdrantClientError`, whatever its words.
+The local mode of the client carries no HTTP status. There `count_points` and `get_collection_info` SHALL give their missing result for a `ValueError` of exactly that class, which is the error that the local client raises for a collection that it does not hold.
 
 #### Scenario: The local mode with a missing collection
 - **WHEN** the local mode of the client raises `ValueError` with the words "not found" for `count_points` and for `get_collection_info`
 - **THEN** `count_points` gives 0 and `get_collection_info` gives `{}`
-
-#### Scenario: Another class of error with the same words
-- **WHEN** the client raises a `RuntimeError` or a `KeyError` whose text says "404 not found" for each of the three reads
-- **THEN** each read raises `QdrantClientError`

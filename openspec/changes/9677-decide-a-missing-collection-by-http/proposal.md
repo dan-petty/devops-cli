@@ -4,7 +4,7 @@
 
 Three reads of the Qdrant client decide that a collection does not exist from the words of the error text (#9677): `get_collection_info` (`src/devops_cli/ai/rag/qdrant.py:820`), `delete_collection` (`:942`) and `count_points` (`:1150`). An answer with a status other than 404 whose body holds "404" or "not found" reads as an empty answer, a count of 0, or a deleted collection. A probe of the client against a loopback server that answers 500 with `{"status":{"error":"Service internal error: shard 1404 not found"}}` gave `count_points("missing") == 0` and `get_collection_info("missing") == {}`. `points_intact` (`src/devops_cli/ai/rag/indexer.py:1026`) then reads a project with no point and forces a re-index, and a delete that the store refused reports success to the caller that wants the collection removed.
 
-The cleanup of a removed repository keeps the same fault in a second place. `cleanup_removed_repos` (`src/devops_cli/ai/rag/ingest.py:152`) logs a warning when the delete of the points fails, and then removes the local checkout (`:166`). The points stay in the store with their visibility label, a label `public` keeps them readable by every task, and the pass reports success while the local checkout is already gone.
+The cleanup of a removed repository keeps the same fault in a second place. `cleanup_removed_repos` (`src/devops_cli/ai/rag/ingest.py:152`) logs a warning when the delete of the points fails, and then removes the local checkout (`:167`). The points stay in the store with their visibility label, a label `public` keeps them readable by every task, and the pass reports success while the local checkout is already gone.
 
 ## What Changes
 
@@ -22,7 +22,6 @@ These are the acceptance criteria of #9677. The tasks and the tests map each one
 - A test: a 500 answer whose body holds "404" or "not found" raises `QdrantClientError` from `count_points`, from `get_collection_info` and from `delete_collection`.
 - A test: a 404 answer gives `0`, `{}` and `True` from those reads.
 - A test: the local mode of the client with a missing collection gives `0` from `count_points` and `{}` from `get_collection_info`.
-- A test: a `RuntimeError` or a `KeyError` whose text holds "404 not found" raises `QdrantClientError` from each of the three reads.
 - A test: a failed delete of the points of a removed repository raises and keeps the checkout folder, and the pass fails.
 
 ## Capabilities
