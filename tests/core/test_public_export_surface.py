@@ -1,8 +1,7 @@
 """Structural guards on the public re-export surface declared by `__all__`.
 
 `__all__` is the only machine-readable claim a package makes about what it
-promises to expose, and `devops_cli.ai.library.introspector` reports it verbatim
-as that package's public API. Ruff's F822 would normally catch a name declared
+promises to expose as that package's public API. Ruff's F822 would normally catch a name declared
 there and defined nowhere, but every large package in this tree defines a
 module-level `__getattr__` for lazy re-export, and that alone suppresses F822 for
 the whole module. A name can therefore sit in `__all__` indefinitely, advertised

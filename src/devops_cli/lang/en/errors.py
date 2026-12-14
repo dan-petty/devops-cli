@@ -532,7 +532,6 @@ class RAGErrorMessages:
     collection_not_found: str = (
         "Qdrant answered 404 for the collection {collection}. The collection does not exist, "
         "or the Qdrant address is wrong. To build the RAG index, run `devops ai rag index`. "
-        "To build the library index, run `devops ai ingest index-libraries`. "
         "To check the address, read the setting `qdrant.url`."
     )
     origin_path_no_repository: str = "The path {path} of a GitHub origin is no owner/name."

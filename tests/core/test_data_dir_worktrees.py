@@ -1010,29 +1010,6 @@ def test_workspace_clean_in_dry_run_prunes_as_no_external_request(
     ) == (0, True, True, 1, True)
 
 
-def test_the_library_drift_report_is_saved_in_the_shared_analysis_directory(
-    repo_with_worktree: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify `devops ai audit-library-usage` run from a linked worktree saves its report in the
-    shared analysis directory, which outlives the worktree, not in the worktree's own `.data`."""
-    from devops_cli.ai.library.drift_auditor import LibraryDriftAuditor
-
-    main, linked = repo_with_worktree
-    saved: list[Path] = []
-
-    def audit(self: Any, ws_dir: Path, package_filter: str | None, save_report_path: Path) -> Any:
-        saved.append(save_report_path)
-        raise RuntimeError("stop after resolving the report path")
-
-    monkeypatch.setattr(LibraryDriftAuditor, "audit_workspace", audit)
-    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
-    monkeypatch.chdir(linked)
-
-    CliRunner().invoke(ai_app, ["audit-library-usage"])
-
-    assert saved == [(main / ".data" / "analysis").resolve() / "api_drift_report.json"]
-
-
 def test_dataset_help_says_where_a_relative_dataset_resolves() -> None:
     """Verify the `--dataset` help of `devops ai prompt-eval` tells the user a relative path
     resolves where review data is kept: under the main worktree in devops-cli's own repository,

@@ -112,8 +112,8 @@ def _research_hit(raw: dict[str, Any]) -> ResearchHit | None:
 class ResearchStore:
     """The research collection: one point for each fetched page, keyed to its source URL.
 
-    The store takes its Qdrant client, its embedder and its collection name, as
-    `LibraryVectorStore` does, so a test gives it the in-memory fake and a deterministic embedder.
+    The store takes its Qdrant client, its embedder and its collection name so a test gives it
+    the in-memory fake and a deterministic embedder.
     When `create_collection` is False, the store never creates `devops_research`, because a
     collection-scoped `rw` token lacks manage access (#4015).
     """
