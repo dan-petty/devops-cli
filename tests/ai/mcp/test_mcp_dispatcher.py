@@ -170,14 +170,48 @@ def test_a_call_whose_child_fails_gives_its_slot_back(
     process_fake: ProcessFake, failure: ProcessAnswer
 ) -> None:
     """A child that times out or does not start frees its slot, so the next call on the one slot
-    runs at once, with a timeout of 0 s. A lost slot would make each later call return 124
-    (#9765)."""
+    runs at once, with a timeout of 1 s. A lost slot would make each later call return 124
+    (#9765, #9787)."""
     answers = [failure, ProcessAnswer(stdout="ok")]
     process_fake.answer(_ENTRY_ARGV, lambda _call: answers.pop(0))
     dispatcher = SubprocessDispatcher(max_commands=1)
     dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0.5)
 
-    assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=0) == (0, "ok")
+    assert dispatcher.dispatch(["devops", "k8s", "pods"], timeout=1) == (0, "ok")
+
+
+def test_a_waiting_call_with_no_time_left_returns_124_and_starts_no_child(
+    process_fake: ProcessFake, clock: ClockFake
+) -> None:
+    """When a call waits for the one slot and the clock moves past its timeout before it acquires
+    the slot, it returns exit code 124 and starts no child (#9787)."""
+    holding, release = threading.Event(), threading.Event()
+
+    def child(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        holding.set()
+        release.wait(THREAD_HANDOFF_BOUND_SECONDS)
+        return _done(call)
+
+    def expire_wait() -> None:
+        if not release.is_set():
+            clock.shift(10.0)
+            release.set()
+
+    process_fake.answer(_ENTRY_ARGV, ProcessAnswer(side_effect=child))
+    dispatcher = SubprocessDispatcher(max_commands=1)
+    with ContextPropagatingThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(dispatcher.dispatch, ["devops", "gh", "issue", "triage"], 60.0)
+        try:
+            held = holding.wait(THREAD_HANDOFF_BOUND_SECONDS)
+            clock.after_each_reading(expire_wait)
+            second = dispatcher.dispatch(["devops", "k8s", "pods"], timeout=5.0)
+        finally:
+            release.set()
+
+    assert held is True
+    assert second == (124, "No command slot was free within 5.0 seconds: devops k8s pods")
+    assert first.result() == (0, "ok")
+    assert len(process_fake.calls) == 1
 
 
 def test_the_child_gets_the_part_of_the_timeout_that_the_wait_left(
