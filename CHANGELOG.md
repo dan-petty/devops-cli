@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.347.0](https://github.com/dan-petty/devops-cli/compare/v0.346.0...v0.347.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** start the review step as a phased runner Job ([#9925](https://github.com/dan-petty/devops-cli/issues/9925)) ([21e9ffd](https://github.com/dan-petty/devops-cli/commit/21e9ffd2a54c470d9d430a17d1972df1bf839bc6))
+
 ## [0.346.0](https://github.com/dan-petty/devops-cli/compare/v0.345.1...v0.346.0) (2026-12-14)
 
 
