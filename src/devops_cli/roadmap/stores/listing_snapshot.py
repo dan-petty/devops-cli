@@ -306,6 +306,9 @@ class IncrementalListing:
                 listed = merged(kept, changed)
                 full_at = held.full_at
             self._keep(holder, repo, listed, full_at=full_at, started=started)
+        from devops_cli.roadmap.stores.item_read_model import write_listing_read_model
+
+        write_listing_read_model(repo, listed.values())
         return listed
 
     def drop(self, repo: str, number: int) -> None:

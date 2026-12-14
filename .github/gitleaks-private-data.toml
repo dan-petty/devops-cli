@@ -1,0 +1,40 @@
+# Private-data guard configuration for CI (.github/workflows/private-data.yml).
+# Extends the shared rules checked out into .workflow-source/.gitleaks.toml by
+# dan-petty/github-workflows/private-data.yml. Local pre-commit and `devops scan report`
+# continue to use .gitleaks.toml at the repository root.
+[extend]
+path = ".workflow-source/.gitleaks.toml"
+
+[[allowlists]]
+description = "Synthetic test fixtures, archived change folders, secret-masking spec, and Grafana KB examples"
+paths = [
+  '''^tests/''',
+  '''^openspec/changes/archive/''',
+  '''^openspec/specs/secret-masking/spec\.md$''',
+  '''^src/devops_cli/ai/knowledge_base/it_domains/tools/grafana\.md$''',
+]
+
+[[allowlists]]
+description = "Generated changelog history"
+targetRules = ["private-ipv4", "cgnat-ipv4", "link-local-ipv4", "local-network-name", "device-path"]
+paths = ['''^CHANGELOG\.md$''']
+
+[[allowlists]]
+description = "Cloud metadata, rootless Podman host gateway, and homelab/Minikube TLS defaults in source and specs"
+targetRules = ["private-ipv4", "cgnat-ipv4", "link-local-ipv4", "link-local-ipv6", "local-network-name", "local-network-name-code"]
+paths = [
+  '''^src/devops_cli/config/constants\.py$''',
+  '''^src/devops_cli/config/defaults\.py$''',
+  '''^src/devops_cli/crypto/tls_certificates\.py$''',
+  '''^src/devops_cli/http/egress\.py$''',
+  '''^src/devops_cli/valkey/client\.py$''',
+  '''^k8s/devops/networkpolicy-infra\.yaml$''',
+  '''^\.ast-grep/rule-tests/net-address-list-test\.yml$''',
+  '''^docs/commands/tls\.md$''',
+  '''^openspec/specs/(?:k8s-ipv6-zone-decode|sandbox-egress|web-search)/spec\.md$''',
+]
+
+[[allowlists]]
+description = "Archived calibration records holding historical command output"
+targetRules = ["device-path"]
+paths = ['''^docs/agent/archive/calibration-records\.md$''']

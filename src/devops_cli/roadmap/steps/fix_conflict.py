@@ -1,5 +1,5 @@
-"""The roadmap step `fix-conflict`: settles merge conflicts on open bot pull requests (ADR 0049,
-#5019).
+"""The roadmap step `fix-conflict`: settles merge conflicts on open same-repo pull requests from
+trusted authors and bots (ADR 0049, #5019).
 
 Tier 1 (deterministic, no model) settles each stop of the rebase onto the default branch for
 generated documents, `uv.lock`, and OpenSpec archive paths with the shared rules of
@@ -23,9 +23,9 @@ orphans of that code, as fix-checks does. Without `confirm`, as on a workstation
 
 Stops immediately if a release path conflicts: CHANGELOG.md, a file of release-please, or the
 version line of pyproject.toml (#6623).
-Enforces safety bounds: bot pull requests only, no human claims or owner/* labels, soft cap 2
-rounds (extendable to 3 if conflicted files decrease), hard cap 4. With `confirm`, a commit past the
-default branch that the App did not write fails the round (`clone_branch`).
+Enforces safety bounds: same-repo pull requests targeting the default branch from trusted authors
+(`OWNER`, `MEMBER`, `COLLABORATOR`) or bots, no stopped items, soft cap 2 rounds (extendable to 3
+if conflicted files decrease), hard cap 4.
 Runs `openspec validate --specs --strict` before pushing.
 """
 
@@ -48,6 +48,7 @@ from devops_cli.config.constants import (
     CONST_GIT_CLI,
     CONST_PYPROJECT_FILENAME,
     CONST_ROADMAP_IMPLEMENT_OUTPUT_TAIL_LINES,
+    CONST_ROADMAP_TRUSTED_AUTHORS,
 )
 from devops_cli.config.settings import RoadmapFixConflictConfig, load_settings
 from devops_cli.core.process import run_subprocess
@@ -58,7 +59,7 @@ from devops_cli.git.branch_form import parse_branch
 from devops_cli.github.client import PullStatus
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.claim import claim_labels, claimed_by
+from devops_cli.roadmap.release_feed import closing_numbers
 from devops_cli.roadmap.soft_cap_defaults import soft_cap_value
 from devops_cli.roadmap.soft_cap_points import (
     CONFLICT_ROUNDS_POINT,
@@ -69,6 +70,7 @@ from devops_cli.roadmap.soft_cap_points import (
 )
 from devops_cli.roadmap.stores.store import (
     FixConflictRecordKey,
+    ImplementRecordKey,
     Item,
     RoadmapStore,
 )
@@ -240,6 +242,13 @@ def _is_bot_author(author: str) -> bool:
     return bool(bot and author == bot)
 
 
+def _is_trusted_author(status: PullStatus) -> bool:
+    """Whether the pull request author is a trusted person (OWNER/MEMBER/COLLABORATOR) or a bot."""
+    return status.author_association in CONST_ROADMAP_TRUSTED_AUTHORS or _is_bot_author(
+        status.author
+    )
+
+
 def admission_bounds(
     status: PullStatus,
     item: Item | None,
@@ -251,19 +260,17 @@ def admission_bounds(
             f"PR #{status.head_ref} head moved: expected {expected_head}, found {status.head_sha}"
         )
 
-    if not _is_bot_author(status.author):
-        return f"PR author {status.author} is not a bot"
+    if status.is_cross_repository:
+        return "PR head is from a fork"
 
-    # Stop on an owner/* label but the Service's own claim (#5027)
-    for label in claim_labels(status.labels):
-        return f"PR holds owner label: {label}"
+    if status.default_branch and status.base_ref and status.base_ref != status.default_branch:
+        return f"PR base branch {status.base_ref} is not default branch {status.default_branch}"
 
-    if item is not None:
-        for label in claim_labels(item.labels):
-            return f"Item #{item.number} holds owner label: {label}"
-        owner = claimed_by(item)
-        if owner is not None:
-            return f"Item #{item.number} is claimed by {owner}"
+    if not _is_trusted_author(status):
+        return f"PR author {status.author} is not a trusted author or bot"
+
+    if item is not None and item.job_record.get(ImplementRecordKey.STOPPED):
+        return f"Item #{item.number} is stopped"
 
     return None
 
@@ -432,7 +439,11 @@ def admit_round(
     (`admission_bounds`) and the hard cap of the rounds. The report of a round that ends here."""
     status: PullStatus = client.get_pull_status(repo, pull)
     parts = parse_branch(status.head_ref)
-    item_num = parts.issue if parts else None
+    if parts is not None:
+        item_num: int | None = parts.issue
+    else:
+        closed = closing_numbers(status.body)
+        item_num = closed[0] if len(closed) == 1 else None
     item = store.item(item_num) if item_num else None
     if refused := admission_bounds(status, item, expected_head=head):
         logger.info("fix-conflict refused PR #%d: %s", pull, refused)

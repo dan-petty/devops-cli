@@ -362,7 +362,7 @@ gitGraph
   - **GitHub-Sourced Roadmap (ADR 0042)**: Issues are roadmap items, milestones are planning buckets (`devops gh milestones`, `devops gh issue edit`), and labels hold Status, Priority, Value, and Effort (ADR 0042).
   - **Standardized Projects v2 & Issues Views (`https://github.com/dan-petty/devops-cli/projects` & `https://github.com/dan-petty/devops-cli/issues/views`)**:
     - Four standardized views (*Sprint Kanban*, *Roadmap Timeline*, *Triage & Quality Table*, *Value vs Effort Priority Matrix*) track lifecycles (`New` -> `Ready` -> `In Progress` -> `In Review` -> `Done`, or `Blocked`).
-    - Audit via `devops gh views list` / `spec` / `audit`, sync via `devops gh views sync`, and link via `devops gh project link <number>`.
+    - Link a board via `devops gh project link <number>`, list boards via `devops gh project list`, and list built-in workflows via `devops gh project workflows list --project-number <number>`.
 - **Human-in-the-Loop Merging**: AI agents prepare PRs, monitor remote CI, and remediate failures. Only a person merges a pull request outside homelab, except for the machine merges below ([`AGENTS.md`](../AGENTS.md)).
 
 #### Machine Merges

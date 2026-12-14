@@ -248,19 +248,23 @@ Refine SHALL write the new body, the marks of the job record and the Status of o
 - **THEN** each plan lists one read of the issue and one `PATCH` that carries the body and the labels, and neither plan lists a separate write of the body
 
 ### Requirement: A failed model call records its class and waits
-When the model call of an item fails, refine SHALL record `refine.failed_at`, `refine.failed_step` (`investigate`) and `refine.failed_class` (the class of the error) in the job record, in the same marks write as the failed body hash when the item's text caused the failure. A placeholder failure SHALL record nothing. A round without `--item` SHALL leave the item out until `refine.failed_at` plus the wait of its class, and SHALL take the other items.
+When the model call of an item fails, refine SHALL record `refine.failed_at`, `refine.failed_step` (`investigate`) and `refine.failed_class` (the class of the error) in the job record, in the same marks write as the failed body hash when the item's text caused the failure. A placeholder failure SHALL record nothing. A round without `--item` SHALL leave the item out until `refine.failed_at` plus the wait of its class and its Priority, and SHALL take the other items.
 
 #### Scenario: A timeout
 - **WHEN** the gateway answers an item with a timeout
 - **THEN** the job record holds the time, the step `investigate` and the class `provider`, it holds no failed body hash, and one marks write made them
 
 #### Scenario: The wait has not passed
-- **WHEN** the next round runs 59 minutes after a `provider` failure
+- **WHEN** the next round runs 59 minutes after a `provider` failure of a P2 item
 - **THEN** it sends no request for the item, lists it as waiting with the step `retry`, and refines the other items
 
 #### Scenario: The wait has passed
-- **WHEN** the next round runs 1 hour after a `provider` failure
+- **WHEN** the next round runs 1 hour after a `provider` failure of a P2 item
 - **THEN** the round takes the item again
+
+#### Scenario: The short wait of a P0 item
+- **WHEN** the gateway answers a P0 item with a timeout, and the next round runs 4 minutes later and then 5 minutes later
+- **THEN** the first round sends no request for the item and the second takes it again
 
 #### Scenario: A reply that never validates
 - **WHEN** a reply never validates, and the round runs 5 hours 59 minutes later and then 6 hours later

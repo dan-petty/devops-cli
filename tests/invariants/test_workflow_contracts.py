@@ -316,14 +316,18 @@ def _uses(node: Any) -> Iterator[str]:
             yield from _uses(value)
 
 
+_LOCAL_WORKFLOW_PREFIXES = ("./", "$/")
+
+
 def test_every_remote_action_is_pinned_to_a_commit_sha() -> None:
     """A tag or branch can be moved to other code; a 40-character commit SHA cannot. Local
-    `./` actions are this repository's own. `docker://` images are pinned by digest (#1119)."""
+    `./` actions and self-repository `$/` reusable workflows are this repository's own.
+    `docker://` images are pinned by digest (#1119, #9930)."""
     unpinned = [
         f"{path}: {ref}"
         for path in _automation_files()
         for ref in _uses(_load_workflow(path))
-        if not ref.startswith("./")
+        if not ref.startswith(_LOCAL_WORKFLOW_PREFIXES)
         and not re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", ref)
         and not (ref.startswith("docker://") and re.search(r"@sha256:[0-9a-f]{64}", ref))
     ]

@@ -2,6 +2,38 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.348.0](https://github.com/dan-petty/devops-cli/compare/v0.347.1...v0.348.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** fix merge conflicts on open PRs instead of commenting ([#9929](https://github.com/dan-petty/devops-cli/issues/9929)) ([d326bfd](https://github.com/dan-petty/devops-cli/commit/d326bfdc22e0c4142436b8490a47c1e3fdde6581)), closes [#9927](https://github.com/dan-petty/devops-cli/issues/9927)
+* **service:** keep a Valkey read model of each item ([#9934](https://github.com/dan-petty/devops-cli/issues/9934)) ([8b7df30](https://github.com/dan-petty/devops-cli/commit/8b7df30ab2b0df861b93182319fd9b45239b1878))
+
+
+### Bug Fixes
+
+* **devcontainer:** link worktree venvs from a uv cache in .data ([#9936](https://github.com/dan-petty/devops-cli/issues/9936)) ([fa25948](https://github.com/dan-petty/devops-cli/commit/fa259481865d379578443d4f959f07d09e9fe5ec)), closes [#9913](https://github.com/dan-petty/devops-cli/issues/9913)
+
+## [0.347.1](https://github.com/dan-petty/devops-cli/compare/v0.347.0...v0.347.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **roadmap:** run the project review child with -P -m devops_cli.entry ([#9926](https://github.com/dan-petty/devops-cli/issues/9926)) ([7a73750](https://github.com/dan-petty/devops-cli/commit/7a73750b6f1c871e7372f14c19a3141aac44372e)), closes [#9923](https://github.com/dan-petty/devops-cli/issues/9923)
+
+
+### Code Refactoring
+
+* **github:** remove project template and views commands ([#9931](https://github.com/dan-petty/devops-cli/issues/9931)) ([a47afb8](https://github.com/dan-petty/devops-cli/commit/a47afb85e4e16ac3925b4869845576a34cd9dc4c))
+
+## [0.347.0](https://github.com/dan-petty/devops-cli/compare/v0.346.0...v0.347.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** start the review step as a phased runner Job ([#9925](https://github.com/dan-petty/devops-cli/issues/9925)) ([21e9ffd](https://github.com/dan-petty/devops-cli/commit/21e9ffd2a54c470d9d430a17d1972df1bf839bc6))
+
 ## [0.346.0](https://github.com/dan-petty/devops-cli/compare/v0.345.1...v0.346.0) (2026-12-14)
 
 

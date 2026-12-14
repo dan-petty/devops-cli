@@ -2181,11 +2181,13 @@ class GitHubRoadmapStore(RoadmapStore):
         """Every issue and pull request, read the first time the store needs them: the whole
         listing, or the store's snapshot and the issues changed since it (#4448)."""
         if self._all is None:
-            self._all = (
-                {issue.number: issue for issue in self._read_issues(FULL_LISTING)}
-                if self._incremental is None
-                else self._incremental.read(self._repo, self._read_issues)
-            )
+            if self._incremental is None:
+                self._all = {issue.number: issue for issue in self._read_issues(FULL_LISTING)}
+                from devops_cli.roadmap.stores.item_read_model import write_listing_read_model
+
+                write_listing_read_model(self._repo, self._all.values())
+            else:
+                self._all = self._incremental.read(self._repo, self._read_issues)
         return list(self._all.values())
 
     def _read_issue(self, number: int, what: str) -> _IssuePayload | None:

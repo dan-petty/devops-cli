@@ -135,7 +135,7 @@ def test_the_next_round_skips_the_item_until_the_time_passes_and_takes_the_other
 ) -> None:
     """A provider failure waits 1 hour: 59 minutes later the round sends no request for the item
     and lists it as waiting to retry, and at 1 hour the round takes it again."""
-    first, second, third = seed_new_items(store)
+    first, second, third = seed_new_items(store, ("P2-Medium", "P1-High", "P3-Low"))
     sent = scripted_gateway({first: TIMEOUT})
     refine_round(store, git_repo)
 
@@ -284,7 +284,7 @@ def test_the_wait_follows_the_recorded_class(
     ago: timedelta,
     taken: bool,
 ) -> None:
-    (first,) = seed_new_items(store, ("P1-High",))
+    (first,) = seed_new_items(store, ("P2-Medium",))
     marks = {RefineRecordKey.FAILED_AT: (START - ago).isoformat()}
     if failed_class is not None:
         marks[RefineRecordKey.FAILED_CLASS] = failed_class
@@ -295,6 +295,62 @@ def test_the_wait_follows_the_recorded_class(
     assert ([item.number for item in selected], [w.item.number for w in waiting]) == (
         ([first], []) if taken else ([], [first])
     )
+
+
+def test_a_p0_item_that_failed_with_a_provider_error_waits_five_minutes(
+    store: InMemoryRoadmapStore, clock: ClockFake
+) -> None:
+    """A P0 item that fails with a provider error is taken again 5 minutes later and not 4
+    minutes later, and a P2 item waits 1 hour (#9819)."""
+    urgent, ordinary = seed_new_items(store, ("P0-Critical", "P2-Medium"))
+    for number in (urgent, ordinary):
+        store.set_marks(
+            require_item(store, number),
+            {
+                RefineRecordKey.FAILED_AT: START.isoformat(),
+                RefineRecordKey.FAILED_CLASS: "provider",
+            },
+        )
+
+    clock.shift(4 * MINUTE)
+    early, early_waiting = select_candidates(store)
+    clock.shift(MINUTE)
+    late, _ = select_candidates(store)
+
+    assert (
+        [item.number for item in early],
+        [(w.item.number, w.step.value) for w in early_waiting],
+        [item.number for item in late],
+    ) == ([], [(urgent, "retry"), (ordinary, "retry")], [urgent])
+
+
+def test_a_p0_item_that_failed_with_a_timeout_is_taken_again_five_minutes_later(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    scripted_gateway: Callable[..., list[httpx2.Request]],
+    clock: ClockFake,
+) -> None:
+    """A P0 item that the gateway answers with a timeout waits 5 minutes and not 1 hour: the round
+    4 minutes later sends no request for it, and the round 5 minutes later takes it again
+    (#9819)."""
+    (first,) = seed_new_items(store, ("P0-Critical",))
+    sent = scripted_gateway({first: TIMEOUT})
+    refine_round(store, git_repo)
+    asked = requests_per_item(sent)[first]
+
+    clock.shift(4 * MINUTE)
+    early = refine_round(store, git_repo)
+    held = requests_per_item(sent)[first]
+    clock.shift(MINUTE)
+    late = refine_round(store, git_repo)
+
+    assert (
+        asked,
+        [(w.item.number, w.step.value) for w in early.waiting_items],
+        held,
+        [failure.item.number for failure in late.failed_items],
+        requests_per_item(sent)[first],
+    ) == (1, [(first, "retry")], 1, [first], 2)
 
 
 def test_a_failure_time_that_is_no_time_holds_the_item_for_no_time(
@@ -326,7 +382,7 @@ def test_item_option_overrules_the_wait(store: InMemoryRoadmapStore, clock: Cloc
 def test_explain_gives_the_time_after_which_refine_takes_the_item_again(
     store: InMemoryRoadmapStore, clock: ClockFake
 ) -> None:
-    (first,) = seed_new_items(store, ("P1-High",))
+    (first,) = seed_new_items(store, ("P2-Medium",))
     store.set_marks(
         require_item(store, first),
         {
@@ -339,6 +395,46 @@ def test_explain_gives_the_time_after_which_refine_takes_the_item_again(
 
     assert reason is not None
     assert "2026-11-08 13:00" in reason
+
+
+def test_explain_names_the_short_wait_of_a_p1_item(
+    store: InMemoryRoadmapStore, clock: ClockFake
+) -> None:
+    """A P1 item that failed with a provider error at 12:00 is taken again at 12:05 (#9819)."""
+    (first,) = seed_new_items(store, ("P1-High",))
+    store.set_marks(
+        require_item(store, first),
+        {
+            RefineRecordKey.FAILED_AT: START.isoformat(),
+            RefineRecordKey.FAILED_CLASS: "provider",
+        },
+    )
+    clock.shift(3 * MINUTE)
+
+    reason = refine_left_out(store, require_item(store, first))
+
+    assert reason is not None
+    assert "2026-11-08 12:05" in reason
+
+
+def test_explain_does_not_hold_a_p1_item_after_the_short_wait(
+    store: InMemoryRoadmapStore, clock: ClockFake
+) -> None:
+    """The short wait of a P1 item is over 10 minutes after its provider failure, so explain does
+    not say that the wait holds the item (#9819)."""
+    (first,) = seed_new_items(store, ("P1-High",))
+    store.set_marks(
+        require_item(store, first),
+        {
+            RefineRecordKey.FAILED_AT: START.isoformat(),
+            RefineRecordKey.FAILED_CLASS: "provider",
+        },
+    )
+    clock.shift(10 * MINUTE)
+
+    reason = refine_left_out(store, require_item(store, first))
+
+    assert reason is None
 
 
 def test_a_round_whose_model_call_worked_clears_the_keys_of_an_earlier_failure(

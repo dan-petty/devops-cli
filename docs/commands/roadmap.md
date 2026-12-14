@@ -816,7 +816,7 @@ devops roadmap step fix-checks [OPTIONS]
 
 ### `devops roadmap step fix-conflict`
 
-**Settle merge conflicts on a bot pull request with the default branch (#5019). With tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and the model conflict step settles remaining paths. So confirm and push run only in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
+**Settle merge conflicts on an open pull request with the default branch (#5019). With tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and the model conflict step settles remaining paths. So confirm and push run only in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
 
 ```bash
 devops roadmap step fix-conflict [OPTIONS]
@@ -1049,6 +1049,8 @@ devops roadmap step review [OPTIONS]
 | `--head` | `string` | - | Expected commit SHA of the pull request head. |
 | `--source` | `path` | - | Clone of the repository that a discard deletes the branch from (default: the clone model-clone of the data folder). |
 | `--confirm` | `boolean` | - | Write the verdict and take its next action in a runner Job, in the mode on of roadmap.review.mode. Without it, the step prints the verdict and writes nothing. |
+| `--phase` | `choice (prepare|agent|publish|all)` | `all` | The phase of the review: prepare (GitHub reads, clone, and review input), agent (model judge with no App key), publish (label, review comment, and next action), or all, the three in one process. |
+| `--work` | `path` | - | The run folder of a phase other than all: state/ for prepare and publish, work/ for the clone and the review input, and out/ for the verdict. |
 | `--dry-run` | `boolean` | - | Make no network request and change nothing. |
 
 ### `devops roadmap step usage-errors`

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from devops_cli.config.commands import BIN_GIT
-from devops_cli.config.constants import CONST_GITHUB_CLONE_URL
+from devops_cli.config.constants import CONST_DEVOPS_CLI_ENTRY_MODULE, CONST_GITHUB_CLONE_URL
 from devops_cli.config.defaults import DEFAULT_PROJECT_REVIEW_LOOKBACK_DAYS
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.core.process import run_subprocess
@@ -179,10 +179,13 @@ def _run_review_subprocess(
     publish: bool,
     replace: bool,
 ) -> None:
+    # `-P` keeps the clone of the reviewed repository off `sys.path`, so no module of it takes
+    # the place of a dependency (#9923).
     argv = [
         sys.executable,
+        "-P",
         "-m",
-        "devops_cli",
+        CONST_DEVOPS_CLI_ENTRY_MODULE,
         "roadmap",
         "review",
         "run",

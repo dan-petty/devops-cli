@@ -14,8 +14,6 @@ from tests.support.fakes.mcp_dispatcher import DispatcherFake
 _GH_RESOURCES: Final = (
     "resource://gh/issue/triage",
     "resource://gh/pages/status",
-    "resource://gh/project/status",
-    "resource://gh/views/status",
 )
 
 
@@ -51,13 +49,13 @@ def test_fastmcp_prompts_and_resources_registration() -> None:
         "resource://mcp/tools",
         "resource://gh/pages/status",
         "resource://gh/issue/triage",
-        "resource://gh/project/status",
-        "resource://gh/views/status",
     }
     assert expected_resources.issubset(resource_uris), (
         f"Missing FastMCP resources: {expected_resources - resource_uris}"
     )
     assert "resource://libraries/indexed" not in resource_uris
+    assert "resource://gh/project/status" not in resource_uris
+    assert "resource://gh/views/status" not in resource_uris
 
 
 def test_fastmcp_prompts_rendering() -> None:

@@ -3,8 +3,8 @@
 A repository pins an action to a commit and writes the release after it, as in
 `uses: actions/checkout@<sha> # v7`. The version of the component is that release; an action with
 no such comment has its ref. YAML parsers drop comments, so the comment comes from the line that
-the parser gives for the key. A local action (`./...`) is no pin, and `docker://<image>` is an
-image.
+the parser gives for the key. A local action or self-repository workflow (`./...`, `$/...`) is no
+pin, and `docker://<image>` is an image.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ WORKFLOW_GLOBS = (
     ".github/actions/*/action.yml",
     ".github/actions/*/action.yaml",
 )
+_LOCAL_PREFIXES = ("./", "$/")
 _DOCKER_PREFIX = "docker://"
 _COMMIT_LENGTH = 40
 
@@ -44,7 +45,7 @@ def _commit_ref(ref: str) -> str:
 
 
 def _component(uses: str, comment: str, file: str, line: int) -> Component | None:
-    if uses.startswith("./"):
+    if uses.startswith(_LOCAL_PREFIXES):
         return None
     if uses.startswith(_DOCKER_PREFIX):
         return image_component(uses.removeprefix(_DOCKER_PREFIX), file, line)

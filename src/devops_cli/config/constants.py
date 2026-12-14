@@ -379,17 +379,12 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("gh", "milestones", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "pages", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "pages", "verify"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "project", "audit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "project", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "project", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "rate-limit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "run", "view"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "secret", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "views", "audit"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "views", "spec"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
-    (("gh", "views", "sync"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("grafana", "dashboards", "list"), 30.0, True, False),
     (("k8s", "audit"), 60.0, True, False),
     (("k8s", "bootstrap"), 360.0, False, False),
@@ -3906,7 +3901,8 @@ CONST_PAGE_TEXT_RESULT_OK: Final[str] = "ok"
 CONST_PAGE_TEXT_RESULT_ERROR: Final[str] = "error"
 # The most comments refine posts on one item in `CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS`.
 # A round that finds that many refine comments on the item leaves it alone, so a loop of replies
-# from another bot or workflow stops after this many comments (#2475).
+# from another bot or workflow stops after this many comments (#2475). For an item in
+# `CONST_ROADMAP_URGENT_PRIORITIES` only the comments that ask a person a question count (#9819).
 CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM: Final[int] = 2
 CONST_ROADMAP_REFINE_COMMENT_CAP_WINDOW_HOURS: Final[int] = 24
 # Every comment refine posts carries this marker, so a later round tells a person's reply from
@@ -4481,7 +4477,6 @@ CONST_ROADMAP_WEBHOOK_EVENTS: Final[frozenset[str]] = frozenset(
     | CONST_ROADMAP_RELEASE_WEBHOOK_EVENTS
     | frozenset({"push"})
 )
-CONST_PROJECT_TEMPLATE_PATH: Final[str] = ".github/project-template.json"
 CONST_ROADMAP_EPIC_LABEL: Final[str] = "type/epic"
 # An Item's Status values, in the order of their labels' family (`status/new`, ...; ADR 0042).
 # A closed issue is done, so no label holds Done.
