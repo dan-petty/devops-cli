@@ -181,11 +181,6 @@ CREDENTIALS: tuple[Credential, ...] = (
         in_file=True,
     ),
     Credential(
-        "roadmap_service.llm_key",
-        "LiteLLM virtual key of the roadmap Service, which `devops k8s push-secrets` writes to "
-        "Secret devops/roadmap-service-llm-key (stored in OS keyring)",
-    ),
-    Credential(
         "gemini.api_key",
         "Google Gemini API key that `devops k8s push-secrets` writes to the LLM gateway Secret "
         "(stored in OS keyring)",
