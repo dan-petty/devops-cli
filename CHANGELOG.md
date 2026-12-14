@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.360.1](https://github.com/dan-petty/devops-cli/compare/v0.360.0...v0.360.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **infra:** decide a private Ansible collection path ([#10079](https://github.com/dan-petty/devops-cli/issues/10079)) ([3fbb233](https://github.com/dan-petty/devops-cli/commit/3fbb233ed0b8087ff32b7a609321470dd6362f58))
+* **roadmap:** read the docs check defects as JSON in docs-audit ([#10081](https://github.com/dan-petty/devops-cli/issues/10081)) ([a282bae](https://github.com/dan-petty/devops-cli/commit/a282bae07fd5960762010e4f9a8661761977f711)), closes [#9546](https://github.com/dan-petty/devops-cli/issues/9546)
+* **service:** remove the repository hook text and permission ([#10080](https://github.com/dan-petty/devops-cli/issues/10080)) ([31507fd](https://github.com/dan-petty/devops-cli/commit/31507fd22ddc3d3515ccd84ab6b0c19b30df4847)), closes [#7038](https://github.com/dan-petty/devops-cli/issues/7038)
+
 ## [0.360.0](https://github.com/dan-petty/devops-cli/compare/v0.359.0...v0.360.0) (2026-12-14)
 
 
