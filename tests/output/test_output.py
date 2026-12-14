@@ -1363,3 +1363,53 @@ def test_a_console_does_not_read_force_color_from_the_shell() -> None:
     from rich.console import Console
 
     assert Console(file=io.StringIO()).is_terminal is False
+
+
+def test_table_column_overflow_defaults_to_ellipsis_and_supports_fold() -> None:
+    """`TableColumn` defaults to `ellipsis` and forwards `overflow="fold"` through both
+    `TablePayload.render()` and `render_table()` (#9823)."""
+    from rich.console import Console
+
+    from devops_cli.output.console import ensure_output_theme
+
+    long_address = 'module.repository["github-workflows"].github_repository.this'
+    default_col = TableColumn(header="Address", style="accent")
+    assert default_col.overflow == "ellipsis"
+
+    default_buf = io.StringIO()
+    default_console = ensure_output_theme(Console(width=80, file=default_buf, color_system=None))
+    default_console.print(
+        render_table(
+            title="Default",
+            columns=[default_col, "Changed Attributes", "Result"],
+            rows=[[long_address, "vulnerability_alerts", "drift"]],
+        )
+    )
+    assert "…" in default_buf.getvalue()
+
+    payload = TablePayload(title="Folded")
+    payload.add_column("Address", style="accent", overflow="fold")
+    payload.add_column("Changed Attributes")
+    payload.add_column("Result")
+    payload.add_row(long_address, "vulnerability_alerts", "drift")
+
+    fold_payload_buf = io.StringIO()
+    ensure_output_theme(Console(width=80, file=fold_payload_buf, color_system=None)).print(
+        payload.render()
+    )
+    assert "…" not in fold_payload_buf.getvalue()
+    assert payload.render().columns[0].overflow == "fold"
+
+    fold_table_buf = io.StringIO()
+    ensure_output_theme(Console(width=80, file=fold_table_buf, color_system=None)).print(
+        render_table(
+            title="Folded",
+            columns=[
+                TableColumn(header="Address", style="accent", overflow="fold"),
+                "Changed Attributes",
+                "Result",
+            ],
+            rows=[[long_address, "vulnerability_alerts", "drift"]],
+        )
+    )
+    assert "…" not in fold_table_buf.getvalue()

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 OutputFormat = Literal["table", "json", "yaml", "yml", "markdown", "raw"]
 JustifyMethod = Literal["default", "left", "center", "right", "full"]
+OverflowMethod = Literal["fold", "crop", "ellipsis", "ignore"]
 MessageLevel = Literal["success", "error", "warning", "info", "muted", "step", "raw"]
 
 
@@ -40,6 +41,7 @@ class TableColumn(BaseModel):
     justify: JustifyMethod = "left"
     width: int | None = None
     no_wrap: bool = False
+    overflow: OverflowMethod = "ellipsis"
 
 
 class TablePayload(BaseModel):
@@ -75,6 +77,7 @@ class TablePayload(BaseModel):
         justify: JustifyMethod = "left",
         width: int | None = None,
         no_wrap: bool = False,
+        overflow: OverflowMethod = "ellipsis",
     ) -> None:
         """Append a column specification to the table payload."""
         self.columns.append(
@@ -84,6 +87,7 @@ class TablePayload(BaseModel):
                 justify=justify,
                 width=width,
                 no_wrap=no_wrap,
+                overflow=overflow,
             )
         )
 
@@ -134,6 +138,7 @@ def _add_table_column_to_table(table: Any, col: Any) -> None:
             justify=getattr(col, "justify", "left"),
             width=getattr(col, "width", None),
             no_wrap=getattr(col, "no_wrap", False),
+            overflow=getattr(col, "overflow", "ellipsis"),
         )
         return
     if isinstance(col, (tuple, list)):
