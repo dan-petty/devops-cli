@@ -144,6 +144,52 @@ def test_write_known_hosts_keeps_other_hosts_and_replaces_stale_scanned_host_onc
     assert lines == [OTHER_KEY, KEY_1]
 
 
+def test_write_known_hosts_handles_custom_port_comments_markers_and_empty_inventory(
+    tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """Custom SSH ports pass `-p <port>`, invalid port strings fall back to 22, comment and
+    `@cert-authority` lines are preserved/matched, and an empty inventory skips scanning."""
+    target = tmp_path / ".ssh" / "known_hosts"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "# comment line\n"
+        "@cert-authority [192.0.2.10]:2222 ssh-ed25519 AAAAC3OldCert\n"
+        "@marker\n"
+        f"{OTHER_KEY}\n",
+        encoding="utf-8",
+    )
+    inv = AnsibleInventory(
+        groups={"all": ("node-a.example.com", "node-b.example.com")},
+        hostvars={
+            "node-a.example.com": {"ansible_host": "192.0.2.10", "ansible_port": "2222"},
+            "node-b.example.com": {"ansible_host": "192.0.2.11", "ansible_port": "badport"},
+        },
+    )
+
+    def answer(call: ProcessCall) -> ProcessAnswer:
+        host = call.argv[-1]
+        if "-p" in call.argv:
+            port = call.argv[call.argv.index("-p") + 1]
+            return ProcessAnswer(stdout=f"# banner\n[{host}]:{port} ssh-ed25519 AAAAC3PortKey\n")
+        return ProcessAnswer(stdout=f"{host} ssh-ed25519 AAAAC3DefaultPortKey\n")
+
+    process_fake.answer(["ssh-keyscan"], answer)
+    write_known_hosts(inv, known_hosts=target)
+
+    lines = target.read_text(encoding="utf-8").splitlines()
+    assert lines == [
+        "# comment line",
+        "@marker",
+        OTHER_KEY,
+        "[192.0.2.10]:2222 ssh-ed25519 AAAAC3PortKey",
+        "192.0.2.11 ssh-ed25519 AAAAC3DefaultPortKey",
+    ]
+
+    empty_target = tmp_path / ".ssh" / "empty_known_hosts"
+    assert write_known_hosts(_inventory(), known_hosts=empty_target) == empty_target
+    assert not empty_target.exists()
+
+
 def test_plan_and_apply_write_known_hosts_before_ansible_runs(
     cli: Callable[..., Any],
     infra_repo: Path,
