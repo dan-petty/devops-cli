@@ -40,11 +40,11 @@ The claims check SHALL NOT report a `missing-identifier-claim` finding and SHALL
 - **THEN** `collect_claim_groups` returns no group for that ADR
 
 ### Requirement: Command claims skip a missing required parameter
-`collect_claim_groups` SHALL report a command claim only for the defects `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `INVALID_CHOICE` and `UNEXPECTED_ARGUMENT`, and SHALL NOT report `MISSING_REQUIRED`. The resolver SHALL keep `MISSING_REQUIRED` for its other callers.
+When `check_commands` is true, `collect_claim_groups` SHALL report a command claim only for the defects `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `INVALID_CHOICE` and `UNEXPECTED_ARGUMENT`, and SHALL NOT report `MISSING_REQUIRED`. The resolver SHALL keep `MISSING_REQUIRED` for its other callers.
 
 #### Scenario: A real flag gives no finding and an unknown subcommand gives one
 - **WHEN** the fixture ADR holds the span `devops gh api --paginate` *(example)* and the span `devops nosuchcommand` *(example)*
-- **THEN** `collect_claim_groups` returns no `missing-command-claim` finding for the page read and one `missing-command-claim` finding for the unknown subcommand
+- **THEN** `collect_claim_groups` with the default `check_commands` returns no `missing-command-claim` finding for the page read and one `missing-command-claim` finding for the unknown subcommand
 
 ### Requirement: The claims group title uses a neutral verb
 The claims check SHALL give each group the title `fix missing claim in <path>`.

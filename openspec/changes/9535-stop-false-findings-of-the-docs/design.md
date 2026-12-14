@@ -2,9 +2,9 @@
 
 ## Context
 
-See `proposal.md` - Why. The claims check in `src/devops_cli/roadmap/steps/docs_audit_claims.py` uses three private heuristics: `_looks_like_path` and `_path_exists` for paths, `_looks_like_identifier` and `_identifier_found` for identifiers, and `_DEVOPS_CMD_RE` plus `describe_unresolved_references` for commands. The shared docs path check in `src/devops_cli/docs/path_collector.py` already anchors each path at a tracked top-level entry or package directory and exposes `missing_path_for_span` and `tracked_tree_from_files` (`path_collector.py:670`, `:679`). The command resolver already separates the five defects in `CommandReferenceDefect` (`src/devops_cli/core/command_resolver.py:60-66`).
+See `proposal.md` - Why. The claims check in `src/devops_cli/roadmap/steps/docs_audit_claims.py` uses three private heuristics: `_looks_like_path` and `_path_exists` for paths, `_looks_like_identifier` and `_identifier_found` for identifiers, and `_DEVOPS_CMD_RE` plus `describe_unresolved_references` for commands. The shared docs path check in `src/devops_cli/docs/path_collector.py` already anchors each path at a tracked top-level entry or package directory and exposes `missing_path_for_span` and `tracked_tree_from_files` (`missing_path_for_span` and `__all__` in `path_collector.py`). The command resolver already separates the five defects in `CommandReferenceDefect` (`src/devops_cli/core/command_resolver.py`).
 
-The change also meets an active-change constraint: `openspec/changes/9534-check-devops-cli-command-claims-against/specs/docs-audit-claims/spec.md:5` and `:12` MODIFY the same two requirements. This change archives after #9534 and keeps the `check_commands` clause that #9534 adds.
+The living `docs-audit-claims` spec holds the `check_commands` clause that #9866 added (the change #9534, now archived). The MODIFIED blocks of this change keep that clause. On a clone that holds `src/devops_cli`, `_collect_groups` in `docs_audit.py` passes `check_commands=False`, so only a clone with no CLI source, such as homelab, reaches the command defect filter.
 
 ## Goals / Non-Goals
 
@@ -27,8 +27,8 @@ The change also meets an active-change constraint: `openspec/changes/9534-check-
 1. **Use `missing_path_for_span` with a `TrackedTree` built by `tracked_tree_from_files`.**
    - `_load_tracked_tree(clone_dir)` collects the relative paths from `list_repo_files(clone_dir)` and passes them to `tracked_tree_from_files`.
    - `_audit_span` calls `missing_path_for_span(tree, span, False)`. The loop already drops a marked span, so the third argument is `False`.
-   - Keep the lazy tree build: `_doc_needs_repo_index` returns true when an unmarked non-command span holds `/`. A span with no `/` cannot be a path claim, because `_missing_path_for_span` returns `None` before it reads the tree (`path_collector.py:186`).
-   - `list_repo_files` returns the git-tracked files of a clone and walks a directory that is not a git repository (`src/devops_cli/core/repo.py:704-721`), so a test fixture under `tmp_path` and a real clone take the same code path.
+   - Keep the lazy tree build: `_doc_needs_repo_index` returns true when an unmarked non-command span holds `/`. A span with no `/` cannot be a path claim, because `_missing_path_for_span` returns `None` before it reads the tree (`_missing_path_for_span` in `path_collector.py`).
+   - `list_repo_files` returns the git-tracked files of a clone and walks a directory that is not a git repository (`list_repo_files` in `src/devops_cli/core/repo.py`), so a test fixture under `tmp_path` and a real clone take the same code path.
 
 2. **Delete the identifier rule and the corpus read.**
    - Remove `_looks_like_identifier`, `_identifier_found`, `_SCREAMING_IDENT_RE`, `_SNAKE_IDENT_RE`, `_DOTTED_IDENT_RE`, `_NON_IDENT_SUFFIXES`, `_MAX_SOURCE_BYTES`, the `CONST_BINARY_EXTENSIONS` import and the corpus branch of `_load_repo_index`.
@@ -36,26 +36,25 @@ The change also meets an active-change constraint: `openspec/changes/9534-check-
    - A negation, a REST API field, a file of an upstream repository and an image version all stop being claims. #8648 takes the semantic cases.
 
 3. **Filter defects in `describe_unresolved_references`, not in the claims module.**
-   - Add a keyword-only `defects: Collection[CommandReferenceDefect] | None = None` parameter to `describe_unresolved_references` (`src/devops_cli/docs/source_argv_collector.py:111`) and pass it to `_first_unresolved` (`:130`).
-   - `_first_unresolved` keeps the first finding whose defect is in the set. A default of `None` keeps every defect, so `check_source_argv` (`:124`) and `check_documented_argv` (`src/devops_cli/docs/markdown_argv_collector.py:268`) keep their behavior.
+   - Add a keyword-only `defects: Collection[CommandReferenceDefect] | None = None` parameter to `describe_unresolved_references` in `src/devops_cli/docs/source_argv_collector.py` and pass it to `_first_unresolved`.
+   - `_first_unresolved` keeps the first finding whose defect is in the set. A default of `None` keeps every defect, so `check_source_argv` and `check_documented_argv` (`src/devops_cli/docs/markdown_argv_collector.py`) keep their behavior.
    - `docs_audit_claims.py` defines `_CLAIM_COMMAND_DEFECTS` with `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `INVALID_CHOICE` and `UNEXPECTED_ARGUMENT`, and passes it in the command branch. `MISSING_REQUIRED` stays in `CommandReferenceDefect` for the resolver.
    - A span that names a real flag, such as `devops gh api --paginate`, gives no finding. A span that names an unknown subcommand, such as `devops nosuchcommand`, still gives one.
 
 4. **Use the literal verb `fix` in the title.**
-   - Replace `verb = "implement" if doc.kind is FindingKind.FEAT else "fix"` (`docs_audit_claims.py:384`) with the literal `fix` in `title=f"fix missing claim in {doc.rel_path}"`.
+   - Replace `verb = "implement" if doc.kind is FindingKind.FEAT else "fix"` in `collect_claim_groups` with the literal `fix` in `title=f"fix missing claim in {doc.rel_path}"`.
    - The group `kind` keeps `FindingKind.FEAT` for specs and ADRs, so the category does not change.
 
-5. **Write the delta after #9534 and preserve its `check_commands` clause.**
-   - The two MODIFIED blocks in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` include the `check_commands` exception that #9534 adds.
+5. **Write the delta on the living spec and keep its `check_commands` clause.**
+   - The two MODIFIED blocks in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` keep the `check_commands` exception of the living requirements. The living requirement "The claims check resolves command spans only when asked" stays unchanged.
    - OpenSpec refuses a MODIFIED block that drops an existing scenario, so the two blocks keep the existing scenario names; their steps now name a path, not an identifier.
-   - The archive happens after #9534 has archived. If #9534 is closed as not planned, the implementer removes the `check_commands` clause before archive.
    - The archive pull request edits the Purpose of `openspec/specs/docs-audit-claims/spec.md` to drop `source identifiers`, because `openspec archive` keeps the existing Purpose.
 
 ## Rejected alternatives
 
-- **Keep the private path heuristics and add an anchor.** Rejected because it duplicates `_missing_concrete_path` (`src/devops_cli/docs/path_collector.py:218`), which already holds the top-level and package anchors, and leaves two rules that must agree. The shared check already has the tests of `check_documented_paths` (`path_collector.py:329`).
-- **Keep the identifier rule and add negation and third-party vocabularies.** Rejected because a regex cannot see a negation or hold the vocabulary of each tool. The evidence is `openspec/specs/ai-toolset-execution/spec.md:10` ("without calling `asyncio.run_coroutine_threadsafe`"), `SECURITY.md:162` (`dismissed_reason`, a GitHub REST field), `docs/DESIGN.md:262` (`tailwind.config.js`, an upstream file) and `docs/DEVCONTAINER_USAGE.md:12` (`v0.2.35`, an image version). The ADR body cannot change in place (`docs/adr/README.md:55`).
-- **Filter `MISSING_REQUIRED` in `docs_audit_claims.py`.** Rejected because it would duplicate the choice expansion and the first-defect rule of `_first_unresolved` (`source_argv_collector.py:130-140`). Two copies of that walk can disagree on a conditional command line.
+- **Keep the private path heuristics and add an anchor.** Rejected because it duplicates `_missing_concrete_path` (in `src/devops_cli/docs/path_collector.py`), which already holds the top-level and package anchors, and leaves two rules that must agree. The shared check already has the tests of `check_documented_paths` in `path_collector.py`.
+- **Keep the identifier rule and add negation and third-party vocabularies.** Rejected because a regex cannot see a negation or hold the vocabulary of each tool. The evidence is `openspec/specs/ai-toolset-execution/spec.md` ("without calling `asyncio.run_coroutine_threadsafe`"), `SECURITY.md` (`dismissed_reason`, a GitHub REST field), `docs/DESIGN.md` (`tailwind.config.js`, an upstream file) and `docs/DEVCONTAINER_USAGE.md` (`v0.2.35`, an image version). The ADR body cannot change in place (`docs/adr/README.md`, "An accepted record does not change").
+- **Filter `MISSING_REQUIRED` in `docs_audit_claims.py`.** Rejected because it would duplicate the choice expansion and the first-defect rule of `_first_unresolved` (`source_argv_collector.py`). Two copies of that walk can disagree on a conditional command line.
 - **Keep the `implement` verb for `FEAT` groups.** Rejected because a `FEAT` group can name a stale document or a spec that belongs to another repository. The issue names `devops ci`, which the owner removed, and `kubernetes.core.k8s_info`, which needs a spec move to infra, not an implementation.
 - **Edit the living `docs-audit-claims` spec directly.** Rejected because only `openspec archive` writes a living spec, and a hand edit skips the delta validation. The archive pull request edits only the Purpose by hand.
 
@@ -64,7 +63,6 @@ The change also meets an active-change constraint: `openspec/changes/9534-check-
 - **The anchored check is less aggressive.** A real missing path under a new top-level directory gives no finding. Mitigation: the check family is in `plan` until #5161 reaches 90% precision, and `devops docs check` covers the hand-written docs and specs. A later item can widen the anchor.
 - **The identifier family loses real findings.** Mitigation: #8648 takes the semantic decision, and #9522 (the faster identifier lookup) is closed as not planned because no code calls it after this change.
 - **The command filter skips a missing required parameter.** A span that names a real command but omits its endpoint gives no finding. This is intended: a span that names a flag claims the flag, not a full command line. `devops docs check` still resolves the command lines of the hand-written docs and specs.
-- **The delta waits on #9534.** Mitigation: the change names the blocker in the proposal, design and workflow follow-up, and the MODIFIED blocks preserve the `check_commands` clause.
 
 ## Open Questions
 

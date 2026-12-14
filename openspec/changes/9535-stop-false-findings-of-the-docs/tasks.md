@@ -33,7 +33,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `tes
 
 Kind: behavior. Reads: `src/devops_cli/docs/source_argv_collector.py`, `src/devops_cli/core/command_resolver.py`, `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `tests/docs/test_docs_source_argv_collector.py`, `tests/roadmap/steps/test_roadmap_step_docs_audit.py`. Changes: the two test files, `src/devops_cli/docs/source_argv_collector.py`, `src/devops_cli/roadmap/steps/docs_audit_claims.py`.
 
-- [ ] 3.1 Write the failing command tests and run them. In `tests/docs/test_docs_source_argv_collector.py`, `test_describe_unresolved_references_keeps_only_named_defects` builds one reference for `devops gh api --paginate` (a `MISSING_REQUIRED` defect) and one for `devops nosuchcommand` (an `UNKNOWN_COMMAND` defect), asserts that the default returns both, and asserts that a `defects` set with `UNKNOWN_COMMAND` returns only the unknown command. In `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, `test_claims_command_claims_skip_missing_required_parameter` writes an accepted ADR with the spans `devops gh api --paginate` and `devops nosuchcommand`, and asserts no `missing-command-claim` finding for the page read and one for the unknown subcommand. Run the commands and confirm the claims test fails on the old code.
+- [ ] 3.1 Write the failing command tests and run them. In `tests/docs/test_docs_source_argv_collector.py`, `test_describe_unresolved_references_keeps_only_named_defects` builds one reference for `devops gh api --paginate` (a `MISSING_REQUIRED` defect) and one for `devops nosuchcommand` (an `UNKNOWN_COMMAND` defect), asserts that the default returns both, and asserts that a `defects` set with `UNKNOWN_COMMAND` returns only the unknown command. In `tests/roadmap/steps/test_roadmap_step_docs_audit.py`, `test_claims_command_claims_skip_missing_required_parameter` writes an accepted ADR with the spans `devops gh api --paginate` and `devops nosuchcommand`, and asserts, on `collect_claim_groups` with the default `check_commands`, no `missing-command-claim` finding for the page read and one for the unknown subcommand. Run the commands and confirm the claims test fails on the old code.
   - Verification: `$ uv run pytest -n 4 tests/docs/test_docs_source_argv_collector.py -k keeps_only_named_defects` and `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k claims_command_claims`
 
 - [ ] 3.2 In `src/devops_cli/docs/source_argv_collector.py`, add the keyword-only parameter `defects: Collection[CommandReferenceDefect] | None = None` to `describe_unresolved_references`, pass it to `_first_unresolved`, and make `_first_unresolved` skip a finding whose defect is not in the set. Import `CommandReferenceDefect`. Keep the default `None`, so `check_source_argv` and `check_documented_argv` report every defect.
@@ -54,9 +54,9 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `tes
 
 ## 5. Integration checks
 
-Kind: behavior. Reads: `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md`, `openspec/changes/9534-check-devops-cli-command-claims-against/specs/docs-audit-claims/spec.md`. Changes: no file.
+Kind: behavior. Reads: `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md`, `openspec/specs/docs-audit-claims/spec.md`. Changes: no file.
 
-- [ ] 5.1 Confirm the delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` removes the identifier rule, states the anchored path rule, the command defect filter and the neutral title, and keeps the `check_commands` clause that #9534 adds. Confirm that `specs/roadmap-docs-audit/spec.md` of this change holds the MODIFIED urlsplit requirement of task 1.4. Do not edit the living spec by hand before archive.
+- [ ] 5.1 Confirm the delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` removes the identifier rule, states the anchored path rule, the command defect filter and the neutral title, and keeps the `check_commands` clause of the living spec. Confirm that `specs/roadmap-docs-audit/spec.md` of this change holds the MODIFIED urlsplit requirement of task 1.4. Do not edit the living spec by hand before archive.
   - Verification: `$ uv run openspec validate 9535-stop-false-findings-of-the-docs --strict`
 
 - [ ] 5.2 Run the full claims test file, the source argv test file and the lint target, and correct each finding.
@@ -67,7 +67,7 @@ Kind: behavior. Reads: `openspec/changes/9535-stop-false-findings-of-the-docs/sp
 
 ## Workflow follow-up
 
-- Archive the change as the last commit of the pull request with `uv run devops openspec archive 9535-stop-false-findings-of-the-docs`, only after #9534 has archived. #9534 MODIFIES the same two requirements of `docs-audit-claims`; two active changes never MODIFY one requirement at the same time. If #9534 is closed as not planned, remove the `check_commands` clause from the two MODIFIED blocks before archive.
+- Archive the change as the last commit of the pull request with `uv run devops openspec archive 9535-stop-false-findings-of-the-docs`.
 - Pending an agent: after the archive, edit the Purpose of `openspec/specs/docs-audit-claims/spec.md` to drop `source identifiers`, and post the diff in one comment on #9535. `openspec archive` keeps the existing Purpose, so the archive pull request must make this edit.
 - Pending an agent: after the merge, run `uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k "claims_path_claims_are_anchored or claims_module_uses_the_public_path or claims_negation or claims_command_claims or claims_group_title"` on `main` and post in one comment on #9535 that the run exits 0 with no failed test.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
