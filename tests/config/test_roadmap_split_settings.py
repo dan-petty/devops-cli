@@ -1,4 +1,4 @@
-"""Settings for `roadmap.split.mode` (#8629, ADR 0021 rule 5)."""
+"""Settings for `roadmap.split.mode` (#8629, ADR 0049)."""
 
 from __future__ import annotations
 

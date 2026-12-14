@@ -2412,12 +2412,12 @@ class RoadmapResolveConfig(_EvaluateSettingsMixin):
 
 
 class RoadmapSplitConfig(BaseModel):
-    """The mode of `devops roadmap split` (#8629, ADR 0021)."""
+    """The mode of `devops roadmap split` (#8629, ADR 0049)."""
 
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
     mode: Annotated[RowMode, Variable()] = Field(
-        description="Mode of `devops roadmap split` (`off`, `plan`, or `on`); starts in `plan` (ADR 0021 rule 5)",
+        description="Mode of `devops roadmap split` (`off`, `plan`, or `on`); starts in `plan` (ADR 0049)",
         default=DEFAULT_ROADMAP_SPLIT_MODE,
     )
 
