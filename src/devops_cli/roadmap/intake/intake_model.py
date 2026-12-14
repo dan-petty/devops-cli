@@ -119,7 +119,7 @@ def proposal_schema(types: Sequence[str]) -> type[ModelProposal]:
         criterion=_one_of(PRIORITY_FACT_KEYS),
     )
     fields: dict[str, Any] = {
-        "priority_facts": (list[fact_schema], ...),
+        "priority_facts": (list.__class_getitem__(fact_schema), ...),
         "priority": _one_of(CONST_ROADMAP_MODEL_PRIORITIES),
         "value": _one_of(CONST_ROADMAP_SIZE_OPTIONS),
         "effort": _one_of(CONST_ROADMAP_SIZE_OPTIONS),
