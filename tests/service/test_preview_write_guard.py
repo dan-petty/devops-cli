@@ -42,7 +42,7 @@ def test_preview_mode_refuses_github_post_before_transport_and_logs_warning(
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert "POST" in warnings[0]
-    assert "repos/example-org/project/issues" in warnings[0]
+    assert "issues" in warnings[0]
     session.close()
 
 
@@ -99,6 +99,10 @@ def test_preview_mode_guard_blocks_gh_api_writes_and_allows_when_preview_false(
     with pytest.raises(GitHubApiAccessRefusedError) as exc_info:
         require_gh_api_access("POST", "repos/example-org/project/issues")
     assert exc_info.value.details["route_class"] == "preview_mode"
+
+    with pytest.raises(GitHubApiAccessRefusedError) as fallback_exc:
+        require_gh_api_access("DELETE", "repos/example-org/project/deployments/1")
+    assert fallback_exc.value.details["route_class"] == "preview_mode"
 
     config(service={"repos": ["example-org/project"], "preview": False})
     require_preview_write_allowed("POST", "repos/example-org/project/issues")

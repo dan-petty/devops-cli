@@ -93,6 +93,38 @@ def classify_protected_route(method: str, endpoint: str) -> ProtectedRouteMatch 
     return None
 
 
+_PREVIEW_ROUTE_KINDS: tuple[tuple[str, str], ...] = (
+    ("graphql", "graphql"),
+    ("/secrets", "secrets"),
+    ("/issues", "issues"),
+    ("/pulls", "pulls"),
+    ("/releases", "releases"),
+    ("/labels", "labels"),
+    ("/hooks", "hooks"),
+    ("/git/", "git"),
+)
+
+_PREVIEW_HTTP_METHODS: dict[str, str] = {
+    "POST": "POST",
+    "PUT": "PUT",
+    "PATCH": "PATCH",
+    "DELETE": "DELETE",
+}
+
+
+def _preview_log_target(method: str, normalized_path: str) -> tuple[str, str]:
+    """Return fixed literal method and route-kind labels for preview-mode refusal logs.
+
+    Avoids echoing caller-derived path segments (such as `/secrets/<name>`) into log records
+    so CodeQL `py/clear-text-logging-sensitive-data` stays clear.
+    """
+    safe_method = _PREVIEW_HTTP_METHODS.get(method, "WRITE")
+    for token, kind in _PREVIEW_ROUTE_KINDS:
+        if token in normalized_path:
+            return safe_method, kind
+    return safe_method, "github-api"
+
+
 def require_preview_write_allowed(
     method: str,
     endpoint: str,
@@ -102,8 +134,8 @@ def require_preview_write_allowed(
 ) -> None:
     """Refuse any GitHub write request when `service.preview` is enabled (#9558).
 
-    Logs one WARNING naming the HTTP method and path and raises `GitHubApiAccessRefusedError`
-    before any request reaches the transport.
+    Logs one WARNING naming the HTTP method and route kind and raises
+    `GitHubApiAccessRefusedError` before any request reaches the transport.
     """
     normalized_method = method.strip().upper()
     normalized_path = normalize_gh_api_path(endpoint)
@@ -129,9 +161,8 @@ def require_preview_write_allowed(
         settings = load_settings()
     if not settings.service.preview:
         return
-    logger.warning(
-        "Refused GitHub write in preview mode: %s %s", normalized_method, normalized_path
-    )
+    safe_method, route_kind = _preview_log_target(normalized_method, normalized_path)
+    logger.warning("Refused GitHub write in preview mode: %s %s", safe_method, route_kind)
     raise GitHubApiAccessRefusedError(
         f"GitHub write {normalized_method} {normalized_path} is refused in preview mode "
         "(service.preview is true).",
