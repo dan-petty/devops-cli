@@ -491,3 +491,134 @@ def test_golden_replay_v0_111_0_to_v0_112_1() -> None:
         {"kind": p.kind, "text": p.text, "source": p.source, "model_name": p.model_name}
         for p in narrative.paragraphs
     ] == fixture["expected_paragraphs"]
+
+
+def test_run_review_populates_narrative_when_ai_configured(
+    tmp_path: Path,
+    config: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`run_review` invokes `generate_review_narrative` when AI gateway/key is configured (#10030)."""
+    import subprocess
+
+    import yaml
+
+    from devops_cli.exceptions import ConfigurationError
+    from devops_cli.roadmap.project_review.catalog import load_catalog
+    from devops_cli.roadmap.project_review.data import NarrativeParagraph, ReviewNarrative
+    from devops_cli.roadmap.project_review.review import run_review
+    from devops_cli.roadmap.project_review.window import parse_window
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    git_env = {
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    for argv, stamp in (
+        (["git", "-C", str(repo_dir), "init", "-b", "main"], "2026-11-01T00:00:00Z"),
+        (
+            [
+                "git",
+                "-C",
+                str(repo_dir),
+                "commit",
+                "--allow-empty",
+                "-m",
+                "chore: base",
+            ],
+            "2026-11-01T00:00:00Z",
+        ),
+        (
+            ["git", "-C", str(repo_dir), "tag", "-a", "v1.0.0", "-m", "v1.0.0"],
+            "2026-11-01T00:00:00Z",
+        ),
+        (
+            [
+                "git",
+                "-C",
+                str(repo_dir),
+                "commit",
+                "--allow-empty",
+                "-m",
+                "feat: next",
+            ],
+            "2026-11-05T00:00:00Z",
+        ),
+        (
+            ["git", "-C", str(repo_dir), "tag", "-a", "v1.1.0", "-m", "v1.1.0"],
+            "2026-11-05T00:00:00Z",
+        ),
+    ):
+        subprocess.run(
+            argv,
+            check=True,
+            capture_output=True,
+            env={
+                **git_env,
+                "GIT_AUTHOR_DATE": stamp,
+                "GIT_COMMITTER_DATE": stamp,
+                "PATH": "/usr/bin:/bin",
+            },
+        )
+
+    cat_path = tmp_path / "catalog.yaml"
+    cat_path.write_text(
+        yaml.safe_dump(
+            {
+                "version": 1,
+                "sections": [{"id": "activity", "title": "Activity"}],
+                "readers": {},
+                "facts": [],
+                "disagreements": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    now = datetime(2026, 11, 10, 0, 0, tzinfo=UTC)
+    window_req = parse_window(version="v1.0.0..v1.1.0", now=now)
+
+    # Unconfigured AI: skips narrative generation cleanly.
+    config(data={"dir": str(tmp_path / "data")})
+    monkeypatch.delenv("DEVOPS_CLI_AI_API_KEY", raising=False)
+    no_ai = run_review(
+        repo_dir, "example/project", window_req, catalog=load_catalog(cat_path), now=now
+    )
+    assert no_ai.narrative is None
+
+    # Configured AI gateway: invokes generate_review_narrative and attaches it.
+    config(
+        data={"dir": str(tmp_path / "data")},
+        ai={"provider": "gateway", "gateway_url": _GATEWAY_URL},
+    )
+    stub = ReviewNarrative(
+        paragraphs=[
+            NarrativeParagraph(
+                kind="lead", text="Stub narrative.", statements=[], source="fallback"
+            )
+        ],
+        result="fallback",
+    )
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.review.generate_review_narrative",
+        lambda _data, **_kwargs: stub,
+    )
+    with_ai = run_review(
+        repo_dir, "example/project", window_req, catalog=load_catalog(cat_path), now=now
+    )
+    assert with_ai.narrative == stub
+
+    # ConfigurationError during narrative generation degrades cleanly to narrative=None.
+    def _raise_cfg(_data: Any, **_kwargs: Any) -> Any:
+        raise ConfigurationError("missing model key")
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.review.generate_review_narrative",
+        _raise_cfg,
+    )
+    degraded = run_review(
+        repo_dir, "example/project", window_req, catalog=load_catalog(cat_path), now=now
+    )
+    assert degraded.narrative is None

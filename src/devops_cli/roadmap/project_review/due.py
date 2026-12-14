@@ -46,6 +46,13 @@ def _iso_monday(moment: datetime) -> datetime:
     return (utc - timedelta(days=utc.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _first_monday_at_or_after(moment: datetime) -> datetime:
+    """Return the earliest Monday 00:00 UTC at or after `moment` so scans stay within retention."""
+    utc = moment.astimezone(UTC)
+    monday = _iso_monday(utc)
+    return monday if monday >= utc else monday + _WEEK
+
+
 def _iso_week_id(monday: datetime) -> str:
     year, week, _ = monday.isocalendar()
     return f"{year}-W{week:02d}"
@@ -106,7 +113,7 @@ def _due_weeks_for_repo(
     scan_bound = min(default_bound, oldest) if oldest is not None else default_bound
     present_ids = {str(entry["id"]) for entry in entries if entry.get("id")}
 
-    cursor = _iso_monday(scan_bound)
+    cursor = _first_monday_at_or_after(scan_bound)
     due: list[DueReview] = []
     while cursor < current_monday:
         week_id = _iso_week_id(cursor)
