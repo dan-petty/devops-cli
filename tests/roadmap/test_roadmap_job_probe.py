@@ -44,6 +44,7 @@ KINDS = (
     ServiceRow.IMPLEMENT,
     ServiceRow.FIX_CHECKS,
     ServiceRow.FIX_CONFLICT,
+    ServiceRow.REVIEW,
     ServiceRow.DOCS_AUDIT,
     ServiceRow.INFRA_PLAN,
     ServiceRow.INFRA_APPLY,
@@ -191,6 +192,7 @@ def test_a_403_for_the_stage_kind_sets_the_gauge_of_the_stage_row_and_no_other_r
         ("implement", 0.0),
         ("fix-checks", 0.0),
         ("fix-conflict", 0.0),
+        ("review", 0.0),
         ("docs-audit", 0.0),
         ("infra-plan", 0.0),
         ("infra-apply", 0.0),
@@ -225,7 +227,9 @@ def test_a_probe_name_that_exists_is_no_refusal(kube: FakeCluster) -> None:
 
     run_job_probe(ClusterJobs(), settings=_settings(), now=NOW)
 
-    assert [_gauge(row, INFRA_REPO if "infra" in row.value else REPO) for row in KINDS] == [0.0] * 7
+    assert [_gauge(row, INFRA_REPO if "infra" in row.value else REPO) for row in KINDS] == [
+        0.0
+    ] * len(KINDS)
 
 
 def test_a_failure_to_reach_the_api_is_raised_and_sets_no_gauge(kube: FakeCluster) -> None:
@@ -288,7 +292,7 @@ def test_a_round_reads_each_cronjob_once_and_sends_seven_creates(kube: FakeClust
 
     calls = kube.custom_objects.calls
     reads = [kwargs for method, kwargs in calls if method == "get_namespaced_custom_object"]
-    assert (len(reads), len(_sent(kube))) == (1, 7)
+    assert (len(reads), len(_sent(kube))) == (1, len(KINDS))
 
 
 def test_a_failed_read_of_the_runner_cronjob_is_made_once_and_fails_the_six_runner_kinds(
@@ -361,4 +365,4 @@ def test_a_service_poll_pause_stops_launch_and_sets_no_refusal_while_the_probe_s
     assert (
         len(_sent(kube)),
         [_gauge(row, INFRA_REPO if "infra" in row.value else REPO) for row in KINDS],
-    ) == (len(KINDS), [0.0] * 7)
+    ) == (len(KINDS), [0.0] * len(KINDS))

@@ -96,9 +96,16 @@ STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
-# The components of the Jobs that run a model: they share the limit `roadmap.model_jobs` (#5027, #5028).
+REVIEW_COMPONENT = f"roadmap-{ServiceRow.REVIEW}"
+# The components of the Jobs that run a model: they share the limit `roadmap.model_jobs` (#5027, #5028, #7426).
 MODEL_COMPONENTS = frozenset(
-    {RUNNER_COMPONENT, STAGE_COMPONENT, FIX_CHECKS_COMPONENT, FIX_CONFLICT_COMPONENT}
+    {
+        RUNNER_COMPONENT,
+        STAGE_COMPONENT,
+        FIX_CHECKS_COMPONENT,
+        FIX_CONFLICT_COMPONENT,
+        REVIEW_COMPONENT,
+    }
 )
 # The rows that reach the cluster nodes over SSH with the infra key (#9286): only their `agent`
 # container mounts Secret `infra-ssh-key`, and only their pod carries the SSH egress label. The key
