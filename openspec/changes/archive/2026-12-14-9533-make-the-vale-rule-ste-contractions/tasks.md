@@ -7,7 +7,7 @@ Kind: config. Reads: `.vale/styles/STE/Contractions.yml`, `.vale.ini`,
 `src/devops_cli/ai/knowledge_base/it_domains/topics/model_governance_routing_and_curation.md`.
 Changes: `.vale/styles/STE/Contractions.yml`.
 
-- [ ] 1.1 Replace the token at `.vale/styles/STE/Contractions.yml:6` with the two tokens of Decision
+- [x] 1.1 Replace the token at `.vale/styles/STE/Contractions.yml:6` with the two tokens of Decision
   1 of `design.md`: `- '\b\w+[''](?:t|re|ve|ll|d|m)\b'` and
   `- '\b(?:it|that|there|here|what|who|where|how|he|she|let)[''](?:s)\b'`. Keep the four keys above
   the `tokens:` key (`extends: existence`, the message, `level: suggestion` and `ignorecase: true`)

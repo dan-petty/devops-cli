@@ -3,4 +3,5 @@ message: "Do not use a contraction."
 level: suggestion
 ignorecase: true
 tokens:
-  - '\b\w+[''](?:t|re|ve|ll|d|m|s)\b'
+  - '\b\w+[''](?:t|re|ve|ll|d|m)\b'
+  - '\b(?:it|that|there|here|what|who|where|how|he|she|let)[''](?:s)\b'
