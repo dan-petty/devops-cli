@@ -80,6 +80,10 @@ _Avoid_: milestone, sprint, cut
 The one pull request that release-please opens and updates on `main`. It holds the next version and its changelog section, and the shared release workflow (`release.yml`) enables auto-merge unless `hold-release` is set, or a person merges it.
 _Avoid_: cut PR, release branch
 
+**Issue lead time**:
+The time from the creation of an issue to its close as completed. It is lead time from creation, not Kanban cycle time.
+_Avoid_: cycle time, issue duration
+
 ## Roadmap jobs
 
 **Candidate**:

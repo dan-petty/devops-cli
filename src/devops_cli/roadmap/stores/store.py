@@ -718,7 +718,9 @@ class Item(BaseModel):
     sub_issues: int = 0
     sub_issues_completed: int = 0
     parent: int | None = None
+    created_at: datetime | None = None
     updated_at: datetime | None = None
+    closed_at: datetime | None = None
     comments: int = 0
     status: str | None = None
     priority: str | None = None
@@ -1473,7 +1475,7 @@ def require_unchanged(
 def item_of(issue: IssueRecord) -> Item:
     """The issue as an Item, its fields read from its labels and its job record, whether or not
     it holds a Priority: intake writes to a Candidate through it."""
-    held = issue.model_dump(exclude={"pull_request", "created_at"})
+    held = issue.model_dump(exclude={"pull_request"})
     held = {key: value for key, value in held.items() if key in Item.model_fields}
     return Item.model_validate(held | field_values(issue.labels, issue.job_record))
 
