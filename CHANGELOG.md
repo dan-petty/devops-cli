@@ -2,6 +2,44 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.355.0](https://github.com/dan-petty/devops-cli/compare/v0.354.0...v0.355.0) (2026-12-14)
+
+
+### Features
+
+* **ci:** add --config to release_title and document CI locked venv ([#10024](https://github.com/dan-petty/devops-cli/issues/10024)) ([40d72f4](https://github.com/dan-petty/devops-cli/commit/40d72f43cfba806e8527a88863e129d6c7fdcdd0))
+* **lint:** check that each built schedule row names a manifest ([#10017](https://github.com/dan-petty/devops-cli/issues/10017)) ([65a1c11](https://github.com/dan-petty/devops-cli/commit/65a1c114475f585c917fe59b67308ae4c55c8e76))
+* **monitoring:** alert on a held roadmap Service rollout ([#10013](https://github.com/dan-petty/devops-cli/issues/10013)) ([1860465](https://github.com/dan-petty/devops-cli/commit/1860465d58eb5854f03cf73c0a9316bad6e62bad))
+* **monitoring:** alert on failed or useless resolve and split runs ([#10021](https://github.com/dan-petty/devops-cli/issues/10021)) ([57f8827](https://github.com/dan-petty/devops-cli/commit/57f88279ecbbe29e45531da40c5c1bedb05ab2f0))
+* **pr:** count checks and check-readiness verdict exits as verdict ([#10018](https://github.com/dan-petty/devops-cli/issues/10018)) ([4dba77c](https://github.com/dan-petty/devops-cli/commit/4dba77c063bd519c691d2432209615b094b86be3))
+* **roadmap:** calibrate the attempt evaluation questions ([#10000](https://github.com/dan-petty/devops-cli/issues/10000)) ([67e8f58](https://github.com/dan-petty/devops-cli/commit/67e8f5822b51b28349543f0e4eab74882cf9f1fa)), closes [#8496](https://github.com/dan-petty/devops-cli/issues/8496)
+* **roadmap:** file a ticket issue for each warning alert ([#10023](https://github.com/dan-petty/devops-cli/issues/10023)) ([b7c0e20](https://github.com/dan-petty/devops-cli/commit/b7c0e20e01491ea533ed9c53efff096354d4bdf2))
+* **roadmap:** intake failed Renovate uv.lock pull requests ([#10007](https://github.com/dan-petty/devops-cli/issues/10007)) ([2a1b6c3](https://github.com/dan-petty/devops-cli/commit/2a1b6c39bf43e994fa7c2752268e31c317b6ed5f)), closes [#8847](https://github.com/dan-petty/devops-cli/issues/8847)
+* **roadmap:** run the resolve unit in prepare, agent and publish phases ([#9995](https://github.com/dan-petty/devops-cli/issues/9995)) ([0c4cadc](https://github.com/dan-petty/devops-cli/commit/0c4cadc68065ec05486a028cfa705fe21fc150e6)), closes [#7280](https://github.com/dan-petty/devops-cli/issues/7280)
+* **roadmap:** upgrade project review presentation with Chart.js ([#10022](https://github.com/dan-petty/devops-cli/issues/10022)) ([5df81e7](https://github.com/dan-petty/devops-cli/commit/5df81e7d64304f8082ac101484ed2974b4ec89c3)), closes [#10020](https://github.com/dan-petty/devops-cli/issues/10020)
+* **telemetry:** label subprocess metrics with the git or gh operation ([#10015](https://github.com/dan-petty/devops-cli/issues/10015)) ([0f79b52](https://github.com/dan-petty/devops-cli/commit/0f79b5253e9f85432be41e91ab09e9040d246de3))
+* **telemetry:** record the call path of each AI request ([#10014](https://github.com/dan-petty/devops-cli/issues/10014)) ([ce31d5f](https://github.com/dan-petty/devops-cli/commit/ce31d5fe968fa28cddbc60848d8977623ed12ade))
+* **valkey:** valkey-roadmap writes an hourly RDB snapshot ([#10012](https://github.com/dan-petty/devops-cli/issues/10012)) ([9fb1b40](https://github.com/dan-petty/devops-cli/commit/9fb1b40d8a12bc3e5857b069b6da5195991f0f4c))
+
+
+### Bug Fixes
+
+* **cli:** the SIGTERM stop holds SIGINT until it ends ([#9987](https://github.com/dan-petty/devops-cli/issues/9987)) ([035b641](https://github.com/dan-petty/devops-cli/commit/035b6410478ee4ad8d6152cfb70a8f0574f7d4c5)), closes [#9986](https://github.com/dan-petty/devops-cli/issues/9986)
+* **mcp:** deny watch and follow on every generated MCP tool ([#9978](https://github.com/dan-petty/devops-cli/issues/9978)) ([cb75df0](https://github.com/dan-petty/devops-cli/commit/cb75df0a2f007e8080b508a11b66dbc424cafd3e))
+* **roadmap:** correct four stage Job shared-budget texts ([#10011](https://github.com/dan-petty/devops-cli/issues/10011)) ([aaefa8c](https://github.com/dan-petty/devops-cli/commit/aaefa8c032b2a04c84efd82aa2ec67b90ed1e3e2))
+* **roadmap:** stop false findings of the docs-audit claims check ([#10003](https://github.com/dan-petty/devops-cli/issues/10003)) ([670c9f6](https://github.com/dan-petty/devops-cli/commit/670c9f6ce9b3609b54596d28d46845b2f3272533)), closes [#9535](https://github.com/dan-petty/devops-cli/issues/9535)
+
+
+### Performance Improvements
+
+* **cli:** import implement_pull only in pr commands that use it ([#10009](https://github.com/dan-petty/devops-cli/issues/10009)) ([490ee40](https://github.com/dan-petty/devops-cli/commit/490ee40f94d0a60e005a03e04957ef7cb3b26ade)), closes [#9222](https://github.com/dan-petty/devops-cli/issues/9222)
+* **roadmap:** drop redundant git calls from the lane clone sync ([#10019](https://github.com/dan-petty/devops-cli/issues/10019)) ([caf3010](https://github.com/dan-petty/devops-cli/commit/caf30103f1ace1bd148da007af22af29a4bcd7bf))
+
+
+### Code Refactoring
+
+* **roadmap:** delete unused messages of removed retitle ([#10008](https://github.com/dan-petty/devops-cli/issues/10008)) ([b53026a](https://github.com/dan-petty/devops-cli/commit/b53026af4ce2dfaa63f37c1b74e8dde0e0a253f5)), closes [#9251](https://github.com/dan-petty/devops-cli/issues/9251)
+
 ## [0.354.0](https://github.com/dan-petty/devops-cli/compare/v0.353.1...v0.354.0) (2026-12-14)
 
 
