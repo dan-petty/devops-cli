@@ -75,6 +75,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_ISSUE_BRANCHES,
     ROADMAP_ITEM_AGE,
     ROADMAP_OLDEST_ITEM,
+    ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_CALLS_TOTAL,
     VALKEY_CACHE_ERRORS_TOTAL,
@@ -477,6 +478,8 @@ SERVED_SERIES = frozenset(
         BRAIN_UNDURABLE_ENTRIES.name,
         # Open roadmap issue branch gauge sent through the OpenTelemetry collector (#9612).
         ROADMAP_ISSUE_BRANCHES.name,
+        # Useful-share counter for the resolve and split steward rows, sent through OTel (#8886).
+        ROADMAP_ROW_USEFUL_TOTAL.name,
         # Per-minute job result metrics recorded by the Loki ruler and remote-written to Prometheus
         # (`k8s/devops/monitoring/loki-rules-values.yaml`, #9612).
         "devops_cli:job_attempts:count1m",

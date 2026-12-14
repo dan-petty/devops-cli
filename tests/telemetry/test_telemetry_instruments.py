@@ -170,8 +170,10 @@ SLO_SERIES_NAME = re.compile(r"\bslo:[a-z_]+:[a-z0-9_]+")
 # The service telemetry dashboard also reads recorded series of `roadmap-job-grades` (#5919).
 _JOB_GRADE_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-service-telemetry.json"})
 JOB_GRADE_SERIES_NAME = re.compile(r"\bdevops_cli:job_[a-z0-9_]+:[a-z0-9_]+")
-# The service telemetry dashboard also reads Argo Workflows and kube-state-metrics series (#8374-#8376).
-_CLUSTER_WORKFLOW_SERIES_DASHBOARDS: frozenset[str] = frozenset({"roadmap-service-telemetry.json"})
+# These dashboards also read Argo Workflows and kube-state-metrics series (#8374-#8376, #8886).
+_CLUSTER_WORKFLOW_SERIES_DASHBOARDS: frozenset[str] = frozenset(
+    {"roadmap-pipeline.json", "roadmap-service-telemetry.json"}
+)
 CLUSTER_WORKFLOW_SERIES_NAME = re.compile(r"\b(?:argo_workflows_|kube_pod_)[a-z0-9_]+")
 # The project brain dashboard also reads Valkey exporter series (#4699).
 _VALKEY_SERIES_DASHBOARDS: frozenset[str] = frozenset({"project-brain.json"})
