@@ -186,12 +186,19 @@ def build_polaris_cmd(
 
 
 def build_kubelinter_cmd(
-    target_path: Path | str, config: Path | None = None, *, require_objects: bool = False
+    target_path: Path | str,
+    config: Path | None = None,
+    *,
+    require_objects: bool = False,
+    ignore_paths: Sequence[str] | None = None,
 ) -> list[str]:
     """Build a kube-linter manifest scanner command. With `config`, kube-linter reads that config
     file in place of a `.kube-linter.yaml` in its working directory. With `require_objects`, it
-    fails a target that holds no Kubernetes object."""
+    fails a target that holds no Kubernetes object. `ignore_paths` holds one `**` pattern of the
+    paths that kube-linter skips, which its own matcher reads against the walk (#9856)."""
     cmd = [BIN_KUBELINTER, "lint", str(target_path), "--format", "json"]
+    for pattern in ignore_paths or ():
+        cmd.extend(["--ignore-paths", pattern])
     if config is not None:
         cmd.extend(["--config", str(config)])
     if require_objects:
