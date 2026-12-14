@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.1"
  },
- "acl_template_sha256": "898918bd3a8f037a2fb01213c0dcdd317544336f772fdba2a74dc62b562d271a",
+ "acl_template_sha256": "1bc25bd358969a9b38f6663308d6866991dfb0f54220cb1982d830af3368b678",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797220838\r\n$6\r\n734188\r\n"
+    "reply": "*2\r\n$10\r\n1797255372\r\n$6\r\n729770\r\n"
    },
    {
     "command": [
@@ -899,6 +899,92 @@
      "NX"
     ],
     "reply": "-NOPERM User agent has no permissions to run the 'set' command\r\n"
+   }
+  ],
+  "router_writes_item_read_model_and_renames_set": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "HSET",
+     "roadmap:v1:item:example/app:4582",
+     "number",
+     "4582",
+     "state",
+     "open"
+    ],
+    "reply": ":2\r\n"
+   },
+   {
+    "command": [
+     "EXPIRE",
+     "roadmap:v1:item:example/app:4582",
+     "86400"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "SADD",
+     "roadmap:v1:items:example/app:tmp-fixed",
+     "4582"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "RENAME",
+     "roadmap:v1:items:example/app:tmp-fixed",
+     "roadmap:v1:items:example/app"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SMEMBERS",
+     "roadmap:v1:items:example/app"
+    ],
+    "reply": "*1\r\n$4\r\n4582\r\n"
+   },
+   {
+    "command": [
+     "HGET",
+     "roadmap:v1:item:example/app:4582",
+     "state"
+    ],
+    "reply": "$4\r\nopen\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:v1:item:example/app:4582",
+     "roadmap:v1:items:example/app"
+    ],
+    "reply": ":2\r\n"
    }
   ]
  }

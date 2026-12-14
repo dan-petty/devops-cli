@@ -60,6 +60,15 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         True,
         "NoPermissionError",
     ),
+    "router_writes_item_read_model_and_renames_set": (
+        2,
+        True,
+        1,
+        True,
+        ["4582"],
+        "open",
+        2,
+    ),
 }
 
 
@@ -184,6 +193,15 @@ def test_router_and_sweep_acquire_extend_and_release_record_lock() -> None:
     """Both router and sweep hold `~roadmap:v1:lock:record:*` and run lock commands; agent cannot."""
     assert _replay(_scenario("router_and_sweep_acquire_record_lock")) == (
         EXPECTED["router_and_sweep_acquire_record_lock"],
+        [],
+        0,
+    )
+
+
+def test_router_writes_item_read_model_and_renames_set() -> None:
+    """router holds `~roadmap:v1:item:*`, `~roadmap:v1:items:*`, and `+rename` after `-@dangerous` (#4582)."""
+    assert _replay(_scenario("router_writes_item_read_model_and_renames_set")) == (
+        EXPECTED["router_writes_item_read_model_and_renames_set"],
         [],
         0,
     )
