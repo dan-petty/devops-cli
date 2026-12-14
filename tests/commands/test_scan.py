@@ -254,11 +254,11 @@ def test_a_bandit_only_report_reads_no_ignore_file_of_another_scanner(
 
 
 @pytest.mark.usefixtures("cached_default_ruleset")
-def test_the_security_scan_step_reads_no_near_expiry_trivy_entry(
+def test_the_security_scan_step_reads_the_near_expiry_trivy_entry(
     tmp_path: Path, scanner_fake: ScannerFake, cli: Callable[..., Any]
 ) -> None:
-    """The `Security Scan` step of CI skips `trivy`, so a Trivy ignore entry that ends within 1 UTC
-    day makes its report exit 0 (#8749)."""
+    """The `Security Scan` step of CI runs `trivy-config`, which reads `.trivyignore.yaml`, so an
+    entry ending within 1 UTC day makes its report exit 1 and name the entry (#8989)."""
     tomorrow = (datetime.now(UTC).date() + timedelta(days=1)).isoformat()
     (tmp_path / ".trivyignore.yaml").write_text(
         "misconfigurations:\n"
@@ -285,14 +285,16 @@ def test_the_security_scan_step_reads_no_near_expiry_trivy_entry(
         result.exit_code,
         "Ignore entries ending soon" in result.output,
         "KSV-9999" in result.output,
+        tomorrow in result.output,
         sarif.is_file(),
-    ) == (0, False, False, True)
+    ) == (1, True, True, True, True)
 
 
-def test_scan_report_trivy_exits_1_and_bandit_exits_0_on_ended_entry(
+def test_scan_report_trivy_config_exits_1_and_bandit_exits_0_on_ended_entry(
     tmp_path: Path, scanner_fake: ScannerFake, cli: Callable[..., Any]
 ) -> None:
-    """`scan report --scanner trivy` exits 1 on an ended entry, while `--scanner bandit` exits 0 (#8699)."""
+    """`scan report --scanner trivy-config` exits 1 on an ended entry, while `--scanner bandit`
+    exits 0 (#8699, #8989)."""
     yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
     (tmp_path / ".trivyignore.yaml").write_text(
         "misconfigurations:\n"
@@ -303,12 +305,12 @@ def test_scan_report_trivy_exits_1_and_bandit_exits_0_on_ended_entry(
     )
     scanner_fake.script("trivy", ToolAnswer(stdout='{"Results": []}'))
 
-    trivy_res = cli(["scan", "report", "--scanner", "trivy", str(tmp_path)])
+    trivy_config_res = cli(["scan", "report", "--scanner", "trivy-config", str(tmp_path)])
     bandit_res = cli(["scan", "report", "--scanner", "bandit", str(tmp_path)])
 
-    assert trivy_res.exit_code == 1
-    assert "KSV-9999" in trivy_res.output
-    assert yesterday in trivy_res.output
+    assert trivy_config_res.exit_code == 1
+    assert "KSV-9999" in trivy_config_res.output
+    assert yesterday in trivy_config_res.output
     assert bandit_res.exit_code == 0
 
 
