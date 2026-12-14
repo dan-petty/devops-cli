@@ -12,6 +12,9 @@ from typer.testing import CliRunner
 from devops_cli.ai.gateway_rollup import (
     GatewayFailureRow,
     collect_gateway_failures,
+    extract_failure_rows,
+    extract_total_failures,
+    resolve_rollup_day,
 )
 from devops_cli.http.egress import EgressLevel
 from devops_cli.main import app
@@ -200,3 +203,103 @@ def test_rollup_cli_json_output_returns_written_rows(
         }
     ]
     assert len(store_client.calls_for("PutObject")) == 1
+
+
+def test_rollup_cli_table_output_and_error_paths(
+    web: WebFake,
+    store_client: InMemoryStoreClient,
+    keyring_store: FakeKeyring,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CLI prints a table by default and exits 1 on invalid flags or missing Prometheus URL."""
+    keyring_store.values["store_access_key_id"] = "ak"
+    keyring_store.values["store_secret_access_key"] = "sk"
+    _install_prom_answers(
+        web,
+        split_series=[
+            ({"model_group": "devops-review", "exception_class": "RateLimitError"}, 2.0),
+        ],
+        total_failures=2.0,
+    )
+    runner = CliRunner()
+
+    ok = runner.invoke(
+        app,
+        [
+            "ai",
+            "gateway",
+            "rollup",
+            "--day",
+            "2026-10-24",
+            "--prometheus-url",
+            PROM_URL,
+            "--store-endpoint",
+            STORE_URL,
+        ],
+    )
+    assert ok.exit_code == 0, ok.output
+    assert "devops-review" in ok.output
+    assert "Wrote 1 row(s)" in ok.output
+
+    bad_day = runner.invoke(app, ["ai", "gateway", "rollup", "--day", "not-a-date"])
+    assert bad_day.exit_code == 1
+    assert "Invalid --day" in bad_day.output
+
+    bad_label = runner.invoke(
+        app,
+        ["ai", "gateway", "rollup", "--day", "2026-10-24", "--model-label", "bad-label!"],
+    )
+    assert bad_label.exit_code == 1
+    assert "Invalid --model-label" in bad_label.output
+
+    monkeypatch.setenv("DEVOPS_CLI_PROMETHEUS_URL", "")
+    no_prom = runner.invoke(
+        app,
+        ["ai", "gateway", "rollup", "--day", "2026-10-24", "--store-endpoint", STORE_URL],
+    )
+    assert no_prom.exit_code == 1
+    assert "Prometheus URL is not configured" in no_prom.output
+
+
+def test_rollup_day_default_and_malformed_prometheus_samples() -> None:
+    """Omitted day resolves to UTC yesterday and malformed Prometheus samples are ignored."""
+    from datetime import UTC, datetime, timedelta
+
+    expected = datetime.now(UTC).date() - timedelta(days=1)
+    assert resolve_rollup_day(None) == expected
+
+    assert extract_total_failures({"data": {"result": "not-a-list"}}) == 0
+    assert (
+        extract_total_failures(
+            {
+                "data": {
+                    "result": [
+                        "not-a-mapping",
+                        {"value": "not-a-pair"},
+                        {"value": [1, "not-a-number"]},
+                        {"value": [1, "3.0"]},
+                    ]
+                }
+            }
+        )
+        == 3
+    )
+
+    day = date(2026, 10, 24)
+    assert extract_failure_rows({"data": {"result": "not-a-list"}}, day=day) == []
+    rows = extract_failure_rows(
+        {
+            "data": {
+                "result": [
+                    "not-a-mapping",
+                    {"metric": "not-a-mapping", "value": [1, "2"]},
+                    {"metric": {"model_group": "a"}, "value": [1, "2"]},
+                    {"metric": {"model_group": "a", "exception_class": "E"}, "value": [1, "0"]},
+                    {"metric": {"model_group": "a", "exception_class": "E"}, "value": [1, "bad"]},
+                    {"metric": {"model_group": "a", "exception_class": "E"}, "value": [1, "4"]},
+                ]
+            }
+        },
+        day=day,
+    )
+    assert rows == [GatewayFailureRow("2026-10-24", "a", "E", 4)]
