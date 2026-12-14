@@ -16,12 +16,13 @@ Reviews G and H of PR #9764 also found defects in the Argo CD token commands of 
 
 - `SecretEntry` gets the field `adopt` (default true). With `adopt` false, the push never takes a live value into the keyring. The dry run lists no keyring write for the key, unless a generator makes its value.
 - The two token keys of `devops/mcp-server` set `adopt=False`. A key with an empty keyring entry is left out of the apply. So server-side apply removes a value that an earlier push wrote, and the push restarts `deployment/mcp-server`.
-- The skip warning of such a key tells what the push does to the live value: it removes it, or keeps it when another field manager owns the key.
-- A stop on a differing value of such a key gives only the replace with `--rotate`. It does not advise a delete of the keyring entry, because the next push then removes the live value.
-- The help of `devops k8s push-secrets` names the exception.
+- The plan shows `would remove` for an optional key that the push leaves out, when `devops-cli` owns its live value alone. The warning of such a token key says so. This depends on #9827: the push reads the owners of the keys.
+- A stop on a differing value of such a key names the replace with `--only` and `--rotate`. It does not advise a delete of the keyring entry, because the next push then removes the live value.
+- The help of `devops k8s push-secrets` names the exception of the Argo CD and Grafana token keys.
 - k8s/README.md (Cluster Secrets): the table rows and the bullets of the two keys tell the new behavior. The Rotation paragraph names the exception. The token commands:
   - run in a subshell and print the plan line;
   - stop on a `would adopt` of a token key, which only an older `devops` shows;
+  - stop on a `would remove` of the Grafana token, and on a `would remove` of the Argo CD token without `rotate=--rotate`;
   - read the whole plan in the guard, so a long plan cannot pass on SIGPIPE;
   - name the step that stopped them, and the other tokens that stayed;
   - give `--context` to `devops k8s mcp-server-check`, and end the options of `argocd account delete-token` with `--`.

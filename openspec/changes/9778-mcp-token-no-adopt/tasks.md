@@ -20,3 +20,10 @@
   - Verification: `$ uv run pytest -q tests/k8s/test_cluster_secret_push.py tests/k8s/test_cluster_secret_plan.py -k "never_adopt or skip_warning_of_a_token or differing_token_key"`
 - [x] 3.2 Name the exception in the help of `devops k8s push-secrets` and in the Rotation paragraph. Fix the advice after a plan stop, the guard pipe and the list of tokens that stayed in the README commands, and split the long sentences.
   - Verification: `$ uv run devops docs check`
+
+## 4. Review fixes of PR #9812, round 2
+
+- [x] 4.1 Write the tests: the plan state of a token key for 4 live states, the stop advice with `--only`, and the keyring writes of the dry run for each kind of key. Then add the state `would remove`, and name the Secret in the stop advice.
+  - Verification: `$ uv run pytest -q tests/k8s/test_cluster_secret_push.py tests/k8s/test_cluster_secret_plan.py -k "never_adopt or plan_of_a_token or differing_token_key or keyring_write_only"`
+- [x] 4.2 Stop the README commands on a `would remove` of the Grafana token, and on a `would remove` of the Argo CD token without `rotate=--rotate`. Name the Argo CD and Grafana keys in the help and the README, and split the long sentences.
+  - Verification: `$ uv run devops docs check`

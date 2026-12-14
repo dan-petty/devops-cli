@@ -1295,6 +1295,37 @@ def test_the_dry_run_lists_no_keyring_write_for_a_key_that_never_adopts() -> Non
     assert [r.target for r in requests if r.method == "keyring write"] == ["devops-cli/mcp_token"]
 
 
+@pytest.mark.parametrize(
+    ("adopt", "generator", "writes"),
+    [
+        pytest.param(True, None, ["devops-cli/example_token"], id="adopts"),
+        pytest.param(False, SecretGenerator("hex", 32), ["devops-cli/example_token"], id="makes"),
+        pytest.param(False, None, [], id="neither"),
+    ],
+)
+def test_the_dry_run_lists_a_keyring_write_only_for_a_key_that_can_get_a_value(
+    adopt: bool, generator: SecretGenerator | None, writes: list[str]
+) -> None:
+    """A push stores a keyring value that it adopts or generates, so the dry run lists the write
+    of a key that adopts or has a generator, and of no other key (#9778)."""
+    secret = ClusterSecret(
+        namespace="example",
+        name="example",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "TOKEN",
+                KeyringSource("example_token"),
+                required=False,
+                generator=generator,
+                adopt=adopt,
+            ),
+        ),
+    )
+    requests = dry_run_push([secret], PushOptions(context="test-ctx")).requests
+    assert [r.target for r in requests if r.method == "keyring write"] == writes
+
+
 def test_the_dry_run_lists_the_rollout_status_of_each_restart_it_lists(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:

@@ -12,12 +12,16 @@ The push SHALL NOT adopt the live value of `DEVOPS_CLI_ARGOCD_TOKEN` or `DEVOPS_
 - **THEN** the only keyring write is the one of `mcp_token`.
 
 ### Requirement: The push tells what happens to a live token value
-The skip warning of a token key of `devops/mcp-server` SHALL say whether the push removes the live value. When the live value of such a key differs from the keyring, the stop SHALL give only the replace with `devops k8s push-secrets --rotate` and SHALL NOT advise a delete of the keyring entry.
+When the push leaves out a token key of `devops/mcp-server` and removes its live value, the plan SHALL show `would remove`, and the warning SHALL say so. When the live value of such a key differs from the keyring, the stop SHALL NOT advise a delete of the keyring entry. It SHALL name the replace with `--only` and `--rotate`.
 
-#### Scenario: The skip warning tells what happens to the live value
-- **WHEN** `uv run pytest -q tests/k8s/test_cluster_secret_push.py -k "never_adopt_a_live or skip_warning_of_a_token"` plans a push of `devops/mcp-server` with an empty keyring entry for `argocd_mcp_token`
-- **THEN** the warning says that the push removes a live value that it owns alone, says that a live value of another field manager stays, and names only the empty entry when the key has no live value.
+#### Scenario: The plan tells what happens to the live value
+- **WHEN** `uv run pytest -q tests/k8s/test_cluster_secret_push.py -k "never_adopt_a_live or plan_of_a_token"` plans a push of `devops/mcp-server` with an empty keyring entry for `argocd_mcp_token`
+- **THEN** the plan shows `would remove` and the restart for a live value that `devops-cli` owns alone. It shows `would skip` and no restart for a live value of another field manager, and for no live value.
 
 #### Scenario: A differing token key gets no advice to delete its keyring entry
 - **WHEN** `uv run pytest -q tests/k8s/test_cluster_secret_push.py -k differing_token_key` pushes `devops/mcp-server` while the live values of `DEVOPS_CLI_MCP_TOKEN` and `DEVOPS_CLI_ARGOCD_TOKEN` differ from the keyring
-- **THEN** the push stops, gives the caller's advice for `DEVOPS_CLI_MCP_TOKEN`, and gives only the replace with `devops k8s push-secrets --rotate` for `DEVOPS_CLI_ARGOCD_TOKEN`.
+- **THEN** the push stops and gives the caller's advice for `DEVOPS_CLI_MCP_TOKEN`. For `DEVOPS_CLI_ARGOCD_TOKEN`, it names only `devops k8s push-secrets --only devops/mcp-server --rotate`.
+
+#### Scenario: The dry run lists a keyring write only for a key that can get a value
+- **WHEN** `uv run pytest -q tests/k8s/test_cluster_secret_plan.py -k keyring_write_only` lists the requests of a push of a key that adopts, of a key with a generator and no adoption, and of a key with neither
+- **THEN** the dry run lists the keyring write of the first 2 keys and not of the third.
