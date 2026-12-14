@@ -1755,6 +1755,10 @@ class ServiceConfig(BaseModel):
     repos: Annotated[list[str], Variable()] = Field(
         description="Target repository list for service mode", default_factory=list
     )
+    preview: Annotated[bool, Variable()] = Field(
+        description="Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks",
+        default=False,
+    )
     github_app: GitHubAppConfig = Field(default_factory=GitHubAppConfig)
     poll_interval_seconds: Annotated[int, Variable()] = Field(
         description="Periodic polling interval for service mode in seconds",

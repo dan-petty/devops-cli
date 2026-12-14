@@ -115,6 +115,9 @@ class GitHubSession:
         back, as a copy. A rate limit, and a read that GitHub fails with a 5xx, are retried; what
         still fails raises the `GitHubOperationError` subclass `github.error_classifier` gives it.
         """
+        from devops_cli.github.api_guard import require_preview_write_allowed
+
+        require_preview_write_allowed(method, path, body=body)
         return self._rest_transport().send(method, path, accept=accept, body=body, token=token)
 
     def paginate(
