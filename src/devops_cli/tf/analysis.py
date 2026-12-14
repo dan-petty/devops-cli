@@ -10,11 +10,13 @@ import tempfile
 from collections import deque
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from types import MappingProxyType
+from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_TF_BACKEND_CACHE_KEY,
     CONST_TF_DRIFT_IGNORED_ATTRIBUTES,
+    CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES,
     CONST_TF_GRAPH_META_NODES,
     CONST_TF_NON_RESOURCE_NAMESPACES,
     CONST_TF_STATE_FILE_NAMES,
@@ -502,15 +504,34 @@ def changed_attributes(before: Any, after: Any) -> list[str]:
     return sorted(key for key in old.keys() | new.keys() if old.get(key) != new.get(key))
 
 
-def _ignored_reason(provider: str, attributes: list[str]) -> str:
+# The reason text of each ignored attribute: why the provider can give it another value while its
+# service holds no change. Each attribute of `CONST_TF_DRIFT_IGNORED_ATTRIBUTES` and of
+# `CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES` needs an entry here (#9821).
+_IGNORED_ATTRIBUTE_REASONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "etag": MESSAGES.tf.drift_ignored_etag_reason,
+        "vulnerability_alerts": MESSAGES.tf.drift_ignored_vulnerability_alerts_reason,
+    }
+)
+
+
+def _ignored_reason(provider: str, resource_type: str, attributes: list[str]) -> str:
     """Why a `resource_drift` entry does not count as drift, or "" when it counts. An entry counts
-    unless it has at least one changed attribute and `CONST_TF_DRIFT_IGNORED_ATTRIBUTES` lets each
-    of them change alone for its provider."""
-    allowed = CONST_TF_DRIFT_IGNORED_ATTRIBUTES.get(provider, frozenset())
+    unless it has at least one changed attribute and the union of the sets that
+    `CONST_TF_DRIFT_IGNORED_ATTRIBUTES` maps to the provider and that
+    `CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES` maps to the pair of the provider and the type of
+    the entry holds each of them."""
+    allowed = CONST_TF_DRIFT_IGNORED_ATTRIBUTES.get(provider, frozenset()) | (
+        CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES.get((provider, resource_type), frozenset())
+    )
     if not attributes or not allowed.issuperset(attributes):
         return ""
     return MESSAGES.tf.drift_ignored_reason.format(
-        attributes=", ".join(attributes), provider=provider
+        attributes=", ".join(attributes),
+        reason=" ".join(
+            _IGNORED_ATTRIBUTE_REASONS[attribute].format(provider=provider)
+            for attribute in attributes
+        ),
     )
 
 
@@ -529,7 +550,8 @@ def _resource_drift(data: dict[str, Any]) -> tuple[dict[str, list[str]], list[Ig
         change = change if isinstance(change, dict) else {}
         attributes = changed_attributes(change.get("before"), change.get("after"))
         provider = str(entry.get("provider_name", "") or "")
-        reason = _ignored_reason(provider, attributes)
+        resource_type = str(entry.get("type", "") or "")
+        reason = _ignored_reason(provider, resource_type, attributes)
         if reason:
             ignored[address] = IgnoredDrift(
                 address=address, provider=provider, attributes=attributes, reason=reason

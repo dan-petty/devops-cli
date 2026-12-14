@@ -1282,6 +1282,7 @@ def test_cli_drift_json_names_attributes_and_ignored_entries_and_no_values(
         (_RULESET_ETAG_ONLY, ["etag"])
     ]
     assert "etag" in report["ignored"][0]["reason"]
+    assert "terraform-provider-github#3694" in report["ignored"][0]["reason"]
     assert report["in_sync"] == ["aws_vpc.main"]
     assert "VALUE-" not in result.output
 
@@ -1407,7 +1408,7 @@ def test_cli_drift_table_folds_long_addresses_at_80_columns(
 
     from devops_cli.output.console import ensure_output_theme
 
-    entry = _drift_entry(_LONG_GITHUB_REPO, _GITHUB_PROVIDER, vulnerability_alerts=False)
+    entry = _drift_entry(_LONG_GITHUB_REPO, _GITHUB_PROVIDER, description="VALUE-description")
     _answer_drift_run(process_fake, _drift_plan(entry))
 
     buf = io.StringIO()
@@ -1427,7 +1428,7 @@ def test_cli_drift_table_folds_long_addresses_at_80_columns(
     payload = json.loads(json_result.output)
     assert json_result.exit_code == 2
     assert payload["drifted"] == [_LONG_GITHUB_REPO]
-    assert payload["changed_attributes"] == {_LONG_GITHUB_REPO: ["vulnerability_alerts"]}
+    assert payload["changed_attributes"] == {_LONG_GITHUB_REPO: ["description"]}
 
 
 def test_cli_graph_and_blast_radius_tables_fold_long_addresses_at_80_columns(
@@ -1504,3 +1505,134 @@ def test_cli_graph_and_blast_radius_tables_fold_long_addresses_at_80_columns(
             _joined_first_column(blast_rendered, "Impacted Address", "Relationship")
             == _LONG_GITHUB_REPO
         )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 7. The stale vulnerability_alerts copy of github_repository (#9821)
+# ─────────────────────────────────────────────────────────────────────────────
+
+_REPO_ADDRESS = 'module.repository["github-workflows"].github_repository.this'
+_SECRET_ADDRESS = 'module.repository["github-workflows"].github_actions_secret.token'
+_ALERTS_ADDRESS = (
+    'module.repository["github-workflows"].github_repository_vulnerability_alerts.this'
+)
+_ALERTS_PROVIDERS = (
+    "registry.opentofu.org/integrations/github",
+    "registry.terraform.io/integrations/github",
+)
+
+
+@pytest.mark.parametrize("provider", _ALERTS_PROVIDERS)
+def test_detect_drift_ignores_a_stale_alerts_copy_of_github_repository(provider: str) -> None:
+    """A `resource_drift` entry of type `github_repository` of integrations/github whose only
+    changed attribute is the deprecated copy `vulnerability_alerts` is no drift (#9821)."""
+    entry = _drift_entry(_REPO_ADDRESS, provider, vulnerability_alerts=True)
+
+    report = detect_drift(_drift_plan(entry))
+
+    assert (report.drifted, report.drift_detected) == ([], False)
+    assert [(item.address, item.attributes) for item in report.ignored] == [
+        (_REPO_ADDRESS, ["vulnerability_alerts"])
+    ]
+    assert report.ignored[0].reason
+
+
+@pytest.mark.parametrize("provider", _ALERTS_PROVIDERS)
+def test_cli_drift_json_lists_a_stale_alerts_copy_as_ignored(
+    provider: str, tf_dir: Path, process_fake: Any, cli: Callable[..., Any]
+) -> None:
+    """The JSON report lists the `github_repository` entry whose only changed attribute is
+    `vulnerability_alerts` in `ignored`, with its reason, and the command exits 0 (#9821)."""
+    entry = _drift_entry(_REPO_ADDRESS, provider, vulnerability_alerts=True)
+    _answer_drift_run(process_fake, _drift_plan(entry))
+
+    result = cli("tf", "drift", str(tf_dir), "--json")
+    report = json.loads(result.output)
+
+    assert result.exit_code == 0
+    assert report["drifted"] == []
+    assert [(item["address"], item["attributes"]) for item in report["ignored"]] == [
+        (_REPO_ADDRESS, ["vulnerability_alerts"])
+    ]
+    assert report["ignored"][0]["reason"]
+
+
+def test_detect_drift_counts_a_stale_alerts_copy_with_a_second_changed_attribute() -> None:
+    """The same entry with `description` changed too is drift, because the rule needs each changed
+    attribute (#9821)."""
+    entry = _drift_entry(
+        _REPO_ADDRESS, _GITHUB_PROVIDER, vulnerability_alerts=True, description="VALUE-description"
+    )
+
+    report = detect_drift(_drift_plan(entry))
+
+    assert report.drifted == [_REPO_ADDRESS]
+    assert report.changed_attributes == {_REPO_ADDRESS: ["description", "vulnerability_alerts"]}
+    assert report.ignored == []
+
+
+def test_detect_drift_counts_a_stale_alerts_copy_of_another_resource_type() -> None:
+    """`vulnerability_alerts` alone is drift on a resource type other than `github_repository`
+    (#9821)."""
+    entry = _drift_entry(_SECRET_ADDRESS, _GITHUB_PROVIDER, vulnerability_alerts=True)
+
+    report = detect_drift(_drift_plan(entry))
+
+    assert report.drifted == [_SECRET_ADDRESS]
+    assert report.changed_attributes == {_SECRET_ADDRESS: ["vulnerability_alerts"]}
+    assert report.ignored == []
+
+
+def test_detect_drift_counts_an_enabled_change_of_the_alerts_resource() -> None:
+    """A change of `enabled` on `github_repository_vulnerability_alerts` is a change of the setting
+    itself, so it is drift (#9821)."""
+    entry = _drift_entry(_ALERTS_ADDRESS, _GITHUB_PROVIDER, enabled=True)
+
+    report = detect_drift(_drift_plan(entry))
+
+    assert report.drifted == [_ALERTS_ADDRESS]
+    assert report.changed_attributes == {_ALERTS_ADDRESS: ["enabled"]}
+    assert report.ignored == []
+
+
+def test_the_stale_alerts_copy_reason_names_the_deprecated_copy() -> None:
+    """The reason of the ignored `vulnerability_alerts` entry names the attribute, the deprecated
+    copy, the resource that holds the setting and the stale state until the next apply. It holds
+    neither `etag` nor the per-token issue (#9821)."""
+    entry = _drift_entry(_REPO_ADDRESS, _GITHUB_PROVIDER, vulnerability_alerts=True)
+
+    reason = detect_drift(_drift_plan(entry)).ignored[0].reason
+
+    assert "vulnerability_alerts" in reason
+    assert "deprecated copy" in reason
+    assert "github_repository_vulnerability_alerts" in reason
+    assert "stays stale until the next apply" in reason
+    assert "etag" not in reason
+    assert "3694" not in reason
+
+
+def test_every_ignored_attribute_has_a_stale_alerts_copy_reason() -> None:
+    """Each attribute that an ignore rule names has a reason, so a later entry cannot leave the
+    reason of its entry undefined (#9821)."""
+    from devops_cli.config.constants import (
+        CONST_TF_DRIFT_IGNORED_ATTRIBUTES,
+        CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES,
+    )
+
+    entries = [
+        _drift_entry(
+            'module.repository["x"].github_repository_ruleset.main', provider, **{attribute: True}
+        )
+        for provider, names in CONST_TF_DRIFT_IGNORED_ATTRIBUTES.items()
+        for attribute in names
+    ] + [
+        _drift_entry(f'module.repository["x"].{kind}.main', provider, **{attribute: True})
+        for (provider, kind), names in CONST_TF_DRIFT_IGNORED_RESOURCE_ATTRIBUTES.items()
+        for attribute in names
+    ]
+
+    for entry in entries:
+        report = detect_drift(_drift_plan(entry))
+
+        assert [item.address for item in report.ignored] == [entry["address"]]
+        assert report.ignored[0].reason
