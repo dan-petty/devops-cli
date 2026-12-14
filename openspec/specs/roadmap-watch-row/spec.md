@@ -251,7 +251,7 @@ The watch row SHALL start one `fix-conflict` Job through the shared `job_launche
 
 #### Scenario: An unclaimed bot pull request with a conflict starts a Job
 - **WHEN** `watch_round` evaluates a bot pull request with `PRVerdict.CONFLICT` and no owner label or claim while `roadmap.fix_conflict.mode` is `on`
-- **THEN** the launcher creates one `devops-cli-runner` Job named from `RepoRef.unit_name(FIX_CONFLICT, "<pr>:<base>:<head>", item)` using `RUNNER_SIZES[0]` and args holding `roadmap step fix-conflict` with `--pull N` and `--confirm`
+- **THEN** the launcher creates one `devops-cli-runner` Job named from `RepoRef.unit_name(FIX_CONFLICT, "<pr>:<base>:<head>", item)` using the row of the fix-conflict Job (`runner_size`, 1 CPU with 512Mi) and args holding `roadmap step fix-conflict` with `--pull N` and `--confirm`
 
 #### Scenario: A second create of the same conflict unit returns 409
 - **WHEN** the launcher attempts to create a `fix-conflict` Job whose `<pr>:<base>:<head>` unit already exists
