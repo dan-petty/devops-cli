@@ -70,18 +70,20 @@
 
 ## Workflow follow-up
 
-- Before the pull request is ready, run the incident step against a scratch repository with a token
-  of the set and post in the pull request that the issue POST keeps its labels and the commander
-  assignee. No test can observe this clause, because the labels and the commander do not depend on
-  the token scope in a fake, so this live check is its only verification. The plan chose
-  `contents: write` from the note in `GitHubClient.create_issue`; if GitHub drops them, the set is
-  wrong.
+- The proof of the token set is the mint-body test of task 1.1. The live Job check below is a smoke
+  check only. A run with no signal sends no GitHub request (`run_incident_step` returns before any
+  call) and mints no token, so it proves nothing about the token and ends `Complete` on the base
+  revision too. `devops roadmap step incident` has no option to inject a signal.
+- No test can observe the clause that the issue POST keeps its labels and the commander assignee,
+  because the POST body holds them whatever the token scope in a fake. The plan chose
+  `contents: write` from the note in `GitHubClient.create_issue`. Only if a signal fires on a live
+  run, post in the pull request whether the issue it opened has its labels and the commander.
 - Pending an agent: after the release of this change reaches the runner tag of the cluster, run
   `kubectl -n devops create job --from=cronjob/roadmap-incident roadmap-incident-manual`, then
   `kubectl -n devops logs job/roadmap-incident-manual` as soon as the Job finishes and no later
   than 1 hour after it finishes (the `ttlSecondsAfterFinished` of the Job), and post in one
   comment on #9554 the Job phase. The Job phase is `Complete` and its log holds no HTTP 403 or
-  HTTP 422 line. The test of task 1.1 proves the permissions of the mint, and the pod writes no
-  log line of the token, so the Job check needs no such line.
+  HTTP 422 line. If the JSON line of the log shows a non-empty `signals` list, the check also
+  covers the live token. If it shows an empty list, the check proves nothing about the token.
 - Pending a person: a person merges the pull request after the owner approves the new incident
   token permission set in a comment. Only a person merges (SECURITY.md, Agent Steps).

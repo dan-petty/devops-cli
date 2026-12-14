@@ -67,13 +67,13 @@ drops `pull_requests` and `workflows` write, and `actions`, `checks`, `administr
 `repository_hooks` read. The commit read of the env-tree timeline needs Contents read, which
 `contents: write` includes.
 
-The issue asks for a live confirmation before the pull request is ready. The repository already
-records the behavior, so the plan chooses `contents: write`; the live check confirms that GitHub
-keeps the labels and the assignee. If it shows that `contents: read` keeps them, a follow-up can
+The repository already records the behavior, so the plan chooses `contents: write`. If a live run
+with a firing signal shows that `contents: read` keeps the labels and the assignee, a follow-up can
 narrow the set, and no delivered requirement changes. This plan adds no test or scenario for the
 clause: the POST body holds the labels and the commander whatever the token scope, so a fake cannot
-observe the change, and a test would pass on the base revision too. The live check is the only
-verification, and it sits in the Workflow follow-up of `tasks.md`.
+observe the change, and a test would pass on the base revision too. A run with no signal sends no
+GitHub request, so it cannot observe the clause. The issue criterion of a live check cannot observe
+it without a firing signal.
 
 ### 3. The token stays an installation token with no repository name
 
@@ -160,8 +160,8 @@ kubeconform and `tests/docs`.
 
 - **GitHub could keep the labels and the assignee with `contents: read`, so the set is wider than
   necessary.** → The repository records the drop without push access (`GitHubClient.create_issue`), and the
-  live check before the pull request is ready confirms the POST. If `contents: read` keeps them, a
-  follow-up can narrow the set.
+  live run with a firing signal can show the POST. If `contents: read` keeps them, a follow-up can
+  narrow the set.
 - **The step loses `actions` and `checks` read.** → The step runs no repository trigger
   (`run_incident_step`), so it reads no check run or workflow run.
 - **The step loses `administration` and `repository_hooks` read.** → No step of the CronJob reads a
@@ -171,8 +171,10 @@ kubeconform and `tests/docs`.
   installation token reaches each repository of the installation.
 - **A future change adds a GitHub call with a permission outside the set.** → The test asserts the
   exact 3 entries and the step's mint body, so the widening fails the suite.
-- **The step could send a call that the set refuses in the cluster.** → The post-merge Job check
-  reads the Job phase and the log: `Complete` and no HTTP 403 or HTTP 422 line.
+- **The step could send a call that the set refuses in the cluster.** → The post-merge Job check is a
+  smoke check: the Job phase is `Complete` and the log has no HTTP 403 or HTTP 422 line. A run with
+  no signal sends no GitHub request, so the check covers the live token only if the `signals` list
+  of the JSON line is not empty.
 
 ## Migration Plan
 
@@ -182,4 +184,4 @@ The CronJob keeps its schedule and its `--confirm` argument.
 
 ## Open Questions
 
-None. The live label and assignee check is a pre-merge verification, not an open design question.
+None.
