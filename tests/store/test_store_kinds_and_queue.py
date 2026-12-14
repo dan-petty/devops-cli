@@ -8,8 +8,15 @@ from pathlib import Path
 import pytest
 
 from devops_cli.exceptions import ValidationError
-from devops_cli.store.indexes import rebuild_kind_indexes
-from devops_cli.store.kinds import CONTENT_KINDS, full_object_key, index_keys, resolve_content_kind
+from devops_cli.store.indexes import rebuild_bucket_index, rebuild_kind_indexes
+from devops_cli.store.kinds import (
+    CONTENT_KINDS,
+    bucket_index_keys,
+    full_object_key,
+    index_keys,
+    kinds_for_bucket,
+    resolve_content_kind,
+)
 from devops_cli.store.queue import (
     PendingUpload,
     append_pending_upload,
@@ -173,3 +180,127 @@ def test_guess_content_type_adds_utf8_charset_to_text_types(tmp_path: Path) -> N
     assert guess_content_type(tmp_path / "index.html") == "text/html; charset=utf-8"
     assert guess_content_type(tmp_path / "notes.txt") == "text/plain; charset=utf-8"
     assert guess_content_type(tmp_path / "data.json") == "application/json"
+
+
+def test_bucket_index_helpers_and_rebuild_writes_root_index_with_populated_kinds(
+    store_client: InMemoryStoreClient, tmp_path: Path
+) -> None:
+    """Rebuilding a kind index also writes bucket-root index.html/index.json for populated kinds only."""
+    assert bucket_index_keys() == ("index.html", "index.json")
+    assert [spec.name for spec in kinds_for_bucket("reports")] == [
+        "project-review",
+        "project-review-version",
+        "review-window",
+    ]
+    assert [spec.name for spec in kinds_for_bucket("reports-private")] == [
+        "project-review-private",
+        "project-review-version-private",
+        "review-session",
+        "study",
+    ]
+
+    store_client.omit_recent_uploads_from_list = True
+    store_client.seed(
+        "reports",
+        "windows/2026-10/report.html",
+        b"<html>old</html>",
+        content_type="text/html; charset=utf-8",
+        sha256="oldsha",
+    )
+    store_client.seed(
+        "reports",
+        "windows/index.html",
+        b"<html>windows index</html>",
+        content_type="text/html; charset=utf-8",
+    )
+
+    payload = b"<html>review</html>"
+    review_file = tmp_path / "review.html"
+    review_file.write_bytes(payload)
+    bound = store_client.bind(endpoint_url="https://s3.example.com")
+    bound.upload_file(
+        "reports",
+        "project-review/dan-petty/demo/2026-W47/index.html",
+        review_file,
+        content_type="text/html; charset=utf-8",
+        sha256="revsha",
+    )
+
+    rebuild_kind_indexes(
+        bound,
+        resolve_content_kind("project-review"),
+        written_objects=[
+            (
+                "project-review/dan-petty/demo/2026-W47/index.html",
+                len(payload),
+                "revsha",
+                "text/html; charset=utf-8",
+            ),
+        ],
+    )
+
+    root_html = store_client.objects[("reports", "index.html")].data.decode("utf-8")
+    root_json = json.loads(store_client.objects[("reports", "index.json")].data.decode("utf-8"))
+
+    assert root_json == {
+        "bucket": "reports",
+        "kinds": [
+            {
+                "kind": "project-review",
+                "prefix": "project-review/",
+                "href": "project-review/",
+                "object_count": 1,
+            },
+            {
+                "kind": "review-window",
+                "prefix": "windows/",
+                "href": "windows/",
+                "object_count": 1,
+            },
+        ],
+    }
+    assert 'href="project-review/"' in root_html
+    assert 'href="windows/"' in root_html
+    assert 'href="project-review/version/"' not in root_html
+
+
+def test_rebuild_bucket_index_distinguishes_nested_prefixes_and_handles_empty_bucket(
+    store_client: InMemoryStoreClient,
+) -> None:
+    """Nested prefixes count separately and an empty bucket still writes valid root index files."""
+    bound = store_client.bind(endpoint_url="https://s3.example.com")
+
+    rebuild_bucket_index(bound, "reports-private")
+    empty_json = json.loads(
+        store_client.objects[("reports-private", "index.json")].data.decode("utf-8")
+    )
+    empty_html = store_client.objects[("reports-private", "index.html")].data.decode("utf-8")
+    assert empty_json == {"bucket": "reports-private", "kinds": []}
+    assert "No reports have been published" in empty_html
+
+    store_client.seed(
+        "reports",
+        "project-review/version/dan-petty/demo/v1..v2/index.html",
+        b"<html/>",
+        content_type="text/html; charset=utf-8",
+    )
+    store_client.seed(
+        "reports",
+        "project-review/version/index.html",
+        b"<html/>",
+        content_type="text/html; charset=utf-8",
+    )
+
+    rebuild_bucket_index(bound, "reports")
+    nested_json = json.loads(store_client.objects[("reports", "index.json")].data.decode("utf-8"))
+    assert nested_json == {
+        "bucket": "reports",
+        "kinds": [
+            {
+                "kind": "project-review-version",
+                "prefix": "project-review/version/",
+                "href": "project-review/version/",
+                "object_count": 1,
+            }
+        ],
+    }

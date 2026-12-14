@@ -26,7 +26,7 @@ from devops_cli.exceptions import (
     ValidationError,
 )
 from devops_cli.store.client import StoreClient, StoreObjectSummary, resolve_store_client
-from devops_cli.store.indexes import rebuild_kind_indexes
+from devops_cli.store.indexes import rebuild_bucket_index, rebuild_kind_indexes
 from devops_cli.store.kinds import ContentKindSpec, full_object_key, resolve_content_kind
 from devops_cli.store.queue import (
     PendingUpload,
@@ -292,8 +292,20 @@ def sync_pending(*, settings: Settings | None = None) -> SyncResult:
     finally:
         write_pending_uploads(remaining)
 
+    written_by_bucket: dict[str, list[tuple[str, int, str | None, str | None]]] = defaultdict(list)
+    kinds_by_bucket: dict[str, list[ContentKindSpec]] = defaultdict(list)
     for kind_name, written in written_by_kind.items():
-        rebuild_kind_indexes(client, resolve_content_kind(kind_name), written_objects=written)
+        spec = resolve_content_kind(kind_name)
+        rebuild_kind_indexes(client, spec, written_objects=written, update_bucket_index=False)
+        written_by_bucket[spec.bucket].extend(written)
+        kinds_by_bucket[spec.bucket].append(spec)
+    for bucket, bucket_written in written_by_bucket.items():
+        rebuild_bucket_index(
+            client,
+            bucket,
+            written_objects=bucket_written,
+            active_kinds=kinds_by_bucket[bucket],
+        )
 
     return SyncResult(uploaded=uploaded, skipped=skipped, remaining=len(remaining))
 

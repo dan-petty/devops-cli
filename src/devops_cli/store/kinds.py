@@ -119,3 +119,18 @@ def full_object_key(spec: ContentKindSpec, key: str) -> str:
 def index_keys(spec: ContentKindSpec) -> tuple[str, str]:
     """Return the `(index.html, index.json)` object keys at the root of `spec.prefix`."""
     return (f"{spec.prefix}index.html", f"{spec.prefix}index.json")
+
+
+BUCKET_INDEX_HTML: Final[str] = "index.html"
+BUCKET_INDEX_JSON: Final[str] = "index.json"
+
+
+def bucket_index_keys() -> tuple[str, str]:
+    """Return the `(index.html, index.json)` object keys at a bucket root."""
+    return (BUCKET_INDEX_HTML, BUCKET_INDEX_JSON)
+
+
+def kinds_for_bucket(bucket: str) -> tuple[ContentKindSpec, ...]:
+    """Return all content kinds stored in `bucket`, ordered deterministically by prefix and name."""
+    matched = [spec for spec in CONTENT_KINDS.values() if spec.bucket == bucket]
+    return tuple(sorted(matched, key=lambda spec: (spec.prefix, spec.name)))
