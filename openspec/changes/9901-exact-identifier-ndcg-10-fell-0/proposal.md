@@ -27,6 +27,7 @@ None.
 - `rag-dense-bm25-fusion`: the collection schema, the point vector, the lexical prefetch and the identifier boost prefetch.
 - `rag-access-scope`: the access filter in each prefetch of the new query shape.
 - `rag-status`: the live Qdrant server version row.
+- `ai-gateway-rag-routes`: the request that `plan_ai_rag_query` plans, with the text prefetch on `content`, the identifier prefetch and the RRF weights.
 
 ## Impact
 
@@ -39,6 +40,9 @@ None.
 - `src/devops_cli/ai/benchmark/retrieval_eval_runner.py`
 - `tests/support/fakes/qdrant.py`, `tests/ai/rag/`, `tests/ai/test_ai_rag_query_plan.py`, `tests/commands/test_rag_status.py` and `tests/ai/benchmark/test_retrieval_eval.py`
 - `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md` and `src/devops_cli/ai/knowledge_base/devops_cli/libraries/qdrant_client.md`
+- Text that the change makes false: `ARCHITECTURE.md` (the collection paragraph and the filter limit), `CONTEXT.md` (the `devops_rag` term), `docs/TESTING.md` and `src/devops_cli/ai/benchmark/gold_set_scorer.py` (the gold-set scorer), `docs/cheatsheets/ai_and_rag.md`, `src/devops_cli/ai/explain.py`, `src/devops_cli/ai/rag/retriever.py` (the `search` docstring), `src/devops_cli/ai/ai_plans.py` (the `plan_ai_rag_query` docstring), `src/devops_cli/config/constants.py` (the comment above `CONST_RAG_PREFETCH_LIMIT`) and `src/devops_cli/models/ai.py` (two field descriptions)
+- `docs/adr/0073-retrieval-stack.md`: a `Status History` line, because item 1 of its decision names the sparse `qdrant/bm25` vector
+- Order with the open change `9662-return-tied-rrf-hits-in-a`, which modifies the same requirements (see `design.md`, Dependencies)
 
 The change fits one pull request.
 
@@ -46,7 +50,7 @@ The change fits one pull request.
 
 The premise is confirmed offline. `tests/ai/benchmark/test_retrieval_eval.py:520` scores `run_main.json` against `run_pre_rrf.json` and asserts the `exact_identifier` paired mean delta `-0.0818` within `0.001`. `tests/fixtures/kb_gold_set/evalset.json` holds 20 `exact_identifier` queries of 78.
 
-The library supports the change. The pinned `qdrant-client==1.20.1` (`pyproject.toml:30`) exposes `TokenizerType.CODE`, `TextScoringType.BM25`, `TextIndexParams` with a `scoring` field, `TextQuery` and `Rrf` with a `weights` field. A command in this plan run printed `TextScoringType ['BM25']`, `TextQuery` with a `text` field and `Rrf` fields `dict_keys(['k', 'weights'])`. The Qdrant 1.20 release notes and the full-text search documentation cited by the alternatives check of the issue describe the `code` tokenizer and BM25 scoring. No repository file pins the live server version, so the change reads it with `devops ai rag status` and refuses an index build below 1.20.0.
+The library supports the change. The pinned `qdrant-client==1.20.1` (`pyproject.toml:30`) exposes `TokenizerType.CODE`, `TextScoringType.BM25`, `TextIndexParams` with a `scoring` field, `TextQuery` and `Rrf` with a `weights` field. A command in this plan run printed `TextScoringType ['BM25']`, `TextQuery` with a `text` field and `Rrf` fields `dict_keys(['k', 'weights'])`. The Qdrant 1.20 release notes and the full-text search documentation cited by the alternatives check of the issue describe the `code` tokenizer and BM25 scoring. The live server version is not in this repository. The homelab repository pins the `qdrant` chart at `targetRevision: 1.20.3` in `k8s/argocd/apps/qdrant.yaml`, and a chart version is not a server version. So the change reads the server version with `devops ai rag status` and refuses an index build below 1.20.0.
 
 ## Existing Tool Considered
 

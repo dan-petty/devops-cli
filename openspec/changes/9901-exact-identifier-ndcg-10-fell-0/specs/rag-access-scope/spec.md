@@ -2,7 +2,7 @@
 
 ### Requirement: A search sees the public points and the points of the task repository
 
-`SemanticRetriever.search` and `SemanticRetriever.retrieve_context` SHALL return a point only when its `visibility` is `public` or its `project_name` is the task repository of the run. The rule SHALL hold for the dense ranking, the lexical text ranking, the identifier text ranking and the fusion of them.
+`SemanticRetriever.search` and `SemanticRetriever.retrieve_context` SHALL return a point only when its `visibility` is `public` or its `project_name` is the task repository of the run. A point with no `visibility`, or with another value such as `internal`, SHALL stay hidden unless its `project_name` is the task repository. A search with no task repository SHALL return public points only. The rule SHALL hold for each ranking and for the fusion of them.
 
 #### Scenario: No task repository
 

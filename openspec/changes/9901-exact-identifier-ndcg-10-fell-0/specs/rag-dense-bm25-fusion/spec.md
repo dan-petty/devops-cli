@@ -12,7 +12,7 @@
 #### Scenario: Create-collection wire payload
 
 - **WHEN** `QdrantClient.ensure_collection` creates a new collection against `serving_qdrant()`
-- **THEN** the PUT body defines `vectors.dense`, holds no `sparse_vectors`, has `hnsw_config == {"m": 16, "ef_construct": 100}`, and creates keyword indexes for `category`, `language` and `symbol_names`
+- **THEN** the PUT body defines `vectors.dense`, holds no `sparse_vectors`, has `hnsw_config == {"m": 16, "ef_construct": 100}`, RAM `int8` quantization, and creates keyword indexes for `category`, `language` and `symbol_names`
 
 #### Scenario: Index parameters of the content field
 
@@ -35,7 +35,7 @@
 
 ### Requirement: Single fused query with explicit RRF k
 
-`SemanticRetriever.search` SHALL issue one `query_points` request per hybrid search, without importing `devops_cli.ai.lexical`. The request SHALL hold a `dense` prefetch and a text prefetch on the `content` field, both of `limit=100` with an identical filter, and `Rrf(k=61)` with one weight for each prefetch.
+`SemanticRetriever.search` SHALL issue one `query_points` request per hybrid search, without importing `devops_cli.ai.lexical`. The request SHALL hold a `dense` prefetch and a text prefetch on the `content` field, both of `limit=100` with an identical filter, and `Rrf(k=61)` with one weight for each prefetch, a `limit` that equals the `k` of the search, a `with_payload` include-list of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and `score_threshold=None`.
 
 #### Scenario: Fused query request body
 

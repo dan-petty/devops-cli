@@ -6,7 +6,11 @@ See `proposal.md` for the regression and the goal. The current hybrid query send
 
 The sparse tokenizer does not split identifiers, so an exact identifier is one token that does not match the tokenized text. The checked-in runs show the result: `tests/ai/benchmark/test_retrieval_eval.py:520` asserts the `exact_identifier` paired mean delta `-0.0818`, and `tests/fixtures/kb_gold_set/evalset.json` holds 20 `exact_identifier` queries of 78.
 
-The pinned client is `qdrant-client==1.20.1` (`pyproject.toml:30`). The client exposes `TokenizerType.CODE`, `TextScoringType.BM25`, `TextIndexParams` with `scoring`, `TextQuery` and `Rrf` with `weights`. A command in this plan run printed `TextScoringType ['BM25']`, `TextQuery` with a `text` field, and `Rrf` fields `dict_keys(['k', 'weights'])`. The server must run Qdrant 1.20.0 or later to hold the `code` tokenizer; no repository file pins the live version.
+The pinned client is `qdrant-client==1.20.1` (`pyproject.toml:30`). The client exposes `TokenizerType.CODE`, `TextScoringType.BM25`, `TextIndexParams` with `scoring`, `TextQuery` and `Rrf` with `weights`. A command in this plan run printed `TextScoringType ['BM25']`, `TextQuery` with a `text` field, and `Rrf` fields `dict_keys(['k', 'weights'])`. The server must run Qdrant 1.20.0 or later to hold the `code` tokenizer; this repository does not pin the live version. The homelab repository pins the `qdrant` chart at `targetRevision: 1.20.3` (`k8s/argocd/apps/qdrant.yaml` in `dan-petty/homelab`); a chart version is not a server version, so the code reads the live value.
+
+## Dependencies
+
+The open change `9662-return-tied-rrf-hits-in-a` modifies the requirement "Single fused query with explicit RRF k" of `rag-dense-bm25-fusion`, the requirement "The RAG query plan holds the request that a search sends" of `ai-gateway-rag-routes`, and edits `tests/ai/rag/test_hybrid_search.py`. Both changes write the full text of a requirement, so the change that archives second overwrites the first. The merge order is: `9662` first, then this change. Before the first code task, the builder of this change checks whether `9662` is archived. If it is, the builder re-bases the two deltas of this change on the archived wording: the fused `limit` is `k + CONST_RAG_RRF_TIE_MARGIN`, and the plan `limit` is the `top_k` plus that margin. If it is not, the builder keeps the live wording (`limit` equals `k`) and the change that archives second takes the wording of the other.
 
 ## Goals / Non-Goals
 
@@ -22,7 +26,7 @@ The pinned client is `qdrant-client==1.20.1` (`pyproject.toml:30`). The client e
 - No project-side BM25 scorer, tokenizer or reranker.
 - No change to the embedding model, the corpus or the eval set.
 - No compatibility with the sparse `bm25` path.
-- No live server upgrade in this change. The release agent upgrades Qdrant if `devops ai rag status` shows a version below `1.20.0`.
+- No live server upgrade in this change. A server upgrade is a git change of the `qdrant` chart pin in `dan-petty/homelab`, applied by Argo CD, and not a `stack_lifecycle` run. If `devops ai rag status` shows a version below `1.20.0`, the release agent files that homelab issue.
 
 ## Decisions
 
@@ -59,12 +63,12 @@ A new module `src/devops_cli/ai/rag/identifiers.py` holds `find_code_identifier(
 - **Rerank the top 10 in project code.** It adds a second round trip and code that each test must fake (`src/devops_cli/ai/rag/retriever.py:335`), for the ranking that one weighted prefetch gives.
 - **Use the BM25 term weight alone.** The lexical prefetch holds the identifier with the other query words (`qdrant.py:1035`), so an exact match keeps no extra weight.
 - **Fall back to the sparse vector below Qdrant 1.20.0.** It adds two lexical paths, two rankings and two tests, and the sparse path is the one that lost the ranking.
-- **State a server version in the plan.** No repository file pins the live server version; `pyproject.toml:30` pins the client only. The status command and the guard read the live value.
+- **State a server version in the plan.** This repository pins the client only (`pyproject.toml:30`), and the homelab chart pin is not the server version. The status command and the guard read the live value.
 
 ## Risks / Trade-offs
 
 - **The `2.0` weight may not reach `0.85`.** The post-release eval measures it. A weight that does not reach the target is a follow-up that changes `CONST_RAG_IDENTIFIER_RRF_WEIGHT`; it changes no spec, because the spec requires only a weight above the lexical weight.
-- **The live server may be below `1.20.0`.** `devops ai rag status` reads the version, and the index build refuses a version below `1.20.0`. The release agent upgrades the `qdrant` release in stack `llm` (`src/devops_cli/commands/k8s/stack_lifecycle.py:254`) before the post-release proof.
+- **The live server may be below `1.20.0`.** `devops ai rag status` reads the version, and the index build refuses a version below `1.20.0`. A version below `1.20.0` needs a change of the `qdrant` chart pin in `dan-petty/homelab` (`k8s/argocd/apps/qdrant.yaml`, now `targetRevision: 1.20.3`). Argo CD applies it from git, so no command in this repository upgrades the server. The release agent files that homelab issue before the post-release proof.
 - **An existing collection keeps the sparse vector configuration.** The new points and the new text index use the new path, and the release check rebuilds the collection with `devops ai rag clear --force` and `devops ai rag index`. The old sparse vector is unused after the rebuild.
 - **The `code` tokenizer on the live server is not proven offline.** The client model and the Qdrant 1.20 documentation show the tokenizer, and the live eval is the proof. The guard keeps an old server from an index build that cannot hold it.
 - **The text index build takes time on a large collection.** The index is built once with `wait=True` through the existing retry path. Later index runs see the field in the payload schema and skip the build.
@@ -72,7 +76,7 @@ A new module `src/devops_cli/ai/rag/identifiers.py` holds `find_code_identifier(
 ## Migration Plan
 
 1. Merge the change.
-2. Run `uv run devops ai rag status` and read the `Qdrant Version` row. If the version is below `1.20.0`, upgrade the `qdrant` release in stack `llm`.
+2. Run `uv run devops ai rag status` and read the `Qdrant Version` row. If the version is below `1.20.0`, change the `qdrant` chart pin in `dan-petty/homelab` through git and wait for Argo CD.
 3. Run `uv run devops ai rag clear --force` and `uv run devops ai rag index` on the live store. The clear removes the old collection and its sparse vector configuration; the index run creates the collection with the `content` text index and writes points with the dense vector only.
 4. Run the #5496 live retrieval eval against a `main` run that holds the change and the `3665d88e4^` baseline run.
 
@@ -80,5 +84,5 @@ Rollback: revert the change and rebuild the collection with the previous code. N
 
 ## Open Questions
 
-- **What is the live Qdrant server version?** No repository file pins it. The plan cannot read the live cluster. `devops ai rag status` reads it before the index build and the post-release proof.
+- **What is the live Qdrant server version?** This repository does not pin it, and the homelab chart pin is not the server version. The plan cannot read the live cluster. `devops ai rag status` reads it before the index build and the post-release proof.
 - **Does the `2.0` identifier weight reach `0.85` nDCG@10?** The plan cannot run the live eval. The post-release check is the proof; a value that misses the target is a follow-up that changes the constant, not the query shape or the specs.

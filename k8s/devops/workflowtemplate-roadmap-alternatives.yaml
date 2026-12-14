@@ -1,0 +1,242 @@
+# Per-item alternatives check Workflow (#4573, ADR 0049, ADR 0052, ADR 0022).
+# Never runs on a schedule: the `alternatives` row of the roadmap Service submits one Workflow of
+# this template for each selected item, and its `spec` holds only `workflowTemplateRef` and
+# `arguments` (admission policy `roadmap-service-workflows`, #6592).
+#
+# The init container `app-token` holds the GitHub App private key and writes a repository-scoped
+# installation token with the permissions of `ServiceRow.ALTERNATIVES` to `/token/github-token`;
+# the main container, which runs the model, holds no App key and reads that token file (ADR 0059).
+# The pod carries `valkey-client: "true"` for `valkey-roadmap` as ACL user `sweep` (brain digest
+# and shared GitHub request windows, #4563, #4682), `browser-client: "true"` for the browser
+# server, and `app.kubernetes.io/component: roadmap-alternatives` for NetworkPolicy
+# `searxng-alternatives-clients` on TCP 8080. No clone step and no repository volume exist here:
+# `devops roadmap alternatives --job-item` makes a temporary depth-1 shallow clone when needed.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: roadmap-alternatives
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-job
+    app.kubernetes.io/component: roadmap-alternatives
+    app.kubernetes.io/part-of: devops-cli-stack
+    app.kubernetes.io/managed-by: roadmap-service
+spec:
+  entrypoint: alternatives
+  arguments:
+    parameters:
+      # Repository as GitHub spells it (`owner/name`): value of `--repo` and token scope.
+      - name: repo
+      # Casefolded `owner/name` key for pod annotation (ADR 0022).
+      - name: repository
+      # Owner and repository label values, and casefolded `<owner>.<name>` for the mutex name.
+      - name: owner
+      - name: name
+      - name: lock
+      # Issue number to check.
+      - name: item
+  synchronization:
+    mutexes:
+      - name: "alternatives-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"
+    semaphores:
+      - configMapKeyRef:
+          name: roadmap-limits
+          key: research
+  serviceAccountName: devops-cli
+  # The pod runs as devops-cli, which mounts no token. The executor writes task results through
+  # the API server with serviceAccountName argo-executor (networkpolicy.yaml).
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 3600
+  ttlStrategy:
+    secondsAfterSuccess: 3600
+    secondsAfterFailure: 691200
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: roadmap-alternatives
+      app.kubernetes.io/part-of: devops-cli-stack
+      app.kubernetes.io/managed-by: devops-cli
+      valkey-client: "true"
+      browser-client: "true"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: alternatives
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: roadmap-alternatives
+          app.kubernetes.io/part-of: devops-cli-stack
+          app.kubernetes.io/managed-by: devops-cli
+          valkey-client: "true"
+          browser-client: "true"
+          roadmap.devops-cli/owner: "{{workflow.parameters.owner}}"
+          roadmap.devops-cli/repo: "{{workflow.parameters.name}}"
+          roadmap.devops-cli/item: "{{workflow.parameters.item}}"
+        annotations:
+          roadmap.devops-cli/repository: "{{workflow.parameters.repository}}"
+      # Exit 75 means "try again later" in this project, so only that code retries. A defect or
+      # refusal fails at once (JB4 of docs/SERVICE_PATTERNS.md).
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      initContainers:
+        # The GitHub App private key enters this container only. It writes a repository-scoped
+        # installation token with the permissions of ServiceRow.ALTERNATIVES to `/token/github-token`,
+        # which the main container mounts read-only (#4573, ADR 0059).
+        - name: app-token
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - gh
+            - app-token
+            - --app
+            - service
+            - --row
+            - alternatives
+            - --repo
+            - "{{workflow.parameters.repo}}"
+            - --write
+            - /token/github-token
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+          volumeMounts:
+            - name: token
+              mountPath: /token
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      container:
+        image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args:
+          - roadmap
+          - alternatives
+          - --repo
+          - "{{workflow.parameters.repo}}"
+          - --job-item
+          - "{{workflow.parameters.item}}"
+          - --confirm
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        env:
+          # Only the Secret keys of the alternatives job enter the main container; no GitHub App
+          # private key is mounted. The process reads the token file written by app-token (#4573).
+          - name: DEVOPS_CLI_AI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-jobs-llm-key
+                key: api-key
+          - name: DEVOPS_CLI_FIRECRAWL_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: DEVOPS_CLI_FIRECRAWL_API_KEY
+                optional: true
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
+          # ACL user sweep of valkey-roadmap reads brain keys and writes shared GitHub request
+          # windows without Service coordination writes (#4563, #4573).
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
+          - name: DEVOPS_CLI_ROADMAP_ALTERNATIVES_GITHUB_TOKEN_FILE
+            value: /token/github-token
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: roadmap-alternatives
+          - name: OTEL_RESOURCE_ATTRIBUTES
+            value: service.instance.id={{workflow.name}}
+          - name: K8S_CONTEXT
+            value: homelab-k3s
+          - name: POD_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+          - name: token
+            mountPath: /token
+            readOnly: true
+        resources:
+          requests:
+            cpu: 250m
+            memory: 512Mi
+          limits:
+            cpu: "2"
+            memory: 2Gi
+      volumes:
+        - name: token
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides

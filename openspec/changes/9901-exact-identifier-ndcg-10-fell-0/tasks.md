@@ -1,5 +1,12 @@
 # Tasks
 
+## 0. Order with the change 9662
+
+Kind: other. Reads: `openspec/changes/9662-return-tied-rrf-hits-in-a/design.md`, `openspec/specs/rag-dense-bm25-fusion/spec.md`, `openspec/specs/ai-gateway-rag-routes/spec.md`. Changes: the deltas of this change, if `9662` is archived.
+
+- [ ] 0.1 Check whether `9662-return-tied-rrf-hits-in-a` is archived. If it is, re-base the "Single fused query with explicit RRF k" delta and the "The RAG query plan holds the request that a search sends" delta on its wording (the `limit` is `k + CONST_RAG_RRF_TIE_MARGIN`). If it is not, keep the live wording. See `design.md`, Dependencies.
+  - Verification: `$ ls openspec/changes/9662-return-tied-rrf-hits-in-a openspec/changes/archive | grep 9662`
+
 ## 1. Code identifier detection
 
 Kind: behavior. Reads: `src/devops_cli/ai/rag/qdrant.py`, `src/devops_cli/ai/ai_plans.py`. Changes: `src/devops_cli/ai/rag/identifiers.py`, `tests/ai/rag/test_code_identifier.py`.
@@ -53,14 +60,19 @@ Kind: behavior. Reads: `src/devops_cli/ai/benchmark/retrieval_eval_runner.py`, `
 
 ## 6. Documents
 
-Kind: documents. Changes: `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`, `src/devops_cli/ai/knowledge_base/devops_cli/libraries/qdrant_client.md`, `openspec/specs/rag-dense-bm25-fusion/spec.md`, generated `docs/KNOWLEDGE_BASE.md`.
+Kind: documents. Changes: `src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md`, `src/devops_cli/ai/knowledge_base/devops_cli/libraries/qdrant_client.md`, `openspec/specs/rag-dense-bm25-fusion/spec.md`, `docs/adr/0073-retrieval-stack.md`, `ARCHITECTURE.md`, `CONTEXT.md`, `docs/TESTING.md`, `docs/cheatsheets/ai_and_rag.md`, `src/devops_cli/ai/benchmark/gold_set_scorer.py`, `src/devops_cli/ai/explain.py`, `src/devops_cli/ai/rag/retriever.py`, `src/devops_cli/ai/ai_plans.py`, `src/devops_cli/config/constants.py`, `src/devops_cli/models/ai.py`, generated `docs/KNOWLEDGE_BASE.md`.
 
 - [ ] 6.1 Update the two knowledge-base documents: the collection has a `dense` vector and a `content` text index with the `code` tokenizer and BM25 scoring; the query is a dense prefetch, a lexical text prefetch and an identifier prefetch with a higher RRF weight; the index build needs Qdrant 1.20.0 and `devops ai rag status` shows the version. Replace the sparse `bm25` examples. Run `uv run devops docs generate` to rewrite `docs/KNOWLEDGE_BASE.md`.
   - Verification: `$ uv run devops docs generate && uv run devops docs check`
   - Verification: `$ uv run pre-commit run rumdl-check --files src/devops_cli/ai/knowledge_base/devops_cli/tasks/rag_context_indexing.md src/devops_cli/ai/knowledge_base/devops_cli/libraries/qdrant_client.md`
 - [ ] 6.2 Change the Purpose of `openspec/specs/rag-dense-bm25-fusion/spec.md` to name the dense vector, the `content` full-text index and the fused query, so the archived capability does not keep the sparse `qdrant/bm25` text.
   - Verification: `$ git grep -n "content full-text index" -- openspec/specs/rag-dense-bm25-fusion/spec.md`
-- [ ] 6.3 Prove the documents and the change folder agree.
+- [ ] 6.3 Add one line at the end of the `Status History` section of `docs/adr/0073-retrieval-stack.md` (add the section if the record has none): `YYYY-MM-DD: Fact out of date: item 1 names the sparse qdrant/bm25 vector; the collection holds a dense vector and a content text index (#9901).` Do not edit the body: the hash of the body stays. The `Interface` of `Leaving the Tool` (the Qdrant HTTP query API) stays true.
+  - Verification: `$ uv run pytest -n 0 tests/invariants/test_adr_records.py tests/roadmap/test_roadmap_adr.py`
+- [ ] 6.4 Change each text that the change makes false, by the list of `git grep -n -i bm25` outside `src/devops_cli/ai/lexical.py`, `src/devops_cli/ai/research/` and `src/devops_cli/config/defaults.py` (those hold the project lexical scorer, which stays). `ARCHITECTURE.md`: the collection paragraph ("a server-side `bm25` sparse vector" becomes a `content` text index with the `code` tokenizer and BM25 scoring) and the filter limit ("both prefetches" becomes "each prefetch"). `CONTEXT.md`: the `devops_rag` term ("a dense vector and a BM25 vector" becomes a dense vector and a `content` text index). `docs/TESTING.md` and the module docstring of `src/devops_cli/ai/benchmark/gold_set_scorer.py`: the gold-set scorer ("the BM25 half" becomes "the lexical half"). `docs/cheatsheets/ai_and_rag.md`: the `devops ai rag query` row. `src/devops_cli/ai/explain.py`: the Top-K Context Retrieval text, which names a dense, a text and an identifier ranking. `src/devops_cli/ai/rag/retriever.py`: the `search` docstring. `src/devops_cli/ai/ai_plans.py`: the `plan_ai_rag_query` docstring. `src/devops_cli/config/constants.py`: the comment above `CONST_RAG_PREFETCH_LIMIT`. `src/devops_cli/models/ai.py`: the two field descriptions that say "BM25 index" and "BM25 chunks". No test holds the `explain.py` text, so no test changes.
+  - Verification: `$ git grep -n -i "bm25 vector\|bm25 prefetch\|sparse bm25\|qdrant/bm25\|bm25 query\|BM25 index\|BM25 chunks\|BM25 half\|BM25 rankings" -- . ':!openspec' ':!tests' ':!docs/adr' ':!CHANGELOG.md'` prints no line (tasks 2 and 3 change the tests, and the archive of this change changes the live specs)
+  - Verification: `$ uv run devops docs generate && uv run devops docs check`
+- [ ] 6.5 Prove the documents and the change folder agree.
   - Verification: `$ uv run devops docs check && openspec validate 9901-exact-identifier-ndcg-10-fell-0 --strict`
 
 ## 7. Integration checks
@@ -77,5 +89,6 @@ Kind: other. Changes: none.
 ## Workflow follow-up
 
 - Archive the change with `uv run devops openspec archive 9901-exact-identifier-ndcg-10-fell-0` after every task is ticked and the checks pass.
+- Pending an agent: when `devops ai rag status` shows a `Qdrant Version` below `1.20.0`, file an issue in `dan-petty/homelab` to change the `qdrant` chart pin in `k8s/argocd/apps/qdrant.yaml` (now `targetRevision: 1.20.3`). The pin is a git change that Argo CD applies; `stack_lifecycle` does not upgrade the server.
 - Pending an agent: after the first release that holds this change and no later than 14 days after it, run `uv run devops ai rag status` and confirm the `Qdrant Version` row is `1.20.0` or more. Then run `uv run devops ai rag clear --force`, `uv run devops ai rag index`, and the live retrieval eval with `run_retrieval_eval` (`src/devops_cli/ai/benchmark/retrieval_eval_runner.py:91`) and `compare_retrieval_runs` (`src/devops_cli/ai/benchmark/retrieval_eval.py:367`) on the #5496 eval set (`tests/fixtures/kb_gold_set/evalset.json`, corpus `92087179`), against a `main` run that holds this change and the `3665d88e4^` baseline run (`tests/fixtures/kb_gold_set/run_pre_rrf.json`). Post one comment on #9901 with the `exact_identifier` nDCG@10, which must be `0.85` or more, and the paired delta of `natural_language` and `code_behaviour`, which must be `0.0` or more.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
