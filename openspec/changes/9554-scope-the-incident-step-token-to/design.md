@@ -111,7 +111,7 @@ The ADR body is fixed by `body-hash`
 (`docs/adr/0059-github-app-token-sets-and-write-guards.md`). `docs/adr/README.md` allows an
 accepted record to change only a status key, to add one dated `Status History` line for an
 out-of-date fact, and to fix a broken link. `tests/docs/test_docs_adr_records.py` hashes the
-body without the `Status History`. So the change adds one line after the 2026-12-12 line and leaves
+body without the `Status History`. So the change adds one line after the last line, the 2026-12-12 line of #9469, and leaves
 that line in place: the new line records the fact that replaces it. The constant is added to the
 expected tuple of `tests/invariants/test_adr_records.py`, and the new line holds the constant, so
 the test passes. ADR 0069 gets one line too, because its Consequences say the token of the step
@@ -171,8 +171,8 @@ kubeconform and `tests/docs`.
   installation token reaches each repository of the installation.
 - **A future change adds a GitHub call with a permission outside the set.** → The test asserts the
   exact 3 entries and the step's mint body, so the widening fails the suite.
-- **The token log shows GitHub's reply, which can hold more permissions than the request.** → The
-  post-merge Job check reads the log line and confirms the names.
+- **The step could send a call that the set refuses in the cluster.** → The post-merge Job check
+  reads the Job phase and the log: `Complete` and no HTTP 403 or HTTP 422 line.
 
 ## Migration Plan
 

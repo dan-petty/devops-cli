@@ -2,19 +2,26 @@
 
 ## 1. The incident token set and its scope (behavior)
 
-- [ ] 1.1 Add the failing test `tests/github/test_incident_token_permissions.py`: assert that
-  `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` equals `{"contents": "write", "issues": "write",
-  "metadata": "read"}`; then, with the `app_identity`, `app_key` and `APP_SETTINGS` names imported from
+- [ ] 1.1 Add the failing test `tests/github/test_incident_token_permissions.py`. Import `github_token` from `devops_cli.core.process`, `IncidentRunResult` from
+  `devops_cli.roadmap.incident`, `run_incident_step` from `devops_cli.roadmap.steps.incident`,
+  `GitHubApiFake` from `tests.support.fakes.github` (under `TYPE_CHECKING`), and `MINT`,
+  `_installation_token`, `app_identity` and `app_key` from
   `tests.github.test_github_app_identity` (each fixture import carries `# noqa: F401` and the
   `app_identity` parameter carries `# noqa: F811`, as `tests/roadmap/test_roadmap_resolve_answer.py`
-  does for `git_repo`, so `ruff --fix` keeps them) and the `config` fixture setting
-  `service.github_app` to `APP_SETTINGS` and `roadmap.incident.mode` to `on`, patch
+  does for `git_repo`, so `ruff --fix` keeps them). The test asserts that
+  `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` equals `{"contents": "write", "issues": "write",
+  "metadata": "read"}`; that test imports the constant inside its body, so the other test still
+  runs on the base revision. A second test takes the `config` and `app_identity` fixtures; the
+  `app_identity` fixture already sets `service.github_app`. It calls
+  `config(roadmap={"incident": {"mode": "on"}})` and
+  `app_identity.route("POST", MINT, _installation_token("ghs_inc", timedelta(hours=1)))`, because
+  the fake answers HTTP 404 to a mint with no route. It patches
   `devops_cli.roadmap.steps.incident.run_incident_job` with a recorder that calls
-  `github_token()` and returns an `IncidentRunResult`, run
-  `run_incident_step("example-org/app", confirm=True)`, assert that the fake recorded at least one
-  `POST /app/installations/42/access_tokens`, and assert that each such body asks for exactly the
-  three permissions. On the
-  base revision the mint asks for the 9-permission broad set, so the test fails.
+  `devops_cli.core.process.github_token()` and returns `IncidentRunResult(mode="on")`, runs
+  `run_incident_step("example-org/app", confirm=True)`, collects each request of `app_identity.sent`
+  with method `POST` and path `MINT`, asserts that the list is not empty, and asserts that
+  `json.loads(request.content)["permissions"]` of each equals the three permissions. On the base
+  revision the mint asks for the 9 permissions of the broad set, so the test fails for that reason.
   - Verification: `$ uv run pytest -n 4 tests/github/test_incident_token_permissions.py`
 - [ ] 1.2 Add `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` to
   `src/devops_cli/config/constants.py` beside `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`,
@@ -34,10 +41,10 @@
 ## 2. Documents and manifest
 
 - [ ] 2.1 Add one dated `Status History` line to
-  `docs/adr/0059-github-app-token-sets-and-write-guards.md` after the 2026-12-12 line, of the form
+  `docs/adr/0059-github-app-token-sets-and-write-guards.md` after its last line, of the form
   `2026-12-14: Fact out of date: the incident step mints only
   CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS, with contents: write so GitHub keeps the labels and
-  the assignee of the issue POST (#9554).` Do not edit the body and do not remove the 2026-12-12
+  the assignee of the issue POST (#9554).` Do not edit the body and do not remove an earlier
   line, because the body-hash test fails on a body edit and the ADR rules allow only an added line.
   Add one dated line to the `Status History` of
   `docs/adr/0069-the-incident-step-runs-outside-the-service-rounds.md`, because its Consequences
@@ -73,8 +80,8 @@
   `kubectl -n devops create job --from=cronjob/roadmap-incident roadmap-incident-manual`, then
   `kubectl -n devops logs job/roadmap-incident-manual` as soon as the Job finishes and no later
   than 1 hour after it finishes (the `ttlSecondsAfterFinished` of the Job), and post in one
-  comment on #9554 the Job phase and the minted-token line. The Job phase is `Complete`, its log
-  holds no HTTP 403 or HTTP 422 line, and the line `has a new installation token with these permissions:` holds `contents`, `issues` and
-  `metadata`, and no `pull_requests`, `workflows`, `administration` or `repository_hooks`.
+  comment on #9554 the Job phase. The Job phase is `Complete` and its log holds no HTTP 403 or
+  HTTP 422 line. The test of task 1.1 proves the permissions of the mint, and the pod writes no
+  log line of the token, so the Job check needs no such line.
 - Pending a person: a person merges the pull request after the owner approves the new incident
   token permission set in a comment. Only a person merges (SECURITY.md, Agent Steps).
