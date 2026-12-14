@@ -72,6 +72,23 @@ def test_one_archived_change_gives_its_deltas_and_the_totals_at_both_ends(
     assert (_files(checkout), reads.counts["openspec"]) == (before, 1)
 
 
+def test_a_review_runs_the_pinned_openspec_and_no_openspec_that_the_clone_commits(
+    checkout: Path, openspec_fake: OpenSpecFake
+) -> None:
+    """The reviewed repository commits `node_modules/.bin/openspec`. A program of the clone could
+    read the credentials of the review from the environment of its parent, so the review runs
+    the `openspec` on PATH, the one that the image pins (#9966)."""
+    planted = checkout / "node_modules" / ".bin" / "openspec"
+    planted.parent.mkdir(parents=True)
+    planted.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    planted.chmod(0o755)
+    openspec_fake.script(show_args(CHANGE), 0, json.dumps({"id": CHANGE, "deltas": []}))
+
+    read_openspec(checkout, "v1.0.0", "v1.1.0", Reads())
+
+    assert {call.program for call in openspec_fake.calls} == {"openspec"}
+
+
 def test_a_change_that_openspec_cannot_show_is_listed_and_the_read_goes_on(
     checkout: Path, openspec_fake: OpenSpecFake
 ) -> None:

@@ -205,7 +205,7 @@ def _show(tool: OpenSpecTool, change: str, root: Path) -> dict[str, Any] | str:
 
 
 def _shown(
-    checkout: Path, changes: Sequence[ArchivedChange]
+    changes: Sequence[ArchivedChange],
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The deltas of each change, read by `openspec show` in a temporary root, and each change
     that the tool refused with its reason."""
@@ -218,8 +218,10 @@ def _shown(
                 target = root / "openspec" / "changes" / change.name / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text, encoding="utf-8")
+        # The pinned `openspec` on PATH, never one that the reviewed clone commits: a program of
+        # the clone could read the credentials of the review from its parent (#9966).
         with (
-            isolated_openspec(checkout) as tool,
+            isolated_openspec() as tool,
             ThreadPoolExecutor(DEFAULT_ROADMAP_REVIEW_OPENSPEC_WORKERS) as pool,
         ):
             answers = list(pool.map(lambda change: _show(tool, change.name, root), changes))
@@ -243,7 +245,7 @@ def read_openspec(checkout: Path, base: str, head: str, reads: Reads) -> dict[st
     "head"}}`."""
     changes = archived_changes(checkout, base, head)
     reads.add(ReaderKind.OPENSPEC, len(changes))
-    shown, unread = _shown(checkout, changes) if changes else ([], [])
+    shown, unread = _shown(changes) if changes else ([], [])
     return {
         "changes": shown,
         "unread": unread,
