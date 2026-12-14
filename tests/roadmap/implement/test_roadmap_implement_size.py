@@ -12,8 +12,8 @@ from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES, WORKERS_VA
 MIB = 1024**2
 GIB = 1024**3
 # The ladder, the largest row first: the row of the implement Job, then the row of each job type
-# that a 7-day measurement sizes (#9813).
-LADDER = [("4", "16Gi"), ("3", "6Gi"), ("1", "512Mi")]
+# that a 7-day measurement sizes (#9813, #9828).
+LADDER = [("4", "23Gi"), ("3", "6Gi"), ("1", "512Mi")]
 # The row of each job type that has its own row. A job type that is not here gets the first row.
 OWN_ROWS = {
     ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
@@ -29,9 +29,9 @@ def _bytes(quantity: str) -> int:
 
 
 def test_the_table_is_the_ladder_of_three_rows_largest_first() -> None:
-    """The row of the implement Job stays at 4 CPUs and 16Gi: only a run that the kernel killed at
-    11Gi shows what a run needs. The fix-checks Job runs the same checks and keeps it. The
-    docs-audit and fix-conflict Jobs have a smaller row from a measurement (#9813)."""
+    """The row of the implement Job is 4 CPUs and 23Gi from its 7-day peak of 15,438 MiB plus 50 %
+    (#9828). The fix-checks Job runs the same checks and keeps it. The docs-audit and fix-conflict
+    Jobs have smaller rows from their 7-day measurements (#9813)."""
     assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == LADDER
 
 
@@ -71,11 +71,10 @@ def test_each_row_cites_its_measured_sample_and_its_peak_is_at_most_80_percent_o
 
 
 def test_the_memory_of_a_row_that_a_measurement_sizes_is_the_peak_plus_half_rounded_up() -> None:
-    """The owner sets the request of a measured job type to its peak plus 50 % (#9813). The row
-    rounds that up to a whole GiB, or to 512 MiB under 1 GiB, so no row holds more than 1 GiB
-    over it."""
-    for job_type in OWN_ROWS:
-        row = runner_size(job_type)
+    """The owner sets the request of each measured job type to its peak plus 50 % (#9813, #9828).
+    Each row rounds that up to a whole GiB, or to 512 MiB under 1 GiB, so no row holds more than
+    1 GiB over it."""
+    for row in RUNNER_SIZES:
         wanted = 1.5 * row.peak_bytes
         assert wanted <= _bytes(row.memory) < wanted + GIB
 

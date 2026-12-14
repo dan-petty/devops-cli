@@ -440,7 +440,7 @@ spec:
         (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
       message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, and a planner run Job the deadline of 120 seconds of its template.
       reason: Forbidden
-    # A row of `RUNNER_SIZES`, the ladder of the size table: CPU 4 with 16Gi, 3 with 6Gi and 1
+    # A row of `RUNNER_SIZES`, the ladder of the size table: CPU 4 with 23Gi, 3 with 6Gi and 1
     # with 512Mi (#8213, #8488, #9813). The expression lists the same rows as the table, and a
     # test evaluates it for each row and for sizes that are not on the ladder. Each limit equals
     # its request, so the scheduler places the Job on a node that holds its limit (#7422).
@@ -465,13 +465,13 @@ spec:
         c.resources.limits.cpu == "1" && c.resources.limits.memory == "2Gi") :
         (c.resources.requests.cpu == c.resources.limits.cpu &&
         c.resources.requests.memory == c.resources.limits.memory &&
-        [["4", "16Gi"], ["3", "6Gi"], ["1", "512Mi"]].exists(r,
+        [["4", "23Gi"], ["3", "6Gi"], ["1", "512Mi"]].exists(r,
         r[0] == c.resources.limits.cpu && r[1] == c.resources.requests.memory) &&
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
         has(e.value) && e.value == c.resources.limits.cpu) &&
         c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
         (has(e.value) && e.value == c.resources.limits.cpu)))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 16Gi, 3 CPU with 6Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi, and a planner run Job requests and limits 1 CPU and 2Gi.
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 23Gi, 3 CPU with 6Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi, and a planner run Job requests and limits 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -371,3 +371,10 @@ The `agent` container of `WorkflowTemplate` `roadmap-stage` SHALL set `PYTEST_XD
 #### Scenario: A stage agent starts no worker for each CPU of the node
 - **WHEN** the stage agent runs `pytest` in a pod with a CPU limit of 1 on a node with 48 CPUs
 - **THEN** `pytest-xdist` starts 1 worker
+
+### Requirement: Stage WorkflowTemplate agent memory
+The `agent` container of `WorkflowTemplate` `roadmap-stage` (`k8s/devops/workflowtemplate-stage.yaml`) SHALL set a 21Gi memory request and a 21Gi memory limit, keeping the limit equal to the request.
+
+#### Scenario: Stage WorkflowTemplate memory equals 21Gi
+- **WHEN** a test reads `k8s/devops/workflowtemplate-stage.yaml`
+- **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `21Gi`

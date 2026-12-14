@@ -514,6 +514,19 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
         if mount["name"] == "run":
             assert mount.get("readOnly") is True
 
+    agent_resources = templates["agent"]["container"]["resources"]
+    assert agent_resources["requests"]["memory"] == "23Gi"
+    assert agent_resources["limits"]["memory"] == "23Gi"
+
+    stage_doc = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-stage.yaml").read_text(encoding="utf-8")
+    )
+    stage_agent = next(
+        c for c in stage_doc["spec"]["templates"][0]["initContainers"] if c["name"] == "agent"
+    )
+    assert stage_agent["resources"]["requests"]["memory"] == "21Gi"
+    assert stage_agent["resources"]["limits"]["memory"] == "21Gi"
+
 
 def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies_mutations() -> (
     None
