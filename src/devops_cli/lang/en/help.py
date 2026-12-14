@@ -180,32 +180,12 @@ class AICommandHelp:
     )
     resume: str = "Clear the constellation quiesce or failover flag."
     constellation: str = "Show the constellation flag: state, reason and recorded fallback route."
-    ingest: str = "Ingest library API contracts, type stubs, and documentation."
-    ingest_library: str = (
-        "Introspect an installed Python package and extract its public API contract."
-    )
-    ingest_docs: str = "Ingest local or remote documentation into chunked markdown knowledge files."
-    max_depth: str = "Maximum module recursion depth for package introspection."
-    index_libraries: str = (
-        "Index exported library API contracts and doc chunks into Qdrant and Valkey."
-    )
-    query_library: str = (
-        "Search library contracts and documentation via semantic search or exact symbol lookup."
-    )
-    contracts_dir: str = (
-        "Path to directory containing exported library contract JSON files "
-        "(default: libraries/ under the data directory where review data is kept)."
-    )
-    exact_lookup: str = "Perform exact qualified symbol lookup instead of semantic vector search."
-    package_name: str = "Filter by package distribution name."
     multilingual: str = "Enable multilingual polyglot scanning across Python, TypeScript, JavaScript, Go, Rust, Java, C#, C, C++, HCL, shell and Markdown."
     ast: str = "Tree-Sitter multilingual AST concrete syntax tree parsing and code graph synthesis."
     ast_parse: str = "Parse source file concrete syntax tree and extract structural symbols."
     ast_graph: str = "Synthesize whole-repository symbol dependency and reference graph."
     ast_query: str = "Optional Tree-Sitter S-expression query to execute against the syntax tree."
     graph_format: str = "Output format for synthesized code graph: 'json' or 'dot'."
-    audit_library_usage: str = "Audit workspace code for library API drift and deprecated calls."
-    fail_on_breaking: str = "Exit with code 1 if any breaking API drift issues are detected."
     pack_context: str = (
         "Pack and prune source code context to fit token budget while preserving signatures."
     )

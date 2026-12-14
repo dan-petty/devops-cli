@@ -5,29 +5,6 @@ The Valkey tier of the caches of devops-cli (the embeddings engine, the threat-i
 
 ## Requirements
 
-### Requirement: A failed Valkey command turns the cache tier off for a cooldown
-When a read or a write of the Valkey cache tier fails, the circuit breaker of the tier SHALL open. For `DEFAULT_VALKEY_CACHE_BREAKER_COOLDOWN_SECONDS` (60 s), the tier SHALL send no command to Valkey: a read SHALL be a miss, and a write SHALL NOT occur. The cache SHALL continue with its other tiers.
-
-#### Scenario: Reads in the cooldown do not reach Valkey
-- **WHEN** a read fails because Valkey is down, Valkey then holds the value of the key again, and the tier reads the key 100 times in the cooldown
-- **THEN** each of the 100 reads is a miss, and a write in the cooldown is not in Valkey
-
-#### Scenario: The embeddings engine in an outage
-- **WHEN** an engine reads an embedding while Valkey is down, and in the cooldown embeds a text whose vector Valkey holds
-- **THEN** the embedding provider receives both texts
-
-#### Scenario: The threat-intel client in an outage
-- **WHEN** the threat-intel client reads a record while Valkey is down, and in the cooldown looks up a domain whose record Valkey holds
-- **THEN** Radar answers both lookups, and the record that Radar sent in the cooldown is not in Valkey
-
-#### Scenario: The library symbol store in an outage
-- **WHEN** the library symbol store reads a symbol while Valkey is down, and in the cooldown looks up a symbol whose signature Valkey holds
-- **THEN** the local contracts answer both lookups
-
-#### Scenario: A Valkey that refuses each connection
-- **WHEN** the configured Valkey refuses each connection, and an engine embeds a text two times in the cooldown and one time after it
-- **THEN** the engine embeds the three texts, and it dials Valkey one time in the cooldown and one time after it
-
 ### Requirement: A trial after the cooldown turns the cache tier on again
 The first command of the tier after the cooldown SHALL be a trial, in the half-open state. A trial that succeeds SHALL close the breaker, and the tier SHALL send each later command to Valkey. A trial that fails SHALL open the breaker for one more cooldown. The tier SHALL record each change of the state of its breaker in the debug log.
 
@@ -40,8 +17,8 @@ The first command of the tier after the cooldown SHALL be a trial, in the half-o
 - **THEN** the trial read is a miss, a read 59 s later is a miss although Valkey is up again, a read 60 s after the trial gets the value, and the debug log records the change from half-open to open between the two changes from open to half-open
 
 #### Scenario: Each cache comes back
-- **WHEN** the cooldown after an outage has passed, Valkey is up, and it holds a vector, a threat-intel record and a symbol signature
-- **THEN** the engine embeds the text with no request to the provider, the threat-intel client answers the lookup with no request to Radar, and the symbol store returns the signature from Valkey
+- **WHEN** the cooldown after an outage has passed, Valkey is up, and it holds a vector and a threat-intel record
+- **THEN** the engine embeds the text with no request to the provider, and the threat-intel client answers the lookup with no request to Radar
 
 ### Requirement: A reply error does not turn the cache tier off
 A reply error from a server that answers (`ValkeyCommandError`) SHALL make the read a miss, and SHALL NOT open the breaker.
@@ -56,17 +33,6 @@ A threat-intel entry in Valkey that is not a valid record SHALL be a miss, and S
 #### Scenario: A corrupt threat-intel entry
 - **WHEN** Valkey holds `not valid json {{` for a domain, and the threat-intel client looks up the domain
 - **THEN** Radar answers the lookup, and its record replaces the corrupt entry in Valkey
-
-### Requirement: The caches of a process share one Valkey cache tier
-The embeddings engine, the threat-intel client and the library symbol store of `devops ai ingest` SHALL use one Valkey cache tier for each process, with one client, one connection pool and one circuit breaker. While Valkey is down, the process SHALL make one connection attempt in each cooldown, not one for each cache.
-
-#### Scenario: Two engines, a Radar client and the library store
-- **WHEN** a process builds two embeddings engines, a Radar client and the library store of `devops ai ingest`
-- **THEN** the four caches hold the same tier
-
-#### Scenario: A Valkey that refuses each connection
-- **WHEN** the configured Valkey refuses each connection, and each of the four caches reads a key
-- **THEN** each read is a miss, and the process dials Valkey one time
 
 ### Requirement: The cache tier waits a short time for a connection
 The shared cache tier SHALL wait at most `DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_SECONDS` (0.25 s) for a connection, and never longer than `valkey.timeout`. A command SHALL wait `valkey.timeout`.
@@ -83,8 +49,8 @@ The shared cache tier SHALL wait at most `DEFAULT_VALKEY_CACHE_CONNECT_TIMEOUT_S
 When the shared tier cannot be built, the process SHALL log one warning that names the cause, and each cache SHALL run with no Valkey tier.
 
 #### Scenario: A valkey.url that is not valid
-- **WHEN** `valkey.url` is `valkey://example.com:99999`, and a process builds two engines, a Radar client and the library store
-- **THEN** none of the four caches has a Valkey tier, and the process logs one warning that names `valkey.url`
+- **WHEN** `valkey.url` is `valkey://example.com:99999`, and a process builds two engines and a Radar client
+- **THEN** none of the three caches has a Valkey tier, and the process logs one warning that names `valkey.url`
 
 ### Requirement: The threat-intel memory tier has a bound and an expiry
 The memory tier of the threat-intel client SHALL hold at most 1,000 records, and SHALL drop the least recently used record when it is full. A record SHALL expire after the client's threat-intel TTL (`valkey.threat_intel_ttl`, or the `ttl` the client is built with), and a lookup after that SHALL ask Radar again.
@@ -141,3 +107,33 @@ A reply error MUST NOT open the circuit breaker of the tier, and each refused co
 
 - **WHEN** a reply error goes through a tier whose breaker is closed
 - **THEN** the breaker stays closed, and `devops_cli_valkey_cache_errors_total` increases by one for that op and error label
+
+### Requirement: Failed Valkey command turns the cache tier off for a cooldown
+When a read or a write of the Valkey cache tier fails, the circuit breaker SHALL open for `DEFAULT_VALKEY_CACHE_BREAKER_COOLDOWN_SECONDS` (60 s). During the cooldown, the tier SHALL send no command to Valkey: reads SHALL miss, writes SHALL NOT occur, and each cache SHALL continue with its other tiers.
+
+#### Scenario: Reads in the cooldown do not reach Valkey
+- **WHEN** a read fails because Valkey is down, Valkey then holds the value of the key again, and the tier reads the key 100 times in the cooldown
+- **THEN** each of the 100 reads is a miss, and a write in the cooldown is not in Valkey
+
+#### Scenario: The embeddings engine in an outage
+- **WHEN** an engine reads an embedding while Valkey is down, and in the cooldown embeds a text whose vector Valkey holds
+- **THEN** the embedding provider receives both texts
+
+#### Scenario: The threat-intel client in an outage
+- **WHEN** the threat-intel client reads a record while Valkey is down, and in the cooldown looks up a domain whose record Valkey holds
+- **THEN** Radar answers both lookups, and the record that Radar sent in the cooldown is not in Valkey
+
+#### Scenario: A Valkey that refuses each connection
+- **WHEN** the configured Valkey refuses each connection, and an engine embeds a text two times in the cooldown and one time after it
+- **THEN** the engine embeds the three texts, and it dials Valkey one time in the cooldown and one time after it
+
+### Requirement: Caches of a process share one Valkey cache tier
+The embeddings engine and the threat-intel client SHALL share one Valkey cache tier for each process, with one client, one connection pool and one circuit breaker. While Valkey is down, the process SHALL make one connection attempt in each cooldown.
+
+#### Scenario: Two engines and a Radar client
+- **WHEN** a process builds two embeddings engines and a Radar client
+- **THEN** the three caches hold the same tier
+
+#### Scenario: A Valkey that refuses each connection
+- **WHEN** the configured Valkey refuses each connection, and each of the three caches reads a key
+- **THEN** each read is a miss, and the process dials Valkey one time

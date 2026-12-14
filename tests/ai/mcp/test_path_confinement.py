@@ -484,7 +484,6 @@ def test_the_confinement_root_is_not_a_tool_argument() -> None:
 @pytest.mark.parametrize(
     ("tool", "dropped"),
     [
-        ("ai_ingest_library", {"output_dir"}),
         ("scan_sbom", {"output_file"}),
         ("scan_aibom", {"output_file"}),
         ("ai_ast_graph", {"output_path"}),

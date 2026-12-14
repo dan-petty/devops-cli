@@ -37,7 +37,6 @@ CONST_MCP_LOCAL_WRITERS: Final[frozenset[str]] = frozenset(
     {
         "ai failover",  # writes the constellation snapshot file
         "ai gateway failover",  # --reset and --no-simulate write the gateway state file
-        "ai ingest library",  # writes the contract of the package to the library contracts directory
         "ai quiesce",  # writes the constellation snapshot file
         "ai resume",  # writes the constellation snapshot file
         "review export-feedback",  # appends review verdicts to the feedback dataset

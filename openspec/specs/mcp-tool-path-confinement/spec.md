@@ -13,7 +13,7 @@ Every MCP tool that writes a file MUST remove each path parameter from its publi
 - **THEN** The audit fails unless the parameter has a `PATH_CONFINEMENTS` entry.
 
 #### Scenario: Listed write tools publish no write path
-- **WHEN** A caller reads the published schema of `ai_ingest_library`, `scan_sbom`, `scan_aibom`, `tf_apply` or `k8s_create_tls_secret`.
+- **WHEN** A caller reads the published schema of `scan_sbom`, `scan_aibom`, `tf_apply` or `k8s_create_tls_secret`.
 - **THEN** Each path-like write parameter is absent or has a `PATH_CONFINEMENTS` entry.
 
 ### Requirement: Read path confinement

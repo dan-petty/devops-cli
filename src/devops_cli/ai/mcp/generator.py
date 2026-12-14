@@ -319,11 +319,6 @@ _PATH_PARAM_RESTRICTIONS: dict[tuple[str, ...], dict[str, Any]] = {
         "allowed": frozenset({"target_dir", "max_files", "fmt"}),
         "required": frozenset(),
     },
-    # No `output_dir`: the command writes its contract files under the configured data directory.
-    ("ai", "ingest", "library"): {
-        "allowed": frozenset({"package_name", "max_depth", "output_format"}),
-        "required": frozenset({"package_name"}),
-    },
     # No `output_file`: the command prints its report, so the model needs no file.
     ("scan", "sbom"): {
         "allowed": frozenset({"target", "format_type"}),
