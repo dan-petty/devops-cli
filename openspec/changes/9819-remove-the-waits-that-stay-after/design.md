@@ -2,7 +2,7 @@
 
 ## Context
 
-The owner goal of 2026-12-13 gives a new P0 or P1 issue at `status/ready` in minutes. The alternatives wait is a separate issue (#9817, merged). Three waits stay after it. This change removes all three.
+The owner goal of 2026-12-13 gives a new P0 or P1 issue at `status/ready` in minutes. The alternatives wait is a separate issue (#9817, merged). Three waits stay after it. This change removes the first two. The third has no data to read today and goes to #9899.
 
 Facts read on `origin/main` on 2026-12-14:
 
@@ -16,11 +16,10 @@ Facts read on `origin/main` on 2026-12-14:
 - A P0 or P1 item is not held by the cap for a status line, a wait line or a link to the question of another item.
 - A P0 or P1 item that fails with a `provider`, `ci_infra` or `spend_limit` error is taken again within one refine round.
 - The reason of the cap names what it counted.
-- The judge refusals of the last 14 days are grouped by their first open finding, the groups are in the pull request, and the largest group has a fix with a regression case.
 
 ## Non-Goals
 
-- A fix for the smaller groups of judge refusals. The change fixes the largest group only. A smaller group with its own cause is a new issue.
+- Part 3 of #9819, the judge refusals (#9899).
 - The wait of the stage row. The stage row is due every 37 minutes (`docs/CLUSTER.md:70`), and this change's target is `status/ready`, which refine sets. A later change can pass the Priority of the item at the call site of the stage row (`src/devops_cli/roadmap/stage/stage.py:639`).
 - The wait of the intake row and the `retry_after` of a job ledger. Intake holds a `Subject` whose item can be absent, and the ledger holds the failed rounds of a job rather than the wait of an item.
 
@@ -46,13 +45,9 @@ Rejected: probe the provider and retry when it answers. `RETRY_AFTER` is a fixed
 
 Rejected: keep 1 hour. The issue reports a ready p50 of 555 to 1631 minutes for these classes, and the target is a p50 under 1 hour.
 
-### The judge refusals are grouped from the item record and the report line
+### Part 3 goes to #9899
 
-The group key is the first open finding of a refusal (`refine.failure`), because it is the one text that every refusal records (`src/devops_cli/roadmap/refine/refine.py:4940-4946`). The count of refusals comes from `devops roadmap eval grades --window 7d`, which counts the `failed_1` value `judge_refused` with no cap (`docs/roadmap/job-success.md:83`). The finding text comes from `refine.failure` and `refine.judge_findings` of the items and from the `Last error:` part of the report line. The change adds no field to the `refine_judge` result line and no classifier: findings with the same leading rule go into one group by reading them. The fix goes where the largest group points, the refine prompt or the check that raised the finding, with a regression case written first. The code of that fix is named in task 4.3, after the groups are read, because a fix named now would be a guess.
-
-Rejected: add the count of each finding type to the `refine_judge` result line first. The free-text finding has no fixed type, so a type list would be a new table that the findings outgrow, and the groups of the last 14 days exist already in the records.
-
-Rejected: keep part 3 as a follow-up issue. The data exists, so the grouping needs no new line, and the third acceptance criterion of #9819 is left unbuilt by such a split.
+The group key would be the first open finding of a refusal. Read on 2026-12-14: the `refine_judge` result line holds no finding text, the item record holds `refine.judge_findings` only while the refusal is open, and 215 open and 400 closed issues hold none (`src/devops_cli/roadmap/refine/refine_judge.py:165-182`, `docs/roadmap/refine.md:155-156`). Loki counts 162 refused and 226 approved `refine_judge` lines in 14 days (41.8% refused), and no source gives the finding of any of them. A fix of the largest group would be a guess, so this change builds none (`AGENTS.md` rule 2). #9899 adds the first finding to the refusal line and then does the grouping and the fix. The check of the third acceptance criterion is the refused share of all `refine_judge` lines from Loki.
 
 ### The wait stays a table in `failure.py`, and tenacity does not carry it
 
@@ -67,8 +62,6 @@ The wait is stored on the item (`refine.failed_at`, `refine.failed_class`) and r
 ## Migration
 
 None. The change adds no key to a record and reads no new field of one. An item that waits today keeps its `refine.failed_at` and takes the shorter wait at the next round.
-
-- The 14-day groups can be thin: a record that a later good round cleared holds no finding (`refine.judge_findings` is cleared on a round that does not fail), so the records hold the open refusals only. Task 4.1 states the count of refusals that it could read against the count of `devops roadmap eval grades`, and the fix of task 4.3 rests on groups that the pull request shows.
 
 ## Open Questions
 
