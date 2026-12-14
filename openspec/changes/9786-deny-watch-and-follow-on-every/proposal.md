@@ -40,7 +40,7 @@ The change fits one pull request.
 
 The premise holds on this checkout, with two corrections.
 
-- A probe of `published_schemas()` on this checkout lists 152 tools. Exactly five publish `watch` or `follow`: `argo_cd_applications_list` and `argo_cd_applications_get` (`watch`), `review_path` (`watch`), `k8s_logs` (`follow`) and `k8s_security_stream` (`follow`). The listing snapshot names the same five. The issue names only three of them (`argo_cd_applications_list`, `argo_cd_applications_get` and `k8s_logs`) and misses `review_path` and `k8s_security_stream`.
+- A probe of `published_schemas()` on this checkout lists 147 tools. Exactly five publish `watch` or `follow`: `argo_cd_applications_list` and `argo_cd_applications_get` (`watch`), `review_path` (`watch`), `k8s_logs` (`follow`) and `k8s_security_stream` (`follow`). The listing snapshot names the same five. The issue names only three of them (`argo_cd_applications_list`, `argo_cd_applications_get` and `k8s_logs`) and misses `review_path` and `k8s_security_stream`.
 - `_introspect_command_parameters` in `src/devops_cli/ai/mcp/generator.py` is the one function that builds every generated tool's schema, and it is the only reader of `_PATH_PARAM_RESTRICTIONS`. The `("k8s", "pods")` entry is the only deny of `watch`.
 - `devops argo rollouts status` is not an MCP tool. `CONST_MCP_EXPOSURE_TABLE` names only `("argo", "rollouts", "analyze")` under the rollouts group, so no `argo_rollouts_status` tool exists. The one rule still covers each tool that exists, and the plan adds no tool.
 - `k8s_logs` has a 300 s timeout and `k8s_security_stream` a 60 s timeout in `CONST_MCP_EXPOSURE_TABLE`. A `follow` call of `k8s_logs` therefore holds a client for up to 300 s.
