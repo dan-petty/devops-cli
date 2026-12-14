@@ -3,7 +3,7 @@
 ## 1. The fixture folder
 
 - [x] 1.1 Add `tests/fixtures/kubelinter_data_ignore/root/app/kustomization.yaml`, which lists `deploy.yaml`, with `deploy.yaml`, a Deployment named `root-app` of one container of the image `example.com/app:1` whose `securityContext` sets `privileged: true`. Add `tests/fixtures/kubelinter_data_ignore/root/.data/agent/wt1/app/kustomization.yaml` and `deploy.yaml` in the same shape, with the Deployment named `data-app`. Write no address of a host: `example.com` is the reserved name.
-  - Verification: `$ uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json` prints 12 findings, 6 of them with a `path` under `.data/`, so a scan of the fixture reads the data folder before the fix.
+  - Verification: `$ cd tests/fixtures/kubelinter_data_ignore/root && kube-linter lint . --format json | jq '[.Reports[] | select(.Object.K8sObject.Name == "data-app")] | length'` prints 6, and the whole report holds 12 objects, so a scan of the fixture with no `--ignore-paths` reads the data folder. The fix of group 3 makes `uv run devops scan report tests/fixtures/kubelinter_data_ignore/root --scanner kubelinter --format json` print 6 findings, none of `data-app`.
   - Verification: `$ ! git check-ignore -q tests/fixtures/kubelinter_data_ignore/root/.data/agent/wt1/app/deploy.yaml` passes, so `.data/*` of `.gitignore:74` does not hold the fixture folder and git commits it.
 
 ## 2. The command builder passes each ignore pattern

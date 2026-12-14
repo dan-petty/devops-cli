@@ -13,7 +13,7 @@ kube-linter has its own option for this: `--ignore-paths`, and the same patterns
 - The change adds no folder walk: kube-linter's own matcher skips the folder.
 - A new fixture folder `tests/fixtures/kubelinter_data_ignore/root` holds `app/` and `.data/agent/wt1/app/`, each a kustomization of one Deployment, and a recorded run of kube-linter over it proves that a scan reports no object under `.data`.
 - Two tests that assert the whole command of a folder scan (`tests/commands/k8s/test_k8s.py:1740` and `tests/k8s/test_empty_environment_tree.py:160`) name the new option.
-- The count of the record tests in `tests/security/test_scanner_recording_route.py:62` goes from 4 to 5.
+- The count of the record tests in `tests/security/test_scanner_recording_route.py:62` goes from 4 to 6.
 
 The command that a scan starts changes, and a consumer sees fewer findings, so the change carries a spec delta and fits one pull request.
 
