@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.9](https://github.com/dan-petty/devops-cli/compare/v0.342.8...v0.342.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* **k8s:** give each command slot of mcp-server its own CPU core ([#9825](https://github.com/dan-petty/devops-cli/issues/9825)) ([cc251a2](https://github.com/dan-petty/devops-cli/commit/cc251a27b28cdc32ee77205d344a2d8f0ed2664c)), closes [#9824](https://github.com/dan-petty/devops-cli/issues/9824)
+
 ## [0.342.8](https://github.com/dan-petty/devops-cli/compare/v0.342.7...v0.342.8) (2026-12-14)
 
 
