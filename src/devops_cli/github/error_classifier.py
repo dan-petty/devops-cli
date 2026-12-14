@@ -27,6 +27,8 @@ authentication") also means. gh writes every failure to stderr; its stdout holds
 answer, which for a failed GraphQL read may carry partial data such as item titles, so stdout is
 never classified. The status gh names on stderr is carried as an int, like an HTTP failure's. A
 few modules outside this one still match gh's text of their own; the table's comment names them.
+`is_gh_truncated_reply` reads the same table for the one failure that `classify_gh_failure` names
+no error for: a reply that ended early, which gave no HTTP status (#9355).
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ from gidgethub import (
 from devops_cli.config.constants import (
     CONST_GH_AUTH_REQUIRED_EXIT_CODE,
     CONST_GH_HTTP_STATUS_RE,
+    CONST_GH_TRUNCATED_REPLY_TEXT,
     CONST_GH_UNKNOWN_OWNER_TYPE,
     CONST_GITHUB_HEADER_ACCEPTED_OAUTH_SCOPES,
     CONST_GITHUB_HEADER_OAUTH_SCOPES,
@@ -362,6 +365,14 @@ def is_gh_owner_lookup_failure(output: str) -> bool:
     """Whether gh project wrote to stderr that it could not look up the owner it was given,
     dropping why."""
     return _says(output, (CONST_GH_UNKNOWN_OWNER_TYPE,))
+
+
+def is_gh_truncated_reply(output: str) -> bool:
+    """Whether what gh wrote to stderr says that its decode of a reply that ended early failed:
+    `unexpected end of JSON input`. Such a reply gave no HTTP status, so `run_gh` reads the object
+    back before it sends a safe write again (#9355). A rate limit, an HTTP 5xx and a network error
+    say other words."""
+    return _says(output, (CONST_GH_TRUNCATED_REPLY_TEXT,))
 
 
 def gh_http_status(output: str) -> int | None:

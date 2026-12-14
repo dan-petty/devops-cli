@@ -591,3 +591,21 @@ def test_a_refusal_by_the_token_is_a_403_that_names_the_integration() -> None:
             "",
         )
     ] == [True, True, False, False, False, False]
+
+
+def test_is_gh_truncated_reply_matches_only_the_decode_text() -> None:
+    """A reply that ended early makes gh write `unexpected end of JSON input`, in any case and
+    behind its prefix. A 5xx, a rate limit and no stderr are no truncated reply (#9355)."""
+    from devops_cli.github.error_classifier import is_gh_truncated_reply
+
+    assert [
+        is_gh_truncated_reply(output)
+        for output in (
+            "unexpected end of JSON input",
+            "gh: unexpected end of JSON input",
+            "gh: Unexpected end of JSON input\n",
+            "gh: Server Error (HTTP 502)",
+            "gh: API rate limit exceeded for user ID 1",
+            "",
+        )
+    ] == [True, True, True, False, False, False]

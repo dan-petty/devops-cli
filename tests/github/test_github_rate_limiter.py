@@ -2729,3 +2729,200 @@ def test_run_gh_sends_an_unsafe_request_once_after_a_server_error(
     process_fake.answer(["gh"], ProcessAnswer(returncode=1, stderr=_SERVER_ERROR))
     result = run_gh(argv, max_retries=2)
     assert (result.returncode, len(process_fake.calls)) == (1, 1)
+
+
+_TRUNCATED_REPLY = "gh: unexpected end of JSON input"
+_NOT_FOUND = "gh: Not Found (HTTP 404)"
+_ISSUE = "repos/octo/repo/issues/7"
+_ISSUE_PATCH = ["api", "-X", "PATCH", _ISSUE, "-f", "title=x"]
+_ISSUE_READ = ["api", _ISSUE]
+_COMMENT_DELETE = ["api", "-X", "DELETE", _COMMENT]
+_COMMENT_READ = ["api", _COMMENT]
+
+
+def _write_answers(process_fake: ProcessFake, *answers: ProcessAnswer) -> None:
+    """Answer each write with the next of `answers`, and the last one again after."""
+    queue = list(answers)
+    process_fake.answer(
+        ["gh", "api"],
+        ProcessAnswer(side_effect=lambda call: queue.pop(0) if len(queue) > 1 else queue[0]),
+    )
+
+
+def _read_back_answer(process_fake: ProcessFake, read: list[str], answer: ProcessAnswer) -> None:
+    """Answer the read-back of `read` with `answer`. Register it after the write's answer, because
+    the fake answers with the last answer that matches."""
+    process_fake.answer(["gh", *read], answer)
+
+
+def _sent(process_fake: ProcessFake) -> list[list[str]]:
+    """The `gh` arguments of each call of the fake, with no leading `gh`."""
+    return [list(call.argv[1:]) for call in process_fake.calls]
+
+
+def test_run_gh_sends_a_safe_write_again_after_a_truncated_reply(
+    clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """A PATCH whose reply ended early is read back, and a read-back that answers another title
+    proves that GitHub did not apply it, so `run_gh` sends the PATCH again after the floor of a
+    5xx and returns the second answer (#9355)."""
+    _write_answers(
+        process_fake,
+        ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY),
+        ProcessAnswer(stdout='{"title": "x"}'),
+    )
+    _read_back_answer(process_fake, _ISSUE_READ, ProcessAnswer(stdout='{"title": "y"}'))
+
+    result = run_gh(_ISSUE_PATCH, max_retries=2)
+
+    assert (result.returncode, result.stdout) == (0, '{"title": "x"}')
+    assert _sent(process_fake) == [_ISSUE_PATCH, _ISSUE_READ, _ISSUE_PATCH]
+    assert max(clock.waits) >= 1.0
+
+
+def test_run_gh_returns_the_read_back_after_a_truncated_reply(process_fake: ProcessFake) -> None:
+    """A read-back that answers the written title proves that GitHub applied the PATCH, so the
+    PATCH is sent once and the read-back body is the result (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(process_fake, _ISSUE_READ, ProcessAnswer(stdout='{"title": "x"}'))
+
+    result = run_gh(_ISSUE_PATCH, max_retries=2)
+
+    assert (result.returncode, result.stdout) == (0, '{"title": "x"}')
+    assert _sent(process_fake) == [_ISSUE_PATCH, _ISSUE_READ]
+
+
+def test_run_gh_keeps_the_failure_after_a_truncated_reply_whose_read_back_fails(
+    process_fake: ProcessFake,
+) -> None:
+    """A read-back that GitHub answers with a 5xx proves nothing, so the PATCH keeps its failure
+    and is sent once (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(process_fake, _ISSUE_READ, ProcessAnswer(returncode=1, stderr=_SERVER_ERROR))
+
+    result = run_gh(_ISSUE_PATCH, max_retries=2)
+
+    assert (result.returncode, result.stderr) == (1, _TRUNCATED_REPLY)
+    assert _sent(process_fake) == [_ISSUE_PATCH, _ISSUE_READ]
+
+
+def test_run_gh_keeps_the_failure_after_a_truncated_reply_whose_read_back_answers_404(
+    process_fake: ProcessFake,
+) -> None:
+    """A 404 answer to the read-back of a PATCH proves nothing, so the PATCH keeps its failure and
+    is sent once (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(process_fake, _ISSUE_READ, ProcessAnswer(returncode=1, stderr=_NOT_FOUND))
+
+    result = run_gh(_ISSUE_PATCH, max_retries=2)
+
+    assert (result.returncode, result.stderr) == (1, _TRUNCATED_REPLY)
+    assert _sent(process_fake) == [_ISSUE_PATCH, _ISSUE_READ]
+
+
+def test_run_gh_returns_success_after_a_truncated_reply_to_a_delete_whose_object_is_gone(
+    process_fake: ProcessFake,
+) -> None:
+    """A 404 answer to the read-back of a DELETE proves that GitHub removed the object, so the
+    DELETE is sent once and the result is a success with no output (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(process_fake, _COMMENT_READ, ProcessAnswer(returncode=1, stderr=_NOT_FOUND))
+
+    result = run_gh(_COMMENT_DELETE, max_retries=2)
+
+    assert (result.returncode, result.stdout) == (0, "")
+    assert _sent(process_fake) == [_COMMENT_DELETE, _COMMENT_READ]
+
+
+def test_run_gh_sends_a_delete_again_after_a_truncated_reply_whose_object_is_there(
+    clock: ClockFake, process_fake: ProcessFake
+) -> None:
+    """A 200 answer to the read-back of a DELETE proves that GitHub did not remove the object, so
+    the DELETE goes again (#9355)."""
+    _write_answers(
+        process_fake,
+        ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY),
+        ProcessAnswer(stdout=""),
+    )
+    _read_back_answer(process_fake, _COMMENT_READ, ProcessAnswer(stdout='{"id": 5}'))
+
+    result = run_gh(_COMMENT_DELETE, max_retries=2)
+
+    assert (result.returncode, result.stdout) == (0, "")
+    assert _sent(process_fake) == [_COMMENT_DELETE, _COMMENT_READ, _COMMENT_DELETE]
+    assert max(clock.waits) >= 1.0
+
+
+def test_run_gh_sends_a_label_delete_once_after_a_truncated_reply(
+    process_fake: ProcessFake,
+) -> None:
+    """A DELETE whose path has no GET route of the same object is sent once: a read-back of it
+    would report a removal that never happened (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    label_delete = ["api", "-X", "DELETE", f"{_ISSUE}/labels/bug"]
+
+    result = run_gh(label_delete, max_retries=2)
+
+    assert (result.returncode, _sent(process_fake)) == (1, [label_delete])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["api", "-X", "POST", "repos/octo/repo/issues", "-f", "title=x"], id="post"),
+        pytest.param(["api", "repos/octo/repo/issues", "-f", "title=x"], id="post-by-fields"),
+        pytest.param(
+            ["api", "graphql", "-f", "query=mutation { addStar(input: {}) { clientMutationId } }"],
+            id="post-graphql-mutation",
+        ),
+    ],
+)
+def test_run_gh_sends_an_unsafe_request_once_after_a_truncated_reply(
+    process_fake: ProcessFake, argv: list[str]
+) -> None:
+    """A REST POST and a GraphQL mutation apply a change twice, so `run_gh` sends neither again
+    after a truncated reply and sends no read-back for it (#9355)."""
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+
+    result = run_gh(argv, max_retries=2)
+
+    assert (result.returncode, _sent(process_fake)) == (1, [argv])
+
+
+def test_run_gh_keeps_the_failure_after_a_truncated_reply_whose_read_back_holds_no_field(
+    process_fake: ProcessFake,
+) -> None:
+    """A secret PUT sends a key and a value, and the read-back of GitHub answers the metadata of
+    the secret and no value, so no field compares and the PUT keeps its failure (#9355)."""
+    secret = ["api", "-X", "PUT", "repos/octo/repo/actions/secrets/NAME", "--input", "-"]
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(
+        process_fake,
+        ["api", "repos/octo/repo/actions/secrets/NAME"],
+        ProcessAnswer(stdout='{"name": "NAME"}'),
+    )
+
+    result = run_gh(
+        secret,
+        input='{"key": "k", "encrypted_value": "v"}',
+        max_retries=2,
+    )
+
+    assert (result.returncode, result.stderr) == (1, _TRUNCATED_REPLY)
+    assert _sent(process_fake) == [secret, ["api", "repos/octo/repo/actions/secrets/NAME"]]
+
+
+def test_run_gh_reads_a_deleted_git_ref_at_the_exact_path_after_a_truncated_reply(
+    process_fake: ProcessFake,
+) -> None:
+    """The plural path of a git ref answers 200 for a removed ref when another ref starts with its
+    name, so the read-back uses the singular path, and its 404 proves the removal (#9355)."""
+    ref_delete = ["api", "-X", "DELETE", "repos/octo/repo/git/refs/heads/topic"]
+    ref_read = ["api", "repos/octo/repo/git/ref/heads/topic"]
+    _write_answers(process_fake, ProcessAnswer(returncode=1, stderr=_TRUNCATED_REPLY))
+    _read_back_answer(process_fake, ref_read, ProcessAnswer(returncode=1, stderr=_NOT_FOUND))
+
+    result = run_gh(ref_delete, max_retries=2)
+
+    assert (result.returncode, result.stdout) == (0, "")
+    assert _sent(process_fake) == [ref_delete, ref_read]
