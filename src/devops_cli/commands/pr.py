@@ -2693,3 +2693,126 @@ def resolve_all_threads_cmd(
 
     successful = [r for r in results if r.success and r.is_resolved]
     print_success(f"Resolved {len(successful)}/{len(results)} review thread(s) on PR #{number}.")
+
+
+@app.command("review-record")
+@dry_run_class("request-plan")
+def pr_review_record(
+    number: Annotated[int, typer.Argument(help=HELP.pr.number)],
+    head: Annotated[str, typer.Option("--head", help=HELP.pr.review_record_head)],
+    verdict: Annotated[str, typer.Option("--verdict", help=HELP.pr.review_record_verdict)],
+    lens: Annotated[str, typer.Option("--lens", help=HELP.pr.review_record_lens)],
+    command: Annotated[
+        list[str] | None,
+        typer.Option("--command", help=HELP.pr.review_record_command),
+    ] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Record a clean or defective review bound to the pull request head SHA."""
+    from devops_cli.ai.personas import Persona
+    from devops_cli.github.review_records import (
+        ReviewVerdict,
+        plan_pr_review_record,
+        record_pr_review,
+    )
+
+    try:
+        parsed_verdict = ReviewVerdict(verdict.strip().lower())
+    except ValueError as exc:
+        valid = ", ".join(v.value for v in ReviewVerdict)
+        raise ValidationError(f"Invalid --verdict {verdict!r}. Choose from: {valid}.") from exc
+
+    try:
+        parsed_lens = Persona(lens.strip().lower())
+    except ValueError as exc:
+        valid = ", ".join(p.value for p in Persona)
+        raise ValidationError(f"Invalid --lens {lens!r}. Choose from: {valid}.") from exc
+
+    target_repo = _target_repo(repo)
+    if dry_run or is_dry_run():
+        plan = plan_pr_review_record(number, repo=target_repo)
+        render_request_plan("Planned requests for devops pr review-record:", plan)
+        return
+
+    if not target_repo or "/" not in target_repo:
+        print_error("Target repository must be in OWNER/REPO format.")
+        raise typer.Exit(1)
+
+    posted = record_pr_review(
+        target_repo,
+        number,
+        head=head,
+        verdict=parsed_verdict,
+        lens=parsed_lens,
+        commands=command or (),
+    )
+    if posted:
+        print_success(
+            f"Recorded {parsed_verdict.value} review ({parsed_lens.value}) on PR #{number} at {head}."
+        )
+    else:
+        print_info(
+            f"Review record ({parsed_lens.value}) on PR #{number} at {head} is already up to date."
+        )
+
+
+@app.command("review-records")
+@dry_run_class("request-plan")
+def pr_review_records(
+    number: Annotated[int, typer.Argument(help=HELP.pr.number)],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help=HELP.pr.review_records_json),
+    ] = False,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """List current-head review records and distinct clean lenses for a pull request."""
+    from devops_cli.github.review_records import (
+        plan_pr_review_records,
+        read_pr_review_records,
+    )
+
+    target_repo = _target_repo(repo)
+    if dry_run or is_dry_run():
+        plan = plan_pr_review_records(number, repo=target_repo)
+        render_request_plan("Planned requests for devops pr review-records:", plan)
+        return
+
+    if not target_repo or "/" not in target_repo:
+        print_error("Target repository must be in OWNER/REPO format.")
+        raise typer.Exit(1)
+
+    summary = read_pr_review_records(target_repo, number)
+    if as_json:
+        write_stdout(json.dumps(summary.model_dump(mode="json"), indent=2) + "\n")
+        return
+
+    print_info(
+        f"PR #{number} head {summary.head}: {summary.clean_lens_count} distinct clean lens(es)"
+        + (f" ({', '.join(summary.clean_lenses)})" if summary.clean_lenses else "")
+        + f", {len(summary.stale_records)} stale record(s)."
+    )
+    if summary.records:
+        rows = [
+            [rec.lens.value, rec.verdict.value, rec.author or "-", ", ".join(rec.commands) or "-"]
+            for rec in summary.records
+        ]
+        print_table(
+            f"Current-Head Review Records (PR #{number})",
+            ["Lens", "Verdict", "Author", "Commands"],
+            rows,
+        )

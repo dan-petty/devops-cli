@@ -1369,6 +1369,11 @@ class PRCommandHelp:
     thread_ids: str = "One or more review thread GraphQL IDs to resolve."
     unresolved_only: str = "Filter to display only unresolved review discussion threads."
     reply_body: str = "Reply message text to append directly to the review thread."
+    review_record_head: str = "Commit SHA of the pull request head that was reviewed."
+    review_record_verdict: str = "Review outcome: clean or defects."
+    review_record_lens: str = "Review lens (persona name)."
+    review_record_command: str = "Verification command run during the review (repeatable)."
+    review_records_json: str = "Emit current-head and stale review records as JSON."
     monitor: str = (
         "Monitor PR checks, Copilot review sessions, and unresolved threads until ready for merge."
     )

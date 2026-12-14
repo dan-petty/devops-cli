@@ -5349,6 +5349,9 @@ CONST_PR_CLOSING_ISSUE_LABELS_PAGE: Final[int] = 100
 # The first line of the comment that `devops pr evidence` keeps on a pull request (#3199), and the
 # name of the check run of .github/workflows/fail-to-pass.yml whose link a fix comment holds.
 CONST_PR_EVIDENCE_MARKER: Final[str] = "<!-- devops-cli:pr-evidence -->"
+# The first line and structured payload prefix of a pull request review record comment (#9735).
+CONST_PR_REVIEW_RECORD_MARKER: Final[str] = "<!-- devops pr review-record -->"
+CONST_PR_REVIEW_RECORD_DATA_PREFIX: Final[str] = "<!-- devops-pr-review-record "
 CONST_FAIL_TO_PASS_CHECK_NAME: Final[str] = "Fail-to-Pass Check"
 # Conventional commit title pattern identifying a bug fix pull request (#697).
 CONST_DEFECT_TITLE_PATTERN: Final[str] = r"^fix(?:\([^()]*\))?!?:\s*"
