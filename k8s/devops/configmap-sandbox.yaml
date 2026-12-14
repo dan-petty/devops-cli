@@ -237,8 +237,17 @@ data:
       # open item names and that has no pull request (#5974). `off` sends no request, `plan` logs
       # each branch and writes nothing, and `on` runs the open step, which checks the title, the
       # body and the labels with the rules of CI. It starts in `plan`, and a person sets `on`.
+      # Quiet repositories run every 30 minutes and drop to 7 minutes when branches wait (#9204).
       open:
         mode: plan
+        interval_minutes: 30
+        backlog_interval_minutes: 7
+        backlog_threshold: 1
+      # Quiet repositories run refine every 30 minutes and keep 7 minutes while items wait (#9204).
+      refine:
+        interval_minutes: 30
+        backlog_interval_minutes: 7
+        backlog_threshold: 1
       # The watch row starts one fix-checks Job from CronJob devops-cli-runner for a bot pull
       # request whose check fails with the class test, lint or types (#5027). `off`
       # starts none, `plan` runs the step without --confirm, so the Job logs the repair that it
@@ -308,6 +317,11 @@ data:
         # The incident commander, the owner, is the assignee of each new incident issue (#9469).
         commander: dan-petty
       implement:
+        # Quiet repositories run implement every 30 minutes and keep 7 minutes while a Job is
+        # created or runs (#9204).
+        interval_minutes: 30
+        backlog_interval_minutes: 7
+        backlog_threshold: 1
         # The items that the job takes: bug and security items only (#7975).
         filter:
           - status=ready
