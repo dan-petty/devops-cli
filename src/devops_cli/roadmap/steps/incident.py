@@ -20,8 +20,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from devops_cli.config.constants import CONST_URL_GITHUB_API_BASE
+from devops_cli.config.constants import (
+    CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
+    CONST_URL_GITHUB_API_BASE,
+)
 from devops_cli.config.settings import load_settings
+from devops_cli.core.process import token_permissions_scope
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.incident import run_incident_job
@@ -83,13 +87,14 @@ def run_incident_step(
         return IncidentStepResult(repo=repo, mode=config.mode)
     writes = config.mode == "on" and confirm
     run_config = config if writes else config.model_copy(update={"mode": "plan"})
-    result = run_incident_job(
-        repo,
-        config=run_config,
-        now=now,
-        include_repo_triggers=False,
-        include_slo_triggers=False,
-    )
+    with token_permissions_scope(CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS):
+        result = run_incident_job(
+            repo,
+            config=run_config,
+            now=now,
+            include_repo_triggers=False,
+            include_slo_triggers=False,
+        )
     return IncidentStepResult(
         repo=repo,
         mode=config.mode,
