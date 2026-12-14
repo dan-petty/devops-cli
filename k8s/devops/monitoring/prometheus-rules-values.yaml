@@ -1365,8 +1365,7 @@ serverFiles:
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the
-      # groups again with `uv run python src/devops_cli/prometheus/slo_rules.py
-      # k8s/devops/monitoring/slos k8s/devops/monitoring/prometheus-rules-values.yaml --write`,
+      # groups again with `uv run python -m devops_cli.prometheus.slo_render --write`,
       # and a file that is not the render is a defect. The render
       # replaces the text between the two markers and leaves the rest of the file as it is.
       # BEGIN slo-rules

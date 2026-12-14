@@ -3,7 +3,7 @@
 rule_files:
   - slo-roadmap-service-rounds.rules.yaml
 
-evaluation_interval: 5m
+evaluation_interval: 1m
 
 tests:
   - name: Half of the runs of a row fail, so both page and ticket alerts fire

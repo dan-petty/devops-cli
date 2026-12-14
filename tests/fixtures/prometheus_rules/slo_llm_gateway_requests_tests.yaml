@@ -3,7 +3,7 @@
 rule_files:
   - slo-llm-gateway-requests.rules.yaml
 
-evaluation_interval: 5m
+evaluation_interval: 1m
 
 tests:
   - name: 1 request of 10 fails, so both page and ticket alerts fire

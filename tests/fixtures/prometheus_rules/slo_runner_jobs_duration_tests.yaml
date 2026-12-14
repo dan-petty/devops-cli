@@ -3,7 +3,7 @@
 rule_files:
   - slo-runner-jobs-duration.rules.yaml
 
-evaluation_interval: 5m
+evaluation_interval: 1m
 
 tests:
   - name: 12 of the 20 runner Jobs end at 3,600 s or later, so both page and ticket alerts fire

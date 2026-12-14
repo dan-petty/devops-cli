@@ -3,7 +3,7 @@
 rule_files:
   - slo-llm-gateway-latency.rules.yaml
 
-evaluation_interval: 5m
+evaluation_interval: 1m
 
 tests:
   - name: 8 requests of 10 end at 60 s or later, so both page and ticket alerts fire
