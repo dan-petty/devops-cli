@@ -8,14 +8,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.roadmap.project_review.assets import (
     CHART_JS_REL_PATH,
     REPORT_JS_REL_PATH,
     bucket_asset_base,
     stage_local_assets,
 )
-from devops_cli.roadmap.project_review.cicd import collect_ci_cd, summarize_ci_runs
+from devops_cli.roadmap.project_review.cicd import (
+    collect_ci_cd,
+    merge_ci_workflows,
+    summarize_ci_runs,
+)
 from devops_cli.roadmap.project_review.data import (
+    CiCdReview,
     Collection,
     Fact,
     FactStatus,
@@ -33,6 +39,17 @@ from devops_cli.roadmap.project_review.history import (
     resolve_history_for_data,
 )
 from devops_cli.roadmap.project_review.page import render_review_page
+from devops_cli.roadmap.project_review.presentation import (
+    build_ci_cd_context,
+    format_bytes,
+    format_delta_pct,
+    format_delta_pp,
+    format_duration,
+    format_fact_display,
+    format_number,
+    format_ratio_pct,
+    human_label,
+)
 from devops_cli.roadmap.project_review.readers import Reads
 from devops_cli.roadmap.project_review.rebuild import rebuild_review
 from devops_cli.store.indexes import (
@@ -492,3 +509,240 @@ def test_store_indexes_render_human_directory_with_design_tokens() -> None:
     assert "2026-W46" in kind_html
     assert "All stored objects (3)" in kind_html
     assert "--color-bg" in kind_html
+
+
+def test_collect_ci_cd_fetches_pages_handles_errors_and_cancelled_runs() -> None:
+    """`collect_ci_cd` paginates completed runs, counts cancelled/skipped runs, and captures errors."""
+    start = datetime(2026, 11, 9, 0, 0, tzinfo=UTC)
+    window = _make_window("2026-W46", start)
+    now = datetime(2026, 11, 16, 12, 0, tzinfo=UTC)
+
+    class _PagesSession:
+        def pages(self, path: str, *, max_pages: int | None = None) -> Any:
+            yield {
+                "workflow_runs": [
+                    {
+                        "name": "Lint",
+                        "conclusion": "cancelled",
+                        "created_at": "2026-11-10T10:00:00Z",
+                        "run_started_at": "2026-11-10T10:00:00Z",
+                        "updated_at": "2026-11-10T10:00:45Z",
+                    },
+                    {
+                        "name": "Lint",
+                        "conclusion": "skipped",
+                        "created_at": "2026-11-10T11:00:00Z",
+                        "run_started_at": "2026-11-10T11:00:00Z",
+                        "updated_at": "2026-11-10T11:00:05Z",
+                    },
+                    {"name": "BadDate", "conclusion": "success", "created_at": "not-a-date"},
+                    {
+                        "name": "Build",
+                        "conclusion": "success",
+                        "created_at": "2026-11-11T10:00:00Z",
+                        "run_started_at": "2026-11-11T10:00:00Z",
+                        "updated_at": "2026-11-11T10:05:00Z",
+                    },
+                ]
+            }
+
+    reads = Reads()
+    res = collect_ci_cd(_PagesSession(), "example/project", window, reads, now=now)
+    assert res.status is FactStatus.OK
+    assert res.total_runs == 2
+    assert res.cancelled == 1
+    assert res.succeeded == 1
+    assert res.p95_duration_s == 300.0
+    assert len(merge_ci_workflows(res.workflows, limit=1)) == 1
+    assert reads.counts["github_runs"] == 1
+
+    class _ErrorSession:
+        def pages(self, path: str, *, max_pages: int | None = None) -> Any:
+            raise DevOpsCLIError("GitHub rate limited\ndetails")
+
+    err_res = collect_ci_cd(_ErrorSession(), "example/project", window, Reads(), now=now)
+    assert err_res.status is FactStatus.ERROR
+    assert err_res.reason == "GitHub rate limited"
+
+
+def test_presentation_formatters_and_fallback_ci_and_work_items() -> None:
+    """Formatting helpers handle bytes, durations, ratios, deltas, nested mappings, and fallbacks."""
+    assert human_label("prometheus.ingress_5xx_share") == "Ingress 5xx share"
+    assert format_number(-1234.5) == "\u22121,234.5"
+    assert format_number(12.345) == "12.35"
+    assert format_duration(None) == "-"
+    assert format_duration(5.2) == "5.2\u00a0s"
+    assert format_duration(119.6) == "2m\u00a000s"
+    assert format_duration(5400.0) == "1.5\u00a0h"
+    assert format_bytes(512) == "512\u00a0B"
+    assert format_bytes(2048) == "2.0\u00a0KiB"
+    assert format_bytes(5 * 1024**2) == "5.0\u00a0MiB"
+    assert format_bytes(2 * 1024**3) == "2.0\u00a0GiB"
+    assert format_ratio_pct(None) == "-"
+    assert format_ratio_pct(0.995) == "99.5%"
+    assert format_delta_pp(0.95, 0.95)["tone"] == "neutral"
+    assert format_delta_pp(0.85, 0.95)["tone"] == "fail"
+    assert format_delta_pp(0.93, 0.95)["tone"] == "warn"
+    assert format_delta_pct(10.0, 10.0)["tone"] == "neutral"
+    assert format_delta_pct(15.0, 10.0, lower_is_better=True)["tone"] == "fail"
+    assert format_delta_pct(11.0, 10.0, lower_is_better=True)["tone"] == "warn"
+
+    end = datetime(2026, 11, 16, 0, 0, tzinfo=UTC)
+    assert format_fact_display(
+        Fact(
+            id="prometheus.gpu_memory",
+            section="kubernetes",
+            value=0.75,
+            unit="ratio",
+            n=None,
+            source="prometheus",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    ) == ("75.0%", True)
+    assert format_fact_display(
+        Fact(
+            id="prometheus.db_mem",
+            section="kubernetes",
+            value=1024 * 1024,
+            unit="bytes",
+            n=None,
+            source="prometheus",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    ) == ("1.0\u00a0MiB", True)
+    assert format_fact_display(
+        Fact(
+            id="prometheus.gateway_spend",
+            section="spend",
+            value=4.5,
+            unit="USD",
+            n=None,
+            source="prometheus",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    ) == ("$4.50", True)
+    assert format_fact_display(
+        Fact(
+            id="prometheus.dns_latency_p95",
+            section="kubernetes",
+            value=125.0,
+            unit="s",
+            n=None,
+            source="prometheus",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    ) == ("2m\u00a005s", True)
+    assert format_fact_display(
+        Fact(
+            id="git.net_change",
+            section="changes",
+            value={
+                "all": {"files": 2, "added": 10, "deleted": 3},
+                "generated": {"files": 1, "added": 5, "deleted": 0},
+            },
+            unit="lines",
+            n=2,
+            source="git",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    ) == ("+10 / \u22123 (2 files), 1 generated", False)
+    assert format_fact_display(
+        Fact(
+            id="custom.map",
+            section="activity",
+            value={"a": 1, "b": 2, "c": 3, "d": 4, "e": {"x": 5}},
+            unit="items",
+            n=5,
+            source="git",
+            query="q",
+            definition="d",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+    )[0].endswith("(+1 more)")
+
+    w = _make_window("2026-W46", datetime(2026, 11, 9, 0, 0, tzinfo=UTC))
+    fallback_fact = Fact(
+        id="github_runs.main_push_runs",
+        section="activity",
+        value={"success": 4, "failure": 1, "cancelled": 0},
+        unit="runs",
+        n=5,
+        source="github_runs",
+        query="q",
+        definition="d",
+        read_at=end,
+        status=FactStatus.OK,
+    )
+    fallback_data = ReviewData(
+        repo="example/project",
+        window=w,
+        facts=[
+            fallback_fact,
+            Fact(
+                id="git.release_tags",
+                section="changes",
+                value=[{"tag": "v0.9.0", "created": "2026-11-10T00:00:00Z"}],
+                unit="tags",
+                n=1,
+                source="git",
+                query="q",
+                definition="d",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+            Fact(
+                id="listing.pulls_work",
+                section="activity",
+                value=[
+                    {
+                        "number": 99,
+                        "title": "Add dashboard charts",
+                        "labels": ["type/feature"],
+                        "milestone": "Q4",
+                    }
+                ],
+                unit="pull requests",
+                n=1,
+                source="listing",
+                query="q",
+                definition="d",
+                read_at=end,
+                status=FactStatus.OK,
+            ),
+        ],
+    )
+    ci_ctx, ci_charts = build_ci_cd_context(fallback_data, {f.id: f for f in fallback_data.facts})
+    assert ci_ctx["has_data"] is True
+    assert ci_ctx["total_runs"] == 5
+    assert ci_charts[0]["id"] == "chart-ci-status"
+
+    err_data = ReviewData(
+        repo="example/project",
+        window=w,
+        facts=[],
+        ci_cd=CiCdReview(status=FactStatus.ERROR, reason="Actions unavailable"),
+    )
+    err_ctx, err_charts = build_ci_cd_context(err_data, {})
+    assert err_ctx["has_data"] is False
+    assert err_charts == []
+
+    rendered = render_review_page(fallback_data)
+    assert "v0.9.0" in rendered
+    assert "Add dashboard charts" in rendered
+    assert "type/feature" in rendered
