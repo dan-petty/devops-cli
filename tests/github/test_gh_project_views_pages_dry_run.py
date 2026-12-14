@@ -15,18 +15,11 @@ from typing import Any
 import pytest
 
 from devops_cli.commands.gh import (
-    audit_project,
-    audit_views,
     link_project,
     list_project_workflows,
     list_projects,
-    list_views,
     pages_status_cmd,
     pages_verify_cmd,
-    show_template,
-    spec_views,
-    status_project,
-    sync_views,
 )
 from devops_cli.dry_run import get_dry_run_class
 from tests.support.fakes.clock import ClockFake
@@ -34,20 +27,13 @@ from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 
 REQUEST_PLAN_COMMANDS = [
     ("pages_status", pages_status_cmd, ["gh", "pages", "status"]),
-    ("project_audit", audit_project, ["gh", "project", "audit"]),
     ("project_link", link_project, ["gh", "project", "link", "1"]),
     ("project_list", list_projects, ["gh", "project", "list"]),
     ("project_workflows_list", list_project_workflows, ["gh", "project", "workflows", "list"]),
-    ("views_audit", audit_views, ["gh", "views", "audit"]),
-    ("views_sync", sync_views, ["gh", "views", "sync"]),
 ]
 
 NO_EXTERNAL_REQUEST_COMMANDS = [
     ("pages_verify", pages_verify_cmd, ["gh", "pages", "verify"]),
-    ("project_status", status_project, ["gh", "project", "status"]),
-    ("project_template", show_template, ["gh", "project", "template"]),
-    ("views_list", list_views, ["gh", "views", "list"]),
-    ("views_spec", spec_views, ["gh", "views", "spec"]),
 ]
 
 

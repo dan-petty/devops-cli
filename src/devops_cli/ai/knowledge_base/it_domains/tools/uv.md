@@ -54,7 +54,7 @@ uv export --format requirements-txt -o requirements.txt
 uv run pytest tests/test_server.py
 
 # Run a Python script or module directly
-uv run python -m devops_cli.main --help
+uv run python -P -m devops_cli.entry --help
 
 # Execute an isolated command-line tool without prior installation
 uvx ruff check .

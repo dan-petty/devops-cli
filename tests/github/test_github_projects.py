@@ -21,31 +21,22 @@ from devops_cli.exceptions.git import (
 from devops_cli.github.projects import (
     ProjectField,
     ProjectFieldOption,
-    ProjectTemplate,
-    ProjectView,
-    audit_project_drift,
-    audit_remote_project_views,
-    create_project_view,
     create_remote_project,
     fetch_existing_fields_by_name,
     find_project_via_cli,
     find_project_via_repo,
     find_project_via_rest,
     find_remote_project,
-    get_remote_project_views,
     gh_read,
     link_project_to_repository,
     list_projects_via_cli,
     list_remote_projects,
-    map_view_layout,
     provision_remote_project_fields,
     provision_single_field,
     read_board,
     read_failure,
     read_field_options,
-    rename_default_view,
     resolve_project_owner_arg,
-    sync_remote_project_views,
     verify_project_auth_scopes,
 )
 from devops_cli.github.rate_limiter import get_github_rate_limiter
@@ -176,120 +167,6 @@ def test_cli_links_project(cli: Callable[..., Any], process_fake: ProcessFake) -
     assert "Linked project #1 to dan-petty/devops-cli" in res.output
 
 
-def testmap_view_layout() -> None:
-    """map_view_layout maps layout names to GraphQL enum strings."""
-    assert map_view_layout("board") == "BOARD_LAYOUT"
-    assert map_view_layout("roadmap") == "ROADMAP_LAYOUT"
-    assert map_view_layout("table") == "TABLE_LAYOUT"
-    assert map_view_layout("unknown") == "TABLE_LAYOUT"
-
-
-def test_sync_remote_project_views(process_fake: ProcessFake) -> None:
-    """sync_remote_project_views identifies existing views and provisions missing ones."""
-    fake_template = ProjectTemplate(
-        name="Test",
-        views=[
-            ProjectView(name="Existing View", layout="table"),
-            ProjectView(name="New Board View", layout="board"),
-        ],
-    )
-    process_fake.answer(["gh", "project", "list"], ProcessAnswer(returncode=0, stdout="[]"))
-    views_payload = {
-        "data": {
-            "repository": {
-                "projectsV2": {
-                    "nodes": [
-                        {
-                            "id": "PVT_123",
-                            "number": 2,
-                            "views": {
-                                "nodes": [
-                                    {
-                                        "id": "v1",
-                                        "name": "Existing View",
-                                        "layout": "TABLE_LAYOUT",
-                                    }
-                                ]
-                            },
-                        }
-                    ]
-                }
-            }
-        }
-    }
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(views_payload)),
-    )
-    res = sync_remote_project_views("dan-petty", "devops-cli", fake_template)
-    assert res["project_number"] == 2
-    assert "Existing View" in res["existing"]
-    assert "New Board View" in res["created"]
-
-
-def test_cli_syncs_views(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
-    """CLI devops gh views sync invokes sync_remote_project_views."""
-    process_fake.answer(["gh", "project", "list"], ProcessAnswer(returncode=0, stdout="[]"))
-    views_payload = {
-        "data": {
-            "repository": {
-                "projectsV2": {
-                    "nodes": [
-                        {
-                            "id": "PVT_123",
-                            "number": 2,
-                            "views": {
-                                "nodes": [
-                                    {
-                                        "id": "v1",
-                                        "name": "Sprint Kanban",
-                                        "layout": "BOARD_LAYOUT",
-                                    },
-                                    {
-                                        "id": "v2",
-                                        "name": "Roadmap Timeline",
-                                        "layout": "ROADMAP_LAYOUT",
-                                    },
-                                    {
-                                        "id": "v3",
-                                        "name": "Triage & Quality Table",
-                                        "layout": "TABLE_LAYOUT",
-                                    },
-                                    {
-                                        "id": "v4",
-                                        "name": "Value vs Effort Priority Matrix",
-                                        "layout": "TABLE_LAYOUT",
-                                    },
-                                ]
-                            },
-                        }
-                    ]
-                }
-            }
-        }
-    }
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(views_payload)),
-    )
-    res = cli("gh", "views", "sync", "--repo", "dan-petty/devops-cli")
-    assert res.exit_code == 0
-    assert "Project #2 views synchronized" in res.output
-    assert "Repository Issues Views" in res.output
-
-
-def test_cli_project_status_and_template_commands(cli: Callable[..., Any]) -> None:
-    """CLI devops gh project status and template display declarative configuration."""
-    res_status = cli("gh", "project", "status")
-    assert res_status.exit_code == 0
-    assert "GitHub Projects v2 Configuration" in res_status.output
-    assert "Custom Fields" in res_status.output
-
-    res_tpl = cli("gh", "project", "template")
-    assert res_tpl.exit_code == 0
-    assert "DevOps CLI" in res_tpl.output
-
-
 def test_cli_project_link_reports_error(cli: Callable[..., Any], process_fake: ProcessFake) -> None:
     """CLI devops gh project link exits with code 1 when linkage fails."""
     process_fake.answer(
@@ -308,38 +185,6 @@ def test_cli_project_link_reports_error(cli: Callable[..., Any], process_fake: P
     res = cli("gh", "project", "link", "99", "--repo", "dan-petty/devops-cli")
     assert res.exit_code == 1
     assert "Failed to link project #99" in res.output
-
-
-def test_cli_views_list_and_spec_commands(cli: Callable[..., Any]) -> None:
-    """CLI devops gh views list and spec output formatted views and JSON schemas."""
-    res_list = cli("gh", "views", "list")
-    assert res_list.exit_code == 0
-    assert "Sprint Kanban" in res_list.output
-    assert "Roadmap Timeline" in res_list.output
-
-    res_spec = cli("gh", "views", "spec")
-    assert res_spec.exit_code == 0
-    assert "Sprint Kanban" in res_spec.output
-    assert '"layout":' in res_spec.output
-
-
-def test_cli_views_sync_no_project_found(
-    cli: Callable[..., Any], process_fake: ProcessFake
-) -> None:
-    """CLI devops gh views sync handles unlinked projects gracefully."""
-    process_fake.answer(["gh", "project", "list"], ProcessAnswer(returncode=0, stdout="[]"))
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"data": {"repository": {"projectsV2": {"nodes": []}}}}),
-        ),
-    )
-    res = cli("gh", "views", "sync", "--repo", "dan-petty/devops-cli")
-    assert res.exit_code == 0
-    assert "No linked project found" in res.output
-    assert "milestone%3Acurrent" in res.output
-    assert "sort%3Apriority-desc" in res.output
 
 
 def test_find_and_create_remote_project(process_fake: ProcessFake) -> None:
@@ -415,80 +260,6 @@ def test_provision_remote_project_fields(
     assert provisioned == ["Priority", "Job record"]
 
 
-def test_get_remote_project_views(process_fake: ProcessFake) -> None:
-    """get_remote_project_views parses GraphQL repository response."""
-    # Failure path
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=1, stderr="graphql err"),
-    )
-    pid, pnum, views = get_remote_project_views("dan-petty", "devops-cli")
-    assert pid is None
-    assert pnum is None
-    assert views == []
-
-    # Success path
-    payload = {
-        "data": {
-            "repository": {
-                "projectsV2": {
-                    "nodes": [
-                        {
-                            "id": "PVT_99",
-                            "number": 5,
-                            "views": {
-                                "nodes": [
-                                    {
-                                        "id": "v_1",
-                                        "name": "View 1",
-                                        "layout": "TABLE_LAYOUT",
-                                    }
-                                ]
-                            },
-                        }
-                    ]
-                }
-            }
-        }
-    }
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(payload)),
-    )
-    pid, pnum, views = get_remote_project_views("dan-petty", "devops-cli")
-    assert pid == "PVT_99"
-    assert pnum == 5
-    assert len(views) == 1
-    assert views[0]["name"] == "View 1"
-
-
-def test_graphql_query_and_mutation_escaping(process_fake: ProcessFake) -> None:
-    """Verify get_remote_project_views, create_project_view, and rename_default_view safely escape quotes."""
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"data": {"repository": {"projectsV2": {"nodes": []}}}}),
-        ),
-    )
-    get_remote_project_views('owner"with"quotes', 'repo"with"quotes')
-    called_cmd = process_fake.calls[-1].argv
-    query_arg = next(arg for arg in called_cmd if arg.startswith("query="))
-    assert r"\"owner\"with\"quotes\"" in query_arg or r"owner\"with\"quotes" in query_arg
-
-    ok_create = create_project_view("PVT_1", 'Sprint "Special" Kanban', "BOARD")
-    assert ok_create is True
-    called_cmd = process_fake.calls[-1].argv
-    mutation_arg = next(arg for arg in called_cmd if arg.startswith("query="))
-    assert r"Sprint \"Special\" Kanban" in mutation_arg
-
-    ok_rename = rename_default_view("V_1", 'Default "Renamed" View', "TABLE")
-    assert ok_rename is True
-    called_cmd = process_fake.calls[-1].argv
-    mutation_arg = next(arg for arg in called_cmd if arg.startswith("query="))
-    assert r"Default \"Renamed\" View" in mutation_arg
-
-
 def test_list_remote_projects(process_fake: ProcessFake) -> None:
     """list_remote_projects parses gh project list json."""
     payload = {
@@ -510,78 +281,6 @@ def test_list_remote_projects(process_fake: ProcessFake) -> None:
     assert len(projects) == 1
     assert projects[0]["number"] == 2
     assert projects[0]["state"] == "open"
-
-
-def test_audit_remote_project_views(process_fake: ProcessFake) -> None:
-    """audit_remote_project_views matches template views against remote views."""
-    template = ProjectTemplate(
-        name="Test",
-        views=[
-            ProjectView(name="Sprint Kanban", layout="BOARD"),
-            ProjectView(name="Roadmap Timeline", layout="ROADMAP"),
-        ],
-    )
-    views_payload = {
-        "data": {
-            "repository": {
-                "projectsV2": {
-                    "nodes": [
-                        {
-                            "id": "PVT_1",
-                            "number": 2,
-                            "views": {
-                                "nodes": [{"name": "Sprint Kanban", "layout": "BOARD_LAYOUT"}]
-                            },
-                        }
-                    ]
-                }
-            }
-        }
-    }
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(views_payload)),
-    )
-    res = audit_remote_project_views("owner", "repo", template)
-    assert res["project_number"] == 2
-    assert res["compliant"] is False
-    assert "Roadmap Timeline" in res["missing_views"]
-    assert "Sprint Kanban" in res["matching_views"]
-
-
-def test_audit_project_drift(process_fake: ProcessFake) -> None:
-    """audit_project_drift produces comprehensive status check."""
-    template = ProjectTemplate(name="Test Board", short_name="test-board", views=[])
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "project", "list")),
-        ProcessAnswer(
-            returncode=0,
-            stdout=json.dumps({"projects": [{"title": "Test Board", "number": 2}]}),
-        ),
-    )
-    views_payload = {
-        "data": {
-            "repository": {
-                "projectsV2": {
-                    "nodes": [
-                        {
-                            "id": "PVT_1",
-                            "number": 2,
-                            "views": {"nodes": []},
-                        }
-                    ]
-                }
-            }
-        }
-    }
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[:3] == ("gh", "api", "graphql")),
-        ProcessAnswer(returncode=0, stdout=json.dumps(views_payload)),
-    )
-    res = audit_project_drift("owner", "repo", template)
-    assert res["project_found"] is True
-    assert res["project_number"] == 2
-    assert res["views_compliant"] is True
 
 
 _SECONDARY_RATE_LIMIT = "gh: Please retry your request again later. (HTTP 403)"
@@ -941,40 +640,6 @@ def test_field_options_sorting() -> None:
     ]
     f2 = ProjectField(name="Custom", type="single_select", options=options_reversed)
     assert [o.name for o in f2.options] == ["Low", "Medium", "High"]
-
-
-def test_project_view_writes_are_paced_as_writes_and_the_view_read_is_not(
-    process_fake: ProcessFake,
-) -> None:
-    """Through the real `run_gh` with gh's process stubbed (#1125): the views query acquires as
-    a read, and `createProjectV2View` and `updateProjectV2View` as writes."""
-    reply = {"data": {"repository": {"projectsV2": {"nodes": []}}}}
-    process_fake.answer(
-        lambda call: bool(call.argv and call.argv[0] == "gh" and "rate_limit" not in call.argv),
-        ProcessAnswer(returncode=0, stdout=json.dumps(reply)),
-    )
-    limiter = get_github_rate_limiter()
-    original_acquire = limiter.acquire
-    acquire_calls: list[dict[str, Any]] = []
-
-    def spy_acquire(*args: Any, **kwargs: Any) -> float:
-        acquire_calls.append(kwargs)
-        return 0.0
-
-    setattr(limiter, "acquire", spy_acquire)
-    try:
-        get_remote_project_views("o", "r")
-        written = (
-            create_project_view("PVT_1", "Sprint Kanban", "BOARD"),
-            rename_default_view("PVTV_1", "Triage", "TABLE"),
-        )
-    finally:
-        setattr(limiter, "acquire", original_acquire)
-
-    assert (written, [call["is_mutation"] for call in acquire_calls]) == (
-        (True, True),
-        [False, True, True],
-    )
 
 
 def test_project_sync_reads_the_board_a_charged_graphql_page_at_a_time(

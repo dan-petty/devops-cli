@@ -211,3 +211,24 @@ def test_the_lock_of_a_devcontainer_configuration_folder_is_read(tmp_path: Path)
             3,
         )
     ]
+
+
+def test_self_repository_workflow_uses_is_not_a_pin(tmp_path: Path) -> None:
+    """A self-repository reusable workflow call (`$/...`) is local to the repository like `./...`
+    and is not a remote action pin (#9930)."""
+    workflow = tmp_path / ".github" / "workflows" / "release.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(
+        "name: Release\n"
+        "on: push\n"
+        "jobs:\n"
+        "  publish:\n"
+        "    uses: $/.github/workflows/publish.yml\n"
+        "  local_step:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: ./.github/actions/local\n",
+        encoding="utf-8",
+    )
+
+    assert read_inventory(tmp_path).components == []

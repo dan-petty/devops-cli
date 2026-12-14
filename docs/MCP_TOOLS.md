@@ -65,17 +65,12 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`gh_milestones_list`](#gh_milestones_list) | `true` | List every milestone, by due date and then by number, with its issue completion rate. |
 | [`gh_pages_status`](#gh_pages_status) | `true` | Inspect GitHub Pages deployment status, URL, build type, and HTTPS enforcement. |
 | [`gh_pages_verify`](#gh_pages_verify) | `true` | Verify that zensical.toml has the settings of the docs site and that docs/ holds Markdown pages. |
-| [`gh_project_audit`](#gh_project_audit) | `true` | Audit the project board's views against the template. |
 | [`gh_project_list`](#gh_project_list) | `true` | List available GitHub Projects v2 boards for user or organization. |
-| [`gh_project_status`](#gh_project_status) | `true` | Inspect the declarative GitHub Projects v2 template structure and views. |
 | [`gh_rate_limit`](#gh_rate_limit) | `true` | Display GitHub REST and GraphQL API rate limits, quotas, and reset countdowns. |
 | [`gh_run_list`](#gh_run_list) | `true` | List recent workflow runs for the repository or branch via gh run list. |
 | [`gh_run_view`](#gh_run_view) | `true` | View details and failure logs of a specific workflow run via gh run view. |
 | [`gh_secret_list`](#gh_secret_list) | `true` | List repository, environment, or organization secrets via gh secret list. |
 | [`gh_status`](#gh_status) | `true` | Show issues, pull requests, and notifications across subscribed repositories via gh status. |
-| [`gh_views_audit`](#gh_views_audit) | `true` | Audit remote project views against standardized template specifications. |
-| [`gh_views_spec`](#gh_views_spec) | `true` | Output JSON schema specification for all configured project views. |
-| [`gh_views_sync`](#gh_views_sync) | `false` | Synchronize standardized views with the remote GitHub Projects v2 board. |
 | [`grafana_dashboards_list`](#grafana_dashboards_list) | `true` | List all dashboards. |
 | [`hydrate_tool_domain`](#hydrate_tool_domain) | `true` | Advertise the tools for one domain, which are withheld from the listing by default.  Call this before you list or call a tool of a domain: a tool of a domain that the session did not hydrate is unknown to it. Available lazy domains include `argo`, `benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`, `prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`, `telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`. Pass the domain name alone, for example `k8s`. |
 | [`k8s_audit`](#k8s_audit) | `true` | Audit the resources of the current cluster for best practices with Fairwinds Polaris, with its default checks. A .polaris.yaml at the root of the repository that holds the environment tree changes them: the audit names the file that it reads. The tree comes from --k8s-dir, else from the project profile of the current repository or of an infra repo. |
@@ -1082,20 +1077,6 @@ Verify that zensical.toml has the settings of the docs site and that docs/ holds
 |---|---|---|---|---|
 | `root_dir` | `string` | No | `.` | Path to project root directory |
 
-### `gh_project_audit`
-
-Audit the project board's views against the template.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `repo` | `string` | No | - | Target repository |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
 ### `gh_project_list`
 
 List available GitHub Projects v2 boards for user or organization.
@@ -1108,18 +1089,6 @@ List available GitHub Projects v2 boards for user or organization.
 |---|---|---|---|---|
 | `owner` | `string` | No | - | Target user or organization |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `gh_project_status`
-
-Inspect the declarative GitHub Projects v2 template structure and views.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
 
 ### `gh_rate_limit`
 
@@ -1208,46 +1177,6 @@ Show issues, pull requests, and notifications across subscribed repositories via
 | `json_fields` | `string` | No | - | Output JSON with the specified fields |
 | `jq_expr` | `string` | No | - | Filter JSON output using a jq expression |
 | `template` | `string` | No | - | Format JSON output using a Go template |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `gh_views_audit`
-
-Audit remote project views against standardized template specifications.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `repo` | `string` | No | - | Target repository |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
-
-### `gh_views_spec`
-
-Output JSON schema specification for all configured project views.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-
-### `gh_views_sync`
-
-Synchronize standardized views with the remote GitHub Projects v2 board.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `template_file` | `string` | No | - | Path to the project template JSON; defaults to .github/project-template.json at the repository root. |
-| `repo` | `string` | No | - | Target repository |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `grafana_dashboards_list`
