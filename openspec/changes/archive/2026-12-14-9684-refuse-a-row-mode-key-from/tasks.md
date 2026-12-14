@@ -6,7 +6,7 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
 `tests/config/test_setting_sources.py`. Changes: `src/devops_cli/config/settings.py`,
 `src/devops_cli/lang/en/errors.py`, `tests/config/test_setting_sources.py`.
 
-- [ ] 1.1 Add the failing tests to `tests/config/test_setting_sources.py`, after
+- [x] 1.1 Add the failing tests to `tests/config/test_setting_sources.py`, after
   `test_an_override_file_merges_over_project_and_global_and_preserves_nested_defaults` (`:180`) and
   in the style of `test_an_override_file_with_invalid_value_names_the_override_file` (`:228`). Add
   `import yaml`, add `from pydantic import BaseModel`, import `RowMode` from
@@ -40,7 +40,7 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
   run saw 17 failed). `test_the_settings_row_mode_keys_hold_the_known_keys` and
   `test_a_project_file_keeps_a_row_mode` are guards: they pass on the base and must keep passing.
   Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py -k row_mode`
-- [ ] 1.2 Add the message and the guard. In `src/devops_cli/lang/en/errors.py`, add
+- [x] 1.2 Add the message and the guard. In `src/devops_cli/lang/en/errors.py`, add
   `override_row_mode: str = "The override file {path} cannot set the row mode {key}: the merge of a
   person in the product base sets a row mode (ADR 0048)."` to `ConfigErrorMessages` beside
   `not_mapping` (`:192`). In `src/devops_cli/config/settings.py`, add
@@ -51,7 +51,7 @@ Kind: behavior. Reads: `src/devops_cli/config/settings.py`, `src/devops_cli/lang
   `ConfigurationError(ERRORS.config.override_row_mode.format(path=layers.override_path, key=key),
   key=key)` for the first key that is present.
   Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py && uv run mypy --strict src/devops_cli/config/settings.py`
-- [ ] 1.3 Confirm that the two override tests that are not row modes still pass, with the new
+- [x] 1.3 Confirm that the two override tests that are not row modes still pass, with the new
   tests: `test_an_override_file_merges_over_project_and_global_and_preserves_nested_defaults`
   (`:180`, an override of `ai.reference_model` and `roadmap.implement.repair_rounds`) and
   `test_an_override_owner_map_adds_its_one_owner_to_an_empty_base_map` (`:210`, an override of
@@ -64,24 +64,24 @@ Kind: documents. Reads: `src/devops_cli/docs/generator.py`, `docs/CONFIGURATION.
 `k8s/README.md`. Changes: `src/devops_cli/docs/generator.py`, `docs/CONFIGURATION.md`,
 `k8s/README.md`.
 
-- [ ] 2.1 Add the rule to the intro of `generate_configuration_docs`
+- [x] 2.1 Add the rule to the intro of `generate_configuration_docs`
   (`src/devops_cli/docs/generator.py:1014`), after the sentence that gives the order of the
   sources: `DEVOPS_CLI_CONFIG_OVERRIDE` cannot set a row mode, because the merge of a person in
   the product base sets a row mode (ADR 0048). Run `uv run devops docs generate`, so that the
   sentence appears in `docs/CONFIGURATION.md`.
   Verification: `$ uv run devops docs generate && uv run devops docs check && git grep -c 'cannot set a row mode' docs/CONFIGURATION.md`
-- [ ] 2.2 Add the same rule to the cell of the `Cluster overrides` row of the table in section
+- [x] 2.2 Add the same rule to the cell of the `Cluster overrides` row of the table in section
   Homelab Values at Deploy Time of `k8s/README.md` (`:502-509`): the override file cannot set a
   row mode, because the merge of a person in the product base sets a row mode (ADR 0048).
   Verification: `$ git grep -c 'cannot set a row mode' k8s/README.md && uv run pre-commit run rumdl-check --hook-stage manual --files k8s/README.md && uv run devops docs check`
 
 ## 3. Run the repository checks
 
-- [ ] 3.1 Validate the change with strict validation and correct each finding.
+- [x] 3.1 Validate the change with strict validation and correct each finding.
   Verification: `$ openspec validate 9684-refuse-a-row-mode-key-from --strict`
-- [ ] 3.2 Run the lint target and correct each finding.
+- [x] 3.2 Run the lint target and correct each finding.
   Verification: `$ make lint`
-- [ ] 3.3 Run the touched test file and the documentation check on the final tree.
+- [x] 3.3 Run the touched test file and the documentation check on the final tree.
   Verification: `$ uv run pytest -n 4 tests/config/test_setting_sources.py && uv run devops docs check`
 
 ## Workflow follow-up
