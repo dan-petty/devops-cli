@@ -544,7 +544,12 @@ def test_install_collections_uses_requirements_yaml(
     installed: list[Path] = []
 
     def fake_install(
-        tool: AnsibleTool, project: Path, target: Path, requirements: Path | None = None
+        tool: AnsibleTool,
+        project: Path,
+        target: Path,
+        requirements: Path | None = None,
+        *,
+        env: dict[str, str] | None = None,
     ) -> None:
         installed.append(requirements if requirements is not None else project / REQUIREMENTS_FILE)
 
@@ -553,6 +558,107 @@ def test_install_collections_uses_requirements_yaml(
 
     assert target is not None
     assert installed == [yaml_file]
+
+
+def test_install_collections_disables_git_prompt_and_explains_git_failures_and_timeouts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, process_fake: Any
+) -> None:
+    """`install_collections` passes `GIT_TERMINAL_PROMPT=0`, explains ADR 0061 + supported
+    sources on Git failures/timeouts, keeps generic errors for Galaxy failures/timeouts, and
+    keeps public Git installs working (#9619)."""
+    import subprocess
+
+    from devops_cli.exceptions.infra import InfraReadError
+    from tests.support.fakes.process import ProcessAnswer
+
+    monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(tmp_path / "data"))
+    tool = AnsibleTool(bin_dir=tmp_path / "bin")
+    galaxy_bin = str(tmp_path / "bin" / "ansible-galaxy")
+
+    # 1. Successful public type: git requirement -> passes GIT_TERMINAL_PROMPT=0 and returns folder.
+    proj_pub = tmp_path / "pub"
+    (proj_pub / "collections").mkdir(parents=True)
+    (proj_pub / "collections" / "requirements.yml").write_text(
+        "collections:\n  - name: community.public\n    type: git\n    source: https://example.com/pub.git\n",
+        encoding="utf-8",
+    )
+    process_fake.answer([galaxy_bin], ProcessAnswer(returncode=0))
+    folder = install_collections(tool, proj_pub)
+    assert folder is not None
+    galaxy_calls = [c for c in process_fake.calls if c.argv and c.argv[0] == galaxy_bin]
+    assert len(galaxy_calls) == 1
+    assert galaxy_calls[0].env is not None
+    assert galaxy_calls[0].env.get("GIT_TERMINAL_PROMPT") == "0"
+
+    # 2. Failed private type: git requirement -> names collection, ADR 0061, 5 sources, exit code, detail.
+    proj_priv = tmp_path / "priv"
+    (proj_priv / "collections").mkdir(parents=True)
+    (proj_priv / "collections" / "requirements.yml").write_text(
+        "collections:\n  - name: community.private\n    type: git\n    source: https://example.com/priv.git\n",
+        encoding="utf-8",
+    )
+    process_fake.answer(
+        [galaxy_bin],
+        ProcessAnswer(
+            returncode=1, stderr="fatal: could not read Username for 'https://example.com'\n"
+        ),
+    )
+    with pytest.raises(InfraReadError) as git_fail:
+        install_collections(tool, proj_priv)
+    msg = git_fail.value.message
+    for expected in (
+        "community.private",
+        "ADR 0061",
+        "type: galaxy",
+        "type: file",
+        "type: dir",
+        "type: subdirs",
+        "type: url",
+        "exit code 1",
+        "fatal: could not read Username",
+    ):
+        assert expected in msg
+
+    # 3 & 4. Timed-out type: git and type: galaxy requirements.
+    def _timeout(*args: Any, **kwargs: Any) -> None:
+        raise subprocess.TimeoutExpired(cmd="ansible-galaxy", timeout=600)
+
+    proj_gal = tmp_path / "gal"
+    (proj_gal / "collections").mkdir(parents=True)
+    (proj_gal / "collections" / "requirements.yml").write_text(
+        "collections:\n  - name: community.general\n    type: galaxy\n",
+        encoding="utf-8",
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr("devops_cli.infra.plan.install_requirements", _timeout)
+        with pytest.raises(InfraReadError) as git_to:
+            install_collections(tool, proj_priv)
+        for expected in (
+            "community.private",
+            "ADR 0061",
+            "type: galaxy",
+            "type: file",
+            "type: dir",
+            "type: subdirs",
+            "type: url",
+            "600",
+        ):
+            assert expected in git_to.value.message
+
+        with pytest.raises(InfraReadError) as gal_to:
+            install_collections(tool, proj_gal)
+        assert "600" in gal_to.value.message
+        assert "ADR 0061" not in gal_to.value.message
+
+    # 5. Failed type: galaxy requirement -> generic error with exit code 1 and no ADR 0061.
+    process_fake.answer(
+        [galaxy_bin],
+        ProcessAnswer(returncode=1, stderr="ERROR! Unable to reach Galaxy\n"),
+    )
+    with pytest.raises(InfraReadError) as gal_fail:
+        install_collections(tool, proj_gal)
+    assert "ansible-galaxy collection install stopped with exit code 1" in gal_fail.value.message
+    assert "ADR 0061" not in gal_fail.value.message
 
 
 def test_host_plans_keeps_play_order_while_report_tables_sort_and_footer_states_apply_order(

@@ -526,6 +526,7 @@ def test_the_roles_row_lists_the_roles_of_the_pinned_collections(onboarding: Onb
         (*FOLDER_ROLES, "example.infra.nvidia"),
     )
     install = _call_of(onboarding.process, "ansible-galaxy")
+    assert "GIT_TERMINAL_PROMPT" not in (install.env or {})
     listing = _call_of(onboarding.process, "ansible-doc")
     folder = install.argv[install.argv.index("-p") + 1]
     env = listing.env or {}

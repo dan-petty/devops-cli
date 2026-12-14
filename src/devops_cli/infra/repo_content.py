@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -38,6 +38,8 @@ _REQUIREMENTS_FILES: Final[tuple[str, ...]] = (
     "collections/requirements.yml",
     "collections/requirements.yaml",
 )
+_GIT_COLLECTION_TYPE: Final[str] = "git"
+_GIT_URL_PREFIXES: Final[tuple[str, ...]] = ("git+", "git@")
 _WORKFLOWS_DIR: Final[str] = ".github/workflows"
 _MAKEFILES: Final[tuple[str, ...]] = ("GNUmakefile", "makefile", "Makefile")
 # The Makefile targets that cordon, drain, restart or reboot a node: the per-host targets and the
@@ -217,6 +219,45 @@ def read_collection_requirements(root: Path) -> CollectionRequirements:
     )
 
 
+def _git_collection_id(entry: object) -> str | None:
+    """Return the identifier of one Git collection entry, or None when it is not Git-backed."""
+    if isinstance(entry, Mapping):
+        req_type = entry.get("type")
+        if req_type == _GIT_COLLECTION_TYPE:
+            name = entry.get("name")
+            if isinstance(name, str) and name:
+                return name
+            source = entry.get("source")
+            return source if isinstance(source, str) and source else None
+        if req_type is None:
+            name = entry.get("name")
+            if isinstance(name, str) and name.startswith(_GIT_URL_PREFIXES):
+                return name
+        return None
+    if isinstance(entry, str) and entry.startswith(_GIT_URL_PREFIXES):
+        return entry
+    return None
+
+
+def git_collection_names(requirements: Path) -> tuple[str, ...]:
+    """Identifiers of Git-backed collection entries in a `collections:` requirements file (#9619)."""
+    try:
+        data = yaml.safe_load(requirements.read_text(encoding="utf-8"))
+    except yaml.YAMLError, UnicodeDecodeError, OSError:
+        return ()
+    if not isinstance(data, Mapping):
+        return ()
+    entries = data.get("collections")
+    if not isinstance(entries, list):
+        return ()
+    found: list[str] = []
+    for entry in entries:
+        ident = _git_collection_id(entry)
+        if ident is not None:
+            found.append(ident)
+    return tuple(found)
+
+
 def _unpinned(entry: object) -> str:
     """`<name> <version>` of a collection with no exact version, else empty."""
     if isinstance(entry, dict):
@@ -283,6 +324,7 @@ __all__ = [
     "find_collection_requirements",
     "find_node_targets",
     "find_roles",
+    "git_collection_names",
     "read_collection_requirements",
     "read_yaml_content",
 ]
