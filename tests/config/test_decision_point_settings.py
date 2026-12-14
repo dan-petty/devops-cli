@@ -178,6 +178,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "brain.entry_quality",
         "brain.merge_same_need",
         "brain.reference_relevance",
+        "docs.prose_claim",
         "premise.verdict",
         "resolve.question_class",
         "intake.proposal",
@@ -197,6 +198,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "brain.entry_quality",
         "brain.merge_same_need",
         "brain.reference_relevance",
+        "docs.prose_claim",
         "fix_conflict.soft_cap_rounds",
         "implement.repair_rounds",
         "intake.proposal",
@@ -204,7 +206,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "refine.max_tries",
         "resolve.question_class",
     )
-    assert REGISTRY.series_count == 104
+    assert REGISTRY.series_count == 112
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(

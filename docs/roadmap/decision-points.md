@@ -34,6 +34,16 @@ This catalogue lists every named decision point in the roadmap workflows (`src/d
 - **Mode now.** `rule`.
 - **Bar for `on`.** Deterministic premise-check rules hold in `rule` mode (`#5508`); enabling `on` requires satisfying `FIT_BAR_POINTS` in `decision_table.py` on labeled triage premise cases with zero false blocks.
 
+### `docs.prose_claim`
+
+- **Resolver chain.** `model`, `fallback` (`src/devops_cli/roadmap/steps/docs_audit_prose_claim.py`).
+- **Questions.** Single `Noul` question `missing_implementation` judging whether a prose-only documentation claim lacks code support.
+- **Evidence.** Document path, line number, capped claim text, and capped `git grep` code evidence for distinctive terms.
+- **Cuts file.** `src/devops_cli/roadmap/steps/docs_audit_prose_claim_cuts.json` (start cuts with `cases: 0`).
+- **Bands.** `continue` adds no group; `review` adds no group; `flag` adds one `possible missing implementation` group in mode `on`.
+- **Mode now.** `off`.
+- **Bar for `on`.** Must satisfy `FIT_BAR_POINTS` in `decision_table.py` (`CONST_ROADMAP_DECISION_POINT_FIT_MIN_CASES`, per-label minimums, and swapped-halves checks) before enabling `on` (`#8648`).
+
 ### `resolve.question_class`
 
 - **Resolver chain.** `model`, `fallback` (`src/devops_cli/roadmap/resolve_question_class.py`).
