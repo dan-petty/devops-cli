@@ -170,15 +170,20 @@ def log_judge_result(
     round_num: int,
     findings: int,
     proposal_body: str,
+    finding: str | None = None,
 ) -> None:
-    """Log one `refine_judge` result line with its round, open findings, and proposal `body_hash`."""
+    """Log one `refine_judge` result line with its round, open findings, proposal `body_hash`,
+    and the leading rule of the first open finding on a refusal (#5905, #9899)."""
+    names = {"body_hash": proposal_body_hash(proposal_body)}
+    if finding is not None:
+        names["finding"] = finding
     log_job_result(
         RoadmapJob.REFINE_JUDGE,
         repo,
         item_number,
         verdict.value,
         counts={"round": round_num, "findings": findings},
-        names={"body_hash": proposal_body_hash(proposal_body)},
+        names=names,
     )
 
 
@@ -281,5 +286,6 @@ def judge(
             round_num=round_num,
             findings=len(findings),
             proposal_body=reviewed_body,
+            finding=findings[0].type.value if findings else None,
         )
     return verdict, tuple(finding_line(f).removeprefix("- ") for f in findings)
