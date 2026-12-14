@@ -296,3 +296,32 @@ def test_docs_check_reports_an_unresolved_source_argv(tmp_path: Path, command_tr
         1,
         True,
     )
+
+
+def test_describe_unresolved_references_keeps_only_named_defects(command_trees: None) -> None:
+    """`describe_unresolved_references(..., defects=...)` keeps only the named defect classes (#9535)."""
+    from devops_cli.core.command_resolver import CommandReferenceDefect
+
+    missing_req = DevopsArgvReference(
+        path="docs/adr/0001.md",
+        line=10,
+        owner="adr",
+        tokens=("gh", "api", "--paginate"),
+    )
+    unknown_cmd = DevopsArgvReference(
+        path="docs/adr/0001.md",
+        line=11,
+        owner="adr",
+        tokens=("nosuchcommand",),
+    )
+
+    all_findings = describe_unresolved_references([missing_req, unknown_cmd])
+    assert len(all_findings) == 2
+
+    only_unknown = describe_unresolved_references(
+        [missing_req, unknown_cmd],
+        defects={CommandReferenceDefect.UNKNOWN_COMMAND},
+    )
+    assert len(only_unknown) == 1
+    assert "nosuchcommand" in only_unknown[0]
+    assert "gh api" not in only_unknown[0]
