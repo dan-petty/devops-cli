@@ -4,9 +4,14 @@
 
 - **A field on the entry, not a list of keys.** `SecretEntry.adopt` keeps the rule next to the source of the key. The two token keys set it; each other key keeps the default.
 - **Leave the key out, and let server-side apply remove it.** The push already treats a key that it owns and no longer writes as a removal, and it restarts the pod. So no `kubectl patch` step is needed after a push older than #9750.
-- **The skip warning names the cause.** A key with `adopt` false says that the push does not adopt the live value, in place of the text that the live Secret holds no value.
+- **The skip warning tells what happens to the live value.** The push removes a key that it owns alone, as `SecretPlan.changed` counts. It keeps a key that another field manager owns. The warning names the case. With no live value, it names only the empty keyring entry.
+- **A differing token key gets only the replace advice.** A delete of its keyring entry makes the next push remove the live value. So the stop names `devops k8s push-secrets --rotate` and warns against the delete. A differing key that adopts keeps the advice of the caller.
 - **The dry run follows the plan.** A key that never adopts and has no generator never writes its keyring entry, so the dry run lists no such write.
-- **The README commands name the step that stopped them.** Each cause has its own advice: a plan stop needs a fix of the cause, a push stop needs `rotate=--rotate`, and a stop at the last step names the tokens that stayed.
+- **The README commands name the step that stopped them.** Each cause has its own advice:
+  - A plan stop needs a fix of the cause. When only `DEVOPS_CLI_ARGOCD_TOKEN` differs, `rotate=--rotate` makes a new token and replaces the live value.
+  - A push stop needs `rotate=--rotate`.
+  - A stop at the last step names the other tokens that stayed.
+- **The guard reads the whole plan.** With `-q`, `grep` can stop before `printf` writes all of a long plan. With `pipefail`, the SIGPIPE status of `printf` then reads as no match, and the guard lets the plan through. The guard sends the output of `grep` to /dev/null instead.
 
 ## Rejected alternatives
 

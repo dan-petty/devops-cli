@@ -500,8 +500,8 @@ def test_the_token_keys_of_the_mcp_server_never_adopt_a_live_value(
         backend.writes,
         [sorted(item["data"]) for item in cluster.applied_items()],
         cluster.commands("kubectl", "rollout", "restart"),
-        "keyring argocd_mcp_token is empty, and the push does not adopt the live value"
-        in result.output,
+        "keyring argocd_mcp_token is empty, and the push does not adopt the live value, so it "
+        "removes that value" in " ".join(result.output.split()),
     ) == (
         0,
         {},
@@ -509,6 +509,81 @@ def test_the_token_keys_of_the_mcp_server_never_adopt_a_live_value(
         [["kubectl", "rollout", "restart", "deployment/mcp-server", "-n", "devops"]],
         True,
     )
+
+
+@pytest.mark.parametrize(
+    ("live", "warning"),
+    [
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN},
+            "devops/mcp-server DEVOPS_CLI_ARGOCD_TOKEN: keyring argocd_mcp_token is empty; "
+            "store it with `devops config set argocd.mcp_token`",
+            id="no-live-value",
+        ),
+        pytest.param(
+            {"DEVOPS_CLI_MCP_TOKEN": MCP_TOKEN, "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-0001"},
+            "devops/mcp-server DEVOPS_CLI_ARGOCD_TOKEN: keyring argocd_mcp_token is empty, and "
+            "the push does not adopt the live value; the value stays, because another field "
+            "manager owns the key; store it with `devops config set argocd.mcp_token`",
+            id="value-of-another-manager",
+        ),
+    ],
+)
+def test_the_skip_warning_of_a_token_key_tells_what_the_push_does_to_the_live_value(
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+    keyring_store: FakeKeyring,
+    live: dict[str, str],
+    warning: str,
+) -> None:
+    """The push removes only a key that it owns and no longer writes, so the warning of a token
+    key with no keyring value names a removal only then (#9778)."""
+    _install(monkeypatch, cluster, keyring_store, values={"mcp_token": MCP_TOKEN})
+    cluster.add_secret("devops", "mcp-server", live)
+    cluster.workloads = {("devops", "deployment/mcp-server")}
+
+    result = _push("--only", "devops/mcp-server", "--plan")
+
+    output = " ".join(result.output.split())
+    assert (result.exit_code, warning in output, "removes" in output) == (0, True, False)
+
+
+def test_a_differing_token_key_gets_no_advice_to_delete_its_keyring_entry(
+    cluster: FakeCluster, monkeypatch: pytest.MonkeyPatch, keyring_store: FakeKeyring
+) -> None:
+    """A delete of the keyring entry of a key that never adopts makes the next push remove the
+    live value, so the stop names only the replace for that key (#9778)."""
+    backend = _install(
+        monkeypatch,
+        cluster,
+        keyring_store,
+        values={"mcp_token": MCP_TOKEN, "argocd_mcp_token": "argocd-keyring-0001"},
+    )
+    cluster.add_secret(
+        "devops",
+        "mcp-server",
+        {
+            "DEVOPS_CLI_MCP_TOKEN": "mcp-live-other-0001",
+            "DEVOPS_CLI_ARGOCD_TOKEN": "argocd-live-other-0001",
+        },
+        manager="devops-cli",
+    )
+
+    result = _push("--only", "devops/mcp-server")
+
+    output = " ".join(result.output.split())
+    assert (
+        result.exit_code,
+        "Live values differ from the keyring: devops/mcp-server DEVOPS_CLI_MCP_TOKEN. Rerun "
+        "with --rotate to replace them with the keyring's, or delete the keyring entry to adopt "
+        "the live value." in output,
+        "Live values differ from the keyring, and the push never adopts them: devops/mcp-server "
+        "DEVOPS_CLI_ARGOCD_TOKEN. Replace them with the keyring's with `devops k8s push-secrets "
+        "--rotate`. Do not delete their keyring entries: the push does not adopt these live "
+        "values, so it then removes them." in output,
+        backend.writes,
+        cluster.applies(),
+    ) == (1, True, True, {}, [])
 
 
 def test_a_generated_value_is_stored_in_the_keyring_before_the_apply(

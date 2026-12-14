@@ -677,11 +677,11 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The bearer token of the MCP server, which refuses to start without it. The pod reads the
     # token at start, so a change restarts it. The server accepts one token, so the keys of the
     # stage and implement clients in Secret devops/devops-cli read the same keyring entry.
-    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750), never
-    # from `argocd.token` or `grafana.token`: those give the admin access of the person who runs
-    # the push, and each client of /planning/mcp acts with the tokens of the pod. Without
-    # `grafana.mcp_token` the pod reads Grafana as the anonymous user. The two token keys never
-    # adopt a live value: a push older than #9750 wrote the admin tokens there, and the next
+    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750). They
+    # never come from `argocd.token` or `grafana.token`, which give the admin access of the person
+    # who runs the push. Each client of /planning/mcp acts with the tokens of the pod. Without
+    # `grafana.mcp_token`, the pod reads Grafana as the anonymous user. The two token keys never
+    # adopt a live value, because a push older than #9750 wrote the admin tokens there. The next
     # push leaves an empty key out of the apply, so server-side apply removes it (#9778).
     ClusterSecret(
         namespace="devops",

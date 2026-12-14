@@ -91,6 +91,13 @@ ROTATE_HINT = (
     "the live value."
 )
 
+# What a person does about a differing live value of a key that never adopts: a delete of the
+# keyring entry makes the next push remove the live value (#9778).
+NO_ADOPT_HINT = (
+    "Replace them with the keyring's with `devops k8s push-secrets --rotate`. Do not delete their "
+    "keyring entries: the push does not adopt these live values, so it then removes them."
+)
+
 
 @dataclass(frozen=True)
 class PushOptions:
@@ -372,15 +379,30 @@ def _store_hint(source: PlainSource) -> str:
     return ""
 
 
-def _missing_hint(secret: ClusterSecret, entry: SecretEntry, reason: str) -> str:
+def _live_fate(entry: SecretEntry, live: LiveSecret | None) -> str:
+    """What the push does to the live value of a key that never adopts and that it skips: it
+    removes a key that it owns alone, as `SecretPlan.changed` counts, and keeps any other."""
+    if live is None or entry.key not in live.data:
+        return ""
+    if entry.key in live.owned_keys and entry.key not in live.foreign_keys:
+        return ", and the push does not adopt the live value, so it removes that value"
+    return (
+        ", and the push does not adopt the live value; the value stays, because another field "
+        "manager owns the key"
+    )
+
+
+def _missing_hint(
+    secret: ClusterSecret, entry: SecretEntry, reason: str, live: LiveSecret | None = None
+) -> str:
     """Why a value is missing, naming where it would come from."""
     source = entry.source
     if reason:
         return f"{secret.ref} {entry.key}: {reason}"
     if isinstance(source, KeyringSource) and not entry.adopt:
         return (
-            f"{secret.ref} {entry.key}: keyring {source.key} is empty, and the push does not "
-            f"adopt the live value{_store_hint(source)}"
+            f"{secret.ref} {entry.key}: keyring {source.key} is empty"
+            f"{_live_fate(entry, live)}{_store_hint(source)}"
         )
     if isinstance(source, KeyringSource):
         adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
@@ -470,7 +492,7 @@ def _plan_entry(
     if adopted is None and entry.generator is not None:
         adopted, state, origin = entry.generator.generate(), EntryState.GENERATED, "generated"
     if adopted is None:
-        return _absent(entry, _missing_hint(secret, entry, reason))
+        return _absent(entry, _missing_hint(secret, entry, reason, live))
     planned = _compare(secret, entry, adopted, live_value, rotate, origin=origin)
     if planned.state in BLOCKING_STATES:
         return planned
@@ -526,17 +548,25 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
 
 
 def describe_problems(plan: PushPlan) -> str:
-    """One message naming every missing source and every differing live value, with the action
-    that the caller of the push gave for a differing value."""
+    """One message naming every missing source and every differing live value. A differing key
+    that adopts gets the action that the caller of the push gave; a key that never adopts gets
+    only the replace, because a delete of its keyring entry removes the live value."""
     problems = plan.problems()
-    differs = [entry.problem for entry in problems if entry.state is EntryState.DIFFERS]
+    differs = [entry for entry in problems if entry.state is EntryState.DIFFERS]
+    adopting = [entry.problem for entry in differs if entry.entry.adopt]
+    never_adopting = [entry.problem for entry in differs if not entry.entry.adopt]
     others = [entry.problem for entry in problems if entry.state is not EntryState.DIFFERS]
     parts = []
     if others:
         parts.append("Missing or invalid sources: " + "; ".join(others) + ".")
-    if differs:
+    if adopting:
         parts.append(
-            f"Live values differ from the keyring: {', '.join(differs)}. {plan.differs_hint}"
+            f"Live values differ from the keyring: {', '.join(adopting)}. {plan.differs_hint}"
+        )
+    if never_adopting:
+        parts.append(
+            "Live values differ from the keyring, and the push never adopts them: "
+            f"{', '.join(never_adopting)}. {NO_ADOPT_HINT}"
         )
     return " ".join(parts)
 
@@ -800,8 +830,6 @@ def _plan_reads(requests: _RequestPlan, secret: ClusterSecret, present: tuple[st
         match entry.source:
             case KeyringSource(key=key):
                 requests.keyring("read", key, present)
-                if not entry.adopt:
-                    continue
                 adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
                 requests.kubectl(
                     _secret_args(adopt.namespace, adopt.name),
