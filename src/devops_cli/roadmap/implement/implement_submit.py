@@ -682,8 +682,7 @@ def implement_unit(
     """The runner unit of the implement Job `name` of item `number` of `repo`: the args, the
     row of the size ladder for the implement Job (`runner_size`), the deadline of
     `roadmap.implement`, the labels `label` of the repository and of the item, and the annotations
-    of the progress time `now`, the branch and the
-    clone `source`.
+    of the progress time `now`, the branch and the clone `source`.
     Pure: `_create` and the probe of the Job creates both build the Job from it (#9493)."""
     ref = RepoRef(repo)
     return RunnerUnit(

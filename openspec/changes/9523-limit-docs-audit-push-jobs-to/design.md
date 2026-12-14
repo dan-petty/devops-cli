@@ -77,12 +77,12 @@ Why not delete and recreate on a 409: `WebhookCommit` holds no `timestamp`
 the Job creation time. It would need a new field, a delete and a create, and a race between them.
 The issue's refine leaves that step out.
 
-### Decision 4: Keep `RUNNER_SIZES[0]`
+### Decision 4: Keep the row of the docs-audit Job
 
-`docs_audit_unit` uses `RUNNER_SIZES[0]` (`src/devops_cli/roadmap/steps/docs_audit.py:212`), the
-one row of 4 CPU and 16Gi (`src/devops_cli/roadmap/implement/implement_size.py:59-64`). The
-issue's second option is a smaller row. The count limit is the fix; a smaller row removes neither
-the parallel runs nor the publish race, and the issue gives no measurement for it.
+`docs_audit_unit` uses `runner_size(ServiceRow.DOCS_AUDIT)` (`src/devops_cli/roadmap/steps/docs_audit.py`),
+the row of 3 CPU and 6Gi that #9813 sets from a 7-day measurement
+(`src/devops_cli/roadmap/implement/implement_size.py`). The issue's second option is a smaller row.
+The count limit is the fix; a smaller row removes neither the parallel runs nor the publish race.
 
 ## Rejected alternatives
 
@@ -103,10 +103,10 @@ the parallel runs nor the publish race, and the issue gives no measurement for i
 - **Delete a finished Job and create a new one on a 409.** It needs the commit time of the push.
   `WebhookCommit` has no `timestamp` (`src/devops_cli/models/webhooks.py:133-141`). It adds a
   delete, a create and a race.
-- **Use a smaller runner size.** `RUNNER_SIZES` holds one row
-  (`src/devops_cli/roadmap/implement/implement_size.py:59-64`). A smaller row lowers the request
-  of each Job, but it leaves the parallel runs and the mode `on` publish race. The issue gives no
-  measurement for a smaller row.
+- **Use a smaller runner size.** The docs-audit Job already has its own row (#9813,
+  `src/devops_cli/roadmap/implement/implement_size.py`). A smaller row lowers the request of each
+  Job, but it leaves the parallel runs and the mode `on` publish race. The issue gives no
+  measurement for a row below it.
 - **Keep a probe-only `head` parameter.** It lets a caller set the name, so the name no longer
   depends on the repository alone. The probe names its unit with `PROBE_KEY` instead, as the stage
   and implement probes do (`src/devops_cli/roadmap/job_probe.py:108`, `:171`).

@@ -13,10 +13,9 @@ MIB = 1024**2
 GIB = 1024**3
 # The ladder, the largest row first: the row of the implement Job, then the row of each job type
 # that a 7-day measurement sizes (#9813).
-LADDER = [("4", "16Gi"), ("4", "10Gi"), ("3", "6Gi"), ("1", "512Mi")]
+LADDER = [("4", "16Gi"), ("3", "6Gi"), ("1", "512Mi")]
 # The row of each job type that has its own row. A job type that is not here gets the first row.
 OWN_ROWS = {
-    ServiceRow.FIX_CHECKS: ("4", "10Gi"),
     ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
     ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
 }
@@ -29,14 +28,16 @@ def _bytes(quantity: str) -> int:
     raise AssertionError(quantity)
 
 
-def test_the_table_is_the_ladder_of_four_rows_largest_first() -> None:
+def test_the_table_is_the_ladder_of_three_rows_largest_first() -> None:
     """The row of the implement Job stays at 4 CPUs and 16Gi: only a run that the kernel killed at
-    11Gi shows what a run needs. A job type with a measurement has a smaller row (#9813)."""
+    11Gi shows what a run needs. The fix-checks Job runs the same checks and keeps it. The
+    docs-audit and fix-conflict Jobs have a smaller row from a measurement (#9813)."""
     assert [(row.cpu, row.memory) for row in RUNNER_SIZES] == LADDER
 
 
 def test_each_job_type_gets_its_row_and_a_job_type_with_no_measurement_gets_the_first() -> None:
-    """The implement, infra-plan and infra-apply Jobs have no measurement of their own."""
+    """The implement and fix-checks Jobs need the first row, and infra-plan and infra-apply had no
+    pod in 7 days."""
     assert {row: (runner_size(row).cpu, runner_size(row).memory) for row in ServiceRow} == {
         row: OWN_ROWS.get(row, LADDER[0]) for row in ServiceRow
     }

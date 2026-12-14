@@ -3,12 +3,13 @@
 
 A row gives a `RunnerUnit`: the row, the repository and the item, the args of the command, the
 size of the pod, the name, the deadline, and its own labels and annotations. The seam builds the
-Job with `build_job`: the runner image of the template, the args only, the row of `RUNNER_SIZES`
-of the unit (`runner_size`) with a memory limit equal to its memory request (#7422), a GitHub token
+Job with `build_job`: the runner image of the template, the args only, the row of `RUNNER_SIZES` of
+the unit (`runner_size`) with a memory limit equal to its memory request (#7422), a GitHub token
 for the one repository, and the labels of ADR 0022 with the component `roadmap-<row>`. The
-admission policy `roadmap-service-jobs` admits that Job. Only the implement Job carries the label `implement-repo`, so the implement lock counts no Job of another
-row. The Job of another row sends its telemetry as `roadmap-<row>`. A `WorkflowLauncher` takes
-this place after the engine step (#4566).
+admission policy `roadmap-service-jobs` admits that Job. Only the implement Job carries the label
+`implement-repo`, so the implement lock counts no Job of another row. The Job of another row sends
+its telemetry as `roadmap-<row>`. A `WorkflowLauncher` takes this place after the engine step
+(#4566).
 
 **The model limit.** The implement, stage and fix-checks Jobs each run a model. At most
 `roadmap.model_jobs` of them run at once in the cluster, for every repository together

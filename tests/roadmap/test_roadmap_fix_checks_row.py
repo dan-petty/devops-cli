@@ -230,7 +230,7 @@ def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_r
     kube: FakeCluster,
 ) -> None:
     """The probe of the Job creates sends `runner_job`, so `launch` must create that Job. The
-    fix-checks Job has its row of 10Gi, with each limit equal to its request (#7422, #9813)."""
+    fix-checks Job has the large row, with each limit equal to its request (#7422)."""
     unit = fix_unit(REPO, DUE, attempt=1, confirm=False, suspend=False, now=NOW)
 
     launch(ClusterJobs(), unit)
@@ -243,8 +243,8 @@ def test_launch_creates_the_job_of_runner_job_with_a_memory_limit_equal_to_its_r
         resources["limits"]["memory"],
     ) == (
         runner_job(cronjob_template(RUNNER_TEMPLATE), unit)["spec"],
-        "10Gi",
-        "10Gi",
+        "16Gi",
+        "16Gi",
     )
 
 

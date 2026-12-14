@@ -131,12 +131,12 @@ def test_every_job_type_that_the_code_sends_is_admitted() -> None:
 
 
 def test_each_unit_carries_the_row_of_its_job_type() -> None:
-    """The docs-audit, fix-checks and fix-conflict Jobs have their own smaller rows, and the other
-    Jobs keep the first row (#9813)."""
+    """The docs-audit and fix-conflict Jobs have their own smaller rows, and the other Jobs keep the
+    first row (#9813)."""
     units = probe_units(_settings(), NOW)
     assert {row: (unit.size.cpu, unit.size.memory) for row, unit in units.items()} == {
         ServiceRow.IMPLEMENT: ("4", "16Gi"),
-        ServiceRow.FIX_CHECKS: ("4", "10Gi"),
+        ServiceRow.FIX_CHECKS: ("4", "16Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
         ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
         ServiceRow.INFRA_PLAN: ("4", "16Gi"),
@@ -170,3 +170,10 @@ def test_the_policy_refuses_a_worker_count_that_differs_from_the_cpu_limit(row: 
         if entry["name"] == WORKERS_VARIABLE:
             entry["value"] = "7"
     assert _admits(job) is False
+
+
+def test_the_policy_refuses_4_cpu_with_10gi() -> None:
+    """The fix-checks Job keeps the first row: over 30 days 1 of 38 pods reached 14,572 MiB, which
+    a limit of 10Gi would kill (#9813)."""
+    job = next(iter(_jobs().values()))
+    assert (_admits(_sized(job, "4", "16Gi")), _admits(_sized(job, "4", "10Gi"))) == (True, False)

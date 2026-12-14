@@ -6,13 +6,16 @@ run, and a plan of few files does not lead to a smaller run. A measured run of t
 with 2 workers needed 9.7 GiB at 75 % of the suite and still grew, so a row with 2 CPUs and 5Gi is
 too small for it, and 2 workers need no less memory than 4. Only the row of 4 CPUs and 16Gi (the top
 of the 12 to 16 GiB that the owner set in #8488) clears a run that the kernel killed at 11Gi. So the
-implement Job, and each job type with no measurement of its own, keep that row.
+implement Job keeps that row. The fix-checks Job runs the same checks and keeps it too: over 30
+days 1 of 38 fix-checks pods reached 14,572 MiB. The infra-plan and infra-apply Jobs had no pod in
+7 days, so no measurement shows that they need less.
 
-The other job types do not run a whole suite. The owner decided (2026-12-14) to size each job type
-by its measurement: the request is the peak of 7 days plus 50 %, the limit equals the request, and
-16 GiB stays only where the peak needs it. A request of 12 to 16 GiB for a Job that uses 1 GiB held
-the memory of the node, so the branch gate queued behind it (#9756). So the ladder has one row for
-each job type that a measurement sizes, and `runner_size` gives the row of a job type.
+The docs-audit and fix-conflict Jobs do not run a whole suite. The owner decided (2026-12-14) to
+size each job type by its measurement: the request is the peak of 7 days plus 50 %, the limit
+equals the request, and 16 GiB stays only where the peak needs it. A request of 16 GiB for a Job
+that uses 1 GiB held the memory of the node, so the branch gate queued behind it (#9756). So the
+ladder has one row for each job type that a measurement sizes, and `runner_size` gives the row of
+a job type.
 
 The CPU of the row is the request, the limit and the worker count of `pytest-xdist`, which counts
 the CPUs of the node and not of the pod (#2806). The memory of the row is the request and the limit
@@ -63,15 +66,19 @@ class RunnerSize:
 
 MIB: Final[int] = 1024**2
 
-# The row of the implement Job, and of each job type with no measurement of its own. The peak is
-# the working set of the container `agent` in the implement Job pods that the kernel killed at the
-# old row of 11Gi (11,264 MiB): over 7 days they reached 11,217 MiB (99.6 % of that limit), so a
-# run needs more than that (#8488). A complete run that did not die peaked at 8.80 GB (#8213), the
-# wrong baseline, because a run that ends is not a run that needs the most. The peak of 11,217 MiB
-# is 68.5 % of 16Gi, below the 80 % room of T1 in docs/guidelines/kubernetes.md. A run with 2
-# workers and 12 GiB reached 9.7 GiB of anonymous and kernel memory at 75 % of the suite and was
-# still growing, so a smaller row has no run that ends. The 7 days to 2026-12-14 show a highest
-# working set of 15,438 MiB over 97 implement pods, with no kernel kill, so 16Gi stays (#9813).
+# The row of the implement Job, of the fix-checks Job and of each job type with no measurement of
+# its own. The sample is the working set of the container `agent` in the implement Job pods that
+# the kernel killed at the old row of 11Gi (11,264 MiB): over 7 days they reached 11,217 MiB
+# (99.6 % of that limit), so a run needs more than that (#8488). A complete run that did not die
+# peaked at 8.80 GB (#8213), the wrong baseline, because a run that ends is not a run that needs
+# the most. A run with 2 workers and 12 GiB reached 9.7 GiB of anonymous and kernel memory at 75 %
+# of the suite and was still growing, so a smaller row has no run that ends.
+# Known exception to T1 (docs/guidelines/kubernetes.md): the 7 days to 2026-12-14 show a highest
+# working set of 15,438 MiB over 97 implement pods, which is 94 % of 16Gi and above the 80 % room.
+# T1 is not met for this row. The row stays because no kernel kill happened in those 7 days, and
+# 16Gi is the top of the 12 to 16 GiB range that the owner set in #8488. A size above 16Gi needs a
+# check of the capacity of the nodes, so it has its own issue. `peak_bytes` keeps the 11,217 MiB of
+# the sample that it names, because the test of the 80 % room has no exception to give (#9813).
 _LARGE: Final[RunnerSize] = RunnerSize(
     cpu="4",
     memory="16Gi",
@@ -81,13 +88,8 @@ _LARGE: Final[RunnerSize] = RunnerSize(
 # The rows below come from the 7 days to 2026-12-14: the highest working set of the container
 # `agent` over the pods of the job type, from the cadvisor series of the cluster (#9813). Each
 # memory is the peak plus 50 %, rounded up to a whole GiB, or to 512 MiB under 1 GiB. The fix-checks
-# Job runs the checks of the repository, so it keeps 4 CPUs: its highest 1-minute rate was 3.92.
-_FIX_CHECKS: Final[RunnerSize] = RunnerSize(
-    cpu="4",
-    memory="10Gi",
-    sample="the fix-checks Job pods of 7 days, 9 pods, up to 6,166 MiB (#9813)",
-    peak_bytes=6166 * MIB,
-)
+# Job keeps the first row: its 7-day peak was 6,166 MiB over 9 pods, but over 30 days 1 of 38 pods
+# reached 14,572 MiB, which 10Gi would kill. It gets its own row after a longer sample.
 # The docs-audit Job runs a model and reads documents. Its highest 1-minute CPU rate was 1.62.
 _DOCS_AUDIT: Final[RunnerSize] = RunnerSize(
     cpu="3",
@@ -96,7 +98,9 @@ _DOCS_AUDIT: Final[RunnerSize] = RunnerSize(
     peak_bytes=3748 * MIB,
 )
 # The fix-conflict Job settles a rebase with `uv lock` and a model. Its highest 5-minute CPU rate
-# was 0.03, so 1 CPU is the smallest row that the worker count accepts.
+# was 0.03, so 1 CPU is the smallest row that the worker count accepts. The sample is thin (7 pods),
+# and the row leaves 185 MiB over the peak. `prepare` and `publish` carry a 2Gi limit above their
+# request, so for this row the claim that no pod takes memory from another is weaker.
 _FIX_CONFLICT: Final[RunnerSize] = RunnerSize(
     cpu="1",
     memory="512Mi",
@@ -105,10 +109,9 @@ _FIX_CONFLICT: Final[RunnerSize] = RunnerSize(
 )
 
 # The ladder, the largest row first. The first row is the default of `runner_size`.
-RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (_LARGE, _FIX_CHECKS, _DOCS_AUDIT, _FIX_CONFLICT)
+RUNNER_SIZES: Final[tuple[RunnerSize, ...]] = (_LARGE, _DOCS_AUDIT, _FIX_CONFLICT)
 
 _OWN_ROWS: Final[dict[ServiceRow, RunnerSize]] = {
-    ServiceRow.FIX_CHECKS: _FIX_CHECKS,
     ServiceRow.DOCS_AUDIT: _DOCS_AUDIT,
     ServiceRow.FIX_CONFLICT: _FIX_CONFLICT,
 }

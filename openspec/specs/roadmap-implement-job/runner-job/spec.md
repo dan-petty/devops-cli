@@ -191,7 +191,7 @@ The Service SHALL give the container `agent` of a runner Job the row of its job 
 
 #### Scenario: A Job of each job type
 - **WHEN** the Service builds the Job of each of the job types that run in a runner Job
-- **THEN** the implement, infra-plan and infra-apply Jobs request and limit 4 CPU and 16Gi, the fix-checks Job 4 CPU and 10Gi, the docs-audit Job 3 CPU and 6Gi, and the fix-conflict Job 1 CPU and 512Mi
+- **THEN** the implement, fix-checks, infra-plan and infra-apply Jobs request and limit 4 CPU and 16Gi, the docs-audit Job 3 CPU and 6Gi, and the fix-conflict Job 1 CPU and 512Mi
 
 #### Scenario: The row
 - **WHEN** a test reads the resources of the row of the table
@@ -334,3 +334,7 @@ The policy `roadmap-service-jobs` SHALL admit the CPU and the memory of `agent` 
 #### Scenario: A size that is not on the ladder
 - **WHEN** a test evaluates the size rule for every pair of 5 CPU values and 10 memory values
 - **THEN** the rule admits exactly the pairs of the rows of the ladder
+
+#### Scenario: The size that a 30-day peak rules out
+- **WHEN** a test evaluates the size rule for 4 CPU with 10Gi
+- **THEN** the rule refuses it, because 1 of 38 fix-checks pods reached 14,572 MiB over 30 days
