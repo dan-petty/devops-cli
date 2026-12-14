@@ -49,7 +49,11 @@ from devops_cli.github.issue_answer import (
     answers_request,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.rate_limiter import (
+    _extract_graphql_ratelimit_json,
+    identity_rate_limiter,
+    run_gh,
+)
 from devops_cli.github.repo_ref import RepoRef
 
 if TYPE_CHECKING:
@@ -1259,6 +1263,7 @@ class GitHubClient:
                 f"GitHub's answer to POST {path} is no GraphQL object: {type(answer).__name__}",
                 details={"path": path},
             )
+        _extract_graphql_ratelimit_json(answer, identity_rate_limiter(self._session.identity.key))
         return answer
 
 

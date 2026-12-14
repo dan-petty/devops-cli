@@ -299,8 +299,8 @@ An unknown-option error SHALL exclude `--help` and `-h` from `Possible options`.
 `UsageErrorRecord`, the usage ledger JSONL entry, and the `cli_usage_error` log record (`usage.hinted`) SHALL include a boolean `hinted` field that is `true` when an extra hint line matched and `false` otherwise.
 
 #### Scenario: Telemetry records hinted status accurately
-- **WHEN** `devops pr merge 1` *(example)* fails with a hint and `devops gh prr list` *(example)* fails without an extra hint
-- **THEN** the ledger record and `usage.hinted` log attribute are `true` for `pr merge` and `false` for `gh prr`
+- **WHEN** `devops roadmap show 1` *(example)* fails with a hint and `devops gh prr list` *(example)* fails without an extra hint
+- **THEN** the ledger record and `usage.hinted` log attribute are `true` for `roadmap show` and `false` for `gh prr`
 
 ### Requirement: Usage errors flush metric exports before exit code 2
 When `record_usage_error` records a usage error to `devops_cli_usage_error_total`, the CLI SHALL flush the active tracer metrics (`flush_tracer()`) before returning control so that root-level and subcommand usage errors export `devops_cli_usage_error_total` with labels `kind`, `command_path`, and `caller` prior to exiting with code 2, without shutting down the `MeterProvider`.
@@ -438,30 +438,6 @@ The record of a failed command SHALL have the level INFO when the command report
 #### Scenario: An exception that no command handles
 - **WHEN** a command raises a `ValueError` that no code handles
 - **THEN** one ERROR record holds the `cli.exit_code` `1`, the `error.type` `ValueError` and the traceback of the error
-
-### Requirement: A usage error prints one hint line for a known wrong command or flag
-When a CLI command fails with a Click usage error that matches an entry in `usage_hints.yaml`, or matches another command path by exact word or hyphen/underscore split across the command tree, the CLI SHALL print one hint line after Click's error box, run no command, and still exit with code 2.
-
-#### Scenario: By-design command removal shows policy hint
-- **WHEN** a user runs `devops pr merge 1` *(example)* or `devops gh pr merge 1` *(example)*
-- **THEN** the CLI exits with code 2, prints Click's error box, and prints one hint line stating that only a person merges a pull request
-
-#### Scenario: Known command synonyms suggest the real command
-- **WHEN** a user runs `devops roadmap show 1` *(example)* or `devops pr show 1` *(example)*
-- **THEN** the CLI exits with code 2 and prints a hint naming `devops roadmap explain <n>` or `devops pr view <n>` respectively
-
-#### Scenario: External tool commands point to both tools
-- **WHEN** a user runs `devops openspec validate` or `devops openspec list`
-- **THEN** the CLI exits with code 2 and prints a hint naming the OpenSpec CLI command
-
-#### Scenario: Interim gh flags point to devops gh api endpoints
-- **WHEN** a user runs `devops gh issue view 1 --json number` or `devops pr comment 1`
-- **THEN** the CLI exits with code 2 and prints the corresponding `devops gh api` command hint
-
-#### Scenario: Cross-group lookup resolves split words without prefix matching
-- **WHEN** a user runs `devops ai cost-report` *(example)*
-- **THEN** the CLI prints `Did you mean: devops ai cost report` and exits with code 2
-- **AND** a partial prefix such as `devops ai repo` *(example)* does not emit a cross-group hint
 
 ### Requirement: A pool worker and a helper thread keep the trace context
 A span that a pool worker or a helper thread of `src/devops_cli` opens SHALL be a child of the span that was current on the thread that started the work. A pool SHALL be a `ContextPropagatingThreadPoolExecutor`, and a thread SHALL pass `context=`. A plain `ThreadPoolExecutor` SHALL fail the Ruff rule `TID251`, unless its line carries `# noqa: TID251`.
@@ -705,3 +681,23 @@ The pass-through path of `devops pr checks` (`--json`, `-q`, `-t`) SHALL raise `
 #### Scenario: Verdicts record status verdict and read errors stay status error
 - **WHEN** `uv run pytest -n 4 tests/commands/test_pr_verdict_exits.py` runs
 - **THEN** pending/failed/no-checks-reported pass-through runs and non-read-failure readiness blockers record `status="verdict"` on `devops_cli_command_total`, while auth/read failures record `status="error"`
+
+### Requirement: A usage error prints one hint line for a known wrong command or option
+When a CLI command fails with a Click usage error that matches an entry in `usage_hints.yaml`, or matches another command path by exact word or hyphen/underscore split across the command tree, the CLI SHALL print one hint line after Click's error box, run no command, and still exit with code 2.
+
+#### Scenario: Known command synonyms suggest the real command
+- **WHEN** a user runs `devops roadmap show 1` *(example)* or `devops pr show 1` *(example)*
+- **THEN** the CLI exits with code 2 and prints a hint naming `devops roadmap explain <n>` or `devops pr view <n>` respectively
+
+#### Scenario: External tool commands point to both tools
+- **WHEN** a user runs `devops openspec validate` or `devops openspec list`
+- **THEN** the CLI exits with code 2 and prints a hint naming the OpenSpec CLI command
+
+#### Scenario: Interim gh flags point to devops gh api endpoints
+- **WHEN** a user runs `devops gh issue view 1 --json number` or `devops pr comment 1`
+- **THEN** the CLI exits with code 2 and prints the corresponding `devops gh api` command hint
+
+#### Scenario: Cross-group lookup resolves split words without prefix matching
+- **WHEN** a user runs `devops ai cost-report` *(example)*
+- **THEN** the CLI prints `Did you mean: devops ai cost report` and exits with code 2
+- **AND** a partial prefix such as `devops ai repo` *(example)* does not emit a cross-group hint

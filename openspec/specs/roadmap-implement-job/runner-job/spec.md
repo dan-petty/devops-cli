@@ -187,11 +187,11 @@ The Service SHALL give the container `agent` of a runner Job the row of its job 
 
 #### Scenario: A plan with few files and a plan with many
 - **WHEN** a round creates an implement Job for a plan whose tasks name 3 files, and another round creates one for a plan whose tasks name 12 files
-- **THEN** each Job requests and limits 4 CPU and 16Gi, and each keeps the `ephemeral-storage` of the template
+- **THEN** each Job requests and limits 4 CPU and 23Gi, and each keeps the `ephemeral-storage` of the template
 
 #### Scenario: A Job of each job type
 - **WHEN** the Service builds the Job of each of the job types that run in a runner Job
-- **THEN** the implement, fix-checks, infra-plan and infra-apply Jobs request and limit 4 CPU and 16Gi, the docs-audit Job 3 CPU and 6Gi, and the fix-conflict Job 1 CPU and 512Mi
+- **THEN** the implement, fix-checks, infra-plan and infra-apply Jobs request and limit 4 CPU and 23Gi, the docs-audit Job 3 CPU and 6Gi, and the fix-conflict Job 1 CPU and 512Mi
 
 #### Scenario: The row
 - **WHEN** a test reads the resources of the row of the table
@@ -205,17 +205,15 @@ The Service SHALL set `PYTEST_XDIST_AUTO_NUM_WORKERS` of the Job to the CPU limi
 - **THEN** the CPU request, the CPU limit and the value of `PYTEST_XDIST_AUTO_NUM_WORKERS` are equal
 
 ### Requirement: The size table cites its measurements
-Each row of `RUNNER_SIZES` SHALL name the measured Job sample and its peak memory, and the peak SHALL be at most 80 % of the memory of the row, the room of T1 in the Kubernetes guideline. The first row is a known exception.
+Each row of `RUNNER_SIZES` SHALL name the measured Job sample and its peak memory, and the peak SHALL be at most 80 % of the memory of the row, the room of T1 in the Kubernetes guideline.
 
 #### Scenario: The rows
 - **WHEN** a test reads the table
 - **THEN** each row has a sample name and a peak, and its peak is at most 80 % of its memory
 
 #### Scenario: The first row is an exception to T1
-- **WHEN** the 7-day peak of the implement Job is read
-- **THEN** it is 15,438 MiB, which is 94 % of 16Gi, so T1 is not met for the first row
-- **AND** the recorded sample of the row is the 11,217 MiB of the pods that the kernel killed at 11Gi, which the test of the 80 % room accepts
-- **AND** issue #9828 covers a size above 16Gi
+- **WHEN** the 7-day peak of the implement Job is checked against the first row of `RUNNER_SIZES`
+- **THEN** it is 15,438 MiB, which is at most 80 % of 23Gi, so T1 is met for the first row with no exception
 
 ### Requirement: The Service clears the result when it records a Job
 The Service SHALL clear `implement.result` in the write that records a new Job of an item.
@@ -351,3 +349,10 @@ WorkflowTemplate `roadmap-implement` SHALL run `prepare`, `agent`, and `publish`
 #### Scenario: Manifest structure and secret split
 - **WHEN** `k8s/devops/workflowtemplate-roadmap-implement.yaml` is loaded and checked against `kubeconform`, `kube-linter`, and `argo-lint`
 - **THEN** all three checks pass, steps run in order `prepare` -> `agent` -> `publish`, `agent` holds only `devops-jobs-llm-key`, and `agent` omits the `state` volume mount
+
+### Requirement: Implement WorkflowTemplate agent memory
+The `agent` container of `WorkflowTemplate` `roadmap-implement` (`k8s/devops/workflowtemplate-roadmap-implement.yaml`) SHALL set a 23Gi memory request and a 23Gi memory limit.
+
+#### Scenario: Implement WorkflowTemplate memory equals 23Gi
+- **WHEN** a test reads `k8s/devops/workflowtemplate-roadmap-implement.yaml`
+- **THEN** the `agent` container sets both `requests.memory` and `limits.memory` to `23Gi`

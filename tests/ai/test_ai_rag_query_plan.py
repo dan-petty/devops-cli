@@ -60,7 +60,7 @@ def test_the_plan_holds_the_two_prefetches_the_fusion_and_no_score_threshold(
         [("dense", 100), ("bm25", 100)],
         {"text": QUERY, "model": "qdrant/bm25"},
         {"rrf": {"k": 61}},
-        3,
+        5,
         False,
         True,
         True,

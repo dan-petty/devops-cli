@@ -596,6 +596,10 @@ class TfErrorMessages:
         "An agent cannot run {action} on the tf/github stack {stack}: its agent access level is "
         "{level}, and {action} needs {needed}. Only a person configures {key}."
     )
+    agent_sensitive_read_refused: str = (
+        "An agent cannot run {detail}: only a person may read sensitive OpenTofu values "
+        "(AGENTS.md). Ask a person to run this command."
+    )
     agent_access_invalid: str = "Invalid {key} value {value!r}: expected plan or apply."
     core_budget_below_floor: str = (
         "Cannot run tf/github stack plan: GitHub core budget has {remaining} remaining, below the "

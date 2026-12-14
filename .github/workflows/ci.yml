@@ -74,7 +74,7 @@ jobs:
         id: devtools
         uses: ./.github/actions/devtools-commands
         with:
-          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint pint
+          commands: tofu osv-scanner trivy kube-linter kubeconform argo gitleaks actionlint pint sloth
 
       - name: Put the tools of the devtools image on PATH
         env:
@@ -140,7 +140,7 @@ jobs:
     name: OpenSpec
     runs-on: ubuntu-26.04
     container:
-      image: ghcr.io/dan-petty/devtools:1.14.5@sha256:a1918982b40beefba897880e90fdd721e2d47cb4551495cdd1bcef2e5ad85069
+      image: ghcr.io/dan-petty/devtools:1.14.6@sha256:8f2b9b77a59e6c3c9e4a6c79f4a269653688e8797036d4348d66618e92d61705
     timeout-minutes: 6
     permissions:
       contents: read
@@ -209,7 +209,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       contents: read
-    uses: dan-petty/github-workflows/.github/workflows/lint.yml@c9a3aa56805db9bae7261308e1bfd699bb599c67 # v0.19.1
+    uses: dan-petty/github-workflows/.github/workflows/lint.yml@f4e11a3acf0efb5bc2731961517617c5825c10c4 # v0.20.3
 
   # The test row runs in six shards on six runners (#3050, #7550). On one runner the suite took 355 s
   # to 528 s for the same tests, depending on the speed of the runner that GitHub gave: more than

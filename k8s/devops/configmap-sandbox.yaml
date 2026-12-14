@@ -299,11 +299,12 @@ data:
       # sets `on`.
       split:
         mode: plan
-      # Scheduled docs-audit and pages-health step modes (#5159): start in `plan`.
+      # Scheduled docs-audit stays in `plan` pending #10067 and #10068 (#5161).
       docs_audit:
         mode: plan
+      # Scheduled pages-health turned on after 2 passing plan runs (100% precision, #5161).
       pages_health:
-        mode: plan
+        mode: "on"
       # Scheduled usage-errors finding reconciler (#8887): starts in `plan`.
       usage_errors:
         mode: plan

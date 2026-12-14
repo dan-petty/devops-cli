@@ -1365,412 +1365,716 @@ serverFiles:
       # The four SLO groups of #4709: the render of the Sloth specs of
       # k8s/devops/monitoring/slos/, which hold the objective and the 28-day window of each SLO and
       # the four burn-rate rows of docs/guidelines/sre.md. A person changes a spec and renders the
-      # groups again with `uv run python src/devops_cli/prometheus/slo_rules.py
-      # k8s/devops/monitoring/slos k8s/devops/monitoring/prometheus-rules-values.yaml --write`,
+      # groups again with `uv run python -m devops_cli.prometheus.slo_render --write`,
       # and a file that is not the render is a defect. The render
       # replaces the text between the two markers and leaves the rest of the file as it is.
       # BEGIN slo-rules
-      - name: slo-llm-gateway-latency
+      - name: sloth-slo-sli-recordings-llm-gateway-latency
         rules:
         - record: slo:sli_error:ratio_rate5m
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[5m])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[5m])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[5m])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[30m])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[30m])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[30m])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1h])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1h])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[2h])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[2h])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[2h])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[6h])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[6h])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1d])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[1d])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
-          expr: (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[3d])))
-            / (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])))
+          expr: |
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])) - sum(increase(litellm_request_total_latency_metric_bucket{le="60.0"}[3d])))
+            /
+            (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])))
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
+            / ignoring (sloth_window)
+            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}[4w])
+          labels:
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-llm-gateway-latency
+        rules:
         - record: slo:objective:ratio
           expr: vector(0.95)
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
         - record: slo:error_budget:ratio
-          expr: vector(0.05)
+          expr: vector(1-0.95)
           labels:
-            service: llm-gateway
-            slo: latency
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
         - record: slo:time_period:days
           expr: vector(28)
           labels:
-            service: llm-gateway
-            slo: latency
-        - alert: LlmGatewayLatencyPage1h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1h{service="llm-gateway", slo="latency"} > (13.44 * 0.05)
-              and
-              slo:sli_error:ratio_rate5m{service="llm-gateway", slo="latency"} > (13.44 * 0.05)
-            )
-            and on () (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1h])) >= 20)
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}
           labels:
-            severity: critical
-        - alert: LlmGatewayLatencyPage6h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate6h{service="llm-gateway", slo="latency"} > (5.6 * 0.05)
-              and
-              slo:sli_error:ratio_rate30m{service="llm-gateway", slo="latency"} > (5.6 * 0.05)
-            )
-            and on () (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[6h])) >= 20)
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"}
           labels:
-            severity: critical
-        - alert: LlmGatewayLatencyTicket1d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1d{service="llm-gateway", slo="latency"} > (2.8 * 0.05)
-              and
-              slo:sli_error:ratio_rate2h{service="llm-gateway", slo="latency"} > (2.8 * 0.05)
-            )
-            and on () (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[1d])) >= 20)
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="llm-gateway-latency", sloth_service="llm-gateway",
+            sloth_slo="latency"}
           labels:
-            severity: warning
-        - alert: LlmGatewayLatencyTicket3d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate3d{service="llm-gateway", slo="latency"} > (0.93 * 0.05)
-              and
-              slo:sli_error:ratio_rate6h{service="llm-gateway", slo="latency"} > (0.93 * 0.05)
-            )
-            and on () (sum(increase(litellm_request_total_latency_metric_bucket{le="+Inf"}[3d])) >= 20)
+            sloth_id: llm-gateway-latency
+            sloth_service: llm-gateway
+            sloth_slo: latency
+        - record: sloth_slo_info
+          expr: vector(1)
           labels:
-            severity: warning
-      - name: slo-llm-gateway-requests
+            sloth_id: llm-gateway-latency
+            sloth_mode: cli-gen-prom
+            sloth_objective: '95'
+            sloth_service: llm-gateway
+            sloth_slo: latency
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-llm-gateway-latency
+        rules:
+        - alert: LlmGatewayLatency
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (13.44 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1h{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (13.44 * 0.05)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate30m{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (5.6000000000000005 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate6h{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (5.6000000000000005 * 0.05)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: page
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+        - alert: LlmGatewayLatency
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (2.8000000000000003 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (2.8000000000000003 * 0.05)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (0.9333333333333333 * 0.05)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="llm-gateway-latency", sloth_service="llm-gateway", sloth_slo="latency"} > (0.9333333333333333 * 0.05)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+      - name: sloth-slo-sli-recordings-llm-gateway-requests
         rules:
         - record: slo:sli_error:ratio_rate5m
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[5m])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[5m])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[5m])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[5m])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[30m])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[30m])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[30m])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[30m])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[1h])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[1h])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[1h])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[1h])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[2h])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[2h])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[2h])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[2h])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[6h])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[6h])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[6h])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[6h])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[1d])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[1d])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[1d])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[1d])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
-          expr: (sum(increase(litellm_proxy_failed_requests_metric_total[3d])) or vector(0)) / (sum(increase(litellm_proxy_total_requests_metric_total[3d])))
+          expr: |
+            (sum(increase(litellm_proxy_failed_requests_metric_total[3d])) or vector(0))
+            /
+            (sum(increase(litellm_proxy_total_requests_metric_total[3d])))
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
+            / ignoring (sloth_window)
+            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}[4w])
+          labels:
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-llm-gateway-requests
+        rules:
         - record: slo:objective:ratio
           expr: vector(0.995)
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
         - record: slo:error_budget:ratio
-          expr: vector(0.005)
+          expr: vector(1-0.995)
           labels:
-            service: llm-gateway
-            slo: requests
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
         - record: slo:time_period:days
           expr: vector(28)
           labels:
-            service: llm-gateway
-            slo: requests
-        - alert: LlmGatewayRequestsPage1h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1h{service="llm-gateway", slo="requests"} > (13.44 * 0.005)
-              and
-              slo:sli_error:ratio_rate5m{service="llm-gateway", slo="requests"} > (13.44 * 0.005)
-            )
-            and on () (sum(increase(litellm_proxy_total_requests_metric_total[1h])) >= 20)
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}
           labels:
-            severity: critical
-        - alert: LlmGatewayRequestsPage6h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate6h{service="llm-gateway", slo="requests"} > (5.6 * 0.005)
-              and
-              slo:sli_error:ratio_rate30m{service="llm-gateway", slo="requests"} > (5.6 * 0.005)
-            )
-            and on () (sum(increase(litellm_proxy_total_requests_metric_total[6h])) >= 20)
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"}
           labels:
-            severity: critical
-        - alert: LlmGatewayRequestsTicket1d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1d{service="llm-gateway", slo="requests"} > (2.8 * 0.005)
-              and
-              slo:sli_error:ratio_rate2h{service="llm-gateway", slo="requests"} > (2.8 * 0.005)
-            )
-            and on () (sum(increase(litellm_proxy_total_requests_metric_total[1d])) >= 20)
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="llm-gateway-requests", sloth_service="llm-gateway",
+            sloth_slo="requests"}
           labels:
-            severity: warning
-        - alert: LlmGatewayRequestsTicket3d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate3d{service="llm-gateway", slo="requests"} > (0.93 * 0.005)
-              and
-              slo:sli_error:ratio_rate6h{service="llm-gateway", slo="requests"} > (0.93 * 0.005)
-            )
-            and on () (sum(increase(litellm_proxy_total_requests_metric_total[3d])) >= 20)
+            sloth_id: llm-gateway-requests
+            sloth_service: llm-gateway
+            sloth_slo: requests
+        - record: sloth_slo_info
+          expr: vector(1)
           labels:
-            severity: warning
-      - name: slo-roadmap-service-rounds
+            sloth_id: llm-gateway-requests
+            sloth_mode: cli-gen-prom
+            sloth_objective: '99.5'
+            sloth_service: llm-gateway
+            sloth_slo: requests
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-llm-gateway-requests
+        rules:
+        - alert: LlmGatewayRequests
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate5m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (13.44 * 0.005)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1h{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (13.44 * 0.005)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate30m{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (5.6000000000000005 * 0.005)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate6h{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (5.6000000000000005 * 0.005)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: page
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+        - alert: LlmGatewayRequests
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (2.8000000000000003 * 0.005)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (2.8000000000000003 * 0.005)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (0.9333333333333333 * 0.005)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="llm-gateway-requests", sloth_service="llm-gateway", sloth_slo="requests"} > (0.9333333333333333 * 0.005)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+      - name: sloth-slo-sli-recordings-roadmap-service-rounds
         rules:
         - record: slo:sli_error:ratio_rate5m
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[5m]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[5m])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[5m])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[5m])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[30m]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[30m])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[30m])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[30m])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1h]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1h])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[2h]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[2h])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[2h])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[2h])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[6h]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[6h])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[6h])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[6h])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1d]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1d])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[1d])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1d])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
-          expr: (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[3d]))) / (sum by
-            (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[3d])))
+          expr: |
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result="error"}[3d])))
+            /
+            (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[3d])))
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
+            / ignoring (sloth_window)
+            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}[4w])
+          labels:
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-roadmap-service-rounds
+        rules:
         - record: slo:objective:ratio
           expr: vector(0.99)
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
         - record: slo:error_budget:ratio
-          expr: vector(0.01)
+          expr: vector(1-0.99)
           labels:
-            service: roadmap-service
-            slo: rounds
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
         - record: slo:time_period:days
           expr: vector(28)
           labels:
-            service: roadmap-service
-            slo: rounds
-        - alert: RoadmapServiceRoundsPage1h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1h{service="roadmap-service", slo="rounds"} > (13.44 * 0.01)
-              and
-              slo:sli_error:ratio_rate5m{service="roadmap-service", slo="rounds"} > (13.44 * 0.01)
-            )
-            and on (repo, row) (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1h])) >= 20)
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}
           labels:
-            severity: critical
-        - alert: RoadmapServiceRoundsPage6h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds"} > (5.6 * 0.01)
-              and
-              slo:sli_error:ratio_rate30m{service="roadmap-service", slo="rounds"} > (5.6 * 0.01)
-            )
-            and on (repo, row) (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[6h])) >= 20)
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"}
           labels:
-            severity: critical
-        - alert: RoadmapServiceRoundsTicket1d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1d{service="roadmap-service", slo="rounds"} > (2.8 * 0.01)
-              and
-              slo:sli_error:ratio_rate2h{service="roadmap-service", slo="rounds"} > (2.8 * 0.01)
-            )
-            and on (repo, row) (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[1d])) >= 20)
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service",
+            sloth_slo="rounds"}
           labels:
-            severity: warning
-        - alert: RoadmapServiceRoundsTicket3d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate3d{service="roadmap-service", slo="rounds"} > (0.93 * 0.01)
-              and
-              slo:sli_error:ratio_rate6h{service="roadmap-service", slo="rounds"} > (0.93 * 0.01)
-            )
-            and on (repo, row) (sum by (repo, row) (increase(devops_cli_service_jobs_total{result=~"success|error"}[3d])) >= 20)
+            sloth_id: roadmap-service-rounds
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+        - record: sloth_slo_info
+          expr: vector(1)
           labels:
-            severity: warning
-      - name: slo-runner-jobs-duration
+            sloth_id: roadmap-service-rounds
+            sloth_mode: cli-gen-prom
+            sloth_objective: '99'
+            sloth_service: roadmap-service
+            sloth_slo: rounds
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-roadmap-service-rounds
+        rules:
+        - alert: RoadmapServiceRounds
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate5m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (13.44 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1h{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (13.44 * 0.01)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate30m{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (5.6000000000000005 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate6h{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (5.6000000000000005 * 0.01)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: page
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+        - alert: RoadmapServiceRounds
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (2.8000000000000003 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (2.8000000000000003 * 0.01)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (0.9333333333333333 * 0.01)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="roadmap-service-rounds", sloth_service="roadmap-service", sloth_slo="rounds"} > (0.9333333333333333 * 0.01)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+      - name: sloth-slo-sli-recordings-runner-jobs-duration
         rules:
         - record: slo:sli_error:ratio_rate5m
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[5m])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 5m
         - record: slo:sli_error:ratio_rate30m
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[30m])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 30m
         - record: slo:sli_error:ratio_rate1h
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 1h
         - record: slo:sli_error:ratio_rate2h
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[2h])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 2h
         - record: slo:sli_error:ratio_rate6h
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 6h
         - record: slo:sli_error:ratio_rate1d
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 1d
         - record: slo:sli_error:ratio_rate3d
-          expr: (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))
-            - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])))
-            >= 3600) or vector(0)) / (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))
-            > 0))
+          expr: |
+            (count((max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) - on (job_name) max by (job_name) (last_over_time(kube_job_status_start_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d]))) >= 3600) or vector(0))
+            /
+            (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0))
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 3d
+        - record: slo:sli_error:ratio_rate4w
+          expr: |
+            sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
+            / ignoring (sloth_window)
+            count_over_time(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}[4w])
+          labels:
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_window: 4w
+      - name: sloth-slo-meta-recordings-runner-jobs-duration
+        rules:
         - record: slo:objective:ratio
           expr: vector(0.9)
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
         - record: slo:error_budget:ratio
-          expr: vector(0.1)
+          expr: vector(1-0.9)
           labels:
-            service: runner-jobs
-            slo: duration
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
         - record: slo:time_period:days
           expr: vector(28)
           labels:
-            service: runner-jobs
-            slo: duration
-        - alert: RunnerJobsDurationPage1h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1h{service="runner-jobs", slo="duration"} > (13.44 * 0.1)
-              and
-              slo:sli_error:ratio_rate5m{service="runner-jobs", slo="duration"} > (13.44 * 0.1)
-            )
-            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1h])) > 0) >= 20)
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+        - record: slo:current_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}
           labels:
-            severity: critical
-        - alert: RunnerJobsDurationPage6h
-          expr: |-
-            (
-              slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"} > (5.6 * 0.1)
-              and
-              slo:sli_error:ratio_rate30m{service="runner-jobs", slo="duration"} > (5.6 * 0.1)
-            )
-            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[6h])) > 0) >= 20)
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+        - record: slo:period_burn_rate:ratio
+          expr: |
+            slo:sli_error:ratio_rate4w{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}
+            / on(sloth_id, sloth_slo, sloth_service) group_left
+            slo:error_budget:ratio{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"}
           labels:
-            severity: critical
-        - alert: RunnerJobsDurationTicket1d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate1d{service="runner-jobs", slo="duration"} > (2.8 * 0.1)
-              and
-              slo:sli_error:ratio_rate2h{service="runner-jobs", slo="duration"} > (2.8 * 0.1)
-            )
-            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[1d])) > 0) >= 20)
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+        - record: slo:period_error_budget_remaining:ratio
+          expr: 1 - slo:period_burn_rate:ratio{sloth_id="runner-jobs-duration", sloth_service="runner-jobs",
+            sloth_slo="duration"}
           labels:
-            severity: warning
-        - alert: RunnerJobsDurationTicket3d
-          expr: |-
-            (
-              slo:sli_error:ratio_rate3d{service="runner-jobs", slo="duration"} > (0.93 * 0.1)
-              and
-              slo:sli_error:ratio_rate6h{service="runner-jobs", slo="duration"} > (0.93 * 0.1)
-            )
-            and on () (count(max by (job_name) (last_over_time(kube_job_status_completion_time{job_name=~"devops-cli-(implement|runner)-.+"}[3d])) > 0) >= 20)
+            sloth_id: runner-jobs-duration
+            sloth_service: runner-jobs
+            sloth_slo: duration
+        - record: sloth_slo_info
+          expr: vector(1)
           labels:
-            severity: warning
+            sloth_id: runner-jobs-duration
+            sloth_mode: cli-gen-prom
+            sloth_objective: '90'
+            sloth_service: runner-jobs
+            sloth_slo: duration
+            sloth_spec: prometheus/v1
+            sloth_version: v0.16.0
+      - name: sloth-slo-alerts-runner-jobs-duration
+        rules:
+        - alert: RunnerJobsDuration
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate5m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (13.44 * 0.1)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (13.44 * 0.1)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate30m{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (5.6000000000000005 * 0.1)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate6h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (5.6000000000000005 * 0.1)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: page
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (page) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
+        - alert: RunnerJobsDuration
+          expr: |
+            (
+                max(slo:sli_error:ratio_rate2h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (2.8000000000000003 * 0.1)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate1d{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (2.8000000000000003 * 0.1)) without (sloth_window)
+            )
+            or
+            (
+                max(slo:sli_error:ratio_rate6h{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (0.9333333333333333 * 0.1)) without (sloth_window)
+                and
+                max(slo:sli_error:ratio_rate3d{sloth_id="runner-jobs-duration", sloth_service="runner-jobs", sloth_slo="duration"} > (0.9333333333333333 * 0.1)) without (sloth_window)
+            )
+          labels:
+            sloth_severity: ticket
+          annotations:
+            summary: '{{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is over expected.'
+            title: (ticket) {{$labels.sloth_service}} {{$labels.sloth_slo}} SLO error budget burn rate is too
+              fast.
       # END slo-rules

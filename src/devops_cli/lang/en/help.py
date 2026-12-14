@@ -1348,6 +1348,14 @@ class PRCommandHelp:
     review_record_lens: str = "Review lens (persona name)."
     review_record_command: str = "Verification command run during the review (repeatable)."
     review_records_json: str = "Emit current-head and stale review records as JSON."
+    merge_match_head_commit: str = (
+        "Expected pull request head commit SHA (required; passed to gh pr merge)."
+    )
+    merge_review: str = (
+        "URL of the second-agent review comment on the pull request or a closed issue "
+        "(required for agent callers)."
+    )
+    merge_auto: str = "Enable GitHub auto-merge while required checks are pending."
     monitor: str = (
         "Monitor PR checks, Copilot review sessions, and unresolved threads until ready for merge."
     )
@@ -1901,6 +1909,18 @@ class RoadmapCommandHelp:
         "Without it, the step prints its plan and writes nothing."
     )
     step_grade_check_dry_run: str = "Make no network request and write nothing."
+    step_outcome_fit: str = (
+        "Run the weekly Phase B outcome fit across jobs holding 80% for 3 daily checks (#9117)."
+    )
+    step_outcome_fit_all: str = "Run outcome-fit for each repository listed in service.repos."
+    step_outcome_fit_loki_url: str = (
+        "Override the Loki base URL used to query grade snapshots and decision records."
+    )
+    step_outcome_fit_confirm: str = (
+        "Open a draft pull request with updated cuts and soft caps. Without it, the step prints "
+        "the report and opens no pull request."
+    )
+    step_outcome_fit_dry_run: str = "Make no network request and write nothing."
     step_inherit: str = "Raise priority of open blockers across blocked-by chains (#5510)."
     step_inherit_confirm: str = "Apply inherited priority labels and record marks."
     step_inherit_dry_run: str = "Make no write or network request and print planned raises."

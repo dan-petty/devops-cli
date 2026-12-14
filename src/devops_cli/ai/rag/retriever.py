@@ -23,6 +23,7 @@ from devops_cli.config.constants import (
     CONST_RAG_PREFETCH_LIMIT,
     CONST_RAG_RESULT_PAYLOAD_FIELDS,
     CONST_RAG_RRF_K,
+    CONST_RAG_RRF_TIE_MARGIN,
 )
 from devops_cli.config.defaults import DEFAULT_RAG_MAX_CHARS, DEFAULT_RAG_MAX_CHUNKS_PER_FILE
 from devops_cli.exceptions import DevOpsCLIError
@@ -337,9 +338,11 @@ class SemanticRetriever:
         the points of those document classes, both decided by Qdrant.
 
         `hybrid` asks Qdrant for dense and BM25 rankings fused by RRF, so exact symbol and
-        identifier matches are not lost to embedding smoothing. The results keep the fused order.
-        Set it to False for purely semantic retrieval. Qdrant gets `top_k` as its limit, and a
-        score threshold has no meaning for a fused score, so there is none.
+        identifier matches are not lost to embedding smoothing. A hybrid search asks Qdrant for
+        `top_k + CONST_RAG_RRF_TIE_MARGIN` hits and breaks equal-score ties stably by
+        `(file_path, start_line, id)` before cutting to `top_k` (#9662). Set `hybrid=False` for
+        purely semantic retrieval (`limit=top_k`). A score threshold has no meaning for a fused
+        score, so there is none.
 
         The RAG histogram times each stage, embedding the query, searching the collection and
         projecting the points, beside the whole query as `total`, so a slow query's time can be
@@ -378,7 +381,12 @@ class SemanticRetriever:
             search_span.set_attribute("rag.hybrid", hybrid)
 
             self._verify_collection_for_search()
-            fetch_limit = max(k, self.reranker.max_candidates) if self.reranker is not None else k
+            base_limit = k + CONST_RAG_RRF_TIE_MARGIN if hybrid else k
+            fetch_limit = (
+                max(base_limit, self.reranker.max_candidates)
+                if self.reranker is not None
+                else base_limit
+            )
             with _timed_stage("search"):
                 raw_results: list[dict[str, Any]] = self.qdrant.search_points(
                     self.collection,
@@ -393,6 +401,13 @@ class SemanticRetriever:
 
             with _timed_stage("ranking"):
                 results = _project_search_results(raw_results)
+                if hybrid:
+                    results = sorted(
+                        results,
+                        key=lambda r: (-r.score, r.chunk.file_path, r.chunk.start_line, r.chunk.id),
+                    )
+                    if self.reranker is None:
+                        results = results[:k]
 
             if self.reranker is not None and results:
                 rerank_start = time.perf_counter()

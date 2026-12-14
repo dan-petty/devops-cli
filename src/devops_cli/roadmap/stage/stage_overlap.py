@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
 from devops_cli.github.client import PullRequest
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
 from devops_cli.roadmap.commit_title import commit_scope, commit_type
 from devops_cli.roadmap.trust import TITLE_LEFT_OUT, is_trusted
 from devops_cli.security.sanitizer import mask_secrets
@@ -32,8 +33,10 @@ _PLAN_SCOPES: Final[frozenset[str]] = frozenset({"spec", "openspec"})
 # the login of that bot. GraphQL gives the login with no such end.
 _BOT_TYPE: Final[str] = "Bot"
 _BOT_SUFFIX: Final[str] = "[bot]"
+
 _OPEN_PULLS_QUERY: Final[str] = f"""
 query OpenPullRequests($owner: String!, $name: String!, $cursor: String) {{
+  {GRAPHQL_RATE_LIMIT_SELECTION}
   repository(owner: $owner, name: $name) {{
     pullRequests(states: OPEN, first: {PULL_PAGE_SIZE}, after: $cursor) {{
       nodes {{

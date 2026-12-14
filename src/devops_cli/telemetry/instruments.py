@@ -356,7 +356,33 @@ GITHUB_GRAPHQL_POINTS_TOTAL = Instrument(
     "devops_cli_github_graphql_points_total",
     InstrumentKind.COUNTER,
     "1",
-    "GraphQL points that GitHub reported each answer cost in its rateLimit field",
+    "GraphQL points that GitHub reported each answer cost in its rateLimit field, by row (#9216)",
+)
+GITHUB_PACE_WAIT_SECONDS = Instrument(
+    "devops_cli_github_pace_wait_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Seconds that GitHubRateLimiter.acquire slept to pace a GitHub request, by resource and row "
+    "(0 included; #9216)",
+)
+GITHUB_LEDGER_LOCK_WAIT_SECONDS = Instrument(
+    "devops_cli_github_ledger_lock_wait_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Seconds spent waiting to enter the GitHub quota ledger file lock, by operation and row (#9216)",
+)
+GITHUB_SESSION_REQUEST_SECONDS = Instrument(
+    "devops_cli_github_session_request_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Seconds that one SessionGitHubAPI HTTP request attempt took, by resource, method, and row (#9216)",
+)
+SERVICE_BUDGET_WAIT_SECONDS = Instrument(
+    "devops_cli_service_budget_wait_seconds",
+    InstrumentKind.HISTOGRAM,
+    "s",
+    "Seconds that RequestWindows.admit took to admit a GitHub request, including state writes, "
+    "by row (#9216)",
 )
 GITHUB_RATE_LIMIT_LIMIT = Instrument(
     "devops_cli_github_rate_limit_limit",
@@ -1175,6 +1201,10 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     GITHUB_REQUESTS_TOTAL,
     GITHUB_THROTTLE_WAIT,
     GITHUB_GRAPHQL_POINTS_TOTAL,
+    GITHUB_PACE_WAIT_SECONDS,
+    GITHUB_LEDGER_LOCK_WAIT_SECONDS,
+    GITHUB_SESSION_REQUEST_SECONDS,
+    SERVICE_BUDGET_WAIT_SECONDS,
     GITHUB_RATE_LIMIT_LIMIT,
     GITHUB_RATE_LIMIT_REMAINING,
     GITHUB_RATE_LIMIT_USED,
@@ -1413,11 +1443,14 @@ __all__ = [
     "EMBEDDING_CACHE_SIZE",
     "FINDINGS_TOTAL",
     "GITHUB_GRAPHQL_POINTS_TOTAL",
+    "GITHUB_LEDGER_LOCK_WAIT_SECONDS",
+    "GITHUB_PACE_WAIT_SECONDS",
     "GITHUB_RATE_LIMIT_LIMIT",
     "GITHUB_RATE_LIMIT_REMAINING",
     "GITHUB_RATE_LIMIT_RESET",
     "GITHUB_RATE_LIMIT_USED",
     "GITHUB_REQUESTS_TOTAL",
+    "GITHUB_SESSION_REQUEST_SECONDS",
     "GITHUB_THROTTLE_WAIT",
     "HELP_REQUESTS_TOTAL",
     "INFRA_DRIFT_HOSTS",
@@ -1492,6 +1525,7 @@ __all__ = [
     "ROADMAP_TOOL_CALLS_TOTAL",
     "ROADMAP_TOOL_CUTS_TOTAL",
     "ROADMAP_TOOL_LIMIT_HITS_TOTAL",
+    "SERVICE_BUDGET_WAIT_SECONDS",
     "SERVICE_SERIES_NAMES",
     "STORE_PENDING_UPLOADS",
     "SUBCOMMAND_DURATION",

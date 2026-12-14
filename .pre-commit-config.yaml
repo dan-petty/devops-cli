@@ -339,6 +339,15 @@ repos:
         pass_filenames: false
         stages: [manual]
 
+      - id: sloth-render
+        name: sloth-render (SLO Prometheus rules)
+        entry: env UV_MALWARE_CHECK=0 uv run --no-sync python -m devops_cli.prometheus.slo_render --write
+        language: unsupported
+        files: ^k8s/devops/monitoring/(slos/|prometheus-rules-values\.yaml$)
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
       # kubeconform validates the rendered product base against the OpenAPI schemas and the CRD
       # catalog at a pinned commit (#5084). A kind with no schema fails the hook. `pass_filenames`
       # is off: the check reads the render of `k8s/devops`, not the files of a commit. kubectl

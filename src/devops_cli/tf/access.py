@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NoReturn
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
@@ -29,7 +30,9 @@ TF_AGENT_ACCESS_KEY: Final[str] = f"{TF_STACKS_KEY}[].agent_access"
 TF_GITHUB_READER_APP_ID_KEY: Final[str] = "tf.github_reader.app_id"
 TF_GITHUB_READER_INSTALLATION_ID_KEY: Final[str] = "tf.github_reader.installation_id"
 TF_GITHUB_READER_PRIVATE_KEY_KEY: Final[str] = "tf.github_reader.private_key"
-_AGENT_WRITE_ACTIONS: Final[frozenset[str]] = frozenset({"apply", "destroy"})
+_AGENT_PLAN_ALLOWED_ACTIONS: Final[frozenset[str]] = frozenset(
+    {"plan", "show", "output", "state:list", "state:show"}
+)
 # `plan-stack` of WorkflowTemplate `github-settings-drift` joins the path to the root of its clone.
 _DRIFT_STACK_PREFIX: Final[str] = "tf/github/"
 
@@ -115,16 +118,70 @@ def drift_stacks(settings: Settings | None = None) -> list[dict[str, str]]:
     return stacks
 
 
+def _has_flag(args: Sequence[str], flag_name: str) -> bool:
+    """Whether `args` sets `-<flag_name>` or `--<flag_name>` (unless explicitly `=false`)."""
+    for arg in args:
+        if arg == "--":
+            break
+        if not arg.startswith("-"):
+            continue
+        stripped = arg.lstrip("-")
+        name, sep, value = stripped.partition("=")
+        if name == flag_name and (not sep or value.lower() != "false"):
+            return True
+    return False
+
+
+def tf_guard_action(verb: str, extra_args: Sequence[str] = ()) -> str:
+    """Build the canonical guard action string for a `devops tf` verb and its trailing args."""
+    if verb == "state":
+        subcommand: str | None = None
+        for arg in extra_args:
+            if arg == "--":
+                break
+            if not arg.startswith("-"):
+                subcommand = arg
+                break
+        base = f"state:{subcommand}" if subcommand else "state"
+    else:
+        base = verb
+    suffixes: list[str] = []
+    if verb == "show" and _has_flag(extra_args, "json"):
+        suffixes.append("json")
+    if _has_flag(extra_args, "show-sensitive"):
+        suffixes.append("sensitive")
+    return "+".join([base, *suffixes])
+
+
+def refuse_agent_sensitive_read(detail: str, *, key: str = TF_AGENT_ACCESS_KEY) -> NoReturn:
+    """Raise `TFAccessRefusedError` for a sensitive OpenTofu read by an agent caller."""
+    raise TFAccessRefusedError(
+        ERRORS.tf.agent_sensitive_read_refused.format(detail=detail),
+        key=key,
+    )
+
+
 def require_agent_access(target: Path, *, action: str, settings: Settings | None = None) -> None:
-    """Refuse `apply` or `destroy` when an agent targets a stack whose level is below `apply`."""
-    if action not in _AGENT_WRITE_ACTIONS or not is_agent_caller():
+    """Enforce agent sensitive-read refusals (every stack) and plan-level write refusals."""
+    if not is_agent_caller():
+        return
+    parts = action.split("+")
+    base = parts[0]
+    flags = set(parts[1:])
+    if "sensitive" in flags:
+        refuse_agent_sensitive_read("OpenTofu with -show-sensitive")
+    if base == "show" and "json" in flags:
+        refuse_agent_sensitive_read("devops tf show -json")
+    if base == "state:pull":
+        refuse_agent_sensitive_read("devops tf state pull")
+    if base in _AGENT_PLAN_ALLOWED_ACTIONS:
         return
     level = stack_agent_access(target, settings)
     if level is None or level is TFAccessLevel.APPLY:
         return
     raise TFAccessRefusedError(
         ERRORS.tf.agent_access_refused.format(
-            action=action,
+            action=base,
             stack=str(target),
             level=level.value,
             needed=TFAccessLevel.APPLY.value,
@@ -240,7 +297,7 @@ def prepare_tf_stack_run(
 
     active = settings or load_settings()
     require_agent_access(target, action=action, settings=active)
-    if not is_github_stack_path(target) or action != "plan":
+    if not is_github_stack_path(target) or action.split("+", 1)[0] != "plan":
         return None
     check_github_core_budget()
     if dry_run:
@@ -266,7 +323,9 @@ __all__ = [
     "normalize_stack_path",
     "prepare_tf_stack_run",
     "reader_github_env",
+    "refuse_agent_sensitive_read",
     "require_agent_access",
     "stack_agent_access",
     "stack_repo",
+    "tf_guard_action",
 ]

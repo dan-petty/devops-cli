@@ -3207,6 +3207,42 @@ class UIConfig(BaseModel):
     theme: Literal["dark", "light"] = "dark"
 
 
+class PrMergeConfig(BaseModel):
+    """Policy settings for `devops pr merge` (#9564)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    agent_repositories: list[str] = Field(
+        default_factory=list,
+        description=(
+            "GitHub repositories (`owner/name`) where an agent caller may run `devops pr merge`. "
+            "Empty by default so agent merges stay refused outside repositories the owner allows"
+        ),
+    )
+
+    @field_validator("agent_repositories")
+    @classmethod
+    def _validate_agent_repositories(cls, value: list[str]) -> list[str]:
+        for entry in value:
+            try:
+                RepoRef(entry)
+            except DevOpsValidationError as exc:
+                raise DevOpsValidationError(
+                    f"Invalid repository '{entry[:80]}' in pr.merge.agent_repositories: "
+                    "expected owner/name.",
+                    field="pr.merge.agent_repositories",
+                ) from exc
+        return value
+
+
+class PrConfig(BaseModel):
+    """Settings for `devops pr` commands."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    merge: PrMergeConfig = Field(default_factory=PrMergeConfig)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         extra="ignore",
@@ -3229,6 +3265,7 @@ class Settings(BaseSettings):
         return (init_settings,)
 
     github: GitHubConfig = GitHubConfig()
+    pr: PrConfig = Field(default_factory=PrConfig)
     ssh: SSHConfig = SSHConfig()
     repos: ReposConfig = ReposConfig()
     workspace: WorkspaceConfig = WorkspaceConfig()

@@ -367,7 +367,7 @@ gitGraph
 
 #### Machine Merges
 
-Only a person merges a pull request outside homelab except for these three machine merges (agents merge homelab pull requests after the vetting):
+Only a person merges a pull request outside homelab except for these three machine merges (agents merge pull requests in repositories allowed by `pr.merge.agent_repositories` with `devops pr merge <n> --match-head-commit <sha> --review <comment URL>` after the vetting):
 
 1. **Renovate**: Renovate enables GitHub native squash auto-merge (`platformAutomerge: true`) on every update—including major updates, pins, lock file maintenance, and security fixes (`vulnerabilityAlerts`)—with no `dependencyDashboardApproval` holds; GitHub merges each pull request after the required checks of `main` pass.
 2. **Release pull requests**: `release.yml` turns on auto-merge of the release pull request with the App token unless `hold-release` is set, or a person merges it ([`RELEASE_CYCLE.md`](../RELEASE_CYCLE.md)).

@@ -26,7 +26,7 @@ from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.k8s import CatalogError
 from devops_cli.k8s.catalog import CATALOG_TOML_NAME, CatalogServiceEntry, load_catalog_entries
 from devops_cli.k8s.environment import find_environment
-from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, load_slo_specs
+from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, load_slo_specs
 from devops_cli.roadmap.project_review.data import ReviewWindow, WindowKind
 from devops_cli.roadmap.project_review.sre import DEFAULT_SLOS_SUBPATH, evaluate_sre
 

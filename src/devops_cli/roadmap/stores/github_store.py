@@ -94,16 +94,25 @@ from devops_cli.github.issue_answer import (
     page_repository,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import parse_gh_include_output, pre_admitted_requests, run_gh
+from devops_cli.github.rate_limiter import (
+    GRAPHQL_RATE_LIMIT_SELECTION,
+    parse_gh_include_output,
+    pre_admitted_requests,
+    run_gh,
+)
 from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.record_lock import RecordLockGuard, acquire_record_lock
 from devops_cli.roadmap.stores.brain_issues import (
     CachedIssue,
+    CachedPullRequest,
+    PullRequestRecord,
     cached_issue,
+    cached_pull_request,
     forget_issue,
     remember_issue,
+    remember_pull_request,
 )
 from devops_cli.roadmap.stores.comment_repeat import refused_repeat
 from devops_cli.roadmap.stores.job_comments import write_job_comment
@@ -239,6 +248,7 @@ class _IssuePayload(BaseModel):
     labels: list[_NamedPayload] = Field(default_factory=list)
     milestone: str | None = Field(default=None, validation_alias=AliasPath("milestone", "title"))
     pull_request: dict[str, Any] | None = None
+    draft: bool = False
     author_association: str | None = None
     author_login: str | None = Field(default=None, validation_alias=AliasPath("user", "login"))
     created_at: datetime | None = None
@@ -707,8 +717,10 @@ _NEWEST_ISSUES_PAGE = 10
 _FILE_ENTRY = "file"
 _DIR_ENTRY = "dir"
 
+_ESCAPED_RATE_LIMIT = GRAPHQL_RATE_LIMIT_SELECTION.replace("{", "{{").replace("}", "}}")
 _REPOSITORY = (
     "query($owner: String!, $name: String!{params}) {{ "
+    f"{_ESCAPED_RATE_LIMIT} "
     "repository(owner: $owner, name: $name) {{ {selection} }} }}"
 )
 _IS_PRIVATE_QUERY = _REPOSITORY.format(params="", selection="isPrivate")
@@ -1807,11 +1819,43 @@ class GitHubRoadmapStore(RoadmapStore):
         self._require_issue(number, "roadmap.issue.set_title")
         self._send_edit(number, issue_edit(title=title))
 
+    def _cached_pull_request(self, number: int) -> CachedPullRequest | None:
+        """The brain entry of pull request `number`, using this store's visibility read (#6630)."""
+        entry = cached_pull_request(self._repo, number, is_private=self.repository_is_private)
+        if entry is None or entry.record.number != number:
+            return None
+        return entry
+
+    def _remember_pull_request(self, entry: CachedPullRequest) -> None:
+        """Write `entry` to the brain under its pull request key, keeping private repositories out
+        of the shared tier (#6630)."""
+        remember_pull_request(self._repo, entry, is_private=self.repository_is_private)
+
     def pull_title(self, number: int) -> str | None:
-        """The title of pull request `number` in any state: the issues endpoint reads a pull
-        request as an issue, and its `pull_request` key tells it from an issue."""
+        """The title of pull request `number` in any state: answers from a fresh brain entry with
+        no GitHub request, else reads the issues endpoint and remembers the entry (#6630)."""
+        row = request_labels().get("row", "")
+        cached = self._cached_pull_request(number)
+        if cached is not None and cached.is_fresh():
+            emit(BRAIN_CACHE_TOTAL, 1, {"row": row, "result": "hit"})
+            return cached.record.title
+
+        emit(BRAIN_CACHE_TOTAL, 1, {"row": row, "result": "miss"})
         found = self._read_issue(number, f"pull request #{number}")
-        return found.title if found is not None and found.pull_request is not None else None
+        if found is None or found.pull_request is None:
+            return None
+        pr_record = PullRequestRecord(
+            number=found.number,
+            title=found.title,
+            state=found.state,
+            draft=found.draft,
+            labels=tuple(lbl.name for lbl in found.labels if lbl.name),
+            updated_at=found.updated_at,
+        )
+        self._remember_pull_request(
+            CachedPullRequest(record=pr_record, checked_at=datetime.now(UTC))
+        )
+        return found.title
 
     def last_title_rename(self, number: int) -> TitleRename | None:
         """The newest change of the title of issue `number` from its timeline, and whether a

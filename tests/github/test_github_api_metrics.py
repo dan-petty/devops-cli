@@ -111,7 +111,7 @@ def test_a_graphql_answer_counts_its_request_and_the_points_it_reports(
         _histogram_points(otlp, GITHUB_THROTTLE_WAIT.name),
     ) == (
         [({"resource": "graphql", "method": "POST", "status": "none", **_UNSCOPED}, 1.0)],
-        [({}, 3.0)],
+        [({"row": "other"}, 3.0)],
         [],
     )
 
@@ -464,3 +464,97 @@ def test_rate_limit_refresh_emits_gauges_per_resource(
         GITHUB_RATE_LIMIT_USED.name: 66.0,
         GITHUB_RATE_LIMIT_RESET.name: 1767225600.0,
     }
+
+
+def test_session_request_seconds_is_observed_with_resource_method_and_row(
+    github_api: GitHubApiFake,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`SessionGitHubAPI._request` observes HTTP attempt duration with resource, method, and row (#9216)."""
+    from devops_cli.github import session_transport
+    from devops_cli.telemetry.instruments import GITHUB_SESSION_REQUEST_SECONDS
+
+    now = [100.0]
+    monkeypatch.setattr(session_transport.time, "perf_counter", lambda: now[0])
+
+    def _slow_reply(request: httpx2.Request) -> httpx2.Response | None:
+        if request.method == "GET" and request.url.path == "/user":
+            now[0] += 0.5
+            return github_json({"login": "octocat"})
+        return None
+
+    github_api.serve(_slow_reply)
+
+    with request_scope(repo="example/app", row="watch"):
+        get_github_session().rest("GET", "/user")
+
+    points = _histogram_points(otlp, GITHUB_SESSION_REQUEST_SECONDS.name)
+    assert len(points) == 1
+    attrs, count, total = points[0]
+    assert attrs == {"resource": "core", "method": "GET", "row": "watch"}
+    assert count == 1
+    assert total >= 0.5
+
+
+def test_graphql_points_row_charged_in_session(
+    github_api: GitHubApiFake,
+    otlp: FakeCollector,
+) -> None:
+    """`GitHubClient.graphql` charges `data.rateLimit.cost` with the active `row` label (#9216)."""
+    import time
+
+    from devops_cli.github.rate_limiter import identity_rate_limiter
+
+    reset_at = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    answer = {
+        "data": {
+            "viewer": {"login": "octocat"},
+            "rateLimit": {"cost": 3, "remaining": 4997, "limit": 5000, "resetAt": reset_at},
+        }
+    }
+    github_api.route("POST", "/graphql", github_json(answer))
+    identity_rate_limiter(get_github_session().identity.key).update_quota(
+        "graphql", remaining=5000, limit=5000, reset_epoch=time.time() + 3600
+    )
+
+    with request_scope(repo="example/app", row="watch"):
+        get_github_session().client.graphql("query { viewer { login } }")
+
+    assert otlp.points(GITHUB_GRAPHQL_POINTS_TOTAL.name) == [({"row": "watch"}, 3.0)]
+
+
+def test_graphql_ratelimit_selection_is_shared_across_service_queries() -> None:
+    """Service row GraphQL queries share `GRAPHQL_RATE_LIMIT_SELECTION` with no duplicate copy (#9216)."""
+    from pathlib import Path
+
+    from devops_cli.github.pr_threads import _QUERY_GET_REVIEW_THREADS
+    from devops_cli.github.project_read import BOARD_ITEMS_QUERY
+    from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
+    from devops_cli.roadmap.judge_verdict import _ITEM_TIMELINE_QUERY
+    from devops_cli.roadmap.pr_verdict import _SEARCH_QUERY
+    from devops_cli.roadmap.stage.stage_overlap import _OPEN_PULLS_QUERY
+    from devops_cli.roadmap.steps.review_facts import _GRAPH_QUERY
+    from devops_cli.roadmap.stores.github_store import _IS_PRIVATE_QUERY, _REPOSITORY
+    from devops_cli.roadmap.watch_row import _OPEN_ROADMAP_PULLS_QUERY
+
+    for query in (
+        _IS_PRIVATE_QUERY,
+        _OPEN_ROADMAP_PULLS_QUERY,
+        BOARD_ITEMS_QUERY,
+        _QUERY_GET_REVIEW_THREADS,
+        _OPEN_PULLS_QUERY,
+        _SEARCH_QUERY,
+        _ITEM_TIMELINE_QUERY,
+        _GRAPH_QUERY,
+    ):
+        assert GRAPHQL_RATE_LIMIT_SELECTION in query
+    assert "rateLimit" in _REPOSITORY
+
+    src_root = Path(__file__).resolve().parents[2] / "src" / "devops_cli"
+    literal_files = [
+        p.relative_to(src_root).as_posix()
+        for p in src_root.rglob("*.py")
+        if "rateLimit {" in p.read_text(encoding="utf-8")
+    ]
+    assert literal_files == ["github/rate_limiter.py"]

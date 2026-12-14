@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic.alias_generators import to_camel
 
 from devops_cli.exceptions import GitHubUnreadError
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
 from devops_cli.github.session import get_github_session
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.roadmap.stores.store import JudgeVerdict
@@ -27,8 +28,10 @@ _NEW_LABEL: Final = "status/new"
 _TIMELINE_LABELS: Final[frozenset[str]] = frozenset({_PLANNED_LABEL, _NEW_LABEL})
 _LOKI_LINE_LIMIT: Final = 1000
 _PAGE_SIZE: Final = 100
+
 _ITEM_TIMELINE_QUERY: Final = f"""
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {{
+  {GRAPHQL_RATE_LIMIT_SELECTION}
   repository(owner: $owner, name: $name) {{
     issue(number: $number) {{
       timelineItems(itemTypes: [LABELED_EVENT], first: {_PAGE_SIZE}, after: $cursor) {{

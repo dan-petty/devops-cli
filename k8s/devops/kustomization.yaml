@@ -55,6 +55,7 @@ resources:
 - networkpolicy-openrouter-reconcile.yaml
 - networkpolicy-research.yaml
 - networkpolicy-grade-check.yaml
+- networkpolicy-outcome-fit.yaml
 - networkpolicy-roadmap-funnel.yaml
 - networkpolicy-project-review.yaml
 - networkpolicy-roadmap-usage-errors.yaml
@@ -81,6 +82,8 @@ resources:
 - cronworkflow-brain-daily.yaml
 - workflowtemplate-grade-check.yaml
 - cronworkflow-grade-check.yaml
+- workflowtemplate-outcome-fit.yaml
+- cronworkflow-outcome-fit.yaml
 - workflowtemplate-roadmap-funnel.yaml
 - workflowtemplate-roadmap-implement.yaml
 - workflowtemplate-stage.yaml

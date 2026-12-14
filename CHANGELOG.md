@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.359.0](https://github.com/dan-petty/devops-cli/compare/v0.358.0...v0.359.0) (2026-12-14)
+
+
+### Features
+
+* **pr:** let agents merge a pull request where a policy allows it ([#10062](https://github.com/dan-petty/devops-cli/issues/10062)) ([f93d8fe](https://github.com/dan-petty/devops-cli/commit/f93d8fec2b6b8e5b423d3a445065ab6e40d5fde3))
+* **telemetry:** measure GitHub pace waits and session GraphQL cost ([#10040](https://github.com/dan-petty/devops-cli/issues/10040)) ([0bb730c](https://github.com/dan-petty/devops-cli/commit/0bb730cce2925817b2fcbb1f947eb0fb86d42077))
+
+## [0.358.0](https://github.com/dan-petty/devops-cli/compare/v0.357.0...v0.358.0) (2026-12-14)
+
+
+### Features
+
+* **k8s:** add preview stack and label-gated preview image workflow ([#10032](https://github.com/dan-petty/devops-cli/issues/10032)) ([9a754aa](https://github.com/dan-petty/devops-cli/commit/9a754aa825e0ff97420ee2fc3f6062940379d577)), closes [#8874](https://github.com/dan-petty/devops-cli/issues/8874)
+* **pr:** require two distinct clean reviews on head SHA in review gate ([#10038](https://github.com/dan-petty/devops-cli/issues/10038)) ([6e8b0e5](https://github.com/dan-petty/devops-cli/commit/6e8b0e5d2db76603be037b97f80850d966a47136))
+
+
+### Bug Fixes
+
+* **cli:** print masked traceback on unexpected errors in cluster pods ([#10031](https://github.com/dan-petty/devops-cli/issues/10031)) ([b72cb90](https://github.com/dan-petty/devops-cli/commit/b72cb90e32967c12fb8f76803ede586b30352622)), closes [#9842](https://github.com/dan-petty/devops-cli/issues/9842)
+* **deps:** update dan-petty/devtools Docker tag to v1.14.5 ([#10037](https://github.com/dan-petty/devops-cli/issues/10037)) ([e7b0143](https://github.com/dan-petty/devops-cli/commit/e7b0143b5a4fc4df357b9dcaa017f8d91716bb66))
+* **roadmap:** wire Prometheus, lookback, and review narrative ([#10033](https://github.com/dan-petty/devops-cli/issues/10033)) ([bd78155](https://github.com/dan-petty/devops-cli/commit/bd781552c488ddbd237fed2765d7d88da4fb70b3)), closes [#10030](https://github.com/dan-petty/devops-cli/issues/10030)
+
 ## [0.357.0](https://github.com/dan-petty/devops-cli/compare/v0.356.0...v0.357.0) (2026-12-14)
 
 

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validat
 
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.exceptions.validation import ValidationError
-from devops_cli.prometheus.slo_rules import SLO_WINDOW_DAYS, load_slo_spec
+from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, load_slo_spec
 
 type Resource = Literal["memory", "cpu"]
 type ProfileType = Literal[

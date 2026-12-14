@@ -55,15 +55,9 @@ def _extract_hint_commands(hint: str) -> list[str]:
     return _DEVOPS_INLINE_CMD.findall(hint)
 
 
-@pytest.mark.parametrize("args", [("pr", "merge", "1"), ("gh", "pr", "merge", "1")])
-def test_by_design_hints_for_pr_merge(cli: CliRunnerFn, args: tuple[str, ...]) -> None:
-    """By-design missing `merge` commands explain that only a person merges a pull request."""
-    result = cli(*args)
-
-    assert result.exit_code == 2
-    assert "No such command 'merge'" in result.output
-    hint = _hint_after_box(result.output)
-    assert "only a person merges a pull request" in hint.lower()
+def test_no_by_design_merge_hints_remain() -> None:
+    """`devops pr merge` and `devops gh pr merge` exist, so no `merge` hint row remains (#9564)."""
+    assert [row for row in load_usage_hints() if row.typed == "merge"] == []
 
 
 @pytest.mark.parametrize(
@@ -290,7 +284,7 @@ def test_usage_error_log_records_hinted_boolean(
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     caplog.set_level(logging.INFO, logger="devops_cli.usage")
 
-    cli("pr", "merge", "1")
+    cli("roadmap", "show", "1")
     cli("gh", "prr", "list")
 
     records = [r for r in caplog.records if r.getMessage() == "cli_usage_error"]

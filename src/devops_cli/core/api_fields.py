@@ -1,4 +1,4 @@
-"""Frozen API route field table and close-match hint generator for ADR 0037 commands (#7812).
+"""Frozen API route field table and close-match hint generator for ADR 0074 commands (#7812).
 
 Each covered HTTP API command in `COVERED_API_COMMANDS` maps to the non-session routes of its
 dry-run plan, listing query/body fields and path parameters alongside the published API description

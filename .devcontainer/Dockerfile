@@ -7,7 +7,7 @@ ARG BASE_IMAGE=base
 # comes from the devtools image (https://github.com/dan-petty/devtools), which names the source
 # of each tool. This file pins the image by digest, and Renovate moves the digest. The two Dev
 # Container Features of .devcontainer/image/devcontainer.json add the user vscode and Podman.
-FROM ghcr.io/dan-petty/devtools:1.14.5@sha256:a1918982b40beefba897880e90fdd721e2d47cb4551495cdd1bcef2e5ad85069 AS devtools
+FROM ghcr.io/dan-petty/devtools:1.14.6@sha256:8f2b9b77a59e6c3c9e4a6c79f4a269653688e8797036d4348d66618e92d61705 AS devtools
 
 # The requirements of `uv.lock`, with their hashes and without the project (#4550). A release
 # changes the project version in `pyproject.toml` and `uv.lock`, but not this file, and BuildKit
@@ -70,8 +70,8 @@ COPY --from=devtools /usr/local/lib/devtools/npm/node_modules/@devcontainers/cli
 FROM scratch AS devtools-bin
 COPY --from=devtools /usr/local/bin/argo /usr/local/bin/gitleaks /usr/local/bin/helm \
     /usr/local/bin/kube-linter /usr/local/bin/kubeconform /usr/local/bin/kubectl \
-    /usr/local/bin/osv-scanner /usr/local/bin/pint /usr/local/bin/promtool /usr/local/bin/tofu \
-    /usr/local/bin/trivy /usr/local/bin/tuicr /usr/local/bin/actionlint /
+    /usr/local/bin/osv-scanner /usr/local/bin/pint /usr/local/bin/promtool /usr/local/bin/sloth \
+    /usr/local/bin/tofu /usr/local/bin/trivy /usr/local/bin/tuicr /usr/local/bin/actionlint /
 
 # This copy is the devops of the published image: a child repository's post-create and post-start
 # run it, and so does this repository's first post-create, before `uv sync` fills .venv. The venv

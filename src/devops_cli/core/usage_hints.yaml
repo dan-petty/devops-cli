@@ -1,13 +1,4 @@
 hints:
-  - command_path: pr
-    typed: merge
-    reason: by_design
-    hint: "Only a person merges a pull request; run `devops pr ready <n>` once checks pass."
-  - command_path: gh pr
-    typed: merge
-    reason: by_design
-    hint: "Only a person merges a pull request; run `devops pr ready <n>` once checks pass."
-
   - command_path: roadmap
     typed: show
     reason: other_name

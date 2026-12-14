@@ -304,6 +304,36 @@ def test_wilson_fix_rate_matches_22_of_25_and_uses_only_job_grade_wilson() -> No
     assert "wilson_interval" in source
 
 
+def _daily_snapshots(
+    days: int,
+    *,
+    attempts: int = 40,
+    successes: int = 34,
+    first_pass: int | None = None,
+) -> tuple[Any, ...]:
+    """Build `days` consecutive daily grade snapshots ending at `NOW`."""
+    from datetime import timedelta
+
+    from devops_cli.roadmap.job_grade import wilson_interval
+    from devops_cli.roadmap.steps.grade_check import DailyGradeSnapshot
+
+    fp = successes if first_pass is None else first_pass
+    interval = wilson_interval(successes, attempts)
+    ratio = successes / attempts if attempts > 0 else None
+    return tuple(
+        DailyGradeSnapshot(
+            day=NOW - timedelta(days=days - 1 - idx),
+            attempts=attempts,
+            successes=successes,
+            first_pass=fp,
+            ratio=ratio,
+            lower=interval[0] if interval is not None else None,
+            upper=interval[1] if interval is not None else None,
+        )
+        for idx in range(days)
+    )
+
+
 def test_hard_ceiling_stays_reviewed_and_pr_proposes_new_ceiling(tmp_path: Path) -> None:
     """Fitted value above reviewed ceiling keeps ceiling in JSON and proposes it in PR body."""
     from devops_cli.roadmap.outcome_fit import (
@@ -331,9 +361,7 @@ def test_hard_ceiling_stays_reviewed_and_pr_proposes_new_ceiling(tmp_path: Path)
     report = run_weekly_outcome_fit(
         jobs={
             "implement": JobOutcomeData(
-                attempts=50,
-                successes=42,
-                first_pass=40,
+                daily_snapshots=_daily_snapshots(3, attempts=50, successes=42, first_pass=40),
                 soft_runs={"implement.repair_rounds": [SoftRun(value=15.0) for _ in range(60)]},
             )
         },
@@ -376,9 +404,7 @@ def test_grade_70_skips_fit_and_grade_80_opens_pr_at_last_value(
     res_low = run_weekly_outcome_fit(
         jobs={
             "brain": JobOutcomeData(
-                attempts=40,
-                successes=28,
-                first_pass=28,
+                daily_snapshots=_daily_snapshots(3, attempts=40, successes=28, first_pass=28),
                 decisions_14d=decisions,
                 outcomes_14d=outcomes,
                 point_jobs=("brain.reference_relevance",),
@@ -399,9 +425,7 @@ def test_grade_70_skips_fit_and_grade_80_opens_pr_at_last_value(
     res_ok = run_weekly_outcome_fit(
         jobs={
             "brain": JobOutcomeData(
-                attempts=40,
-                successes=32,
-                first_pass=32,
+                daily_snapshots=_daily_snapshots(3, attempts=40, successes=32, first_pass=32),
                 decisions_14d=decisions,
                 outcomes_14d=outcomes,
                 point_jobs=("brain.reference_relevance",),
@@ -425,9 +449,7 @@ def test_grade_70_skips_fit_and_grade_80_opens_pr_at_last_value(
     res_lost = run_weekly_outcome_fit(
         jobs={
             "brain": JobOutcomeData(
-                attempts=40,
-                successes=28,
-                first_pass=28,
+                daily_snapshots=_daily_snapshots(3, attempts=40, successes=28, first_pass=28),
                 decisions_14d=decisions,
                 outcomes_14d=outcomes,
                 point_jobs=("brain.reference_relevance",),
@@ -623,8 +645,7 @@ def test_github_pull_writer_branches_and_updates_alternatives_fix_rates(tmp_path
     res = run_weekly_outcome_fit(
         jobs={
             "alternatives": JobOutcomeData(
-                attempts=40,
-                successes=35,
+                daily_snapshots=_daily_snapshots(3, attempts=40, successes=35),
                 code_outcomes=(CodeOutcome(code="no_tool", fixes=22, attempts=25),),
             )
         },
@@ -637,3 +658,273 @@ def test_github_pull_writer_branches_and_updates_alternatives_fix_rates(tmp_path
     assert res.pull_number == 42
     saved_alt = json.loads(alt_cuts.read_text(encoding="utf-8"))
     assert saved_alt["report"]["fix_rates"]["no_tool"]["point"] == pytest.approx(0.88)
+
+
+def test_held_grade_gate_skips_at_two_days_and_tunes_at_three_days(tmp_path: Path) -> None:
+    """Two held daily checks propose no cap change; three held daily checks (>=0.80) tune it."""
+    from devops_cli.roadmap.outcome_fit import (
+        JobOutcomeData,
+        SoftCapDefaults,
+        SoftCapEntry,
+        SoftRun,
+        run_weekly_outcome_fit,
+    )
+
+    defaults_path = tmp_path / "soft_cap_defaults.json"
+    entry = SoftCapEntry(
+        signal="implement.repair_rounds",
+        job="implement",
+        value=4.0,
+        default=3.0,
+        ceiling=10.0,
+    )
+    defaults_path.write_text(
+        SoftCapDefaults(signals={"implement.repair_rounds": entry}).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    runs = {"implement.repair_rounds": [SoftRun(value=6.0) for _ in range(60)]}
+
+    writer_two = _FakePullWriter()
+    report_two = run_weekly_outcome_fit(
+        jobs={
+            "implement": JobOutcomeData(
+                daily_snapshots=_daily_snapshots(2, attempts=40, successes=34),
+                soft_runs=runs,
+            )
+        },
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        pull_writer=writer_two,
+        repo="acme/widgets",
+        now=NOW,
+    )
+    assert report_two.held_jobs == ()
+    assert report_two.unheld_jobs == ("implement",)
+    assert report_two.soft_results == {}
+    assert writer_two.pulls == []
+
+    writer_three = _FakePullWriter()
+    report_three = run_weekly_outcome_fit(
+        jobs={
+            "implement": JobOutcomeData(
+                daily_snapshots=_daily_snapshots(3, attempts=40, successes=34),
+                soft_runs=runs,
+            )
+        },
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        pull_writer=writer_three,
+        repo="acme/widgets",
+        now=NOW,
+    )
+    assert report_three.held_jobs == ("implement",)
+    assert report_three.soft_results["implement.repair_rounds"].changed is True
+    assert len(writer_three.pulls) == 1
+
+
+def test_outcome_fit_cli_prints_without_confirm_and_opens_pr_with_confirm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`devops roadmap step outcome-fit` prints one JSON line without `--confirm` and calls
+    `run_weekly_outcome_fit` with a pull writer with `--confirm` (#9117)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.roadmap.outcome_fit import (
+        JobOutcomeData,
+        SoftCapDefaults,
+        SoftCapEntry,
+        SoftRun,
+    )
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    defaults_path = tmp_path / "soft_cap_defaults.json"
+    entry = SoftCapEntry(
+        signal="implement.repair_rounds",
+        job="implement",
+        value=4.0,
+        default=3.0,
+        ceiling=10.0,
+    )
+    defaults_path.write_text(
+        SoftCapDefaults(signals={"implement.repair_rounds": entry}).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    fake_jobs = {
+        "implement": JobOutcomeData(
+            daily_snapshots=_daily_snapshots(3, attempts=40, successes=34),
+            soft_runs={"implement.repair_rounds": [SoftRun(value=6.0) for _ in range(60)]},
+        )
+    }
+    writer = _FakePullWriter()
+
+    monkeypatch.setattr(step_mod, "SOFT_CAP_DEFAULTS_FILE", defaults_path)
+    monkeypatch.setattr(step_mod, "_registry_cuts_paths", lambda: {})
+    monkeypatch.setattr(step_mod, "fetch_outcome_fit_jobs", lambda repo, url, now=None: fake_jobs)
+    monkeypatch.setattr(step_mod, "GitHubPullWriter", lambda session, client, repo: writer)
+
+    runner = CliRunner()
+    res_plan = runner.invoke(
+        roadmap_app,
+        ["step", "outcome-fit", "--repo", "acme/widgets", "--loki-url", "http://loki.test:3100"],
+    )
+    assert res_plan.exit_code == 0, res_plan.output
+    parsed_plan = json.loads(res_plan.stdout.strip())
+    assert parsed_plan["held_jobs"] == ["implement"]
+    assert parsed_plan["pull_number"] is None
+    assert writer.pulls == []
+
+    monkeypatch.setattr(step_mod, "get_github_session", lambda: type("S", (), {"client": None})())
+    res_confirm = runner.invoke(
+        roadmap_app,
+        [
+            "step",
+            "outcome-fit",
+            "--repo",
+            "acme/widgets",
+            "--loki-url",
+            "http://loki.test:3100",
+            "--confirm",
+        ],
+    )
+    assert res_confirm.exit_code == 0, res_confirm.output
+    parsed_confirm = json.loads(res_confirm.stdout.strip())
+    assert parsed_confirm["pull_number"] == 1
+    assert len(writer.pulls) == 1
+
+
+def test_outcome_fit_cli_dry_run_sends_no_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`devops roadmap step outcome-fit --dry-run` prints planned requests and sends none."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    called: list[str] = []
+    monkeypatch.setattr(
+        step_mod,
+        "fetch_outcome_fit_jobs",
+        lambda *a, **kw: called.append("loki") or {},
+    )
+    monkeypatch.setattr(
+        step_mod,
+        "get_github_session",
+        lambda: called.append("github"),
+    )
+
+    runner = CliRunner()
+    res = runner.invoke(
+        roadmap_app,
+        [
+            "step",
+            "outcome-fit",
+            "--repo",
+            "acme/widgets",
+            "--loki-url",
+            "http://loki.test:3100",
+            "--dry-run",
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert called == []
+    assert "outcome-fit" in res.output
+    assert "/repos/acme/widgets/pulls" in res.output
+
+
+def test_fetch_outcome_fit_jobs_and_helpers_read_loki_records(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Cover Loki decision/outcome parsing, registry helpers, and `run_outcome_fit` seams (#9117)."""
+    from datetime import timedelta
+
+    from devops_cli.k8s.logql import LogEntry
+    from devops_cli.roadmap.outcome_fit import SoftCapDefaults
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    assert isinstance(step_mod._registry_cuts_paths(), dict)
+    assert isinstance(step_mod._points_by_job(), dict)
+    assert step_mod._extract_decision_text('{"message": " decision ok "}') == "decision ok"
+    assert step_mod._extract_decision_text("{not-json") == "{not-json"
+    assert step_mod._extract_decision_text("plain line") == "plain line"
+
+    recent_ts = str(int((NOW - timedelta(days=2)).timestamp() * 1e9))
+    older_ts = str(int((NOW - timedelta(days=20)).timestamp() * 1e9))
+    sample_decs, sample_outs = _labelled_pairs("brain.reference_relevance", pos=1, neg=1)
+    dec_recent = sample_decs[0].line()
+    dec_old = sample_decs[1].line()
+    out_recent = sample_outs[0].line()
+    entries = [
+        LogEntry(timestamp=recent_ts, line=json.dumps({"message": dec_recent})),
+        LogEntry(timestamp=older_ts, line=dec_old),
+        LogEntry(timestamp=recent_ts, line=out_recent),
+        LogEntry(timestamp=recent_ts, line="unrelated log line"),
+    ]
+    monkeypatch.setattr(
+        step_mod,
+        "fetch_daily_snapshots",
+        lambda repo, url, now=None: {"brain": _daily_snapshots(3, attempts=40, successes=34)},
+    )
+    monkeypatch.setattr(step_mod, "read_loki_window", lambda *a, **kw: entries)
+
+    jobs = step_mod.fetch_outcome_fit_jobs("acme/widgets", "http://loki.test:3100", now=NOW)
+    assert list(jobs) == ["brain"]
+    assert len(jobs["brain"].decisions_28d) == 2
+    assert len(jobs["brain"].decisions_14d) == 1
+    assert len(jobs["brain"].outcomes_28d) == 1
+    assert len(jobs["brain"].outcomes_14d) == 1
+
+    # Cover `run_outcome_fit` dry_run, jobs=, loki_reader=, and pull_writer= branches.
+    dry = step_mod.run_outcome_fit("acme/widgets", loki_url="http://loki.test:3100", dry_run=True)
+    assert dry.dry_run is True
+
+    defaults_path = tmp_path / "soft.json"
+    defaults_path.write_text(SoftCapDefaults(signals={}).model_dump_json(), encoding="utf-8")
+    writer = _FakePullWriter()
+    res_jobs = step_mod.run_outcome_fit(
+        "acme/widgets",
+        jobs=jobs,
+        confirm=True,
+        pull_writer=writer,
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        now=NOW,
+    )
+    assert res_jobs.held_jobs == ("brain",)
+    res_reader = step_mod.run_outcome_fit(
+        "acme/widgets",
+        loki_url="http://loki.test:3100",
+        loki_reader=lambda r, u, at: jobs,
+        soft_cap_defaults_path=defaults_path,
+        cuts_paths={},
+        now=NOW,
+    )
+    assert res_reader.held_jobs == ("brain",)
+
+
+def test_outcome_fit_cli_exclusive_flags_and_error_handling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--dry-run` + `--confirm` and `DevOpsCLIError` both exit 1 cleanly (#9117)."""
+    from typer.testing import CliRunner
+
+    from devops_cli.commands.roadmap import app as roadmap_app
+    from devops_cli.exceptions import DevOpsCLIError
+    from devops_cli.roadmap.steps import outcome_fit as step_mod
+
+    runner = CliRunner()
+    res_both = runner.invoke(
+        roadmap_app,
+        ["step", "outcome-fit", "--repo", "acme/widgets", "--dry-run", "--confirm"],
+    )
+    assert res_both.exit_code == 1
+
+    def _boom(*args: object, **kwargs: object) -> object:
+        raise DevOpsCLIError("loki unavailable")
+
+    monkeypatch.setattr(step_mod, "run_outcome_fit", _boom)
+    res_err = runner.invoke(
+        roadmap_app,
+        ["step", "outcome-fit", "--repo", "acme/widgets", "--loki-url", "http://loki.test:3100"],
+    )
+    assert res_err.exit_code == 1
+    assert "loki unavailable" in res_err.output

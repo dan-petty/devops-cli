@@ -35,6 +35,14 @@ GitHub authentication, default owner, and repository settings.
 | `template_repository` | `str` | `dan-petty/github-workflows` | `DEVOPS_CLI_GITHUB_TEMPLATE_REPOSITORY` | owner/name of the repository that holds the Copier template and the settings baseline that `devops repos onboard` applies |
 | `release_app_client_id` | `Union` | - | `DEVOPS_CLI_GITHUB_RELEASE_APP_CLIENT_ID` | Client ID of the release App, which `devops repos onboard` writes to the variable RELEASE_APP_CLIENT_ID of the environment release |
 
+## Pr Configuration (`pr`)
+
+pr configuration settings.
+
+| Option | Type | Default | Environment Variable | Description |
+|---|---|---|---|---|
+| `merge.agent_repositories` | `list` | `[]` | - | GitHub repositories (`owner/name`) where an agent caller may run `devops pr merge`. Empty by default so agent merges stay refused outside repositories the owner allows |
+
 ## SSH Configuration (`ssh`)
 
 SSH key generation, rotation, signing, and GitHub registration settings.

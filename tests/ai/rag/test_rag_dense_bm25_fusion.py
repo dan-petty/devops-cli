@@ -115,7 +115,7 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
     assert len(queries) == 1
     path, body = queries[0]
     assert path == "/collections/devops_rag/points/query"
-    assert body["limit"] == 5
+    assert body["limit"] == 7
     assert body.get("score_threshold") is None
     assert body["query"] == {"rrf": {"k": 61}}
 

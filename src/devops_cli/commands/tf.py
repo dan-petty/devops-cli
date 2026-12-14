@@ -216,7 +216,9 @@ def tf_plan(
     """Generate and show an OpenTofu execution plan."""
     target = validate_dir(directory)
     dry = dry_run or is_dry_run()
-    child_env = _prepare_tf_stack_run(target, action="plan", dry_run=dry)
+    from devops_cli.tf.access import tf_guard_action
+
+    child_env = _prepare_tf_stack_run(target, action=tf_guard_action("plan", ctx.args), dry_run=dry)
     binary = "tofu" if dry else _resolve_tf_binary(dry_run)
     cmd = build_tf_plan_cmd(
         binary=binary, var_file=var_file, out=out, destroy=destroy, extra_args=ctx.args
@@ -261,7 +263,9 @@ def tf_apply(
     """Create or update OpenTofu infrastructure."""
     target = validate_dir(directory)
     dry = dry_run or is_dry_run()
-    _prepare_tf_stack_run(target, action="apply", dry_run=dry)
+    from devops_cli.tf.access import tf_guard_action
+
+    _prepare_tf_stack_run(target, action=tf_guard_action("apply", ctx.args), dry_run=dry)
     binary = "tofu" if dry else _resolve_tf_binary(dry_run)
     cmd = build_tf_apply_cmd(
         binary=binary,
@@ -309,7 +313,9 @@ def tf_destroy(
     """Destroy OpenTofu-managed infrastructure."""
     target = validate_dir(directory)
     dry = dry_run or is_dry_run()
-    _prepare_tf_stack_run(target, action="destroy", dry_run=dry)
+    from devops_cli.tf.access import tf_guard_action
+
+    _prepare_tf_stack_run(target, action=tf_guard_action("destroy", ctx.args), dry_run=dry)
     binary = "tofu" if dry else _resolve_tf_binary(dry_run)
     cmd = build_tf_destroy_cmd(
         binary=binary, var_file=var_file, auto_approve=auto_approve, extra_args=ctx.args
@@ -338,6 +344,90 @@ def tf_destroy(
 # =============================================================================
 
 
+def _parse_agent_output_args(
+    extra_args: Sequence[str], *, raw: bool, is_json: bool
+) -> tuple[bool, bool, str | None, list[str]]:
+    """Split `devops tf output` trailing args into `(want_raw, want_json, name, safe_flags)`."""
+    safe_flags: list[str] = []
+    output_name: str | None = None
+    want_raw = raw
+    want_json = is_json
+    for token in extra_args:
+        if token.startswith("-"):
+            flag = token.lstrip("-").partition("=")[0]
+            if flag == "raw":
+                want_raw = True
+            elif flag == "json":
+                want_json = True
+            else:
+                safe_flags.append(token)
+        elif output_name is None:
+            output_name = token
+        else:
+            safe_flags.append(token)
+    return want_raw, want_json, output_name, safe_flags
+
+
+def _run_agent_tf_output(
+    *,
+    target: Path,
+    binary: str,
+    cmd: Sequence[str],
+    resolved_format: str,
+    is_json: bool,
+    raw: bool,
+    extra_args: Sequence[str],
+) -> None:
+    """Run `devops tf output` for an agent caller with sensitive redaction and `-raw` refusal."""
+    from collections.abc import Mapping
+
+    from devops_cli.tf.access import refuse_agent_sensitive_read
+    from devops_cli.tf.output import (
+        format_redacted_table,
+        is_sensitive_output,
+        redact_sensitive_outputs,
+    )
+
+    want_raw, want_json, output_name, safe_flags = _parse_agent_output_args(
+        extra_args, raw=raw, is_json=is_json
+    )
+    inspect_cmd = build_tf_output_cmd(
+        binary=binary, json_mode=True, raw=False, extra_args=safe_flags
+    )
+    result = _run_tofu(inspect_cmd, target, tf_child_env(target), show=False)
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        payload = result.stdout
+    if want_raw:
+        if is_sensitive_output(payload, output_name):
+            refuse_agent_sensitive_read("devops tf output -raw on a sensitive output")
+        if output_name is not None and isinstance(payload, Mapping) and output_name in payload:
+            entry = payload[output_name]
+            value = entry["value"] if isinstance(entry, Mapping) and "value" in entry else entry
+            write_stdout(f"{value}\n")
+            return
+        raw_result = _run_tofu(cmd, target, tf_child_env(target), show=False)
+        write_stdout(raw_result.stdout)
+        return
+    redacted = redact_sensitive_outputs(payload)
+    if want_json:
+        out_data = (
+            redacted[output_name]["value"]
+            if (
+                output_name is not None
+                and isinstance(redacted, Mapping)
+                and output_name in redacted
+                and isinstance(redacted[output_name], Mapping)
+                and "value" in redacted[output_name]
+            )
+            else redacted
+        )
+        emit_serialized(out_data, resolved_format if is_json else SerializationFormat.JSON)
+        return
+    write_stdout(format_redacted_table(redacted, name=output_name))
+
+
 @app.command("output", context_settings=_TF_PASSTHROUGH_SETTINGS)
 @dry_run_class("request-plan")
 def tf_output(
@@ -355,12 +445,17 @@ def tf_output(
 ) -> None:
     """Read an output variable from the OpenTofu state."""
     target = validate_dir(directory)
-    binary = "tofu" if (dry_run or is_dry_run()) else _resolve_tf_binary(dry_run)
+    dry = dry_run or is_dry_run()
+    from devops_cli.core.caller import is_agent_caller
+    from devops_cli.tf.access import tf_guard_action
+
+    _prepare_tf_stack_run(target, action=tf_guard_action("output", ctx.args), dry_run=dry)
+    binary = "tofu" if dry else _resolve_tf_binary(dry_run)
     resolved_format = resolve_format(output_format, json_output=json_output)
     is_json = resolved_format != CONST_OUTPUT_FORMAT_TABLE
     cmd = build_tf_output_cmd(binary=binary, json_mode=is_json, raw=raw, extra_args=ctx.args)
 
-    if dry_run or is_dry_run():
+    if dry:
         requests = plan_tf_output(
             target, json_mode=is_json, raw=raw, binary=binary, extra_args=ctx.args
         )
@@ -375,6 +470,18 @@ def tf_output(
             emit_serialized(res.model_dump(), resolved_format)
             return
         render_request_plan(f"Plan for OpenTofu output in {target}", requests)
+        return
+
+    if is_agent_caller():
+        _run_agent_tf_output(
+            target=target,
+            binary=binary,
+            cmd=cmd,
+            resolved_format=resolved_format,
+            is_json=is_json,
+            raw=raw,
+            extra_args=ctx.args,
+        )
         return
 
     result = _run_tofu(cmd, target, tf_child_env(target), show=False)
@@ -456,9 +563,13 @@ def _run_tf_mirror_verb(
     extra_args: Sequence[str],
 ) -> None:
     """Execute or plan a thin OpenTofu mirror verb with trailing pass-through args."""
+    from devops_cli.tf.access import tf_guard_action
+
     target = validate_dir(directory)
-    binary = "tofu" if (dry_run or is_dry_run()) else _resolve_tf_binary(dry_run)
-    if dry_run or is_dry_run():
+    dry = dry_run or is_dry_run()
+    _prepare_tf_stack_run(target, action=tf_guard_action(verb, extra_args), dry_run=dry)
+    binary = "tofu" if dry else _resolve_tf_binary(dry_run)
+    if dry:
         render_request_plan(
             f"Plan for OpenTofu {verb} in {target}",
             plan_tf_passthrough(verb, target, extra_args=extra_args, binary=binary),

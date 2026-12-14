@@ -11,7 +11,11 @@ import pytest
 from devops_cli.ai.rag.models import CodeChunk, SearchResult
 from devops_cli.ai.rag.qdrant import QdrantClientError, QdrantCollectionNotFoundError
 from devops_cli.ai.rag.retriever import SemanticRetriever, _project_search_results
-from devops_cli.config.constants import CONST_RAG_MAX_TOP_K, CONST_RAG_RESULT_PAYLOAD_FIELDS
+from devops_cli.config.constants import (
+    CONST_RAG_MAX_TOP_K,
+    CONST_RAG_RESULT_PAYLOAD_FIELDS,
+    CONST_RAG_RRF_TIE_MARGIN,
+)
 from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.qdrant import seed_scored_chunk
 
@@ -323,7 +327,7 @@ def test_doc_classes_keep_the_points_of_those_classes_in_the_search(
     assert {result.chunk.id for result in kept} == {"hand", "gen"}
 
 
-def test_a_search_asks_for_k_points_and_the_payload_fields_that_the_reader_uses(
+def test_a_search_asks_for_hybrid_tie_margin_and_dense_k_points_with_payload_fields(
     qdrant: Any, embedder: Any
 ) -> None:
     qdrant.ensure_collection("devops_rag", 4)
@@ -335,7 +339,7 @@ def test_a_search_asks_for_k_points_and_the_payload_fields_that_the_reader_uses(
     assert [
         (call["limit"], call["score_threshold"], call["with_payload"], bool(call["query_text"]))
         for call in searches
-    ] == [(3, None, CONST_RAG_RESULT_PAYLOAD_FIELDS, True)] + [
+    ] == [(3 + CONST_RAG_RRF_TIE_MARGIN, None, CONST_RAG_RESULT_PAYLOAD_FIELDS, True)] + [
         (3, None, CONST_RAG_RESULT_PAYLOAD_FIELDS, False)
     ]
 
@@ -385,7 +389,7 @@ def test_a_search_asks_for_no_more_than_the_cap_and_for_at_least_one_point(
     _retriever(qdrant, embedder).search("retry_policy", top_k=0)
 
     limits = [call[2]["limit"] for call in qdrant.calls if call[0] == "search_points"]
-    assert limits == [CONST_RAG_MAX_TOP_K, 1]
+    assert limits == [CONST_RAG_MAX_TOP_K + CONST_RAG_RRF_TIE_MARGIN, 1 + CONST_RAG_RRF_TIE_MARGIN]
 
 
 def test_a_search_with_no_top_k_asks_for_the_count_of_the_setting(
@@ -397,7 +401,7 @@ def test_a_search_with_no_top_k_asks_for_the_count_of_the_setting(
     _retriever(qdrant, embedder).search("retry_policy")
 
     limits = [call[2]["limit"] for call in qdrant.calls if call[0] == "search_points"]
-    assert limits == [7]
+    assert limits == [7 + CONST_RAG_RRF_TIE_MARGIN]
 
 
 def test_the_requested_payload_fields_are_the_keys_that_the_projection_reads() -> None:
