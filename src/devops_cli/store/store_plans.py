@@ -26,6 +26,11 @@ def plan_store_publish(kind: str, source: str, *, key: str | None = None) -> lis
             target=f"{_PLACEHOLDER_ENDPOINT}/<{kind}>/index.{{json,html}}",
             condition="upload succeeded",
         ),
+        PlannedRequest(
+            method="S3 LIST+PUT",
+            target=f"{_PLACEHOLDER_ENDPOINT}/<bucket>/index.{{json,html}}",
+            condition="upload succeeded",
+        ),
     ]
 
 

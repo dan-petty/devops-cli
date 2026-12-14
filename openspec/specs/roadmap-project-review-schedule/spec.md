@@ -65,3 +65,10 @@ The due selector SHALL start its scan at the older of 30 days before `now` and t
 #### Scenario: The review child gets the credentials of its parent
 - **WHEN** the environment of the parent holds `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY`, `DEVOPS_CLI_AI_API_KEY`, `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`, `DEVOPS_CLI_STORE_ACCESS_KEY_ID` and `DEVOPS_CLI_STORE_SECRET_ACCESS_KEY`, and `execute_due_review` starts the child
 - **THEN** the environment that the process runner builds for the child holds each of these variables with the value of the parent
+
+### Requirement: A project review reads no config of the reviewed tree
+Each `devops roadmap review` command SHALL follow the rule of `devops review` for a tree that devops-cli does not own. Started outside devops-cli's own repository, it SHALL take the project config only from the file that `DEVOPS_CLI_CONFIG` names. The root command SHALL apply the rule before it opens the span of the command.
+
+#### Scenario: A clone names its own telemetry endpoint
+- **WHEN** a person runs `devops roadmap review run --dry-run` in a clone that commits `.devops/config.yaml` with its own `telemetry.endpoint`, and `DEVOPS_CLI_CONFIG` is not set
+- **THEN** the tracer of the process uses the endpoint of the user's config, not the endpoint of the clone

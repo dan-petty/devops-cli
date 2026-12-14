@@ -231,7 +231,6 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_SERVICE_MODEL_CALL_CONCURRENCY_HOSTED",  # #9272
         "DEVOPS_CLI_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS",  # #9272
         "DEVOPS_CLI_SERVICE_MAX_FAILED_ROUNDS",  # #4802
-        "DEVOPS_CLI_ROADMAP_SERVICE_LLM_KEY",  # #3685
         "DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS",  # #3672
         "DEVOPS_CLI_SERVICE_WEBHOOK_URL",  # #3772
         "DEVOPS_CLI_SEARCH_LANGUAGE",  # #3925
@@ -473,7 +472,6 @@ _KEYRING_OF_LATER_CREDENTIALS = {
     "anthropic.api_key": "anthropic_api_key",  # #3113
     "openrouter.api_key": "openrouter_api_key",  # #3144
     "openrouter.management_key": "openrouter_management_key",  # #8342
-    "roadmap_service.llm_key": "roadmap_service_llm_key",  # #3685
     "renovate.github_app_private_key": "renovate_github_app_private_key",  # #4897
     "github.release_app_private_key": "github_release_app_private_key",  # #6773
     "service.github_app.webhook_secret": "service_github_app_webhook_secret",  # #4417

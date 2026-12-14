@@ -128,7 +128,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_CLOUDFLARE_TUNNEL` | `cloudflare.tunnel` | No | Cloudflare tunnel name or identifier (e.g. homelab) |
 | `DEVOPS_CLI_CLOUDFLARE_TUNNEL_TOKEN` | `cloudflare.tunnel_token` | 🔒 Yes | Cloudflare Tunnel token that `devops k8s push-secrets` writes to the cluster (stored in OS keyring) |
 | `DEVOPS_CLI_CLOUDFLARE_ZONE_ID` | `cloudflare.zone_id` | No | Cloudflare Zone ID |
-| `DEVOPS_CLI_CONFIG` | *None* | No | Absolute path to project configuration file; outside devops-cli's own repository, the only one a `devops review` command reads |
+| `DEVOPS_CLI_CONFIG` | *None* | No | Absolute path to project configuration file; outside devops-cli's own repository, the only one a review command reads (`devops review`, `devops ai review`, `devops roadmap review`) |
 | `DEVOPS_CLI_CONFIG_OVERRIDE` | *None* | No | Absolute path to an override configuration file layered above `DEVOPS_CLI_CONFIG`, the project config, and the global config, and below `DEVOPS_CLI_*` variables |
 | `DEVOPS_CLI_DATA_ANALYSIS_DIR` | `data.analysis_dir` | No | Storage directory for pre-analysis metadata JSON files |
 | `DEVOPS_CLI_DATA_AUDIT_LOG_PATH` | `data.audit_log_path` | No | Path to structured audit JSONL log file |
@@ -315,7 +315,6 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ROADMAP_REVIEW_ROUNDS` | `roadmap.review.rounds` | No | The most verdicts that the step review writes on one pull request. A pull request with this many verdicts gets one comment that leaves it for a person, and no model call. The settings load refuses a value above 4 times the default |
 | `DEVOPS_CLI_ROADMAP_REVIEW_TOKEN_BUDGET` | `roadmap.review.token_budget` | No | The most new tokens that the model of one review may use, summed over the attempts of its structured reply. Before the call the step counts the tokens of the request, and at the cap it stops with the class `limit_reached` and names this setting |
 | `DEVOPS_CLI_ROADMAP_REVIEW_TOOLSET` | `roadmap.review.toolset` | No | The tools of a review step: `base` is the tools that the job holds today |
-| `DEVOPS_CLI_ROADMAP_SERVICE_LLM_KEY` | `roadmap_service.llm_key` | 🔒 Yes | LiteLLM virtual key of the roadmap Service, which `devops k8s push-secrets` writes to Secret devops/roadmap-service-llm-key (stored in OS keyring) |
 | `DEVOPS_CLI_ROADMAP_SKIP_AUTHORS` | `roadmap.skip_authors` | No | The logins of the bots whose issues no roadmap row takes, such as `dan-petty-renovate[bot]`, the bot of the Renovate App: its Dependency Dashboard is a tracking issue that Renovate writes again each run, no work item (#6038). Such an issue is no Item and no Candidate. A login matches only when it is equal, and an empty list skips no author |
 | `DEVOPS_CLI_ROADMAP_SPLIT_MODE` | `roadmap.split.mode` | No | Mode of `devops roadmap split` (`off`, `plan`, or `on`); starts in `plan` (ADR 0049) |
 | `DEVOPS_CLI_ROADMAP_STAGE_BACKLOG_INTERVAL_MINUTES` | `roadmap.stage.backlog_interval_minutes` | No | The minutes from the start of a round of this row to the start of its next round, while the queue that its last round counted holds `backlog_threshold` or more items. Empty by default, which turns the backlog rule off. It must not be above `interval_minutes` |

@@ -111,9 +111,12 @@ TOOLS: Final[dict[str, ToolEntry]] = {
         _PLANNING,
     ),
     "grafana_dashboards_list": _read("Lists the Grafana dashboards.", _PLANNING),
+    "grafana_search": _read("Searches the Grafana dashboards and folders by name.", _PLANNING),
     "k8s_logs": _read("Shows the recent log lines of one pod of the cluster.", _PLANNING),
     "k8s_pods": _read("Lists the pods of a namespace of the cluster.", _PLANNING),
     "k8s_status": _read("Shows the status of the cluster.", _PLANNING),
+    # A chat client reads one pull request; a job reads its diff and checks instead (#9769).
+    "pr_view": _read("Shows the title, state and body of one pull request.", _PLANNING),
     "prometheus_query": _read("Runs a PromQL query on Prometheus.", _PLANNING),
     "telemetry_status": _read("Shows the state of the telemetry pipeline.", _PLANNING),
     # The one tool that only the implementation role holds.

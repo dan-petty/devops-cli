@@ -190,11 +190,12 @@ class SecretPlan:
 @dataclass
 class PushPlan:
     """Every selected Secret's resolution, the Secrets skipped for a missing namespace, and
-    the `differs_hint` of the options."""
+    the `differs_hint` and the context of the options."""
 
     secrets: list[SecretPlan]
     skipped_namespaces: list[ClusterSecret] = field(default_factory=list)
     differs_hint: str = ROTATE_HINT
+    context: str | None = None
 
     def problems(self) -> list[EntryPlan]:
         """The entries that stop the push."""
@@ -554,7 +555,7 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
                     )
     for plan in plans:
         plan.entries = [resolved[plan.secret.ref, entry.key] for entry in plan.secret.entries]
-    return PushPlan(plans, skipped, options.differs_hint)
+    return PushPlan(plans, skipped, options.differs_hint, options.context)
 
 
 def describe_problems(plan: PushPlan) -> str:
@@ -584,20 +585,25 @@ def describe_problems(plan: PushPlan) -> str:
     if never_adopting:
         parts.append(
             "Live values differ from the keyring, and the push never adopts them: "
-            f"{', '.join(never_adopting)}. {_no_adopt_hint(never_adopting_refs)}"
+            f"{', '.join(never_adopting)}. {_no_adopt_hint(never_adopting_refs, plan.context)}"
         )
     return " ".join(parts)
 
 
-def _no_adopt_hint(refs: Sequence[str]) -> str:
+def _no_adopt_hint(refs: Sequence[str], context: str | None) -> str:
     """What a person does about a differing live value of a key that never adopts. The keyring
-    value can be a revoked token, so the replace names its Secrets and its condition, and a
-    delete of the keyring entry keeps the live value with no keyring copy (#9778)."""
+    value can be a revoked token, so the replace names its Secrets, its context and its
+    condition. A replace also rotates the other differing keys of those Secrets, so a plan
+    comes first. A delete of the keyring entry keeps the live value with no keyring copy
+    (#9778)."""
     only = " ".join(f"--only {ref}" for ref in refs)
+    on_context = f" --context {context}" if context else ""
     return (
-        f"When the keyring values work, replace the live values with `devops k8s push-secrets "
-        f"{only} --rotate`. Otherwise, delete their keyring entries: the push then keeps the "
-        "live values and stores no copy."
+        f"When the keyring values work, first run `devops k8s push-secrets {only}{on_context} "
+        "--rotate --plan`. The plan shows each key that a replace changes, and other keys of "
+        "these Secrets can rotate too. If the plan is correct, run the command again without "
+        "`--plan`. Otherwise, delete their keyring entries: the push then keeps the live values "
+        "and stores no copy."
     )
 
 

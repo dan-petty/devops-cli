@@ -112,11 +112,11 @@ A repeat upload of the same checksum MUST count as sent and MUST make no PutObje
 - **THEN** The second sync records a HeadObject request, records no PutObject request, and exits 0.
 
 ### Requirement: Kind index pages
-`publish` MUST write `index.html` and `index.json` at the kind root from ListObjectsV2 plus the keys that the command just wrote.
+`publish` and `sync` MUST write `index.html` and `index.json` at the kind root from ListObjectsV2 plus the keys that the command just wrote, and MUST also write `index.html` and `index.json` at the bucket root listing each populated content kind of that bucket.
 
 #### Scenario: New window appears in index
 - **WHEN** A test publishes a new review window through the in-memory store fake whose ListObjectsV2 answer omits the new key.
-- **THEN** Both index objects contain the new key and the command exits 0.
+- **THEN** Both kind index objects contain the new key, both bucket-root index objects list `review-window` at `windows/`, and the command exits 0.
 
 ### Requirement: Dry-run network guard
 Each store command MUST declare a `request-plan` dry-run class and MUST send no network request, read no keyring entry and write no queue line under `--dry-run`.
