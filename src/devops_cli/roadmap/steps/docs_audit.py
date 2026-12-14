@@ -674,8 +674,12 @@ def _collect_groups(repo: str, clone_dir: Path, work_dir: Path) -> list[FindingI
     if markdown_files:
         groups.extend(_groups_from_rumdl(repo, clone_dir, _run_rumdl(clone_dir, markdown_files)))
     groups.extend(_run_vale_style(repo, clone_dir))
-    groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
-    if (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir():
+    holds_cli = (clone_dir / CONST_SOURCE_ROOT_DIR / "devops_cli").is_dir()
+    if holds_cli:
+        groups.extend(collect_claim_groups(repo, clone_dir, markdown_files, check_commands=False))
+    else:
+        groups.extend(collect_claim_groups(repo, clone_dir, markdown_files))
+    if holds_cli:
         groups.extend(_check_stale_docs(repo, clone_dir))
         groups.extend(_check_code_with_no_doc(repo, clone_dir, work_dir))
         groups.extend(_check_drift(repo, clone_dir))

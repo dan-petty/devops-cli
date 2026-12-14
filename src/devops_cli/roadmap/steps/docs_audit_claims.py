@@ -282,10 +282,13 @@ def _audit_span(
     repo_index: tuple[frozenset[str], frozenset[str], list[str]],
     clone_dir: Path,
     ident_cache: dict[str, bool],
+    check_commands: bool = True,
 ) -> list[FindingEntry]:
     rel_files, rel_dirs, corpus = repo_index
     loc = f"{doc.rel_path}:{line_no}"
     if _DEVOPS_CMD_RE.match(span):
+        if not check_commands:
+            return []
         refs = [
             ref.model_copy(update={"line": line_no})
             for ref in collect_markdown_argv_references(f"`{span}`", doc.rel_path)
@@ -342,6 +345,8 @@ def collect_claim_groups(
     repo: str,
     clone_dir: Path,
     guide_rel_paths: tuple[str, ...],
+    *,
+    check_commands: bool = True,
 ) -> list[FindingIssueGroup]:
     """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158)."""
     claim_docs = _collect_claim_documents(clone_dir, guide_rel_paths)
@@ -378,6 +383,7 @@ def collect_claim_groups(
                 repo_index=repo_index,
                 clone_dir=clone_dir,
                 ident_cache=ident_cache,
+                check_commands=check_commands,
             )
         ]
         if entries:
