@@ -7,7 +7,7 @@ import json
 import logging
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal, TextIO, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TextIO, cast
 
 import typer
 from typer._click.exceptions import MissingParameter
@@ -116,9 +116,11 @@ from devops_cli.output import (
 )
 from devops_cli.output.serialization import TableJsonFormat, emit_serialized
 from devops_cli.roadmap import pull_labels
-from devops_cli.roadmap.implement.implement_pull import Answer, Draft, draft_readiness, read_draft
 from devops_cli.roadmap.pull_status import set_delivered_status
 from devops_cli.roadmap.stores.github_store import issue_args
+
+if TYPE_CHECKING:
+    from devops_cli.roadmap.implement.implement_pull import Draft
 
 
 class MonitorFormat(StrEnum):
@@ -1528,6 +1530,8 @@ def _validate_pr_ready(number: int, owner: str, repo_name: str, pr_data: dict[st
     verdict = assess_merge_readiness(
         pr_data, owner, repo_name, number, options=ReadinessOptions(allow_draft=True)
     )
+    from devops_cli.roadmap.implement.implement_pull import Answer, draft_readiness, read_draft
+
     repo = f"{owner}/{repo_name}"
     pull = PullStatus.model_validate(pr_data)
     try:
@@ -2028,6 +2032,8 @@ def check_readiness(
     pull = PullStatus.model_validate(pr_data)
     is_draft = pr_data.get("draft", False)
     repo_slug = f"{owner}/{repo_name}"
+    from devops_cli.roadmap.implement.implement_pull import Answer, draft_readiness, read_draft
+
     try:
         draft = read_draft(repo_slug, pr_num, pull=pull, checks=None, declared=not is_draft)
         readiness = draft_readiness(draft)
