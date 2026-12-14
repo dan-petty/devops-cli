@@ -1,12 +1,15 @@
-# Scheduled question resolver Workflow (#4809, #4780, #8884, ADR 0049, ADR 0022).
-# Runs in plan mode until the gold-set gate passes. The init container `app-token` holds the GitHub
-# App key and writes a read-only installation token to the `token` volume; the main container,
-# which runs the model, holds no App key and reads that token file. Each run covers each
-# repository of `service.repos` and clones the ones that have an eligible item into `/tmp`.
-# The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
-# valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
-# label valkey-client: "true" admits it to the store through valkey-ingress and
-# valkey-roadmap-client-egress, and the retryStrategy runs a step that exits 75 again.
+# Scheduled question resolver Workflow (#4809, #4780, #8884, #7280, ADR 0049, ADR 0061, ADR 0022).
+# Runs three containers in order inside one pod over a shared `emptyDir` (`run`):
+# - `prepare` (initContainer): holds the GitHub App key and Valkey passwords, checks maintenance
+#   pause (`--skip-if-paused`), selects eligible items across `service.repos`, clones checkouts,
+#   and writes `work/input.json` (shared) and `state/state.json` (private to `prepare` and `publish`).
+# - `agent` (initContainer): reads ONLY `DEVOPS_CLI_AI_API_KEY` from Secret `devops-jobs-llm-key`
+#   (key `api-key`), mounts no `state/` volume, holds no GitHub credential or Valkey password
+#   (enforced by ValidatingAdmissionPolicy `roadmap-service-jobs` and runtime guard), and writes
+#   typed `AnswerReply` outputs to `out/result.json`.
+# - `publish` (main container): holds the GitHub App key and Valkey passwords, mounts `run` and
+#   `state` read-only, validates `out/result.json`, reads `roadmap.resolve.mode` (default `plan`),
+#   and applies only declared, capped writes for items of the unit.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -68,13 +71,18 @@ spec:
         limit: "3"
         expression: "asInt(lastRetry.exitCode) == 75"
       initContainers:
-        # The App key enters this container only. It writes a read-only installation token to the
-        # `token` volume, which the main container mounts read-only (#8884, ADR 0059).
-        - name: app-token
+        - name: prepare
           image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
           imagePullPolicy: IfNotPresent
           command: [devops]
-          args: ["gh", "app-token", "--app", "service", "--write", "/token/github-token"]
+          args:
+            - roadmap
+            - resolve
+            - --skip-if-paused
+            - --phase
+            - prepare
+            - --work
+            - /run/roadmap
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -93,34 +101,109 @@ spec:
                   name: devops-cli
                   key: VALKEY_SWEEP_PASSWORD
                   optional: true
+            - name: DEVOPS_CLI_ROADMAP_STATE_USER
+              value: sweep
+            - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-roadmap-auth
+                  key: sweep
             - name: DEVOPS_CLI_CONFIG
               value: /config/devops-cli.yaml
             - name: DEVOPS_CLI_CONFIG_OVERRIDE
               value: /config/overrides.yaml
             - name: DEVOPS_CLI_DATA_DIR
               value: /home/devops/.data
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-resolve
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
           volumeMounts:
-            - name: token
-              mountPath: /token
-            - name: tmp
+            - name: run
+              mountPath: /run/roadmap
+            - name: state
+              mountPath: /run/roadmap/state
+            - name: prepare-tmp
               mountPath: /tmp
-            - name: home
+            - name: prepare-home
               mountPath: /home/devops
             - name: config
               mountPath: /config
               readOnly: true
           resources:
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 100m
+              memory: 256Mi
             limits:
-              cpu: 500m
+              cpu: "1"
+              memory: 1Gi
+        - name: agent
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - roadmap
+            - resolve
+            - --phase
+            - agent
+            - --work
+            - /run/roadmap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            # Only the model gateway key enters the agent container (#7280, #5506, ADR 0061).
+            - name: DEVOPS_CLI_AI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-jobs-llm-key
+                  key: api-key
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-resolve
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
+          volumeMounts:
+            - name: run
+              mountPath: /run/roadmap
+            - name: agent-tmp
+              mountPath: /tmp
+            - name: agent-home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
               memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
       container:
+        name: publish
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "resolve", "--plan", "--skip-if-paused"]
+        args:
+          - roadmap
+          - resolve
+          - --phase
+          - publish
+          - --work
+          - /run/roadmap
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -128,69 +211,73 @@ spec:
             drop:
               - ALL
         env:
-          # Only the model gateway key enters the main container; no GitHub App key is mounted.
-          # The process reads the read-only token that the init container wrote (#8884).
-          - name: DEVOPS_CLI_AI_API_KEY
+          - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
             valueFrom:
               secretKeyRef:
-                name: devops-jobs-llm-key
-                key: api-key
+                name: devops-cli
+                key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
           - name: DEVOPS_CLI_VALKEY_PASSWORD
             valueFrom:
               secretKeyRef:
                 name: devops-cli
                 key: VALKEY_SWEEP_PASSWORD
                 optional: true
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: sweep
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: sweep
           - name: DEVOPS_CLI_CONFIG
             value: /config/devops-cli.yaml
           - name: DEVOPS_CLI_CONFIG_OVERRIDE
             value: /config/overrides.yaml
           - name: DEVOPS_CLI_DATA_DIR
             value: /home/devops/.data
-          - name: DEVOPS_CLI_ROADMAP_RESOLVE_GITHUB_TOKEN_FILE
-            value: /token/github-token
-          # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
-          # scheduled run stops during a maintenance window (#8979, #4563).
-          - name: DEVOPS_CLI_ROADMAP_STATE_USER
-            value: agent
-          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: valkey-roadmap-auth
-                key: agent
-                optional: true
           - name: OTEL_SERVICE_NAME
             value: roadmap-resolve
           - name: K8S_CONTEXT
             value: homelab-k3s
           - name: POD_NAMESPACE
-            valueFrom:
-              fieldRef:
-                fieldPath: metadata.namespace
+            value: devops
         volumeMounts:
-          - name: tmp
+          - name: run
+            mountPath: /run/roadmap
+            readOnly: true
+          - name: state
+            mountPath: /run/roadmap/state
+            readOnly: true
+          - name: publish-tmp
             mountPath: /tmp
-          - name: home
+          - name: publish-home
             mountPath: /home/devops
           - name: config
             mountPath: /config
             readOnly: true
-          - name: token
-            mountPath: /token
-            readOnly: true
         resources:
           requests:
-            cpu: 250m
-            memory: 512Mi
+            cpu: 100m
+            memory: 256Mi
           limits:
-            cpu: "2"
-            memory: 2Gi
+            cpu: "1"
+            memory: 1Gi
       volumes:
-        - name: token
+        - name: run
           emptyDir: {}
-        - name: tmp
+        - name: state
           emptyDir: {}
-        - name: home
+        - name: prepare-tmp
+          emptyDir: {}
+        - name: prepare-home
+          emptyDir: {}
+        - name: agent-tmp
+          emptyDir: {}
+        - name: agent-home
+          emptyDir: {}
+        - name: publish-tmp
+          emptyDir: {}
+        - name: publish-home
           emptyDir: {}
         - name: config
           projected:

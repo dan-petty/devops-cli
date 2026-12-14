@@ -456,54 +456,96 @@ def alternatives_cmd(
         job.raise_for_failed_checks(plan)
 
 
-@dry_run_class("request-plan")
-def resolve_cmd(
-    repo: Annotated[
-        str | None, typer.Option("--repo", "-R", help=HELP.roadmap.resolve_repo)
-    ] = None,
-    source: Annotated[
-        Path | None, typer.Option("--source", help=HELP.roadmap.resolve_source)
-    ] = None,
-    item: Annotated[
-        int | None, typer.Option("--item", min=1, help=HELP.roadmap.resolve_item)
-    ] = None,
-    limit: Annotated[
-        int | None, typer.Option("--limit", min=1, help=HELP.roadmap.resolve_limit)
-    ] = None,
-    plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.resolve_plan)] = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.resolve_dry_run)] = False,
-    skip_if_paused: SkipIfPausedOption = False,
+def _run_resolve_phase(
+    phase: StagePhase,
+    work: Path,
+    *,
+    repo: str | None,
+    source: Path | None,
+    item: int | None,
+    limit: int | None,
+    plan_only: bool,
+    skip_if_paused: bool,
+    settings: object,
+    effective_mode: str,
 ) -> None:
-    """Find, classify and answer open questions on eligible roadmap items (#4805, #4808)."""
-    _one_mode(dry_run=dry_run, plan=plan_only)
-    targets = _row_targets(repo, source, item)
-    if not targets:
-        write_stdout(MESSAGES.roadmap.resolve_no_repos + "\n")
-        return
-    from devops_cli.config.settings import load_settings
+    """Dispatch `prepare`, `agent`, or `publish` for `devops roadmap resolve` (#7280)."""
+    from typing import cast
+
+    from devops_cli.config.defaults import RowMode
+    from devops_cli.config.settings import Settings
     from devops_cli.roadmap import resolve as job
+    from devops_cli.roadmap.resolve_phases import (
+        agent_resolve,
+        prepare_resolve,
+        publish_resolve,
+    )
 
-    settings = load_settings()
-    limits = settings.roadmap.resolve
-    effective_limit = limits.limit if limit is None else limit
-    if dry_run or is_dry_run():
-        for target in targets:
-            planned = job.dry_run_resolve(target, item=item, limit=effective_limit, source=source)
-            render_dry_run("resolve", target, planned.requests, planned.write_requests)
+    typed_settings = cast(Settings, settings)
+    typed_mode = cast(RowMode, effective_mode)
+    if typed_mode == "off":
+        write_stdout("Resolve mode is off; skipping.\n")
         return
-    _skip_scheduled_run_if_paused(skip_if_paused)
-    if not plan_only:
-        from devops_cli.roadmap.resolve_measure import live_run_problem
+    if phase is StagePhase.AGENT:
+        with _exit_on_failure("Could not run resolve agent phase"):
+            agent_resolve(work_dir=work, settings=typed_settings)
+        return
+    if phase is StagePhase.PREPARE:
+        _skip_scheduled_run_if_paused(skip_if_paused)
+        targets = _row_targets(repo, source, item)
+        if not targets:
+            write_stdout(MESSAGES.roadmap.resolve_no_repos + "\n")
+            return
+        with _exit_on_failure("Could not prepare resolve phase"):
+            prepare_resolve(
+                targets,
+                work_dir=work,
+                store_factory=lambda t: _open_store(t)[1],
+                source=source,
+                item=item,
+                limit=limit,
+                settings=typed_settings,
+            )
+        return
+    with _exit_on_failure("Could not publish resolve phase"):
+        report = publish_resolve(
+            work_dir=work,
+            store_factory=lambda t: _open_store(t)[1],
+            mode=typed_mode,
+            plan_only=plan_only,
+            settings=typed_settings,
+        )
+    for target, result in report.results_by_repo.items():
+        write_stdout(
+            MESSAGES.roadmap.resolve_repo_heading.format(repo=target)
+            + "\n"
+            + job.render_resolve_plan(result)
+            + "\n"
+        )
 
-        if (problem := live_run_problem()) is not None:
-            print_error(problem)
-            raise typer.Exit(1)
+
+def _run_resolve_inline(
+    targets: Sequence[str],
+    *,
+    source: Path | None,
+    item: int | None,
+    effective_limit: int,
+    effective_plan: bool,
+    settings: object,
+) -> None:
+    """Run resolve inline across `targets` when no `--phase` is passed."""
+    from typing import cast
+
     from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import Settings
+    from devops_cli.roadmap import resolve as job
     from devops_cli.roadmap.refine.refine import inspect_checkout
     from devops_cli.roadmap.resolve_answer import AgentAnswerer, CheckoutSources, SpendCap
     from devops_cli.roadmap.resolve_measure import measure_useful
     from devops_cli.roadmap.resolve_question_class import question_class_of
 
+    typed_settings = cast(Settings, settings)
+    limits = typed_settings.roadmap.resolve
     now = datetime.now(UTC)
     remaining = effective_limit
     # One cap for the whole run: `roadmap.resolve.run_cap_usd` bounds the spend of all repositories.
@@ -512,19 +554,19 @@ def resolve_cmd(
         model = get_task_model("refine")
         # The start of the row moves for each run, and a repository takes its share of the limit,
         # so a plan run reaches each repository though it writes no mark (#9456).
-        targets = job.rotated_targets(targets, now)
-        for index, target in enumerate(targets):
+        ordered_targets = job.rotated_targets(targets, now)
+        for index, target in enumerate(ordered_targets):
             _, store = _open_store(target)
             candidates = job.select_resolve_candidates(
                 store,
                 item_number=item,
-                limit=job.repo_share(remaining, len(targets) - index),
+                limit=job.repo_share(remaining, len(ordered_targets) - index),
                 now=now,
             )
             if not candidates:
                 # No clone: the run only measures the answered items of the repository, as
                 # `run_resolve` does for each repository that it reads.
-                share = measure_useful(store, now=now, write=not plan_only)
+                share = measure_useful(store, now=now, write=not effective_plan)
                 result = job.ResolveResult(processed=0, skipped=0, useful_share=share)
             else:
                 with _checkout_of(target, source) as checkout:
@@ -543,16 +585,16 @@ def resolve_cmd(
                         candidates=candidates,
                         answerer=answerer,
                         reader=reader,
-                        plan_only=plan_only,
+                        plan_only=effective_plan,
                         now=now,
                         max_questions=limits.max_questions,
-                        question_chain=question_class_of(settings),
+                        question_chain=question_class_of(typed_settings),
                     )
                 remaining -= len(candidates)
             # Stop before the next repository when the cap has no room for the next model call.
             # The run then lists and clones no later repository. The items of those repositories
             # wait for a later run, also the items whose questions need no model call.
-            more = remaining > 0 and index < len(targets) - 1
+            more = remaining > 0 and index < len(ordered_targets) - 1
             if more and result.stopped is None and not cap.allows():
                 result = replace(result, stopped="spend_cap")
             write_stdout(
@@ -563,6 +605,89 @@ def resolve_cmd(
             )
             if remaining <= 0 or result.stopped == "spend_cap":
                 break
+
+
+@dry_run_class("request-plan")
+def resolve_cmd(
+    repo: Annotated[
+        str | None, typer.Option("--repo", "-R", help=HELP.roadmap.resolve_repo)
+    ] = None,
+    source: Annotated[
+        Path | None, typer.Option("--source", help=HELP.roadmap.resolve_source)
+    ] = None,
+    item: Annotated[
+        int | None, typer.Option("--item", min=1, help=HELP.roadmap.resolve_item)
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", min=1, help=HELP.roadmap.resolve_limit)
+    ] = None,
+    plan_only: Annotated[bool, typer.Option("--plan", help=HELP.roadmap.resolve_plan)] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.resolve_dry_run)] = False,
+    skip_if_paused: SkipIfPausedOption = False,
+    phase: Annotated[
+        StagePhase | None, typer.Option("--phase", help=HELP.roadmap.stage_phase)
+    ] = None,
+    work: Annotated[
+        Path | None,
+        typer.Option("--work", file_okay=False, help=HELP.roadmap.stage_work),
+    ] = None,
+) -> None:
+    """Find, classify and answer open questions on eligible roadmap items (#4805, #4808, #7280)."""
+    _one_mode(dry_run=dry_run, plan=plan_only)
+    if (phase is None) != (work is None):
+        _refuse("--phase and --work must be passed together.")
+    from devops_cli.config.settings import load_settings
+    from devops_cli.roadmap import resolve as job
+    from devops_cli.roadmap.resolve_phases import resolve_effective_mode
+
+    settings = load_settings()
+    limits = settings.roadmap.resolve
+    effective_mode = resolve_effective_mode(plan_only=plan_only, settings=settings)
+    effective_plan = effective_mode == "plan"
+
+    if phase is not None and work is not None:
+        _run_resolve_phase(
+            phase,
+            work,
+            repo=repo,
+            source=source,
+            item=item,
+            limit=limit,
+            plan_only=plan_only,
+            skip_if_paused=skip_if_paused,
+            settings=settings,
+            effective_mode=effective_mode,
+        )
+        return
+
+    targets = _row_targets(repo, source, item)
+    if not targets:
+        write_stdout(MESSAGES.roadmap.resolve_no_repos + "\n")
+        return
+    effective_limit = limits.limit if limit is None else limit
+    if dry_run or is_dry_run():
+        for target in targets:
+            planned = job.dry_run_resolve(target, item=item, limit=effective_limit, source=source)
+            render_dry_run("resolve", target, planned.requests, planned.write_requests)
+        return
+    if effective_mode == "off":
+        write_stdout("Resolve mode is off; skipping.\n")
+        return
+    _skip_scheduled_run_if_paused(skip_if_paused)
+    if not effective_plan:
+        from devops_cli.roadmap.resolve_measure import live_run_problem
+
+        if (problem := live_run_problem()) is not None:
+            print_error(problem)
+            raise typer.Exit(1)
+    _run_resolve_inline(
+        targets,
+        source=source,
+        item=item,
+        effective_limit=effective_limit,
+        effective_plan=effective_plan,
+        settings=settings,
+    )
 
 
 @contextmanager
