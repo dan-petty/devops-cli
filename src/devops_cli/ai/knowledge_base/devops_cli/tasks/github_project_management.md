@@ -18,7 +18,7 @@ tags:
 GitHub project governance in `devops-cli` standardizes repository metadata across six foundational pillars:
 1. **GitHub Pages Publishing**: Inspection of deployment status, build type, custom domain status and HTTPS enforcement, a manual deploy with the `pages.yml` workflow, and readiness verification of `zensical.toml`, the one file of site settings that the site build reads, and `docs/`.
 2. **GitHub Issues Lifecycle & Triage**: Intake (`devops roadmap intake`), the one way new work becomes an item, taxonomy label enforcement (`type/*`, `scope/*`, `priority/*`), and proactive triage auditing to guarantee zero unclassified open issues; a backlog item has no milestone. The labels of an item hold its Status, Priority, Value and Effort (`status/*`, `priority/*`, `value/*`, `effort/*`; ADR 0042), and no roadmap job reads or writes a project board.
-3. **GitHub Projects v2 Lifecycle**: Listing boards, linking a board to the repository, and auditing drift against standardized template schemas while built-in workflows update cards.
+3. **GitHub Projects v2 Lifecycle**: Listing boards, linking a board to the repository, and inspecting built-in workflows that update cards.
 4. **Standardized Projects v2 Views**: Continuous auditing and synchronization of the 4 canonical views (`Sprint Kanban`, `Roadmap Timeline`, `Triage & Quality Table`, and `Value vs Effort Priority Matrix`) ensuring full alignment across `https://github.com/dan-petty/devops-cli/projects` and `https://github.com/dan-petty/devops-cli/issues/views`.
 5. **Roadmap Milestones**: GitHub is the roadmap's source of truth (ADR 0042). A milestone is a planning bucket with issue completion ratios and health metrics. A milestone never names a version, and no release reads one.
 6. **Declarative Label Taxonomy & PR Auditing**: Repository label synchronization from two sources. The package declares the workflow labels that the roadmap code reads or writes (`type/*`, `status/*`, `priority/*`, `value/*`, `effort/*`, `owner/*`, `verdict/mergeable`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation`, `verdict/discard-implementation`, `needs-split` and `source/agent`, in `roadmap/workflow_labels.py`). `.github/labels.yml` declares the labels of the repository, such as `scope/*`.
@@ -29,7 +29,7 @@ GitHub project governance in `devops-cli` standardizes repository metadata acros
 
 ```mermaid
 flowchart TD
-    A[Declarative Schemas<br/>.github/labels.yml & project-template.json] -->|devops gh label sync| B[Remote GitHub Labels]
+    A[Declarative Schema<br/>.github/labels.yml] -->|devops gh label sync| B[Remote GitHub Labels]
     E[Issues placed by devops roadmap intake] -->|Built-in board workflows| F[GitHub Projects v2 Items]
     G[zensical.toml] -->|"pages.yml: devops docs site build --strict"| H[GitHub Pages Deployment]
     I[Open Issues Queue] -->|devops gh issue triage| J[Triage Audit & Taxonomies]
@@ -85,28 +85,16 @@ devops gh issue triage
 devops gh issue status
 ```
 
-### Project & Views Inspection Commands
+### Project Inspection Commands
 ```bash
 # List available GitHub Projects v2 boards for user or organization
 devops gh project list
 
-# Display project template summary, custom fields, and views
-devops gh project status
-
-# Audit project board health and alignment against standardized template
-devops gh project audit
-
 # Link an existing project board to the repository
 devops gh project link 1
 
-# Inspect all 4 standardized project views in Rich table format
-devops gh views list
-
-# Audit remote project views against standardized view template specifications
-devops gh views audit
-
-# Output JSON specification for GitHub Projects v2 views
-devops gh views spec
+# List built-in project workflows for a board
+devops gh project workflows list --project-number 1
 ```
 
 ### Label & Milestone Management Commands
@@ -147,7 +135,6 @@ devops gh milestones list
      - `In Progress (WIP)`: Active implementation.
      - `In Review`: Pull Request opened with automated review and CI checks running.
      - `Done`: PR squash-merged, remote CI checks green, and issue closed.
-   - Run `devops gh project audit` and `devops gh views audit` to detect missing fields, invalid options, or misconfigured view filters.
 5. **Strict Remote Branch Lifecycle & PR Governance**:
    - **Sequential PR Processing**: Process pull requests as [`docs/SDLC.md`](../../../../../../docs/SDLC.md), Phase 6, says.
    - Every remote topic branch on `origin` must have an associated open PR targeting `main`, which `devops pr create` opens as a draft.
@@ -166,7 +153,7 @@ devops gh milestones list
 - **Granular Token Scopes**:
   - Labels, Milestones, Issues, and Pages require standard `repo` scope.
   - Projects v2 mutations require `project` or `read:project` scopes. When scopes are restricted, `devops gh` falls back gracefully with clear instructions (`gh auth refresh -s project,read:project`) and preserves read-only/offline functionality.
-- **Dry-Run Mode for Mutations**: Built-in GitHub Projects workflows update cards on issue and pull request events; views and template commands support `--dry-run`.
+- **Dry-Run Mode for Mutations**: Built-in GitHub Projects workflows update cards on issue and pull request events; project commands support `--dry-run`.
 
 ---
 
@@ -177,8 +164,7 @@ AI coding agents have native access to GitHub project management through the Fas
 ### Registered FastMCP Tools
 - **Pages**: `gh_pages_status`, `gh_pages_verify`
 - **Issues**: `gh_issue_list`, `gh_issue_view`, `gh_issue_create`, `gh_issue_edit`, `gh_issue_triage`, `gh_issue_status`
-- **Projects**: `gh_project_list`, `gh_project_status`, `gh_project_audit`, `gh_project_link`
-- **Views**: `gh_views_audit`, `gh_views_sync`, `gh_views_spec`
+- **Projects**: `gh_project_list`
 - **Milestones**: `gh_milestones_list`, `gh_milestones_close`, `gh_milestones_edit`.
 - **Roadmap**: `roadmap_intake` (`"confirm"` writes): its `mode` default, `"plan"`, reads GitHub and writes nothing, and its `"dry-run"` makes no request. An agent files a new issue through `roadmap_intake`, not `gh_issue_create`.
 - **Labels**: `gh_label_list`, `gh_label_sync`
@@ -186,8 +172,6 @@ AI coding agents have native access to GitHub project management through the Fas
 ### Registered Dynamic System Resources
 - `resource://gh/pages/status`: Real-time GitHub Pages publishing status, build type and custom domain.
 - `resource://gh/issue/triage`: Live issue taxonomy audit and distribution across priorities, types, and milestones.
-- `resource://gh/project/status`: GitHub Projects v2 board configuration and field definitions.
-- `resource://gh/views/status`: Remote project views synchronization and schema audit status.
 
 ---
 

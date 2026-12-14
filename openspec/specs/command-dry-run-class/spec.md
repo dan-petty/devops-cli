@@ -46,11 +46,11 @@ The `no-external-request` class SHALL name external requests only. An entry of `
 - **THEN** the audit reports that command
 
 ### Requirement: gh-project-views-pages-no-external-request
-The five local commands in `gh project`, `gh views`, and `gh pages` SHALL carry the `no-external-request` dry-run class, allowing execution under `devops --dry-run <command>` without external requests.
+The local command in `gh pages` (`gh pages verify`) SHALL carry the `no-external-request` dry-run class, allowing execution under `devops --dry-run <command>` without external requests.
 
-#### Scenario: Dry run on local command gh views list
-- **WHEN** user executes `devops --dry-run gh views list`
-- **THEN** the command executes locally and renders the standardized views table
+#### Scenario: Dry run on local command gh pages verify
+- **WHEN** user executes `devops --dry-run gh pages verify`
+- **THEN** the command executes locally without external requests
 
 ### Requirement: gh-issues-milestones-labels-runs-request-plans
 The 16 external-request commands in `gh issue`, `gh label`, `gh milestones`, `gh run`, `roadmap run`, and `survey` SHALL carry the `request-plan` dry-run class. Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
@@ -852,15 +852,15 @@ The help of each command with the dry-run class `no-external-request`, and the h
 - **THEN** it returns no error
 
 ### Requirement: gh-project-views-pages-dry-run-request-plans
-The eight external-request commands in `gh project`, `gh views`, and `gh pages` SHALL carry the `request-plan` dry-run class. Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
+The four external-request commands in `gh project` and `gh pages` (`gh pages status`, `gh project link`, `gh project list`, and `gh project workflows list`) SHALL carry the `request-plan` dry-run class. Each command SHALL expose `--dry-run`, make zero external requests during a dry run, and output its planned requests.
 
 #### Scenario: Dry run on gh pages status
 - **WHEN** user executes `devops gh pages status --dry-run`
 - **THEN** no external request is made and the planned status request is printed
 
-#### Scenario: Dry run on gh project audit
-- **WHEN** user executes `devops gh project audit --dry-run`
-- **THEN** no external request is made and the planned project and view query is printed
+#### Scenario: Dry run on gh project list
+- **WHEN** user executes `devops gh project list --dry-run`
+- **THEN** no external request is made and the planned project list query is printed
 
 ### Requirement: cloudflare-api-route-request-plans
 Nine commands in `cloudflare` SHALL carry the `request-plan` dry-run class:

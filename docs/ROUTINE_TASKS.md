@@ -263,20 +263,17 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
   devops ssh audit
   ```
 
-#### 4. GitHub Governance, Pages, Issues & Views Auditing
+#### 4. GitHub Governance, Pages & Issues Auditing
 - **Frequency**: Pre-PR or On-Demand.
 - **Methodology**:
   - Validates GitHub Pages deployment health and verifies local publishing assets (`zensical.toml` and `docs/`).
-  - Audits live open issues for missing taxonomy labels (`type/*`, `scope/*`) or a missing `priority/*` label.
-  - On demand only: audits remote GitHub Projects v2 boards and views against `.github/project-template.json` to prevent configuration drift. See [`SDLC.md`](SDLC.md), Phase 1, Status Lives on GitHub.
+  - Audits live open issues for missing taxonomy labels (`type/*`, `scope/*`) or a missing `priority/*` label. See [`SDLC.md`](SDLC.md), Phase 1, Status Lives on GitHub.
 - **Commands**:
   ```bash
   devops gh pages status
   devops gh pages verify
   devops gh issue triage
   devops gh issue status
-  devops gh project audit
-  devops gh views audit
   ```
 
 #### 5. Roadmap Implement Job (Runner)
