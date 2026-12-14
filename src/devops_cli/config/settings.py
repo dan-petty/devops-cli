@@ -1610,7 +1610,7 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_STAGE_PLAN_DEFECT_LIMIT,
     )
     jobs: Annotated[int, Variable()] = Field(
-        description="The most stage Jobs that run at once in the cluster, for every repository together: each Job holds its own GitHub request budget and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run. The owner decision of 2026-11-19 keeps the default at 1 while the Jobs do not share the request windows in `valkey-roadmap` (#6364)",
+        description="The most stage Jobs that run at once in the cluster, for every repository together: each stage Job reports the shared GitHub request budget of `service.github_requests_per_hour` and its own telemetry `service.instance.id` equal to its Job name. The stage row of the Service lists the stage Jobs by their component label, and creates a Job for each Ready item that the selection takes, up to this count less the Jobs that run (#6364, #9798)",
         default=DEFAULT_ROADMAP_STAGE_JOBS,
         ge=1,
     )

@@ -1121,3 +1121,13 @@ def test_stage_jobs_setting_and_submit_docstring_state_current_reason() -> None:
     for text in (description, docstring):
         assert "one model tier" not in text
         assert "service.instance.id" in text
+
+
+def test_stage_jobs_setting_names_shared_github_request_budget() -> None:
+    """`roadmap.stage.jobs` names the shared `service.github_requests_per_hour` budget (#9798)."""
+    from devops_cli.config.settings import RoadmapStageConfig
+
+    description = str(RoadmapStageConfig.model_fields["jobs"].description)
+    assert "service.github_requests_per_hour" in description
+    assert "each Job holds its own GitHub request budget" not in description
+    assert "do not share the request windows" not in description

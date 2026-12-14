@@ -24,10 +24,10 @@ The stage Job of one item: the CronJob template that it comes from, the admissio
 - **THEN** the command exits 1 and calls no model.
 
 ### Requirement: The stage Job holds its budgets
-The entry point SHALL set one model call slot, install a GitHub request budget of `roadmap.stage.github_requests_per_hour` for the process, and plan with a time budget of `roadmap.stage.time_budget_seconds` cut to `roadmap.stage.job_deadline` less 1800 seconds. The settings SHALL refuse a time budget above 9000 or not above `roadmap.mcp.timeout_seconds`.
+The entry point SHALL set one model call slot, install the shared GitHub request windows of its installation reading `service.github_requests_per_hour`, and plan with a time budget of `roadmap.stage.time_budget_seconds` cut to `roadmap.stage.job_deadline` less 1800 seconds. The settings SHALL refuse a time budget above 9000 or not above `roadmap.mcp.timeout_seconds`.
 
 #### Scenario: The budgets of a run
-- **WHEN** a stage Job plans an item with a request budget of 1.
+- **WHEN** a stage Job plans an item with a shared request budget of 1 (`service.github_requests_per_hour`).
 - **THEN** the process has one model call slot, the draft pull request takes the one place of the budget, and the next request waits.
 
 #### Scenario: The time that is left
@@ -225,18 +225,18 @@ An end of a stage Job with the class `timeout` or `plan_defect` SHALL count towa
 - **THEN** the item holds the failure class `provider` and no count toward the split
 
 ### Requirement: The rules read the series of the stage Jobs
-Each rule of the roadmap Service that reads model requests, GitHub writes, GitHub throttles, or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` SHALL select `job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone, and `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` against one stage Job budget.
+Each rule of the roadmap Service that reads model requests, GitHub writes, GitHub throttles, or web searches SHALL select `job=~"roadmap-service|roadmap-stage"`. `RoadmapServiceToolUnused` SHALL select `job=~"roadmap-service|roadmap-stage|roadmap-implement|roadmap-fix-checks"`. `RoadmapServiceGitHubRequestsHigh` SHALL read the Service alone, and `RoadmapStageGitHubRequestsHigh` SHALL compare each stage Job `instance` against the shared budget of `service.github_requests_per_hour`.
 
 #### Scenario: A rule reads the series of a stage Job
-- **WHEN** the Service sends 300 GitHub requests and a stage Job 300 in an hour, with a Service budget of 500 and a stage budget of 1000
+- **WHEN** the Service sends 300 GitHub requests and a stage Job 300 in an hour, with the shared budget of `service.github_requests_per_hour` (500)
 - **THEN** neither request alert fires
 
-#### Scenario: A stage Job near its own budget
-- **WHEN** a stage Job sends 960 GitHub requests in an hour with a budget of 1000
+#### Scenario: A stage Job near the shared budget
+- **WHEN** a stage Job sends 960 GitHub requests in an hour with the shared budget of `service.github_requests_per_hour` (500)
 - **THEN** `RoadmapStageGitHubRequestsHigh` fires
 
-#### Scenario: Two concurrent stage Jobs below each Job budget
-- **WHEN** two stage Job instances each send 600 GitHub requests in an hour with a stage budget of 1000
+#### Scenario: Two concurrent stage Jobs below the shared budget
+- **WHEN** two stage Job instances each send 420 GitHub requests in an hour with the shared budget of `service.github_requests_per_hour` (500)
 - **THEN** `RoadmapStageGitHubRequestsHigh` does not fire
 
 #### Scenario: The unused-tool rule reads the Coder Jobs

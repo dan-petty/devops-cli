@@ -615,14 +615,14 @@ tests:
     interval: 1m
     input_series:
       # The recorded ratio of the Service: 300 of the 500 requests of the hour (0.6). A stage Job
-      # sends its telemetry as job="roadmap-stage" (#4559) and counts its requests in a budget of
-      # its own, which RoadmapStageGitHubRequestsHigh watches: 300 of 1000.
+      # sends its telemetry as job="roadmap-stage" (#4559) and reports the shared budget of
+      # service.github_requests_per_hour (500), which RoadmapStageGitHubRequestsHigh watches: 300 of 500.
       - series: 'service:devops_cli_service_budget_requests_per_limit:ratio'
         values: '0.6x120'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="roadmap-stage", resource="core", status="200"}'
         values: '0+5x90'
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-stage", instance="roadmap-stage"}'
-        values: '1000x120'
+        values: '500x120'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapServiceGitHubRequestsHigh
@@ -631,14 +631,14 @@ tests:
         alertname: RoadmapStageGitHubRequestsHigh
         exp_alerts: []
 
-  - name: A stage Job over 90% of its own budget fires
+  - name: A stage Job over 90% of the shared budget fires
     interval: 1m
     input_series:
-      # 960 requests of a stage Job in the hour, against its budget of 1000.
+      # 960 requests of a stage Job in the hour, against the shared budget of 500 (service.github_requests_per_hour).
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="devops-cli-stage-one", resource="core", status="200"}'
         values: '0+16x90'
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-stage", instance="roadmap-stage"}'
-        values: '1000x120'
+        values: '500x120'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapStageGitHubRequestsHigh
@@ -653,19 +653,19 @@ tests:
         alertname: RoadmapServiceGitHubRequestsHigh
         exp_alerts: []
 
-  - name: Two concurrent stage Jobs below each Job budget stay quiet while one over budget fires on its instance
+  - name: Two concurrent stage Jobs below the shared budget stay quiet while one over budget fires on its instance
     interval: 1m
     input_series:
-      # Job one sends 600 requests and job two sends 600 requests: together 1200, but each stays
-      # under 90% of the 1000 per-Job budget. Job three sends 960 and fires on its own instance.
+      # Job one sends 420 requests and job two sends 420 requests: each stays under 90% of the
+      # shared 500 budget (service.github_requests_per_hour, 450). Job three sends 960 and fires on its own instance.
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="devops-cli-stage-a", resource="core", status="200"}'
-        values: '0+10x90'
+        values: '0+7x90'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="devops-cli-stage-b", resource="core", status="200"}'
-        values: '0+10x90'
+        values: '0+7x90'
       - series: 'devops_cli_github_requests_total{job="roadmap-stage", instance="devops-cli-stage-c", resource="core", status="200"}'
         values: '_x90 0+16x90'
       - series: 'devops_cli_service_budget_limit_requests{job="roadmap-stage", instance="roadmap-stage"}'
-        values: '1000x200'
+        values: '500x200'
     alert_rule_test:
       - eval_time: 90m
         alertname: RoadmapStageGitHubRequestsHigh
