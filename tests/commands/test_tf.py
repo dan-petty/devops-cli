@@ -1103,6 +1103,15 @@ def test_agent_tf_output_redacts_sensitive_values_and_refuses_raw_sensitive(
     assert "AGENTS.md" in res_raw.output
     assert all("-raw" not in call.argv for call in process_fake.calls)
 
+    # Non-sensitive --raw and trailing -json/-no-color flags succeed cleanly for an agent.
+    res_plain_raw = cli("tf", "output", str(stack), "--raw", "cluster_name")
+    assert res_plain_raw.exit_code == 0, res_plain_raw.output
+    assert res_plain_raw.stdout.strip() == "homelab-k3s"
+
+    res_trailing_json = cli("tf", "output", str(stack), "-json", "-no-color", "cluster_name")
+    assert res_trailing_json.exit_code == 0, res_trailing_json.output
+    assert json.loads(res_trailing_json.stdout) == "homelab-k3s"
+
 
 def test_person_caller_keeps_mirror_verbs_sensitive_flags_and_unredacted_output(
     tmp_path: Path,

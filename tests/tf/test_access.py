@@ -235,6 +235,8 @@ def test_tf_guard_action_maps_mirror_verbs_and_sensitive_flags() -> None:
     assert tf_guard_action("show", ["-show-sensitive"]) == "show+sensitive"
     assert tf_guard_action("plan", ["-show-sensitive"]) == "plan+sensitive"
     assert tf_guard_action("output", ["--show-sensitive"]) == "output+sensitive"
+    assert tf_guard_action("state", ["--", "list"]) == "state"
+    assert tf_guard_action("show", ["--", "-json"]) == "show"
 
 
 @pytest.mark.parametrize(
