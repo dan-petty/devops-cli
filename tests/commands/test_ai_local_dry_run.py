@@ -14,7 +14,6 @@ from typer.testing import CliRunner
 
 from devops_cli.commands.ai import (
     ai_main,
-    audit_library_usage_cmd,
     bundle_models,
     config,
     diagram_cmd,
@@ -57,7 +56,6 @@ LOCAL_AI_COMMANDS: list[tuple[str, Any, list[str]]] = [
         ["--dry-run", "ai", "ast", "graph", "--dir", "src/devops_cli/ai/ast"],
     ),
     ("ai ast parse", ast_parse_cmd, ["--dry-run", "ai", "ast", "parse", "src/devops_cli/main.py"]),
-    ("ai audit-library-usage", audit_library_usage_cmd, ["--dry-run", "ai", "audit-library-usage"]),
     ("ai bundle-models", bundle_models, ["--dry-run", "ai", "bundle-models"]),
     ("ai config", config, ["--dry-run", "ai", "config"]),
     ("ai constellation", run_constellation_cmd, ["--dry-run", "ai", "constellation"]),
@@ -136,7 +134,6 @@ def test_controller_commands_mutation_suppressed_in_dry_run(
 READ_ONLY_COMMANDS = [
     ["ai", "ast", "graph", "--dry-run"],
     ["ai", "ast", "parse", "src/devops_cli/main.py", "--dry-run"],
-    ["ai", "audit-library-usage", "--dry-run"],
     ["ai", "diagram", "--dry-run"],
     ["ai", "harness", "offload", "--dry-run"],
     ["ai", "harness", "run", "inspect model", "--dry-run"],

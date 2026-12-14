@@ -1,4 +1,4 @@
-"""Tests for dry-run request plans and classifications across 21 AI rag, ingest, analyze, and research commands.
+"""Tests for dry-run request plans and classifications across AI rag, analyze, and research commands.
 
 Issue #2244: The dry-run rule (#412) states that a dry run makes no external request and
 returns the requests that the real run would make.
@@ -14,12 +14,6 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.rag import drift as rag_drift_mod
 from devops_cli.ai.rag.drift import RAGDriftReport
-from devops_cli.commands.ai_ingest import (
-    index_libraries,
-    ingest_docs,
-    ingest_library,
-    query_library,
-)
 from devops_cli.commands.ai_research import (
     analogies_cmd,
     annotate_cmd,
@@ -65,21 +59,6 @@ REQUEST_PLAN_COMMANDS = [
     ("ai analyze branch", analyze_branch, ["ai", "analyze", "branch", "--dry-run"]),
     ("ai analyze path", analyze_path, ["ai", "analyze", "path", ".", "--dry-run"]),
     ("ai analyze pr", analyze_pr, ["ai", "analyze", "pr", "123", "--dry-run"]),
-    (
-        "ai ingest docs",
-        ingest_docs,
-        ["ai", "ingest", "docs", "https://example.com/docs", "--dry-run"],
-    ),
-    (
-        "ai ingest index-libraries",
-        index_libraries,
-        ["ai", "ingest", "index-libraries", "--dry-run"],
-    ),
-    (
-        "ai ingest query-library",
-        query_library,
-        ["ai", "ingest", "query-library", "FastAPI", "--dry-run"],
-    ),
     ("ai rag clear", rag_clear_cmd, ["ai", "rag", "clear", "--force", "--dry-run"]),
     ("ai rag drift", rag_drift_cmd, ["ai", "rag", "drift", "--dry-run"]),
     ("ai rag index", rag_index_cmd, ["ai", "rag", "index", "--dry-run"]),
@@ -97,7 +76,6 @@ REQUEST_PLAN_COMMANDS = [
 
 IN_PLACE_COMMANDS = [
     ("ai analyze", analyze_main, ["--dry-run", "ai", "analyze", "--explain"]),
-    ("ai ingest library", ingest_library, ["--dry-run", "ai", "ingest", "library", "devops_cli"]),
     ("ai rag", rag_main, ["--dry-run", "ai", "rag", "--explain"]),
     (
         "ai research annotate",
@@ -151,47 +129,28 @@ def test_forage_dry_run_runs_on_the_repository_it_is_given(tmp_path: Path) -> No
     assert result.exit_code == 0, f"{name} failed with {result.output}"
 
 
-def test_ai_ingest_and_rag_dry_run_json_formats(tmp_path: Path) -> None:
-    """Verify json output formats for ingest and rag drift dry runs."""
-    doc_file = tmp_path / "guide.md"
-    doc_file.write_text("# Doc\nSome text.", encoding="utf-8")
-
-    res_docs = runner.invoke(
-        app,
-        ["ai", "ingest", "docs", str(doc_file), "--dry-run", "--format", "json"],
-    )
-    assert res_docs.exit_code == 0
-    assert '"is_dry_run": true' in res_docs.output
-
-    res_idx = runner.invoke(
-        app,
-        [
-            "ai",
-            "ingest",
-            "index-libraries",
-            "--dir",
-            str(tmp_path),
-            "--dry-run",
-            "--format",
-            "json",
-        ],
-    )
-    assert res_idx.exit_code == 0
-    assert '"dry_run": true' in res_idx.output
-
-    res_query = runner.invoke(
-        app,
-        ["ai", "ingest", "query-library", "search", "--dry-run", "--format", "json"],
-    )
-    assert res_query.exit_code == 0
-    assert '"dry_run": true' in res_query.output
-
+def test_ai_rag_drift_dry_run_json_format(tmp_path: Path) -> None:
+    """Verify json output format for rag drift dry run."""
     res_drift = runner.invoke(
         app,
         ["ai", "rag", "drift", str(tmp_path), "--dry-run", "--json"],
     )
     assert res_drift.exit_code == 0
     assert '"dry_run": true' in res_drift.output
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ai", "ingest", "--help"],
+        ["ai", "audit-library-usage", "--help"],
+    ],
+)
+def test_removed_ai_ingest_and_library_audit_commands_are_absent(argv: list[str]) -> None:
+    """`devops ai ingest` and `devops ai audit-library-usage` are removed (#8437)."""
+    result = runner.invoke(app, argv)
+    assert result.exit_code == 2
+    assert "No such command" in result.output
 
 
 def test_rag_drift_repo_option_names_the_project(

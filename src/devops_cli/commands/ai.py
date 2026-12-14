@@ -34,7 +34,6 @@ from devops_cli.commands.ai_controller import (
 from devops_cli.commands.ai_cost import app as cost_app
 from devops_cli.commands.ai_gateway import app as gateway_app
 from devops_cli.commands.ai_harness import app as harness_app
-from devops_cli.commands.ai_ingest import app as ingest_app
 from devops_cli.commands.ai_research import app as research_app
 from devops_cli.commands.ai_runs import announce_run
 from devops_cli.commands.ai_runs import app as runs_app
@@ -130,11 +129,6 @@ app.add_typer(
     harness_app,
     name="harness",
     help=HELP.ai.harness,
-)
-app.add_typer(
-    ingest_app,
-    name="ingest",
-    help=HELP.ai.ingest,
 )
 app.add_typer(
     ast_app,
@@ -1600,84 +1594,6 @@ def repomap_cmd(
         prefix=False,
     )
     write_stdout(text + "\n")
-
-
-# =============================================================================
-# Command: devops ai audit-library-usage
-# =============================================================================
-
-
-def _render_drift_report(
-    report: Any,
-    output_format: str = DEFAULT_TABLE_FORMAT,
-    json_output: bool = False,
-) -> None:
-    """Render library drift findings to stdout in requested format or rich text format."""
-    resolved = resolve_format(output_format, json_output=json_output)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(report.to_dict(), resolved)
-        return
-    print_info(
-        f"[bold]Library API Drift Audit[/bold] ({report.files_scanned} files, {report.total_calls_checked} calls, {report.breaking_count} breaking, {report.warning_count} warnings):\n",
-        prefix=False,
-    )
-    for f in report.findings:
-        color = "red" if f.is_breaking else "yellow"
-        tag = "[BREAKING]" if f.is_breaking else "[WARNING]"
-        write_stdout(f"[{color}]{tag}[/{color}] {f.file_path}:{f.line_number} {f.message}\n")
-
-
-@dry_run_class("no-external-request")
-@app.command("audit-library-usage")
-def audit_library_usage_cmd(
-    package: Annotated[
-        str | None,
-        typer.Option("--package", "-p", help=HELP.ai.package_name),
-    ] = None,
-    target_dir: Annotated[
-        Path | None,
-        typer.Option("--target", "-t", "--dir", "-d", help=HELP.ai.target_dir),
-    ] = None,
-    contracts_dir: Annotated[
-        Path | None,
-        typer.Option("--contracts-dir", help=HELP.ai.contracts_dir),
-    ] = None,
-    fail_on_breaking: Annotated[
-        bool,
-        typer.Option("--fail-on-breaking", help=HELP.ai.fail_on_breaking),
-    ] = False,
-    output_format: Annotated[
-        SerializationFormat,
-        typer.Option("--format", "-f", help=HELP.options.format_type, case_sensitive=False),
-    ] = SerializationFormat.TABLE,
-    json_output: Annotated[
-        bool,
-        typer.Option("--json", help=HELP.options.json_output),
-    ] = False,
-) -> None:
-    """Audit workspace code for library API drift and deprecated calls."""
-    from devops_cli.ai.analyze.cache import analysis_directory
-    from devops_cli.ai.library.drift_auditor import LibraryDriftAuditor
-
-    auditor = LibraryDriftAuditor(contracts_dir=contracts_dir)
-    ws_dir = target_dir or Path.cwd()
-    default_report_path = analysis_directory(Path.cwd()) / "api_drift_report.json"
-    report = auditor.audit_workspace(
-        ws_dir, package_filter=package, save_report_path=default_report_path
-    )
-    resolved = resolve_format(output_format, json_output=json_output)
-    is_structured = resolved != CONST_OUTPUT_FORMAT_TABLE
-    _render_drift_report(report, output_format=output_format, json_output=json_output)
-    if report.save_error is not None:
-        print_warning(
-            f"Could not write the drift report to {default_report_path}: {report.save_error}",
-            to_stderr=is_structured,
-        )
-    elif not is_structured:
-        print_info(f"Drift report saved to {default_report_path}", prefix=False)
-
-    if fail_on_breaking and report.breaking_count > 0:
-        raise typer.Exit(code=1)
 
 
 # =============================================================================

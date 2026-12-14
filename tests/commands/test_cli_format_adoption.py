@@ -13,7 +13,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
     {
         "ai ast graph",
         "ai ast parse",
-        "ai audit-library-usage",
         "ai benchmark",
         "ai cache status",
         "ai chaos-model",
@@ -35,10 +34,6 @@ CONST_CLI_VALUE_COMMANDS: Final[frozenset[str]] = frozenset(
         "ai harness offload",
         "ai harness run",
         "ai harness status",
-        "ai ingest docs",
-        "ai ingest index-libraries",
-        "ai ingest library",
-        "ai ingest query-library",
         "ai pack-context",
         "ai prewarm",
         "ai prompt-eval",
@@ -192,6 +187,6 @@ def test_negative_control_detects_missing_format_option() -> None:
 
 
 def test_value_commands_registry_is_non_empty_and_sorted() -> None:
-    """Verify CONST_CLI_VALUE_COMMANDS invariant: 130 registered value commands."""
+    """Verify CONST_CLI_VALUE_COMMANDS invariant: 125 registered value commands."""
     assert isinstance(CONST_CLI_VALUE_COMMANDS, frozenset)
-    assert len(CONST_CLI_VALUE_COMMANDS) == 130
+    assert len(CONST_CLI_VALUE_COMMANDS) == 125
