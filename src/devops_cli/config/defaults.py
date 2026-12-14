@@ -366,11 +366,19 @@ DEFAULT_OTEL_HTTP_TIMEOUT_SECONDS: float = 1.0
 DEFAULT_MCP_TOOL_TIMEOUT_SECONDS: float = 300.0
 DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS: float = 60.0
 DEFAULT_MCP_TOOL_FAST_TIMEOUT_SECONDS: float = 30.0
-# Commands that the MCP dispatcher runs at once (#8518). One keeps the one-call limit of the lock
-# that the in-process dispatcher held. Two calls in one workspace race on `.git/index.lock` and on
-# the config file, so a higher value needs a measurement from the pod limits (CPU 1, memory 1Gi)
-# and not from the memory that a child leaves free.
+# Commands that the MCP dispatcher of the stdio server runs at once (#8518). One keeps the one-call
+# limit of the lock that the in-process dispatcher held: the stdio server serves every tool, also
+# the tools that write, and two calls in one git work tree race on `.git/index.lock` and on the
+# config file.
 DEFAULT_MCP_MAX_CONCURRENT_COMMANDS: int = 1
+# Commands that the dispatcher of the HTTP server (`devops mcp serve --transport streamable-http`)
+# runs at once (#9765). With one slot, a slow call such as `gh issue triage` held back every
+# client of each role endpoint. The role endpoints serve read-only tools, the pod has a read-only
+# root file system, its config comes from a read-only ConfigMap, and it has no git work tree.
+# Measured on 2026-12-13: the server holds about 355 MiB, a `gh issue triage` child about 400 MiB
+# and a `k8s status` child about 200 MiB, so two slots fit the memory limit of Deployment
+# `mcp-server` (1536Mi).
+DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: int = 2
 
 # ── Docker Defaults ───────────────────────────────────────────────────────────
 DEFAULT_DOCKER_TIMEOUT_SECONDS: float = 300.0

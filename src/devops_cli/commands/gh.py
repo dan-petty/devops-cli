@@ -1379,8 +1379,11 @@ def issues_triage_cmd(
         planned = issues_triage_requests(target_repo)
         render_request_plan(f"Plan for issue triage in {target_repo}", planned)
         return
-    audit = audit_issues_triage(target_repo)
-    summary = get_issues_summary(target_repo)
+    # One store for the audit and the counts: each store lists every issue of the repository,
+    # so a second store doubles the time and the memory of the command (#9765).
+    store = roadmap_store.get_roadmap_store(target_repo)
+    audit = audit_issues_triage(target_repo, store=store)
+    summary = get_issues_summary(target_repo, store=store)
     columns = ["Metric", "Value", "Violating Issues"]
     rows = [
         ["Total Open Issues", str(audit.total_open), "—"],

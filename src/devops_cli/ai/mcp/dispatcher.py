@@ -14,6 +14,7 @@ from devops_cli.config.defaults import (
     DEFAULT_MCP_MAX_CONCURRENT_COMMANDS,
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
 )
+from devops_cli.core import clock
 from devops_cli.core.command_resolver import resolve_command_path
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions import ValidationError
@@ -110,9 +111,15 @@ class SubprocessDispatcher:
     thread, environment or file descriptor of one call reaches the next (#8518).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_commands: int = DEFAULT_MCP_MAX_CONCURRENT_COMMANDS) -> None:
         self._subscriptions = ResourceSubscriptionManager()
-        self._slots = threading.BoundedSemaphore(DEFAULT_MCP_MAX_CONCURRENT_COMMANDS)
+        self._max_commands = max_commands
+        self._slots = threading.BoundedSemaphore(max_commands)
+
+    @property
+    def max_commands(self) -> int:
+        """The most commands that run at the same time."""
+        return self._max_commands
 
     @property
     def subscriptions(self) -> ResourceSubscriptionManager:
@@ -124,13 +131,33 @@ class SubprocessDispatcher:
         timeout: float = DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
         env: dict[str, str] | None = None,
     ) -> tuple[int, str]:
-        """Run a `devops` command in a child process. Any other program raises `ValidationError`."""
+        """Run a `devops` command in a child process. Any other program raises `ValidationError`.
+
+        The wait for a free slot counts against `timeout`, and the child gets the rest, so a call
+        takes at most its timeout plus the time that a timed-out child takes to stop (#9765). A
+        call that gets no slot within its timeout starts no child and returns 124.
+        """
         sub_args = devops_sub_args(cmd)
         target = " ".join(cmd) if cmd else f"devops {' '.join(sub_args)}"
-        with self._slots:
+        wait_start: float | None = None
+        if not self._slots.acquire(blocking=False):
+            wait_start = clock.monotonic()
+            if not self._slots.acquire(timeout=timeout):
+                logger.warning(
+                    "Dispatch of %s found no free slot within %.2fs",
+                    resolve_command_path(sub_args)[0],
+                    timeout,
+                )
+                return 124, f"No command slot was free within {timeout} seconds: {target}"
+        try:
+            remaining = (
+                timeout
+                if wait_start is None
+                else max(timeout - (clock.monotonic() - wait_start), 0.0)
+            )
             start_t = time.perf_counter()
             try:
-                result = self._run_child(sub_args, env=env, timeout=timeout)
+                result = self._run_child(sub_args, env=env, timeout=remaining)
             except subprocess.TimeoutExpired as exc:
                 logger.warning(
                     "Dispatch of %s timed out after %.2fs: %s",
@@ -148,6 +175,8 @@ class SubprocessDispatcher:
             out = _combine_output_parts(result.stdout or "", result.stderr or "")
             fallback = "Success" if result.returncode == 0 else "no output captured"
             return result.returncode, out or fallback
+        finally:
+            self._slots.release()
 
     def _run_child(
         self, sub_args: list[str], *, env: dict[str, str] | None, timeout: float

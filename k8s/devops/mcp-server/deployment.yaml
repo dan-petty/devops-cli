@@ -30,6 +30,10 @@ spec:
         app.kubernetes.io/name: mcp-server
         app.kubernetes.io/part-of: devops-cli-stack
     spec:
+      # CONST_MCP_SERVER_STOP_GRACE_SECONDS: the preStop sleep (5 s), then on SIGTERM the server
+      # waits for the tool calls in flight, and the longest tool of a role endpoint stops after
+      # 300 s, with up to 9 s for the stop of its child (#9765).
+      terminationGracePeriodSeconds: 330
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -150,6 +154,12 @@ spec:
               port: 8001
             initialDelaySeconds: 5
             periodSeconds: 15
+          # CONST_MCP_SERVER_PRESTOP_SLEEP_SECONDS: the endpoint of the pod leaves the Service
+          # before SIGTERM makes the server close port 8001 (#9765).
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           # The readiness probe calls the app, so a pod that accepts a connection but cannot
           # serve a tool gets no traffic. The route needs no token (#6066).
           readinessProbe:
@@ -158,14 +168,16 @@ spec:
               port: 8001
             initialDelaySeconds: 5
             periodSeconds: 10
+          # DEFAULT_MCP_HTTP_MAX_CONCURRENT_COMMANDS: two tool children run at once. The server holds
+          # about 355 MiB and a `gh issue triage` child about 400 MiB (#9765).
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
               ephemeral-storage: 256Mi
             limits:
               cpu: "1"
-              memory: 1Gi
+              memory: 1536Mi
               ephemeral-storage: 1Gi
       volumes:
         - name: tmp
