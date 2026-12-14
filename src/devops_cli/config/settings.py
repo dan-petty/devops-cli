@@ -188,6 +188,7 @@ from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INCIDENT_MODE,
     DEFAULT_ROADMAP_INCIDENT_RED_REQUIRED_CHECK,
     DEFAULT_ROADMAP_INCIDENT_REVERT_ON_MAIN,
+    DEFAULT_ROADMAP_INCIDENT_WARNING_ALERT_MINUTES,
     DEFAULT_ROADMAP_INTAKE_BACKOFF_S,
     DEFAULT_ROADMAP_INTAKE_CALL_TIMEOUT_S,
     DEFAULT_ROADMAP_INTAKE_INTERVAL_MINUTES,
@@ -2251,6 +2252,11 @@ class RoadmapIncidentJobTriggersConfig(BaseModel):
     critical_alert_minutes: Annotated[float, Variable()] = Field(
         description="Minimum active minutes of an unsilenced critical alert or NodeNotReady alert",
         default=DEFAULT_ROADMAP_INCIDENT_CRITICAL_ALERT_MINUTES,
+        gt=0,
+    )
+    warning_alert_minutes: Annotated[float, Variable()] = Field(
+        description="Minimum active minutes of an unsilenced warning alert before a ticket issue is filed",
+        default=DEFAULT_ROADMAP_INCIDENT_WARNING_ALERT_MINUTES,
         gt=0,
     )
     red_required_check: Annotated[bool, Variable()] = Field(

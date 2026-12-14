@@ -395,3 +395,100 @@ def test_step_without_repo_or_service_repos_exits_1(
     assert result.exit_code == 1
     assert "--repo" in result.output
     assert web.sent == []
+
+
+def test_step_files_warning_ticket_with_runbook_labels_no_assignee_and_no_repeat_comment(
+    cli: Cli,
+    web: WebFake,
+    config: Callable[..., Any],
+) -> None:
+    """Warning alerts file one P2 ticket in `service.repos[0]` with no assignee, no request to
+    other watched repositories, and no repeat comment while open (#8872)."""
+    config(
+        service={"repos": [_REPO, _SECOND_REPO]},
+        roadmap={
+            "incident": {
+                "mode": "on",
+                "alertmanager_url": _AM_URL,
+                "commander": "dan-petty",
+            }
+        },
+    )
+    now = datetime.now(UTC)
+    warning_alert = {
+        "fingerprint": "fp-warn-high-latency",
+        "startsAt": (now - timedelta(minutes=20)).isoformat(),
+        "endsAt": (now + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": "HighLatency",
+            "severity": "warning",
+            "namespace": "web",
+            "node": "node-3",
+        },
+        "annotations": {
+            "summary": "p95 latency above 500ms",
+            "description": "Web tier p95 latency exceeded 500ms for 20 minutes.",
+            "runbook_url": "https://example.com/runbooks/high-latency",
+        },
+    }
+    limiter = rate_limiter.get_github_rate_limiter()
+    for resource in ("core", "search"):
+        limiter.update_quota(resource, remaining=5000, limit=5000, reset_epoch=time.time() + 600.0)
+
+    opened_items: list[dict[str, Any]] = []
+
+    def _route(req: httpx2.Request) -> httpx2.Response | None:
+        url = str(req.url).split("?", 1)[0]
+        if (req.method, url) == ("GET", f"{_AM_URL}/api/v2/alerts"):
+            return github_json([warning_alert], status=200)
+        if (req.method, url) == ("GET", f"{_AM_URL}/api/v2/silences"):
+            return github_json([], status=200)
+        if (req.method, url) == ("GET", f"{_GH_API}/search/issues"):
+            return github_json(
+                {
+                    "total_count": len(opened_items),
+                    "incomplete_results": False,
+                    "items": opened_items,
+                },
+                status=200,
+            )
+        if (req.method, url) == ("GET", f"{_GH_API}/repos/{_REPO}/releases"):
+            return github_json([], status=200)
+        if (req.method, url) == ("POST", f"{_GH_API}/repos/{_REPO}/issues"):
+            payload = json.loads(req.content.decode("utf-8") or "{}")
+            opened_items.append({"number": _ISSUE_NUMBER, "state": "open", **payload})
+            return github_json({"number": _ISSUE_NUMBER}, status=201)
+        return None
+
+    web.serve(_route)
+
+    first = cli("roadmap", "step", "incident", "--confirm")
+    assert first.exit_code == 0, first.output
+    assert json.loads(first.stdout)["opened"] == [_ISSUE_NUMBER]
+
+    second = cli("roadmap", "step", "incident", "--confirm")
+    assert second.exit_code == 0, second.output
+    assert json.loads(second.stdout)["opened"] == []
+    assert json.loads(second.stdout)["commented"] == []
+
+    issue_posts = [
+        req for req in web.recorded if req.method == "POST" and req.url.endswith("/issues")
+    ]
+    comment_posts = [req for req in web.recorded if req.method == "POST" and "/comments" in req.url]
+    assert len(issue_posts) == 1
+    assert comment_posts == []
+    assert not any(_SECOND_REPO in req.url for req in web.recorded)
+    assert not any("/assignees" in req.url for req in web.recorded)
+
+    posted = issue_posts[0].json
+    assert posted["labels"] == ["type/bug", "scope/monitoring", "status/new", "priority/p2-medium"]
+    assert "priority/p0-critical" not in posted["labels"]
+    assert "assignees" not in posted
+    assert "HighLatency" in posted["title"]
+    body = posted["body"]
+    assert "<!-- devops-incident-class: warning:HighLatency:ns=web:node=node-3 -->" in body
+    assert "HighLatency" in body
+    assert "p95 latency above 500ms" in body
+    assert "Web tier p95 latency exceeded 500ms for 20 minutes." in body
+    assert "https://example.com/runbooks/high-latency" in body
