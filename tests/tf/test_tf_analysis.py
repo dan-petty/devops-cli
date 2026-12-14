@@ -1282,6 +1282,7 @@ def test_cli_drift_json_names_attributes_and_ignored_entries_and_no_values(
         (_RULESET_ETAG_ONLY, ["etag"])
     ]
     assert "etag" in report["ignored"][0]["reason"]
+    assert "terraform-provider-github#3694" in report["ignored"][0]["reason"]
     assert report["in_sync"] == ["aws_vpc.main"]
     assert "VALUE-" not in result.output
 
@@ -1595,13 +1596,17 @@ def test_detect_drift_counts_an_enabled_change_of_the_alerts_resource() -> None:
 
 
 def test_the_stale_alerts_copy_reason_names_the_deprecated_copy() -> None:
-    """The reason of the ignored `vulnerability_alerts` entry names the attribute, and it holds
+    """The reason of the ignored `vulnerability_alerts` entry names the attribute, the deprecated
+    copy, the resource that holds the setting and the stale state until the next apply. It holds
     neither `etag` nor the per-token issue (#9821)."""
     entry = _drift_entry(_REPO_ADDRESS, _GITHUB_PROVIDER, vulnerability_alerts=True)
 
     reason = detect_drift(_drift_plan(entry)).ignored[0].reason
 
     assert "vulnerability_alerts" in reason
+    assert "deprecated copy" in reason
+    assert "github_repository_vulnerability_alerts" in reason
+    assert "stays stale until the next apply" in reason
     assert "etag" not in reason
     assert "3694" not in reason
 

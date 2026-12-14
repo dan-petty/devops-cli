@@ -1151,6 +1151,24 @@ def test_a_stale_alerts_copy_after_the_apply_is_no_error(
     assert host.verbs[-2:] == ["plan", "show"]
 
 
+def test_an_ignored_drift_entry_after_the_apply_is_printed_with_its_reason(
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The run prints each ignored entry with its address and its reason, so the output tells why
+    the drift check passed (#9821)."""
+    host.drift_returncode = 2
+    host.drift_plan = _drift_plan({"vulnerability_alerts": True}, kind="github_repository")
+
+    run()
+
+    out = " ".join(capsys.readouterr().out.split())
+    assert 'module.repository["' + REPOS[0] + '"].github_repository.main' in out
+    assert "github_repository_vulnerability_alerts" in out
+
+
 def test_an_output_change_after_the_apply_is_an_error(
     host: Host, rulesets: RulesetApi, run: Callable[[], Any]
 ) -> None:
