@@ -1424,27 +1424,15 @@ class GHCommandHelp:
     milestone_name: str = (
         "The milestone's exact title, or its number when no milestone has that title."
     )
-    project_app: str = "Manage the GitHub Projects v2 board: its template, fields, and views."
+    project_app: str = "Manage GitHub Projects v2 boards and built-in workflows."
     project_list: str = "List available GitHub Projects v2 boards for user or organization."
-    project_status: str = "Inspect project template structure and configured views."
-    project_template_file: str = (
-        "Path to the project template JSON; defaults to .github/project-template.json at the "
-        "repository root."
-    )
     project_link: str = "Link a GitHub Project v2 board to the repository."
-    project_audit: str = "Audit the project board's views against the template."
-    project_template: str = "Display the declarative GitHub Projects v2 JSON template."
     project_workflows_app: str = (
         "Inspect and audit GitHub Projects v2 built-in workflows and automations."
     )
     project_workflows_list: str = (
         "List built-in project workflows, enabled statuses, and configuration links."
     )
-    views_app: str = "Inspect standardized GitHub Projects v2 views."
-    views_list: str = "List all 4 standardized project views."
-    views_spec: str = "Output JSON schema specification for project views."
-    views_sync: str = "Synchronize standardized views with the remote GitHub Projects v2 board."
-    views_audit: str = "Audit remote project views against standardized template specifications."
     pages_app: str = "Inspect the GitHub Pages site status and check the local Zensical settings."
     pages_status: str = (
         "Inspect GitHub Pages deployment status, URL, build type, and HTTPS enforcement."
@@ -1711,7 +1699,7 @@ class RoadmapCommandHelp:
         "one purpose. Details: docs/roadmap/stage.md."
     )
     step_fix_conflict: str = (
-        "Settle merge conflicts on a bot pull request with the default branch (#5019). With "
+        "Settle merge conflicts on an open pull request with the default branch (#5019). With "
         "tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no "
         "model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and "
         "the model conflict step settles remaining paths. So confirm and push run only in a runner "
@@ -1803,6 +1791,15 @@ class RoadmapCommandHelp:
     step_review_confirm: str = (
         "Write the verdict and take its next action in a runner Job, in the mode on of "
         "roadmap.review.mode. Without it, the step prints the verdict and writes nothing."
+    )
+    step_review_phase: str = (
+        "The phase of the review: prepare (GitHub reads, clone, and review input), agent "
+        "(model judge with no App key), publish (label, review comment, and next action), "
+        "or all, the three in one process."
+    )
+    step_review_work: str = (
+        "The run folder of a phase other than all: state/ for prepare and publish, work/ for the "
+        "clone and the review input, and out/ for the verdict."
     )
     step_review_dry_run: str = "Make no network request and change nothing."
     step_infra_apply: str = "Apply a merged infra pull request in a step job (#5130)."

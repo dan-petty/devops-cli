@@ -77,7 +77,7 @@ from devops_cli.github.check_verdict import (
     read_check_runs,
 )
 from devops_cli.github.client import GitHubClient, PullStatus
-from devops_cli.github.merge_readiness import read_changed_files
+from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -94,6 +94,7 @@ from devops_cli.roadmap.fix_checks_row import (
     FixConflictDue,
     FixDue,
     conflict_unit_ended,
+    conflict_units_ended,
     round_failed,
     run_fix_checks_round,
     run_fix_conflict_round,
@@ -111,6 +112,7 @@ from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
+from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -195,6 +197,8 @@ query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
         headRefOid
         headRefName
         baseRefName
+        isCrossRepository
+        authorAssociation
         author {
           login
         }
@@ -248,9 +252,10 @@ class WatchLedgerEntry(BaseModel):
     verdict: str
     next_read_at: str | None = None
     base: str = "main"
-    commented_head: str | None = None
     ready_head: str | None = None
     pre_merge_head: str | None = None
+    conflict_units: str | None = None
+    review_head: str | None = None
 
 
 class WatchLedger(BaseModel):
@@ -287,12 +292,12 @@ class WatchRoundResult:
     marked_ready: tuple[int, ...] = ()
     marked_draft: tuple[int, ...] = ()
     planned_draft: tuple[int, ...] = ()
-    commented_conflicts: tuple[int, ...] = ()
     failed_heads: tuple[int, ...] = ()
     requests_sent: int = 0
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
     fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
     review_due: tuple[int, ...] = ()
+    reviews: ReviewRound = field(default_factory=ReviewRound)
     held_pre_merge: tuple[int, ...] = ()
 
     def to_json(self) -> str:
@@ -452,12 +457,12 @@ class _WatchContext:
     current_time: datetime
     recorded_pulls: dict[int, WatchLedgerEntry]
     marked_ready: list[int]
-    commented_conflicts: list[int]
     failed_heads: list[int]
     marked_draft: list[int] = field(default_factory=list[int])
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
     review_due: list[int] = field(default_factory=list[int])
+    review_due_details: dict[int, ReviewDue] = field(default_factory=dict[int, ReviewDue])
     held_pre_merge: list[int] = field(default_factory=list[int])
     total_conflicted: int = 0
     watched_count: int = 0
@@ -524,9 +529,10 @@ def _record_verdict_entry(
         verdict=found.verdict.value,
         next_read_at=next_read_iso,
         base=base_ref,
-        commented_head=entry.commented_head if entry else None,
         ready_head=entry.ready_head if entry else None,
         pre_merge_head=entry.pre_merge_head if entry else None,
+        conflict_units=entry.conflict_units if entry else None,
+        review_head=entry.review_head if entry else None,
     )
     return previous
 
@@ -544,6 +550,8 @@ def _evaluate_pull(
     mergeable_state: str,
     author: str,
     checks: CheckVerdictSummary,
+    author_association: str = "",
+    is_cross_repository: bool = False,
     commit_message: str | None = None,
     labels: tuple[str, ...] = (),
     node_id: str = "",
@@ -586,6 +594,8 @@ def _evaluate_pull(
         commit_message=commit_message,
         checks=checks,
         author=author,
+        author_association=author_association,
+        is_cross_repository=is_cross_repository,
         is_bot=is_bot,
         is_plan=is_plan,
         has_live_unit=has_live_unit,
@@ -610,6 +620,9 @@ def _evaluate_pull(
     steps = due_steps(state)
     if review_due(state):
         ctx.review_due.append(pr_number)
+        ctx.review_due_details[pr_number] = ReviewDue(
+            pull=pr_number, head=head_sha, item=item.number
+        )
     if DueStep.FIX_CHECKS in steps and (check := fix_checks_check(state)) is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
@@ -640,7 +653,6 @@ def _evaluate_pull(
             head_sha=head_sha,
             base_ref=base_ref,
             steps=steps,
-            entry=entry,
             checks=checks,
             labels=labels,
             state=state,
@@ -1016,6 +1028,61 @@ def _apply_ready_step(
         ctx.marked_ready.append(pr_number)
 
 
+def _evaluate_non_roadmap_conflict(
+    ctx: _WatchContext,
+    *,
+    pr_number: int,
+    head_sha: str,
+    base_ref: str,
+    default_branch: str,
+    is_draft: bool,
+    mergeable: bool | None,
+    mergeable_state: str,
+    author: str,
+    author_association: str = "",
+    is_cross_repository: bool = False,
+    commit_message: str | None = None,
+) -> None:
+    """Queue `fix-conflict` for a conflicting open same-repo pull request that has no roadmap item."""
+    if base_ref != default_branch or not merge_conflict(mergeable, mergeable_state):
+        return
+    settings = load_settings().roadmap
+    entry = ctx.recorded_pulls.get(pr_number)
+    units_text = entry.conflict_units if entry else None
+    conflict_ended = conflict_units_ended(
+        units_text,
+        pr_number,
+        base_ref,
+        head_sha,
+        settings.implement.continuations_per_item,
+    )
+    state = WatchState(
+        pull=pr_number,
+        head_sha=head_sha,
+        draft=is_draft,
+        base_ref=base_ref,
+        mergeable=mergeable,
+        mergeable_state=mergeable_state,
+        commit_message=commit_message,
+        author=author,
+        author_association=author_association,
+        is_cross_repository=is_cross_repository,
+        conflict_repairs=settings.fix_conflict.mode == "on",
+        conflict_ended=conflict_ended,
+    )
+    if DueStep.FIX_CONFLICT not in due_steps(state):
+        return
+    ctx.conflict_due.append(FixConflictDue(pr_number, base_ref, head_sha, None, units_text))
+    ctx.recorded_pulls[pr_number] = WatchLedgerEntry(
+        head=head_sha,
+        verdict=PRVerdict.CONFLICT.value,
+        base=base_ref,
+        ready_head=entry.ready_head if entry else None,
+        pre_merge_head=entry.pre_merge_head if entry else None,
+        conflict_units=units_text,
+    )
+
+
 def _apply_due_steps(
     ctx: _WatchContext,
     *,
@@ -1026,14 +1093,11 @@ def _apply_due_steps(
     head_sha: str,
     base_ref: str,
     steps: Sequence[DueStep],
-    entry: WatchLedgerEntry | None,
     checks: CheckVerdictSummary,
     labels: Sequence[str] = (),
     state: WatchState | None = None,
 ) -> None:
     """Execute side-effects for active DueSteps. `labels` are the labels of the pull request."""
-    client = get_github_session().client
-
     if DueStep.DRAFT in steps and not is_draft:
         _draft_bot_pull(ctx, item, pr_number, head_sha)
         return
@@ -1051,25 +1115,6 @@ def _apply_due_steps(
             labels=labels,
             state=state,
         )
-
-    if DueStep.COMMENT_CONFLICT in steps and (entry is None or entry.commented_head != head_sha):
-        note = MESSAGES.roadmap.pr_conflicts_comment.format(
-            number=pr_number, base=base_ref, head=head_sha[:_HEAD_CHARS]
-        )
-        post_client_job_comment(
-            ctx.repo,
-            pr_number,
-            JobComment(
-                job=CommentJob.PR_CONFLICTS,
-                key=CommentJob.PR_CONFLICTS.value,
-                kind=CommentKind.STATE,
-                body=note,
-            ),
-            client=client,
-        )
-        if pr_number in ctx.recorded_pulls:
-            ctx.recorded_pulls[pr_number].commented_head = head_sha
-        ctx.commented_conflicts.append(pr_number)
 
     if DueStep.STATUS_SYNC in steps:
         pull_open = _has_open_pull(ctx.store, item.number)
@@ -1157,6 +1202,12 @@ def _process_graphql_nodes(
         is_draft = bool(node.get("isDraft"))
         head_sha = str(node.get("headRefOid") or "")
         author_login = (node.get("author") or {}).get("login", "")
+        author_association = str(node.get("authorAssociation") or "")
+        is_cross_repository = bool(node.get("isCrossRepository", False))
+        commit_nodes = (node.get("commits") or {}).get("nodes") or []
+        commit_node = commit_nodes[0].get("commit") if commit_nodes else {}
+        commit_message = commit_node.get("message") if commit_node else None
+        mergeable, mergeable_state = _parse_mergeable(node.get("mergeable"))
 
         plan_item = _find_plan_item(ctx.store, pr_number, node.get("headRefName"))
         delivery_item = _delivers_an_item(ctx.store, body, base_ref, default_branch)
@@ -1168,11 +1219,22 @@ def _process_graphql_nodes(
             item = delivery_item
             is_plan = False
         else:
+            _evaluate_non_roadmap_conflict(
+                ctx,
+                pr_number=pr_number,
+                head_sha=head_sha,
+                base_ref=base_ref,
+                default_branch=default_branch,
+                is_draft=is_draft,
+                mergeable=mergeable,
+                mergeable_state=mergeable_state,
+                author=author_login,
+                author_association=author_association,
+                is_cross_repository=is_cross_repository,
+                commit_message=commit_message,
+            )
             continue
 
-        commit_nodes = (node.get("commits") or {}).get("nodes") or []
-        commit_node = commit_nodes[0].get("commit") if commit_nodes else {}
-        commit_message = commit_node.get("message") if commit_node else None
         rollup = commit_node.get("statusCheckRollup") if commit_node else None
         contexts = (rollup.get("contexts") or {}).get("nodes") if rollup else []
 
@@ -1181,7 +1243,6 @@ def _process_graphql_nodes(
         else:
             checks = CheckVerdictSummary(items=_parse_contexts(contexts))
 
-        mergeable, mergeable_state = _parse_mergeable(node.get("mergeable"))
         label_nodes = (node.get("labels") or {}).get("nodes") or []
         labels = tuple(str(label.get("name") or "") for label in label_nodes)
 
@@ -1197,6 +1258,8 @@ def _process_graphql_nodes(
                 mergeable=mergeable,
                 mergeable_state=mergeable_state,
                 author=author_login,
+                author_association=author_association,
+                is_cross_repository=is_cross_repository,
                 checks=checks,
                 commit_message=commit_message,
                 labels=labels,
@@ -1345,7 +1408,21 @@ def _process_rest_pulls(
         resolved = _resolve_rest_item(
             ctx.store, pr_number, pull_status, known_item, is_plan_hint, default_branch
         )
+        pull_author = getattr(pull_status, "author", "") or ""
         if resolved is None:
+            _evaluate_non_roadmap_conflict(
+                ctx,
+                pr_number=pr_number,
+                head_sha=pull_status.head_sha,
+                base_ref=pull_status.base_ref,
+                default_branch=default_branch,
+                is_draft=pull_status.draft,
+                mergeable=pull_status.mergeable,
+                mergeable_state=pull_status.mergeable_state,
+                author=pull_author,
+                author_association=pull_status.author_association,
+                is_cross_repository=pull_status.is_cross_repository,
+            )
             continue
         item, is_plan = resolved
 
@@ -1358,7 +1435,6 @@ def _process_rest_pulls(
             pull_status.head_sha,
             keep_passed=(CONST_FAIL_TO_PASS_CHECK_NAME,),
         )
-        pull_author = getattr(pull_status, "author", "") or ""
 
         try:
             _evaluate_pull(
@@ -1372,6 +1448,8 @@ def _process_rest_pulls(
                 mergeable=pull_status.mergeable,
                 mergeable_state=pull_status.mergeable_state,
                 author=pull_author,
+                author_association=pull_status.author_association,
+                is_cross_repository=pull_status.is_cross_repository,
                 checks=checks,
                 labels=pull_status.labels,
                 node_id=pull_status.node_id,
@@ -1438,6 +1516,63 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
     _check_closed_stage_plans(ctx)
 
 
+def _run_conflict_round(
+    ctx: _WatchContext,
+    default_branch: str,
+    ledger_path: Path,
+) -> FixChecksRound:
+    """Launch due fix-conflict Jobs and persist unlinked conflict units to the ledger."""
+    unlinked_units = {
+        pr: entry.conflict_units for pr, entry in ctx.recorded_pulls.items() if entry.conflict_units
+    }
+    before_unlinked = dict(unlinked_units)
+    try:
+        conflicts = run_fix_conflict_round(
+            ctx.repo,
+            ctx.conflict_due,
+            now=ctx.current_time,
+            store=ctx.store,
+            unlinked_units=unlinked_units,
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        conflicts = round_failed(ctx.repo, error, metric=None, label="fix-conflict")
+
+    if unlinked_units != before_unlinked:
+        for pr_num, units_text in unlinked_units.items():
+            prior = ctx.recorded_pulls.get(pr_num)
+            if prior is not None:
+                ctx.recorded_pulls[pr_num] = prior.model_copy(update={"conflict_units": units_text})
+            else:
+                ctx.recorded_pulls[pr_num] = WatchLedgerEntry(
+                    head="",
+                    verdict=PRVerdict.CONFLICT.value,
+                    base=default_branch,
+                    conflict_units=units_text,
+                )
+        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+    return conflicts
+
+
+def _run_review_launcher_round(ctx: _WatchContext, ledger_path: Path) -> ReviewRound:
+    """Launch due review Jobs and persist started review heads to the ledger."""
+    due_reviews = tuple(
+        ctx.review_due_details[pull] for pull in ctx.review_due if pull in ctx.review_due_details
+    )
+    try:
+        reviews = run_review_round(
+            ctx.repo,
+            due_reviews,
+            now=ctx.current_time,
+            recorded_pulls=ctx.recorded_pulls,
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        logger.warning("Review launcher round failed for %s: %s", ctx.repo, error)
+        return ReviewRound()
+    if reviews.started:
+        WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+    return reviews
+
+
 def watch_round(
     store: RoadmapStore,
     *,
@@ -1475,7 +1610,6 @@ def watch_round(
         current_time=current_time,
         recorded_pulls=dict(ledger.pulls),
         marked_ready=[],
-        commented_conflicts=[],
         failed_heads=[],
     )
 
@@ -1494,19 +1628,17 @@ def watch_round(
     except (KubernetesError, ConfigurationError) as error:
         fixes = round_failed(repo, error)
 
-    try:
-        conflicts = run_fix_conflict_round(repo, ctx.conflict_due, now=current_time, store=store)
-    except (KubernetesError, ConfigurationError) as error:
-        conflicts = round_failed(repo, error, metric=None, label="fix-conflict")
+    conflicts = _run_conflict_round(ctx, default_branch, ledger_path)
+    reviews = _run_review_launcher_round(ctx, ledger_path)
 
     return WatchRoundResult(
         watched=ctx.watched_count,
         marked_ready=tuple(ctx.marked_ready),
         marked_draft=tuple(ctx.marked_draft),
-        commented_conflicts=tuple(ctx.commented_conflicts),
         failed_heads=tuple(ctx.failed_heads),
         fix_checks=fixes,
         fix_conflict=conflicts,
         review_due=tuple(ctx.review_due),
+        reviews=reviews,
         held_pre_merge=tuple(ctx.held_pre_merge),
     )

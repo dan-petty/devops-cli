@@ -183,43 +183,6 @@ def test_second_create_of_same_fix_conflict_unit_returns_409_existed(
     assert len(cluster.custom_objects.objects[("batch", "v1", "jobs")]) == 1
 
 
-def test_person_pr_and_claimed_bot_pr_get_no_fix_conflict_job(
-    store: InMemoryRoadmapStore,
-    github_api: GitHubApiFake,
-    cluster: FakeCluster,
-    config: Callable[..., Path],
-    tmp_path: Path,
-) -> None:
-    """Person PR gets one conflict comment and no Job; claimed bot PR gets no Job."""
-    config(roadmap={"fix_conflict": {"mode": "on"}})
-    person_issue = store.seed_issue("Person conflict", fields={ItemField.PRIORITY: "P1-High"})
-    person_pr = store.seed_pull("feat: person", head_ref=f"feat/{person_issue}-conflict")
-    claimed_issue = store.seed_issue("Claimed conflict", fields={ItemField.PRIORITY: "P1-High"})
-    claimed_pr = store.seed_pull("feat: claimed", head_ref=f"feat/{claimed_issue}-conflict")
-    _route_open(
-        github_api,
-        [
-            _pr_node(person_pr, person_issue, author="alice"),
-            _pr_node(claimed_pr, claimed_issue, labels=("owner/alice",)),
-        ],
-    )
-    github_api.route(
-        "POST",
-        f"/repos/{REPO}/issues/{person_pr}/comments",
-        github_json({"id": 1}, status=201),
-    )
-
-    res = watch_round(
-        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
-    )
-
-    assert (
-        res.commented_conflicts,
-        res.fix_conflict.created,
-        cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []),
-    ) == ((person_pr,), (), [])
-
-
 def test_plan_mode_sends_zero_github_writes_and_off_starts_no_job(
     store: InMemoryRoadmapStore,
     github_api: GitHubApiFake,
@@ -342,3 +305,175 @@ def test_a_dry_run_of_fix_conflict_writes_no_result_line(
         [line["unit"] for line in result_fields(caplog) if line["job"] == "fix_conflict"],
         held["metadata"]["annotations"][OUTCOME_ANNOTATION],
     ) == ({name: result.value}, lines, [name] * len(lines), result.value)
+
+
+def test_trusted_person_claimed_bot_and_non_roadmap_prs_start_fix_conflict_without_comments(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    cluster: FakeCluster,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """Trusted person PRs (ready or draft), claimed bot PRs, and non-roadmap same-repo PRs all
+    start fix-conflict Jobs and post zero conflict comments."""
+    config(roadmap={"fix_conflict": {"mode": "on"}, "model_jobs": 6})
+    person_issue = store.seed_issue("Person conflict", fields={ItemField.PRIORITY: "P1-High"})
+    person_pr = store.seed_pull("feat: person", head_ref="person-custom-branch")
+    claimed_issue = store.seed_issue("Claimed conflict", fields={ItemField.PRIORITY: "P1-High"})
+    claimed_pr = store.seed_pull("feat: claimed", head_ref=f"feat/{claimed_issue}-conflict")
+    non_roadmap_pr = store.seed_pull("chore: adhoc", head_ref="chore-adhoc")
+
+    person_node = {
+        **_pr_node(person_pr, person_issue, author="alice", is_draft=False),
+        "headRefName": "person-custom-branch",
+        "authorAssociation": "OWNER",
+        "isCrossRepository": False,
+    }
+    claimed_node = {
+        **_pr_node(claimed_pr, claimed_issue, labels=("owner/human",), is_draft=False),
+        "authorAssociation": "CONTRIBUTOR",
+        "isCrossRepository": False,
+    }
+    non_roadmap_node = {
+        **_pr_node(non_roadmap_pr, person_issue, author="alice", is_draft=False),
+        "headRefName": "chore-adhoc",
+        "body": "No linked issue",
+        "authorAssociation": "COLLABORATOR",
+        "isCrossRepository": False,
+    }
+    _route_open(github_api, [person_node, claimed_node, non_roadmap_node])
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comment_writes = [
+        sent for sent in github_api.sent if sent.method == "POST" and "/comments" in sent.url.path
+    ]
+    assert comment_writes == []
+    assert res.marked_draft == ()
+    assert set(res.fix_conflict.created) == {
+        RepoRef(REPO).unit_name(ServiceRow.FIX_CONFLICT, f"{person_pr}:main:{HEAD}", person_issue),
+        RepoRef(REPO).unit_name(
+            ServiceRow.FIX_CONFLICT, f"{claimed_pr}:main:{HEAD}", claimed_issue
+        ),
+        RepoRef(REPO).unit_name(ServiceRow.FIX_CONFLICT, f"{non_roadmap_pr}:main:{HEAD}", None),
+    }
+
+
+def test_fork_untrusted_non_default_base_and_stopped_prs_get_no_job_and_no_comment(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    cluster: FakeCluster,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """Fork PRs, untrusted external authors, non-default-base non-roadmap PRs, and stopped items
+    get neither a fix-conflict Job nor a conflict comment."""
+    from devops_cli.roadmap.stores.store import ImplementRecordKey
+
+    config(roadmap={"fix_conflict": {"mode": "on"}, "model_jobs": 6})
+    fork_issue = store.seed_issue("Fork conflict", fields={ItemField.PRIORITY: "P1-High"})
+    fork_pr = store.seed_pull("feat: fork", head_ref=f"feat/{fork_issue}-fork")
+    untrusted_issue = store.seed_issue("Untrusted", fields={ItemField.PRIORITY: "P1-High"})
+    untrusted_pr = store.seed_pull("feat: external", head_ref=f"feat/{untrusted_issue}-ext")
+    stopped_issue = store.seed_issue("Stopped", fields={ItemField.PRIORITY: "P1-High"})
+    stopped_pr = store.seed_pull("feat: stopped", head_ref=f"feat/{stopped_issue}-stopped")
+    item = store.item(stopped_issue)
+    assert item is not None
+    store.set_marks(
+        item,
+        {
+            ImplementRecordKey.PR: str(stopped_pr),
+            ImplementRecordKey.STOPPED: "tests",
+        },
+    )
+    non_main_pr = store.seed_pull("feat: topic", head_ref="topic-branch")
+
+    _route_open(
+        github_api,
+        [
+            {
+                **_pr_node(fork_pr, fork_issue, author="alice"),
+                "authorAssociation": "OWNER",
+                "isCrossRepository": True,
+            },
+            {
+                **_pr_node(untrusted_pr, untrusted_issue, author="stranger"),
+                "authorAssociation": "NONE",
+                "isCrossRepository": False,
+            },
+            {
+                **_pr_node(stopped_pr, stopped_issue, is_draft=True),
+                "authorAssociation": "CONTRIBUTOR",
+                "isCrossRepository": False,
+            },
+            {
+                **_pr_node(non_main_pr, fork_issue, author="alice"),
+                "baseRefName": "release/v1",
+                "body": "Adhoc branch",
+                "authorAssociation": "OWNER",
+                "isCrossRepository": False,
+            },
+        ],
+    )
+
+    res = watch_round(
+        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+    )
+
+    comment_writes = [
+        sent for sent in github_api.sent if sent.method == "POST" and "/comments" in sent.url.path
+    ]
+    assert comment_writes == []
+    assert res.fix_conflict.created == ()
+    assert cluster.custom_objects.objects.get(("batch", "v1", "jobs"), []) == []
+
+
+def test_non_roadmap_ended_conflict_unit_persists_in_watch_ledger(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    cluster: FakeCluster,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """An ended fix-conflict Job for a non-roadmap PR records its outcome in the watch ledger so
+    even after Kubernetes Job TTL cleanup the next watch round does not relaunch it."""
+    config(roadmap={"fix_conflict": {"mode": "on"}, "model_jobs": 6})
+    adhoc_pr = store.seed_pull("chore: adhoc", head_ref="chore-adhoc")
+    node = {
+        **_pr_node(adhoc_pr, 9999, author="alice", is_draft=False),
+        "headRefName": "chore-adhoc",
+        "body": "No linked issue",
+        "authorAssociation": "OWNER",
+        "isCrossRepository": False,
+    }
+    _route_open(github_api, [node])
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    first = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
+    assert len(first.fix_conflict.created) == 1
+    job_name = first.fix_conflict.created[0]
+
+    # Finish the Job with a stopped result line and report it on the next round.
+    (job,) = cluster.custom_objects.objects[("batch", "v1", "jobs")]
+    job["status"] = {
+        "conditions": [
+            {"type": "Complete", "status": "True", "lastTransitionTime": NOW.isoformat()}
+        ]
+    }
+    ended = FixConflictReport(
+        repo=REPO, pull=adhoc_pr, result=FixConflictResult.STOPPED, head=HEAD, reason="Stopped."
+    )
+    cluster.core.answers["list_namespaced_pod"] = [pod(f"{job_name}-x1", "devops")]
+    cluster.core.answers["read_namespaced_pod_log"] = f"{ended.to_json()}\n"
+
+    _route_open(github_api, [node])
+    second = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW + timedelta(minutes=5))
+    assert second.fix_conflict.reported == {job_name: FixConflictResult.STOPPED.value}
+
+    # Simulate Kubernetes TTL deleting the finished Job; the watch ledger prevents relaunching.
+    cluster.custom_objects.objects[("batch", "v1", "jobs")] = []
+    _route_open(github_api, [node])
+    third = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW + timedelta(days=2))
+    assert third.fix_conflict.created == ()

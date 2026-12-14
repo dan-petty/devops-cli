@@ -139,6 +139,7 @@ def test_each_unit_carries_the_row_of_its_job_type() -> None:
         ServiceRow.IMPLEMENT: ("4", "16Gi"),
         ServiceRow.FIX_CHECKS: ("4", "16Gi"),
         ServiceRow.FIX_CONFLICT: ("1", "512Mi"),
+        ServiceRow.REVIEW: ("4", "16Gi"),
         ServiceRow.DOCS_AUDIT: ("3", "6Gi"),
         ServiceRow.INFRA_PLAN: ("4", "16Gi"),
         ServiceRow.INFRA_APPLY: ("4", "16Gi"),

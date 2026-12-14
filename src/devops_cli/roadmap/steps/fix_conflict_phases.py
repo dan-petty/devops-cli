@@ -4,14 +4,14 @@ Each phase reads and writes the run folder (`roadmap/phases`), as the phases of 
 fix-checks do:
 
 - `prepare` (App key, no code of the pull request) takes the round that `run_fix_conflict` admitted.
-  It clones the repository plainly into `work/` on the head branch (`clone_branch`), which fails
-  the round on a commit past main that the App did not write, and records `onto`, the tip of main that the clone
-  read, and the lease, the judged head. It finds the conflicted files and the release rule with
-  `git merge-tree`, which runs no code of the pull request. A round that ends there gives its
-  report: no conflict, a cap, or the plan without `--confirm`, whose clone makes no check of the
-  authors, which needs the App. Else it adds one to the rounds of the record, as each round that
-  reaches the agent counts (#6620), also when the agent phase ends with no outcome, and writes the
-  state file and the inputs of the agent.
+  It clones the repository plainly into `work/` on the head branch (`clone_branch` with
+  `authors=False` so trusted same-repo pull requests with person commits are settled), and records
+  `onto`, the tip of main that the clone read, and the lease, the judged head. It finds the
+  conflicted files and the release rule with `git merge-tree`, which runs no code of the pull
+  request. A round that ends there gives its report: no conflict, a cap, or the plan without
+  `--confirm`. Else it adds one to the rounds of the record, as each round that reaches the agent
+  counts (#6620), also when the agent phase ends with no outcome, and writes the state file and the
+  inputs of the agent.
 - `agent` (model key only, no GitHub call) runs tier 1 and the model conflict resolver: it
   rebases onto `onto` and settles each stop with the shared rules and resolver (`rebase_onto`):
   generated documents, `uv.lock`, and OpenSpec archive paths take the side of main, `uv lock` runs
@@ -182,7 +182,7 @@ def prepare_round(
                 url=CONST_GITHUB_CLONE_URL.format(repo=judged.repo),
                 issue=judged.item_num or judged.pull,
                 branch=status.head_ref,
-                authors=confirm,
+                authors=False,
             )
         except GitOperationError as exc:
             return _end(
@@ -521,7 +521,7 @@ def publish_round(
 
         session = get_github_session()
         default = status.default_branch or status.base_ref
-        title = item.title if item is not None else status.title
+        title = item.title if item is not None else (status.title or f"PR #{judged.pull}")
         target = PublishTarget(
             url=CONST_GITHUB_CLONE_URL.format(repo=judged.repo),
             branch=status.head_ref,

@@ -177,6 +177,13 @@ class PullStatus(BaseModel):
         default="",
         validation_alias=AliasChoices(AliasPath("user", "login"), "author"),
     )
+    author_association: str = ""
+    head_repo: str | None = Field(
+        default=None, validation_alias=AliasPath("head", "repo", "full_name")
+    )
+    base_repo: str | None = Field(
+        default=None, validation_alias=AliasPath("base", "repo", "full_name")
+    )
     node_id: str = Field(default="", validation_alias=AliasChoices("node_id", "id"))
     auto_merge: bool = False
 
@@ -196,6 +203,15 @@ class PullStatus(BaseModel):
     def _turn_auto_merge(cls, value: Any) -> bool:
         """GitHub gives the armed auto-merge as an object, or as null when it is not armed."""
         return value is not None and value is not False
+
+    @property
+    def is_cross_repository(self) -> bool:
+        """Whether the pull request head comes from a fork or an unknown head repository."""
+        if not self.base_repo:
+            return bool(self.head_repo)
+        if not self.head_repo:
+            return True
+        return self.head_repo.casefold() != self.base_repo.casefold()
 
     @property
     def is_open_draft(self) -> bool:
