@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.352.0](https://github.com/dan-petty/devops-cli/compare/v0.351.0...v0.352.0) (2026-12-14)
+
+
+### Features
+
+* **mcp:** give the planning role pr_view and grafana_search ([#9962](https://github.com/dan-petty/devops-cli/issues/9962)) ([ed815d3](https://github.com/dan-petty/devops-cli/commit/ed815d38cea874527c0ccebe8d7a259d435a736f))
+* **roadmap:** add the alternatives eval set with the CPU quota case ([#9961](https://github.com/dan-petty/devops-cli/issues/9961)) ([cd6ce73](https://github.com/dan-petty/devops-cli/commit/cd6ce73e08b2ef0e66fd334ef8cfdf1dafc04800)), closes [#8051](https://github.com/dan-petty/devops-cli/issues/8051)
+
+
+### Bug Fixes
+
+* **k8s:** plan first in the token advice, retire bootstrap-roadmap-key ([#9953](https://github.com/dan-petty/devops-cli/issues/9953)) ([da9ef32](https://github.com/dan-petty/devops-cli/commit/da9ef3263cfa0d17cc331216be2daa5918c75e41))
+* **roadmap:** a project review reads no config of the reviewed clone ([#9963](https://github.com/dan-petty/devops-cli/issues/9963)) ([96d2993](https://github.com/dan-petty/devops-cli/commit/96d2993e8429f7d12f026b8ece0b270e535efcf2)), closes [#9959](https://github.com/dan-petty/devops-cli/issues/9959)
+
 ## [0.351.0](https://github.com/dan-petty/devops-cli/compare/v0.350.0...v0.351.0) (2026-12-14)
 
 
