@@ -1,0 +1,1103 @@
+{
+  "name": "devops-cli project retrieval eval set",
+  "corpus_commit": "92087179",
+  "corpus": {
+    "commit": "92087179aa5de2f0cf7ed8934662abc402f51192",
+    "files_list": "evalset/corpus_files.txt",
+    "files": 812,
+    "chunks_file": "chunks.jsonl",
+    "chunks": 16737,
+    "selection": "root *.md except CHANGELOG.md; docs/**/*.md (ADRs included); openspec/specs/**/*.md; k8s/*.md and tf/*.md; src/devops_cli/**/*.md; src/devops_cli/{config,core,commands,github,roadmap}/**/*.py; src/devops_cli/ai/rag/**/*.py",
+    "chunker": "devops_cli.ai.rag.chunker.SemanticChunker as WorkspaceIndexer builds it (ai.rag.chunk_size and chunk_overlap of the loaded settings)",
+    "chunks_sha256": "15148094cb5b96151fe085f3a965b632aaad992b41139f626286b999f347b85b",
+    "code_chunks": 5252,
+    "docs_chunks": 11485,
+    "chunk_size": 1000,
+    "chunk_overlap": 100,
+    "max_tokens": 8192,
+    "chars_total": 10035979
+  },
+  "relevance": {
+    "unit": "file (repository-relative path); a chunk counts for the file in its 'file' field",
+    "grades": "1 relevant, 2 the file that holds the answer or the definition; recall and MRR use any grade >= 1, nDCG uses the grade as gain",
+    "issue_fix": "files that the closing PR's squash commit changed and that still hold the topic at the corpus commit",
+    "census_question": "source documents of a census answer, checked by keyword in the corpus",
+    "exact_identifier": "every corpus file that holds the exact string",
+    "code_behaviour": "source modules at corpus commit 92087179 that implement the queried runtime behaviour"
+  },
+  "counts": {
+    "queries": 78,
+    "issue_fix": 24,
+    "census_question": 18,
+    "exact_identifier": 20,
+    "code_behaviour": 16
+  },
+  "queries": [
+    {
+      "qid": "fix-01",
+      "kind": "issue_fix",
+      "query": "the pytest step of devops ci exceeds the 5-minute budget",
+      "relevant": {
+        "docs/TESTING.md": 1
+      },
+      "source": {
+        "issue": 3593,
+        "pr": 4189,
+        "issue_title": "fix(ci): the pytest step of devops ci exceeds the 5-minute budget",
+        "squash_commit": "1b8cf80ed7de1d9eb9bb8f139d3896e9c9c02697",
+        "pr_corpus_files_changed": [
+          "docs/TESTING.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-02",
+      "kind": "issue_fix",
+      "query": "tell agents that the devcontainer shell is zsh",
+      "relevant": {
+        "CONTRIBUTING.md": 1
+      },
+      "source": {
+        "issue": 3720,
+        "pr": 3726,
+        "issue_title": "docs(contributing): tell agents that the devcontainer shell is zsh",
+        "squash_commit": "1821e74e4e93075c5fc4d25cb317c76bd14c1d38",
+        "pr_corpus_files_changed": [
+          "CONTRIBUTING.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-03",
+      "kind": "issue_fix",
+      "query": "close superseded issues as rejected in agent instructions",
+      "relevant": {
+        "AGENTS.md": 1
+      },
+      "source": {
+        "issue": 2413,
+        "pr": 2418,
+        "issue_title": "docs(agents): close superseded issues as rejected in agent instructions",
+        "squash_commit": "3ac1028433c69178e95cca6fec853115f76ad5c4",
+        "pr_corpus_files_changed": [
+          "AGENTS.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-04",
+      "kind": "issue_fix",
+      "query": "ignore an unfixable finding for 3 days",
+      "relevant": {
+        "SECURITY.md": 1,
+        "docs/ROUTINE_TASKS.md": 1
+      },
+      "source": {
+        "issue": 3919,
+        "pr": 3931,
+        "issue_title": "docs(security): ignore an unfixable finding for 3 days",
+        "squash_commit": "7f911bfedbd515fd4459e4b0cbd8e3c9996f3f59",
+        "pr_corpus_files_changed": [
+          "AGENTS.md",
+          "SECURITY.md",
+          "docs/ROUTINE_TASKS.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-05",
+      "kind": "issue_fix",
+      "query": "rag chunks stay under the embedder's real token limit, not a four-characters-per-token estimate",
+      "relevant": {
+        "src/devops_cli/ai/rag/chunker.py": 1
+      },
+      "source": {
+        "issue": 1300,
+        "pr": 2221,
+        "issue_title": "fix(ai): rag chunks stay under the embedder's real token limit, not a four-characters-per-token estimate",
+        "squash_commit": "a21ad61bf94c5a4191cfb1e19ef67ee5d9ffeeaa",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/ai/rag/chunker.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-06",
+      "kind": "issue_fix",
+      "query": "a transient rag lookup failure is not cached, so the same query recovers as soon as the backend answers",
+      "relevant": {
+        "src/devops_cli/ai/rag/investigator.py": 1
+      },
+      "source": {
+        "issue": 1351,
+        "pr": 2222,
+        "issue_title": "fix(ai): a transient rag lookup failure is not cached, so the same query recovers as soon as the backend answers",
+        "squash_commit": "6f49beb3bb33245b7234d3e27fab367214bf8fd2",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/ai/rag/investigator.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-07",
+      "kind": "issue_fix",
+      "query": "devops gh rate-limit reads only the free /rate_limit endpoint",
+      "relevant": {
+        "src/devops_cli/commands/gh.py": 1
+      },
+      "source": {
+        "issue": 1441,
+        "pr": 2300,
+        "issue_title": "fix(github): devops gh rate-limit reads only the free /rate_limit endpoint",
+        "squash_commit": "706e38605387bdb98a773bf2ba48c566d4f215d2",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/commands/gh.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-08",
+      "kind": "issue_fix",
+      "query": "run_gh paces gh pr checks, gh pr list and gh issue list as core REST though gh sends them as GraphQL",
+      "relevant": {
+        "src/devops_cli/github/rate_limiter.py": 1
+      },
+      "source": {
+        "issue": 1415,
+        "pr": 2280,
+        "issue_title": "fix(github): run_gh paces gh pr checks, gh pr list and gh issue list as core REST though gh sends them as GraphQL",
+        "squash_commit": "7f1145a4971391f7f0b3b8545bbf59fa4907a243",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/config/constants.py",
+          "src/devops_cli/github/rate_limiter.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-09",
+      "kind": "issue_fix",
+      "query": "devops pr check-readiness on a branch with no open pull request exits with a traceback",
+      "relevant": {
+        "src/devops_cli/commands/pr.py": 1
+      },
+      "source": {
+        "issue": 1372,
+        "pr": 2270,
+        "issue_title": "fix(github): devops pr check-readiness on a branch with no open pull request exits with a traceback",
+        "squash_commit": "0a1b312979334d8df86c066494749de06dc5b71e",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/commands/pr.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-10",
+      "kind": "issue_fix",
+      "query": "devops --dry-run on a command group given only its own options previews it instead of crashing with IndexError",
+      "relevant": {
+        "src/devops_cli/core/command_resolver.py": 1
+      },
+      "source": {
+        "issue": 1549,
+        "pr": 2259,
+        "issue_title": "fix(cli): devops --dry-run on a command group given only its own options previews it instead of crashing with IndexError",
+        "squash_commit": "de491222c60bd6c8b5c4f04d6a65dcfa2cf40e08",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/core/command_resolver.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-11",
+      "kind": "issue_fix",
+      "query": "the egress checks take their non-public address rules from a maintained source, not a hand-kept copy of pydantic-ai's private blocks",
+      "relevant": {
+        "src/devops_cli/core/validation.py": 1
+      },
+      "source": {
+        "issue": 2184,
+        "pr": 3540,
+        "issue_title": "refactor(security): the egress checks take their non-public address rules from a maintained source, not a hand-kept copy of pydantic-ai's private blocks",
+        "squash_commit": "4485be2368244194eb619cc16550bbcee63678b2",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/config/constants.py",
+          "src/devops_cli/core/validation.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-12",
+      "kind": "issue_fix",
+      "query": "design a sandboxed read-only run tool for the planner",
+      "relevant": {
+        "docs/adr/0018-a-sandboxed-read-only-run-tool-for-the-planner.md": 1
+      },
+      "source": {
+        "issue": 3242,
+        "pr": 3958,
+        "issue_title": "docs(security): design a sandboxed read-only run tool for the planner",
+        "squash_commit": "a1bf2eca6cba90a9a381f7db48a40cafb5ff5c9f",
+        "pr_corpus_files_changed": [
+          "docs/adr/0018-a-sandboxed-read-only-run-tool-for-the-planner.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-13",
+      "kind": "issue_fix",
+      "query": "the decision-step pattern for Jev decision points",
+      "relevant": {
+        "docs/adr/0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md": 1,
+        "openspec/specs/decision-steps/spec.md": 1
+      },
+      "source": {
+        "issue": 4326,
+        "pr": 4340,
+        "issue_title": "docs(roadmap): the decision-step pattern for Jev decision points",
+        "squash_commit": "f8bd7616d3c9c7663cb19a1208c76fa888dd0de6",
+        "pr_corpus_files_changed": [
+          "docs/adr/0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md",
+          "openspec/specs/decision-steps/spec.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-14",
+      "kind": "issue_fix",
+      "query": "teach agents when to use decision models",
+      "relevant": {
+        "AGENTS.md": 1,
+        "openspec/specs/agent-instructions/spec.md": 1
+      },
+      "source": {
+        "issue": 4429,
+        "pr": 4431,
+        "issue_title": "docs(ai): teach agents when to use decision models",
+        "squash_commit": "c2ae221eba036d9ce9616f8dd40eed37373699c9",
+        "pr_corpus_files_changed": [
+          "AGENTS.md",
+          "openspec/specs/agent-instructions/spec.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-15",
+      "kind": "issue_fix",
+      "query": "devops gh api masks a token in a JSON reply together with the closing quote, so the output is not valid JSON",
+      "relevant": {
+        "openspec/specs/secret-masking/spec.md": 1
+      },
+      "source": {
+        "issue": 2569,
+        "pr": 3691,
+        "issue_title": "fix(github): devops gh api masks a token in a JSON reply together with the closing quote, so the output is not valid JSON",
+        "squash_commit": "ed91c67c6f20fd2cd7b2e24bacc8c83d8ce3c313",
+        "pr_corpus_files_changed": [
+          "openspec/specs/secret-masking/spec.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-16",
+      "kind": "issue_fix",
+      "query": "the subprocess environment guard accepts LESS, which makes less run a program",
+      "relevant": {
+        "openspec/specs/subprocess-environment/spec.md": 1
+      },
+      "source": {
+        "issue": 2735,
+        "pr": 2896,
+        "issue_title": "fix(security): the subprocess environment guard accepts LESS, which makes less run a program",
+        "squash_commit": "1545b85ae7631a2238ad90991fc0927d21a67a02",
+        "pr_corpus_files_changed": [
+          "openspec/specs/subprocess-environment/spec.md",
+          "src/devops_cli/config/constants.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-17",
+      "kind": "issue_fix",
+      "query": "raise the memory limit of roadmap-service",
+      "relevant": {
+        "k8s/README.md": 1,
+        "openspec/specs/roadmap-service-deployment/spec.md": 1
+      },
+      "source": {
+        "issue": 4149,
+        "pr": 4154,
+        "issue_title": "fix(k8s): raise the memory limit of roadmap-service",
+        "squash_commit": "5c9fb88e0badaf1b538def4c43fee12096354606",
+        "pr_corpus_files_changed": [
+          "k8s/README.md",
+          "openspec/specs/roadmap-service-deployment/spec.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-18",
+      "kind": "issue_fix",
+      "query": "created timestamps from the collector do not reach Prometheus, so increase() still drops the first export",
+      "relevant": {
+        "docs/TELEMETRY.md": 1
+      },
+      "source": {
+        "issue": 2506,
+        "pr": 2629,
+        "issue_title": "fix(telemetry): created timestamps from the collector do not reach Prometheus, so increase() still drops the first export",
+        "squash_commit": "e84a6430b9d82f6e91dd7177c839303de42b6324",
+        "pr_corpus_files_changed": [
+          "docs/TELEMETRY.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-19",
+      "kind": "issue_fix",
+      "query": "retry the GitHub release downloads",
+      "relevant": {
+        "openspec/specs/release-download-retries/spec.md": 1,
+        "src/devops_cli/commands/install_tools.py": 1
+      },
+      "source": {
+        "issue": 4223,
+        "pr": 4235,
+        "issue_title": "fix(ci): retry the GitHub release downloads",
+        "squash_commit": "cf0567ed64bb023ef1ed8b94874e0c1ef3330fac",
+        "pr_corpus_files_changed": [
+          "openspec/specs/release-download-retries/spec.md",
+          "src/devops_cli/commands/install_tools.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-20",
+      "kind": "issue_fix",
+      "query": "SearXNG engines time out or return no hit",
+      "relevant": {
+        "k8s/README.md": 1,
+        "openspec/specs/searxng-service/spec.md": 1
+      },
+      "source": {
+        "issue": 4094,
+        "pr": 4121,
+        "issue_title": "fix(k8s): SearXNG engines time out or return no hit",
+        "squash_commit": "a0d827b22f6ad723f7a0020a84f45a1f8da7d0bb",
+        "pr_corpus_files_changed": [
+          "k8s/README.md",
+          "openspec/specs/searxng-service/spec.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-21",
+      "kind": "issue_fix",
+      "query": "the implement step tells the agent to keep scratch files out of the checkout",
+      "relevant": {
+        "src/devops_cli/ai/tasks/roadmap_implement_step.md": 1
+      },
+      "source": {
+        "issue": 3006,
+        "pr": 3007,
+        "issue_title": "fix(roadmap): the implement step tells the agent to keep scratch files out of the checkout",
+        "squash_commit": "8b8f6253a4092ebedd5759caaa1d24d20a049a07",
+        "pr_corpus_files_changed": [
+          "src/devops_cli/ai/tasks/roadmap_implement_step.md"
+        ]
+      }
+    },
+    {
+      "qid": "fix-22",
+      "kind": "issue_fix",
+      "query": "the cost check refuses a time in days",
+      "relevant": {
+        "openspec/specs/roadmap-stage/spec.md": 1,
+        "src/devops_cli/roadmap/stage/stage_change.py": 1
+      },
+      "source": {
+        "issue": 4293,
+        "pr": 4303,
+        "issue_title": "fix(roadmap): the cost check refuses a time in days",
+        "squash_commit": "8084fc53a55ce6ea58e1bf329da5aa9d0a543848",
+        "pr_corpus_files_changed": [
+          "openspec/specs/roadmap-stage/spec.md",
+          "src/devops_cli/roadmap/stage/stage_change.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-23",
+      "kind": "issue_fix",
+      "query": "a stage item that fails with AIClientError shows no reason",
+      "relevant": {
+        "openspec/specs/roadmap-stage/spec.md": 1,
+        "src/devops_cli/roadmap/stage/stage.py": 1
+      },
+      "source": {
+        "issue": 4338,
+        "pr": 4339,
+        "issue_title": "fix(roadmap): a stage item that fails with AIClientError shows no reason",
+        "squash_commit": "1ec8d4c21ea86d4ea03517be3d6b0bc755c7a7df",
+        "pr_corpus_files_changed": [
+          "openspec/specs/roadmap-stage/spec.md",
+          "src/devops_cli/roadmap/stage/stage.py"
+        ]
+      }
+    },
+    {
+      "qid": "fix-24",
+      "kind": "issue_fix",
+      "query": "explain --trace shows the argument digest",
+      "relevant": {
+        "docs/roadmap/implement.md": 1,
+        "openspec/specs/roadmap-explain/spec.md": 1,
+        "src/devops_cli/roadmap/explain.py": 1
+      },
+      "source": {
+        "issue": 4444,
+        "pr": 4526,
+        "issue_title": "fix(roadmap): explain --trace shows the argument digest",
+        "squash_commit": "c92195f8814c06ee5894c10ae95112e495bcc3d7",
+        "pr_corpus_files_changed": [
+          "docs/roadmap/implement.md",
+          "openspec/specs/roadmap-explain/spec.md",
+          "src/devops_cli/roadmap/explain.py"
+        ]
+      }
+    },
+    {
+      "qid": "census-01",
+      "kind": "census_question",
+      "query": "Who provides the `valkey-devops` ACL passwords?",
+      "relevant": {
+        "k8s/README.md": 2,
+        "AGENTS.md": 1
+      },
+      "source": {
+        "issue": 4624,
+        "census": "person_questions[0]"
+      }
+    },
+    {
+      "qid": "census-02",
+      "kind": "census_question",
+      "query": "Who runs `devops k8s push-secrets`, and when?",
+      "relevant": {
+        "k8s/README.md": 2,
+        "AGENTS.md": 1
+      },
+      "source": {
+        "issue": 4563,
+        "census": "person_questions[1]"
+      }
+    },
+    {
+      "qid": "census-03",
+      "kind": "census_question",
+      "query": "Who sets the App webhook URL and secret?",
+      "relevant": {
+        "k8s/README.md": 2,
+        "AGENTS.md": 1
+      },
+      "source": {
+        "issue": 4417,
+        "census": "person_questions[9]"
+      }
+    },
+    {
+      "qid": "census-04",
+      "kind": "census_question",
+      "query": "Who adds the `pull_request` event to each repository's webhook?",
+      "relevant": {
+        "k8s/README.md": 2,
+        "AGENTS.md": 1
+      },
+      "source": {
+        "issue": 4414,
+        "census": "person_questions[12]"
+      }
+    },
+    {
+      "qid": "census-05",
+      "kind": "census_question",
+      "query": "Who turns on issues, sets the default-branch rules, and installs the App on the repository?",
+      "relevant": {
+        "AGENTS.md": 2,
+        "k8s/README.md": 2
+      },
+      "source": {
+        "issue": 3775,
+        "census": "person_questions[32]"
+      }
+    },
+    {
+      "qid": "census-06",
+      "kind": "census_question",
+      "query": "Who decides the CRITICAL alert AZU-0041?",
+      "relevant": {
+        "SECURITY.md": 2
+      },
+      "source": {
+        "issue": 4409,
+        "census": "person_questions[14]"
+      }
+    },
+    {
+      "qid": "census-07",
+      "kind": "census_question",
+      "query": "How does the project confirm that the open Trivy-config alerts on `main` reach 0?",
+      "relevant": {
+        "openspec/specs/trivy-config-alerts/spec.md": 2,
+        "SECURITY.md": 1
+      },
+      "source": {
+        "issue": 4409,
+        "census": "person_questions[15]"
+      }
+    },
+    {
+      "qid": "census-08",
+      "kind": "census_question",
+      "query": "When should a decision point move from shadow to on?",
+      "relevant": {
+        "docs/adr/0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md": 2,
+        "openspec/specs/decision-workflows/spec.md": 1
+      },
+      "source": {
+        "issue": 4408,
+        "census": "person_questions[16]"
+      }
+    },
+    {
+      "qid": "census-09",
+      "kind": "census_question",
+      "query": "Which GitHub identity does the ingest workflow use?",
+      "relevant": {
+        "k8s/README.md": 2,
+        "docs/adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md": 2
+      },
+      "source": {
+        "issue": 3589,
+        "census": "person_questions[40]"
+      }
+    },
+    {
+      "qid": "census-10",
+      "kind": "census_question",
+      "query": "Who supplies a login that GitHub accepts when the 401 appears in an agent session?",
+      "relevant": {
+        "docs/adr/0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md": 2
+      },
+      "source": {
+        "issue": 3707,
+        "census": "person_questions[34]"
+      }
+    },
+    {
+      "qid": "census-11",
+      "kind": "census_question",
+      "query": "Is deletion of cleanup-devcontainer.yml acceptable?",
+      "relevant": {
+        "docs/adr/0012-releases-are-derived-by-release-please-from-trunk-and-milestones-are-planning-buckets.md": 2
+      },
+      "source": {
+        "issue": 1858,
+        "census": "person_questions[50]"
+      }
+    },
+    {
+      "qid": "census-12",
+      "kind": "census_question",
+      "query": "Where does the gold set for the review eval live, and who can make it available to this repository or to the run?",
+      "relevant": {
+        "docs/SELF_IMPROVEMENT.md": 2,
+        "src/devops_cli/commands/review.py": 1
+      },
+      "source": {
+        "issue": 4110,
+        "census": "person_questions[19]"
+      }
+    },
+    {
+      "qid": "census-13",
+      "kind": "census_question",
+      "query": "Which mutation testing tool is configured in the project's CI pipeline?",
+      "relevant": {
+        "docs/commands/ci.md": 2,
+        "src/devops_cli/commands/ci.py": 2,
+        "docs/CLI_REFERENCE.md": 1,
+        "README.md": 1
+      },
+      "source": {
+        "issue": 3051,
+        "census": "question_sample[65]"
+      }
+    },
+    {
+      "qid": "census-14",
+      "kind": "census_question",
+      "query": "Where do the new ast-grep rules go?",
+      "relevant": {
+        "docs/TESTING.md": 2,
+        "docs/SDLC.md": 1
+      },
+      "source": {
+        "issue": 1976,
+        "census": "question_sample[56]"
+      }
+    },
+    {
+      "qid": "census-15",
+      "kind": "census_question",
+      "query": "How do three Service rollouts fall inside a 2-hour window when the scheduled release merge runs every 6 hours?",
+      "relevant": {
+        "RELEASE_CYCLE.md": 2,
+        "openspec/specs/release-scheduled-merge/spec.md": 1,
+        "docs/adr/0013-releases-use-release-please-as-it-ships-and-agents-stay-out.md": 1
+      },
+      "source": {
+        "issue": 3793,
+        "census": "person_questions[29]"
+      }
+    },
+    {
+      "qid": "census-16",
+      "kind": "census_question",
+      "query": "Who runs the five intakes on the idle CLI host?",
+      "relevant": {
+        "AGENTS.md": 2
+      },
+      "source": {
+        "issue": 4499,
+        "census": "person_questions[5]"
+      }
+    },
+    {
+      "qid": "census-17",
+      "kind": "census_question",
+      "query": "Does the project adopt Velero for the Gitea backup, or keep a Gitea-native dump with a reason?",
+      "relevant": {
+        "AGENTS.md": 2,
+        "openspec/specs/roadmap-alternatives/spec.md": 1
+      },
+      "source": {
+        "issue": 2144,
+        "census": "person_questions[49]"
+      }
+    },
+    {
+      "qid": "census-18",
+      "kind": "census_question",
+      "query": "What is the exempt class that allows an item to skip the alternatives-verdict requirement?",
+      "relevant": {
+        "src/devops_cli/roadmap/alternatives.py": 2,
+        "openspec/specs/roadmap-alternatives/spec.md": 1
+      },
+      "source": {
+        "issue": 2951,
+        "census": "question_sample[63]"
+      }
+    },
+    {
+      "qid": "ident-01",
+      "kind": "exact_identifier",
+      "query": "DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS",
+      "relevant": {
+        "docs/CONFIGURATION.md": 1,
+        "docs/ENV_VARS.md": 1
+      },
+      "source": {
+        "identifier_type": "env_setting",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-02",
+      "kind": "exact_identifier",
+      "query": "DEVOPS_CLI_DATA_CACHE_DIR",
+      "relevant": {
+        "docs/CONFIGURATION.md": 1,
+        "docs/ENV_VARS.md": 1,
+        "openspec/specs/config-commands/spec.md": 1
+      },
+      "source": {
+        "identifier_type": "env_setting",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-03",
+      "kind": "exact_identifier",
+      "query": "DEVOPS_CLI_SEARCH_SEARXNG_URL",
+      "relevant": {
+        "docs/CONFIGURATION.md": 1,
+        "docs/ENV_VARS.md": 1,
+        "openspec/specs/web-search/spec.md": 1
+      },
+      "source": {
+        "identifier_type": "env_setting",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-04",
+      "kind": "exact_identifier",
+      "query": "DEVOPS_CLI_AI_REASONING_EFFORT",
+      "relevant": {
+        "docs/CONFIGURATION.md": 1,
+        "docs/ENV_VARS.md": 1,
+        "src/devops_cli/ai/knowledge_base/devops_cli/configuration_and_settings.md": 1
+      },
+      "source": {
+        "identifier_type": "env_setting",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-05",
+      "kind": "exact_identifier",
+      "query": "ai.rag.chunk_size",
+      "relevant": {
+        "openspec/specs/config-commands/spec.md": 1,
+        "src/devops_cli/ai/rag/chunker.py": 1
+      },
+      "source": {
+        "identifier_type": "setting_key",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-06",
+      "kind": "exact_identifier",
+      "query": "data.audit_log_path",
+      "relevant": {
+        "docs/CONFIGURATION.md": 1,
+        "docs/ENV_VARS.md": 1,
+        "src/devops_cli/config/write_history.py": 1
+      },
+      "source": {
+        "identifier_type": "setting_key",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-07",
+      "kind": "exact_identifier",
+      "query": "CONST_SETTINGS_CACHE_SETTLE_SECONDS",
+      "relevant": {
+        "src/devops_cli/config/constants.py": 2,
+        "src/devops_cli/config/settings.py": 1
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-08",
+      "kind": "exact_identifier",
+      "query": "CONST_ROADMAP_REFINE_TOOL_MAX_LINES",
+      "relevant": {
+        "openspec/specs/roadmap-stage/spec.md": 1,
+        "src/devops_cli/config/constants.py": 2,
+        "src/devops_cli/roadmap/refine/refine_investigation.py": 1
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-09",
+      "kind": "exact_identifier",
+      "query": "CONST_KUBE_API_REJECTED_PATHS",
+      "relevant": {
+        "SECURITY.md": 1,
+        "src/devops_cli/config/constants.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-10",
+      "kind": "exact_identifier",
+      "query": "DEFAULT_GITHUB_ADVISORIES_MAX_RESPONSE_BYTES",
+      "relevant": {
+        "openspec/specs/public-api-egress/spec.md": 1,
+        "src/devops_cli/config/defaults.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/defaults.py"
+      }
+    },
+    {
+      "qid": "ident-11",
+      "kind": "exact_identifier",
+      "query": "DEFAULT_CI_BANDIT_NICENESS",
+      "relevant": {
+        "docs/SDLC.md": 1,
+        "src/devops_cli/commands/ci.py": 1,
+        "src/devops_cli/config/defaults.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/defaults.py"
+      }
+    },
+    {
+      "qid": "ident-12",
+      "kind": "exact_identifier",
+      "query": "CONST_AST_GREP_SCAN_ARGS",
+      "relevant": {
+        "src/devops_cli/commands/ci.py": 1,
+        "src/devops_cli/config/constants.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-13",
+      "kind": "exact_identifier",
+      "query": "CONST_GH_LOGIN_ENV_VARS",
+      "relevant": {
+        "src/devops_cli/commands/devcontainer.py": 1,
+        "src/devops_cli/config/constants.py": 2,
+        "src/devops_cli/core/process.py": 1
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-14",
+      "kind": "exact_identifier",
+      "query": "DEFAULT_RERANKER_VECTOR_WEIGHT",
+      "relevant": {
+        "src/devops_cli/ai/rag/reranker.py": 1,
+        "src/devops_cli/config/defaults.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/defaults.py"
+      }
+    },
+    {
+      "qid": "ident-15",
+      "kind": "exact_identifier",
+      "query": "CONST_RAG_MAX_CHUNK_TOKENS",
+      "relevant": {
+        "k8s/README.md": 1,
+        "src/devops_cli/ai/rag/chunker.py": 1,
+        "src/devops_cli/ai/rag/embeddings.py": 1,
+        "src/devops_cli/config/constants.py": 2
+      },
+      "source": {
+        "identifier_type": "constant",
+        "defining_file": "src/devops_cli/config/constants.py"
+      }
+    },
+    {
+      "qid": "ident-16",
+      "kind": "exact_identifier",
+      "query": "devops argo gitops drift",
+      "relevant": {
+        "docs/CLI_REFERENCE.md": 1,
+        "docs/commands/argo.md": 1
+      },
+      "source": {
+        "identifier_type": "command",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-17",
+      "kind": "exact_identifier",
+      "query": "devops ai cost list-pricing",
+      "relevant": {
+        "docs/CLI_REFERENCE.md": 1,
+        "docs/commands/ai.md": 1
+      },
+      "source": {
+        "identifier_type": "command",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-18",
+      "kind": "exact_identifier",
+      "query": "devops gh pr threads list",
+      "relevant": {
+        "docs/CLI_REFERENCE.md": 1,
+        "docs/commands/gh.md": 1
+      },
+      "source": {
+        "identifier_type": "command",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-19",
+      "kind": "exact_identifier",
+      "query": "devops ci devcontainer",
+      "relevant": {
+        "README.md": 1,
+        "docs/CLI_REFERENCE.md": 1,
+        "docs/commands/ci.md": 1
+      },
+      "source": {
+        "identifier_type": "command",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "ident-20",
+      "kind": "exact_identifier",
+      "query": "devops ai harness status",
+      "relevant": {
+        "docs/CLI_REFERENCE.md": 1,
+        "docs/commands/ai.md": 1
+      },
+      "source": {
+        "identifier_type": "command",
+        "defining_file": null
+      }
+    },
+    {
+      "qid": "behav-01",
+      "kind": "code_behaviour",
+      "query": "How does the RAG chunker enforce the embedder token limit when splitting long source files?",
+      "relevant": {
+        "src/devops_cli/ai/rag/chunker.py": 2
+      }
+    },
+    {
+      "qid": "behav-02",
+      "kind": "code_behaviour",
+      "query": "How does the embedding disk cache store and look up cached vectors by text and model?",
+      "relevant": {
+        "src/devops_cli/ai/rag/embedding_disk_cache.py": 2
+      }
+    },
+    {
+      "qid": "behav-03",
+      "kind": "code_behaviour",
+      "query": "How does SemanticRetriever apply repository visibility filters and hybrid RRF search in Qdrant?",
+      "relevant": {
+        "src/devops_cli/ai/rag/retriever.py": 2
+      }
+    },
+    {
+      "qid": "behav-04",
+      "kind": "code_behaviour",
+      "query": "How does the Qdrant client construct dense and sparse prefetch queries and handle collection errors?",
+      "relevant": {
+        "src/devops_cli/ai/rag/qdrant.py": 2
+      }
+    },
+    {
+      "qid": "behav-05",
+      "kind": "code_behaviour",
+      "query": "How does the GitHub rate limiter track remaining core and GraphQL quota and pause requests when budget is low?",
+      "relevant": {
+        "src/devops_cli/github/rate_limiter.py": 2
+      }
+    },
+    {
+      "qid": "behav-06",
+      "kind": "code_behaviour",
+      "query": "How does the GitHub App installation module mint and cache short-lived installation access tokens?",
+      "relevant": {
+        "src/devops_cli/github/app_installation.py": 2
+      }
+    },
+    {
+      "qid": "behav-07",
+      "kind": "code_behaviour",
+      "query": "How does the pull request monitor decide when CI checks and review threads are ready for merge?",
+      "relevant": {
+        "src/devops_cli/github/pr_monitor.py": 2,
+        "src/devops_cli/github/merge_readiness.py": 1
+      }
+    },
+    {
+      "qid": "behav-08",
+      "kind": "code_behaviour",
+      "query": "How does subprocess execution harden child environments and strip secret variables before running external tools?",
+      "relevant": {
+        "src/devops_cli/core/process.py": 2,
+        "src/devops_cli/core/process_hardening.py": 2
+      }
+    },
+    {
+      "qid": "behav-09",
+      "kind": "code_behaviour",
+      "query": "How does config loading reject unknown YAML keys and report line numbers for YAML parse errors?",
+      "relevant": {
+        "src/devops_cli/config/unknown_keys.py": 2,
+        "src/devops_cli/config/yaml_errors.py": 2
+      }
+    },
+    {
+      "qid": "behav-10",
+      "kind": "code_behaviour",
+      "query": "How does OS keyring integration detect whether a persistent secret backend is available?",
+      "relevant": {
+        "src/devops_cli/config/os_keyring.py": 2
+      }
+    },
+    {
+      "qid": "behav-11",
+      "kind": "code_behaviour",
+      "query": "How does git repository discovery resolve the main worktree root from a linked worktree?",
+      "relevant": {
+        "src/devops_cli/core/repo.py": 2
+      }
+    },
+    {
+      "qid": "behav-12",
+      "kind": "code_behaviour",
+      "query": "How does untrusted tree detection stop tools from loading configuration inside a foreign repository?",
+      "relevant": {
+        "src/devops_cli/core/untrusted_trees.py": 2
+      }
+    },
+    {
+      "qid": "behav-13",
+      "kind": "code_behaviour",
+      "query": "How does the roadmap claim workflow lock an issue for an agent or person and detect stale claims?",
+      "relevant": {
+        "src/devops_cli/roadmap/claim.py": 2
+      }
+    },
+    {
+      "qid": "behav-14",
+      "kind": "code_behaviour",
+      "query": "How does the roadmap alternatives check search for existing open tools and record its verdict on an issue?",
+      "relevant": {
+        "src/devops_cli/roadmap/alternatives.py": 2
+      }
+    },
+    {
+      "qid": "behav-15",
+      "kind": "code_behaviour",
+      "query": "How does the GitHub error classifier categorize HTTP responses into retryable or permanent failure kinds?",
+      "relevant": {
+        "src/devops_cli/github/error_classifier.py": 2
+      }
+    },
+    {
+      "qid": "behav-16",
+      "kind": "code_behaviour",
+      "query": "How does test selection map modified Python source files to the subset of pytest files to run?",
+      "relevant": {
+        "src/devops_cli/core/test_selection.py": 2
+      }
+    }
+  ]
+}
