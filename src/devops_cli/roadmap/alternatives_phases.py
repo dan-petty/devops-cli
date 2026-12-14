@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Literal
+from urllib.parse import urlparse
 
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -832,10 +833,13 @@ def _hydrate_github_facts(
     normalized = normalize_url(reply.tool_url)
     if normalized in tools.facts:
         return
-    project = project_of(normalized)
-    if not project or not project.startswith("github.com/"):
+    parsed = urlparse(normalized)
+    if parsed.hostname != "github.com":
         return
-    slug = project.removeprefix("github.com/")
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) < 2:
+        return
+    slug = f"{parts[0]}/{parts[1]}"
     try:
         repo_facts = store.repository_facts(slug)
     except GitHubOperationError:

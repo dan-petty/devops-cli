@@ -812,7 +812,11 @@ def test_alternatives_agent_phase_writes_typed_result_and_makes_no_github_reques
     written = AlternativesAgentResult.model_validate_json(result_path.read_text(encoding="utf-8"))
     assert written.status == "ok"
     assert written.reply == reply
-    assert not any("api.github.com" in str(req.url) for req in getattr(web, "requests", ()))
+    from urllib.parse import urlparse
+
+    assert not any(
+        urlparse(str(req.url)).hostname == "api.github.com" for req in getattr(web, "requests", ())
+    )
 
 
 def test_alternatives_agent_phase_handles_skip_and_client_error(

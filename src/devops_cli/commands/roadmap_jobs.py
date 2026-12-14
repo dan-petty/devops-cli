@@ -282,7 +282,7 @@ def _run_alternatives_phase(
     phase: StagePhase,
     work: Path,
     target: str,
-    item: int | None,
+    selected_item: int,
     job_item: int | None,
     source: Path | None,
     confirm: bool,
@@ -299,8 +299,6 @@ def _run_alternatives_phase(
     from devops_cli.roadmap.shared_state import install_shared_windows
     from devops_cli.telemetry.repo_context import repo_scope
 
-    selected_item = job_item if job_item is not None else item
-    assert selected_item is not None
     if phase is StagePhase.AGENT:
         with _exit_on_failure("Could not run alternatives agent phase"):
             report = alt_phases.agent_alternatives(work_dir=work)
@@ -351,15 +349,16 @@ def _validate_alternatives_phase(
     work: Path | None,
     item: int | None,
     job_item: int | None,
-) -> bool:
-    """Validate `--phase` and `--work` on `devops roadmap alternatives`; return True when phased."""
+) -> tuple[StagePhase, Path, int] | None:
+    """Validate `--phase` and `--work` on `devops roadmap alternatives`; return inputs when phased."""
     if (phase is None) != (work is None):
         _refuse("--phase and --work must be passed together.")
-    if phase is None:
-        return False
-    if item is None and job_item is None:
+    if phase is None or work is None:
+        return None
+    selected = job_item if job_item is not None else item
+    if selected is None:
         _refuse("--phase requires --item or --job-item.")
-    return True
+    return (phase, work, selected)
 
 
 def alternatives_cmd(
@@ -403,14 +402,13 @@ def alternatives_cmd(
         planned = job.dry_run_alternatives(target, item=item or job_item, limit=limit)
         render_dry_run("alternatives", target, planned.requests, planned.write_requests)
         return
-    if phased:
-        assert phase is not None
-        assert work is not None
+    if phased is not None:
+        phased_stage, phased_work, selected_item = phased
         _run_alternatives_phase(
-            phase=phase,
-            work=work,
+            phase=phased_stage,
+            work=phased_work,
             target=target,
-            item=item,
+            selected_item=selected_item,
             job_item=job_item,
             source=source,
             confirm=confirm,
