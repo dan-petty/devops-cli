@@ -1,28 +1,9 @@
 # roadmap-fix-conflict Specification
 
 ## Purpose
-How the roadmap step `fix-conflict` settles merge conflicts on topic branches of open same-repo pull requests from trusted authors and bots: admission bounds, tier 1 deterministic resolution, verification, and runner job integration.
+How the roadmap step `fix-conflict` settles merge conflicts on topic branches of bot pull requests: admission bounds, tier 1 deterministic resolution, verification, and runner job integration.
 
 ## Requirements
-
-### Requirement: The step admits trusted same-repo pull requests and enforces bounds
-The step `fix-conflict` SHALL admit open same-repo PRs targeting the default branch from trusted authors (`OWNER`, `MEMBER`, `COLLABORATOR`) and bots, regardless of `owner/*` labels or person commits. It SHALL refuse forks, untrusted authors, non-default base branches, stopped items (`implement.stopped`), and head mismatches. It SHALL enforce a soft cap of 2 rounds, a hard cap of 4 rounds, and at most one model round per `<base>:<head>`.
-
-#### Scenario: A trusted person pull request with person commits is resolved
-- **WHEN** `fix-conflict --confirm` runs on a same-repo pull request authored by a trusted person with person-authored commits and an `owner/human` label
-- **THEN** the step rebases the branch onto the default branch and pushes the resolved single commit with `--force-with-lease`
-
-#### Scenario: A fork or untrusted author pull request is refused
-- **WHEN** `fix-conflict` runs on a fork pull request or a pull request authored by an untrusted external account
-- **THEN** the step refuses the pull request and makes no changes
-
-#### Scenario: A stopped item is refused
-- **WHEN** the item holds `implement.stopped`
-- **THEN** the step refuses the pull request and does not modify the branch
-
-#### Scenario: Caps enforce round limits
-- **WHEN** a pull request reaches 4 rounds or exceeds the soft cap without reducing conflicted files
-- **THEN** the step halts further attempts
 
 ### Requirement: A conflict on a release path stops with class conflict
 When any conflicted path is a release path, the step SHALL NOT attempt automated resolution and SHALL stop with failure class `conflict`. A release path is `CHANGELOG.md`, a file of release-please (`.release-please-manifest.json`, `release-please-config.json`, `.release-please*`), or `pyproject.toml` when its `version =` line conflicts. The `version =` line of a package in `uv.lock` is none. The plan and the round SHALL ask one check (`release_conflict`), so the plan names the same stop.
@@ -161,3 +142,22 @@ A person SHALL merge the pull request on or after 2026-12-12 18:28 UTC, after wh
 #### Scenario: Live mode and first conflict resolution after release
 - **WHEN** the change deploys after merge on or after 2026-12-12 18:28 UTC
 - **THEN** `devops config get roadmap.fix_conflict.mode` returns `on` and one `fix_conflict` Job settles a conflicting bot pull request without starting a second Job
+
+### Requirement: The step admits trusted same-repo pull requests and enforces bounds
+The step `fix-conflict` SHALL admit open same-repo PRs targeting the default branch from trusted authors (`OWNER`, `MEMBER`, `COLLABORATOR`) and bots, regardless of `owner/*` labels or person commits. It SHALL refuse forks, untrusted authors, non-default base branches, stopped items (`implement.stopped`), and head mismatches. It SHALL enforce a soft cap of 2 rounds, a hard cap of 4 rounds, and at most one model round per `<base>:<head>`.
+
+#### Scenario: A trusted person pull request with person commits is resolved
+- **WHEN** `fix-conflict --confirm` runs on a same-repo pull request authored by a trusted person with person-authored commits and an `owner/human` label
+- **THEN** the step rebases the branch onto the default branch and pushes the resolved single commit with `--force-with-lease`
+
+#### Scenario: A fork or untrusted author pull request is refused
+- **WHEN** `fix-conflict` runs on a fork pull request or a pull request authored by an untrusted external account
+- **THEN** the step refuses the pull request and makes no changes
+
+#### Scenario: A stopped item is refused
+- **WHEN** the item holds `implement.stopped`
+- **THEN** the step refuses the pull request and does not modify the branch
+
+#### Scenario: Caps enforce round limits
+- **WHEN** a pull request reaches 4 rounds or exceeds the soft cap without reducing conflicted files
+- **THEN** the step halts further attempts
