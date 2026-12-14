@@ -1961,6 +1961,50 @@ def _emit_readiness_status(blocking: list[Blocker], pr_num: int) -> None:
     raise typer.Exit(1)
 
 
+def _evaluate_pr_readiness(
+    pr_data: dict[str, Any],
+    owner: str,
+    repo_name: str,
+    pr_num: int,
+    *,
+    options: ReadinessOptions,
+    runner: Any = run_gh,
+) -> MergeReadiness:
+    """Shared readiness helper for `check-readiness` and `merge-check` (#9737): combines
+    `assess_merge_readiness` with `read_draft` / `draft_readiness` in one pass."""
+    verdict = assess_merge_readiness(
+        pr_data, owner, repo_name, pr_num, options=options, runner=runner
+    )
+    pull = PullStatus.model_validate(pr_data)
+    is_draft = pr_data.get("draft", False)
+    repo_slug = f"{owner}/{repo_name}"
+    from devops_cli.roadmap.implement.implement_pull import Answer, draft_readiness, read_draft
+
+    try:
+        draft = read_draft(repo_slug, pr_num, pull=pull, checks=None, declared=not is_draft)
+        readiness = draft_readiness(draft)
+        if readiness.answer is Answer.REFUSE:
+            blocker = Blocker(
+                BlockerKind.READINESS,
+                MESSAGES.pr.readiness_blocked.format(number=pr_num, reason=readiness.reason),
+            )
+            verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))
+    except (GitHubOperationError, GitHubUnreadError) as exc:
+        blocker = Blocker(
+            BlockerKind.READINESS_UNREAD,
+            MESSAGES.pr.readiness_unread.format(number=pr_num, error=exc),
+        )
+        verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))
+    return verdict
+
+
+def _list_cluster_jobs(labels: dict[str, str] | Any) -> tuple[Any, ...]:
+    """List cluster Jobs matching `labels` via `ClusterJobs.list_jobs` (#9737)."""
+    from devops_cli.k8s.cluster_job_api import ClusterJobs
+
+    return ClusterJobs().list_jobs(labels)
+
+
 @app.command("check-readiness")
 @dry_run_class("request-plan")
 def check_readiness(
@@ -2039,29 +2083,57 @@ def check_readiness(
         allow_replied_threads=allow_replied_threads,
         allow_pending_checks=allow_pending_checks,
     )
-    verdict = assess_merge_readiness(pr_data, owner, repo_name, pr_num, options=options)
-    pull = PullStatus.model_validate(pr_data)
-    is_draft = pr_data.get("draft", False)
-    repo_slug = f"{owner}/{repo_name}"
-    from devops_cli.roadmap.implement.implement_pull import Answer, draft_readiness, read_draft
-
-    try:
-        draft = read_draft(repo_slug, pr_num, pull=pull, checks=None, declared=not is_draft)
-        readiness = draft_readiness(draft)
-        if readiness.answer is Answer.REFUSE:
-            blocker = Blocker(
-                BlockerKind.READINESS,
-                MESSAGES.pr.readiness_blocked.format(number=pr_num, reason=readiness.reason),
-            )
-            verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))
-    except (GitHubOperationError, GitHubUnreadError) as exc:
-        blocker = Blocker(
-            BlockerKind.READINESS_UNREAD,
-            MESSAGES.pr.readiness_unread.format(number=pr_num, error=exc),
-        )
-        verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))
-
+    verdict = _evaluate_pr_readiness(
+        pr_data, owner, repo_name, pr_num, options=options, runner=run_gh
+    )
     _render_merge_readiness(verdict, pr_num)
+
+
+@app.command("merge-check")
+@dry_run_class("request-plan")
+def merge_check(
+    number: Annotated[
+        int | None,
+        typer.Argument(help="PR number to check (defaults to current branch PR)"),
+    ] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option("--repo", "-R", help=HELP.pr.target_repo, callback=owner_repo_option_callback),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Read-only merge gate: verify open/draft, clean merge state, required checks, threads,
+    readiness, active cluster Jobs, and title length; exit 0 only when every criterion passes."""
+    if dry_run or is_dry_run():
+        target_repo = _target_repo(repo)
+        plan = plan_pr_check_readiness(number, auto_resolve=False, repo=target_repo)
+        render_request_plan("Planned requests for devops pr merge-check:", plan)
+        return
+    from devops_cli.github.merge_check import evaluate_merge_check
+
+    owner, repo_name, pr_num = _resolve_readiness_target(repo, number)
+    pr_data = fetch_pr_details(owner, repo_name, pr_num, runner=run_gh)
+    verdict = _evaluate_pr_readiness(
+        pr_data, owner, repo_name, pr_num, options=ReadinessOptions(), runner=run_gh
+    )
+    report = evaluate_merge_check(
+        pr_data,
+        verdict,
+        owner,
+        repo_name,
+        pr_num,
+        list_jobs=_list_cluster_jobs,
+        runner=run_gh,
+    )
+    for item in report.criteria:
+        typer.echo(item.format_line())
+    if not report.passed:
+        if report.only_read_errors:
+            raise typer.Exit(1)
+        raise VerdictExit(1)
 
 
 # =============================================================================
