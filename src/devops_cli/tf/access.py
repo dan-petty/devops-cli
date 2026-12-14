@@ -120,12 +120,12 @@ def drift_stacks(settings: Settings | None = None) -> list[dict[str, str]]:
 
 def _has_flag(args: Sequence[str], flag_name: str) -> bool:
     """Whether `args` sets `-<flag_name>` or `--<flag_name>` (unless explicitly `=false`)."""
-    for token in args:
-        if token == "--":
+    for arg in args:
+        if arg == "--":
             break
-        if not token.startswith("-"):
+        if not arg.startswith("-"):
             continue
-        stripped = token.lstrip("-")
+        stripped = arg.lstrip("-")
         name, sep, value = stripped.partition("=")
         if name == flag_name and (not sep or value.lower() != "false"):
             return True
@@ -136,11 +136,11 @@ def tf_guard_action(verb: str, extra_args: Sequence[str] = ()) -> str:
     """Build the canonical guard action string for a `devops tf` verb and its trailing args."""
     if verb == "state":
         subcommand: str | None = None
-        for token in extra_args:
-            if token == "--":
+        for arg in extra_args:
+            if arg == "--":
                 break
-            if not token.startswith("-"):
-                subcommand = token
+            if not arg.startswith("-"):
+                subcommand = arg
                 break
         base = f"state:{subcommand}" if subcommand else "state"
     else:
