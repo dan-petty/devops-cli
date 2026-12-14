@@ -1127,7 +1127,10 @@ def test_token_lookup_annotations_keep_token_and_reason_apart() -> None:
     [
         (["git", "-C", "repo", "fetch", "origin"], "fetch"),
         (["git", "-c", "core.pager=cat", "log"], "log"),
-        (["/usr/bin/git", "--git-dir", "/tmp/r/.git", "--work-tree", "/tmp/r", "status"], "status"),
+        (
+            ["/usr/bin/git", "--git-dir", "/var/repo/.git", "--work-tree", "/var/repo", "status"],
+            "status",
+        ),
         (["git", "--namespace", "ns", "--no-pager", "diff"], "diff"),
         (["git", "checkout", "secret-branch"], "checkout"),
         (["git", "gc", "--auto"], "other"),

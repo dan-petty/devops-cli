@@ -271,18 +271,18 @@ def build_subprocess_env(
 def _git_subcommand(args: Sequence[str]) -> str | None:
     """First non-option git subcommand word after global value flags (#9221)."""
     skip_next = False
-    for token in args:
+    for arg in args:
         if skip_next:
             skip_next = False
             continue
-        if token == "--":
+        if arg == "--":
             return None
-        if token in CONST_GIT_GLOBAL_VALUE_FLAGS:
+        if arg in CONST_GIT_GLOBAL_VALUE_FLAGS:
             skip_next = True
             continue
-        if token.startswith("-"):
+        if arg.startswith("-"):
             continue
-        return token
+        return arg
     return None
 
 
