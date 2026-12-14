@@ -933,3 +933,96 @@ def test_a_create_that_gets_409_or_another_status_is_no_refused_error(kube: Fake
         ClusterJobs().create(["roadmap"], template=RUNNER_TEMPLATE)
 
     assert not isinstance(failed.value, ClusterJobRefusedError)
+
+
+# ── Implement Workflow patching, pod status and active pod selection (#3105) ─
+
+
+def test_patch_workflow_sends_deadline_shutdown_and_annotations_and_skips_empty(
+    kube: FakeCluster,
+) -> None:
+    """`patch_workflow` sends a merge patch to the Argo Workflows resource and skips empty calls."""
+    workflows = ("argoproj.io", "v1alpha1", "workflows")
+    kube.custom_objects.objects[workflows] = [
+        {"metadata": {"name": "wf-1", "namespace": "devops"}, "spec": {}}
+    ]
+    ClusterJobs().patch_workflow("wf-1")
+    assert kube.custom_objects.calls == []
+
+    ClusterJobs().patch_workflow(
+        "wf-1",
+        deadline=3600,
+        shutdown="Terminate",
+        annotations={"roadmap.devops-cli/stalled": "true"},
+    )
+    (call,) = kube.custom_objects.calls
+    assert call[0] == "patch_namespaced_custom_object"
+    assert call[1]["group"] == "argoproj.io"
+    assert call[1]["plural"] == "workflows"
+    assert call[1]["name"] == "wf-1"
+    assert call[1]["body"] == {
+        "spec": {"activeDeadlineSeconds": 3600, "shutdown": "Terminate"},
+        "metadata": {"annotations": {"roadmap.devops-cli/stalled": "true"}},
+    }
+
+
+def test_patch_workflow_raises_cluster_job_error_on_api_failure(kube: FakeCluster) -> None:
+    kube.custom_objects.fail(
+        "patch_namespaced_custom_object", api_exception(403, "Forbidden", "denied")
+    )
+    with pytest.raises(ClusterJobError, match="patch Workflow in namespace devops: HTTP 403"):
+        ClusterJobs().patch_workflow("wf-1", deadline=3600)
+
+
+def test_list_workflows_sets_has_running_pod_only_for_running_pod_nodes(
+    kube: FakeCluster,
+) -> None:
+    workflows = ("argoproj.io", "v1alpha1", "workflows")
+    kube.custom_objects.objects[workflows] = [
+        {
+            "metadata": {"name": "wf-queued", "namespace": "devops", "labels": {"a": "1"}},
+            "status": {
+                "phase": "Running",
+                "startedAt": NOW.isoformat(),
+                "nodes": {"n1": {"type": "Pod", "phase": "Pending"}},
+            },
+        },
+        {
+            "metadata": {"name": "wf-active", "namespace": "devops", "labels": {"a": "1"}},
+            "status": {
+                "phase": "Running",
+                "startedAt": NOW.isoformat(),
+                "nodes": {
+                    "n1": {"type": "Pod", "phase": "Succeeded"},
+                    "n2": {"type": "Pod", "phase": "Running"},
+                },
+            },
+        },
+    ]
+
+    listed = {wf.name: wf for wf in ClusterJobs().list_workflows({"a": "1"})}
+    assert listed["wf-queued"].has_running_pod is False
+    assert listed["wf-active"].has_running_pod is True
+
+
+def test_workflow_log_tail_and_pod_end_prefer_running_pod_over_finished_pod(
+    kube: FakeCluster,
+) -> None:
+    """When a multi-pod Workflow has finished and running pods, `log_tail` and `pod_end` read the
+    running pod rather than an older finished pod (#3105)."""
+    p_prepare = pod("wf-1-prepare", namespace="devops", phase="Succeeded", creation_timestamp=NOW)
+    p_agent = pod(
+        "wf-1-agent",
+        namespace="devops",
+        phase="Running",
+        containers=("main",),
+        creation_timestamp=NOW - timedelta(seconds=5),
+        statuses=[status("main", running())],
+    )
+    kube.core.answers["list_namespaced_pod"] = [p_prepare, p_agent]
+    kube.core.answers["read_namespaced_pod_log"] = b"agent progress\n"
+
+    tail = ClusterJobs().log_tail("wf-1", 10, workflow=True)
+    end = ClusterJobs().pod_end("wf-1", workflow=True)
+    assert tail == "agent progress\n"
+    assert end == PodEnd()

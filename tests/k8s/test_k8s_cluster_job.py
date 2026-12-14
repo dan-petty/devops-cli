@@ -13,11 +13,14 @@ import pytest
 
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
+    IMPLEMENT_WORKFLOW_TEMPLATE,
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
     TemplateName,
     build_job,
     image_digest,
+    implement_workflow,
+    implement_workflow_arguments,
     runner_job_labels,
     runner_job_name,
     stage_job_name,
@@ -426,3 +429,164 @@ def test_the_labels_of_the_infra_pod_match_the_ssh_egress_policy() -> None:
             "ports": [{"protocol": "TCP", "port": 22}],
         }
     ]
+
+
+# ── Implement Argo Workflow (#3105) ──────────────────────────────────────────
+
+
+def test_implement_workflow_builds_minimal_spec_with_required_labels() -> None:
+    """`implement_workflow` emits a Workflow whose `spec` holds only `workflowTemplateRef`
+    (`roadmap-implement`) and `arguments`, and carries the ADR 0022 labels (#3105)."""
+    name = runner_job_name(REPO, 42)
+    wf = implement_workflow(REPO, 42, name, branch=BRANCH, worktree="/clone", now=DEADLINE)
+
+    assert wf["apiVersion"] == "argoproj.io/v1alpha1"
+    assert wf["kind"] == "Workflow"
+    assert set(wf["spec"]) == {"workflowTemplateRef", "arguments"}
+    assert wf["spec"]["workflowTemplateRef"] == {"name": IMPLEMENT_WORKFLOW_TEMPLATE}
+    params = {p["name"]: p["value"] for p in wf["spec"]["arguments"]["parameters"]}
+    assert params == implement_workflow_arguments(REPO, 42, branch=BRANCH, worktree="/clone")
+    assert params["lock"] == "example.project"
+    labels = wf["metadata"]["labels"]
+    assert labels["app.kubernetes.io/component"] == "roadmap-implement"
+    assert labels["roadmap.devops-cli/owner"] == "example"
+    assert labels["roadmap.devops-cli/repo"] == "project"
+    assert labels["roadmap.devops-cli/item"] == "42"
+    assert wf["metadata"]["annotations"]["roadmap.devops-cli/progress-at"] == str(
+        int(DEADLINE.timestamp())
+    )
+
+
+def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
+    """`workflowtemplate-roadmap-implement.yaml` splits prepare, agent and publish into three
+    ordered step pods sharing one PVC with OnWorkflowCompletion GC, strict secret split, exit-75
+    retries, item mutex and agent semaphore (#3105)."""
+    import yaml
+
+    from tests.support.paths import REPO_ROOT
+
+    doc = yaml.safe_load(
+        (REPO_ROOT / "k8s" / "devops" / "workflowtemplate-roadmap-implement.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    spec = doc["spec"]
+    assert doc["metadata"]["name"] == IMPLEMENT_WORKFLOW_TEMPLATE
+    assert spec["automountServiceAccountToken"] is False
+    assert spec["serviceAccountName"] == "devops-cli"
+    assert spec["executor"]["serviceAccountName"] == "argo-executor"
+    assert spec["podPriorityClassName"] == "batch"
+    assert spec["volumeClaimGC"] == {"strategy": "OnWorkflowCompletion"}
+    assert [vct["metadata"]["name"] for vct in spec["volumeClaimTemplates"]] == ["run"]
+    assert spec["synchronization"]["mutexes"] == [
+        {"name": "item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"}
+    ]
+    assert spec["synchronization"]["semaphores"] == [
+        {"configMapKeyRef": {"name": "roadmap-limits", "key": "agent"}}
+    ]
+
+    templates = {t["name"]: t for t in spec["templates"]}
+    step_order = [[s["name"] for s in group] for group in templates["implement"]["steps"]]
+    assert step_order == [["prepare"], ["agent"], ["publish"]]
+
+    for step in ("prepare", "agent", "publish"):
+        tmpl = templates[step]
+        assert tmpl["retryStrategy"]["limit"] == "3"
+        assert tmpl["retryStrategy"]["expression"] == "asInt(lastRetry.exitCode) == 75"
+        container = tmpl["container"]
+        assert "--phase" in container["args"]
+        assert container["args"][container["args"].index("--phase") + 1] == step
+
+    def _secrets(step: str) -> set[tuple[str, str]]:
+        return {
+            (e["valueFrom"]["secretKeyRef"]["name"], e["valueFrom"]["secretKeyRef"]["key"])
+            for e in templates[step]["container"].get("env", [])
+            if "valueFrom" in e and "secretKeyRef" in e["valueFrom"]
+        }
+
+    assert _secrets("agent") == {("devops-jobs-llm-key", "api-key")}
+    assert ("devops-jobs-llm-key", "api-key") not in _secrets("prepare")
+    assert ("devops-jobs-llm-key", "api-key") not in _secrets("publish")
+    agent_mounts = {m["mountPath"] for m in templates["agent"]["container"]["volumeMounts"]}
+    assert "/run/roadmap/state" not in agent_mounts
+    assert "/run/roadmap" in agent_mounts
+    for mount in templates["publish"]["container"]["volumeMounts"]:
+        if mount["name"] == "run":
+            assert mount.get("readOnly") is True
+
+
+def test_admissionpolicy_workflows_cel_admits_valid_create_and_update_and_denies_mutations() -> (
+    None
+):
+    """ValidatingAdmissionPolicy `roadmap-service-workflows` admits CREATE of `roadmap-implement`
+    and UPDATE of deadline/shutdown/progress annotations while rejecting template or argument
+    tampering (#3105)."""
+    import copy
+
+    import celpy
+    import yaml
+    from celpy.adapter import json_to_cel
+
+    from tests.support.paths import REPO_ROOT
+
+    docs = list(
+        yaml.safe_load_all(
+            (
+                REPO_ROOT / "k8s" / "devops" / "roadmap-service" / "admissionpolicy-workflows.yaml"
+            ).read_text(encoding="utf-8")
+        )
+    )
+    policy = next(d for d in docs if d["kind"] == "ValidatingAdmissionPolicy")
+    env = celpy.Environment()
+    programs = [env.program(env.compile(v["expression"])) for v in policy["spec"]["validations"]]
+
+    def _evaluate(
+        operation: str, obj: dict[str, Any], old_obj: dict[str, Any] | None = None
+    ) -> bool:
+        activation = {
+            "request": json_to_cel({"operation": operation}),
+            "object": json_to_cel(obj),
+            "oldObject": json_to_cel(old_obj or {}),
+        }
+        return all(bool(prog.evaluate(activation)) for prog in programs)
+
+    wf = implement_workflow(
+        REPO,
+        42,
+        "devops-cli-implement-project-42-abc123",
+        branch=BRANCH,
+        worktree="/clone",
+        now=DEADLINE,
+    )
+    assert _evaluate("CREATE", wf) is True
+
+    bad_create = copy.deepcopy(wf)
+    bad_create["spec"]["podSpecPatch"] = "{}"
+    assert _evaluate("CREATE", bad_create) is False
+
+    deadline_update = copy.deepcopy(wf)
+    deadline_update["spec"]["activeDeadlineSeconds"] = 14400
+    deadline_update["metadata"]["annotations"]["roadmap.devops-cli/progress"] = "abc"
+    deadline_update["metadata"]["annotations"]["roadmap.devops-cli/progress-at"] = "1700000100"
+    assert _evaluate("UPDATE", deadline_update, wf) is True
+
+    terminate_update = copy.deepcopy(wf)
+    terminate_update["spec"]["shutdown"] = "Terminate"
+    terminate_update["metadata"]["annotations"]["roadmap.devops-cli/stalled"] = "true"
+    assert _evaluate("UPDATE", terminate_update, wf) is True
+
+    over_deadline = copy.deepcopy(wf)
+    over_deadline["spec"]["activeDeadlineSeconds"] = 14401
+    assert _evaluate("UPDATE", over_deadline, wf) is False
+
+    bad_shutdown = copy.deepcopy(wf)
+    bad_shutdown["spec"]["shutdown"] = "Stop"
+    assert _evaluate("UPDATE", bad_shutdown, wf) is False
+
+    tampered_args = copy.deepcopy(wf)
+    tampered_args["spec"]["arguments"]["parameters"][0]["value"] = "evil/repo"
+    assert _evaluate("UPDATE", tampered_args, wf) is False
+
+    tampered_annotation = copy.deepcopy(wf)
+    tampered_annotation["metadata"]["annotations"]["roadmap.devops-cli/branch"] = "evil"
+    assert _evaluate("UPDATE", tampered_annotation, wf) is False

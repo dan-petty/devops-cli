@@ -130,6 +130,7 @@ class ClusterJob:
     suspended: bool = False
     workflow: bool = False
     exit_code: int | None = None
+    has_running_pod: bool = True
 
 
 @dataclass(frozen=True)
@@ -248,6 +249,16 @@ def workflow_state(workflow: Mapping[str, Any]) -> JobState:
     return JobState(_WORKFLOW_ENDED.get(phase, JobState.RUNNING.value))
 
 
+def _workflow_has_running_pod(status: Mapping[str, Any]) -> bool:
+    """Whether a Workflow has at least one Pod node in phase `Running` (#3105)."""
+    return any(
+        isinstance(node, Mapping)
+        and node.get("type") == _POD_NODE
+        and str(node.get("phase") or "") == "Running"
+        for node in (status.get("nodes") or {}).values()
+    )
+
+
 def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
     status = workflow.get("status") or {}
     state = workflow_state(workflow)
@@ -269,12 +280,25 @@ def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
         message=message,
         workflow=True,
         exit_code=code,
+        has_running_pod=_workflow_has_running_pod(status),
     )
 
 
 def _pod_selector(name: str, workflow: bool) -> str:
     """The label selector of the pods of Job `name`, or of Workflow `name` with `workflow`."""
     return f"{WORKFLOW_POD_SELECTOR_LABEL if workflow else JOB_POD_SELECTOR_LABEL}={name}"
+
+
+def _active_or_newest_pod(pods: list[Any]) -> Any:
+    """Pick a Running pod if present, else the newest pod by creation timestamp (#3105)."""
+    epoch = datetime.min.replace(tzinfo=UTC)
+
+    def _key(item: Any) -> tuple[int, datetime]:
+        phase = str(getattr(getattr(item, "status", None), "phase", None) or "")
+        created = getattr(getattr(item, "metadata", None), "creation_timestamp", None) or epoch
+        return (1 if phase == "Running" else 0, created)
+
+    return max(pods, key=_key)
 
 
 def _one_container(job_pod: Any) -> bool:
@@ -602,12 +626,44 @@ class ClusterJobs:
             spec["suspend"] = suspend
         if spec:
             body["spec"] = spec
+        if not body:
+            return
         try:
             self._custom().patch_namespaced_custom_object(
                 *_BATCH, JOB_NAMESPACE, "jobs", name, body, _request_timeout=_REQUEST_TIMEOUT
             )
         except api_error_type() as error:
             raise self._refused("patch Job", error) from error
+
+    @_one_error
+    def patch_workflow(
+        self,
+        name: str,
+        *,
+        deadline: int | None = None,
+        shutdown: str | None = None,
+        annotations: Mapping[str, str] | None = None,
+    ) -> None:
+        """Patch `spec.activeDeadlineSeconds`, `spec.shutdown`, or metadata annotations of
+        Workflow `name` (#3105). Raises ClusterJobError when the API refuses the patch."""
+        body: dict[str, Any] = {}
+        if annotations:
+            body["metadata"] = {"annotations": dict(annotations)}
+        spec: dict[str, Any] = {}
+        if deadline is not None:
+            spec["activeDeadlineSeconds"] = deadline
+        if shutdown is not None:
+            spec["shutdown"] = shutdown
+        if spec:
+            body["spec"] = spec
+        if not body:
+            return
+        try:
+            self._custom().patch_namespaced_custom_object(
+                *_ARGO, JOB_NAMESPACE, "workflows", name, body, _request_timeout=_REQUEST_TIMEOUT
+            )
+        except api_error_type() as error:
+            raise self._refused("patch Workflow", error) from error
 
     @_one_error
     def delete_job(self, name: str) -> None:
@@ -655,7 +711,7 @@ class ClusterJobs:
             )
             if not pods.items:
                 return ""
-            job_pod = pods.items[0]
+            job_pod = _active_or_newest_pod(pods.items) if workflow else pods.items[0]
             if _one_container(job_pod):
                 return read_pod_log_text(
                     core,
@@ -692,12 +748,10 @@ class ClusterJobs:
         return tuple(_pod_snapshot(p) for p in pods.items if _matches_job_pod(p, name))
 
     @_one_error
-    def pod_end(self, name: str) -> PodEnd:
-        """The end of Job `name`'s pod: the terminated container, read from `state` and then from
-        `lastState` (#3727), and the reason and the message of the pod (#5960). A Job with no pod,
-        or a pod with no terminated container, gives the fields that it has. In a pod on the
-        phases (#3700), the init containers come first, so the end is the container that failed,
-        else the last one that ended (`_ended_by`): an OOM kill of `agent` keeps its class.
+    def pod_end(self, name: str, *, workflow: bool = False) -> PodEnd:
+        """The end of Job or Workflow `name`'s pod: the terminated container, read from `state` and
+        then from `lastState` (#3727), and the reason and the message of the pod (#5960). A unit
+        with no pod, or a pod with no terminated container, gives the fields that it has.
 
         Raises ClusterJobError when the API refuses the read.
         """
@@ -705,14 +759,15 @@ class ClusterJobs:
         try:
             pods = core.list_namespaced_pod(
                 JOB_NAMESPACE,
-                label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}",
+                label_selector=_pod_selector(name, workflow),
                 _request_timeout=_REQUEST_TIMEOUT,
             )
         except api_error_type() as error:
             raise self._refused("read the status of a Job pod", error) from error
         if not pods.items:
             return PodEnd()
-        return _pod_snapshot(pods.items[0]).end
+        target_pod = _active_or_newest_pod(pods.items) if workflow else pods.items[0]
+        return _pod_snapshot(target_pod).end
 
     def _job_pods(self, name: str) -> list[Any]:
         try:

@@ -86,7 +86,6 @@ from typing import Final
 
 from devops_cli.config.constants import (
     CONST_K8S_REASON_EVICTED,
-    CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT,
     CONST_ROADMAP_IMPLEMENT_ANNOTATION_STALLED,
     CONST_ROADMAP_IMPLEMENT_COMMENT_MARKER,
     CONST_ROADMAP_IMPLEMENT_FREE_SKIPS,
@@ -109,11 +108,8 @@ from devops_cli.exceptions.roadmap import RoadmapImplementError
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.catalog import CatalogServiceEntry
 from devops_cli.k8s.cluster_job import (
-    BRANCH_ANNOTATION,
     ITEM_LABEL,
-    RUNNER_TEMPLATE,
-    WORKTREE_ANNOTATION,
-    image_digest,
+    implement_workflow,
     repository_label,
     runner_job_name,
 )
@@ -143,8 +139,11 @@ from devops_cli.roadmap.implement.implement import (
 )
 from devops_cli.roadmap.implement.implement_deadline import manage_deadlines
 from devops_cli.roadmap.implement.implement_parallel import change_files, conflicts
-from devops_cli.roadmap.implement.implement_size import runner_size
-from devops_cli.roadmap.job_launcher import RunnerUnit, is_service_poll_paused, launch, model_slots
+from devops_cli.roadmap.job_launcher import (
+    is_service_poll_paused,
+    model_slots,
+    refusal_noted,
+)
 from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result, stop_names
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
@@ -357,22 +356,18 @@ def _comment(
     return body + texts.implement_job_report_stopped.format(failure=failure_lines(failure))
 
 
-def _log_of(jobs: ClusterJobs, name: str) -> str:
-    """The tail of the log of Job `name`, or empty when the API refuses it: a pod that was evicted
-    or never started has no log, and the report of the Job must not wait for one. On the phases
-    (#3700), the log is of the container that ended the pod: the one that failed, else
-    `publish`."""
+def _log_of(jobs: ClusterJobs, name: str, *, workflow: bool = False) -> str:
+    """The tail of the log of Job or Workflow `name`, or empty when the API refuses it."""
     try:
-        return jobs.log_tail(name, CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES)
+        return jobs.log_tail(name, CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES, workflow=workflow)
     except ClusterJobError:
         return ""
 
 
-def _pod_end_of(jobs: ClusterJobs, name: str) -> PodEnd:
-    """The end of Job `name`'s pod, or an empty end when the API refuses the read: the report must
-    not wait for a status that is not there (#3727)."""
+def _pod_end_of(jobs: ClusterJobs, name: str, *, workflow: bool = False) -> PodEnd:
+    """The end of Job or Workflow `name`'s pod, or an empty end when the API refuses the read."""
     try:
-        return jobs.pod_end(name)
+        return jobs.pod_end(name, workflow=workflow)
     except ClusterJobError:
         return PodEnd()
 
@@ -421,8 +416,8 @@ def _report(
     stop that it wrote keeps its class (#3476). This narrows the race and does not close it: a stop
     that the runner writes after this read can still be overwritten."""
     state = ended.state.value if ended else _GONE
-    log = _log_of(jobs, name) if ended else ""
-    pod = _pod_end_of(jobs, name) if ended else PodEnd()
+    log = _log_of(jobs, name, workflow=ended.workflow) if ended else ""
+    pod = _pod_end_of(jobs, name, workflow=ended.workflow) if ended else PodEnd()
     item = _fresh(store, item.number, repo=repo)
     if _record(item, ImplementRecordKey.JOB_STATE):
         return
@@ -669,42 +664,6 @@ def _report_ended(
     return tuple(reported)
 
 
-def implement_unit(
-    repo: str,
-    number: int,
-    *,
-    name: str,
-    label: str,
-    branch: str,
-    source: Path | str,
-    now: datetime,
-) -> RunnerUnit:
-    """The runner unit of the implement Job `name` of item `number` of `repo`: the args, the
-    row of the size ladder for the implement Job (`runner_size`), the deadline of
-    `roadmap.implement`, the labels `label` of the repository and of the item, and the annotations
-    of the progress time `now`, the branch and the clone `source`.
-    Pure: `_create` and the probe of the Job creates both build the Job from it (#9493)."""
-    ref = RepoRef(repo)
-    return RunnerUnit(
-        row=ServiceRow.IMPLEMENT,
-        repo=ref,
-        item=number,
-        args=("roadmap", "implement", "--repo", repo, "--item", str(number), "--confirm"),
-        size=runner_size(ServiceRow.IMPLEMENT),
-        name=name,
-        deadline=load_settings().roadmap.implement.deadline_extension_seconds,
-        labels={
-            CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label,
-            ITEM_LABEL: str(number),
-        },
-        annotations={
-            CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT: str(int(now.timestamp())),
-            BRANCH_ANNOTATION: branch,
-            WORKTREE_ANNOTATION: str(source),
-        },
-    )
-
-
 def _create(
     store: RoadmapStore,
     jobs: ClusterJobs,
@@ -713,48 +672,43 @@ def _create(
     label: str,
     source: Path | str,
 ) -> str | None:
-    """Claim the item and record the Job on it, then create the Job. The record comes first: a
-    record that fails after the create would leave a Job that no item names, and a Job that dies
-    early would leave its item eligible for a new Job in every round. A create that fails takes the
-    record and the claim back. A round that dies between the two leaves a record of a Job that does
-    not exist, which the next round reports as gone and stops the item for. The record also loses
-    the result, the tool counts and the repair rounds of an earlier Job of the item, so the report
-    of this Job reads only the counts that its own runner wrote (#8176). The name of the Job, or
-    None, with nothing written, when an agent or a person claimed the item since the plan."""
+    """Claim the item and record the Workflow on it, then create the Workflow from
+    WorkflowTemplate `roadmap-implement` (#3105). A create that fails takes the record and claim
+    back."""
+    del label
+    ref = RepoRef(repo)
     number = target.item.number
-    name = runner_job_name(RepoRef(repo), number)
-    cronjob = jobs.cronjob(RUNNER_TEMPLATE)
-    marks = {
+    name = runner_job_name(ref, number)
+    marks: dict[ImplementRecordKey, str | None] = {
         ImplementRecordKey.JOB: name,
+        ImplementRecordKey.JOB_DIGEST: None,
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
         ImplementRecordKey.TOOLS: None,
         ImplementRecordKey.REPAIR_ROUNDS: None,
-        ImplementRecordKey.JOB_DIGEST: image_digest(cronjob, RUNNER_TEMPLATE),
     }
     if not service_claim(store, number, marks):
         return None
-    unit = implement_unit(
-        repo,
+    if is_service_poll_paused():
+        service_release(store, number, {ImplementRecordKey.JOB: None})
+        raise ClusterJobError(
+            "Service maintenance pause is active; refusing to create a new implement Workflow."
+        )
+    workflow = implement_workflow(
+        ref,
         number,
-        name=name,
-        label=label,
+        name,
         branch=target.branch,
-        source=source,
+        worktree=str(source),
         now=datetime.now(UTC),
     )
     try:
-        launch(jobs, unit, cronjob=cronjob)
+        with refusal_noted(ServiceRow.IMPLEMENT, ref):
+            jobs.create_workflow(workflow)
     except ClusterJobError:
         service_release(store, number, {ImplementRecordKey.JOB: None})
         raise
     return name
-
-
-def _runs(api: ClusterJobs, label: str) -> bool:
-    """Whether a runner Job of the repository with `label` has not ended."""
-    jobs = api.list_jobs({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})
-    return any(job.state is JobState.RUNNING for job in jobs)
 
 
 def _collect_running_change_sets(
@@ -970,7 +924,7 @@ def run_implement_round(
         raise RoadmapImplementError(MESSAGES.roadmap.implement_round_no_repo)
     api = jobs or ClusterJobs()
     label = repository_label(repo)
-    held = {job.name: job for job in api.list_jobs({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})}
+    held = {job.name: job for job in api.list_units({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})}
     planned = read_planned_changes(Path(source), operation=GIT_OPERATION)
     reported = _report_ended(store, api, held, repo, planned)
     manage_deadlines(api, held.values())
@@ -1010,7 +964,7 @@ def run_implement_round(
             cleared=stops.cleared,
         )
 
-    latest_jobs = api.list_jobs({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})
+    latest_jobs = api.list_units({CONST_ROADMAP_IMPLEMENT_JOB_LABEL: label})
     latest_active = [job for job in latest_jobs if job.state is JobState.RUNNING]
     free_slots = min(max_parallel - len(latest_active), model_slots(api).for_new)
     if any(job.started is None for job in latest_active) or free_slots <= 0:
