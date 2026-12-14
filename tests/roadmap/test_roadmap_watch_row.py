@@ -27,15 +27,10 @@ from devops_cli.config.constants import (
 from devops_cli.git.branch_form import issue_of_branch
 from devops_cli.github.check_verdict import CheckBucket
 from devops_cli.k8s.cluster_job import RUNNER_TEMPLATE
-from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.stores.job_comments import format_job_comment
 from devops_cli.roadmap.stores.store import (
-    CommentJob,
-    CommentKind,
     FixChecksRecordKey,
     ImplementRecordKey,
     ItemField,
-    JobComment,
     ReviewRecordKey,
     StageRecordKey,
 )
@@ -1480,109 +1475,57 @@ def test_watch_row_holds_the_ready_mark_of_a_plan_that_a_verdict_sent_back(
     assert updated.job_record.get(StageRecordKey.READY) is None
 
 
-def test_watch_row_comments_on_person_conflict(
+def test_watch_row_posts_no_conflict_comment_on_person_conflict_and_reads_legacy_ledger(
     store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """A conflicting delivery PR from a person gets one conflict comment that names its head."""
+    """A conflicting delivery PR from a person gets zero conflict comments, and a legacy
+    `watch.json` holding `commented_head` still loads cleanly."""
     issue_num = store.seed_issue("Conflict Issue", fields={ItemField.PRIORITY: "P2-Medium"})
     pr_num = store.seed_pull("feat: delivery PR", head_ref="feat/conflict")
-
-    node = _graphql_pr_node(
-        number=pr_num,
-        head=HEAD_FAIL,
-        is_draft=False,
-        author="alice",
-        mergeable="CONFLICTING",
-        body=f"Closes #{issue_num}",
-        check_state="SUCCESS",
-        check_conclusion="SUCCESS",
-    )
-    _route_graphql(github_api, [node])
-    github_api.route(
-        "POST", f"/repos/{REPO}/issues/{pr_num}/comments", github_json({"id": 1}, status=201)
-    )
 
     ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
-    res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
-    assert pr_num in res.commented_conflicts
-
-    comments = [
-        json.loads(sent.content)["body"]
-        for sent in github_api.sent
-        if sent.method == "POST" and sent.url.path == f"/repos/{REPO}/issues/{pr_num}/comments"
-    ]
-    assert len(comments) == 1
-    assert (
-        MESSAGES.roadmap.pr_conflicts_comment.format(
-            number=pr_num, base="main", head=HEAD_FAIL[:12]
-        )
-        in comments[0]
-    )
-
-
-def test_watch_row_edits_the_conflict_comment_of_an_older_head_in_place(
-    store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
-) -> None:
-    """The pull request holds the conflict comment of an older head. A conflict at a new head
-    edits that comment with the new head and posts no second comment, so the pull request holds
-    one conflict comment (#6199)."""
-    issue_num = store.seed_issue("Conflict Issue", fields={ItemField.PRIORITY: "P2-Medium"})
-    pr_num = store.seed_pull("feat: delivery PR", head_ref="feat/conflict")
-    old_note = format_job_comment(
-        JobComment(
-            job=CommentJob.PR_CONFLICTS,
-            key=CommentJob.PR_CONFLICTS.value,
-            kind=CommentKind.STATE,
-            body=MESSAGES.roadmap.pr_conflicts_comment.format(
-                number=pr_num, base="main", head=HEAD_FAIL[:12]
-            ),
-        )
-    )
-    node = _graphql_pr_node(
-        number=pr_num,
-        head=HEAD_NEW,
-        mergeable="CONFLICTING",
-        body=f"Closes #{issue_num}",
-        check_state="SUCCESS",
-        check_conclusion="SUCCESS",
-    )
-    _route_graphql(github_api, [node])
-    github_api.route("GET", "/user", github_json({"login": "octocat"}))
-    github_api.route(
-        "GET",
-        f"/repos/{REPO}/issues/{pr_num}/comments?per_page=100",
-        github_json(
-            [
-                {"id": 7, "body": "A review of a person.", "user": {"login": "reviewer"}},
-                {"id": 8, "body": old_note, "user": {"login": "octocat"}},
-            ]
+    ledger_path.write_text(
+        json.dumps(
+            {
+                "pulls": {
+                    str(pr_num): {
+                        "head": HEAD_PASS,
+                        "verdict": "conflict",
+                        "base": "main",
+                        "commented_head": HEAD_PASS,
+                    }
+                }
+            }
         ),
-    )
-    github_api.route("PATCH", f"/repos/{REPO}/issues/comments/8", github_json({"id": 8}))
-
-    res = watch_round(
-        store, repo=REPO, ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME, now=NOW
+        encoding="utf-8",
     )
 
-    writes = [
-        (sent.method, sent.url.path, json.loads(sent.content)["body"])
+    node = {
+        **_graphql_pr_node(
+            number=pr_num,
+            head=HEAD_FAIL,
+            is_draft=False,
+            author="alice",
+            mergeable="CONFLICTING",
+            body=f"Closes #{issue_num}",
+            check_state="SUCCESS",
+            check_conclusion="SUCCESS",
+        ),
+        "authorAssociation": "OWNER",
+        "isCrossRepository": False,
+    }
+    _route_graphql(github_api, [node])
+
+    res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    assert res.watched == 1
+    comment_writes = [
+        sent
         for sent in github_api.sent
-        if sent.method in {"POST", "PATCH"} and "/graphql" not in sent.url.path
+        if sent.method in {"POST", "PATCH"} and "/comments" in sent.url.path
     ]
-    new_note = format_job_comment(
-        JobComment(
-            job=CommentJob.PR_CONFLICTS,
-            key=CommentJob.PR_CONFLICTS.value,
-            kind=CommentKind.STATE,
-            body=MESSAGES.roadmap.pr_conflicts_comment.format(
-                number=pr_num, base="main", head=HEAD_NEW[:12]
-            ),
-        )
-    )
-    assert (pr_num in res.commented_conflicts, writes) == (
-        True,
-        [("PATCH", f"/repos/{REPO}/issues/comments/8", new_note)],
-    )
+    assert comment_writes == []
+    ledger = WatchLedger.read(ledger_path)
+    assert ledger.pulls[pr_num].verdict == "conflict"
 
 
 def test_watch_ledger_read_corrupt_raises_roadmap_run_error(tmp_path: Path) -> None:
@@ -1599,7 +1542,7 @@ def test_watch_ledger_read_corrupt_raises_roadmap_run_error(tmp_path: Path) -> N
 def test_watch_row_normalizes_mergeable_states(
     store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """watch_round normalizes various GraphQL mergeable states."""
+    """watch_round normalizes various GraphQL mergeable states without posting conflict comments."""
     issue_num = store.seed_issue("Delivery Issue", fields={ItemField.PRIORITY: "P1-High"})
     node_clean = _graphql_pr_node(
         number=201, head=HEAD_PASS, mergeable="MERGEABLE", body=f"Closes #{issue_num}"
@@ -1623,22 +1566,21 @@ def test_watch_row_normalizes_mergeable_states(
         github_api,
         [node_clean, node_dirty, node_behind, node_bool_true, node_bool_false, node_unknown],
     )
-    github_api.route(
-        "POST", f"/repos/{REPO}/issues/202/comments", github_json({"id": 1}, status=201)
-    )
-    github_api.route(
-        "POST", f"/repos/{REPO}/issues/205/comments", github_json({"id": 2}, status=201)
-    )
     ledger_path = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
-    res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
-    assert 202 in res.commented_conflicts
-    assert 205 in res.commented_conflicts
+    watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
+    ledger = WatchLedger.read(ledger_path)
+    assert ledger.pulls[201].verdict == "failed"
+    assert ledger.pulls[202].verdict == "conflict"
+    assert ledger.pulls[203].verdict == "behind"
+    assert ledger.pulls[204].verdict == "failed"
+    assert ledger.pulls[205].verdict == "conflict"
+    assert ledger.pulls[206].verdict == "failed"
 
 
 def test_watch_row_skips_non_delivering_pull_requests(
     store: InMemoryRoadmapStore, github_api: GitHubApiFake, tmp_path: Path
 ) -> None:
-    """watch_round skips pull requests that do not deliver an open roadmap item."""
+    """watch_round skips clean pull requests that do not deliver an open roadmap item."""
     from devops_cli.roadmap.stores.store import GitHubState
 
     open_issue = store.seed_issue("Item 1", fields={ItemField.PRIORITY: "P1-High"})
@@ -1659,7 +1601,7 @@ def test_watch_row_skips_non_delivering_pull_requests(
     res = watch_round(store, repo=REPO, ledger_path=ledger_path, now=NOW)
     assert res.watched == 0
     assert len(res.marked_ready) == 0
-    assert len(res.commented_conflicts) == 0
+    assert res.fix_conflict.created == ()
 
 
 def test_watch_row_graphql_pagination_and_non_roadmap_pr(

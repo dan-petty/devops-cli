@@ -336,8 +336,12 @@ def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
 def _keep_delivery_issue(
     repo: str, event: str, action: str, payload: GitHubWebhookPayload | None
 ) -> None:
-    """Bring the brain entry of the issue of a delivery up to date before the lanes wake: remove
-    it when the delivery says that the issue left the repository, else write it."""
+    """Bring the brain entry and Valkey read model of the issue of a delivery up to date before
+    the lanes wake: remove it when the delivery says that the issue left the repository, else
+    write it."""
+    from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
+
+    update_item_from_webhook(repo, event, action, payload)
     if payload is not None and issue_left(event, action):
         _forget_delivery_issue(repo, payload)
     else:
@@ -360,6 +364,9 @@ def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> No
     ):
         return
     if payload.says_issue_left:
+        from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
+
+        update_item_from_webhook(repo, "issues", payload.action, payload)
         _forget_delivery_issue(repo, payload)
         return
     from devops_cli.roadmap.stores.brain_issues import (
@@ -367,6 +374,9 @@ def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> No
         issue_from_event,
         remember_issue,
     )
+    from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
+
+    update_item_from_webhook(repo, "issues", payload.action, payload)
 
     private = payload.repository.private if payload.repository is not None else None
     existing = cached_issue(repo, issue.number, private=private)

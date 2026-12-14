@@ -225,7 +225,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_HARD_CAP_ROUNDS` | `roadmap.fix_conflict.hard_cap_rounds` | No | Hard cap of fix rounds for each pull request. |
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_INTERVAL_MINUTES` | `roadmap.fix_conflict.interval_minutes` | No | The minutes from the start of a round of this row of the Service to the start of its next round, while its queue holds fewer items than `backlog_threshold`. Each round reads it again, so a change needs no restart |
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_MAX_WAIT_MINUTES` | `roadmap.fix_conflict.max_wait_minutes` | No | Maximum minutes a waiting fix-conflict Job holds a model slot before deletion (#5028). |
-| `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_MODE` | `roadmap.fix_conflict.mode` | No | What the watch row does for a bot pull request with a conflict (#5028): 'off', 'plan', or 'on'. |
+| `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_MODE` | `roadmap.fix_conflict.mode` | No | What the watch row does for an open pull request with a conflict (#5028): 'off', 'plan', or 'on'. |
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_SOFT_CAP_ROUNDS` | `roadmap.fix_conflict.soft_cap_rounds` | No | Soft cap of fix rounds for each pull request. |
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_TIER1_MODE` | `roadmap.fix_conflict.tier1_mode` | No | Mode for conflict fixes (tier 1 rules plus the model conflict step for remaining paths when 'on'): 'off', 'plan', or 'on'. |
 | `DEVOPS_CLI_ROADMAP_FIX_CONFLICT_TOKEN_BUDGET` | `roadmap.fix_conflict.token_budget` | No | Maximum new tokens per fix-conflict Job (#5028). |

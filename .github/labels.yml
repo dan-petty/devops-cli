@@ -1,13 +1,13 @@
-# The labels of this repository only. `devops repos onboard` adds each label that is missing on
-# GitHub. The workflow labels, such as type/* and status/*, come from devops-cli. Intake gives an
-# issue the scope/* label of its Conventional Commit scope. The Copier answer `scopes` gives both
-# these scope/* labels and the list of scopes of the PR title check, which the template writes into
-# .github/workflows/pr-title.yml; the check reads no labels file. It also accepts ci, deps, docs,
-# main and spec in every repository, with or without a label. Each scope/* label is gray (DCDCD6),
-# as in devops-cli. The template writes this file from the answers scopes, scope_descriptions and
-# extra_labels: change a scope, its description or a label of this repository that is not a scope
-# with `copier update --data scopes=<scopes>`, `--data scope_descriptions=<mapping>` or
-# `--data extra_labels=<mapping>`, not here.
+# The labels of this repository only. The workflow Labels creates and updates each label of this
+# file on each push to main that changes it: it sets the color and the description, and deletes no
+# label (.github/workflows/labels.yml). The workflow labels, such as type/* and status/*, still come
+# from devops-cli. Intake gives an issue the scope/* label of its Conventional Commit scope. The
+# Copier answer `scopes` gives these scope/* labels. The PR title check runs `cz check`, which
+# accepts any scope, takes no list of scopes and reads no labels file.
+# Each scope/* label is gray (DCDCD6), as in devops-cli. The template writes this file from the
+# answers scopes, scope_descriptions and extra_labels: change a scope, its description or a label
+# of this repository that is not a scope with `copier update --data scopes=<scopes>`,
+# `--data scope_descriptions=<mapping>` or `--data extra_labels=<mapping>`, not here.
 
 - name: "scope/ci"
   color: "DCDCD6"

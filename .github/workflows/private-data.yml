@@ -1,0 +1,35 @@
+name: Private-data guard
+
+# The scan of each pull request into main for secrets and private data, with the shared rules of
+# dan-petty/github-workflows. The reusable workflow private-data.yml scans the files, and the new
+# commits from the base branch to the head. A newer run of the same pull request cancels the older
+# one. The secret PRIVATE_DOMAINS, if the repository has it, holds the private domains of the
+# repository, one on each line. The input runs-on takes the repository variable RUNNER. When it is
+# not set, the check runs on ubuntu-26.04.
+# The caller pins the commit of the release tag of dan-petty/github-workflows that rendered this
+# file, with the tag in a comment: the form of a digest pin of the github-actions manager of
+# Renovate. Only `copier update` changes both: Renovate leaves this pin to the template.
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  private-data:
+    name: Private-data guard
+    # The pin of a long tag can be longer than 120 characters.
+    # yamllint disable-line rule:line-length
+    uses: dan-petty/github-workflows/.github/workflows/private-data.yml@358ec3b7e5c39829ab9d9ef4bc9a3ae58a7a863e # v0.19.0
+    permissions:
+      contents: read # Check out the repository.
+    with:
+      runs-on: ${{ vars.RUNNER }}
+      gitleaks-config: .github/gitleaks-private-data.toml
+    secrets:
+      PRIVATE_DOMAINS: ${{ secrets.PRIVATE_DOMAINS }}

@@ -13,6 +13,7 @@ from typing import Any, Final
 
 from devops_cli.config.constants import (
     CONST_CI_TEST_JOB_NAME,
+    CONST_ROADMAP_TRUSTED_AUTHORS,
     CONST_ROADMAP_WATCH_MAX_DRAFT_CYCLES,
 )
 from devops_cli.config.settings import load_settings
@@ -60,7 +61,6 @@ class DueStep(StrEnum):
 
     READY = "ready"
     DRAFT = "draft"
-    COMMENT_CONFLICT = "comment_conflict"
     STOP = "stop"
     FIX_CHECKS = "fix_checks"
     FIX_CONFLICT = "fix_conflict"
@@ -110,6 +110,8 @@ class WatchState:
     checks: CheckVerdictSummary | Sequence[PRCheckItem] | None = None
     unresolved_threads: int | Sequence[ReviewThread] = 0
     author: str = ""
+    author_association: str = ""
+    is_cross_repository: bool = False
     is_bot: bool = False
     is_plan: bool = False
     has_live_unit: bool = False
@@ -137,6 +139,17 @@ class WatchState:
         if self.is_bot:
             return True
         return is_app_bot_author(self.author)
+
+    @property
+    def conflict_trusted(self) -> bool:
+        """Whether this same-repo pull request comes from a trusted author or a bot."""
+        if self.is_cross_repository:
+            return False
+        return (
+            self.bot
+            or self.author_association in CONST_ROADMAP_TRUSTED_AUTHORS
+            or self.author.endswith("[bot]")
+        )
 
 
 _MAX_CYCLE_ENTRIES: Final[int] = 8
@@ -427,10 +440,10 @@ def _failed_steps(state: WatchState) -> tuple[DueStep, ...]:
 
 def _conflict_steps(state: WatchState) -> tuple[DueStep, ...]:
     """The due step of a pull request with a `CONFLICT` verdict (#5028, #6559, #5505)."""
-    if not state.bot:
-        return (DueStep.COMMENT_CONFLICT,)
-    if _owner_holds(state):
+    if state.stopped or not state.conflict_trusted:
         return ()
+    if not state.bot or state.claimed or claim_labels(state.labels):
+        return () if state.conflict_ended else (DueStep.FIX_CONFLICT,)
     if not state.draft and not state.delivery:
         return (
             (DueStep.DRAFT,)
@@ -452,9 +465,10 @@ def due_steps(state: WatchState) -> tuple[DueStep, ...]:
     - Skip-ci: no verdict (returns ())
     - READY: `ready` step for bot PRs, unless a verdict label other than `verdict/mergeable`
       holds it (#6024); nothing for person PRs
-    - CONFLICT: `comment_conflict` for person PRs; `()` for claimed or stopped bot PRs;
-      `fix_conflict` for unclaimed bot PRs (and delivery drafts when `conflict_repairs` holds
-      and `conflict_ended` is false), else `stop` for delivery drafts (#5028, #6559)
+    - CONFLICT: `()` for stopped items, forks, or untrusted authors; `draft` (or `stop` at cycle 3)
+      for unclaimed ready bot PRs; `fix_conflict` for all other trusted same-repo PRs (including
+      person PRs, claimed PRs, and delivery drafts when `conflict_repairs` holds) while
+      `conflict_ended` is false, else `stop` for unowned delivery drafts (#5028, #6559)
     - FAILED: for a delivery draft, `fix_checks` when a unit owns the check (`repair_owner`),
       else `stop` (#6559); nothing for the pull request of a stopped item (#6559) or of a claimed
       item (#8177); for another bot PR, `fix_checks` when `fix_checks_check` names a check
@@ -513,6 +527,9 @@ def _read_watch_state(
         mergeable_state=pull_status.mergeable_state,
         expected_head=expected_head,
         checks=checks,
+        author=pull_status.author,
+        author_association=pull_status.author_association,
+        is_cross_repository=pull_status.is_cross_repository,
     )
 
 

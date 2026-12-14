@@ -154,6 +154,7 @@ class GitHubWebhookPayload(BaseModel):
     repository: WebhookRepository | None = None
     sender: WebhookSender | None = None
     issue: WebhookIssue | None = None
+    label: WebhookLabel | None = None
     pull_request: WebhookPullRequest | None = None
     check_suite: WebhookCheckSuite | None = None
     comment: WebhookComment | None = None
