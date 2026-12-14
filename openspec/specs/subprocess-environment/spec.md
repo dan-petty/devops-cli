@@ -589,12 +589,26 @@ The process seam SHALL record each child that `run`, `spawn_sandbox` and `spawn_
 
 ### Requirement: SIGTERM stops the children that the seam started
 
-`SigtermExport` SHALL stop the recorded children when its previous handler is `SIG_DFL` or None, and MUST NOT stop them when the previous handler is `SIG_IGN` or a callable. It SHALL call `refuse_new_children()` before the first signal, run the stop and the export on two daemon threads that share one deadline, and then do what the previous handler did. A stop that runs past the deadline MUST NOT delay the export.
+`SigtermExport` SHALL stop the recorded children when its previous handler is `SIG_DFL` or None, and MUST NOT stop them when the previous handler is `SIG_IGN` or a callable. To stop, it SHALL call `refuse_new_children()`, start the export on a daemon thread, run the stop on its own thread, wait for the export until `_EXPORT_SECONDS` after its start, and only then set `SIG_DFL` and send SIGTERM again. A second SIGTERM during the stop MUST NOT start a second stop.
 
 #### Scenario: The default action stops the recorded children and still ends the process
 
 - **WHEN** a test calls `SigtermExport(previous=signal.SIG_DFL)` with SIGTERM, with `signal.signal` and `signal.raise_signal` replaced by one recorder, and a fake process runner that holds a live child
-- **THEN** the fake records SIGTERM for the child before the recorder gets `signal.raise_signal(signal.SIGTERM)`, the telemetry export runs inside the deadline, and the recorder gets `signal.signal(signal.SIGTERM, signal.SIG_DFL)` before it gets `signal.raise_signal(signal.SIGTERM)`
+- **THEN** the fake records SIGTERM for the child before the recorder gets `signal.raise_signal(signal.SIGTERM)`, the telemetry export runs inside `_EXPORT_SECONDS`, and the recorder gets `signal.signal(signal.SIGTERM, signal.SIG_DFL)` before it gets `signal.raise_signal(signal.SIGTERM)`
+
+#### Scenario: The handler stops the children on its own thread
+
+- **WHEN** a test calls `SigtermExport(previous=signal.SIG_DFL)` on the main thread with SIGTERM, with the same recorder, and a fake process runner that holds a live child and records the thread of each `stop_children` call
+- **THEN** the fake records one stop on the main thread, before the recorder gets `signal.signal(signal.SIGTERM, signal.SIG_DFL)` and then `signal.raise_signal(signal.SIGTERM)`
+
+#### Scenario: A child that ignores SIGTERM does not outlive the interpreter
+
+- **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()` and runs a `sh` child with `private_tmpdir=True`
+- **AND** the child and its grandchild in another session ignore SIGTERM, and the child records each SIGTERM in a file
+- **AND** the test sends SIGTERM to the interpreter once the child wrote its pid, and in a second case sends one more SIGTERM once the file holds the first
+- **THEN** the interpreter ends with `-SIGTERM`
+- **AND** the child and its grandchild have ended, and the child recorded one SIGTERM
+- **AND** the private folder of the child does not exist
 
 #### Scenario: An ignored or handled signal keeps the children
 
@@ -603,7 +617,7 @@ The process seam SHALL record each child that `run`, `spawn_sandbox` and `spawn_
 
 ### Requirement: A child start after the stop begins is refused
 
-`refuse_new_children()` SHALL set a stopping flag of the module that holds the seam. After it runs, `run_subprocess`, `spawn_sandbox` and `spawn_attached` SHALL raise `SubprocessError` with the new `ToolErrorMessages` text and SHALL start no child. `reset_child_stop()` SHALL clear the registry and the flag, and the hermetic floor SHALL call it after each test.
+`refuse_new_children()` SHALL set a stopping flag of the module that holds the seam, with one store and no lock, so a SIGTERM handler can call it at any point of the main thread. After it runs, `run_subprocess`, `spawn_sandbox` and `spawn_attached` SHALL raise `SubprocessError` with the new `ToolErrorMessages` text and SHALL start no child. `reset_child_stop()` SHALL clear the registry and the flag, and the hermetic floor SHALL call it after each test.
 
 #### Scenario: A refused child start
 
@@ -683,12 +697,12 @@ When `run_subprocess` gets `private_tmpdir=True`, the default process runner SHA
 
 ### Requirement: The stop of the recorded children removes the open private folders
 
-`stop_children()` SHALL remove each private `TMPDIR` folder of a call that has not ended, after it stops the recorded children. It SHALL remove them also when it finds no live child. `SigtermExport` runs this stop on a thread and waits for it for the stop grace. So when every recorded child ends in that grace, a SIGTERM SHALL remove the open folders before the process ends.
+`stop_children()` SHALL remove each private `TMPDIR` folder of a call that has not ended, after it stops the recorded children. It SHALL remove them also when it finds no live child. `SigtermExport` SHALL send SIGTERM again only after this stop returns. So a SIGTERM SHALL remove the open folders before the process ends, also when a child outlives the stop grace.
 
 #### Scenario: SIGTERM of a devops-cli process removes the folder of its child
 
 - **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()`
-- **AND** the interpreter calls `run_subprocess` with `private_tmpdir=True` for a `sh` child that writes its `TMPDIR` to a file and runs `sleep`
+- **AND** the interpreter calls `run_subprocess` with `private_tmpdir=True` and one line of input for a `sh` child that reads that line, writes its `TMPDIR` to a file and runs `sleep`
 - **AND** the test sends SIGTERM to the interpreter once the file holds the path
 - **THEN** the interpreter ends with `-SIGTERM`
 - **AND** the folder was in the temporary folder of the test, and the folder does not exist
@@ -724,3 +738,23 @@ These children SHALL run with `private_tmpdir=True`: the `kubectl kustomize` bui
 - **WHEN** a test runs one tool through the direct tool executor and one through the sandbox tool executor with `process_fake`
 - **THEN** the call of the direct executor has `private_tmpdir=True`
 - **AND** the call of the sandbox executor has `private_tmpdir=False`
+
+### Requirement: No SIGTERM handler waits on a lock of the child registry
+
+The registries of the recorded children and of the open private folders, and the stopping flag, SHALL have no lock. Each read SHALL be one `dict.copy()`, and each write one store, `pop` or `clear`. `_private_tmpdir` SHALL remove its folder before it drops its record. So `SigtermExport` and `_raise_killed` SHALL stop the recorded children and remove the open folders also when SIGTERM comes while the main thread writes a registry.
+
+#### Scenario: SigtermExport runs while the main thread removes a registry entry
+
+- **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()` and runs, on a worker thread, a `sh` child with `private_tmpdir=True` that ignores SIGTERM and has a grandchild in another session that ignores SIGTERM
+- **AND** the interpreter puts a `dict` subclass in place of `_LIVE_CHILDREN` or `_PRIVATE_TMPDIRS`, whose first `pop` on the main thread removes the entry and then calls `signal.raise_signal(signal.SIGTERM)`
+- **AND** the main thread then calls `run_subprocess(["sh", "-c", ":"], private_tmpdir=True)`
+- **THEN** the interpreter ends with `-SIGTERM`
+- **AND** the child and its grandchild have ended, and the child recorded one SIGTERM
+- **AND** the temporary folder of the test holds no entry with the prefix `CONST_CHILD_TMPDIR_PREFIX`
+
+#### Scenario: The attempt handler runs while the main thread removes a registry entry
+
+- **WHEN** the same interpreter makes the main-thread call inside `sigterm_raises()` in place of `install_sigterm_export()`, and exits with the `exit_status` of the `AttemptKilled` that it catches
+- **THEN** the interpreter exits with 143
+- **AND** the child and its grandchild have ended, and the child recorded one SIGTERM
+- **AND** the temporary folder of the test holds no entry with the prefix `CONST_CHILD_TMPDIR_PREFIX`
