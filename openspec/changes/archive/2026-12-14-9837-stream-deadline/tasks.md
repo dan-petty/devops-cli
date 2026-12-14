@@ -18,5 +18,7 @@ Kind: behavior.
 
 ## Workflow follow-up
 
+- The log of a failed job has no traceback. #9842 tracks that third bullet of the proposed fix of #9837.
+- A gateway model inside a cascade `FallbackModel` gets no stream deadline. This is older than this change, and #9843 tracks it.
 - Pending an agent: after the release that holds this change, run `kubectl get jobs -n devops` and find a stage job and an implement job that ran on that release. Post one comment on #9837 that names both jobs, their image tag and their status `Complete`.
 - Pending a person: review the diff in tuicr (tuicr -r <base>..HEAD).

@@ -8,8 +8,8 @@ The cause is in `GatewayCallModel` (`src/devops_cli/ai/models/gateway.py`):
 
 - `GatewayCallModel` sends a stream through a `FallbackModel`. The `FallbackModel` reads the first event of the stream before it gives the stream to its caller (`pydantic_ai/_fallback.py:545-585`, `request_stream_until_first_event`).
 - `GatewayCallModel._start_request_deadline` also gives a `request_timeout` deadline for a stream. So the caller sets that deadline on a stream that is read already. `StreamedResponse._enforce_request_deadline` refuses this with an assertion (`pydantic_ai/models/__init__.py:3632`).
-- pydantic-ai gives such a deadline to a stream when the agent opens the stream before it gives it to the run (`_ContinuationStreamedResponse.prime`, `pydantic_ai/models/_continuation.py:594`). The agent opens a stream early when a capability has a `compact_history` hook (`_agent_graph.py:5399`, `_overflow_retry` at `_agent_graph.py:4184`).
-- pydantic-ai-harness 0.81.0 moved `ClearToolResults` from a `before_model_request` hook to a `compact_history` hook. `Coder` holds `ClearToolResults`, and the agent of each roadmap job holds `Coder` (`_build_agent`, `src/devops_cli/roadmap/phases/agent.py`). Commit 0663a4e63 (#9464) moved the harness to 0.81.0, and v0.342.3 is the first release with it.
+- pydantic-ai gives such a deadline to a stream when the agent opens the stream before it gives it to the run (`_ContinuationStreamedResponse.prime`, `pydantic_ai/models/_continuation.py:594`). The agent opens a stream early when a capability has a `compact_history` hook or an `on_model_request_error` hook (`_agent_graph.py:5399` and `:5510-5519`, `_overflow_retry` at `_agent_graph.py:4184`).
+- pydantic-ai-harness 0.81.0 moved `ClearToolResults` from a `before_model_request` hook to a `compact_history` hook. `Coder` holds `ClearToolResults`, and the agent of each roadmap job holds `Coder` (`_build_agent`, `src/devops_cli/roadmap/phases/agent.py`). Commit 0663a4e63 moved the harness to 0.81.0, and v0.342.3 is the first release with it.
 
 ## What Changes
 
