@@ -1,0 +1,48 @@
+# Proposal
+
+## Why
+
+A generated MCP tool that publishes `watch` or `follow` holds its call open until the tool timeout and then fails, because the command runs until a person stops it (#9786). The generator denies `watch` for `k8s pods` only (`src/devops_cli/ai/mcp/generator.py:288`), so five tools of the stdio server still publish one of the two options, and a workstation client such as Claude Code shows them.
+
+## What Changes
+
+- The generator denies `watch` and `follow` for every generated tool through one rule, in place of the `("k8s", "pods")` entry. The `allowed` sets of `k8s logs` and `k8s security-stream` lose `follow`.
+- Every generated tool omits both options from its published input schema. This covers the stdio server and each role server, which read the same generated tools. A call that gives one of the options is refused as `HALLUCINATED_PARAM` before the MCP dispatcher starts a command.
+- The published schema of a tool is observable to an MCP client, so the change carries a spec delta: one new capability for the options of a generated tool, and two modified capabilities whose requirements name `follow` on the stdio server.
+- Tests prove that no tool of the stdio server publishes `watch` or `follow`, and that the argo list tool and `k8s_logs` refuse the option before dispatch. The `--interval` removal test of `k8s pods` stays, and the stdio tool listing snapshot is regenerated.
+
+The change fits one pull request.
+
+## Capabilities
+
+### New Capabilities
+
+- `mcp-generated-tool-options`: which long-running options a generated MCP tool publishes, and the refusal of a call that gives one.
+
+### Modified Capabilities
+
+- `k8s-logs`: the published parameters of the `k8s_logs` tool no longer hold `follow`.
+- `mcp-role-endpoint-tools`: the stdio server no longer keeps `follow` and `watch`, so the requirement and its stdio scenario say only that a role endpoint leaves them out.
+
+## Impact
+
+- `src/devops_cli/ai/mcp/generator.py`: one module-level deny rule, the removed `("k8s", "pods")` entry, and the two `allowed` sets that lose `follow`.
+- `tests/ai/mcp/test_mcp_tool_schemas.py`, `tests/ai/mcp/test_mcp_argument_refusal.py`: the new schema and refusal tests.
+- `tests/ai/mcp/test_mcp_exposure_table.py`, `tests/ai/mcp/test_k8s_logql.py`, `tests/ai/mcp/test_mcp_roles.py`, `tests/commands/k8s/test_k8s.py`: the tests that name the removed options or the removed deny entry.
+- `tests/ai/mcp/__snapshots__/test_mcp_tool_listing/test_the_tool_listing_matches_the_snapshot.json`: the regenerated listing.
+- No command, option, message, dependency, manifest or configuration change.
+
+## Feasibility
+
+The premise holds on this checkout, with one correction.
+
+- A probe of `published_schemas()` on this checkout lists 154 tools. Exactly five publish `watch` or `follow`: `argo_cd_applications_list` and `argo_cd_applications_get` (`watch`), `review_path` (`watch`), `k8s_logs` (`follow`) and `k8s_security_stream` (`follow`). The listing snapshot names the same five.
+- `_introspect_command_parameters` (`src/devops_cli/ai/mcp/generator.py:578-620`) is the one function that builds every generated tool's schema, and it reads `_PATH_PARAM_RESTRICTIONS` only at `generator.py:584`. The entry at `generator.py:288` is the only deny of `watch`.
+- `devops argo rollouts status` is not an MCP tool. `CONST_MCP_EXPOSURE_TABLE` names only `("argo", "rollouts", "analyze")` under the rollouts group (`src/devops_cli/config/constants.py:356`), so no `argo_rollouts_status` tool exists. The one rule still covers each tool that exists, and the plan adds no tool.
+- `k8s_logs` has a 300 s timeout (`constants.py:406`) and `k8s_security_stream` a 60 s timeout (`constants.py:408`). A `follow` call of `k8s_logs` therefore holds a client for up to 300 s.
+
+## Existing Tool Considered
+
+FastMCP is in use. `Tool.from_tool(..., transform_args=...)` (`src/devops_cli/ai/mcp/remote.py:158-178`) hides an argument from one server's schema, and the role endpoint uses it for the nine left-out options (`remote.py:59-71`). It does not cover the need: a transform belongs to one server, so the stdio server and each role server would need their own list, and the generator schema that the servers read would keep the option. The rule here is a `frozenset` of two names and one guard in `_introspect_command_parameters`: about 40 tokens to build and keep, and minutes to fix. That is cheaper than a transform list on each server, and it removes the option at its source for every server.
+
+Deleted internal code: the `("k8s", "pods")` deny entry (`src/devops_cli/ai/mcp/generator.py:287-288`), `follow` in the `allowed` set of `("k8s", "logs")` (`generator.py:450-465`), `follow` in the `allowed` set of `("k8s", "security-stream")` (`generator.py:401-415`), and the comment that gives the follow budget of that tool.

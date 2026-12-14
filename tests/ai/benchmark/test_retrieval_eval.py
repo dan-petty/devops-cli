@@ -10,7 +10,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-import scipy.stats
 
 from devops_cli.ai.benchmark.retrieval_eval import (
     EVAL_BOOTSTRAP_RESAMPLES,
@@ -177,6 +176,8 @@ def test_file_level_scoring_counts_each_file_once_at_best_rank() -> None:
 def test_paired_comparison_b2_vs_b0_and_scipy_settings() -> None:
     """B2 vs B0 gives +0.181 within 0.001 with lower CI > 0, and calls SciPy bootstrap and
     permutation_test with exact pinned arguments (#5496)."""
+    import scipy.stats  # TID253 bans a module-level import, so this test alone pays it (#9197)
+
     eval_set = load_eval_set(GOLD_SET_DIR / "evalset.json")
     b0 = load_run_file(GOLD_SET_DIR / "b0.json")
     b2 = load_run_file(GOLD_SET_DIR / "b2.json")
