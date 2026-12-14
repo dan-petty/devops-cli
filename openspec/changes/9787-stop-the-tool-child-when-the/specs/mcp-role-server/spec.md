@@ -41,5 +41,5 @@ A role endpoint SHALL answer a `tools/list` and a `tools/call` as a `text/event-
 The streamable-http server SHALL build each role app with `json_response=False` and `stateless_http=False`, so the MCP SDK keeps cancellation active for each role.
 
 #### Scenario: The role app options
-- **WHEN** `uv run pytest -q tests/ai/mcp/test_remote_server_options.py` replaces `build_role_server` with a fake that records the options of `http_app`, and calls `build_http_app`
-- **THEN** the fake records `json_response=False` and `stateless_http=False` for each role
+- **WHEN** `uv run pytest -q tests/ai/mcp/test_mcp_http.py -k "own_session or event_stream"` opens a session on `/planning/mcp`
+- **THEN** the answer to `initialize` holds an `Mcp-Session-Id` header (`stateless_http=False`), and the later answers are `text/event-stream` (`json_response=False`)

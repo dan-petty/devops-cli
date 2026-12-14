@@ -36,7 +36,7 @@ None.
 ## Impact
 
 - `src/devops_cli/core/process.py`, `src/devops_cli/ai/mcp/dispatcher.py`, `src/devops_cli/ai/mcp/remote.py` and `src/devops_cli/ai/mcp/server.py`.
-- `tests/core/test_process_contract.py`, `tests/support/fakes/process.py`, `tests/ai/mcp/test_dispatcher_cancellation.py` (new), `tests/ai/mcp/test_remote_server_options.py` (new), `tests/ai/mcp/test_mcp_dispatcher.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/commands/test_mcp_serve_stdio_and_sse.py` and the process reset list in `tests/conftest.py`.
+- `tests/core/test_process_contract.py`, `tests/support/fakes/process.py`, `tests/ai/mcp/test_dispatcher_cancellation.py` (new), `tests/ai/mcp/test_mcp_dispatcher.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/commands/test_mcp_serve_stdio_and_sse.py`, `tests/support/fakes/fastmcp.py` (new) and the process reset list in `tests/conftest.py`.
 - `docs/CLUSTER.md` (MCP server) and `k8s/devops/mcp-server/deployment.yaml` (a comment only).
 - No new dependency. The MCP SDK gives the cancellation signal; the change adds the child stop and the slot release.
 
