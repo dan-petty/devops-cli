@@ -12,8 +12,8 @@ The agent is one pydantic-ai `Agent` on the model of the task `stage`:
 - `RequireVerification` with no exempt path, so an edit of a plan file counts, and the pattern of
   the one check: `openspec validate <change> --strict`. It sends a run back to its check;
   `publish` runs its own checks again as the gate.
-- `Hooks` with a listener of `CompletionUnverifiedEvent`, the count of each tool call
-  (`observe_tool_calls`) and a check of the time budget before each model request.
+- `Hooks` with a listener of `CompletionUnverifiedEvent` and the count of each tool call
+  (`observe_tool_calls`). The run timeout (`Agent.run_sync(timeout=...)`) enforces the time budget.
 
 The agent has no tool of its own. The shell is no security boundary: the agent phase holds no
 GitHub credential.
@@ -22,13 +22,11 @@ GitHub credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.capabilities import AbstractCapability, Hooks, LocalWorkspace
-from pydantic_ai.models import ModelRequestContext
 from pydantic_ai_harness.coder import Coder
 from pydantic_ai_harness.require_verification import (
     CompletionUnverifiedEvent,
@@ -36,7 +34,6 @@ from pydantic_ai_harness.require_verification import (
 )
 
 from devops_cli.ai.client.factory import spend_capability
-from devops_cli.exceptions import RoadmapTimeBudgetError
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import ToolErrorClass, ToolOutcome
@@ -66,23 +63,13 @@ class StageRunLog:
         print_muted(mask_secrets(line), safe=True)
 
 
-def _hooks(log: StageRunLog, deadline: datetime) -> Hooks[None]:
-    """The listener of the unverified end, tool error telemetry, and time budget check."""
+def _hooks(log: StageRunLog) -> Hooks[None]:
+    """The listener of the unverified end and tool error telemetry."""
     hooks = Hooks[None]()
 
     @hooks.on.event(CompletionUnverifiedEvent)
     async def unverified(_ctx: RunContext[None], event: CompletionUnverifiedEvent) -> None:
         log.unverified = event
-
-    @hooks.on.before_model_request
-    async def within_budget(
-        _ctx: RunContext[None], request_context: ModelRequestContext
-    ) -> ModelRequestContext:
-        if datetime.now(UTC) >= deadline:
-            raise RoadmapTimeBudgetError(
-                MESSAGES.roadmap.stage_agent_budget_spent.format(deadline=deadline.isoformat())
-            )
-        return request_context
 
     return observe_tool_calls(hooks, row="stage", toolset="coder", seen=log.seen)
 
@@ -94,12 +81,11 @@ def build_stage_agent(
     env: dict[str, str],
     instructions: str,
     window: int,
-    deadline: datetime,
     log: StageRunLog,
 ) -> Agent[None, str]:
     """The stage agent, as the module says, in the clone `clone`. `env` is the environment of
     its commands, `instructions` the prompt of the task, `window` the context window of the task,
-    `deadline` the end time of the time budget, and `log` what the hooks record."""
+    and `log` what the hooks record."""
     coder = Coder[None](instructions=instructions, repo_context=False, sub_agents=False)
     tuned = cast("AbstractCapability[None]", coder.visit_and_replace(windowed(window)))
     return Agent(
@@ -114,7 +100,7 @@ def build_stage_agent(
                 verification_commands=STAGE_CHECKS,
                 exempt_paths=(),
             ),
-            _hooks(log, deadline),
+            _hooks(log),
             spend_capability("agent_run", "stage"),
         ],
     )

@@ -1603,7 +1603,7 @@ class RoadmapStageConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         ge=1,
     )
     time_budget_seconds: Annotated[int, Variable()] = Field(
-        description="The most seconds that a stage Job (`devops roadmap stage --job-item`) may plan its item, counted from its start. The planner compares the time with the budget before each model run, so a run that started before the end goes on. The Job cuts the budget to the deadline of the Job less 1800 seconds, for one more model run and the publish. SIGTERM after the end of the budget is the deadline of the Job: the Job records the class and checks in. The value must be above `roadmap.mcp.timeout_seconds` and at most 9000, the deadline of CronJob roadmap-stage less the margin",
+        description="The most seconds that a stage Job (`devops roadmap stage --job-item`) may plan its item, counted from its start. The stage agent passes the seconds left to `Agent.run_sync(timeout=...)`, so a running model call stops when the budget ends. The Job cuts the budget to the deadline of the Job less 1800 seconds, for the publish. SIGTERM after the end of the budget is the deadline of the Job: the Job records the class and checks in. The value must be above `roadmap.mcp.timeout_seconds` and at most 9000, the deadline of CronJob roadmap-stage less the margin",
         default=DEFAULT_ROADMAP_STAGE_TIME_BUDGET_SECONDS,
         ge=1,
         le=CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS - CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS,
@@ -1666,7 +1666,7 @@ class RoadmapImplementConfig(_EvaluateSettingsMixin):
         le=CONST_ROADMAP_LIMIT_CEILING_FACTOR * DEFAULT_ROADMAP_IMPLEMENT_MAX_TOOL_CALLS,
     )
     step_time_limit_seconds: Annotated[int, Variable()] = Field(
-        description="The seconds that the agent of a fix-checks Job gets: the deadline of the Job is this limit and a margin. It must be above `command_timeout_seconds` and `request_timeout_seconds`",
+        description="The seconds that the agent of a fix-checks Job gets from the start of `prepare_round`: `Agent.run_sync(timeout=...)`, the hook install and the hook runs stop at this end time with class `timeout`, and the deadline of the Job is this limit plus a margin. It must be above `command_timeout_seconds` and `request_timeout_seconds`",
         default=DEFAULT_ROADMAP_IMPLEMENT_STEP_TIME_LIMIT_SECONDS,
         ge=1,
     )

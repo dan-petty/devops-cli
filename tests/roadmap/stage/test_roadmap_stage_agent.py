@@ -8,7 +8,6 @@ no tool of its own.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +37,6 @@ def _agent(tmp_path: Path, script: ModelScript) -> Agent[None, str]:
         env=ENV,
         instructions="Plan the item.",
         window=200_000,
-        deadline=datetime.now(UTC) + timedelta(hours=1),
         log=StageRunLog(),
     )
 
@@ -160,7 +158,6 @@ def test_build_stage_agent_records_spend_for_each_model_request(
         env=ENV,
         instructions="Plan the item.",
         window=200_000,
-        deadline=datetime.now(UTC) + timedelta(hours=1),
         log=StageRunLog(),
     )
 
@@ -256,7 +253,6 @@ def test_stage_agent_runs_a_tool_turn_on_the_gateway_model(
         env=ENV,
         instructions="Plan the item.",
         window=200_000,
-        deadline=datetime.now(UTC) + timedelta(hours=1),
         log=StageRunLog(),
     )
 

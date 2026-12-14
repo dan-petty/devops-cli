@@ -95,7 +95,6 @@ from devops_cli.exceptions import (
     GitOperationError,
     RoadmapStageDegenerateError,
     RoadmapStageError,
-    RoadmapTimeBudgetError,
     ServiceStoppingError,
     ToolExecutionError,
 )
@@ -983,24 +982,15 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
         premise = job_time_premise(target.item.body)
         if premise is None:
             return None
-        last: GitHubOperationError | None = None
-        report = None
-        for _ in range(2):
-            try:
-                report = check_job_time(
-                    get_github_session().client,
-                    repo,
-                    workflow=CONST_CI_WORKFLOW_FILE,
-                    branch=CONST_GIT_MAIN_BRANCH,
-                    job=premise.check,
-                    wanted=DEFAULT_CI_JOB_TIME_RUNS,
-                    limit_seconds=premise.limit_seconds,
-                )
-                break
-            except GitHubOperationError as exc:
-                last = exc
-        if report is None:
-            raise last if last is not None else GitHubOperationError("the job-time read failed")
+        report = check_job_time(
+            get_github_session().client,
+            repo,
+            workflow=CONST_CI_WORKFLOW_FILE,
+            branch=CONST_GIT_MAIN_BRANCH,
+            job=premise.check,
+            wanted=DEFAULT_CI_JOB_TIME_RUNS,
+            limit_seconds=premise.limit_seconds,
+        )
         failure = job_time_failure(premise, report)
         return None if failure is None else FalsePremise(target, (failure,))
 
@@ -1009,11 +999,7 @@ def _time_premise_of(repo: str | None) -> Callable[[StageTarget], FalsePremise |
 
 def _failure_of(
     target: StageTarget,
-    exc: AIClientError
-    | GitHubOperationError
-    | RoadmapStageError
-    | RoadmapTimeBudgetError
-    | ToolExecutionError,
+    exc: AIClientError | GitHubOperationError | RoadmapStageError | ToolExecutionError,
     refused: Sequence[str] = (),
     *,
     stopped_by_checks: bool = False,

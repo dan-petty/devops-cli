@@ -4566,9 +4566,8 @@ CONST_ROADMAP_STAGE_COMMENT_MARKERS: Final[tuple[str, ...]] = (
 CONST_ROADMAP_STAGE_ORPHAN_AGE_SECONDS: Final[int] = 3600
 # The stage Job (#5483): the `activeDeadlineSeconds` of CronJob roadmap-stage, which a gate check
 # holds equal to the manifest, and the margin between the end of the time budget of the Job and
-# its deadline. The margin holds one more model run and the publish: the longest model run of an
-# attempt took 757 s (2026-11-13). The deadline counts across the pods of the Job, so a pod that
-# runs again gets the time that is left.
+# its deadline. The margin holds the publish (#8522). The deadline counts across the pods of the
+# Job, so a pod that runs again gets the time that is left.
 CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS: Final[int] = 10800
 CONST_ROADMAP_STAGE_JOB_MARGIN_SECONDS: Final[int] = 1800
 # The keys of Secret devops-cli that a stage Job and a runner Job (#6518) read, each in the

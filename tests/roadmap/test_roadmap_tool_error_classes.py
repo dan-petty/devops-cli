@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import subprocess
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -569,7 +568,6 @@ def test_workflow_dispatchers_emit_counter_for_refine_and_stage_agent(
         env={"HOME": str(tmp_path / "home")},
         instructions="Go",
         window=8000,
-        deadline=datetime.now(UTC) + timedelta(minutes=5),
         log=StageRunLog(),
     )
     stage_agent.run_sync("go")
@@ -664,7 +662,6 @@ def test_tool_error_classification_helpers_and_edge_cases(
         env={"HOME": str(tmp_path / "stage_home")},
         instructions="Go",
         window=8000,
-        deadline=datetime.now(UTC) + timedelta(minutes=5),
         log=StageRunLog(),
     )
     stage_agent.run_sync("go")
