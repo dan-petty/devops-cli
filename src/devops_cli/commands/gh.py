@@ -2219,7 +2219,12 @@ def app_token_cmd(
     app_name: Annotated[TokenApp, typer.Option("--app", help=HELP.gh.app_token_app)],
     write: Annotated[Path, typer.Option("--write", help=HELP.gh.app_token_write, dir_okay=False)],
     row: Annotated[ServiceRow | None, typer.Option("--row", help=HELP.gh.app_token_row)] = None,
-    repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.gh.app_token_repo)] = None,
+    repo: Annotated[
+        str | None,
+        typer.Option(
+            "--repo", "-R", help=HELP.gh.app_token_repo, callback=owner_repo_option_callback
+        ),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help=HELP.options.dry_run),

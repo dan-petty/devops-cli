@@ -144,7 +144,8 @@ from devops_cli.github.request_scope import request_scope
 from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.webhooks import WebhookRelease
 
-# `alternatives` imports pydantic_ai too: import it here for the same reason (#2535).
+# `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
+from devops_cli.roadmap.alternatives_submit import run_alternatives_round
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass, failure_class_of, retry_after
 from devops_cli.roadmap.implement.implement import comment_asks_retry
@@ -1098,8 +1099,6 @@ def _run_alternatives_adapter(
     comment. It keeps the coverage gauges and `brain-sync` over the listing that it read. A round
     with `CONST_ROADMAP_URGENT_PLACED_KEY` in `batch` selects from the fast lane of new P0 and P1
     items (#9817)."""
-    from devops_cli.roadmap.alternatives_submit import run_alternatives_round
-
     result = run_alternatives_round(
         store,
         repo=repo,
@@ -1455,7 +1454,7 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows of the model lane: refine and alternatives (#2652; alternatives submits per-item
+"""The rows in `MODEL_ROWS`: refine and alternatives (#2652; alternatives submits per-item
 Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no place in
 `MODEL_ROWS` (#4559). The split row runs only as CronWorkflow `roadmap-split`, which starts in
 `plan` mode, so it holds no place either (#8884)."""

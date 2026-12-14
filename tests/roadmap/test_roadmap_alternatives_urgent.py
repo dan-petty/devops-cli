@@ -106,15 +106,13 @@ class _Plan(SimpleNamespace):
 
 
 def _adapter_with(monkeypatch: pytest.MonkeyPatch) -> tuple[list[dict[str, Any]], Any]:
-    from devops_cli.roadmap import alternatives_submit
-
     calls: list[dict[str, Any]] = []
 
     def submit(store: Any, **kwargs: Any) -> Any:
         calls.append(kwargs)
         return SimpleNamespace(plan=_Plan(checks=[], failures=[], coverage=None))
 
-    monkeypatch.setattr(alternatives_submit, "run_alternatives_round", submit)
+    monkeypatch.setattr(run, "run_alternatives_round", submit)
     return calls, run._run_alternatives_adapter
 
 

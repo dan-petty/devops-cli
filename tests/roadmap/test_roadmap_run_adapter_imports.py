@@ -54,7 +54,7 @@ def test_the_alternatives_adapter_imports_the_job_at_module_level_not_lazily(
     """The job imports pydantic_ai, so the Service's main thread imports it before its worker
     threads start, as it does for refine (#2535)."""
     tree = parsed_source_trees[REPO_ROOT / "src" / "devops_cli" / "roadmap" / "run.py"]
-    wanted = "devops_cli.roadmap.alternatives"
+    wanted = "devops_cli.roadmap.alternatives_submit"
 
     module_level = [
         node
