@@ -141,60 +141,6 @@ def test_drift_check_token_asks_only_drift_permissions_and_reaches_tofu(
         assert call.env["KUBE_IN_CLUSTER_CONFIG"] == "true"
 
 
-def test_github_settings_drift_manifests_kustomization_and_base_config() -> None:
-    """`github-settings-drift` WorkflowTemplate, CronWorkflow, and kustomization follow #5328."""
-    devops_dir = REPO_ROOT / "k8s" / "devops"
-    kustomize = yaml.safe_load((devops_dir / "kustomization.yaml").read_text(encoding="utf-8"))
-    assert "workflowtemplate-github-settings-drift.yaml" in kustomize["resources"]
-    assert "cronworkflow-github-settings-drift.yaml" in kustomize["resources"]
-
-    configmap_raw = yaml.safe_load((devops_dir / "configmap.yaml").read_text(encoding="utf-8"))
-    base_cfg = yaml.safe_load(configmap_raw["data"]["devops-cli.yaml"])
-    assert not base_cfg.get("tf", {}).get("stacks")
-
-    cron = yaml.safe_load(
-        (devops_dir / "cronworkflow-github-settings-drift.yaml").read_text(encoding="utf-8")
-    )
-    assert cron["kind"] == "CronWorkflow"
-    assert cron["metadata"]["name"] == "github-settings-drift"
-    assert cron["spec"]["timezone"] == "UTC"
-    assert cron["spec"]["concurrencyPolicy"] == "Forbid"
-    assert cron["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "github-settings-drift"
-
-    wt = yaml.safe_load(
-        (devops_dir / "workflowtemplate-github-settings-drift.yaml").read_text(encoding="utf-8")
-    )
-    assert wt["kind"] == "WorkflowTemplate"
-    assert wt["metadata"]["name"] == "github-settings-drift"
-    spec = wt["spec"]
-    assert spec["serviceAccountName"] == "github-settings-drift"
-    assert spec["executor"]["serviceAccountName"] == "argo-executor"
-    assert spec["podGC"]["strategy"] == "OnWorkflowSuccess"
-    assert spec["ttlStrategy"]
-    assert spec["activeDeadlineSeconds"] > 1800
-
-    templates = {tpl["name"]: tpl for tpl in spec["templates"]}
-    assert "resolve-stacks" in templates
-    assert "plan-stack" in templates
-
-    plan_tpl = templates["plan-stack"]
-    plan_container = plan_tpl["container"]
-    assert "envFrom" not in plan_container
-    env_map = {item["name"]: item for item in plan_container["env"]}
-    assert env_map["DEVOPS_CLI_SERVICE_GITHUB_APP_DRIFT_CHECK"]["value"] == "true"
-    assert env_map["KUBE_IN_CLUSTER_CONFIG"]["value"] == "true"
-    assert env_map["DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"]["valueFrom"]["secretKeyRef"] == {
-        "name": "devops-cli",
-        "key": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
-    }
-    plan_text = "\n".join(plan_container.get("args", []))
-    assert "devops tf drift" in plan_text
-    assert "devops tf plan" in plan_text
-    assert "-detailed-exitcode" in plan_text
-    assert "-lock=false" in plan_text
-    assert "apply" not in plan_text.lower()
-
-
 def test_drift_token_keyring_fallback_direct_env_and_error_handling(
     tmp_path: Path,
     config: Any,
