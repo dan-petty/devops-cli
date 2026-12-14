@@ -359,14 +359,32 @@ class UsageTaggedGroup(TyperGroup):
         super().format_help(ctx, formatter)
 
     def format_commands(self, ctx: Context, formatter: Any) -> None:
+        import textwrap
+
         rows = [
             (subcommand, _first_paragraph_help(cmd))
             for subcommand in self.list_commands(ctx)
             if (cmd := self.get_command(ctx, subcommand)) is not None and not cmd.hidden
         ]
-        if rows:
-            with formatter.section("Commands"):
-                formatter.write_dl(rows)
+        if not rows:
+            return
+        col_max = max(len(name) for name, _ in rows)
+        col_spacing = 2
+        indent = " " * (formatter.current_indent + 2)
+        desc_indent = " " * (formatter.current_indent + 2 + col_max + col_spacing)
+        desc_width = max(formatter.width - len(desc_indent), 20)
+        with formatter.section("Commands"):
+            for name, desc in rows:
+                wrapped = textwrap.wrap(
+                    desc,
+                    width=desc_width,
+                    break_long_words=False,
+                    break_on_hyphens=False,
+                ) or [""]
+                pad = " " * (col_max - len(name) + col_spacing)
+                formatter.write(f"{indent}{name}{pad}{wrapped[0]}\n")
+                for line in wrapped[1:]:
+                    formatter.write(f"{desc_indent}{line}\n")
 
 
 class UsageRecordingGroup(UsageTaggedGroup):
