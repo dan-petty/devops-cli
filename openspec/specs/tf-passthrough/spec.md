@@ -44,11 +44,11 @@ The `devops tf state` command SHALL run `tofu state` in `<directory>` and forwar
 
 ### Requirement: Show pass-through
 
-The `devops tf show` command SHALL run `tofu show` in `<directory>` and forward every remaining argument unchanged.
+The `devops tf show` command SHALL run `tofu show` in `<directory>` and forward every remaining argument unchanged for a person caller, while refusing `-json` and `-show-sensitive` for an agent caller.
 
 #### Scenario: Show JSON reaches tofu
 
-- **WHEN** a test runs `devops tf show <dir> -json` with a fake `tofu` executable
+- **WHEN** a test runs `devops tf show <dir> -json` as a person caller with a fake `tofu` executable
 - **THEN** the fake records `tofu show -json` and the working directory `<dir>`
 
 ### Requirement: Force-unlock pass-through

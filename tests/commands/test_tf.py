@@ -308,7 +308,7 @@ def test_tf_destroy_command(
 
 
 def test_tf_output_command(
-    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake, person_caller: None
 ) -> None:
     process_fake.answer("tofu", ProcessAnswer(stdout='{"cluster_name": "eks"}\n'))
     result = runner.invoke(app, ["output", "--json", str(temp_tf_dir)])
@@ -318,7 +318,7 @@ def test_tf_output_command(
 
 
 def test_tf_output_raw_command(
-    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake
+    temp_tf_dir: Path, fake_tf_binaries: None, process_fake: ProcessFake, person_caller: None
 ) -> None:
     process_fake.answer("tofu", ProcessAnswer(stdout="eks\n"))
     result = runner.invoke(app, ["output", "--raw", str(temp_tf_dir)])
@@ -691,6 +691,7 @@ def test_tf_mirror_verbs_forward_trailing_args(
     temp_tf_dir: Path,
     fake_tf_binaries: None,
     process_fake: ProcessFake,
+    person_caller: None,
 ) -> None:
     """All mirror verbs pass every token after `<directory>` unchanged to `tofu` (#5318)."""
     if subcommand == "fmt":
@@ -755,6 +756,7 @@ def test_tf_passthrough_subcommands_forward_to_tofu(
     temp_tf_dir: Path,
     fake_tf_binaries: None,
     process_fake: ProcessFake,
+    person_caller: None,
 ) -> None:
     """`import`, `state`, `show`, and `force-unlock` pass trailing tokens to `tofu` (#5318)."""
     result = runner.invoke(app, [subcommand, str(temp_tf_dir), *trailing])
@@ -787,6 +789,7 @@ def test_tf_mirror_verbs_dry_run_prints_full_argv_and_directory(
     temp_tf_dir: Path,
     fake_tf_binaries: None,
     process_fake: ProcessFake,
+    person_caller: None,
 ) -> None:
     """Dry run prints the full `tofu` command with trailing args and target directory (#5318)."""
     result = runner.invoke(app, [subcommand, "--dry-run", str(temp_tf_dir), *trailing])
@@ -967,3 +970,169 @@ def test_drift_stacks_prints_each_github_stack_with_a_repo(config: Any) -> None:
     )
     assert (as_table.exit_code, "dan-petty/homelab" in as_table.stdout) == (0, True)
     assert "tf/examples/aws" not in as_table.stdout
+
+
+def test_agent_mirror_verbs_state_changes_and_reads_on_plan_stack(
+    tmp_path: Path,
+    fake_tf_binaries: None,
+    process_fake: ProcessFake,
+    config: Any,
+    cli: Any,
+    agent_caller: None,
+) -> None:
+    """Agent caller on a `plan` stack may run `state list`, `state show`, and plain `show`,
+    while `state rm`, `state mv`, unknown state subcommands, `import`, and `force-unlock` refuse
+    with zero `tofu` calls (#7061)."""
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty"}]})
+
+    for argv in (
+        ("tf", "state", str(stack), "rm", "github_repository.app"),
+        ("tf", "state", str(stack), "mv", "github_repository.a", "github_repository.b"),
+        ("tf", "state", str(stack), "not-a-subcommand"),
+        ("tf", "import", str(stack), "github_repository.app", "app"),
+        ("tf", "force-unlock", str(stack), "lock-123"),
+    ):
+        res = cli(*argv)
+        assert res.exit_code == 1, argv
+        assert "tf.stacks[].agent_access" in res.output
+    assert process_fake.calls == []
+
+    for argv, expected in (
+        (("tf", "state", str(stack), "list"), ("tofu", "state", "list")),
+        (
+            ("tf", "state", str(stack), "show", "github_repository.app"),
+            ("tofu", "state", "show", "github_repository.app"),
+        ),
+        (("tf", "show", str(stack)), ("tofu", "show")),
+    ):
+        res = cli(*argv)
+        assert res.exit_code == 0, res.output
+        assert process_fake.calls[-1].argv == expected
+
+
+def test_agent_sensitive_reads_refused_on_apply_stack_and_spy_records_actions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_tf_binaries: None,
+    process_fake: ProcessFake,
+    config: Any,
+    cli: Any,
+    agent_caller: None,
+) -> None:
+    """Agent caller is refused for `state pull`, `show -json`, and `-show-sensitive` on every
+    stack, and mirror verbs route through `_prepare_tf_stack_run` (#7061)."""
+    import devops_cli.commands.tf as tf_cmd
+
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty", "agent_access": "apply"}]})
+
+    for argv, marker in (
+        (("tf", "state", str(stack), "pull"), "state pull"),
+        (("tf", "show", str(stack), "-json"), "-json"),
+        (("tf", "plan", str(stack), "-show-sensitive"), "-show-sensitive"),
+        (("tf", "output", str(stack), "-show-sensitive"), "-show-sensitive"),
+        (("tf", "show", str(stack), "-show-sensitive"), "-show-sensitive"),
+        (("tf", "state", str(stack), "show", "addr", "-show-sensitive"), "-show-sensitive"),
+    ):
+        res = cli(*argv)
+        assert res.exit_code == 1, argv
+        assert marker in res.output
+        assert "AGENTS.md" in res.output
+    assert process_fake.calls == []
+
+    # Verify spy records `state:rm` and `show+json` on a plan stack.
+    config(tf={"stacks": [{"path": "tf/github/dan-petty", "agent_access": "plan"}]})
+    recorded: list[str] = []
+    original = tf_cmd._prepare_tf_stack_run
+
+    def spy(target: Path, *, action: str, dry_run: bool) -> dict[str, str] | None:
+        recorded.append(action)
+        return original(target, action=action, dry_run=dry_run)
+
+    monkeypatch.setattr(tf_cmd, "_prepare_tf_stack_run", spy)
+    assert cli("tf", "state", str(stack), "rm", "github_repository.app").exit_code == 1
+    assert cli("tf", "show", str(stack), "-json").exit_code == 1
+    assert recorded == ["state:rm", "show+json"]
+    assert process_fake.calls == []
+
+
+def test_agent_tf_output_redacts_sensitive_values_and_refuses_raw_sensitive(
+    tmp_path: Path,
+    fake_tf_binaries: None,
+    process_fake: ProcessFake,
+    config: Any,
+    cli: Any,
+    agent_caller: None,
+) -> None:
+    """Agent `devops tf output` redacts sensitive values across table, JSON, and YAML, and
+    refuses `--raw` on a sensitive output without running `tofu output -raw` (#7061)."""
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty", "agent_access": "apply"}]})
+    raw_json = json.dumps(
+        {
+            "db_password": {"sensitive": True, "type": "string", "value": "super-secret-value"},
+            "cluster_name": {"sensitive": False, "type": "string", "value": "homelab-k3s"},
+        }
+    )
+    process_fake.answer("tofu", ProcessAnswer(stdout=f"{raw_json}\n"))
+
+    res_table = cli("tf", "output", str(stack))
+    assert res_table.exit_code == 0, res_table.output
+    assert "(sensitive value)" in res_table.output
+    assert "homelab-k3s" in res_table.output
+    assert "super-secret-value" not in res_table.output
+
+    res_json = cli("tf", "output", "--json", str(stack))
+    assert res_json.exit_code == 0, res_json.output
+    parsed = json.loads(res_json.stdout)
+    assert parsed["db_password"]["value"] == "(sensitive value)"
+    assert parsed["cluster_name"]["value"] == "homelab-k3s"
+
+    res_yaml = cli("tf", "output", "--format", "yaml", str(stack))
+    assert res_yaml.exit_code == 0, res_yaml.output
+    assert "(sensitive value)" in res_yaml.output
+    assert "super-secret-value" not in res_yaml.output
+
+    res_raw = cli("tf", "output", str(stack), "--raw", "db_password")
+    assert res_raw.exit_code == 1
+    assert "-raw" in res_raw.output
+    assert "AGENTS.md" in res_raw.output
+    assert all("-raw" not in call.argv for call in process_fake.calls)
+
+
+def test_person_caller_keeps_mirror_verbs_sensitive_flags_and_unredacted_output(
+    tmp_path: Path,
+    fake_tf_binaries: None,
+    process_fake: ProcessFake,
+    config: Any,
+    cli: Any,
+    person_caller: None,
+) -> None:
+    """Person callers keep full access to mirror verbs, sensitive flags, and unredacted output
+    even on a `plan` stack (#7061)."""
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty", "agent_access": "plan"}]})
+
+    for argv in (
+        ("tf", "state", str(stack), "rm", "github_repository.app"),
+        ("tf", "state", str(stack), "pull"),
+        ("tf", "import", str(stack), "github_repository.app", "app"),
+        ("tf", "force-unlock", str(stack), "lock-123"),
+        ("tf", "show", str(stack), "-json"),
+        ("tf", "plan", str(stack), "-show-sensitive"),
+    ):
+        res = cli(*argv)
+        assert res.exit_code == 0, (argv, res.output)
+
+    raw_json = json.dumps(
+        {"db_password": {"sensitive": True, "type": "string", "value": "person-visible-secret"}}
+    )
+    process_fake.answer("tofu", ProcessAnswer(stdout=f"{raw_json}\n"))
+    res_out = cli("tf", "output", "--json", str(stack))
+    assert res_out.exit_code == 0, res_out.output
+    assert json.loads(res_out.stdout)["db_password"]["value"] == "person-visible-secret"

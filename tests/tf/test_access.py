@@ -23,6 +23,7 @@ from devops_cli.tf.access import (
     reader_github_env,
     require_agent_access,
     stack_agent_access,
+    tf_guard_action,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.keyring import FakeKeyring
@@ -221,3 +222,70 @@ def test_stack_agent_access_resolves_non_matching_and_non_github_entries(
 
     assert stack_agent_access(stack) is TFAccessLevel.APPLY
     assert stack_agent_access(other) is None
+
+
+def test_tf_guard_action_maps_mirror_verbs_and_sensitive_flags() -> None:
+    assert tf_guard_action("state", ["list"]) == "state:list"
+    assert tf_guard_action("state", ["show", "github_repository.a"]) == "state:show"
+    assert tf_guard_action("state", ["rm", "github_repository.a"]) == "state:rm"
+    assert tf_guard_action("state", ["pull"]) == "state:pull"
+    assert tf_guard_action("state", ["not-a-subcommand"]) == "state:not-a-subcommand"
+    assert tf_guard_action("show", []) == "show"
+    assert tf_guard_action("show", ["-json"]) == "show+json"
+    assert tf_guard_action("show", ["-show-sensitive"]) == "show+sensitive"
+    assert tf_guard_action("plan", ["-show-sensitive"]) == "plan+sensitive"
+    assert tf_guard_action("output", ["--show-sensitive"]) == "output+sensitive"
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["import", "force-unlock", "state:rm", "state:mv", "state:push", "state:not-a-subcommand"],
+)
+def test_agent_mirror_write_and_unknown_state_actions_refused_at_plan_level(
+    tmp_path: Path, config: Any, agent_caller: None, action: str
+) -> None:
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty"}]})
+
+    with pytest.raises(TFAccessRefusedError) as caught:
+        require_agent_access(stack, action=action)
+
+    assert TF_AGENT_ACCESS_KEY in caught.value.message
+    assert action in caught.value.message
+
+
+@pytest.mark.parametrize("action", ["plan", "show", "output", "state:list", "state:show"])
+def test_agent_read_actions_allowed_at_plan_level(
+    tmp_path: Path, config: Any, agent_caller: None, action: str
+) -> None:
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty"}]})
+
+    assert require_agent_access(stack, action=action) is None
+
+
+@pytest.mark.parametrize(
+    ("action", "marker"),
+    [
+        ("state:pull", "state pull"),
+        ("show+json", "-json"),
+        ("plan+sensitive", "-show-sensitive"),
+        ("output+sensitive", "-show-sensitive"),
+        ("show+sensitive", "-show-sensitive"),
+        ("state:show+sensitive", "-show-sensitive"),
+    ],
+)
+def test_agent_sensitive_reads_refused_on_apply_stack(
+    tmp_path: Path, config: Any, agent_caller: None, action: str, marker: str
+) -> None:
+    stack = tmp_path / "tf" / "github" / "dan-petty"
+    stack.mkdir(parents=True)
+    config(tf={"stacks": [{"path": "tf/github/dan-petty", "agent_access": "apply"}]})
+
+    with pytest.raises(TFAccessRefusedError) as caught:
+        require_agent_access(stack, action=action)
+
+    assert marker in caught.value.message
+    assert "AGENTS.md" in caught.value.message
