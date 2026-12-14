@@ -12,6 +12,10 @@ metadata:
     app.kubernetes.io/part-of: devops-cli-stack
 spec:
   entrypoint: drift-all
+  arguments:
+    parameters:
+      - name: ref
+        value: ""
   synchronization:
     mutexes:
       - name: github-settings-drift
@@ -51,6 +55,8 @@ spec:
                   value: "{{item.repo}}"
                 - name: path
                   value: "{{item.path}}"
+                - name: ref
+                  value: "{{workflow.parameters.ref}}"
             withParam: "{{steps.resolve.outputs.result}}"
     - name: resolve-stacks
       metadata:
@@ -116,6 +122,7 @@ spec:
         parameters:
           - name: repo
           - name: path
+          - name: ref
       timeout: "1800s"
       metadata:
         labels:
@@ -130,7 +137,7 @@ spec:
           - |
             set -eu
             rm -rf /tmp/repo
-            python3 -c 'import sys; from pathlib import Path; from devops_cli.git.operations import clone_repo; clone_repo(f"https://github.com/{sys.argv[1]}.git", Path("/tmp/repo"), depth=1)' "{{inputs.parameters.repo}}"
+            python3 -c 'import sys; from pathlib import Path; from devops_cli.git.operations import clone_repo; clone_repo(f"https://github.com/{sys.argv[1]}.git", Path("/tmp/repo"), depth=1, ref=sys.argv[2] or None)' "{{inputs.parameters.repo}}" "{{inputs.parameters.ref}}"
             stack="/tmp/repo/{{inputs.parameters.path}}"
             timeout 900 devops tf init "$stack"
             drift_rc=0
