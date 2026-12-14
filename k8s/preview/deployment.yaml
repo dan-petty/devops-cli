@@ -29,7 +29,7 @@ spec:
       containers:
         - name: service
           # Argo CD overrides the tag with the pull request head commit SHA (dan-petty/homelab#331).
-          image: ghcr.io/dan-petty/devops-cli/service:latest
+          image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
           imagePullPolicy: IfNotPresent
           args:
             - serve
