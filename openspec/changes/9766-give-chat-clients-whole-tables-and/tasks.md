@@ -9,9 +9,9 @@
 
 ## 2. Output bound and finalizer (behavior)
 
-- [ ] 2.1 Add failing tests to `tests/ai/mcp/test_mcp_output_bounds.py`. The tests cover a JSON list over the bound, a JSON object with a list over the bound, 200 lines of text over the bound, and each hand-written text tool.
+- [ ] 2.1 Add failing tests to `tests/ai/mcp/test_mcp_output_bounds.py`. The tests cover a JSON list over the bound, a JSON object with a list over the bound, a JSON object with no list over the bound, 200 lines of text over the bound, and each hand-written text tool.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py`
-- [ ] 2.2 Change `_bound_output` in `src/devops_cli/ai/mcp/server.py` to parse JSON over the bound, keep valid JSON with `records` and `_meta.dropped`, drop records from an object's list, and cut text at a complete line.
+- [ ] 2.2 Change `_bound_output` in `src/devops_cli/ai/mcp/server.py` to parse JSON over the bound, keep valid JSON with `records` and `_meta.dropped`, drop records from an object's list, and cut text at a complete line. JSON that dropping records cannot bring under the bound takes the line cut.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py`
 - [ ] 2.3 Add `_finalize_tool_output` to `src/devops_cli/ai/mcp/server.py`. It masks secrets and then bounds the text. Route `_run_mcp_cmd` and the four hand-written text tools through it. Keep `hydrate_tool_domain` as a structured object.
   Verification: `$ uv run pytest -n 4 tests/ai/mcp/test_mcp_output_bounds.py tests/ai/mcp/test_mcp_dispatcher.py`

@@ -7,7 +7,7 @@ The MCP server of devops-cli gives chat clients cut tables and invalid JSON (#97
 ## What Changes
 
 - The dispatcher sets `COLUMNS=160` in the environment of the child `devops` process and removes trailing spaces from each output line. A generated tool table of 120 columns keeps its column heads whole.
-- The output bound parses JSON before it cuts. A JSON list over 4000 characters becomes an object with a `records` list and a `_meta.dropped` count. A JSON object over the bound drops records from its list-valued field and keeps its other fields. Text over the bound ends at a complete line.
+- The output bound parses JSON before it cuts. A JSON list over 4000 characters becomes an object with a `records` list and a `_meta.dropped` count. A JSON object over the bound drops records from its list-valued field and keeps its other fields. Text over the bound ends at a complete line. JSON that dropping records cannot bring to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields are too large) takes the line bound and is no longer valid JSON.
 - One finalizer masks secrets and then bounds the text. Generated tools and the four hand-written tools that return text use it: `security_intel_package`, `security_intel_network`, `scan_uv_audit` and `k8s_tempo_info`. `hydrate_tool_domain` returns a structured object and keeps its return type.
 - Tests in `tests/ai/mcp/test_mcp_dispatcher.py` and `tests/ai/mcp/test_mcp_output_bounds.py` prove the table width, the JSON record bound, the line bound and the hand-written mask.
 

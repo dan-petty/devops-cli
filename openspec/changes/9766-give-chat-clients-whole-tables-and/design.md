@@ -17,8 +17,8 @@ See proposal.md for the problem.
 **Goals:**
 
 - A generated tool table keeps its column heads at 120 columns.
-- A JSON list or a JSON object over the bound stays valid JSON and gives a dropped count.
-- Text over the bound ends at a complete line.
+- A JSON list, or a JSON object with a list-valued field, over the bound stays valid JSON and gives a dropped count, when dropping records brings it to 4000 characters or less.
+- Text over the bound, and JSON that dropping records cannot bring to 4000 characters or less, ends at a complete line.
 - Every text output of a hand-written tool goes through the secret mask and the bound.
 
 **Non-Goals:**
@@ -27,7 +27,7 @@ See proposal.md for the problem.
 - Add a dependency or a FastMCP middleware.
 - Change the return type of `hydrate_tool_domain`.
 - Keep the whitespace of JSON that the bound rewrites.
-- Bound a JSON value that holds no record list (a scalar or an object with no list field); it takes the line bound.
+- Keep JSON valid when dropping records cannot bring it to 4000 characters or less (a scalar, an object with no list field, or an object whose other fields are too large). It takes the line bound and can be invalid JSON.
 
 ## Decisions
 
@@ -41,7 +41,7 @@ Rejected: a FastMCP middleware. `ResponseLimitingMiddleware` cuts at a byte boun
 
 ### JSON over the bound keeps a record boundary
 
-`_bound_output` parses the text with `json.loads` only when the text is over the bound. A JSON list becomes `{"records": <kept>, "_meta": {"dropped": <n>}}`. A JSON object keeps its fields; the bound drops items from the end of its list-valued field, longest list first, and adds `_meta.dropped`. If the object already has a `_meta` dictionary, the bound adds the key; if `_meta` is not a dictionary, it replaces it. A binary search finds the largest kept list that fits. JSON that fits stays unchanged.
+`_bound_output` parses the text with `json.loads` only when the text is over the bound. A JSON list becomes `{"records": <kept>, "_meta": {"dropped": <n>}}`. A JSON object keeps its fields; the bound drops items from the end of its list-valued field, longest list first, and adds `_meta.dropped`. If the object already has a `_meta` dictionary, the bound adds the key; if `_meta` is not a dictionary, it replaces it. A binary search finds the largest kept list that fits. If the text is over the bound even with an empty list, or the value has no list, the text takes the line bound. JSON that fits stays unchanged.
 
 Rejected: the character cut. The probe gives `JSONDecodeError` at char 4001.
 
@@ -66,7 +66,7 @@ Rejected: `COLUMNS=200`. The issue probe gives 1673 padding characters of 2662 a
 - JSON is re-serialized, so its whitespace changes → clients parse JSON, and the tests use `json.loads`.
 - Dropped records lose data → `_meta.dropped` gives the count, and the client can ask for less data.
 - `mask_secrets` changes a JSON string → the result stays valid JSON in the common case; if the parse fails after masking, the line bound returns text.
-- A JSON object with no list over the bound gets text, not JSON → no acceptance criterion names it; the issue names `prometheus_query` and `brain_search`, and both hold a list.
+- A JSON value over the bound with no droppable record list gets line-bound text, not JSON → the issue names `prometheus_query` and `brain_search`, and both hold a list; the spec names this case in a scenario.
 - 160 columns adds padding to a narrow table → `_combine_output_parts` removes the trailing spaces of each line.
 
 ## Rejected alternatives
