@@ -166,7 +166,7 @@ The answer step MUST add one count of `devops_cli_roadmap_resolve_answers_total`
 - **THEN** `devops_cli_roadmap_resolve_answers_total{class="K_DOC",result="answered"}` goes up by one.
 
 ### Requirement: Useful share of answers
-The useful share SHALL be the count of answered items whose status changed or that closed within 7 days of the answer, divided by the count of answered items. A run without `--plan` SHALL mark each answered item once after its 7 days and add one count of `devops_cli_roadmap_resolve_useful_total`.
+The useful share SHALL be the count of answered items whose status changed or that closed within 7 days of the answer, divided by the count of answered items. A run without `--plan` SHALL mark each answered item once after its 7 days and add one count of `devops_cli_roadmap_row_useful_total` with `row="resolve"`.
 
 #### Scenario: Two answered items, one changed
 - **WHEN** a unit test gives the useful-share function two answered items, and one item changed state within 7 days

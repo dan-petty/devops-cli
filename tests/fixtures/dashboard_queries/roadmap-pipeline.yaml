@@ -96,9 +96,13 @@ tests:
         values: "0+0x7 2"
       - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", row="resolve"}'
         values: "0+0x7 0.08"
-      - series: 'devops_cli_roadmap_resolve_useful_total{job="roadmap-resolve", useful="true"}'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="true"}'
         values: "0+0x7 3"
-      - series: 'devops_cli_roadmap_resolve_useful_total{job="roadmap-resolve", useful="false"}'
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-resolve", row="resolve", useful="false"}'
+        values: "0+0x7 1"
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-service", row="split", useful="true"}'
+        values: "0+0x7 1"
+      - series: 'devops_cli_roadmap_row_useful_total{job="roadmap-service", row="split", useful="false"}'
         values: "0+0x7 1"
     promql_expr_test:
       - panel: "Steward inbox by kind"
@@ -127,12 +131,14 @@ tests:
             value: 0.08
       - panel: "Steward useful share"
         ref_id: A
-        variables: { __range: 2h, job: roadmap-resolve }
-        expr: '(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job",useful="true"}[$__range])) or sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])) * 0) / clamp_min(sum(increase(devops_cli_roadmap_resolve_useful_total{job=~"$job"}[$__range])), 1)'
+        variables: { __range: 2h, job: roadmap-resolve|roadmap-service }
+        expr: '(sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~"$job",useful="true"}[$__range])) or sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~"$job"}[$__range])) * 0) / clamp_min(sum by (row) (increase(devops_cli_roadmap_row_useful_total{job=~"$job"}[$__range])), 1)'
         eval_time: 2h
         exp_samples:
-          - labels: '{}'
+          - labels: '{row="resolve"}'
             value: 0.75
+          - labels: '{row="split"}'
+            value: 0.5
 
 
 # The two groups below hold the recorded SLO series of the two pipeline SLOs (#5918). Each one

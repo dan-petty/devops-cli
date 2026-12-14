@@ -529,13 +529,17 @@ ROADMAP_RESOLVE_ANSWERS_TOTAL = Instrument(
     "refused, refuted, framed, criterion, rule or unanswered. One count for each question of an "
     "item whose answers comment the step posts. At most 9 classes and 8 results",
 )
-ROADMAP_RESOLVE_USEFUL_TOTAL = Instrument(
-    "devops_cli_roadmap_resolve_useful_total",
+ROADMAP_ROW_USEFUL_TOTAL = Instrument(
+    "devops_cli_roadmap_row_useful_total",
     InstrumentKind.COUNTER,
     "1",
-    "Items with at least one kept answer of devops roadmap resolve, counted once 7 days after the "
-    "answer, by useful: true when the status of the item changed or the item closed within the 7 "
-    "days, else false. The useful share is the true count over the sum",
+    "Items that a steward row acted on, counted once 7 days after the row acted, by row and "
+    "useful. The row is resolve for an item with at least one kept answer, or split for a "
+    "stalled item that the row split into parts. For resolve, useful is true when the status of "
+    "the item changed or the item closed within the 7 days. For split, useful is true when a part "
+    "got a status label other than status/new or closed within the 7 days. Else useful is false. "
+    "The useful share of a row is its true count over its sum. At most 4 series: 2 rows and 2 "
+    "values of useful",
 )
 ROADMAP_TOOL_ANSWER_CHARS = Instrument(
     "devops_cli_roadmap_tool_answer_chars",
@@ -1157,7 +1161,7 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     ROADMAP_STAGE_TOTAL,
     ROADMAP_TOOL_CALLS_TOTAL,
     ROADMAP_RESOLVE_ANSWERS_TOTAL,
-    ROADMAP_RESOLVE_USEFUL_TOTAL,
+    ROADMAP_ROW_USEFUL_TOTAL,
     ROADMAP_TOOL_ANSWER_CHARS,
     ROADMAP_TOOL_CALLS_PER_RUN,
     ROADMAP_TOOL_LIMIT_HITS_TOTAL,
@@ -1429,7 +1433,6 @@ __all__ = [
     "ROADMAP_RECORD_REPAIRS_TOTAL",
     "ROADMAP_REFINE_COMMENTS_CAPPED_TOTAL",
     "ROADMAP_RESOLVE_ANSWERS_TOTAL",
-    "ROADMAP_RESOLVE_USEFUL_TOTAL",
     "ROADMAP_RETITLE_ERRORS_TOTAL",
     "ROADMAP_RETITLE_FAULTS_TOTAL",
     "ROADMAP_RETITLE_FIXES_TOTAL",
@@ -1437,6 +1440,7 @@ __all__ = [
     "ROADMAP_ROW_INTERVAL_SECONDS",
     "ROADMAP_ROW_QUEUE_ITEMS",
     "ROADMAP_ROW_SECONDS",
+    "ROADMAP_ROW_USEFUL_TOTAL",
     "ROADMAP_STAGE_TOTAL",
     "ROADMAP_STALLED_ITEMS",
     "ROADMAP_STEP_SECONDS",

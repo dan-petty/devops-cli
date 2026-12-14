@@ -954,9 +954,9 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "the owner questions of the gold set that must get no answer",
     ),
-    "CONST_ROADMAP_RESOLVE_USEFUL_DAYS": (
+    "CONST_ROADMAP_USEFUL_DAYS": (
         "other",
-        "the window of the useful-share metric after an answer; cuts no run",
+        "the window of the useful-share metric after an answer or a split; cuts no run",
     ),
     "CONST_ROADMAP_RESOLVE_ROTATION_SECONDS": (
         "other",
