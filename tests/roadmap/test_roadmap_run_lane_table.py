@@ -169,6 +169,7 @@ def test_lanes_to_wake_filters_by_batch_keys_and_due_stamp() -> None:
     declare `key` or receive a due stamp from `job` (#5555)."""
     assert (
         lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "opened")),
+        lanes_to_wake("watch", ROW_NAMES, key=("webhook", "issues", "opened")),
         lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "edited")),
         lanes_to_wake("stage", ROW_NAMES, key=("webhook", "issues", "labeled")),
         lanes_to_wake(
@@ -178,8 +179,9 @@ def test_lanes_to_wake_filters_by_batch_keys_and_due_stamp() -> None:
             key=("webhook", "issues", "opened"),
         ),
     ) == (
-        ("refine",),
+        (),
+        ("stage", "intake"),
         ("retitle", "refine"),
         ("implement", "inherit", "refine"),
-        ("model",),
+        (),
     )

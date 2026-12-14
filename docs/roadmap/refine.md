@@ -84,7 +84,7 @@ When the investigation ends with no proposal, for example with `Exceeded maximum
 
 ## Which items refine takes
 
-Without `--item`, refine takes items in this order, nearest place first:
+Without `--item`, refine takes every P0 item first, in a milestone or not (#9817). It then takes items in this order, nearest place first:
 
 1. The New items of each open milestone, by due date and then by number.
 2. The P0 and P1 items of the backlog.

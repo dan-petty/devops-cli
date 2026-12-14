@@ -9,7 +9,15 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Collection,
+    Coroutine,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -805,6 +813,27 @@ class RepoWorker:
             )
 
 
+class LaneWaker:
+    """The way for a round of one lane to wake other lanes of its repository: the Service binds
+    the enqueue of its manager, and a round gives the lanes and the internal key to wake. A waker
+    with no enqueue wakes nothing, as in a run of the command line (#9817)."""
+
+    def __init__(self) -> None:
+        self._enqueue: Callable[..., bool] | None = None
+
+    def bind(self, enqueue: Callable[..., bool]) -> None:
+        """Take `enqueue`, the `enqueue_trigger` of the manager."""
+        self._enqueue = enqueue
+
+    def wake(self, repo: str, key: tuple[str, str, str], lanes: Iterable[str]) -> None:
+        """Enqueue `key` on each of `lanes` of `repo`."""
+        enqueue = self._enqueue
+        if enqueue is None:
+            return
+        for lane in lanes:
+            enqueue(repo, *key, lane=lane)
+
+
 class IdleRepos:
     """Which repositories have no open work, by the last round of a lane (#3672). A webhook
     clears the state of its repository, so its update starts at once."""
@@ -919,6 +948,8 @@ class ServiceManager:
             ref for ref in map(repo_ref_or_none, config.repos) if ref is not None
         )
         free_lanes = frozenset(valkey_free_lanes)
+        self._timers: set[threading.Timer] = set()
+        self._timers_lock = threading.Lock()
         self.workers: dict[tuple[str, str], RepoWorker] = {
             (repo, lane): RepoWorker(
                 repo,
@@ -1100,6 +1131,7 @@ class ServiceManager:
         """Stop the rows at once, after a loss of the Lease: no round starts, and each round in
         flight ends at its next GitHub request."""
         self._stop_event.set()
+        self._cancel_timers()
         if self.windows is not None:
             self.windows.cut()
         for worker in self.workers.values():
@@ -1179,6 +1211,52 @@ class ServiceManager:
             )
         return True
 
+    def enqueue_trigger_after(
+        self,
+        delay: float,
+        repo: str,
+        source: str,
+        event: str,
+        action: str,
+        *,
+        lane: str | None = None,
+        subject: int | None = None,
+    ) -> bool:
+        """Enqueue a trigger as `enqueue_trigger` does, once `delay` seconds passed; False for an
+        unmanaged repository, an unknown lane or a stopped Service. A timer that did not end when
+        the Service stops is cancelled, and the poll of the lane finds the work later (#9817)."""
+        if (
+            repo not in self.config.repos
+            or (lane is not None and lane not in self.jobs)
+            or self._stop_event.is_set()
+        ):
+            return False
+
+        def fire() -> None:
+            with self._timers_lock:
+                self._timers.discard(timer)
+            if not self._stop_event.is_set():
+                self.enqueue_trigger(repo, source, event, action, lane=lane, subject=subject)
+
+        timer = threading.Timer(delay, fire)
+        timer.daemon = True
+        with self._timers_lock:
+            self._timers.add(timer)
+        timer.start()
+        return True
+
+    def pending_timers(self) -> tuple[threading.Timer, ...]:
+        """The timers of `enqueue_trigger_after` that did not end."""
+        with self._timers_lock:
+            return tuple(self._timers)
+
+    def _cancel_timers(self) -> None:
+        """Cancel every timer of `enqueue_trigger_after` that did not end."""
+        with self._timers_lock:
+            timers, self._timers = tuple(self._timers), set()
+        for timer in timers:
+            timer.cancel()
+
     def enqueue_scoped(self, repo: str, lane: str, scoped_func: Callable[[], None]) -> bool:
         """Enqueue a scoped update task on the specified lane worker of the repository; False for
         an unmanaged repository or unknown lane."""
@@ -1253,6 +1331,7 @@ class ServiceManager:
         Lease, which ends after its duration (#6058)."""
         self._draining = True
         self._stop_event.set()
+        self._cancel_timers()
         begin_service_stop()
         if self.windows is not None:
             self.windows.close()
@@ -1438,6 +1517,7 @@ def create_service_app(
     shared_state_sleep: Callable[[float], None] | None = None,
     start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     job_probe: Callable[[], object] | None = None,
+    waker: LaneWaker | None = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1448,7 +1528,8 @@ def create_service_app(
     events, the roadmap consumer when none are given; `state_dir` keeps the halt and the budget
     window across a restart, which then keeps the halt until a person removes its record.
     `rows_lease`, `read_row_state`, `start_gate_seconds` and `job_probe` go to `ServiceManager`
-    (#6058, #9468, #9493).
+    (#6058, #9468, #9493). `waker` takes the enqueue of the manager, so a round of one lane can
+    wake another (#9817).
     With a `metrics_port`, the start calls `start_metrics` to serve `GLOBAL_METRICS` on
     `metrics_host` and that port until the process exits, and the stop waits
     `CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS` after the drain, so a scrape reads the counts of the
@@ -1483,6 +1564,8 @@ def create_service_app(
         start_gate_seconds=start_gate_seconds,
         job_probe=job_probe,
     )
+    if waker is not None:
+        waker.bind(manager.enqueue_trigger)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

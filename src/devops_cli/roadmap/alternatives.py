@@ -113,6 +113,7 @@ from devops_cli.ai.web_search import normalize_url
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
     CONST_ROADMAP_ALTERNATIVES_END_MARKER,
+    CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT,
     CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS,
     CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS,
     CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS,
@@ -121,6 +122,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_CODE_SEARCHES,
     CONST_ROADMAP_ALTERNATIVES_REFUSED_ERROR,
     CONST_ROADMAP_ALTERNATIVES_SEARCH_RESULTS,
+    CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS,
     CONST_ROADMAP_ALTERNATIVES_START_MARKER,
     CONST_ROADMAP_PAGE_FETCH_MAX,
     CONST_ROADMAP_REFINE_MAX_REPLIES,
@@ -128,6 +130,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_TOOL_MAX_CHARS,
     CONST_ROADMAP_STATUS_NEW,
     CONST_ROADMAP_STATUS_READY,
+    CONST_ROADMAP_URGENT_PRIORITIES,
     CONST_VALKEY_BRAIN_PREFIX,
 )
 from devops_cli.config.defaults import (
@@ -234,9 +237,11 @@ from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueComment,
     Item,
+    ItemField,
     JobComment,
     RoadmapStore,
     Verdict,
+    family_prefix,
     is_brain_tracker_issue,
 )
 from devops_cli.roadmap.trust import is_trusted, trusted_replies
@@ -942,6 +947,44 @@ def _is_due(
     return old or changed or other_adrs
 
 
+def _priority_settled(store: RoadmapStore, item: Item, now: datetime) -> bool:
+    """Whether the last event of a Priority label of `item` is at least
+    `CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS` old, or the item has no such event. The Priority
+    of a new item often drops in its first minutes, so the fast lane waits (#9817). An item that
+    is no issue of the repository now is not settled: the round leaves it out (#7337)."""
+    prefix = family_prefix(ItemField.PRIORITY)
+    try:
+        events = [
+            change.at
+            for change in store.label_changes(item.number)
+            if change.label is not None and change.label.startswith(prefix)
+        ]
+    except GitHubNotAnIssueError as gone:
+        gone.require_issue(item.number)
+        return False
+    return not events or now - max(events) >= timedelta(
+        seconds=CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS
+    )
+
+
+def _fast_lane(store: RoadmapStore, unchecked: Sequence[Item], now: datetime) -> list[Item]:
+    """The items of the fast lane: the unchecked P0 and P1 items whose Priority settled, the
+    highest priority first and then the lowest number first, at most
+    `CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT` of them (#9817). The reads of label events stop at
+    the last item that the lane takes."""
+    urgent = sorted(
+        (item for item in unchecked if item.priority in CONST_ROADMAP_URGENT_PRIORITIES),
+        key=lambda it: (priority_rank(it.priority), it.number),
+    )
+    taken: list[Item] = []
+    for item in urgent:
+        if len(taken) >= CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT:
+            break
+        if _priority_settled(store, item, now):
+            taken.append(item)
+    return taken
+
+
 def select_items(
     store: RoadmapStore,
     *,
@@ -952,13 +995,16 @@ def select_items(
     retry_days: int,
     now: datetime,
     adr_hash: str | None = None,
+    fast: bool = False,
 ) -> Selection:
     """Up to `first_pass_limit` items with no check, in the order of their priority and then of
     their number, while an eligible item has no check, with no recheck in that round (#9817).
     Else up to `limit` items whose check is due, oldest check first, and the eligible
     items whose check is current. An item whose check failed less than `retry_days` days ago is in
     neither list, but the coverage counts it. `item_number` names the one open item to check, whatever its failure.
-    `adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others."""
+    `adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others.
+    With `fast`, the fast lane of a new P0 or P1 item, a round takes only the unchecked P0 and P1
+    items whose Priority settled, at most `CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT` (#9817)."""
     if item_number is not None:
         item = store.item(item_number)
         return Selection([item] if item and item.state is GitHubState.OPEN else [], [])
@@ -981,7 +1027,10 @@ def select_items(
             due.append((checked_at, item))
         else:
             current.append(item)
-    if unchecked:
+    if fast:
+        ordered = _fast_lane(store, unchecked, now)
+        cap = CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT
+    elif unchecked:
         ordered = sorted(unchecked, key=lambda it: (priority_rank(it.priority), it.number))
         cap = first_pass_limit if first_pass_limit is not None else limit
     else:
@@ -2018,6 +2067,7 @@ def plan_alternatives(
     source: Path | None = None,
     reference_step: ReferenceStep | None = None,
     item_traces: bool = False,
+    fast: bool = False,
 ) -> AlternativesPlan:
     """Plans the checks of the selected items. It writes nothing unless the caller gives a
     `writer`: the writer then gets the result of each item as soon as that item is checked, so a
@@ -2027,7 +2077,8 @@ def plan_alternatives(
     `service.item alternatives` span, the root of a trace of its own (#9476). A run of the
     command line starts no item span, so the trace of the command holds the work of each item.
     `limit` replaces both
-    `roadmap.alternatives.limit` and `roadmap.alternatives.first_pass_limit`.
+    `roadmap.alternatives.limit` and `roadmap.alternatives.first_pass_limit`. With `fast`, the
+    round is the fast lane of the new P0 and P1 items (`select_items`, #9817).
     `investigator` is the pydantic-ai model of the runs,
     the `alternatives` task's by default. `source` is a clone of the repository at HEAD, whose
     deployed paths name the tools in use (#4661); with none, the run reads the SBOM only.
@@ -2053,6 +2104,7 @@ def plan_alternatives(
         retry_days=config.retry_days,
         now=moment,
         adr_hash=adr_hash_of(adrs),
+        fast=fast and item_number is None and limit is None,
     )
     if not selection.selected:
         return AlternativesPlan(repo=repo, current=selection.current, coverage=selection.coverage)
