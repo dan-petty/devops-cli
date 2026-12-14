@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.353.0](https://github.com/dan-petty/devops-cli/compare/v0.352.1...v0.353.0) (2026-12-14)
+
+
+### Features
+
+* **monitoring:** keep daily gateway failure splits for postmortems ([#9967](https://github.com/dan-petty/devops-cli/issues/9967)) ([01b396c](https://github.com/dan-petty/devops-cli/commit/01b396c5407ba709e2a0531f2e34dae07bf9086f)), closes [#8624](https://github.com/dan-petty/devops-cli/issues/8624)
+
+
+### Code Refactoring
+
+* **roadmap:** remove the one-process run of the agent steps ([#9973](https://github.com/dan-petty/devops-cli/issues/9973)) ([95f702e](https://github.com/dan-petty/devops-cli/commit/95f702eef17a35ce66ea22ec961a03f120951398))
+
 ## [0.352.1](https://github.com/dan-petty/devops-cli/compare/v0.352.0...v0.352.1) (2026-12-14)
 
 
