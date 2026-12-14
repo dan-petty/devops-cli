@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: outcome-fit
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: outcome-fit
+    app.kubernetes.io/component: outcome-fit
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  schedules:
+    - "30 6 * * 1"
+  concurrencyPolicy: Forbid
+  workflowSpec:
+    workflowTemplateRef:
+      name: outcome-fit

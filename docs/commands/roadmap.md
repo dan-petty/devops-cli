@@ -905,6 +905,25 @@ devops roadmap step grade-check [OPTIONS]
 | `--dry-run` | `boolean` | - | Make no network request and write nothing. |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
 
+### `devops roadmap step outcome-fit`
+
+**Run the weekly Phase B outcome fit across jobs holding 80% for 3 daily checks (#9117).**
+
+```bash
+devops roadmap step outcome-fit [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--all` | `boolean` | - | Run outcome-fit for each repository listed in service.repos. |
+| `--loki-url` | `string` | - | Override the Loki base URL used to query grade snapshots and decision records. |
+| `--confirm` | `boolean` | - | Open a draft pull request with updated cuts and soft caps. Without it, the step prints the report and opens no pull request. |
+| `--dry-run` | `boolean` | - | Make no network request and write nothing. |
+| `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+
 ### `devops roadmap step incident`
 
 **Evaluate the Alertmanager triggers of the cluster and open or comment on their incident issues, outside the rounds of the Service (#9469).**

@@ -49,12 +49,13 @@ from devops_cli.roadmap.decision_point import (
     parse_record,
 )
 from devops_cli.roadmap.decision_step import Cut, Thresholds
-from devops_cli.roadmap.job_grade import GradeMeasure, JobGrade, measure_grade, wilson_interval
+from devops_cli.roadmap.job_grade import JobGrade, wilson_interval
 from devops_cli.roadmap.soft_cap_defaults import (
     SOFT_CAP_DEFAULTS_FILE,
     SoftCapDefaults,
     SoftCapEntry,
 )
+from devops_cli.roadmap.steps.grade_check import DailyGradeSnapshot, evaluate_held_grade
 
 if TYPE_CHECKING:
     from devops_cli.github.client import GitHubClient
@@ -128,10 +129,11 @@ class FixRateEntry(BaseModel):
 
 @dataclass(frozen=True)
 class JobOutcomeData:
-    """Measured job grade inputs, decision/outcome records, and soft-cap observations."""
+    """Measured daily grade snapshots, decision/outcome records, and soft-cap observations."""
 
-    attempts: int
-    successes: int
+    daily_snapshots: Sequence[DailyGradeSnapshot] = ()
+    attempts: int = 0
+    successes: int = 0
     first_pass: int | None = None
     decisions_14d: Sequence[DecisionRecord] = ()
     outcomes_14d: Sequence[OutcomeRecord] = ()
@@ -611,16 +613,10 @@ def refit_fix_rates(outcomes: Sequence[CodeOutcome]) -> dict[str, FixRateEntry]:
     return entries
 
 
-def is_job_held(
-    attempts: int, successes: int, first_pass: int | None = None
-) -> tuple[bool, GradeMeasure]:
-    """Evaluate 80% hold gate with `job_grade.measure_grade`."""
-    measure = measure_grade(
-        attempts=attempts,
-        successes=successes,
-        first_pass=attempts if first_pass is None else first_pass,
-    )
-    return measure.grade in _HELD_GRADES, measure
+def held_grade_for_job(snapshots: Sequence[DailyGradeSnapshot]) -> tuple[bool, JobGrade]:
+    """Evaluate 80% hold gate across 3 daily checks in a row via `evaluate_held_grade` (#9117)."""
+    grade = evaluate_held_grade(snapshots)
+    return grade in _HELD_GRADES, grade
 
 
 def _build_pr_body(
@@ -682,6 +678,7 @@ def _fit_held_job_data(
     proposed_ceilings: dict[str, float],
     changed_files: dict[str, str],
     now: datetime,
+    write_files: bool = True,
 ) -> tuple[SoftCapDefaults, bool]:
     """Fit cuts and soft-cap signals for one job holding 80%."""
     window_days, decs, outs = select_window_records(
@@ -707,7 +704,8 @@ def _fit_held_job_data(
         cut_results[point_name] = res
         if res.changed:
             text = res.thresholds.model_dump_json(indent=2) + "\n"
-            path.write_text(text, encoding="utf-8")
+            if write_files:
+                path.write_text(text, encoding="utf-8")
             changed_files[_repo_rel(path)] = text
 
     updated_signals = dict(defaults.signals)
@@ -737,6 +735,7 @@ def run_weekly_outcome_fit(
     repo: str = "dan-petty/devops-cli",
     base_branch: str = "main",
     now: datetime | None = None,
+    write_files: bool = True,
 ) -> OutcomeFitReport:
     """Run one weekly Phase B fit across jobs holding 80% and propose updates via draft PR."""
     moment = now or datetime.now(UTC)
@@ -756,13 +755,13 @@ def run_weekly_outcome_fit(
     defaults_changed = False
 
     for job_name, data in jobs.items():
-        held, measure = is_job_held(data.attempts, data.successes, data.first_pass)
+        held, grade = held_grade_for_job(data.daily_snapshots)
         if not held:
             unheld_jobs.append(job_name)
             logger.info(
                 "outcome_fit job=%s grade=%s under 80%% hold; skipping fit and pull request",
                 job_name,
-                measure.grade.value,
+                grade.value,
             )
             for point_name in data.point_jobs:
                 point_modes[point_name] = Mode.RULE
@@ -780,6 +779,7 @@ def run_weekly_outcome_fit(
             proposed_ceilings,
             changed_files,
             moment,
+            write_files=write_files,
         )
         defaults_changed = defaults_changed or job_soft_changed
         all_code_outcomes.extend(data.code_outcomes)
@@ -796,12 +796,14 @@ def run_weekly_outcome_fit(
             alt_report["fix_rates"] = serialized_rates
             alt_data["report"] = alt_report
             alt_text = json.dumps(alt_data, indent=2) + "\n"
-            alt_path.write_text(alt_text, encoding="utf-8")
+            if write_files:
+                alt_path.write_text(alt_text, encoding="utf-8")
             changed_files[_repo_rel(alt_path)] = alt_text
 
     if defaults_changed:
         defaults_text = defaults.model_dump_json(indent=2) + "\n"
-        soft_cap_defaults_path.write_text(defaults_text, encoding="utf-8")
+        if write_files:
+            soft_cap_defaults_path.write_text(defaults_text, encoding="utf-8")
         changed_files[_repo_rel(soft_cap_defaults_path)] = defaults_text
 
     pull_number: int | None = None
@@ -853,7 +855,7 @@ __all__ = [
     "SoftRun",
     "fit_point_cuts",
     "fit_soft_value",
-    "is_job_held",
+    "held_grade_for_job",
     "join_log_lines",
     "refit_fix_rates",
     "run_weekly_outcome_fit",
