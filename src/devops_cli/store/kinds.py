@@ -69,6 +69,13 @@ CONTENT_KINDS: Final[dict[str, ContentKindSpec]] = {
         visibility="private",
         immutable=True,
     ),
+    "gateway-failures": ContentKindSpec(
+        name="gateway-failures",
+        bucket="reports-private",
+        prefix="gateway-failures/",
+        visibility="private",
+        immutable=False,
+    ),
 }
 
 CACHE_BUCKET: Final[str] = "cache"

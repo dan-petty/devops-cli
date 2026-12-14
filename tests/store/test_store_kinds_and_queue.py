@@ -59,6 +59,7 @@ def test_content_kind_lookup_resolves_buckets_prefixes_visibility_and_immutabili
         "project-review-private",
         "project-review-version",
         "project-review-version-private",
+        "gateway-failures",
     }
     assert (
         resolve_content_kind("project-review").bucket,

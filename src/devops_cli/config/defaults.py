@@ -189,6 +189,8 @@ DEFAULT_POOL_LOAD_WINDOW = "1h"
 # Reply length for the capacity pass, and the cap on natural replies in the cost pass.
 DEFAULT_GATEWAY_TUNE_MAX_TOKENS: int = 200
 DEFAULT_GATEWAY_TUNE_REQUEST_TIMEOUT_SECONDS: float = 300.0
+DEFAULT_GATEWAY_ROLLUP_MODEL_LABEL: str = "model_group"
+DEFAULT_GATEWAY_ROLLUP_ERROR_LABEL: str = "exception_class"
 DEFAULT_STRUCTURED_OUTPUT_MAX_RETRIES: int = 2
 DEFAULT_LLM_CACHE_ENABLED: bool = True
 DEFAULT_LLM_CACHE_TTL_SECONDS: int = 86400 * 7  # 7 days
