@@ -302,10 +302,10 @@ spec:
         resources:
           requests:
             cpu: "2"
-            memory: 12Gi
+            memory: 23Gi
           limits:
             cpu: "2"
-            memory: 16Gi
+            memory: 23Gi
     - name: publish
       metadata:
         labels:

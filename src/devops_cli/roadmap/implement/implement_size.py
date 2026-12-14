@@ -1,19 +1,19 @@
 """The size of a runner Job: one row of a ladder for each measured job type (#3193, #8213, #8488,
-#9813).
+#9813, #9828).
 
 A runner Job runs the checks of the repository, so the implement Job needs the memory of one test
 run, and a plan of few files does not lead to a smaller run. A measured run of the devops-cli suite
 with 2 workers needed 9.7 GiB at 75 % of the suite and still grew, so a row with 2 CPUs and 5Gi is
-too small for it, and 2 workers need no less memory than 4. Only the row of 4 CPUs and 16Gi (the top
-of the 12 to 16 GiB that the owner set in #8488) clears a run that the kernel killed at 11Gi. So the
-implement Job keeps that row. The fix-checks Job runs the same checks and keeps it too: over 30
-days 1 of 38 fix-checks pods reached 14,572 MiB. The infra-plan and infra-apply Jobs had no pod in
-7 days, so no measurement shows that they need less.
+too small for it, and 2 workers need no less memory than 4. Over 7 days to 2026-12-14, 97 implement
+pods peaked at 15,438 MiB (94 % of the old 16Gi row), so the owner rule (peak plus 50 %, rounded up
+to a whole GiB) sizes the first row at 4 CPUs and 23Gi (#9828). The fix-checks Job runs the same
+checks and keeps that row too: over 30 days 1 of 38 fix-checks pods reached 14,572 MiB. The
+infra-plan and infra-apply Jobs had no pod in 7 days, so no measurement shows that they need less.
 
 The docs-audit and fix-conflict Jobs do not run a whole suite. The owner decided (2026-12-14) to
 size each job type by its measurement: the request is the peak of 7 days plus 50 %, the limit
-equals the request, and 16 GiB stays only where the peak needs it. A request of 16 GiB for a Job
-that uses 1 GiB held the memory of the node, so the branch gate queued behind it (#9756). So the
+equals the request, and the large row stays only where the peak needs it. A request of 16 GiB for a
+Job that uses 1 GiB held the memory of the node, so the branch gate queued behind it (#9756). So the
 ladder has one row for each job type that a measurement sizes, and `runner_size` gives the row of
 a job type.
 
@@ -67,23 +67,16 @@ class RunnerSize:
 MIB: Final[int] = 1024**2
 
 # The row of the implement Job, of the fix-checks Job and of each job type with no measurement of
-# its own. The sample is the working set of the container `agent` in the implement Job pods that
-# the kernel killed at the old row of 11Gi (11,264 MiB): over 7 days they reached 11,217 MiB
-# (99.6 % of that limit), so a run needs more than that (#8488). A complete run that did not die
-# peaked at 8.80 GB (#8213), the wrong baseline, because a run that ends is not a run that needs
-# the most. A run with 2 workers and 12 GiB reached 9.7 GiB of anonymous and kernel memory at 75 %
-# of the suite and was still growing, so a smaller row has no run that ends.
-# Known exception to T1 (docs/guidelines/kubernetes.md): the 7 days to 2026-12-14 show a highest
-# working set of 15,438 MiB over 97 implement pods, which is 94 % of 16Gi and above the 80 % room.
-# T1 is not met for this row. The row stays because no kernel kill happened in those 7 days, and
-# 16Gi is the top of the 12 to 16 GiB range that the owner set in #8488. A size above 16Gi needs a
-# check of the capacity of the nodes, so it has its own issue. `peak_bytes` keeps the 11,217 MiB of
-# the sample that it names, because the test of the 80 % room has no exception to give (#9813).
+# its own. The 7 days to 2026-12-14 show a highest working set of 15,438 MiB over 97 implement pods
+# (94 % of the old 16Gi row). Adding 50 % gives 23,157 MiB, which rounds up to 23Gi, keeping the
+# peak at 65.5 % of the limit (within the 80 % room of T1 in docs/guidelines/kubernetes.md). A node
+# capacity check on 2026-12-14 confirmed that all three large cluster nodes hold 23Gi of free
+# request headroom with existing pods counted (#9828).
 _LARGE: Final[RunnerSize] = RunnerSize(
     cpu="4",
-    memory="16Gi",
-    sample="the implement Job pods that the kernel killed at 11Gi, 4 workers (#8488)",
-    peak_bytes=11217 * MIB,
+    memory="23Gi",
+    sample="the implement Job pods of 7 days, 97 pods, up to 15,438 MiB (#9828)",
+    peak_bytes=15438 * MIB,
 )
 # The rows below come from the 7 days to 2026-12-14: the highest working set of the container
 # `agent` over the pods of the job type, from the cadvisor series of the cluster (#9813). Each
