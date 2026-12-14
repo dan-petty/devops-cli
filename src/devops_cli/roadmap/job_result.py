@@ -733,7 +733,10 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.REFINE_JUDGE,
         source="Each model review of a bot-opened Ready proposal.",
         results="`approved`, `refused`",
-        counts_and_names="`round`, `findings`, `body_hash`",
+        counts_and_names=(
+            "`round`, `findings`, `body_hash`; `finding` (the rule of the first open finding on "
+            "`refused`, #9899)"
+        ),
         intended_notes="each verdict that holds (before a `status/planned` or `status/new` reset)",
     ),
     JobResultContract(

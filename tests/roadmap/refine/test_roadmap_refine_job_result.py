@@ -592,3 +592,55 @@ def test_failed_acceptance_criteria_with_stopped_investigation_records_stop_reas
         line.get("stop_reason"),
         line.get("acceptance_criteria"),
     ) == ("retry", "form_check", "acceptance_criteria", "output_retries_exhausted", "0")
+
+
+def test_refine_judge_refusal_records_first_finding_rule(
+    store: InMemoryRoadmapStore,
+    git_repo: Path,
+    model_fake: ModelFake,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A `refine_judge` refusal names the leading rule of its first open finding (#9899)."""
+    _seed_of_a_bot(store)
+    second = Finding(
+        type=DefectType.IGNORES_EXISTING_CODE,
+        severity=Severity.MAJOR,
+        where=Locator(part=PlanPart.PROPOSAL, section="problem_statement"),
+        problem="Another open finding follows the first.",
+        quote=READY.problem_statement,
+    )
+    model_fake.route(_is_review, Verification(findings=[FALSE_PREMISE, second]))
+    model_fake.answer(READY)
+
+    with caplog.at_level(logging.INFO):
+        REFINE_ROW.runner(store=store, repo=REPO, clone_path=git_repo)
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
+    assert len(lines) == 1
+    assert (lines[0]["result"], lines[0].get("finding")) == ("refused", "false_premise")
+
+
+def test_refine_judge_approval_omits_finding_rule(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """`log_judge_result` omits `finding` on an approved verdict (#9899)."""
+    from devops_cli.roadmap.refine.refine_judge import log_judge_result
+    from devops_cli.roadmap.stores.store import JudgeVerdict
+
+    with caplog.at_level(logging.INFO):
+        log_judge_result(
+            "acme/widgets",
+            9899,
+            JudgeVerdict.APPROVED,
+            round_num=1,
+            findings=0,
+            proposal_body="## Problem statement\nClean.\n",
+        )
+
+    lines = [
+        line
+        for line in result_fields(caplog)
+        if line["job"] == "refine_judge" and line["item"] == "#9899"
+    ]
+    assert len(lines) == 1
+    assert "finding" not in lines[0]
