@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.350.0](https://github.com/dan-petty/devops-cli/compare/v0.349.0...v0.350.0) (2026-12-14)
+
+
+### Features
+
+* **monitoring:** add the useful share of the split row ([#9950](https://github.com/dan-petty/devops-cli/issues/9950)) ([874ac11](https://github.com/dan-petty/devops-cli/commit/874ac11c8bab18103c4e9ef98cb7019c6c9bf75e))
+* **roadmap:** keep GitHub credentials out of alternatives agent ([#9947](https://github.com/dan-petty/devops-cli/issues/9947)) ([c2071d1](https://github.com/dan-petty/devops-cli/commit/c2071d12b32e858ea147f71d558a40f561c75e12))
+
+
+### Bug Fixes
+
+* **devcontainer:** keep the image copy mode; cache uv in .data/uv-cache ([#9946](https://github.com/dan-petty/devops-cli/issues/9946)) ([0776aaa](https://github.com/dan-petty/devops-cli/commit/0776aaa73cd419042a68141693e971e8771c657f)), closes [#9944](https://github.com/dan-petty/devops-cli/issues/9944)
+* **rag:** decide a missing collection by HTTP status ([7308cc4](https://github.com/dan-petty/devops-cli/commit/7308cc4b390ae608bddeffb121e3513256ff6864))
+* **rag:** decide a missing collection by HTTP status ([#9928](https://github.com/dan-petty/devops-cli/issues/9928)) ([7308cc4](https://github.com/dan-petty/devops-cli/commit/7308cc4b390ae608bddeffb121e3513256ff6864))
+* **roadmap:** limit docs-audit push Jobs to one per repository ([#9951](https://github.com/dan-petty/devops-cli/issues/9951)) ([2ed024b](https://github.com/dan-petty/devops-cli/commit/2ed024be404d2a7d306167dd7b1cb7f7ccacd659))
+
+
+### Code Refactoring
+
+* **roadmap:** end stage agent runs with the pydantic-ai run timeout ([#9955](https://github.com/dan-petty/devops-cli/issues/9955)) ([5ec30c0](https://github.com/dan-petty/devops-cli/commit/5ec30c0909af0ddbcd406f612c54e93ffcc2b4b4))
+
 ## [0.349.0](https://github.com/dan-petty/devops-cli/compare/v0.348.0...v0.349.0) (2026-12-14)
 
 
