@@ -28,6 +28,18 @@ inputs:
     description: A docker buildx --cache-to value; empty writes no cache.
     required: false
     default: ""
+  cache-from-cli:
+    description: A docker buildx --cache-from value for the Dev Containers CLI build; empty reads no cache.
+    required: false
+    default: ""
+  cache-to-cli:
+    description: A docker buildx --cache-to value for the Dev Containers CLI build; empty writes no cache.
+    required: false
+    default: ""
+  attest:
+    description: Whether the project build attaches SBOM and provenance=mode=max attestations.
+    required: false
+    default: "true"
 
 outputs:
   digest:
@@ -54,10 +66,18 @@ runs:
     # cache of the builder, and the image build below uses them.
     - name: Copy the Dev Containers CLI from the devtools image
       shell: bash
+      env:
+        CACHE_FROM_CLI: ${{ inputs.cache-from-cli }}
+        CACHE_TO_CLI: ${{ inputs.cache-to-cli }}
       run: |
         set -euo pipefail
+        CACHE_ARGS=()
+        if [ -n "$CACHE_FROM_CLI" ]; then CACHE_ARGS+=(--cache-from "$CACHE_FROM_CLI"); fi
+        if [ -n "$CACHE_TO_CLI" ]; then CACHE_ARGS+=(--cache-to "$CACHE_TO_CLI"); fi
         docker buildx build --file .devcontainer/Dockerfile --target devcontainers-cli \
-          --output "type=local,dest=$RUNNER_TEMP/devcontainers-cli" .
+          --output "type=local,dest=$RUNNER_TEMP/devcontainers-cli" \
+          "${CACHE_ARGS[@]}" \
+          .
 
     # The Feature build targets the `base` stage of .devcontainer/Dockerfile, so the Dev Container
     # Features land on the base image without the project package (#6470). The metadata file that
@@ -103,6 +123,7 @@ runs:
         LABELS: ${{ inputs.labels }}
         ANNOTATIONS: ${{ inputs.annotations }}
         CACHE_FROM: ${{ inputs.cache-from }}
+        ATTEST: ${{ inputs.attest }}
       run: |
         set -euo pipefail
         FEATURE_DIGEST=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/devcontainer-features-metadata.json")
@@ -116,13 +137,16 @@ runs:
         done <<< "$ANNOTATIONS"
         CACHE_ARGS=()
         if [ -n "$CACHE_FROM" ]; then CACHE_ARGS+=(--cache-from "$CACHE_FROM"); fi
+        ATTEST_ARGS=(--sbom=false --provenance=false)
+        if [ "$ATTEST" = "true" ]; then
+          ATTEST_ARGS=(--sbom=true --provenance=mode=max)
+        fi
         docker buildx build \
           --file .devcontainer/Dockerfile \
           --target project \
           --build-arg "BASE_IMAGE=${IMAGE}@${FEATURE_DIGEST}" \
           --platform linux/amd64 \
-          --sbom=true \
-          --provenance=mode=max \
+          "${ATTEST_ARGS[@]}" \
           --output type=image,push-by-digest=true,name-canonical=true,push=true \
           --metadata-file "$RUNNER_TEMP/devcontainer-build-metadata.json" \
           "${LABEL_ARGS[@]}" \

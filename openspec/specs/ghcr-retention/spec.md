@@ -14,11 +14,11 @@ The repository SHALL hold `.github/workflows/ghcr-retention.yml`, named `GHCR Re
 - **THEN** both exit 0 and report no finding for `.github/workflows/ghcr-retention.yml`
 
 ### Requirement: The run deletes untagged images and old attestation tags only
-The cleanup step MUST set `delete-untagged`, `delete-orphaned-images` and `delete-ghost-images` to true, `delete-tags` to `sha256-*`, `older-than` to `30 days` and `exclude-tags` to `latest,buildcache,v*`, so that no run deletes a release tag or a build cache tag.
+The cleanup step MUST set `delete-untagged`, `delete-orphaned-images` and `delete-ghost-images` to true, `delete-tags` to `sha256-*`, `older-than` to `30 days` and `exclude-tags` to `latest,buildcache,buildcache-cli,v*`, so that no run deletes a release tag or a build cache tag.
 
 #### Scenario: A dry run lists no release tag
-- **WHEN** a person starts the workflow `ghcr-retention.yml` on GitHub with the input `dry_run` set to true and reads the log
-- **THEN** the log lists only untagged images and `sha256-*` tags older than 30 days, and no `v*`, `latest` or `buildcache` tag
+- **WHEN** a person runs `uv run devops gh api -X POST repos/dan-petty/devops-cli/actions/workflows/ghcr-retention.yml/dispatches -f ref=main -f inputs[dry_run]=true` and reads the log
+- **THEN** the log lists only untagged images and `sha256-*` tags older than 30 days, and no `v*`, `latest`, `buildcache` or `buildcache-cli` tag
 
 ### Requirement: The schedule and the dry run stay
 The workflow SHALL run daily at `0 4 * * *` and SHALL take the boolean input `dry_run` with the default `false`. It MUST hold no `pr-*` tag code, no `pull-requests: read` permission and no `pr_number` or `tag` input.
