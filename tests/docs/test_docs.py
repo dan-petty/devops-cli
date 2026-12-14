@@ -330,13 +330,13 @@ def test_write_and_check_docs(generator: DocGenerator, tmp_path: Path) -> None:
     (tmp_path / "CLI_REFERENCE.md").write_text("Modified content", encoding="utf-8")
     ok_stale, errors_stale = generator.check_docs(tmp_path, docs=fixture_docs)
     assert ok_stale is False
-    assert any("differs from generated content" in e for e in errors_stale)
+    assert any("differs from generated content" in e.message for e in errors_stale)
 
     # Missing file detection
     (tmp_path / "ENV_VARS.md").unlink()
     ok_missing, errors_missing = generator.check_docs(tmp_path, docs=fixture_docs)
     assert ok_missing is False
-    assert any("Missing documentation file" in e for e in errors_missing)
+    assert any("Missing documentation file" in e.message for e in errors_missing)
 
 
 def test_docs_cli_generate_and_check(runner: CliRunner, tmp_path: Path) -> None:
@@ -357,6 +357,20 @@ def test_docs_cli_generate_and_check(runner: CliRunner, tmp_path: Path) -> None:
         docs_app, ["generate", "--format", "xml", "--output-dir", str(tmp_path)]
     )
     assert inv_res.exit_code == 2
+
+
+def test_docs_cli_generate_and_check_fails_with_message_on_stale(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    """`devops docs generate --check` prints each defect message rather than `DocDefect(...)` (#9546)."""
+    res = runner.invoke(docs_app, ["generate", "--output-dir", str(tmp_path)])
+    assert res.exit_code == 0
+    (tmp_path / "CLI_REFERENCE.md").write_text("Corrupt", encoding="utf-8")
+
+    check_res = runner.invoke(docs_app, ["generate", "--check", "--output-dir", str(tmp_path)])
+    assert check_res.exit_code == 1
+    assert "Out-of-date documentation file:" in check_res.output
+    assert "DocDefect(" not in check_res.output
 
 
 def test_docs_cli_check_fails_on_stale(runner: CliRunner, tmp_path: Path) -> None:

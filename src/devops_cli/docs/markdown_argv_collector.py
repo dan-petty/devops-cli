@@ -20,10 +20,11 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.command_resolver import ArgvPlaceholder, ArgvToken
 from devops_cli.core.repo import find_repo_root
+from devops_cli.docs.defects import DocDefect
 from devops_cli.docs.inventory import documents_of_class
 from devops_cli.docs.source_argv_collector import (
     DevopsArgvReference,
-    describe_unresolved_references,
+    describe_unresolved_defects,
 )
 
 _PREFIX_RE = re.compile(r"^\s*\$?\s*(?:uv\s+run\s+)?devops(?:\s+(.*)|$)")
@@ -265,7 +266,7 @@ def collect_documented_argv_references(
     return sorted([*references, *specs], key=lambda ref: (ref.path, ref.line))
 
 
-def check_documented_argv(root_dir: Path | None = None) -> list[str]:
+def check_documented_argv(root_dir: Path | None = None) -> list[DocDefect]:
     """Describe every documented command line that fails CLI resolution."""
     resolved_root = find_repo_root(root_dir)
-    return describe_unresolved_references(collect_documented_argv_references(resolved_root))
+    return describe_unresolved_defects(collect_documented_argv_references(resolved_root))

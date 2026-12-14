@@ -1237,6 +1237,7 @@ class ServeCommandHelp:
 class DocsCommandHelp:
     app: str = "Generate and validate CLI and architecture documentation."
     check: str = "Verify that documentation is strictly up to date with CLI code."
+    check_format: str = "Output format for documentation defects ('text' or 'json')."
     target_dir: str = "Target directory for generated documentation files (default: docs/)."
     output_dir: str = "Target directory for generated documentation files (default: docs/)."
     format_type: str = "Documentation output format ('markdown' or 'json')."

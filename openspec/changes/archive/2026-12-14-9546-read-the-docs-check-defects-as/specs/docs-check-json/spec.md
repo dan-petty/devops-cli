@@ -54,7 +54,7 @@ A stale page, a missing page and a missing index link SHALL give a record with `
 
 ### Requirement: The rule names are stable
 
-The document SHALL name the check of each defect with one rule: `code-span-path`, `unknown-env-var`, `unknown-setting-key`, `unknown-option`, `stale-issue-cue`, `unresolved-argv`, `stale-generated-doc`, `missing-generated-doc`, or `missing-index-link`.
+The document SHALL name the check of each defect with one rule: `code-span-path`, `unknown-env-var`, `unknown-setting-key`, `unknown-option`, `stale-issue-cue`, `unresolved-argv`, `schedule-row`, `stale-generated-doc`, `missing-generated-doc`, or `missing-index-link`.
 
 #### Scenario: A code-span path defect
 

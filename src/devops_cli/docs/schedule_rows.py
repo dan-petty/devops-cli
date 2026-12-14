@@ -9,6 +9,8 @@ import yaml
 from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
 
+from devops_cli.docs.defects import RULE_SCHEDULE_ROW, DocDefect
+
 _WORKFLOW_DOC_REL = Path("docs") / "ROADMAP_WORKFLOW.md"
 _MANIFEST_DIR_REL = Path("k8s") / "devops"
 _PIPELINE_HEADING = "Pipeline table"
@@ -101,7 +103,7 @@ def _row_findings(
     due_idx: int,
     issue_idx: int,
     manifests: set[tuple[str, str]],
-) -> list[str]:
+) -> list[DocDefect]:
     """Validate one data row of the Pipeline table and return any findings."""
     cells = row.children
     if len(cells) <= max(row_idx, due_idx):
@@ -115,33 +117,56 @@ def _row_findings(
 
     line = (row.map[0] + 1) if row.map else 1
     row_name = _cell_text(cells[row_idx]).strip("`")
+    doc_path = _WORKFLOW_DOC_REL.as_posix()
     refs = _MANIFEST_REF_RE.findall(due_predicate)
     if not refs:
         return [
-            f"{_WORKFLOW_DOC_REL}:{line}: Built schedule row '{row_name}' names no "
-            "CronWorkflow or CronJob manifest."
+            DocDefect(
+                path=doc_path,
+                line=line,
+                rule=RULE_SCHEDULE_ROW,
+                message=(
+                    f"{doc_path}:{line}: Built schedule row '{row_name}' names no "
+                    "CronWorkflow or CronJob manifest."
+                ),
+            )
         ]
 
-    findings: list[str] = []
+    findings: list[DocDefect] = []
     for kind, name in refs:
         if (kind, name) not in manifests:
             findings.append(
-                f"{_WORKFLOW_DOC_REL}:{line}: Built schedule row '{row_name}' names "
-                f"missing {kind} '{name}' (not found in {_MANIFEST_DIR_REL}/)."
+                DocDefect(
+                    path=doc_path,
+                    line=line,
+                    rule=RULE_SCHEDULE_ROW,
+                    message=(
+                        f"{doc_path}:{line}: Built schedule row '{row_name}' names "
+                        f"missing {kind} '{name}' (not found in {_MANIFEST_DIR_REL}/)."
+                    ),
+                )
             )
     return findings
 
 
-def check_schedule_rows(root_dir: Path | None = None) -> list[str]:
+def check_schedule_rows(root_dir: Path | None = None) -> list[DocDefect]:
     """Report Built schedule rows in `docs/ROADMAP_WORKFLOW.md` lacking an existing manifest."""
     base = root_dir if root_dir is not None else Path.cwd()
     workflow_doc = base / _WORKFLOW_DOC_REL
     if not workflow_doc.is_file():
         return []
 
+    doc_path = _WORKFLOW_DOC_REL.as_posix()
     table = _find_pipeline_table(workflow_doc.read_text(encoding="utf-8"))
     if table is None:
-        return [f"{_WORKFLOW_DOC_REL}:1: missing Pipeline table under '## {_PIPELINE_HEADING}'."]
+        return [
+            DocDefect(
+                path=doc_path,
+                line=1,
+                rule=RULE_SCHEDULE_ROW,
+                message=f"{doc_path}:1: missing Pipeline table under '## {_PIPELINE_HEADING}'.",
+            )
+        ]
 
     tbody = next((child for child in table.children if child.type == "tbody"), None)
     if tbody is None:
@@ -149,7 +174,7 @@ def check_schedule_rows(root_dir: Path | None = None) -> list[str]:
 
     row_idx, due_idx, issue_idx = _column_indices(table)
     manifests = _load_manifest_names(base / _MANIFEST_DIR_REL)
-    findings: list[str] = []
+    findings: list[DocDefect] = []
     for row in tbody.children:
         findings.extend(
             _row_findings(

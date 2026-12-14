@@ -59,7 +59,7 @@ def test_handwritten_skill_knowledge_base_and_prompt_stale_paths_fail_and_record
     ]
     _seed_tracked(process_fake, tracked)
 
-    findings = check_documented_paths(tmp_path)
+    findings = [d.message for d in check_documented_paths(tmp_path)]
 
     assert (
         len(findings),
@@ -99,7 +99,7 @@ def test_top_level_and_package_paths_and_probable_replacements(
     ]
     _seed_tracked(process_fake, tracked)
 
-    findings = check_documented_paths(tmp_path)
+    findings = [d.message for d in check_documented_paths(tmp_path)]
 
     old_guide = [f for f in findings if "docs/OLD_GUIDE.md" in f]
     missing_pkg = [f for f in findings if "roadmap/missing.py" in f]
@@ -132,7 +132,7 @@ def test_a_prompt_path_marked_as_an_example_is_skipped_and_an_unmarked_one_fails
         ["pyproject.toml", "tests/support/present.py", "src/devops_cli/ai/tasks/prompt.md"],
     )
 
-    findings = check_documented_paths(tmp_path)
+    findings = [d.message for d in check_documented_paths(tmp_path)]
 
     assert findings == [
         "src/devops_cli/ai/tasks/prompt.md:3: code-span path 'tests/roadmap/test_gone.py' "
@@ -180,7 +180,7 @@ def test_globs_placeholders_filters_fences_and_single_git_call(
     ]
     _seed_tracked(process_fake, tracked)
 
-    findings = check_documented_paths(tmp_path)
+    findings = [d.message for d in check_documented_paths(tmp_path)]
     ls_calls = [c for c in process_fake.calls if "git" in c.argv and "ls-files" in c.argv]
 
     assert (
@@ -208,7 +208,7 @@ def test_doc_generator_check_docs_reports_code_span_path_findings(
     assert (
         ok,
         len(errors),
-        any("README.md:1" in e and "docs/MISSING.md" in e for e in errors),
+        any("README.md:1" in e.message and "docs/MISSING.md" in e.message for e in errors),
     ) == (
         False,
         1,
@@ -236,10 +236,10 @@ def test_documented_env_vars_reports_unknown_and_skips_placeholders_and_shell_va
     )
 
     assert len(findings) == 1
-    assert "docs/GUIDE.md:1" in findings[0]
-    assert "DEVOPS_CLI_NOT_A_SETTING" in findings[0]
+    assert "docs/GUIDE.md:1" in findings[0].message
+    assert "DEVOPS_CLI_NOT_A_SETTING" in findings[0].message
     assert ok is False
-    assert any("DEVOPS_CLI_NOT_A_SETTING" in e for e in errors)
+    assert any("DEVOPS_CLI_NOT_A_SETTING" in e.message for e in errors)
 
 
 def test_documented_settings_reports_unknown_span_and_yaml_fence_and_skips_domains(
@@ -266,8 +266,8 @@ def test_documented_settings_reports_unknown_span_and_yaml_fence_and_skips_domai
     findings = check_documented_settings(tmp_path)
 
     assert len(findings) == 1
-    assert "docs/CONFIG.md:" in findings[0]
-    assert "ai.not_a_setting" in findings[0]
+    assert "docs/CONFIG.md:" in findings[0].message
+    assert "ai.not_a_setting" in findings[0].message
 
 
 def test_documented_flags_reports_unknown_flag_on_table_row_and_skips_prose_flags(
@@ -288,8 +288,8 @@ def test_documented_flags_reports_unknown_flag_on_table_row_and_skips_prose_flag
     findings = check_documented_flags(tmp_path)
 
     assert len(findings) == 1
-    assert "docs/COMMANDS.md:3" in findings[0]
-    assert "--not-a-flag" in findings[0]
+    assert "docs/COMMANDS.md:3" in findings[0].message
+    assert "--not-a-flag" in findings[0].message
 
 
 def test_repo_handwritten_docs_have_zero_env_setting_and_flag_findings() -> None:
@@ -323,7 +323,7 @@ def test_shared_top_level_directory_resolves_package_paths_and_flags_missing(
         ],
     )
 
-    findings = check_documented_paths(tmp_path)
+    findings = [d.message for d in check_documented_paths(tmp_path)]
 
     assert len(findings) == 2, findings
     assert any("github/absent.py" in f for f in findings), findings

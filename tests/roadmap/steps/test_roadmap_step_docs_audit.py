@@ -20,7 +20,6 @@ from devops_cli.config.settings import RoadmapConfig
 from devops_cli.exceptions.tools import DependencyError
 from devops_cli.github import rate_limiter
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
-from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.finding_issues import FindingCategory, format_finding_marker, group_key_hash
 from devops_cli.roadmap.intake.intake import NewCandidate
 from tests.support.fakes.github import GitHubApiFake, github_json
@@ -110,16 +109,28 @@ def test_three_defects_give_three_groups(
             },
         ]
     )
-    stale_stdout = (
-        f"Out-of-date documentation file: {tmp_path / 'docs' / 'CLI_REFERENCE.md'} "
-        f"differs from generated content.\n{MESSAGES.docs.check_failed}\n"
+    stale_stdout = json.dumps(
+        {
+            "version": 1,
+            "defects": [
+                {
+                    "path": "docs/CLI_REFERENCE.md",
+                    "line": None,
+                    "rule": "stale-generated-doc",
+                    "message": (
+                        "Out-of-date documentation file: docs/CLI_REFERENCE.md "
+                        "differs from generated content."
+                    ),
+                }
+            ],
+        }
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
     process_fake.answer(
         _match_bin("uv"),
         ProcessAnswer(
             side_effect=lambda call: (
-                subprocess.CompletedProcess(call.argv, 1, stdout="", stderr=stale_stdout)
+                subprocess.CompletedProcess(call.argv, 1, stdout=stale_stdout, stderr="")
                 if "check" in call.argv
                 else subprocess.CompletedProcess(
                     call.argv,
@@ -235,7 +246,9 @@ def test_code_with_no_doc_from_generator_json(
             return subprocess.CompletedProcess(
                 call.argv, 2, stdout="", stderr="No such command 'drift'"
             )
-        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=json.dumps({"version": 1, "defects": []}), stderr=""
+        )
 
     process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answer))
     _allow_open_search_empty(github_api)
@@ -489,7 +502,9 @@ def test_non_devops_cli_repo_and_conditional_drift(
                 ),
                 stderr="",
             )
-        return subprocess.CompletedProcess(call.argv, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(
+            call.argv, 0, stdout=json.dumps({"version": 1, "defects": []}), stderr=""
+        )
 
     process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_with_drift))
     drift_res = docs_audit_module.run_docs_audit(REPO, clone_dir=cli_repo, mode="plan")
@@ -559,9 +574,23 @@ def _uv_answers(
         "check": subprocess.CompletedProcess(
             [],
             1,
-            stdout="",
-            stderr="Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated "
-            f"content.\n{MESSAGES.docs.check_failed}",
+            stdout=json.dumps(
+                {
+                    "version": 1,
+                    "defects": [
+                        {
+                            "path": "docs/CLI_REFERENCE.md",
+                            "line": None,
+                            "rule": "stale-generated-doc",
+                            "message": (
+                                "Out-of-date documentation file: docs/CLI_REFERENCE.md "
+                                "differs from generated content."
+                            ),
+                        }
+                    ],
+                }
+            ),
+            stderr="",
         ),
         "generate": subprocess.CompletedProcess([], 0, stdout=json.dumps({"groups": []})),
         "drift": subprocess.CompletedProcess([], 2, stdout="", stderr="No such command 'drift'."),
@@ -617,13 +646,13 @@ _VALE_ERROR = json.dumps(
             ProcessAnswer(stdout="[]"),
             ProcessAnswer(stdout="{}"),
             {"check": _failed(1, stderr="Traceback (most recent call last):\nRuntimeError: boom")},
-            "devops docs check failed .*RuntimeError: boom",
+            "devops docs check printed no JSON .*RuntimeError: boom",
         ),
         (
             ProcessAnswer(stdout="[]"),
             ProcessAnswer(stdout="{}"),
-            {"check": _failed(1, stderr=MESSAGES.docs.check_failed)},
-            "devops docs check named no defect",
+            {"check": _failed(1, stdout="not-json")},
+            "devops docs check printed no JSON",
         ),
         (
             ProcessAnswer(stdout="[]"),
@@ -650,9 +679,9 @@ _VALE_ERROR = json.dumps(
         "rumdl-fails",
         "vale-fails",
         "vale-prints-no-json",
-        "docs-check-fails-with-no-summary",
+        "docs-check-exits-2",
         "docs-check-crashes",
-        "docs-check-names-no-defect",
+        "docs-check-prints-no-json",
         "docs-generate-fails",
         "docs-generate-prints-no-json",
         "drift-probe-fails",
@@ -743,17 +772,36 @@ def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """`devops docs check` exits 1 for each kind of defect that it finds, and ends with its summary
-    line. A defect line of a hand-written page gives a `docs-check` finding of that page, next to
-    the group of a stale page, and the run goes on with the other checks."""
+    """`devops docs check --format json` exits 1 with defect records. A `code-span-path` record
+    gives a finding with its rule and location next to a stale generated page (#9546)."""
     assert docs_audit_module is not None
     (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
     (tmp_path / "src" / "devops_cli").mkdir(parents=True)
     defect = "docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git"
+    stale_msg = (
+        "Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated content."
+    )
     check = _failed(
         1,
-        stderr=f"{defect}\nOut-of-date documentation file: docs/CLI_REFERENCE.md differs from "
-        f"generated content.\n{MESSAGES.docs.check_failed}\n",
+        stdout=json.dumps(
+            {
+                "version": 1,
+                "defects": [
+                    {
+                        "path": "docs/TESTING.md",
+                        "line": 295,
+                        "rule": "code-span-path",
+                        "message": defect,
+                    },
+                    {
+                        "path": "docs/CLI_REFERENCE.md",
+                        "line": None,
+                        "rule": "stale-generated-doc",
+                        "message": stale_msg,
+                    },
+                ],
+            }
+        ),
     )
     process_fake.answer(_match_bin("rumdl"), ProcessAnswer(stdout="[]"))
     process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=check)))
@@ -762,60 +810,119 @@ def test_a_docs_check_defect_of_another_kind_gives_a_finding_of_its_page(
     result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
     assert [
-        (group.check, group.key, group.title, [(f.rule, f.text) for f in group.findings])
+        (
+            group.check,
+            group.key,
+            group.title,
+            [(f.location, f.rule, f.text) for f in group.findings],
+        )
         for group in result.groups
     ] == [
         (
             "stale-docs",
             "docs/CLI_REFERENCE.md",
             "regenerate stale doc docs/CLI_REFERENCE.md",
-            [
-                (
-                    "stale-generated-doc",
-                    "Out-of-date documentation file: docs/CLI_REFERENCE.md differs from generated "
-                    "content.",
-                )
-            ],
+            [("docs/CLI_REFERENCE.md", "stale-generated-doc", stale_msg)],
         ),
         (
             "stale-docs",
             "docs/TESTING.md",
             "fix the docs check defects of docs/TESTING.md",
-            [("docs-check", defect)],
+            [("docs/TESTING.md:295", "code-span-path", defect)],
         ),
     ]
 
 
 def test_a_python_warning_line_of_the_docs_check_gives_no_finding(
-    github_api: GitHubApiFake,
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """A Python warning line on stderr names a file and a line, as a defect line does. A warning
-    about a file out of the clone, or in a folder that git ignores, such as the `.venv` that uv
-    makes, names no page of the repository, so it gives no finding (#8889). A warning about a
-    file in the clone still gives one: a later item reads a structured docs check output."""
+    """`_check_stale_docs` reads only the JSON document on stdout; Python warnings on stderr
+    about files inside or outside the clone produce no finding and no clone path (#9546)."""
     assert docs_audit_module is not None
-    (tmp_path / "README.md").write_text("# Doc\n", encoding="utf-8")
-    (tmp_path / "src" / "devops_cli").mkdir(parents=True)
-    (tmp_path / ".venv").mkdir()
-    (tmp_path / ".venv" / ".gitignore").write_text("*\n", encoding="utf-8")
     defect = "docs/TESTING.md:295: code-span path 'src/devops_cli/not_there_xyz.py' does not exist in git"
     check = _failed(
         1,
-        stdout=f"{defect}\n{MESSAGES.docs.check_failed}\n",
-        stderr="/usr/lib/python3/dist-packages/pkg/mod.py:12: SyntaxWarning: x\n"
-        ".venv/lib/python3.12/site-packages/x.py:7: UserWarning: y\n",
+        stdout=json.dumps(
+            {
+                "version": 1,
+                "defects": [
+                    {
+                        "path": "docs/TESTING.md",
+                        "line": 295,
+                        "rule": "code-span-path",
+                        "message": defect,
+                    }
+                ],
+            }
+        ),
+        stderr=(
+            f"{tmp_path / 'src' / 'devops_cli' / 'mod.py'}:12: SyntaxWarning: x\n"
+            "/usr/lib/python3/dist-packages/pkg/mod.py:12: SyntaxWarning: x\n"
+            ".venv/lib/python3.12/site-packages/x.py:7: UserWarning: y\n"
+        ),
     )
-    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(stdout="[]"))
     process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=check)))
-    _allow_open_search_empty(github_api)
 
-    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+    groups = docs_audit_module._check_stale_docs(REPO, tmp_path)
 
     assert [
-        (group.check, group.key, [f.text for f in group.findings]) for group in result.groups
-    ] == [("stale-docs", "docs/TESTING.md", [defect])]
+        (group.check, group.key, [(f.location, f.rule, f.text) for f in group.findings])
+        for group in groups
+    ] == [("stale-docs", "docs/TESTING.md", [("docs/TESTING.md:295", "code-span-path", defect)])]
+    assert all(str(tmp_path) not in f.text for g in groups for f in g.findings)
+
+
+def test_docs_check_json_document_edge_cases(
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """Cover empty exit-1 document, extra defect keys, stale page path, and invalid shape (#9546)."""
+    from devops_cli.exceptions.tools import ToolExecutionError
+
+    assert docs_audit_module is not None
+
+    # Exit code 1 with valid empty defect list gives no findings and no error.
+    empty_check = _failed(1, stdout=json.dumps({"version": 1, "defects": []}))
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=empty_check)))
+    assert docs_audit_module._check_stale_docs(REPO, tmp_path) == []
+
+    # Added unknown key (`severity`) and stale-page record with root-relative path.
+    stale_msg = (
+        "Out-of-date documentation file: docs/commands/k8s.md differs from generated content."
+    )
+    extra_key_check = _failed(
+        1,
+        stdout=json.dumps(
+            {
+                "version": 1,
+                "defects": [
+                    {
+                        "path": "docs/commands/k8s.md",
+                        "line": None,
+                        "rule": "stale-generated-doc",
+                        "message": stale_msg,
+                        "severity": "error",
+                    }
+                ],
+            }
+        ),
+    )
+    process_fake.answer(
+        _match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=extra_key_check))
+    )
+    groups = docs_audit_module._check_stale_docs(REPO, tmp_path)
+    assert len(groups) == 1
+    assert groups[0].title == "regenerate stale doc docs/commands/k8s.md"
+    assert groups[0].findings[0].rule == "stale-generated-doc"
+    assert groups[0].findings[0].location == "docs/commands/k8s.md"
+    assert str(tmp_path) not in groups[0].findings[0].text
+
+    # Invalid JSON shape raises ToolExecutionError.
+    bad_shape = _failed(1, stdout=json.dumps({"version": 1}))
+    process_fake.answer(_match_bin("uv"), ProcessAnswer(side_effect=_uv_answers(check=bad_shape)))
+    with pytest.raises(ToolExecutionError, match="invalid defect document"):
+        docs_audit_module._check_stale_docs(REPO, tmp_path)
 
 
 def test_claims_spec_missing_and_existing_commands(

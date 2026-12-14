@@ -40,6 +40,7 @@ from devops_cli.core.command_resolver import (
     resolve_devops_argv,
 )
 from devops_cli.core.repo import find_repo_root
+from devops_cli.docs.defects import RULE_UNRESOLVED_ARGV, DocDefect
 from devops_cli.lang import MESSAGES
 
 _SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -113,6 +114,29 @@ def collect_source_argv_references(source_root: Path = _SOURCE_ROOT) -> list[Dev
     ]
 
 
+def describe_unresolved_defects(
+    references: Iterable[DevopsArgvReference],
+    *,
+    defects: Collection[CommandReferenceDefect] | None = None,
+) -> list[DocDefect]:
+    """One `DocDefect` per reference that does not resolve, at its `path:line`.
+
+    A reference with choices is resolved once per command line and described at the first one
+    that fails, so a source line is reported at most once. When `defects` is given, only
+    findings whose defect is in `defects` are reported.
+    """
+    return [
+        DocDefect(
+            path=reference.path,
+            line=reference.line,
+            rule=RULE_UNRESOLVED_ARGV,
+            message=description,
+        )
+        for reference in references
+        if (description := _first_unresolved(reference, defects=defects)) is not None
+    ]
+
+
 def describe_unresolved_references(
     references: Iterable[DevopsArgvReference],
     *,
@@ -124,17 +148,13 @@ def describe_unresolved_references(
     that fails, so a source line is reported at most once. When `defects` is given, only
     findings whose defect is in `defects` are reported.
     """
-    return [
-        description
-        for reference in references
-        if (description := _first_unresolved(reference, defects=defects)) is not None
-    ]
+    return [defect.message for defect in describe_unresolved_defects(references, defects=defects)]
 
 
-def check_source_argv() -> list[str]:
+def check_source_argv() -> list[DocDefect]:
     """Describe every `devops` argv list in `src/devops_cli` that names a missing command,
     option or argument."""
-    return describe_unresolved_references(collect_source_argv_references())
+    return describe_unresolved_defects(collect_source_argv_references())
 
 
 def _first_unresolved(

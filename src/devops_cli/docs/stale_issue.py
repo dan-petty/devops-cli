@@ -25,6 +25,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.core.process import run_subprocess
 from devops_cli.docs.adr_records import read_record_texts
+from devops_cli.docs.defects import RULE_STALE_ISSUE_CUE, DocDefect
 from devops_cli.docs.inventory import documents_of_class, hand_written_documents
 from devops_cli.exceptions import GitOperationError
 from devops_cli.git.worktree_inventory import git_message
@@ -114,8 +115,8 @@ def _adr_history_recorded_issues(text: str, delivered: set[int]) -> set[int]:
     return (cited & delivered) - cued_in_history
 
 
-def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[str]:
-    """One `<path>:<line>: #<issue> with "<cue>"` finding per stale sentence of a scanned document.
+def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[DocDefect]:
+    """One `<path>:<line>: #<issue> with "<cue>"` defect per stale sentence of a scanned document.
 
     A branch that adds no change folder gives no findings and reads no document.
     """
@@ -123,7 +124,7 @@ def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[s
     if not delivered:
         return []
     adr_in_force = set(_adr_paths_in_force(root_dir))
-    findings: list[str] = []
+    findings: list[DocDefect] = []
     for path in _scanned_documents(root_dir):
         if not path.is_file():
             continue
@@ -136,7 +137,12 @@ def check_stale_issue_cues(root_dir: Path, added_paths: Iterable[str]) -> list[s
             else delivered
         )
         findings.extend(
-            f'{relative}:{line}: #{issue} with "{cue}"'
+            DocDefect(
+                path=relative,
+                line=line,
+                rule=RULE_STALE_ISSUE_CUE,
+                message=f'{relative}:{line}: #{issue} with "{cue}"',
+            )
             for line, issue, cue in _stale_lines(text, target_issues)
         )
     return findings

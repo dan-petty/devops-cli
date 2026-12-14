@@ -49,7 +49,7 @@ def test_changed_job_result_constant_updates_block_and_stale_page_fails_check(
 
     ok, errors = DocGenerator(tmp_path).check_docs(docs_dir, docs=blocks)
     assert ok is False
-    assert any(JOB_SUCCESS_PAGE in err for err in errors)
+    assert any(JOB_SUCCESS_PAGE in err.message for err in errors)
 
 
 def test_job_grades_block_reflects_public_trend_constants(

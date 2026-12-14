@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from devops_cli.docs.defects import RULE_STALE_GENERATED_DOC, DocDefect
 from devops_cli.docs.generator import JOB_SUCCESS_PAGE, DocGenerator
 from devops_cli.roadmap.job_grade import (
     GRADE_TABLE_END,
@@ -36,14 +37,22 @@ def test_the_job_success_page_gets_the_grade_table(tmp_path: Path) -> None:
 
 def test_a_stale_grade_table_fails_the_docs_check(tmp_path: Path) -> None:
     """A page whose table is not the table of the code is out of date."""
-    page = _page(tmp_path, f"# Success\n\n{GRADE_TABLE_START}\nold\n{GRADE_TABLE_END}\n")
+    _page(tmp_path, f"# Success\n\n{GRADE_TABLE_START}\nold\n{GRADE_TABLE_END}\n")
     generator = DocGenerator(tmp_path)
 
     ok, errors = generator.check_docs(tmp_path / "docs", docs=generator.synced_blocks())
 
+    expected_path = f"docs/{JOB_SUCCESS_PAGE}"
     assert (ok, errors) == (
         False,
-        [f"Out-of-date documentation file: {page} differs from generated content."],
+        [
+            DocDefect(
+                path=expected_path,
+                line=None,
+                rule=RULE_STALE_GENERATED_DOC,
+                message=f"Out-of-date documentation file: {expected_path} differs from generated content.",
+            )
+        ],
     )
 
 
@@ -112,7 +121,7 @@ def test_stale_quality_limits_block_in_contributing_fails_docs_check(tmp_path: P
     ok, errors = generator.check_docs(tmp_path / "docs", docs=generator.synced_blocks())
 
     assert ok is False
-    assert any("CONTRIBUTING.md" in err for err in errors)
+    assert any("CONTRIBUTING.md" in err.message for err in errors)
 
     # Also covers fallback pyproject lookup when tmp_path lacks pyproject.toml
     (tmp_path / "pyproject.toml").unlink()

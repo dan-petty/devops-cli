@@ -290,7 +290,12 @@ def test_docs_check_reports_an_unresolved_source_argv(tmp_path: Path, command_tr
         ok, errors = DocGenerator().check_docs(tmp_path, check_paths=False)
         result = CliRunner().invoke(docs_app, ["check", "--output-dir", str(tmp_path)])
 
-    assert (ok, errors, result.exit_code, "fixture.py:43" in result.output) == (
+    assert (
+        ok,
+        [err.message for err in errors],
+        result.exit_code,
+        "fixture.py:43" in result.output,
+    ) == (
         False,
         describe_unresolved_references(broken),
         1,
