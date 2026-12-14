@@ -577,12 +577,17 @@ def test_roadmap_docs_manifests_and_configmap_modes() -> None:
     cm = yaml.safe_load((k8s_dir / "configmap.yaml").read_text("utf-8"))
     devops_cfg = yaml.safe_load(cm["data"]["devops-cli.yaml"])
 
+    sandbox_cm = yaml.safe_load((k8s_dir / "configmap-sandbox.yaml").read_text("utf-8"))
+    sandbox_cfg = yaml.safe_load(sandbox_cm["data"]["devops-cli.yaml"])
+
     assert wt["spec"]["activeDeadlineSeconds"] == 7200
     steps = wt["spec"]["templates"][0]["steps"]
     assert steps[0][0]["template"] == "resolve-repos"
     assert steps[1][0]["withParam"] == "{{steps.resolve.outputs.result}}"
     assert devops_cfg["roadmap"]["docs_audit"]["mode"] == "plan"
-    assert devops_cfg["roadmap"]["pages_health"]["mode"] == "plan"
+    assert devops_cfg["roadmap"]["pages_health"]["mode"] == "on"
+    assert sandbox_cfg["roadmap"]["docs_audit"]["mode"] == "plan"
+    assert sandbox_cfg["roadmap"]["pages_health"]["mode"] == "on"
     assert pages_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"
     assert audit_cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "roadmap-docs"
 

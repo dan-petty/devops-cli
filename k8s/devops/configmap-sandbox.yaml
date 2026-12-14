@@ -295,7 +295,7 @@ data:
         mode: plan
       # Scheduled pages-health turned on after 2 passing plan runs (100% precision, #5161).
       pages_health:
-        mode: on
+        mode: "on"
       # Scheduled usage-errors finding reconciler (#8887): starts in `plan`.
       usage_errors:
         mode: plan
