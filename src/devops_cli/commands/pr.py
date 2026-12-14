@@ -57,6 +57,7 @@ from devops_cli.github.defect_classifier import (
 )
 from devops_cli.github.error_classifier import names_rate_limit
 from devops_cli.github.merge_readiness import (
+    READ_FAILURE_KINDS,
     AdvisoryLevel,
     Blocker,
     BlockerKind,
@@ -637,7 +638,10 @@ def pr_checks(
         return
     _require_gh_cli()
     if json_fields is not None or jq_expr is not None or template is not None:
-        from devops_cli.github.check_verdict import pr_checks_args
+        from devops_cli.github.check_verdict import (
+            is_passthrough_checks_verdict,
+            pr_checks_args,
+        )
 
         cmd = pr_checks_args(
             number,
@@ -649,8 +653,12 @@ def pr_checks(
         )
         res = run_gh(cmd, check=False)
         if res.returncode != 0:
+            if res.stdout:
+                _echo_masked(res.stdout)
             if res.stderr:
                 _echo_masked(res.stderr, err=True)
+            if is_passthrough_checks_verdict(res.returncode, res.stdout or "", res.stderr or ""):
+                raise VerdictExit(res.returncode)
             raise typer.Exit(res.returncode)
         if res.stdout:
             _echo_masked(res.stdout)
@@ -1936,17 +1944,20 @@ def _render_merge_readiness(verdict: MergeReadiness, pr_num: int) -> None:
         _render_threads_table(list(verdict.threads_to_show))
     if any(blocker.kind is BlockerKind.CHECKS_FAILING for blocker in verdict.blocking):
         print_warning(MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>"))
-    _emit_readiness_status(list(verdict.blockers), pr_num)
+    _emit_readiness_status(list(verdict.blocking), pr_num)
 
 
-def _emit_readiness_status(blockers: list[str], pr_num: int) -> None:
-    """Print readiness blockers or success message, exiting with code 1 if blocked."""
-    if not blockers:
+def _emit_readiness_status(blocking: list[Blocker], pr_num: int) -> None:
+    """Print readiness blockers or success message, raising VerdictExit for real blockers and
+    typer.Exit when every blocker is a read failure (#9658)."""
+    if not blocking:
         print_success(f"PR #{pr_num} satisfies merge readiness: 0 conflicts, 0 unresolved threads.")
         return
 
-    for blocker in blockers:
-        print_error(blocker, prefix=False)
+    for blocker in blocking:
+        print_error(blocker.text, prefix=False)
+    if any(blocker.kind not in READ_FAILURE_KINDS for blocker in blocking):
+        raise VerdictExit(1)
     raise typer.Exit(1)
 
 
@@ -2045,7 +2056,7 @@ def check_readiness(
             verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))
     except (GitHubOperationError, GitHubUnreadError) as exc:
         blocker = Blocker(
-            BlockerKind.READINESS,
+            BlockerKind.READINESS_UNREAD,
             MESSAGES.pr.readiness_unread.format(number=pr_num, error=exc),
         )
         verdict = dataclasses.replace(verdict, blocking=(*verdict.blocking, blocker))

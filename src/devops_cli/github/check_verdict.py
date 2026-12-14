@@ -396,6 +396,26 @@ def pr_checks_args(
     return [*cmd, "--repo", repo] if repo else cmd
 
 
+def is_passthrough_checks_verdict(returncode: int, stdout: str, stderr: str) -> bool:
+    """Whether a non-zero `gh pr checks` pass-through exit reports a check verdict (#9658)."""
+    if returncode == 8:
+        return True
+    if returncode != 1:
+        return False
+    if stderr.strip().lower().startswith(_NO_CHECKS_REPORTED):
+        return True
+    trimmed = stdout.strip()
+    if not trimmed:
+        return False
+    if trimmed.startswith("["):
+        try:
+            parsed = json.loads(trimmed)
+        except json.JSONDecodeError:
+            return False
+        return isinstance(parsed, list) and len(parsed) > 0
+    return True
+
+
 def read_pr_checks(
     number: int,
     repo: str | None = None,
