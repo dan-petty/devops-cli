@@ -1659,6 +1659,19 @@ class RoadmapCommandHelp:
     eval_resolve_replay: str = "Replay recorded replies from gold_answers.json with no model call."
     eval_resolve_write_cuts: str = "Fit and write question_class_cuts.json from the gold set."
     eval_resolve_dry_run: str = "Make no request and write no file: report gold-set counts only."
+    eval_alternatives: str = (
+        "Run the alternatives check evaluation set with pydantic-evals and report pass or fail "
+        "for each case."
+    )
+    eval_alternatives_source: str = (
+        "Checkout root providing pyproject.toml dependencies and docs/adr/ records."
+    )
+    eval_alternatives_cases_dir: str = (
+        "Directory holding alternatives eval YAML case files (defaults to packaged eval set)."
+    )
+    eval_alternatives_dry_run: str = (
+        "Make no model or web request: list the cases and their expected verdict and tool only."
+    )
     eval_jev: str = (
         "Compare Jev (typesafe/jev-1.14) with the triage model on the proposal fields of "
         "intake. Both models run the duplicate cases of the intake evaluation set and the label "
