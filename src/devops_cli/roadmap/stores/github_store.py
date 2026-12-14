@@ -47,6 +47,7 @@ import logging
 import subprocess
 import threading
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from http import HTTPStatus
@@ -92,10 +93,11 @@ from devops_cli.github.issue_answer import (
     page_repository,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import parse_gh_include_output, run_gh
+from devops_cli.github.rate_limiter import parse_gh_include_output, pre_admitted_requests, run_gh
 from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
+from devops_cli.roadmap.record_lock import RecordLockGuard, acquire_record_lock
 from devops_cli.roadmap.stores.brain_issues import (
     CachedIssue,
     cached_issue,
@@ -158,6 +160,7 @@ from devops_cli.telemetry.instruments import (
     ROADMAP_RECORD_REPAIRS_TOTAL,
     emit,
 )
+from devops_cli.valkey.client import ValkeyClient
 
 logger = logging.getLogger(__name__)
 
@@ -1078,10 +1081,13 @@ class GitHubRoadmapStore(RoadmapStore):
         session: ListingSession | None = None,
         listing: ListingRead | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        state_client: ValkeyClient | None = None,
     ) -> None:
         self._repo = repo
         # The time now, which the guard against a repeated job comment reads (#4793).
         self._clock = clock
+        # Optional Valkey client for cross-process job record locking (#4564).
+        self._state_client = state_client
         # The REST listings are read through this session, or the process's when it is None.
         self._session = session
         # How every issue is read: in full when None, else from a snapshot and its changes.
@@ -1357,6 +1363,20 @@ class GitHubRoadmapStore(RoadmapStore):
         )
         return [change for event in events if (change := event.change(number)) is not None]
 
+    @contextmanager
+    def _record_write_lock(self, number: int) -> Iterator[RecordLockGuard]:
+        """Admit GET and PATCH in `RequestWindows` first, then acquire the record lock (#4564)."""
+        with (
+            pre_admitted_requests(reads=1, mutations=1),
+            acquire_record_lock(
+                self._repo,
+                number,
+                client=self._state_client,
+                process_lock=_JOB_RECORD_LOCK,
+            ) as guard,
+        ):
+            yield guard
+
     def set_field(
         self,
         item: Item,
@@ -1373,7 +1393,7 @@ class GitHubRoadmapStore(RoadmapStore):
         unless the issue already holds `value` (ADR 0042)."""
         operation = "roadmap.item.set_field"
         require_value(field, value, operation)
-        with _JOB_RECORD_LOCK:
+        with self._record_write_lock(item.number) as lock_guard:
             issue = self._require_issue(item.number, operation)
             now = item_of(issue.record()).field_value(field)
             read = self._written.get((item.number, field), item.field_value(field))
@@ -1386,6 +1406,7 @@ class GitHubRoadmapStore(RoadmapStore):
                 text=body,
                 method="set_field",
                 item=item,
+                lock_guard=lock_guard,
             )
             self._written[(item.number, field)] = value
 
@@ -1404,7 +1425,7 @@ class GitHubRoadmapStore(RoadmapStore):
             return
         for field, value in fields.items():
             require_value(field, value, operation)
-        with _JOB_RECORD_LOCK:
+        with self._record_write_lock(item.number) as lock_guard:
             issue = self._require_issue(item.number, operation)
             held = item_of(issue.record())
             for field, value in fields.items():
@@ -1422,6 +1443,7 @@ class GitHubRoadmapStore(RoadmapStore):
                 text=body,
                 method="set_fields",
                 item=item,
+                lock_guard=lock_guard,
             )
             for field, value in fields.items():
                 self._written[(item.number, field)] = value
@@ -1438,7 +1460,7 @@ class GitHubRoadmapStore(RoadmapStore):
         one `PATCH` of the body after one read of the issue. A field named by `unchanged` that
         someone changed since the store read it raises before any write (ADR 0042)."""
         operation = "roadmap.item.set_marks"
-        with _JOB_RECORD_LOCK:
+        with self._record_write_lock(item.number) as lock_guard:
             issue = self._require_issue(item.number, operation)
             if unchanged is not None:
                 now = item_of(issue.record()).field_value(unchanged)
@@ -1450,6 +1472,7 @@ class GitHubRoadmapStore(RoadmapStore):
                 text=body,
                 method="set_marks",
                 item=item,
+                lock_guard=lock_guard,
             )
 
     # ── Issues ──
@@ -1574,9 +1597,11 @@ class GitHubRoadmapStore(RoadmapStore):
     def write_issue_body(self, number: int, body: str) -> None:
         """Write `body` as the body of issue `number`, with the record block it holds, raising
         if it is not an issue of this repository."""
-        with _JOB_RECORD_LOCK:
+        with self._record_write_lock(number) as lock_guard:
             issue = self._require_issue(number, "roadmap.issue.write_body")
-            self._edit_issue(issue, changes={}, text=body, method="write_issue_body")
+            self._edit_issue(
+                issue, changes={}, text=body, method="write_issue_body", lock_guard=lock_guard
+            )
 
     def comments_on(self, number: int) -> list[IssueComment]:
         """Every comment on issue or pull request `number`, oldest first, raising
@@ -1986,6 +2011,7 @@ class GitHubRoadmapStore(RoadmapStore):
         text: str | None = None,
         method: str = "set_marks",
         item: Item | None = None,
+        lock_guard: RecordLockGuard | None = None,
     ) -> None:
         """One `PATCH` of `issue`: `labels` when given, and its body with the record block it
         holds, `changes` made. A lost mark is verified by read-back and repaired up to 2 times.
@@ -2017,6 +2043,8 @@ class GitHubRoadmapStore(RoadmapStore):
         while True:
             block = record_block(current_held, changes, number=issue.number)
             written = with_record(current_body, block)
+            if lock_guard is not None:
+                lock_guard.check_owned()
             self._send_edit(issue.number, issue_edit(labels=labels, body=written))
             attempt += 1
 

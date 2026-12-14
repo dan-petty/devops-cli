@@ -16,6 +16,7 @@ needs no option (#4668).
 from __future__ import annotations
 
 import ipaddress
+import secrets
 import socket
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ import valkey
 from valkey import exceptions as valkey_exceptions
 from valkey.client import NEVER_DECODE
 from valkey.connection import Connection, SSLConnection
+from valkey.lock import Lock
 
 from devops_cli.config.defaults import (
     DEFAULT_VALKEY_PIPELINE_CHUNK_COMMANDS,
@@ -232,6 +234,27 @@ class ValkeyClient:
         result: T = self._call(command, *args, **kwargs)
         return result
 
+    def lock(
+        self,
+        name: str,
+        *,
+        timeout: float | None = None,
+        sleep: float = 0.1,
+        blocking: bool = True,
+        blocking_timeout: float | None = None,
+        thread_local: bool = True,
+    ) -> ValkeyLock:
+        """Build a `ValkeyLock` over the client connection pool (#4564)."""
+        raw_lock = self._valkey.lock(
+            name,
+            timeout=timeout,
+            sleep=sleep,
+            blocking=blocking,
+            blocking_timeout=blocking_timeout,
+            thread_local=thread_local,
+        )
+        return ValkeyLock(self, raw_lock)
+
     def execute(self, *parts: Any) -> Any:
         """Send one command and return its reply as the server sent it."""
         return self._call(self._raw.execute_command, *parts)
@@ -417,6 +440,67 @@ class ValkeyClient:
     def close(self) -> None:
         """Close every connection the client holds."""
         self._valkey.connection_pool.disconnect()
+
+
+class ValkeyLock:
+    """Thin wrapper over `valkey.lock.Lock` that maps every command failure to `ValkeyError`."""
+
+    def __init__(self, client: ValkeyClient, lock: Lock) -> None:
+        self._client = client
+        self._lock = lock
+
+    @property
+    def valkey(self) -> Any:
+        """The underlying valkey-py client holding the shared connection pool."""
+        return self._lock.valkey
+
+    @property
+    def name(self) -> str:
+        """The Valkey key name of this lock."""
+        return str(self._lock.name)
+
+    @property
+    def timeout(self) -> float | None:
+        """Lock TTL in seconds, or None."""
+        return self._lock.timeout
+
+    def acquire(
+        self,
+        *,
+        blocking: bool | None = None,
+        blocking_timeout: float | None = None,
+        token: str | bytes | None = None,
+    ) -> bool:
+        """Acquire the lock through `ValkeyClient.call`.
+
+        Generates a random hex token when `token` is omitted so `valkey.lock.Lock` does not call
+        `uuid.uuid1()`, which spawns `ip`/`ifconfig` on Linux to read hardware addresses.
+        """
+        resolved_token = secrets.token_hex(16) if token is None else token
+        return bool(
+            self._client.call(
+                self._lock.acquire,
+                blocking=blocking,
+                blocking_timeout=blocking_timeout,
+                token=resolved_token,
+            )
+        )
+
+    def extend(self, additional_time: float, *, replace_ttl: bool = False) -> bool:
+        """Extend the lock TTL through `ValkeyClient.call`."""
+        return bool(self._client.call(self._lock.extend, additional_time, replace_ttl=replace_ttl))
+
+    def reacquire(self) -> bool:
+        """Reset the lock TTL through `ValkeyClient.call`."""
+        return bool(self._client.call(self._lock.reacquire))
+
+    def owned(self) -> bool:
+        """Return whether this lock still owns the Valkey key."""
+        return bool(self._client.call(self._lock.owned))
+
+    def release(self) -> None:
+        """Release the lock through `ValkeyClient.call`."""
+        self._client.call(self._lock.release)
 
 
 def _watched_write(

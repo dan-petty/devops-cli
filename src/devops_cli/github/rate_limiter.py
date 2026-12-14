@@ -723,6 +723,9 @@ class RequestGate(Protocol):
 _request_gate: RequestGate | None = None
 """What every request waits on before it is paced, or None (#2547, #4563)."""
 
+_pre_admitted = threading.local()
+"""Per-thread counts of reads and mutations already admitted before taking a lock (#4564)."""
+
 _quota_ledger_disabled: bool = False
 """When True, cluster Jobs keep GitHub quota state in memory and write no ledger file (#4563)."""
 
@@ -740,6 +743,43 @@ def set_request_gate(gate: RequestGate | None) -> None:
     its place in the window."""
     global _request_gate
     _request_gate = gate
+
+
+def _consume_pre_admitted(*, content: bool) -> bool:
+    """Consume one pre-admitted request slot for this thread if available (#4564)."""
+    attr = "mutations" if content else "reads"
+    remaining = int(getattr(_pre_admitted, attr, 0))
+    if remaining <= 0:
+        return False
+    setattr(_pre_admitted, attr, remaining - 1)
+    return True
+
+
+@contextmanager
+def pre_admitted_requests(*, reads: int = 0, mutations: int = 0) -> Generator[None]:
+    """Admit `reads` and `mutations` against `_request_gate` before entering a locked section.
+
+    Calls `_request_gate` before yielding so a full request window waits without holding any
+    distributed lock, and credits the current thread so `GitHubRateLimiter.acquire` does not
+    double-count the admitted requests (#4564).
+    """
+    gate = _request_gate
+    if gate is None:
+        yield
+        return
+    for _ in range(reads):
+        gate(content=False)
+    for _ in range(mutations):
+        gate(content=True)
+    prev_reads = int(getattr(_pre_admitted, "reads", 0))
+    prev_mutations = int(getattr(_pre_admitted, "mutations", 0))
+    _pre_admitted.reads = prev_reads + reads
+    _pre_admitted.mutations = prev_mutations + mutations
+    try:
+        yield
+    finally:
+        _pre_admitted.reads = prev_reads
+        _pre_admitted.mutations = prev_mutations
 
 
 class GitHubRateLimiter:
@@ -1075,7 +1115,7 @@ class GitHubRateLimiter:
         each request it lets go with `count_request` (#3497).
         """
         gate = _request_gate
-        if gate is not None:
+        if gate is not None and not _consume_pre_admitted(content=is_mutation):
             gate(content=is_mutation)
         target = resource or subcommand
         with self._lock:
