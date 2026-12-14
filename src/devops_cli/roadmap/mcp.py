@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     import mcp.types as mcp_types
-from mcp.shared.exceptions import MCPError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import AgentRunError, ModelRetry, ToolFailedError, UserError
 from pydantic_ai.mcp import MCPToolset
@@ -60,9 +59,12 @@ def _is_session_terminated(exc: BaseException) -> bool:
         if id(current) in seen:
             continue
         seen.add(id(current))
+        error_obj = getattr(current, "error", None)
+        error_message = getattr(error_obj, "message", "")
         if (
-            isinstance(current, MCPError)
-            and current.error.message.strip().casefold() == "session terminated"
+            type(current).__name__ in ("MCPError", "McpError")
+            and isinstance(error_message, str)
+            and error_message.strip().casefold() == "session terminated"
         ):
             return True
         if isinstance(current, BaseExceptionGroup):
