@@ -13,7 +13,9 @@ When an MCP client stops a tool call, the streamable-http server keeps the comma
 - The HTTP tests open a session and parse the `text/event-stream` answer. The tests keep the tool list and the tool call results.
 - `devops mcp serve` starts the stdio and SSE transports through a `FastMCPRunner` seam, as `devops serve` starts uvicorn through `get_server_starter()`.
 - The failed-child test and its `mcp-dispatch` scenario give the second call a 1 s timeout, because the real `communicate(timeout=0)` raises at once while `ProcessFake` reads 0 as no limit.
-- `docs/CLUSTER.md` tells the per-client session, the event-stream answer and the child stop.
+- The post-release scenarios that send a bare `tools/call` with curl (`mcp-dispatch`, `mcp-role-server` and `k8s-logs`) open a session first, because a bare request now gets HTTP 400. A client that holds a session id of an old pod gets HTTP 404 after a rollout and sends `initialize` again.
+- The requirement "The HTTP server runs two commands at the same time" says "so each of two children that start at once gets one core" (owner item, from reviews of #9825).
+- `docs/CLUSTER.md` and the comment of `k8s/devops/mcp-server/deployment.yaml` tell the per-client session, the event-stream answer and the child stop, and no longer say that the server keeps no state.
 
 The change carries a spec delta because the MCP server behavior changes: a role endpoint answers in an event stream, a client gets a session of its own, and a stopped call stops its child and frees its slot. The change fits one pull request.
 
@@ -25,16 +27,17 @@ None.
 
 ### Modified Capabilities
 
-- `mcp-dispatch`: a stopped call stops its child and frees its slot; a wait that leaves no time starts no child; the failed-child test uses a 1 s timeout.
-- `mcp-role-server`: a role endpoint keeps the SDK cancellation active, answers in an event stream, and keeps a session for each client with no shared state.
+- `mcp-dispatch`: a stopped call stops its child and frees its slot; a wait that leaves no time starts no child; the failed-child test uses a 1 s timeout; the CPU wording of the two-command requirement; the post-release scenario opens a session.
+- `k8s-logs`: the post-release scenario of the MCP tool opens a session.
+- `mcp-role-server`: a role endpoint keeps the SDK cancellation active, answers in an event stream, and keeps a session for each client with no shared state; an unknown session gets HTTP 404 after a rollout.
 - `process-seam`: the process runner polls a cancellation probe and stops the child tree when the probe raises.
 - `command-test-seams`: the MCP stdio and SSE starts go through an installed FastMCP runner.
 
 ## Impact
 
 - `src/devops_cli/core/process.py`, `src/devops_cli/ai/mcp/dispatcher.py`, `src/devops_cli/ai/mcp/remote.py` and `src/devops_cli/ai/mcp/server.py`.
-- `tests/core/test_process_cancellation.py` (new), `tests/ai/mcp/test_dispatcher_cancellation.py` (new), `tests/ai/mcp/test_remote_server_options.py` (new), `tests/ai/mcp/test_mcp_dispatcher.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/commands/test_mcp_serve_stdio_and_sse.py` and the process reset list in `tests/conftest.py`.
-- `docs/CLUSTER.md` (MCP server).
+- `tests/core/test_process_contract.py`, `tests/support/fakes/process.py`, `tests/ai/mcp/test_dispatcher_cancellation.py` (new), `tests/ai/mcp/test_remote_server_options.py` (new), `tests/ai/mcp/test_mcp_dispatcher.py`, `tests/ai/mcp/test_mcp_http.py`, `tests/commands/test_mcp_serve_stdio_and_sse.py` and the process reset list in `tests/conftest.py`.
+- `docs/CLUSTER.md` (MCP server) and `k8s/devops/mcp-server/deployment.yaml` (a comment only).
 - No new dependency. The MCP SDK gives the cancellation signal; the change adds the child stop and the slot release.
 
 ## Feasibility
