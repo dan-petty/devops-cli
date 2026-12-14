@@ -172,3 +172,94 @@ def test_build_stage_agent_records_spend_for_each_model_request(
             "SELECT request_type, stage, model FROM ai_spend_records ORDER BY id"
         ).fetchall()
     assert rows == [("agent_run", "stage", "test"), ("agent_run", "stage", "test")]
+
+
+def test_stage_agent_runs_a_tool_turn_on_the_gateway_model(
+    tmp_path: Path,
+    web: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`build_stage_agent` completes a tool call and reply on `get_task_model('stage')` against
+    a fake HTTP gateway (#9853)."""
+    import json
+
+    import httpx2
+
+    from devops_cli.ai import pydantic_ai_bridge
+    from devops_cli.ai.client.factory import get_task_model
+    from devops_cli.config.settings import Settings
+    from tests.support.llm_stream_fakes import as_requested
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    (clone / "note.txt").write_text("hello\n", encoding="utf-8")
+
+    monkeypatch.setattr(pydantic_ai_bridge, "get_ai_api_key", lambda _settings: "sk-test")
+    settings = Settings()
+    settings.ai.provider = "gateway"
+    settings.ai.gateway_url = "http://example.com:4000/v1"
+
+    replies = [
+        {
+            "id": "chatcmpl-1",
+            "model": "devops-coder",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "read_file",
+                                    "arguments": json.dumps({"path": "note.txt"}),
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+        },
+        {
+            "id": "chatcmpl-2",
+            "model": "devops-coder",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "done"},
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 2, "total_tokens": 22},
+        },
+    ]
+    calls: list[httpx2.Request] = []
+
+    def serve(request: httpx2.Request) -> httpx2.Response | None:
+        if not request.url.path.endswith("/chat/completions"):
+            return None
+        calls.append(request)
+        body = replies[min(len(calls) - 1, len(replies) - 1)]
+        return as_requested(request, httpx2.Response(200, json=body))
+
+    web.serve(serve)
+
+    model = get_task_model("stage", settings=settings)
+    agent = build_stage_agent(
+        model,
+        clone,
+        env=ENV,
+        instructions="Plan the item.",
+        window=200_000,
+        deadline=datetime.now(UTC) + timedelta(hours=1),
+        log=StageRunLog(),
+    )
+
+    result = agent.run_sync("Read note.txt and reply done.")
+
+    assert (result.output, len(calls)) == ("done", 2)
