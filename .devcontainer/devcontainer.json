@@ -7,6 +7,9 @@
     "source=global-devcontainer-home,target=/home/vscode,type=volume",
     "source=${localEnv:HOME}${localEnv:USERPROFILE}/.ssh,target=/home/vscode/.ssh,type=bind,consistency=cached"
   ],
+  "containerEnv": {
+    "UV_CACHE_DIR": "${containerWorkspaceFolder}/.data/cache/uv"
+  },
   "remoteEnv": {
     "PATH": "${containerWorkspaceFolder}/.venv/bin:${containerWorkspaceFolder}/node_modules/.bin:${containerEnv:PATH}"
   },

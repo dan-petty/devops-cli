@@ -15,12 +15,17 @@ The devcontainer of this repository: it uses the published image, mounts no cach
 - **AND** in the workspace container, `printenv` shows each variable of the `containerEnv` of `.devcontainer/image/devcontainer.json` with the value of the image
 
 ### Requirement: The workspace devcontainer mounts no cache volume
-`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace, and SHALL NOT set `UV_CACHE_DIR`.
+`.devcontainer/devcontainer.json` SHALL mount no volume on `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace. It SHALL set `UV_CACHE_DIR` in `containerEnv` to `.data/cache/uv` of the workspace, on the `devops-cli-data` volume, so that a `uv sync` in an agent worktree links its packages from the cache.
 
 #### Scenario: No mount targets a cache folder
 - **WHEN** a person runs `findmnt -rn -o TARGET` in the workspace container
 - **THEN** no target is the folder `.venv`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache` or `.uv` of the workspace
-- **AND** `printenv UV_CACHE_DIR` prints nothing
+- **AND** `printenv UV_CACHE_DIR` prints the path of `.data/cache/uv` of the workspace
+
+#### Scenario: A worktree links its packages from the cache
+- **WHEN** a person runs `uv sync --all-groups --all-extras` in a new worktree in `.data/agent/worktrees/` of the workspace container
+- **THEN** uv prints no `Failed to hardlink` warning
+- **AND** a file in the `site-packages` of the worktree has a link count of 2 or more
 
 ### Requirement: The workspace devcontainer keeps the mounts that hold data
 `.devcontainer/devcontainer.json` SHALL keep the volume `devops-cli-data` on `.data` of the workspace, the volume `global-devcontainer-home` on `/home/vscode`, the volume `devops-cli-tmp` on `/tmp`, and the bind mount of the host `.ssh` folder on `/home/vscode/.ssh`.
