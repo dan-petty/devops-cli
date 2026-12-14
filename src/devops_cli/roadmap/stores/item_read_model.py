@@ -2,7 +2,7 @@
 
 The roadmap Service read API answers from `valkey-roadmap` with no GitHub request. This module
 writes each open item to its hash key and atomically swaps the set of open issue numbers through
-`roadmap_state_tier()`, never through the cache tier (`valkey-devops`, ADR 0023):
+`roadmap_state_tier()`, never through the cache tier (`valkey-devops`, ADR 0071):
 
 - `roadmap:v1:item:<owner>/<name>:<n>`: hash of read-API fields, job record marks, and `updated_at`
   with a 1-day TTL (86400 seconds) refreshed on every write. No issue body is ever stored.
