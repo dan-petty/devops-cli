@@ -81,8 +81,8 @@ def test_due_selector_reselects_deleted_week_and_never_selects_current_week() ->
 
 
 def test_due_selector_starts_at_30_days_when_index_empty_or_newer_than_30_days() -> None:
-    """With an empty index or an entry 10 days before `now`, scan starts at 30 days before
-    `now`, returning every missing complete ISO week oldest first (#4736)."""
+    """With an empty index or an entry 10 days before `now`, scan starts at the first ISO Monday
+    at or after `now - 30d`, keeping every selected week inside the 30-day retention window."""
     now = datetime(2026, 12, 11, 14, 0, tzinfo=UTC)
     current_mon = _monday(now)
     recent_mon = current_mon - timedelta(weeks=2)  # ~10-14 days before now
@@ -91,11 +91,22 @@ def test_due_selector_starts_at_30_days_when_index_empty_or_newer_than_30_days()
     due_empty = select_due_weeks([REPO], now=now, read_index=lambda _r: [], limit=None)
     due_recent = select_due_weeks([REPO], now=now, read_index=lambda _r: [recent_entry], limit=None)
 
-    assert len(due_empty) >= 4
+    assert len(due_empty) == 3
+    assert all(item.start >= now - timedelta(days=30) for item in due_empty)
     assert [item.week_id for item in due_empty] == sorted(item.week_id for item in due_empty)
     assert [item.week_id for item in due_recent] == [
         item.week_id for item in due_empty if item.week_id != recent_entry["id"]
     ]
+
+
+def test_due_selector_never_picks_week_before_retention_cutoff() -> None:
+    """On a Monday 30-day lookback, `2026-W46` (starting 35 days before `now`) is not selected;
+    the first selected week starts at or after `now - 30d` (#10030)."""
+    now = datetime(2026, 12, 14, 18, 7, tzinfo=UTC)
+    due = select_due_weeks([REPO], now=now, read_index=lambda _r: [], limit=None)
+
+    assert [item.week_id for item in due] == ["2026-W47", "2026-W48", "2026-W49", "2026-W50"]
+    assert all(item.start >= now - timedelta(days=30) for item in due)
 
 
 def test_due_cli_run_caps_at_three_and_passes_timeout_publish_replace(
@@ -212,6 +223,16 @@ def test_project_review_manifests_match_contract() -> None:
         "run-due": "'{{workflow.parameters.window}}' == ''",
         "run-version": "'{{workflow.parameters.window}}' != ''",
     }
+    templates_by_name = {tpl["name"]: tpl for tpl in wt["spec"]["templates"]}
+    for tpl_name in ("due-review", "version-review"):
+        env_map = {
+            item["name"]: item.get("value")
+            for item in templates_by_name[tpl_name]["container"]["env"]
+        }
+        assert (
+            env_map.get("DEVOPS_CLI_PROMETHEUS_URL")
+            == "http://prometheus-server.monitoring.svc.cluster.local:9090"
+        )
 
     assert cw["kind"] == "CronWorkflow"
     assert cw["spec"]["schedules"] == ["7 * * * *"]

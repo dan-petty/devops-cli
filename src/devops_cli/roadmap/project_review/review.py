@@ -12,9 +12,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from devops_cli.config.settings import load_settings
+from devops_cli.config.settings import Settings, get_ai_api_key, load_settings
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.dry_run.requests import PlannedRequest
+from devops_cli.exceptions import ConfigurationError
 from devops_cli.git.operations import git_argv
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.lang import MESSAGES
@@ -49,6 +50,7 @@ from devops_cli.roadmap.project_review.git_read import (
     tag_commit_args,
 )
 from devops_cli.roadmap.project_review.history import collect_review_history
+from devops_cli.roadmap.project_review.narrative import generate_review_narrative
 from devops_cli.roadmap.project_review.readers import Reads
 from devops_cli.roadmap.project_review.readiness import (
     collect_readiness,
@@ -71,6 +73,16 @@ from devops_cli.roadmap.project_review.window import (
 _FOLDER: Final = "project-review"
 # The longest value that the summary of a fact shows; data.json holds the whole value.
 _SHOWN_VALUE: Final = 100
+
+
+def _ai_narrative_configured(settings: Settings) -> bool:
+    """Return True when an AI endpoint or cloud provider key is configured for project reviews."""
+    task_cfg = settings.ai.for_task("project_review")
+    if task_cfg.provider == "gateway":
+        return bool(task_cfg.gateway_url)
+    if task_cfg.provider == "ollama":
+        return bool(task_cfg.api_base_url)
+    return bool(task_cfg.api_base_url or get_ai_api_key(settings))
 
 
 def run_review(
@@ -189,7 +201,7 @@ def run_review(
         sre,
         review_root=review_folder(repo, window.id).parent,
     )
-    return ReviewData(
+    data = ReviewData(
         repo=repo,
         window=window,
         facts=all_facts,
@@ -201,6 +213,14 @@ def run_review(
         ci_cd=ci_cd,
         history=history,
     )
+    if _ai_narrative_configured(settings):
+        try:
+            narrative = generate_review_narrative(data, settings=settings)
+        except ConfigurationError:
+            narrative = None
+        if narrative is not None:
+            return data.model_copy(update={"narrative": narrative})
+    return data
 
 
 def review_folder(repo: str, window_id: str) -> Path:

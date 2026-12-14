@@ -100,6 +100,9 @@ spec:
                 optional: true
           - name: DEVOPS_CLI_STORE_S3_ENDPOINT
             value: http://seaweedfs-s3.object-store.svc.cluster.local:8333
+          # Prometheus in namespace monitoring on TCP 9090, admitted by NetworkPolicy project-review.
+          - name: DEVOPS_CLI_PROMETHEUS_URL
+            value: http://prometheus-server.monitoring.svc.cluster.local:9090
           - name: DEVOPS_CLI_STORE_ACCESS_KEY_ID
             valueFrom:
               secretKeyRef:
@@ -181,6 +184,9 @@ spec:
                 key: api-key
           - name: DEVOPS_CLI_STORE_S3_ENDPOINT
             value: http://seaweedfs-s3.object-store.svc.cluster.local:8333
+          # Prometheus in namespace monitoring on TCP 9090, admitted by NetworkPolicy project-review.
+          - name: DEVOPS_CLI_PROMETHEUS_URL
+            value: http://prometheus-server.monitoring.svc.cluster.local:9090
           - name: DEVOPS_CLI_STORE_ACCESS_KEY_ID
             valueFrom:
               secretKeyRef:
