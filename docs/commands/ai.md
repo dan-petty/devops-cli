@@ -1676,6 +1676,26 @@ devops ai gateway render [OPTIONS]
 | `--tier-templates` | `path` | - | Directory of the Ollama tier templates. |
 | `--k8s-dir` | `path` | - | The environment tree: the Kubernetes folder of the infra repo. Default: kubernetes.dir of the project profile of the current repository, else of the one infra repo that gives it. |
 
+### `devops ai gateway rollup`
+
+**Roll up daily LiteLLM gateway failures by model group and error class into the store.**
+
+```bash
+devops ai gateway rollup [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--day` | `string` | - | UTC date (YYYY-MM-DD) to roll up. Defaults to yesterday. |
+| `--model-label` | `string` | `model_group` | Prometheus label name for the gateway model group. |
+| `--error-label` | `string` | `exception_class` | Prometheus label name for the gateway error class. |
+| `--prometheus-url` | `string` | - | Prometheus base URL override. |
+| `--store-endpoint` | `string` | - | Content store S3 endpoint override. |
+| `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
 ### `devops ai gateway model`
 
 **Inspect registered LLM Gateway model routes.**
