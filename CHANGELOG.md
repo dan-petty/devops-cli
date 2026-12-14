@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.10](https://github.com/dan-petty/devops-cli/compare/v0.342.9...v0.342.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** update dan-petty/devtools Docker tag to v1.14.2 ([#9835](https://github.com/dan-petty/devops-cli/issues/9835)) ([79a86c0](https://github.com/dan-petty/devops-cli/commit/79a86c09e4b7d146ffb5a641c7d67581dc20a651))
+* **k8s:** remove the kustomize clones that builds leave in TMPDIR ([#9811](https://github.com/dan-petty/devops-cli/issues/9811)) ([30509ec](https://github.com/dan-petty/devops-cli/commit/30509ec6a12b7dca05b3354dc818f709bb3b19bd)), closes [#9775](https://github.com/dan-petty/devops-cli/issues/9775)
+* **k8s:** right-size the memory of the small runner jobs ([#9820](https://github.com/dan-petty/devops-cli/issues/9820)) ([4859d82](https://github.com/dan-petty/devops-cli/commit/4859d8233d045c84014a972f712426ef364de61a)), closes [#9813](https://github.com/dan-petty/devops-cli/issues/9813)
+
 ## [0.342.9](https://github.com/dan-petty/devops-cli/compare/v0.342.8...v0.342.9) (2026-12-14)
 
 
