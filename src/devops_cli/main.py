@@ -7,6 +7,7 @@ import contextlib
 import logging
 import sys
 import time
+import traceback
 from importlib import import_module
 from typing import Final, NamedTuple
 
@@ -157,6 +158,19 @@ def _failure_of(exc: Exception) -> _Failure:
         else UnexpectedError(f"{UnexpectedError.error_code}: {exc}")
     )
     return _Failure(err.exit_code, err.message, exc)
+
+
+def _print_unexpected_traceback(unhandled: BaseException | None) -> None:
+    """Write the masked traceback of an unexpected exception to stderr in a cluster pod (#9842)."""
+    if unhandled is None or not runs_in_cluster():
+        return
+    from devops_cli.exceptions.base import DevOpsCLIError
+
+    if isinstance(unhandled, DevOpsCLIError):
+        return
+    from devops_cli.output.console import write_stderr
+
+    write_stderr("".join(traceback.format_exception(unhandled)))
 
 
 def _run_error_type() -> str:
@@ -395,6 +409,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
                 command_name, failure.exit_code, error_type(exc), unhandled=failure.unhandled
             )
             print_error(failure.message, safe=True)
+            _print_unexpected_traceback(failure.unhandled)
             raise typer.Exit(failure.exit_code) from exc
         else:
             # The command already reported its failure and the span and metrics above hold its

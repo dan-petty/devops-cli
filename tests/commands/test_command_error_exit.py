@@ -210,3 +210,96 @@ def test_typer_exit_passes_through_cli_boundary(
     res = cli("status", "exit_custom")
     assert res.exit_code == 3
     assert "UNEXPECTED_ERROR" not in res.output
+
+
+def test_print_unexpected_traceback_in_cluster_writes_traceback_to_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """In a cluster pod, `_print_unexpected_traceback` writes the traceback to stderr only (#9842)."""
+    from devops_cli.main import _print_unexpected_traceback
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.10")
+    try:
+        raise RuntimeError("boom in cluster job")
+    except RuntimeError as exc:
+        _print_unexpected_traceback(exc)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Traceback (most recent call last):" in captured.err
+    assert "test_print_unexpected_traceback_in_cluster_writes_traceback_to_stderr" in captured.err
+    assert "RuntimeError: boom in cluster job" in captured.err
+
+
+def test_print_unexpected_traceback_on_workstation_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Outside a cluster pod, `_print_unexpected_traceback` prints no traceback (#9842)."""
+    from devops_cli.main import _print_unexpected_traceback
+
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    try:
+        raise RuntimeError("boom on workstation")
+    except RuntimeError as exc:
+        _print_unexpected_traceback(exc)
+
+    captured = capsys.readouterr()
+    assert "Traceback (most recent call last):" not in captured.err
+    assert captured.out == ""
+
+
+def test_print_unexpected_traceback_skips_devops_cli_error_and_none(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A `DevOpsCLIError` or `None` (declined prompt) prints no traceback even in a pod (#9842)."""
+    from devops_cli.exceptions.base import DevOpsCLIError
+    from devops_cli.main import _print_unexpected_traceback
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.10")
+    _print_unexpected_traceback(DevOpsCLIError("known error"))
+    _print_unexpected_traceback(None)
+
+    captured = capsys.readouterr()
+    assert "Traceback (most recent call last):" not in captured.err
+    assert captured.out == ""
+
+
+def test_unexpected_exception_at_cli_boundary_in_cluster_prints_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+    cli: Callable[..., Any],
+) -> None:
+    """In a cluster pod, an unhandled `RuntimeError` through the entry point exits 1 and prints its traceback (#9842)."""
+    import devops_cli.main as main_module
+    from devops_cli.config.constants import CONST_EXIT_FAILURE
+
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.10")
+    fake_app = new_typer()
+
+    @fake_app.command("explode")
+    def explode() -> None:
+        raise RuntimeError("cluster job exploded")
+
+    @fake_app.command("noop")
+    def noop() -> None:
+        pass
+
+    class _Module:
+        app = fake_app
+
+    real_import = main_module.import_module
+
+    def _fake_import(name: str, package: str | None = None) -> Any:
+        if name == "devops_cli.commands.status_cmd":
+            return _Module
+        return real_import(name, package)
+
+    monkeypatch.setattr(main_module, "import_module", _fake_import)
+
+    res = cli("status", "explode")
+    assert res.exit_code == CONST_EXIT_FAILURE
+    assert "UNEXPECTED_ERROR" in res.output
+    assert "Traceback (most recent call last):" in res.output
+    assert "RuntimeError: cluster job exploded" in res.output
