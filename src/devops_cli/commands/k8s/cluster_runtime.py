@@ -35,6 +35,7 @@ def _run_cmd(
     capture: bool = False,
     timeout: float = DEFAULT_SUBPROCESS_TIMEOUT_SECONDS,
     env: dict[str, str] | None = None,
+    private_tmpdir: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     import os
     from pathlib import Path
@@ -66,6 +67,7 @@ def _run_cmd(
         text=True,
         timeout=timeout,
         extra_allowed_env=CONST_K8S_IN_CLUSTER_API_SERVER_ENV,
+        private_tmpdir=private_tmpdir,
     )
 
 

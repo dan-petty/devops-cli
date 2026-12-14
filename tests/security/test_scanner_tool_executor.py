@@ -38,6 +38,7 @@ from devops_cli.security.pluto import run_pluto_scan
 from devops_cli.security.ruff import run_ruff_scan
 from devops_cli.security.semgrep import run_semgrep_scan
 from devops_cli.security.tool_executor import (
+    DirectToolExecutor,
     SandboxToolExecutor,
     ToolExecutor,
     ToolLimits,
@@ -45,7 +46,7 @@ from devops_cli.security.tool_executor import (
 )
 from devops_cli.security.trivy import run_trivy_scan
 from tests.support.fakes.git import GitFake
-from tests.support.fakes.process import ProcessAnswer, ProcessCall
+from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.scanners import ScannerFake
 from tests.support.fakes.tool_executor import ToolAnswer, ToolExecutorFake
 
@@ -419,6 +420,34 @@ def test_a_mypy_scan_that_the_executor_refuses_reports_the_refusal(
 def _refusing_executor(tmp_path: Path) -> SandboxToolExecutor:
     """A sandbox executor on a host with no bubblewrap: it refuses each run and starts nothing."""
     return SandboxToolExecutor(HostSandbox(bwrap_binary=tmp_path / "missing" / "bwrap"))
+
+
+def test_the_direct_executor_gives_a_tool_a_private_tmpdir_and_the_sandbox_does_not(
+    scanner_tree: Path, tmp_path: Path, process_fake: ProcessFake
+) -> None:
+    """kube-linter clones each remote base of a kustomization into `TMPDIR` and leaves the clones
+    there (#9775). The direct executor starts each tool with a private `TMPDIR`, which the process
+    runner removes. The sandbox gives each tool a `/tmp` on a tmpfs of its own, which a `TMPDIR` of
+    the host would replace, so it starts bubblewrap without one."""
+    bwrap = tmp_path / "bwrap-bin" / "bwrap"
+    bwrap.parent.mkdir()
+    bwrap.write_text("#!/bin/sh\nexit 99\n", encoding="utf-8")
+    bwrap.chmod(0o755)
+    request = ToolRequest(
+        tool="kube-linter",
+        arguments=("lint",),
+        workdir=scanner_tree,
+        targets=(scanner_tree / "deploy.yaml",),
+    )
+
+    DirectToolExecutor().run(request)
+    SandboxToolExecutor(HostSandbox(bwrap_binary=bwrap)).run(request)
+
+    assert [
+        (call.argv[0], call.private_tmpdir)
+        for call in process_fake.calls
+        if any(word.endswith("kube-linter") for word in call.argv)
+    ] == [("kube-linter", True), (str(bwrap), False)]
 
 
 @pytest.mark.parametrize(("tool", "scan"), _REVIEW_SCANS, ids=[tool for tool, _ in _REVIEW_SCANS])

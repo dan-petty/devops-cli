@@ -11,6 +11,7 @@ from syrupy.assertion import SnapshotAssertion
 
 from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.k8s.template import (
+    build_manifest_path,
     normalize_domain,
     render_manifest_path,
     render_manifest_template,
@@ -104,6 +105,25 @@ def test_render_manifest_path_kustomize_dir(tmp_path: Path, process_fake: Proces
     )
     rendered = render_manifest_path(k_dir, domain="example.com")
     assert rendered == "host: chat.example.com"
+
+
+@pytest.mark.parametrize("offline", [False, True])
+def test_a_kustomize_build_runs_with_a_private_tmpdir(
+    tmp_path: Path, process_fake: ProcessFake, offline: bool
+) -> None:
+    """kubectl clones each remote base of a kustomization into `TMPDIR`, and a stopped build keeps
+    its clone there (#9775). The build of a kustomization folder gets a private `TMPDIR`, which the
+    process runner removes, also an offline build."""
+    k_dir = tmp_path / "k_pkg"
+    k_dir.mkdir()
+    (k_dir / "kustomization.yaml").write_text("resources: []", encoding="utf-8")
+    process_fake.answer(["kubectl", "kustomize", str(k_dir)], ProcessAnswer(stdout="kind: List"))
+
+    build_manifest_path(k_dir, offline=offline)
+
+    assert [(call.argv, call.private_tmpdir) for call in process_fake.calls] == [
+        (("kubectl", "kustomize", str(k_dir)), True)
+    ]
 
 
 def test_render_manifest_path_kustomize_failure_raises(

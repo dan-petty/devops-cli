@@ -50,7 +50,7 @@ None.
   with no head.
 - Documents: `docs/ROUTINE_TASKS.md` (the push trigger text) and `docs/CLUSTER.md` (**A lost
   run**: after a lost run, the next push gets a new Job only when the old Job is gone).
-- No dependency, manifest or cluster change. The Job size stays `RUNNER_SIZES[0]`.
+- No dependency, manifest or cluster change. The Job size stays `runner_size(ServiceRow.DOCS_AUDIT)`, the row of 3 CPU and 6Gi (#9813).
 
 ## Feasibility
 
@@ -75,9 +75,10 @@ None.
   schedules the weekly run.
 - `WebhookCommit` has no `timestamp` field (`src/devops_cli/models/webhooks.py:133-141`). A
   delete-and-recreate step on a 409 would need that field, so the change does not add it.
-- `RUNNER_SIZES` holds one row, `4` CPU and `16Gi`
-  (`src/devops_cli/roadmap/implement/implement_size.py:59-64`). The issue gives no measurement
-  for a smaller row, so the change keeps `RUNNER_SIZES[0]`.
+- `RUNNER_SIZES` is a ladder of 3 rows, and `runner_size(ServiceRow.DOCS_AUDIT)` gives the docs-audit
+  Job its own row of `3` CPU and `6Gi` from a 7-day measurement (#9813,
+  `src/devops_cli/roadmap/implement/implement_size.py`). The issue gives no other measurement for a
+  smaller row, so the change keeps that row.
 - The live counts in the issue (60 Jobs, 51 devops-cli Jobs, 12 in one hour, 3 parallel) are the
   issue's evidence and are not reproducible offline. The code path that makes a new name for each
   head is confirmed at the cited lines.

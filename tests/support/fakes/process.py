@@ -55,6 +55,8 @@ class ProcessCall:
     new_session: bool = True
     # The names of ambient variables the caller lets the child inherit besides the base set.
     extra_allowed_env: frozenset[str] = frozenset()
+    # Whether the real runner would give the child a `TMPDIR` folder of its own (#9775).
+    private_tmpdir: bool = False
 
 
 @dataclass(frozen=True)
@@ -547,6 +549,7 @@ class ProcessFake:
         stdout: Path | Any = None,
         new_session: bool = True,
         extra_allowed_env: set[str] | list[str] | frozenset[str] | None = None,
+        private_tmpdir: bool = False,
     ) -> ProcessCall:
         """Validate env overrides through `build_subprocess_env`, record the call, and return it."""
         core_process.build_subprocess_env(
@@ -570,6 +573,7 @@ class ProcessFake:
             stdout=stdout,
             new_session=new_session,
             extra_allowed_env=frozenset(extra_allowed_env or ()),
+            private_tmpdir=private_tmpdir,
         )
         self.calls.append(call)
         return call
@@ -609,6 +613,7 @@ class ProcessFake:
             text=kwargs.get("text", True),
             isolate_env=kwargs.get("isolate_env", True),
             extra_allowed_env=kwargs.get("extra_allowed_env"),
+            private_tmpdir=kwargs.get("private_tmpdir", False),
         )
 
         if is_dry_run() and not (local_read or intent in ("read", "local_read")):

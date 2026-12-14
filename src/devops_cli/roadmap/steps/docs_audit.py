@@ -59,7 +59,7 @@ from devops_cli.roadmap.finding_issues import (
     reconcile_finding_issues,
     render_finding_issues_plan,
 )
-from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
+from devops_cli.roadmap.implement.implement_size import runner_size
 from devops_cli.roadmap.intake.intake import CandidateOutcome, NewCandidate
 from devops_cli.roadmap.job_launcher import RunnerUnit
 from devops_cli.roadmap.phases.files import RunFolders, read_output
@@ -209,7 +209,7 @@ def docs_audit_unit(repo: str, *, head: str = "push") -> RunnerUnit:
         repo=ref,
         item=0,
         args=("roadmap", "step", "docs-audit", "--repo", repo, "--confirm"),
-        size=RUNNER_SIZES[0],
+        size=runner_size(ServiceRow.DOCS_AUDIT),
         name=ref.unit_name(ServiceRow.DOCS_AUDIT, head or "push"),
         deadline=7200,
     )

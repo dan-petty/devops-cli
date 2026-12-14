@@ -159,6 +159,9 @@ dev = [
     "commitizen==4.20.1",
     "types-psutil==7.2.2.20261206",
     "pytest-env==1.10.2",
+    # Evaluates the CEL rules of the admission policy `roadmap-service-jobs` in the tests of the
+    # sizes of the runner Jobs (#9813).
+    "cel-python==0.5.0",
 ]
 # The tools of the CI job `Tests & Coverage`, which joins the coverage data of the test shards and
 # checks the floors (#7544). The job installs only this group, and the dev group includes it.

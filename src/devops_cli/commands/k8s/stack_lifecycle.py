@@ -1186,9 +1186,12 @@ def _apply_devops_configmap(
 
 
 def _apply_kustomizations(kustomizations: Sequence[Path], kubectl_ctx: list[str]) -> None:
-    """Apply each kustomization directory with `kubectl apply -k`, in order."""
+    """Apply each kustomization directory with `kubectl apply -k`, in order. kubectl clones each
+    remote base into `TMPDIR`, so each apply gets a private one (#9775)."""
     for kustomization in kustomizations:
-        runtime._run_cmd(["kubectl", "apply", "-k", str(kustomization)] + kubectl_ctx)
+        runtime._run_cmd(
+            ["kubectl", "apply", "-k", str(kustomization)] + kubectl_ctx, private_tmpdir=True
+        )
 
 
 def _warn_about_gpu_placement(env: EnvironmentTree, context: str | None) -> None:
@@ -1310,7 +1313,10 @@ def _delete_post_helm_paths(paths: Sequence[Path], kubectl_ctx: list[str]) -> No
                 continue
             flag = "-f"
         print_info(f"[bold]Deleting {path.name}...[/bold]", prefix=False)
-        runtime._run_cmd(["kubectl", "delete", flag, str(path), "--ignore-not-found"] + kubectl_ctx)
+        runtime._run_cmd(
+            ["kubectl", "delete", flag, str(path), "--ignore-not-found"] + kubectl_ctx,
+            private_tmpdir=flag == "-k",
+        )
 
 
 def _documents(text: str) -> list[dict[str, Any]]:
@@ -2146,6 +2152,7 @@ def _teardown_namespaces(stack: str, k8s_dir: Path, kubectl_ctx: list[str]) -> N
         runtime._run_cmd(
             ["kubectl", "delete", "-k", str(k8s_dir), "--ignore-not-found"] + kubectl_ctx,
             check=False,
+            private_tmpdir=True,
         )
         return
 
@@ -2271,6 +2278,7 @@ def teardown_stack(
         runtime._run_cmd(
             ["kubectl", "delete", flag, manifest_path, "--ignore-not-found"] + kubectl_ctx,
             check=False,
+            private_tmpdir=flag == "-k",
         )
     _delete_product_base(product_base.before_helm, kubectl_ctx)
 
