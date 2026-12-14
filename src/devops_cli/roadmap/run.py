@@ -99,7 +99,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_STAGE_BATCH_KEYS,
     CONST_ROADMAP_URGENT_CHECKED_KEY,
     CONST_ROADMAP_URGENT_PLACED_KEY,
-    CONST_ROADMAP_URGENT_PRIORITIES,
     CONST_ROADMAP_WATCH_LEDGER_FILENAME,
     CONST_SERVICE_CAUSE_UNKNOWN,
     CONST_SERVICE_FAILURES_FILENAME,
@@ -146,13 +145,6 @@ from devops_cli.lang import ERRORS, MESSAGES
 from devops_cli.models.webhooks import WebhookRelease
 
 # `alternatives` imports pydantic_ai too: import it here for the same reason (#2535).
-from devops_cli.roadmap.alternatives import (
-    AlternativesWriter,
-    plan_alternatives,
-    raise_for_failed_checks,
-    record_coverage,
-)
-from devops_cli.roadmap.brain_sync import sync_alternatives_round
 from devops_cli.roadmap.clone_git import default_branch
 from devops_cli.roadmap.failure import FailureClass, failure_class_of, retry_after
 from devops_cli.roadmap.implement.implement import comment_asks_retry
@@ -1100,39 +1092,20 @@ def _run_alternatives_adapter(
     batch: Mapping[tuple[str, str, str], int] | None = None,
     **_: Any,
 ) -> JobOutcome:
-    """Check at most `roadmap.alternatives.first_pass_limit` open items while one has no check, else
-    `roadmap.alternatives.limit` open items, for an open tool that covers them (#2652).
-    A failed check is recorded in its item's job record and the others are written; the
-    job fails, naming the items, only when it tried items and checked none (#2949). A repository
-    the check is off for, such as a private one, costs a visibility read and nothing else. Each
-    check is written when it is done, so a kill of the worker loses at most the check in
-    progress, and a rate limit on a write ends the round with the checks that are written
-    (#4034). The row sends the coverage gauges of the round after the checks, also when it
-    writes nothing (#2950). The deployed paths of the lane's clone name the tools in use (#4661);
-    a call that gives no clone reads the SBOM only. The outcome holds the unchecked items as the
-    queue of the row, and no queue while the check is off (#5470). After the checks, `brain-sync`
-    copies the checks of the listing that the round read into the brain index, with no GitHub
-    request; a store that is down or not configured does not fail the round (#4676). Each item
-    runs in a trace of its own, linked to the row span (#9476). A round with the internal key of a
-    placement in its `batch` is the fast lane of the new P0 and P1 items, and the outcome says
-    whether a check that it wrote, in any round, is of such an item (#9817)."""
-    plan = plan_alternatives(
+    """Submit one `roadmap-alternatives` Workflow for each selected item without waiting (#4573).
+
+    The Service pod makes no model call and writes no alternatives record, verdict block or
+    comment. It keeps the coverage gauges and `brain-sync` over the listing that it read. A round
+    with `CONST_ROADMAP_URGENT_PLACED_KEY` in `batch` selects from the fast lane of new P0 and P1
+    items (#9817)."""
+    from devops_cli.roadmap.alternatives_submit import run_alternatives_round
+
+    result = run_alternatives_round(
         store,
         repo=repo,
-        writer=AlternativesWriter(store, repo),
-        source=clone_path,
-        item_traces=True,
         fast=CONST_ROADMAP_URGENT_PLACED_KEY in (batch or {}),
     )
-    record_coverage(plan)
-    if plan.off_reason:
-        logger.info("The alternatives check of %s is off: %s", repo, plan.off_reason)
-    sync_alternatives_round(store, plan)
-    raise_for_failed_checks(plan)
-    return JobOutcome(
-        queue=plan.queue,
-        checked_urgent=any(c.item.priority in CONST_ROADMAP_URGENT_PRIORITIES for c in plan.checks),
-    )
+    return JobOutcome(queue=result.plan.queue)
 
 
 def _run_metrics_adapter(
@@ -1482,9 +1455,10 @@ MODEL_ROWS: tuple[JobRow, ...] = (
         first_run_due=True,
     ),
 )
-"""The rows that call the model: refine and alternatives (#2652). A stage Job plans in a pod of its
-own, so stage holds no place in `MODEL_ROWS` (#4559). The split row runs only as CronWorkflow
-`roadmap-split`, which starts in `plan` mode, so it holds no place either (#8884)."""
+"""The rows of the model lane: refine and alternatives (#2652; alternatives submits per-item
+Workflows since #4573). A stage Job plans in a pod of its own, so stage holds no place in
+`MODEL_ROWS` (#4559). The split row runs only as CronWorkflow `roadmap-split`, which starts in
+`plan` mode, so it holds no place either (#8884)."""
 
 DEFAULT_DUE_TABLE: tuple[JobRow, ...] = (*NO_MODEL_ROWS, *INTAKE_ROWS, *MODEL_ROWS)
 """Every row, the rows that call no model first: what `devops roadmap run` runs in one round. In

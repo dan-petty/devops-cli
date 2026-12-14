@@ -46,12 +46,12 @@ def _skip_scheduled_run_if_paused(enabled: bool) -> None:
 
 @contextmanager
 def _exit_on_failure(action: str) -> Iterator[None]:
-    """Report a failed read or write as `action` failing, and exit 1."""
+    """Report a failed read or write as `action` failing, and exit with its exit code."""
     try:
         yield
     except DevOpsCLIError as exc:
         print_error(f"{action}: {exc}", safe=True)
-        raise typer.Exit(1) from exc
+        raise typer.Exit(exc.exit_code) from exc
 
 
 def _target(repo: str | None, folder: Path | None = None) -> str:

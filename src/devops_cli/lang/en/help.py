@@ -1506,6 +1506,8 @@ class GHCommandHelp:
     app_token_write: str = (
         "The file that gets the token. The command replaces it, and the new file has mode 0600."
     )
+    app_token_row: str = "Service row whose token permission set to request (--app service only; default: read-only)."
+    app_token_repo: str = "Repository as owner/name to scope the token to (--app service only; default: all repositories)."
     app_suspend: str = (
         "Suspend the Service GitHub App installations using an App JWT from "
         "service.github_app.private_key. Prints the owner and installation ID only."
@@ -1994,6 +1996,11 @@ class RoadmapCommandHelp:
     alternatives_item: str = (
         "Specific issue number to check instead of selecting. Alternatives checks it when it "
         "is open, whoever opened it and whatever its status, even when its check is current."
+    )
+    alternatives_job_item: str = (
+        "Issue number for a cluster alternatives pod. Checks the item only when the round "
+        "selection returns it (with the round limits and no --item override). Without --source, "
+        "makes a temporary depth-1 shallow clone at HEAD to read deployed inventory paths."
     )
     alternatives_limit: str = (
         "Maximum number of items to check in this run (default: roadmap.alternatives.first_pass_limit, 20, "

@@ -105,25 +105,21 @@ class _Plan(SimpleNamespace):
     off_reason: str | None = None
 
 
-def _adapter_with(
-    monkeypatch: pytest.MonkeyPatch, checked_priorities: list[str | None]
-) -> tuple[list[dict[str, Any]], Any]:
+def _adapter_with(monkeypatch: pytest.MonkeyPatch) -> tuple[list[dict[str, Any]], Any]:
+    from devops_cli.roadmap import alternatives_submit
+
     calls: list[dict[str, Any]] = []
 
-    def plan(store: Any, **kwargs: Any) -> _Plan:
+    def submit(store: Any, **kwargs: Any) -> Any:
         calls.append(kwargs)
-        checks = [SimpleNamespace(item=SimpleNamespace(priority=p)) for p in checked_priorities]
-        return _Plan(checks=checks, failures=[], coverage=None)
+        return SimpleNamespace(plan=_Plan(checks=[], failures=[], coverage=None))
 
-    monkeypatch.setattr(run, "plan_alternatives", plan)
-    monkeypatch.setattr(run, "record_coverage", lambda plan: None)
-    monkeypatch.setattr(run, "sync_alternatives_round", lambda store, plan: None)
-    monkeypatch.setattr(run, "raise_for_failed_checks", lambda plan: None)
+    monkeypatch.setattr(alternatives_submit, "run_alternatives_round", submit)
     return calls, run._run_alternatives_adapter
 
 
 def test_a_round_with_the_urgent_key_runs_the_fast_lane(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls, adapter = _adapter_with(monkeypatch, [])
+    calls, adapter = _adapter_with(monkeypatch)
 
     adapter(store=None, repo="example/roadmap", batch={CONST_ROADMAP_URGENT_PLACED_KEY: 1})
     adapter(store=None, repo="example/roadmap", batch={("poll", "", ""): 1})
@@ -131,20 +127,11 @@ def test_a_round_with_the_urgent_key_runs_the_fast_lane(monkeypatch: pytest.Monk
     assert [call["fast"] for call in calls] == [True, False]
 
 
-@pytest.mark.parametrize(
-    ("priorities", "urgent"),
-    [
-        (["P1-High"], True),
-        (["P3-Low", "P0-Critical"], True),
-        (["P2-Medium", None], False),
-        ([], False),
-    ],
-)
-def test_the_outcome_says_that_the_check_of_an_urgent_item_was_written(
-    monkeypatch: pytest.MonkeyPatch, priorities: list[str | None], urgent: bool
+def test_submit_row_returns_checked_urgent_false_without_writing_checks(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _calls, adapter = _adapter_with(monkeypatch, priorities)
+    _calls, adapter = _adapter_with(monkeypatch)
 
     outcome = adapter(store=None, repo="example/roadmap")
 
-    assert outcome.checked_urgent is urgent
+    assert outcome.checked_urgent is False
