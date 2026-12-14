@@ -167,13 +167,20 @@ class SecretPlan:
             if plan.value is not None and plan.state not in BLOCKING_STATES
         }
 
+    def removed_keys(self) -> tuple[str, ...]:
+        """Live keys that this push owns alone and no longer writes, in sorted order."""
+        if self.live is None:
+            return ()
+        return tuple(sorted(self.live.owned_keys - self.data().keys() - self.live.foreign_keys))
+
     def changed(self) -> bool:
         """Whether writing changes an existing Secret's data: a key added, changed or removed."""
         if self.live is None:
             return False
         desired = self.data()
-        removed = self.live.owned_keys - desired.keys() - self.live.foreign_keys
-        return bool(removed) or any(self.live.data.get(k) != v for k, v in desired.items())
+        return bool(self.removed_keys()) or any(
+            self.live.data.get(k) != v for k, v in desired.items()
+        )
 
     def leaked_annotation(self) -> bool:
         """Whether the live Secret carries a client-side apply's copy of its values."""
@@ -784,12 +791,16 @@ def state_label(state: EntryState, *, preview: bool) -> str:
 
 
 def secret_line(plan: SecretPlan, *, preview: bool) -> str:
-    """One output line per Secret: keys with their source and state, and restarts. No value."""
-    keys = ", ".join(
+    """One output line per Secret: keys with their source and state, removed keys, and restarts.
+    No value."""
+    items = [
         f"{entry.entry.key} ({entry.entry.source.label}) "
         f"{state_label(entry.state, preview=preview)}"
         for entry in plan.entries
-    )
+    ]
+    removed_state = "would remove" if preview else "removed"
+    items.extend(f"{key} (no row) {removed_state}" for key in plan.removed_keys())
+    keys = ", ".join(items)
     restarted = ", ".join(plan.restarted) or "none"
     label = "would restart" if preview else "restarted"
     return f"{plan.secret.ref}: {keys}; {label}: {restarted}"
