@@ -268,10 +268,12 @@ def test_the_intake_row_counts_every_candidate_of_its_round(tmp_path: Path) -> N
     assert outcome.queue == 12
 
 
-def test_the_alternatives_queue_is_the_count_of_unchecked_items_or_none() -> None:
-    """A plan with coverage gives its unchecked items; a plan of a check that is off has no
-    coverage and gives no queue."""
-    covered = AlternativesPlan(repo=REPO, coverage=Coverage(unchecked=57, oldest_age=None))
+def test_the_alternatives_queue_is_the_count_of_takeable_unchecked_items_or_none() -> None:
+    """A plan with coverage gives its unchecked items that a round can take, an item in the retry
+    delay not counted (#9817); a plan of a check that is off has no coverage and gives no queue."""
+    covered = AlternativesPlan(
+        repo=REPO, coverage=Coverage(unchecked=57, oldest_age=None, takeable=55)
+    )
     off = AlternativesPlan(repo=REPO, off_reason="no search provider")
 
-    assert (covered.queue, off.queue) == (57, None)
+    assert (covered.queue, off.queue) == (55, None)

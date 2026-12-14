@@ -535,6 +535,15 @@ class InMemoryRoadmapStore(RoadmapStore):
             RepositoryLabel(name=name, color=color, description=description)
         )
 
+    def seed_label_change(
+        self, number: int, label: str, at: datetime, *, actor: str | None = "person"
+    ) -> None:
+        """Record that `actor` set `label` on issue `number` at `at`, as the events of the issue
+        report it (#9817)."""
+        self._roadmap.changes.append(
+            Change(kind=ChangeKind.LABELED, number=number, actor=actor, at=at, label=label)
+        )
+
     def seed_file(self, path: str, text: str, *, ref: str | None = None) -> None:
         """Commit `text` at `path` on `ref`, or on the default branch when `ref` is None."""
         self._roadmap.files[(path, ref)] = text

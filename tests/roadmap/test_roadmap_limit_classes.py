@@ -386,6 +386,14 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
     ),
     # ── Alternatives ──────────────────────────────────────────────────────────────────────
     "CONST_ROADMAP_ALTERNATIVES_MAX_SEARCHES": ("raised", "was 3; web searches of one item"),
+    "CONST_ROADMAP_ALTERNATIVES_FAST_LIMIT": (
+        "kept",
+        "the cost of the fast lane for new P0 and P1 items: 4 items a round at 0.0034 USD each (#9817)",
+    ),
+    "CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS": (
+        "other",
+        "a delay, not a cut: a new item waits for its Priority to settle, 15 of 17 drops come within 10 minutes (#9817)",
+    ),
     "CONST_ROADMAP_ALTERNATIVES_MAX_FACT_READS": (
         "raised",
         "was 6; deps.dev and GitHub reads of one item",

@@ -144,7 +144,12 @@ def serve(
             service_state_dir,
         )
         from devops_cli.server.json_logs import service_log_config
-        from devops_cli.server.service import IdleRepos, create_service_app, rows_lease_of_pod
+        from devops_cli.server.service import (
+            IdleRepos,
+            LaneWaker,
+            create_service_app,
+            rows_lease_of_pod,
+        )
 
         settings = load_settings()
         from devops_cli.server.service import validate_service_mode
@@ -161,7 +166,10 @@ def serve(
         state_dir = service_state_dir()
         idle = IdleRepos()
         failures = FailureLedger()
-        jobs = service_jobs(state_dir, settings.service.lanes, idle.update, failures=failures)
+        waker = LaneWaker()
+        jobs = service_jobs(
+            state_dir, settings.service.lanes, idle.update, failures=failures, waker=waker
+        )
 
         def read_row_state() -> None:
             """Read the ledger of failed rounds, and remove the lane state of the lanes that the
@@ -183,6 +191,7 @@ def serve(
             identity_refused=identity_refused,
             state_dir=state_dir,
             idle=idle,
+            waker=waker,
             rows_lease=rows_lease_of_pod(),
             read_row_state=read_row_state,
             lanes=lane_specs(settings.service.lanes),

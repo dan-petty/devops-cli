@@ -123,7 +123,6 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_INTAKE_REASON_MARKER,
     CONST_ROADMAP_LABELS_PATH,
     CONST_ROADMAP_MODEL_PRIORITIES,
-    CONST_ROADMAP_P0_PRIORITIES,
     CONST_ROADMAP_P0_PRIORITY,
     CONST_ROADMAP_P1_PRIORITY,
     CONST_ROADMAP_P2_PRIORITY,
@@ -132,6 +131,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_SOURCE_AGENT_LABEL,
     CONST_ROADMAP_TRUSTED_AUTHORS,
     CONST_ROADMAP_TYPE_LABEL_PREFIX,
+    CONST_ROADMAP_URGENT_PRIORITIES,
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_INTAKE_EXCERPT_CHARS,
@@ -545,12 +545,12 @@ class PlacementFailure:
 
 @dataclass(frozen=True)
 class IntakeApplied:
-    """What a run wrote: items placed, and the issues it filed. `placed_critical_or_p0` counts
-    the placements with a critical or P0 Priority (#1540, #4042). `failed` names each candidate
+    """What a run wrote: items placed, and the issues it filed. `placed_urgent` counts
+    the placements with a critical, P0 or P1 Priority (#1540, #4042, #9817). `failed` names each candidate
     a failed write made it skip (#1443)."""
 
     placed: int = 0
-    placed_critical_or_p0: int = 0
+    placed_urgent: int = 0
     filed: tuple[int, ...] = ()
     failed: tuple[PlacementFailure, ...] = ()
 
@@ -2022,7 +2022,7 @@ def _apply_decision(
     number = _apply_placement(store, decision, repo=repo, on_filed=on_filed)
     return IntakeApplied(
         placed=1,
-        placed_critical_or_p0=int(decision.priority in CONST_ROADMAP_P0_PRIORITIES),
+        placed_urgent=int(decision.priority in CONST_ROADMAP_URGENT_PRIORITIES),
         filed=() if decision.subject.number else (number,),
     )
 
@@ -2140,7 +2140,7 @@ def _reconcile_changed_candidate(
         written.append(
             IntakeApplied(
                 placed=1,
-                placed_critical_or_p0=int(external_item.priority in CONST_ROADMAP_P0_PRIORITIES),
+                placed_urgent=int(external_item.priority in CONST_ROADMAP_URGENT_PRIORITIES),
                 filed=() if target_num is None else (target_num,),
             )
         )
@@ -2292,7 +2292,7 @@ def apply_intake(
     _apply_title_fixes(store, plan, repo=repo, timing=active_timing, failed=failed)
     return IntakeApplied(
         placed=sum(each.placed for each in written),
-        placed_critical_or_p0=sum(each.placed_critical_or_p0 for each in written),
+        placed_urgent=sum(each.placed_urgent for each in written),
         filed=tuple(number for each in written for number in each.filed) + tuple(extra_filed),
         failed=tuple(failed),
     )
