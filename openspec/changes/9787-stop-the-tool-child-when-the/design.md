@@ -1,0 +1,112 @@
+# Design
+
+## Context
+
+See `proposal.md` for the problem. The current path has four parts:
+
+- `SubprocessDispatcher.dispatch` (`src/devops_cli/ai/mcp/dispatcher.py:128`) waits for a slot, computes the remaining time and calls `_run_child`.
+- `_run_child` (`src/devops_cli/ai/mcp/dispatcher.py:181`) calls `run_subprocess` (`src/devops_cli/ai/mcp/dispatcher.py:191`).
+- `DefaultProcessRunner.run` (`src/devops_cli/core/process.py:1342`) calls `_run_child` (`src/devops_cli/core/process.py:760`), which waits in one `child.communicate(input, timeout=timeout)` call (`src/devops_cli/core/process.py:783`). A timeout or another error stops the tree through `_stop_tree` (`src/devops_cli/core/process.py:864`).
+- `build_http_app` (`src/devops_cli/ai/mcp/remote.py:202`) sets `json_response=True` and `stateless_http=True` (`src/devops_cli/ai/mcp/remote.py:213-214`). The MCP SDK page records that either option switches cancellation off.
+
+The installed SDKs are fastmcp 4.2.5, mcp 2.3.0 and anyio 4.16.0. A probe showed that a cancelled FastMCP `Client.call_tool` makes `anyio.from_thread.check_cancelled()` raise in the sync tool's worker thread and the tool stops. The same probe in a plain thread raises `NoEventLoopError`, a subclass of `RuntimeError`.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- A stopped tool call stops its child tree and frees its slot before the tool timeout.
+- A normal call keeps its exit code and combined output.
+- A timeout keeps its stop and its slot release.
+- A dispatch whose slot wait leaves no time starts no child.
+- The streamable-http role endpoints keep the SDK cancellation active and keep per-client isolation.
+- The stdio and SSE starts are testable without a patch of an SDK method.
+
+**Non-Goals:**
+
+- No check of the socket or the HTTP connection. The SDK already gives the cancellation signal.
+- No async rewrite of the process runner. ADR 0051 keeps `ProcessRunner` as the one child-stop seam.
+- No change to the tool timeouts, the slot counts or the pod stop grace.
+- No new dependency.
+
+## Decisions
+
+### Poll the SDK cancellation probe in `ProcessRunner`
+
+Add a keyword-only `cancel_probe: Callable[[], None] | None = None` to `ProcessRunner.run`, `DefaultProcessRunner.run`, `run_subprocess` and `_run_child`. When the probe is None, keep the one `communicate` call. When it is set, wait in slices of `0.1 s`:
+
+1. Read the deadline with `clock.monotonic()` (the module seam, not `time.monotonic`).
+2. Call `child.communicate(input if first else None, timeout=slice)`. Pass the input only on the first call; `Popen.communicate` raises `ValueError` when a later call sends non-empty input. Python 3.15 resumes the input from `Popen._input_offset`; a probe with a child that read stdin after two slice timeouts returned the full output.
+3. On `subprocess.TimeoutExpired`, call the probe. When the probe raises, the existing `except BaseException` handler calls `_stop_tree` and re-raises.
+4. When the deadline passes, re-raise the `TimeoutExpired`.
+
+`0.1 s` gives a stopped child at most 0.1 s of extra run time before the stop starts. A test proves the slot with a second dispatch whose timeout is 5 s; it does not assert elapsed wall-clock time, because the repository refuses an elapsed upper bound in a test.
+
+### The default probe belongs to the dispatcher
+
+`src/devops_cli/ai/mcp/dispatcher.py` defines the default probe:
+
+```
+def _check_cancelled() -> None:
+    from anyio.from_thread import check_cancelled
+    try:
+        check_cancelled()
+    except RuntimeError:
+        return
+```
+
+`NoEventLoopError` is a `RuntimeError` (`anyio/_core/_exceptions.py:137`), so a dispatch from a plain thread runs its child. The process runner stays independent of anyio and of the MCP SDK.
+
+### The dispatcher passes the probe and returns 124 when no time is left
+
+`SubprocessDispatcher._run_child` passes `cancel_probe=_check_cancelled`. The `finally` of `dispatch` (`src/devops_cli/ai/mcp/dispatcher.py:178-179`) releases the slot after a cancellation, a timeout or a normal result. When the slot wait ends and `remaining <= 0`, `dispatch` logs the no-slot warning and returns exit code 124 with the no-slot text; it starts no child.
+
+`tests/ai/mcp/test_dispatcher_cancellation.py` installs a small `ProcessRunner` fake with `set_process_runner`. Its `run` records the request, calls `cancel_probe` and raises the probe's error. The test does not start a real child; `tests/core/test_process_cancellation.py` proves the real child stop. The test floor calls `reset_process_runner` at teardown.
+
+### Turn both streamable-http options off
+
+Set `json_response=False` and `stateless_http=False` at `src/devops_cli/ai/mcp/remote.py:213-214`. The SDK page says `json_response=True` on a modern connection and `stateless_http=True` on a legacy connection switch cancellation off. The installed server answered `initialize` with protocol `2025-11-25`, so both are needed. The docstring of `build_http_app` changes from "stateless and answers in JSON" to "one session for each client and answers in an event stream".
+
+### The HTTP test opens a session and parses the event stream
+
+With `stateless_http=False`, a bare `tools/list` POST answers 400 `Missing session ID` (probe output). The test helper:
+
+1. Sends `initialize` to `/<role>/mcp` and reads `Mcp-Session-Id` from the answer.
+2. Sends `notifications/initialized` with that header.
+3. Sends each later request with the header and reads the `data:` line of the `text/event-stream` answer.
+
+The probe returned 25 planning tools from the `data:` line. The existing tool list and tool call assertions stay. The wrong-token test still gets 401 before any session, and the health route stays plain JSON.
+
+### The stdio and SSE starts use a runner seam
+
+Add to `src/devops_cli/ai/mcp/server.py`:
+
+- `FastMCPRunner` protocol with `run(transport: str, **options: Any) -> None`.
+- `RealFastMCPRunner`, which calls `mcp.run(transport=transport, **options)`.
+- `get_fastmcp_runner()`, `install_fastmcp_runner(runner)` and `remove_fastmcp_runner()`.
+
+`run_mcp_server` calls `get_fastmcp_runner().run(transport="sse", host=host, port=port)` and `.run(transport="stdio", show_banner=False)`. Add `remove_fastmcp_runner` to the `devops_cli.ai.mcp.server` reset tuple in `tests/conftest.py`. The test installs a fake runner; it patches no `fastmcp.FastMCP.run` method.
+
+### The failed-child test uses a 1 s timeout
+
+`ProcessFake` reads `timeout=0` as no limit (`tests/support/fakes/process.py:627`), but the real `communicate(timeout=0)` raises `TimeoutExpired` at once. The failed-child test (`tests/ai/mcp/test_mcp_dispatcher.py:180`) and its `mcp-dispatch` scenario use `timeout=1`. The no-slot test keeps `timeout=0`, because it checks the wait and starts no child.
+
+## Rejected alternatives
+
+- **Check the socket for a disconnect.** The issue body rejects a socket check. The SDK cancels the handler and gives a plain `def` tool `anyio.from_thread.check_cancelled()` (`https://py.sdk.modelcontextprotocol.io/handlers/cancellation`). A socket check also misses a stdio call.
+- **Kill the child in `dispatcher.py`.** ADR 0051 keeps `ProcessRunner` as the one child-stop seam (`docs/adr/0051-open-tools-own-child-stops-retries-subtasks-deadlines.md:52`), and a pre-commit rule refuses a `subprocess` call in `src/` outside `core/process.py`. The timeout stop already lives there (`src/devops_cli/core/process.py:783`).
+- **Keep `json_response=True` or `stateless_http=True` and wait for the timeout.** The child keeps its slot for the whole 300 s timeout, and two stopped `gh_issue_triage` calls fill both slots.
+- **Turn only `json_response` off.** The installed server negotiated a legacy protocol, and the SDK page says `stateless_http=True` switches cancellation off on a legacy connection.
+- **Return exit code 124 to the client on a cancellation.** The client has left; the call is cancelled, not timed out. The dispatch re-raises.
+- **Patch `fastmcp.FastMCP.run` in the stdio test.** The patch depends on an SDK method that a version bump can change, and it cannot see the start options. `get_fastmcp_runner()` follows the `get_server_starter()` seam (`src/devops_cli/server/start.py:86`).
+
+## Risks / Trade-offs
+
+- **Stateful sessions hold memory.** FastMCP's default `session_idle_timeout="auto"` expires an idle session after 1800 s (`fastmcp/server/http.py:646`). The pod's 330 s stop grace covers a call in flight. A client that holds a GET event stream open can delay shutdown; the post-merge check reads the pod after a stopped call.
+- **The polling loop wakes 10 times a second per running call.** A `gh_issue_triage` call takes about 150 s, so this is about 1500 wakeups against a process that waits on a pipe. The cost is small.
+- **`communicate` retry depends on Python's input offset.** Python 3.15 resumes a partial input write on a later call; a probe with stdin confirmed the full output. A future Python that changes this would fail the process test.
+- **A bare HTTP request now gets 400.** A client that sent no `initialize` worked under `stateless_http=True` and does not work now. Open WebUI initializes an MCP session, and the test helper shows the protocol.
+
+## Open Questions
+
+- **How many sessions does Open WebUI keep?** The server logs each new session and expires an idle one after 1800 s. The post-merge check counts the session log lines over one hour and files a follow-up issue if the count grows without bound.
