@@ -47,3 +47,4 @@ The personal account owns GitHub App `devops-cli-service`, which roadmap jobs an
 - 2026-12-12: Fact out of date: the pages-health step mints only `CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS`. This set adds `pages: read` for a private repository and holds `pull_requests: read` for the intake duplicate check (#8889).
 - 2026-12-12: Fact out of date: CronJob roadmap-incident mints the Service set and the metrics set, not a minimum set of its own (#9469).
 - 2026-12-14: Fact out of date: the docs-audit step mints only `row_token_permissions(ServiceRow.DOCS_AUDIT)` and `CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS` (#9536).
+- 2026-12-14: Fact out of date: the Service metrics set has no `repository_hooks: read` (#7038).

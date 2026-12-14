@@ -363,8 +363,8 @@ serverFiles:
               severity: warning
             annotations:
               summary: 'The roadmap Service rejected {{ printf "%.0f" $value }} webhook deliveries in the last 15 minutes'
-              description: "The webhook route of the roadmap Service rejected more than 20 deliveries in 15 minutes: a hook whose secret is wrong, or forged deliveries. Check the last response of each hook (docs/CLUSTER.md, Roadmap service)."
-          # GitHub's record of the deliveries of the hooks (#5017). A refusal at the Cloudflare
+              description: "The webhook route of the roadmap Service rejected more than 20 deliveries in 15 minutes: an App webhook secret mismatch, or forged deliveries. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
+          # GitHub's record of the App webhook deliveries (#5017, #4417, #7038). A refusal at the Cloudflare
           # edge answers before Traefik and the route, so the counter above cannot see it. The
           # metrics row of the Service sets the gauge, by repo and code, to the deliveries with no
           # 2xx answer since its last read, and at least in the last 15 minutes, each time it runs
@@ -376,7 +376,7 @@ serverFiles:
               severity: warning
             annotations:
               summary: 'GitHub could not deliver {{ printf "%.0f" $value }} webhook deliveries of {{ $labels.repo }} since the last read'
-              description: "More than 5 deliveries of the hooks of {{ $labels.repo }} got no 2xx answer since the last read of the metrics row, as GitHub records them. GitHub does not send a failed delivery again. A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Read the failed deliveries of each hook (docs/CLUSTER.md, Roadmap service)."
+              description: "More than 5 App webhook deliveries of {{ $labels.repo }} got no 2xx answer since the last read of the metrics row, as GitHub records them. The redeliver row retries failed App deliveries (#4560). A 403 with the header Server: cloudflare comes from the Cloudflare edge, which RoadmapServiceWebhooksRejected cannot see. Check Advanced > Recent Deliveries in the GitHub App settings (docs/CLUSTER.md, Roadmap service)."
           # Missing subscribed events on the GitHub App or a stopped /metrics scrape (#8441).
           # The route initializes each event/outcome label set at zero (#3495), so increase()
           # catches a flat zero series while preserving pre-restart increases across resets, and

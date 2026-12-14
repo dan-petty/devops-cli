@@ -60,7 +60,6 @@ _SERVICE_PERMISSIONS = {
     "issues": "write",
     "metadata": "read",
     "pull_requests": "write",
-    "repository_hooks": "read",
     "workflows": "write",
 }
 # What a token of the round asks for: each read of the drift check, and the writes of the labels,

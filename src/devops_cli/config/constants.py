@@ -1743,9 +1743,8 @@ CONST_GITHUB_APP_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
 # a runner Job reads them, so the token of a Job, which names one repository, does not ask for
 # them (#5058).
 CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS: Final[dict[str, str]] = {
-    # The deliveries of the hooks of each repository (#5017).
-    "repository_hooks": "read",
-    # The traffic endpoints of each repository (#4757).
+    # The traffic endpoints of each repository (#4757). App webhook deliveries use the App JWT
+    # (#4417, #7038), so no installation token asks for repository_hooks.
     "administration": "read",
 }
 # A read set for an App token that must change nothing on GitHub, such as the reader App of the
