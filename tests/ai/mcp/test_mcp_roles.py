@@ -376,6 +376,7 @@ def test_the_stdio_server_keeps_the_options_that_a_role_endpoint_leaves_out() ->
     assert (
         "repo" in issue_view["required"],
         "pod" in logs.get("required", []),
-        _LOGQL_OPTIONS | {"follow"} <= set(logs["properties"]),
+        _LOGQL_OPTIONS <= set(logs["properties"]),
     ) == (False, False, True)
+    assert "follow" not in logs["properties"]
     assert _TOOLS_THE_POD_CANNOT_SERVE <= set(stdio)

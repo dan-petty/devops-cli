@@ -224,12 +224,16 @@ def test_no_tool_text_names_a_flag_that_the_tool_does_not_publish() -> None:
 
     The text of a tool is the help text of its command. A person reads the flag at the command
     line, but a model that reads it calls a parameter that the schema lacks, and the call fails
-    (#2704).
+    (#2704). A flag that `_GLOBALLY_DENIED_PARAM_NAMES` denies is left out on purpose, for
+    every tool, so the test skips it.
     """
     import asyncio
     import re
 
-    from devops_cli.ai.mcp.generator import resolve_click_command
+    from devops_cli.ai.mcp.generator import (
+        _GLOBALLY_DENIED_PARAM_NAMES,
+        resolve_click_command,
+    )
     from devops_cli.ai.mcp.server import mcp
     from devops_cli.config.constants import CONST_MCP_EXPOSURE_TABLE
 
@@ -253,7 +257,9 @@ def test_no_tool_text_names_a_flag_that_the_tool_does_not_publish() -> None:
         ]
         for flag in set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", " ".join(texts))):
             name = flags_by_name[tool.name].get(flag)
-            if name is not None and name not in published:
+            if name is None or name in _GLOBALLY_DENIED_PARAM_NAMES:
+                continue
+            if name not in published:
                 unpublished.append(f"{tool.name}: {flag}")
     assert unpublished == []
 

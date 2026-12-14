@@ -544,7 +544,6 @@ LOGS_TOOL_PARAMETERS = [
     "query",
     "container",
     "namespace",
-    "follow",
     "tail",
     "limit",
     "since",

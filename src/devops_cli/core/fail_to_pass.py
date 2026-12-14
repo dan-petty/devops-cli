@@ -4,9 +4,11 @@
 modified `tests/**/test_*.py` files, checks out
 the base tree as a detached git worktree in a temporary directory (#2197) with the head's `tests/`
 overlaid, and runs those test files with the current pytest (`-n 0`, `-p no:cacheprovider`,
-`--continue-on-collection-errors`, `--junitxml`), so a test file that cannot be collected on base
-is reported as errored and the others still run. The run keeps the `addopts` of the tree, so a
-test that reads them passes as in a normal run, and `-n 0` stops only their xdist workers (#5599).
+`--continue-on-collection-errors`, `-o junit_family=legacy`, `--junitxml`), so a test file that
+cannot be collected on base is reported as errored and the others still run. The run keeps the
+`addopts` of the tree, so a test that reads them passes as in a normal run, and `-n 0` stops only
+their xdist workers (#5599). The `legacy` family of the report holds the property of a test that
+records one, so a test that uses `record_property` passes as in a normal run (#9786).
 A test that fails on base proves a change of code, so only a fix that changes source code
 (`is_source_code`: a `.py` file under `src/` outside the knowledge base, whose syntax tree
 differs from the merge base) needs one. A change of comments or layout leaves the tree as it is, so

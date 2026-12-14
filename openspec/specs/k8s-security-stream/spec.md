@@ -56,13 +56,11 @@ The help of `--duration` SHALL state that the option applies only with `--follow
 - **WHEN** the `cli` fixture runs `k8s security-stream` and the read raises `KubernetesLoggingError`
 - **THEN** the exit code is 1 and the output holds the message of the error
 
-### Requirement: The MCP tool bounds the duration of security-stream
-The MCP tool `k8s_security_stream` SHALL refuse a `duration` above 30 before the command runs, and its published schema SHALL give `duration` the bounds 1 to 30. The CLI bound SHALL stay 1 to 3600.
+### Requirement: The CLI bounds the duration of security-stream
 
-#### Scenario: A duration of 31 is refused
-- **WHEN** the MCP client calls `k8s_security_stream` with `{"duration": 31}`
-- **THEN** the first entry of the refusal names the parameter `duration` and the kind `OUT_OF_RANGE`, and no command runs
+The CLI bound of `--duration` of `devops k8s security-stream` SHALL be 1 to 3600. The MCP tool `k8s_security_stream` SHALL publish no `duration` (see the capability `mcp-generated-tool-options`).
 
 #### Scenario: The CLI keeps its own bound
+
 - **WHEN** the `cli` fixture runs `k8s security-stream --duration 31 --simulate`
-- **THEN** the exit code is 0, because the bound of the tool is not the bound of the command
+- **THEN** the exit code is 0, because the CLI bound is 1 to 3600

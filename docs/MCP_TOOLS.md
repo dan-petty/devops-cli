@@ -576,8 +576,6 @@ when the status cannot be read, a tag names another digest, or a registry gives 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | `string` | Yes | - | Application name. |
-| `watch` | `boolean` | No | `False` | Watch application status changes live. |
-| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `argo_cd_applications_list`
@@ -595,8 +593,6 @@ refresh reads again.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `watch` | `boolean` | No | `False` | Watch application status changes live. |
-| `interval` | `number` | No | `3.0` | Auto-refresh polling interval in seconds. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `argo_cd_fleet_sync`
@@ -1406,7 +1402,6 @@ Stream pod logs or execute LogQL queries across cluster log streams.
 | `query` | `string` | No | - | LogQL query expression |
 | `container` | `string` | No | - | Specific container name within the pod. |
 | `namespace` | `string` | No | - | Kubernetes namespace. |
-| `follow` | `boolean` | No | `False` | Follow stream or log output in real time. |
 | `tail` | `integer` | No | `100` | Number of recent lines to display. |
 | `limit` | `integer` | No | `100` | Max lines for LogQL query |
 | `since` | `string` | No | `1h` | Time range for LogQL query |
@@ -1440,9 +1435,7 @@ Stream runtime security anomaly events from Kubernetes Falco eBPF probes.
 | `namespace` | `string` | No | `falco` | Kubernetes namespace. |
 | `label` | `string` | No | `app.kubernetes.io/name=falco` | Kubernetes label selector filter (e.g. app=frontend). |
 | `severity` | `string` | No | - | Minimum severity filter threshold (Notice, Warning, Error, Critical). |
-| `duration` | `integer` | No | `30` | Observation window in seconds. It applies only with --follow. |
 | `tail` | `integer` | No | `100` | Number of log lines to read per pod. It applies only without --follow. |
-| `follow` | `boolean` | No | `False` | Wait the window, then read the lines of the window once. Without --follow the command reads the last --tail lines at once. |
 | `simulate` | `boolean` | No | `False` | Generate simulated kernel eBPF security anomalies for testing. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 | `json_output` | `boolean` | No | `False` | Output findings or metrics as JSON. |
@@ -1997,8 +1990,6 @@ Review source files directly (no git required).
 | `no_cache` | `boolean` | No | `False` | Bypass LLM response cache and force fresh inference. |
 | `force` | `boolean` | No | `False` | Force fresh review execution without cache. |
 | `append_cache` | `boolean` | No | `False` | Append cached response to the LLM prompt as context instead of using it directly as the final response. |
-| `watch` | `boolean` | No | `False` | Continuously watch target paths for changes and review only the changed files. |
-| `debounce_ms` | `integer` | No | `500` | Debounce window in milliseconds for filesystem watcher. |
 | `concurrency` | `integer` | No | - | Max concurrent workers for parallel review. Through the gateway it is capped at the gateway's backend slots. |
 | `parallel` | `boolean` | No | `True` | Execute multi-file review stages concurrently. |
 | `logfire` | `boolean` | No | - | Turn the local Logfire SDK on or off for the agent spans. Its spans go to the collector, never to Logfire's cloud. |

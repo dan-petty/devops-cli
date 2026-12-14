@@ -678,6 +678,39 @@ def test_a_test_that_reads_addopts_passes_in_the_replay_and_starts_no_workers(
     ]
 
 
+# A test that records a property in the JUnit report, as
+# `tests/ai/mcp/test_mcp_tool_schemas.py` does to report how many numeric parameters publish a
+# bound (#9786).
+_RECORDS_A_PROPERTY = """\
+def test_records_a_property(record_property):
+    record_property("numeric_parameters_with_a_published_bound", "3/4")
+"""
+
+
+def test_a_test_that_records_a_property_passes_in_the_replay(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The replay writes its JUnit report in a family that `record_property` supports (#9786).
+
+    The suite turns every warning into an error, and pytest warns that `record_property` records
+    into no `xunit2` report. A test that passes in a normal run then errors at setup in the replay,
+    on base and on the head, and the gate refuses the fix for a test that it does not change.
+    """
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    pytester.makepyprojecttoml(
+        '[tool.pytest.ini_options]\naddopts = "-p xdist -n 2"\nfilterwarnings = ["error"]\n'
+    )
+    pytester.makepyfile(test_records=_RECORDS_A_PROPERTY)
+    argv = pytest_replay_argv(pytester.path / "junit.xml", ["test_records.py"])
+
+    pytester.runpytest(*argv[argv.index("pytest") + 1 :])
+
+    report = parse_junit_xml((pytester.path / "junit.xml").read_text(encoding="utf-8"))
+    assert [(case.test_id, case.status) for case in report] == [
+        ("test_records::test_records_a_property", "passed")
+    ]
+
+
 def test_the_replay_leaves_no_worktree_behind(
     tmp_path: Path, replay_state: _FailToPassState
 ) -> None:

@@ -75,7 +75,6 @@ async def test_a_coerced_argument_is_refused_before_the_handler_runs(
         ("review_pr", {"number": "7"}, "number", "TYPE_MISMATCH"),
         ("review_pr", {"number": 7.0}, "number", "TYPE_MISMATCH"),
         ("roadmap_intake", {"filed_by": "everything"}, "filed_by", "INVALID_CHOICE"),
-        ("k8s_security_stream", {"duration": 31}, "duration", "OUT_OF_RANGE"),
     ],
 )
 async def test_each_violation_is_numbered_with_its_parameter_and_kind(
@@ -84,6 +83,30 @@ async def test_each_violation_is_numbered_with_its_parameter_and_kind(
     """The envelope says which parameter broke which rule, one numbered entry each."""
     _, reply = await call_tool(tool, arguments)
     assert f"1. Parameter: `{parameter}`\n   Kind: {kind}\n" in reply
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("argo_cd_applications_list", {"watch": True}),
+        ("k8s_logs", {"follow": True}),
+        ("k8s_security_stream", {"duration": 5}),
+    ],
+)
+async def test_a_long_running_option_is_refused_before_the_dispatcher_runs(
+    tool, arguments, handler_runner
+) -> None:
+    """`watch` and `follow` run until a person stops the command, so no tool publishes them.
+
+    A call that set one held the client until the tool timeout and then failed (#9786). The
+    option that acts only with a denied option is refused the same way.
+    """
+    is_error, reply = await call_tool(tool, arguments)
+    assert (is_error, "Kind: HALLUCINATED_PARAM" in reply, handler_runner.call_count) == (
+        True,
+        True,
+        0,
+    )
 
 
 async def test_a_parameter_that_breaks_two_keywords_is_listed_once(handler_runner) -> None:

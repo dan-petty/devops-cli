@@ -23,6 +23,7 @@ def test_mcp_tool_schema_and_argv_parsing(
 ) -> None:
     """Walk exposure table, assert schema properties match Click parameters and argv parses."""
     from devops_cli.ai.mcp.generator import (
+        _GLOBALLY_DENIED_PARAM_NAMES,
         _IGNORED_PARAM_NAMES,
         _JSON_PARAM_NAMES,
         _PATH_PARAM_RESTRICTIONS,
@@ -41,6 +42,7 @@ def test_mcp_tool_schema_and_argv_parsing(
         p.name
         for p in click_cmd.params
         if p.name not in _IGNORED_PARAM_NAMES
+        and p.name not in _GLOBALLY_DENIED_PARAM_NAMES
         and not (format_json and p.name in _JSON_PARAM_NAMES)
         and (not restrictions or p.name not in restrictions.get("denied", ()))
         and (not restrictions or p.name in restrictions.get("allowed", {p.name}))
@@ -106,6 +108,29 @@ def test_a_denied_option_leaves_the_tool_schema(monkeypatch: pytest.MonkeyPatch)
     assert ("env" in {p.name for p in with_env}, "env" in {p.name for p in without_env}) == (
         True,
         False,
+    )
+
+
+@pytest.mark.parametrize("name", ["watch", "follow"])
+def test_a_globally_denied_option_leaves_every_tool_schema(name: str) -> None:
+    """`watch` and `follow` never run to an end, so the generator skips each of them (#9786)."""
+    import click
+
+    from devops_cli.ai.mcp import generator
+
+    command = click.Command(
+        "probe",
+        params=[
+            click.Option(["--watch"], is_flag=True),
+            click.Option(["--follow"], is_flag=True),
+            click.Option(["--keep"], is_flag=True),
+        ],
+    )
+    parameters, _ = generator._introspect_command_parameters(command, False, ())
+
+    assert (name in {p.name for p in parameters}, "keep" in {p.name for p in parameters}) == (
+        False,
+        True,
     )
 
 
