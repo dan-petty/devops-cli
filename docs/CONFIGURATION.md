@@ -564,6 +564,7 @@ In-cluster webhook receiver and background job runner settings.
 | Option | Type | Default | Environment Variable | Description |
 |---|---|---|---|---|
 | `repos` | `list` | `[]` | `DEVOPS_CLI_SERVICE_REPOS` | Target repository list for service mode |
+| `preview` | `bool` | `False` | `DEVOPS_CLI_SERVICE_PREVIEW` | Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks |
 | `github_app.app_id` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID` | ID of the GitHub App that the roadmap Service and the cluster jobs act as (Bounds: > 0) |
 | `github_app.installation_ids` | `dict` | `{}` | `DEVOPS_CLI_SERVICE_GITHUB_APP_INSTALLATION_IDS` | Map from GitHub owner login (case-insensitive) to the App's installation ID on that account |
 | `github_app.slug` | `Union` | - | `DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG` | Slug of the GitHub App; its bot's login is `<slug>[bot]` |

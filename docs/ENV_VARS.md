@@ -361,6 +361,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_SERVICE_MODEL_CALL_SLOT_TIMEOUT_SECONDS` | `service.model_call_slot_timeout_seconds` | No | The longest a model call waits in the Service for a slot of its tier; a longer wait fails the call |
 | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_IDLE_SECONDS` | `service.poll_interval_idle_seconds` | No | Polling interval for a repository with no open issues and no open pull requests, in seconds; a webhook starts its update at once |
 | `DEVOPS_CLI_SERVICE_POLL_INTERVAL_SECONDS` | `service.poll_interval_seconds` | No | Periodic polling interval for service mode in seconds |
+| `DEVOPS_CLI_SERVICE_PREVIEW` | `service.preview` | No | Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks |
 | `DEVOPS_CLI_SERVICE_REPOS` | `service.repos` | No | Target repository list for service mode |
 | `DEVOPS_CLI_SERVICE_WEBHOOK_URL` | `service.webhook_url` | No | Public URL of the Service's GitHub App webhook route, which onboarding compares with GET /app/hook/config |
 | `DEVOPS_CLI_SSH_KEY_DIR` | `ssh.key_dir` | No | Directory for SSH key pairs |
