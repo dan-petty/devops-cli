@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.352.1](https://github.com/dan-petty/devops-cli/compare/v0.352.0...v0.352.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **roadmap:** give the project review child its parent's credentials ([#9960](https://github.com/dan-petty/devops-cli/issues/9960)) ([96044cc](https://github.com/dan-petty/devops-cli/commit/96044cce1e62812c7538347bec4081bbb7f4119c)), closes [#9956](https://github.com/dan-petty/devops-cli/issues/9956)
+
 ## [0.352.0](https://github.com/dan-petty/devops-cli/compare/v0.351.0...v0.352.0) (2026-12-14)
 
 
