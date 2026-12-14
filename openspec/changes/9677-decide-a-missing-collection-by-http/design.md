@@ -16,7 +16,7 @@ The change replaces the text test of `get_collection_info`, `delete_collection` 
 
 ### A delete that the store refuses raises
 
-`delete_collection` gives `True` for a 404, because the collection is not there, and raises `QdrantClientError` for each other failure. Today a 500 whose body holds "404" gives `True`, and `devops ai rag clear` (`clear_cmd` in `src/devops_cli/commands/rag.py`) prints "cleared" for a collection that the store still holds. After the change that command fails with the error of the store and exits with its status.
+`delete_collection` gives `True` for a 404, because the collection is not there, and raises `QdrantClientError` for each other failure. Today a 500 whose body holds "404" gives `True`, and `devops ai rag clear` (`clear_cmd` in `src/devops_cli/commands/rag.py`) prints "Cleared collection: {coll}" for a collection that the store still holds. After the change that command fails with the error of the store and exits with its status.
 
 ### The local mode keeps its own answer for a delete
 
