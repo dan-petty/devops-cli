@@ -94,6 +94,7 @@ ROADMAP_SERVICE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_service_te
 DEVOPS_CLI_METRIC_SERIES_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "devops_cli_metric_series_over_budget.yaml"
 )
+ROADMAP_START_GATE_RULE_TESTS = FIXTURES / "prometheus_rules" / "roadmap_start_gate_tests.yaml"
 ROADMAP_SERVICE_RECORDING_RULE_TESTS = (
     FIXTURES / "prometheus_rules" / "roadmap_service_recording_tests.yaml"
 )
@@ -169,6 +170,7 @@ ROADMAP_JOB_GRADES_GROUP = "roadmap-job-grades"
 ROADMAP_SERVICE_GROUP_TESTS = (
     (ROADMAP_SERVICE_GROUP, ROADMAP_SERVICE_RULE_TESTS),
     (ROADMAP_SERVICE_GROUP, DEVOPS_CLI_METRIC_SERIES_RULE_TESTS),
+    (ROADMAP_SERVICE_GROUP, ROADMAP_START_GATE_RULE_TESTS),
     (ROADMAP_SERVICE_RECORDING_GROUP, ROADMAP_SERVICE_RECORDING_RULE_TESTS),
     (ROADMAP_SERVICE_WEBHOOKS_GROUP, ROADMAP_SERVICE_WEBHOOKS_RULE_TESTS),
     (ROADMAP_SERVICE_ACTIVITY_GROUP, ROADMAP_SERVICE_ACTIVITY_RULE_TESTS),
@@ -286,6 +288,7 @@ SERVED_SERIES = frozenset(
         "kube_deployment_status_replicas_available",
         "kube_deployment_status_replicas_unavailable",
         "kube_pod_container_status_restarts_total",
+        "kube_pod_status_ready",
         # The memory limit and the working set of the roadmap Service's container (#4116).
         "kube_pod_container_resource_limits",
         "container_memory_working_set_bytes",
