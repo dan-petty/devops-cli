@@ -277,11 +277,16 @@ class SigtermExport:
         global _STOP_RUNNING
         if _STOP_RUNNING:
             return
-        _STOP_RUNNING = True
         # A Ctrl+C would end the stop before the SIGKILL and the removal of the folders, or skip
         # the default action and the reset of the guard, so each later SIGTERM did nothing. The stop
-        # holds SIGINT, and sends a held one again only when the process lives on.
-        hold = SigintHold.start()
+        # holds SIGINT, and sends a held one again only when the process lives on. A Ctrl+C before
+        # the hold is in place leaves no guard set.
+        try:
+            _STOP_RUNNING = True
+            hold = SigintHold.start()
+        except BaseException:
+            _STOP_RUNNING = False
+            raise
         start = time.monotonic()
         export: threading.Thread | None = None
         try:
@@ -342,8 +347,11 @@ def install_sigterm_export() -> None:
 
 
 def uninstall_sigterm_export() -> None:
-    """Set back the handler that `install_sigterm_export` replaced, when its handler is in place."""
+    """Set back the handler that `install_sigterm_export` replaced, when its handler is in place,
+    and clear the guard of a stop that a fault left set."""
+    global _STOP_RUNNING
     _reset_sigterm_deferral()
+    _STOP_RUNNING = False
     if threading.current_thread() is not threading.main_thread():
         return
     current = signal.getsignal(signal.SIGTERM)

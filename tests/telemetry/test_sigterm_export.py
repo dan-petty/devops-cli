@@ -429,11 +429,13 @@ def test_a_sigint_during_the_export_wait_still_ends_the_stop_and_resets_the_guar
     handler = SigtermExport(previous=signal.SIG_DFL)
     try:
         interrupter.start()
-        try:
-            handler(signal.SIGTERM, None)
-        except KeyboardInterrupt as error:
-            interrupted.append(error)
-        handler(signal.SIGTERM, None)
+        # A SIGINT that comes after the hold, on a slow host, fails the test and does not stop
+        # the pytest session.
+        for _call in range(2):
+            try:
+                handler(signal.SIGTERM, None)
+            except KeyboardInterrupt as error:
+                interrupted.append(error)
     finally:
         release.set()
         interrupter.join(THREAD_HANDOFF_BOUND_SECONDS)

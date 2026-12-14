@@ -21,7 +21,8 @@
 
 ## Impact
 
-- A Ctrl+C during a SIGTERM stop waits for the end of the stop, at most the 6 s grace and the 5 s export wait. SIGKILL still ends the process at once.
+- A Ctrl+C during a SIGTERM stop waits for the end of the stop: the longer of the 5 s export wait and the 6 s grace with the SIGKILL and the removal of the folders. Both count from the start of the stop. SIGKILL still ends the process at once.
+- `uninstall_sigterm_export` also clears the guard, so a fault that left it set does not reach the next test.
 - The change fits one pull request.
 
 ## Feasibility
