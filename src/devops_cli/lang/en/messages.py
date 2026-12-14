@@ -3458,20 +3458,6 @@ class RoadmapMessages:
     retitle_reason_model_failed: str = (
         "The model gave no summary that passes the title check: {problems}"
     )
-    retitle_reason_changed: str = "The title changed after the run read it."
-    retitle_reason_type_unknown: str = "The job has no correction for the type `{type}`."
-    retitle_source_title: str = "the title before the change"
-    retitle_comment_type_changed: str = (
-        "{marker}\nThe job changed the type of the title. The type `{type}` is not a type of the "
-        "project, so the stage job could not take this item. The types are: {types}.\n\n"
-        "- Before: `{old}`\n- Source of the summary: {source}"
-    )
-    retitle_comment_type_skipped: str = (
-        "{marker}\nThe type `{type}` of the title is not a type of the project, so the stage job "
-        "cannot take this item. The types are: {types}. The job did not change the title. "
-        "{reason}\n\nAn agent edits the title with `devops gh issue edit`, and a second agent "
-        "checks it in one comment.{correction}"
-    )
     title_type_correction: str = " Write the title as `{title}`."
     title_type_unlisted: str = (
         "The title type `{type}` is not a type of the project, so the branch has no type. {then}"
@@ -3483,18 +3469,6 @@ class RoadmapMessages:
         "`devops roadmap step retitle` marks the title as a fault, and an agent edits the title."
     )
     retitle_log_left: str = "Retitle left #{number} ({key}): {reason}"
-    retitle_source_plan: str = "the title of plan pull request #{pull}"
-    retitle_source_model: str = "the background model"
-    retitle_comment_changed: str = (
-        "{marker}\nThe job shortened the title of this item. The summary had {length} characters, "
-        "and the limit is {limit}. The type and the scope stay.\n\n"
-        "- Before: `{old}`\n- Source of the summary: {source}"
-    )
-    retitle_comment_skipped: str = (
-        "{marker}\nThe summary of the title has {length} characters, and the limit is {limit}. "
-        "The job did not shorten it. {reason}\n\nAn agent edits the title with `devops gh "
-        "issue edit`, and a second agent checks it in one comment."
-    )
     alternatives_applied: str = "Checked {count} item(s) for open alternatives."
     alternatives_item_and_job_item: str = "Use --item or --job-item, not both."
     alternatives_failed: str = (
