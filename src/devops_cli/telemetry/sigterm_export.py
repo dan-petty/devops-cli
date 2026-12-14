@@ -31,8 +31,9 @@ A signal handler runs in the main thread between two bytecodes, and that thread 
 that the export needs. So the export runs in a thread of its own, and the handler waits for it
 until `_EXPORT_SECONDS` after its start, well below the grace period of 30 s that a pod has by
 default. The count of the command comes first in that thread, so the flush gets the time that is
-left until `_EXPORT_MARGIN_SECONDS` before the end of the wait. So the flush stops before the
-handler stops waiting for it (ARCHITECTURE.md, Nested Time Limits).
+left until `_EXPORT_MARGIN_SECONDS` before the end of the wait. So a flush that keeps to its bound
+ends before the handler stops waiting for it (ARCHITECTURE.md, Nested Time Limits). A flush that
+first waits for another flush can run past that point; the handler then stops waiting at its end.
 
 When the handler before is the default action or None, that branch ends the process, and the
 children that devops started would run on as orphans (#8514). So the handler refuses a new child
@@ -41,9 +42,10 @@ walk, SIGTERM, the stop grace, SIGKILL to each survivor and the removal of the p
 The stop takes no lock (#9818). Only after the stop does the handler wait for the export, set the
 default action and send SIGTERM again. So the steps run in sequence, and the process ends only
 after the SIGKILL and the removal (#9816). A stalled export never delays the stop, and a stalled
-stop never cuts the export short. A second SIGTERM during the stop starts no second stop. A fault
-of the export start or of the stop goes to `sys.excepthook`. The stop still runs when the export
-thread does not start, and the handler still sends SIGTERM again. A handler before that ignores
+stop never cuts the export short. A second SIGTERM during the stop starts no second stop. The stop
+holds SIGINT, so a Ctrl+C cuts off no step of it. A fault of the export start or of the stop goes
+to `sys.excepthook`. The stop still runs when the export thread does not start, and the handler
+still sends SIGTERM again. A handler before that ignores
 the signal or handles it leaves the process running, so the children stay, and the handler before
 owns the next step.
 """
@@ -57,6 +59,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
+
+from devops_cli.core.sigint_hold import SigintHold
 
 if TYPE_CHECKING:
     from types import FrameType
@@ -273,29 +277,42 @@ class SigtermExport:
         global _STOP_RUNNING
         if _STOP_RUNNING:
             return
-        _STOP_RUNNING = True
+        # A Ctrl+C would end the stop before the SIGKILL and the removal of the folders, or skip
+        # the default action and the reset of the guard, so each later SIGTERM did nothing. The stop
+        # holds SIGINT, and sends a held one again only when the process lives on. A Ctrl+C before
+        # the hold is in place leaves no guard set.
+        try:
+            _STOP_RUNNING = True
+            hold = SigintHold.start()
+        except BaseException:
+            _STOP_RUNNING = False
+            raise
         start = time.monotonic()
         export: threading.Thread | None = None
         try:
-            _refuse_new_children()
-            # The record is taken here, on the main thread, so a second signal finds none (#9219).
-            record = take_command_in_flight()
             try:
-                export = _start_export(record, start)
+                _refuse_new_children()
+                # The record is taken here, on the main thread, so a second signal finds none
+                # (#9219).
+                record = take_command_in_flight()
+                try:
+                    export = _start_export(record, start)
+                finally:
+                    _stop_seam_children(signum)
+            except BaseException as error:
+                sys.excepthook(type(error), error, error.__traceback__)
+                raise
             finally:
-                _stop_seam_children(signum)
-        except BaseException as error:
-            sys.excepthook(type(error), error, error.__traceback__)
-            raise
+                if export is not None:
+                    _wait_for_export(export, start)
         finally:
-            if export is not None:
-                _wait_for_export(export, start)
             signal.signal(signum, signal.SIG_DFL)
             try:
                 signal.raise_signal(signum)
             finally:
                 # The send returns only when the process lives on, as PID 1 does.
                 _STOP_RUNNING = False
+                hold.release()
 
 
 def _start_export(record: CommandInFlight | None, start: float) -> threading.Thread:
@@ -330,8 +347,11 @@ def install_sigterm_export() -> None:
 
 
 def uninstall_sigterm_export() -> None:
-    """Set back the handler that `install_sigterm_export` replaced, when its handler is in place."""
+    """Set back the handler that `install_sigterm_export` replaced, when its handler is in place,
+    and clear the guard of a stop that a fault left set."""
+    global _STOP_RUNNING
     _reset_sigterm_deferral()
+    _STOP_RUNNING = False
     if threading.current_thread() is not threading.main_thread():
         return
     current = signal.getsignal(signal.SIGTERM)

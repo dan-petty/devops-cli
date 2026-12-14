@@ -857,23 +857,28 @@ def test_sigterm_of_a_devops_process_removes_the_private_tmpdir_of_its_child(
 
 @pytest.mark.live("python", "sh", "setsid", "sleep")
 @pytest.mark.real_sleep
-@pytest.mark.parametrize("second_sigterm", [False, True], ids=["one_sigterm", "second_sigterm"])
+@pytest.mark.parametrize(
+    "later_signal",
+    [None, signal.SIGTERM, signal.SIGINT],
+    ids=["one_sigterm", "second_sigterm", "sigint_during_stop"],
+)
 def test_a_child_that_ignores_sigterm_does_not_outlive_the_interpreter(
-    tmp_path: Path, second_sigterm: bool
+    tmp_path: Path, later_signal: signal.Signals | None
 ) -> None:
     """A fresh interpreter with the handler runs a child that ignores SIGTERM. SIGTERM ends the
     interpreter only after the stop sent SIGKILL to the child and its grandchild and removed the
     private folder of the child. A second SIGTERM during the stop starts no second stop, so the
-    child records one SIGTERM (#9816)."""
+    child records one SIGTERM (#9816). A Ctrl+C during the stop does not cut it short: the stop
+    holds SIGINT."""
     during_stop = True
     with fresh_interpreter(tmp_path, STOP_PROGRAM) as interpreter:
         interpreter.child_started()
         interpreter.process.send_signal(signal.SIGTERM)
-        if second_sigterm:
+        if later_signal is not None:
             interpreter.sigterm_recorded()
-            interpreter.process.send_signal(signal.SIGTERM)
+            interpreter.process.send_signal(later_signal)
             # The stop sends SIGKILL to the child only at its end. A child that still runs after
-            # the send shows that the second SIGTERM came during the stop.
+            # the send shows that the later signal came during the stop.
             during_stop = interpreter.child_runs()
         outcome, stderr = interpreter.outcome()
 

@@ -52,11 +52,15 @@ HANG_SECONDS: Final[float] = DEFAULT_CHILD_STOP_GRACE_SECONDS + THREAD_HANDOFF_B
 
 STOP_PROGRAM: Final[str] = """
 import faulthandler
+import signal
 import sys
 
 from devops_cli.core.process import run_subprocess
 from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
+# A parent can start the interpreter with SIGINT ignored. A devops in a terminal raises
+# KeyboardInterrupt at SIGINT.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 install_sigterm_export()
 faulthandler.dump_traceback_later(float(sys.argv[1]), exit=True)
 run_subprocess(sys.argv[2:], input="go\\n", private_tmpdir=True, timeout=700)
