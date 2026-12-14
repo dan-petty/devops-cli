@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.342.8](https://github.com/dan-petty/devops-cli/compare/v0.342.7...v0.342.8) (2026-12-14)
+
+
+### Bug Fixes
+
+* **github:** retry a safe write after a truncated reply ([#9714](https://github.com/dan-petty/devops-cli/issues/9714)) ([c2e2763](https://github.com/dan-petty/devops-cli/commit/c2e2763fd0f6d1a8bc8bc65f45b502aa55ec068c))
+* **hooks:** check the pushed ref in branch-current ([#9805](https://github.com/dan-petty/devops-cli/issues/9805)) ([b7ac9cd](https://github.com/dan-petty/devops-cli/commit/b7ac9cd01ba3fae8b2ff2b2d496860ff43209867)), closes [#9800](https://github.com/dan-petty/devops-cli/issues/9800)
+* **mcp:** stop one slow tool from blocking the MCP server ([#9773](https://github.com/dan-petty/devops-cli/issues/9773)) ([1511d37](https://github.com/dan-petty/devops-cli/commit/1511d37f8a93eeb325c3bbd1f86f18b3331720d6)), closes [#9765](https://github.com/dan-petty/devops-cli/issues/9765)
+* **roadmap:** count only the items that a row can move as stalled ([#9665](https://github.com/dan-petty/devops-cli/issues/9665)) ([3b17372](https://github.com/dan-petty/devops-cli/commit/3b173725ecf6b0afb179dd8f43261abf0a00d5a0))
+* **telemetry:** count verdict exits apart from command errors ([#9705](https://github.com/dan-petty/devops-cli/issues/9705)) ([e745c58](https://github.com/dan-petty/devops-cli/commit/e745c58ce7742cfc387159596766bed369592718))
+
 ## [0.342.7](https://github.com/dan-petty/devops-cli/compare/v0.342.6...v0.342.7) (2026-12-13)
 
 
