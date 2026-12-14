@@ -4,7 +4,7 @@
 
 See `proposal.md` - Why. The claims check in `src/devops_cli/roadmap/steps/docs_audit_claims.py` uses three private heuristics: `_looks_like_path` and `_path_exists` for paths, `_looks_like_identifier` and `_identifier_found` for identifiers, and `_DEVOPS_CMD_RE` plus `describe_unresolved_references` for commands. The shared docs path check in `src/devops_cli/docs/path_collector.py` already anchors each path at a tracked top-level entry or package directory and exposes `missing_path_for_span` and `tracked_tree_from_files` (`missing_path_for_span` and `__all__` in `path_collector.py`). The command resolver already separates the five defects in `CommandReferenceDefect` (`src/devops_cli/core/command_resolver.py`).
 
-The living `docs-audit-claims` spec holds the `check_commands` clause that #9866 added (the change #9534, now archived). The MODIFIED blocks of this change keep that clause. On a clone that holds `src/devops_cli`, `_collect_groups` in `docs_audit.py` passes `check_commands=False`, so only a clone with no CLI source, such as homelab, reaches the command defect filter.
+The living `docs-audit-claims` spec holds the `check_commands` clause that #9866 added (the change #9534, now archived). The ADDED blocks of this change keep that clause. On a clone that holds `src/devops_cli`, `_collect_groups` in `docs_audit.py` passes `check_commands=False`, so only a clone with no CLI source, such as homelab, reaches the command defect filter.
 
 ## Goals / Non-Goals
 
@@ -46,7 +46,7 @@ The living `docs-audit-claims` spec holds the `check_commands` clause that #9866
    - The group `kind` keeps `FindingKind.FEAT` for specs and ADRs, so the category does not change.
 
 5. **Write the delta on the living spec and keep its `check_commands` clause.**
-   - The delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` REMOVES the two living requirements "Spec and ADR claim findings emit feat groups" and "Guide and README missing claims emit docs groups", and ADDS the requirements "Spec and ADR path and command claims emit feat groups" and "Guide and README path and command claims emit docs groups". Each new requirement keeps the `check_commands` exception, and each new scenario title names a path, not an identifier. The living requirement "The claims check resolves command spans only when asked" stays unchanged.
+   - The delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` REMOVES the two living requirements "Spec and ADR claim findings emit feat groups" and "Guide and README missing claims emit docs groups", and ADDS the 2 requirements "Spec and ADR path and command claims emit feat groups" and "Guide and README path and command claims emit docs groups", then the 5 requirements for the anchored path check, the public path function, the removed source symbol read, the command defect filter and the neutral title. The 2 replacement requirements keep the `check_commands` exception, and each new scenario title names a path, not an identifier. The living requirement "The claims check resolves command spans only when asked" stays unchanged. The delta in `specs/roadmap-docs-audit/spec.md` MODIFIES "Claims and path classifiers tolerate spans rejected by urlsplit", because the living text names the deleted `docs_audit_claims._looks_like_path`.
    - A MODIFIED block cannot rename a scenario: `openspec archive` stops when the living requirement holds a scenario that the block does not hold. A MODIFIED block that keeps the old titles would leave scenario titles in the living spec that say the check reports identifiers. REMOVED plus ADDED with new names is the OpenSpec way to rename.
    - The archive pull request edits the Purpose of `openspec/specs/docs-audit-claims/spec.md` to drop `source identifiers`, because `openspec archive` keeps the existing Purpose.
 
@@ -61,9 +61,9 @@ The living `docs-audit-claims` spec holds the `check_commands` clause that #9866
 ## Risks / Trade-offs
 
 - **The anchored check is less aggressive.** A real missing path under a new top-level directory gives no finding. Mitigation: the check family is in `plan` until #5161 reaches 90% precision, and `devops docs check` covers the hand-written docs and specs. A later item can widen the anchor.
-- **The identifier family loses real findings.** Mitigation: #8648 takes the semantic decision, and #9522 (the faster identifier lookup) is closed as not planned because no code calls it after this change.
+- **The identifier family loses real findings.** Mitigation: #8648 takes the semantic decision, and #9522 (the faster identifier lookup) is replaced, because no code calls it after this change. An agent closes it as not planned after the implementation pull request merges (see the follow-up step in `tasks.md`).
 - **The command filter skips a missing required parameter.** A span that names a real command but omits its endpoint gives no finding. This is intended: a span that names a flag claims the flag, not a full command line. `devops docs check` still resolves the command lines of the hand-written docs and specs.
 
 ## Open Questions
 
-None. The archive order is a named blocker, not an unknown.
+None.

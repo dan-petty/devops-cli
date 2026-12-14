@@ -10,7 +10,7 @@ The claims check of the docs-audit step reports valid text as missing code: a ne
 - Remove the `missing-identifier-claim` rule and the source corpus scan. The claims check reports no identifier claim; semantic claims go to the decision point of #8648.
 - Report a command claim only for `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `INVALID_CHOICE` and `UNEXPECTED_ARGUMENT`, and skip `MISSING_REQUIRED`. The filter acts on a clone with no `src/devops_cli`, where `check_commands` stays true; a clone that holds the CLI source resolves no command span (#9866). Add a keyword-only `defects` filter to `describe_unresolved_references` in `src/devops_cli/docs/source_argv_collector.py`; its default keeps every defect for the docs and source checks.
 - Give each claims group the title `fix missing claim in <path>`.
-- Change `openspec/specs/docs-audit-claims/spec.md` with a delta for the path, identifier, command and title rules.
+- Change `openspec/specs/docs-audit-claims/spec.md` with a delta for the path, identifier, command and title rules. Change `openspec/specs/roadmap-docs-audit/spec.md` with a delta that moves the `urlsplit` requirement from the deleted `_looks_like_path` to the shared path check.
 - No command, option or message changes, so no generated document changes.
 
 ## Capabilities
@@ -21,7 +21,8 @@ None.
 
 ### Modified Capabilities
 
-- `docs-audit-claims`: the two existing claim requirements are replaced by two requirements without the identifier rule (REMOVED and ADDED), and new requirements state the anchored shared path check, the command defect filter and the neutral title.
+- `docs-audit-claims`: the two existing claim requirements are replaced by two requirements without the identifier rule (REMOVED and ADDED), and new requirements state the anchored shared path check, the use of the public path function, the removal of the source symbol read, the command defect filter and the neutral title.
+- `roadmap-docs-audit`: the requirement "Claims and path classifiers tolerate spans rejected by urlsplit" names `docs_audit_claims._looks_like_path`; a MODIFIED block names the shared path check in its place.
 
 ## Impact
 
@@ -32,7 +33,7 @@ None.
 
 ## Feasibility
 
-The premise holds on `origin/main` with Python 3.15 and devops-cli 0.344.1, narrowed for commands: the command part applies to a clone with no CLI source. The path, identifier and title parts apply to every clone, because `_looks_like_path`, `_looks_like_identifier` and the `implement` verb are still in `docs_audit_claims.py`:
+The premise holds on `origin/main` with Python 3.15 and devops-cli 0.345.1, narrowed for commands: the command part applies to a clone with no CLI source. The path, identifier and title parts apply to every clone, because `_looks_like_path`, `_looks_like_identifier` and the `implement` verb are still in `docs_audit_claims.py`:
 
 - `missing_path_for_span` is public: `src/devops_cli/docs/path_collector.py` sets `missing_path_for_span = _missing_path_for_span` and lists it in `__all__`. A probe with `tracked_tree_from_files(["ansible/playbooks/site.yaml", ...])` returns `None` for `template/default.tmpl` and the missing path `ansible/playbooks/nope.yaml` for that span.
 - `resolve_devops_argv(("gh", "api", "--paginate"))` returns `MISSING_REQUIRED` with token `endpoint`; `resolve_devops_argv(("nosuchcommand",))` returns `UNKNOWN_COMMAND`. The `--paginate` option is declared in `src/devops_cli/commands/gh.py`, and `CommandReferenceDefect` in `src/devops_cli/core/command_resolver.py` holds `MISSING_REQUIRED`. On a clone that holds `src/devops_cli`, `_collect_groups` in `docs_audit.py` passes `check_commands=False` and the span gives no finding; on a clone with none, `collect_claim_groups` resolves it against the command tree of the running process and reports it.

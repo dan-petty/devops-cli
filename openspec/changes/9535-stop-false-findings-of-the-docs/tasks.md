@@ -57,7 +57,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/steps/docs_audit_claims.py`, `tes
 Kind: behavior. Reads: `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md`, `openspec/specs/docs-audit-claims/spec.md`. Changes: no file.
 
 - [ ] 5.1 Confirm the delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` REMOVES the two identifier requirements and ADDS the two replacements with new scenario titles, states the anchored path rule, the command defect filter and the neutral title, and keeps the `check_commands` clause of the living spec. Confirm that `specs/roadmap-docs-audit/spec.md` of this change holds the MODIFIED urlsplit requirement of task 1.4. Do not edit the living spec by hand before archive.
-  - Verification: `$ uv run openspec validate 9535-stop-false-findings-of-the-docs --strict`
+  - Verification: `$ uv run devops openspec validate 9535-stop-false-findings-of-the-docs --strict`
 
 - [ ] 5.2 Run the full claims test file, the source argv test file and the lint target, and correct each finding.
   - Verification: `$ uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py tests/docs/test_docs_source_argv_collector.py` and `$ make lint`
@@ -70,4 +70,5 @@ Kind: behavior. Reads: `openspec/changes/9535-stop-false-findings-of-the-docs/sp
 - Archive the change as the last commit of the pull request with `uv run devops openspec archive 9535-stop-false-findings-of-the-docs`. The archive must exit 0.
 - After the archive, edit the Purpose of `openspec/specs/docs-audit-claims/spec.md` to drop `source identifiers`, in the same commit. `openspec archive` keeps the existing Purpose, so the archive pull request must make this edit. Verification: `$ ! grep -n -i "identifier" openspec/specs/docs-audit-claims/spec.md`
 - Pending an agent: after the merge, run `uv run pytest -n 4 tests/roadmap/steps/test_roadmap_step_docs_audit.py -k "claims_path_claims_are_anchored or claims_module_uses_the_public_path or claims_negation or claims_command_claims or claims_group_title"` on `main` and post in one comment on #9535 that the run exits 0 with no failed test.
+- Pending an agent: after the implementation pull request merges, close #9522, which the removal of the identifier rule replaces, with `devops gh issue close 9522 -r "not planned" -c "No code calls the identifier lookup after #9535 removed the identifier rule."`. Verification: `devops gh issue view 9522 --json state,stateReason --jq '.state + " " + .stateReason'` prints `CLOSED NOT_PLANNED`. The pull request body carries no closing keyword for #9522.
 - Pending a person: review the diff in tuicr (`tuicr -r origin/main..HEAD`).
