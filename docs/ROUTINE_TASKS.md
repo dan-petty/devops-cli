@@ -335,3 +335,120 @@ Executed on workspace initialization (DevContainer startup) or on-demand.
 | Hook `uv-audit` or `osv-scanner` says an audit could not run | The registry is unreachable, network failed or binary missing; uv exits 2, osv-scanner exits with non-zero status other than 1 | Read the output above the verdict, restore the network or tool installation and re-run. |
 | Agent PR targeting error | Topic PR opened against a base other than `main` | Update PR base branch via `devops pr edit <id> --base main`. |
 | Renovate PR fails `renovate/artifacts` on `uv.lock` | Missing prerelease co-update, a manager that the hold rule does not cover, or an incompatible pin against `main` (a package cap alone opens no pull request) | Follow [Renovate Lockfile Conflict Resolution](#7-renovate-lockfile-conflict-resolution): isolate and group in `.github/renovate.json` via a separate issue and PR. |
+
+---
+
+## Move a repository to another owner
+
+Use this runbook to transfer a repository from `dan-petty` to `retric-ai`. Run the seven steps in order.
+
+### Move rules
+
+- Never create a repository or a fork at an old name, because GitHub deletes the redirects for all time.
+- The move of `devops-cli` is one-way.
+
+### 1. Preflight
+
+**Actor**: An agent (reads only).
+
+1. Run the three GitHub API read checks:
+   ```bash
+   uv run devops gh api repos/<owner>/<repo>
+   uv run devops gh api orgs/retric-ai
+   uv run devops gh api orgs/retric-ai/installation
+   ```
+   Also read the installation of `devops-settings-reader` on both accounts and inspect its repository selection (`uv run devops gh api repos/<owner>/<repo>/installation`).
+2. Confirm that the target root `tf/github/<new-owner>` *(target)* exists on `main` of `dan-petty/infra` and that `uv run devops tf plan tf/github/<new-owner>` exits 0.
+3. Run `git grep -n '<owner>/<repo>'` in each repository that names the repository.
+4. Save the "before" reads: rulesets, environments with their secret names and variables, Actions variables, webhooks, deploy keys, the Pages site and the packages.
+5. Stop when any read fails.
+
+### 2. Pause the Service for the repository
+
+**Actor**: An agent.
+
+1. Open a pull request in `dan-petty/homelab` that removes the repository from `service.repos`.
+2. Wait for Argo CD to sync the merged change. The webhook route then refuses deliveries of the repository, and the rounds skip the repository.
+3. Wait until no Job of the repository runs:
+   ```bash
+   kubectl -n devops get jobs -l app.kubernetes.io/name=devops-cli-job
+   ```
+
+### 3. Transfer
+
+**Actor**: The owner only.
+
+The owner sends the transfer request:
+
+```bash
+uv run devops gh api -X POST repos/<owner>/<repo>/transfer -f new_owner=retric-ai
+```
+
+`devops gh api` refuses this call for an agent. The owner is the only caller.
+
+### 4. Stack move
+
+**Actors**: An agent opens the pull request and converges the source root; a person merges the pull request and runs the target apply when the target root is not in `CONST_TF_CONVERGE_ROOTS`.
+
+1. Open one pull request in `dan-petty/infra` that moves the repository entry from `tf/github/dan-petty/repositories.yaml` to `tf/github/retric-ai/repositories.yaml`. The import blocks of the target root import the repository.
+2. A person merges the pull request.
+3. An agent forgets the moved module instance from the source state and converges the source root to 0 changes:
+   ```bash
+   uv run devops tf state tf/github/dan-petty rm 'module.repository["<repo>"]'
+   uv run devops tf converge tf/github/dan-petty
+   ```
+4. Apply the target root. Its plan must show imports only:
+   - When `CONST_TF_CONVERGE_ROOTS` holds `tf/github/retric-ai`, an agent runs:
+     ```bash
+     uv run devops tf converge tf/github/retric-ai
+     ```
+   - Otherwise, a person runs:
+     ```bash
+     uv run devops tf apply tf/github/retric-ai
+     ```
+     `devops tf apply` refuses an agent.
+
+### 5. Verify
+
+**Actors**: An agent runs drift and reads; a second agent reviews; a person enters any missing environment secret.
+
+1. Check drift on both OpenTofu roots; both commands must exit 0:
+   ```bash
+   uv run devops tf drift tf/github/dan-petty
+   uv run devops tf drift tf/github/retric-ai
+   ```
+2. Read the "after" values (rulesets, environments with their secret names and variables, Actions variables, webhooks, deploy keys, the Pages site and the packages) and compare each "after" read with its "before" read from step 1.
+3. Have a second agent review the drift output and the read comparison.
+4. A person enters each missing environment secret again, because an agent never sees a secret value.
+
+### 6. Package visibility
+
+**Actors**: The owner sets visibility; an agent checks public access.
+
+1. After the first release under the new owner, the owner opens the package settings page of each new container package on GitHub and sets its visibility to public before the merge that points the cluster at the new image path. GitHub creates new packages as private, and runner Jobs refuse an image pull secret.
+2. An agent checks each published package without credentials; each run must exit 0:
+   ```bash
+   skopeo inspect --no-creds docker://ghcr.io/<new-owner>/<repo>/<package>:<tag>
+   ```
+
+### 7. Resume
+
+**Actor**: An agent.
+
+1. Open a pull request in `dan-petty/homelab` that adds `retric-ai/<repo>` to `service.repos` and adds the installation of `retric-ai` to `service.github_app.installation_ids`.
+2. Wait for Argo CD to sync the merged change. For `devops-cli`, `dan-petty/homelab#297` and `dan-petty/devops-cli#5332` track this step.
+
+### What a transfer keeps
+
+| Item | Behavior on transfer | Source |
+| :--- | :--- | :--- |
+| Issues and pull requests | Moved with the repository | [GitHub Docs: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository) |
+| Wiki, stars and watchers | Moved with the repository | [GitHub Docs: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository) |
+| Webhooks, services, secrets and deploy keys | Stay with the repository | [GitHub Docs: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository) |
+| Web and git URLs | Redirected until a new repository or fork takes the old name | [GitHub Docs: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository) |
+| GitHub Pages | Not redirected | [GitHub Docs: Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository) |
+| Rulesets | Compare before and after reads | not documented: compare the reads of steps 1 and 5 |
+| Environments, environment secrets and environment variables | Compare before and after reads | not documented: compare the reads of steps 1 and 5 |
+| Actions variables | Compare before and after reads | not documented: compare the reads of steps 1 and 5 |
+| Discussions | Compare before and after reads | not documented: compare the reads of steps 1 and 5 |
+| Container packages | Compare before and after reads | not documented: compare the reads of steps 1 and 5 |

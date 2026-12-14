@@ -14,15 +14,23 @@ tried its fallbacks already. A failure after the first event fails the call once
 
 pydantic-ai's `FallbackModel` sends the call: it holds the chat model `ai.max_retries` + 1 times,
 and it waits for the first event of a stream before it gives the stream to the caller. The
-`WrapperModel` around it keeps the name, the profile and the deadline of the chat model, so the
-agent graph starts one `request_timeout` deadline over every send and the read of the stream. The
-OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.max_retries` 0).
+`WrapperModel` around it keeps the name and the profile of the chat model. One `request_timeout`
+deadline covers every send of a call and the read of the stream:
+
+- For a call that is not streamed, the agent graph starts the deadline of the chat model.
+- For a stream, pydantic-ai sets a deadline on the stream that a model gives, and that stream must
+  be unread. The `FallbackModel` read the first event already, so the call starts no deadline for
+  the graph, as a `FallbackModel` does (#9837). The call starts the deadline itself, and each send
+  pulls its events under it and under a `first_event_timeout` deadline of its own (#6000).
+
+The OpenAI SDK under the chat model makes no retry of its own (`ModelSettings.max_retries` 0).
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from dataclasses import replace
 from typing import Any, Final
 
 from pydantic_ai import RunContext
@@ -82,6 +90,23 @@ def _last_error() -> Iterator[None]:
         raise last from last.__cause__
 
 
+class _Send(WrapperModel):
+    """One send of a streamed call: the chat model under the `request_timeout` deadline of the
+    whole call, and under a `first_event_timeout` deadline that starts with the send."""
+
+    def __init__(self, wrapped: Model, call: RequestDeadline | None) -> None:
+        super().__init__(wrapped)
+        self._call = call
+
+    def _start_request_deadline(
+        self, model_settings: ModelSettings | None, *, stream: bool
+    ) -> RequestDeadline | None:
+        own = super()._start_request_deadline(model_settings, stream=stream)
+        if own is None or self._call is None:
+            return own
+        return replace(own, timeout=self._call.timeout, deadline=self._call.deadline)
+
+
 class GatewayCallModel(WrapperModel):
     """The chat model of a gateway group, sent at most `max_retries` + 1 times for one call, under
     one deadline of `request_timeout` seconds unless the run sets another."""
@@ -96,9 +121,8 @@ class GatewayCallModel(WrapperModel):
         max_tokens: int | None = None,
     ) -> None:
         super().__init__(wrapped)
-        sends = [self.wrapped] * (max_retries + 1)
-        self._calls = FallbackModel(*sends, fallback_on=never_sent)
-        self._streams = FallbackModel(*sends, fallback_on=failed_before_first_event)
+        self._sends = max_retries + 1
+        self._calls = FallbackModel(*[self.wrapped] * self._sends, fallback_on=never_sent)
         defaults: ModelSettings = {"request_timeout": request_timeout, "max_retries": 0}
         if first_token_timeout is not None:
             defaults["first_event_timeout"] = first_token_timeout
@@ -111,8 +135,11 @@ class GatewayCallModel(WrapperModel):
     def _start_request_deadline(
         self, model_settings: ModelSettings | None, *, stream: bool
     ) -> RequestDeadline | None:
-        """Keep `request_timeout` across all sends at the outer wrapper, while letting `_streams`
-        enforce `first_event_timeout` independently on each send (#6000)."""
+        """The `request_timeout` deadline over every send of a call that is not streamed. A stream
+        gets none: `request_stream` gives it to each send, because a `FallbackModel` reads the
+        first event of the stream before the caller gets it (#9837)."""
+        if stream:
+            return None
         return super()._start_request_deadline(model_settings, stream=False)
 
     @property
@@ -155,10 +182,14 @@ class GatewayCallModel(WrapperModel):
         self.served_model = None
         self.served_backend = None
         try:
+            call = super()._start_request_deadline(model_settings, stream=False)
+            sends = FallbackModel(
+                *[_Send(self.wrapped, call)] * self._sends, fallback_on=failed_before_first_event
+            )
             async with AsyncExitStack() as stack:
                 with _last_error():
                     stream = await stack.enter_async_context(
-                        self._streams.request_stream(
+                        sends.request_stream(
                             messages, model_settings, model_request_parameters, run_context
                         )
                     )
