@@ -116,7 +116,8 @@ SUBPROCESS_DURATION = Instrument(
     "devops_cli_subprocess_duration_seconds",
     InstrumentKind.HISTOGRAM,
     "s",
-    "Wall time of a program that devops-cli ran, by program and status: ok or error",
+    "Wall time of a program that devops-cli ran, by program, op (bounded git or gh operation, or "
+    "other) and status: ok or error",
 )
 TELEMETRY_TESTS_TOTAL = Instrument(
     "devops_cli_telemetry_tests_total",

@@ -153,7 +153,7 @@ writes by name.
 | `devops_cli_usage_error_total` | Counter | `1` | Usage errors of the CLI, by kind (such as unknown_command or unknown_option), command path below devops and caller: person, agent, ci or mcp. |
 | `devops_cli_help_requests_total` | Counter | `1` | Help requests of the CLI for a leaf command (-h or --help), by command path below devops and caller: person, agent, ci or mcp. The help of a group, such as devops -h or devops gh -h, or of a group with no command, does not count: it starts with no telemetry (#5450). |
 | `devops_cli_subcommand_duration_seconds` | Histogram | `s` | Sub-command wall time, by command group, sub-command (the command path below devops, such as pr threads reply), status and caller. The status is ok, verdict for a command that reports a check result, usage for a usage error of Typer, or error. The caller is person, agent, ci or mcp. |
-| `devops_cli_subprocess_duration_seconds` | Histogram | `s` | Wall time of a program that devops-cli ran, by program and status: ok or error. |
+| `devops_cli_subprocess_duration_seconds` | Histogram | `s` | Wall time of a program that devops-cli ran, by program, op (bounded git or gh operation, or other) and status: ok or error. |
 | `devops_cli_telemetry_tests_total` | Counter | `1` | Test points that devops telemetry test sent, to show that metrics reach the collector. |
 | `devops_cli_review_duration_seconds` | Histogram | `s` | Review wall time, by target type. |
 | `devops_cli_findings_total` | Counter | `1` | Review findings, by producer, severity and status. |
