@@ -332,3 +332,160 @@ def test_resolve_cli_modes_off_absent_plan_override_and_gold_set_gate(
     )
     plan_override = runner.invoke(app, ["roadmap", "resolve", "--repo", REPO, "--plan"])
     assert plan_override.exit_code == 0, plan_override.output
+
+
+def test_resolve_cli_phase_dispatch_and_option_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise CLI `--phase`/`--work` validation and prepare/agent/publish dispatch."""
+    from typer.testing import CliRunner
+
+    from devops_cli.main import app
+    from devops_cli.roadmap.resolve import ResolveResult
+    from devops_cli.roadmap.resolve_phases import ResolvePublishReport
+
+    runner = CliRunner()
+    work_dir = tmp_path / "work"
+
+    # Missing --work or --phase or combined with --dry-run -> refused
+    no_work = runner.invoke(app, ["roadmap", "resolve", "--phase", "prepare"])
+    assert no_work.exit_code != 0
+    no_phase = runner.invoke(app, ["roadmap", "resolve", "--work", str(work_dir)])
+    assert no_phase.exit_code != 0
+    dry_phase = runner.invoke(
+        app, ["roadmap", "resolve", "--phase", "prepare", "--work", str(work_dir), "--dry-run"]
+    )
+    assert dry_phase.exit_code == 0
+
+    # Mode off skips immediately
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_MODE", "off")
+    off_res = runner.invoke(
+        app, ["roadmap", "resolve", "--phase", "prepare", "--work", str(work_dir)]
+    )
+    assert off_res.exit_code == 0, off_res.output
+    assert "off" in off_res.output.lower()
+
+    # Mode plan: prepare with no repos -> prints message and exits 0
+    monkeypatch.setenv("DEVOPS_CLI_ROADMAP_RESOLVE_MODE", "plan")
+    monkeypatch.setattr("devops_cli.commands.roadmap_jobs._row_targets", lambda *_a, **_kw: [])
+    no_repos = runner.invoke(
+        app, ["roadmap", "resolve", "--phase", "prepare", "--work", str(work_dir)]
+    )
+    assert no_repos.exit_code == 0, no_repos.output
+
+    # Mode plan: prepare -> agent -> publish dispatch
+    called: list[str] = []
+    monkeypatch.setattr("devops_cli.commands.roadmap_jobs._row_targets", lambda *_a, **_kw: [REPO])
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.prepare_resolve",
+        lambda *_a, **_kw: called.append("prepare"),
+    )
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.agent_resolve",
+        lambda *_a, **_kw: called.append("agent"),
+    )
+    monkeypatch.setattr(
+        "devops_cli.roadmap.resolve_phases.publish_resolve",
+        lambda *_a, **_kw: (
+            called.append("publish")
+            or ResolvePublishReport(
+                mode="plan",
+                results_by_repo={REPO: ResolveResult(processed=0, skipped=0, items=())},
+                applied_writes=0,
+                refused_writes=0,
+            )
+        ),
+    )
+    for phase_name in ("prepare", "agent", "publish"):
+        res = runner.invoke(
+            app, ["roadmap", "resolve", "--phase", phase_name, "--work", str(work_dir)]
+        )
+        assert res.exit_code == 0, res.output
+    assert called == ["prepare", "agent", "publish"]
+
+
+def test_offline_sources_recording_answerer_and_agent_error_branches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cover `_OfflineSources`, `_RecordingAnswerer.refutes`, invalid input JSON, and spend cap."""
+    from types import SimpleNamespace
+
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_INPUT_FILE
+    from devops_cli.roadmap.agent_run import ToolOutcome
+    from devops_cli.roadmap.resolve_answer import SpendCapReachedError
+    from devops_cli.roadmap.resolve_phases import (
+        ResolveCommentInput,
+        _OfflineSources,
+        _RecordingAnswerer,
+    )
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    monkeypatch.setattr("devops_cli.roadmap.resolve_phases.inspect_checkout", lambda _c, _r: SHA)
+    sources = _OfflineSources(
+        repo_dir,
+        SHA,
+        comments=(
+            ResolveCommentInput(
+                id=1,
+                author="owner",
+                url="https://example.com/comment/1",
+                body="evidence body",
+            ),
+        ),
+    )
+    assert sources.comment("https://example.com/comment/1") == "evidence body"
+    assert sources.comment("https://example.com/comment/missing") is None
+    assert sources.command("not_a_real_tool", {}) is None
+    assert sources.command("read_file", {"bad_arg": 1}) is None
+
+    def _fake_read_file(path: str, **_kwargs: Any) -> Any:
+        if path == "docs/policy.md":
+            return SimpleNamespace(metadata={"outcome": ToolOutcome.OK}, return_value="512 MiB")
+        return SimpleNamespace(metadata={"outcome": ToolOutcome.EMPTY}, return_value="")
+
+    monkeypatch.setattr(sources._tools, "read_file", _fake_read_file)
+    file_out = sources.command("read_file", {"path": "docs/policy.md"})
+    assert file_out == "512 MiB"
+    assert sources.command("read_file", {"path": "docs/nonexistent.md"}) is None
+
+    inner = _StubAnswerer(None)
+    recorder = _RecordingAnswerer(inner)
+    assert recorder.refutes("ans", ("quote",)) is False
+
+    # Invalid prepare JSON raises PhaseOutputError in agent_resolve
+    bad_work = tmp_path / "bad-work"
+    bad_folders = RunFolders(bad_work)
+    bad_folders.work.mkdir(parents=True, exist_ok=True)
+    (bad_folders.work / CONST_ROADMAP_PHASE_INPUT_FILE).write_text(
+        "{not valid json", encoding="utf-8"
+    )
+    for env_key in ("GH_TOKEN", "GITHUB_TOKEN", "DEVOPS_CLI_GITHUB_TOKEN"):
+        monkeypatch.delenv(env_key, raising=False)
+    with pytest.raises(PhaseOutputError, match="Invalid resolve prepare input"):
+        agent_resolve(work_dir=bad_work)
+
+    # SpendCapReachedError sets stopped="spend_cap" in agent output
+    work_dir = tmp_path / "cap-work"
+    store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
+    _seed_store(store)
+    prepare_resolve(
+        [REPO],
+        work_dir=work_dir,
+        store_factory=lambda _repo: store,
+        source=repo_dir,
+        now=NOW,
+    )
+
+    class _SpendCapAnswerer:
+        def answer(self, _item: object, _questions: object) -> None:
+            raise SpendCapReachedError(spent_usd=1.0, limit_usd=1.0)
+
+        def refutes(self, _answer: str, _quotes: object) -> bool:
+            return False
+
+    cap_output = agent_resolve(
+        work_dir=work_dir,
+        answerer_factory=lambda _c, _s, _cap: _SpendCapAnswerer(),  # type: ignore[arg-type,return-value]
+    )
+    assert cap_output.stopped == "spend_cap"
