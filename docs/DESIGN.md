@@ -167,8 +167,8 @@ Grafana does not change a hex color with its theme. Series 1 and 2 use the hex v
 
 | Face | Use |
 | :--- | :--- |
-| Source Serif 4 | Reading text of reports and docs pages |
-| Source Sans 3 | Headings, navigation, tables, captions, chart text, buttons and HTML dashboards |
+| Source Serif 4 | Reading text of docs pages |
+| Source Sans 3 | HTML reports, HTML dashboards, headings, navigation, tables, captions, chart text and buttons |
 | Source Code Pro | Code, identifiers, hashes and commands |
 
 Grafana keeps its own fonts, because it has no font setting. The terminal uses the font of the user.
@@ -180,8 +180,8 @@ Grafana keeps its own fonts, because it has no font setting. The terminal uses t
 | `font.size.3xl` | 36 px | 1.2 | 400 | `h1`, the report title |
 | `font.size.2xl` | 28 px | 1.2 | 400 | `h2`: the size, not the weight, shows the heading level |
 | `font.size.xl` | 22 px | 1.2 | 600 | `h3` |
-| `font.size.lg` | 18 px | 1.6 | 400 | Reading text (serif) at 40rem and wider |
-| `font.size.md` | 16 px | 1.6 | 400 | Reading text (serif) under 40rem; figure titles in sans at 600 |
+| `font.size.lg` | 18 px | 1.6 | 400 | Reading text at 40rem and wider (serif on docs pages, sans on HTML reports) |
+| `font.size.md` | 16 px | 1.6 | 400 | Reading text under 40rem (serif on docs pages, sans on HTML reports); figure titles in sans at 600 |
 | `font.size.sm` | 14 px | 1.4 | 400 | Tables, captions, notes, legends and footnotes (sans) |
 | `font.size.xs` | 12 px | 1.4 | 400 | Chart ticks and axis titles only; no text is smaller |
 

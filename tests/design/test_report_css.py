@@ -49,3 +49,13 @@ def test_margin_note_column() -> None:
     base_note = re.search(r"(?<!\})\n\.margin-note\s*\{(.*?)\}", text, flags=re.DOTALL)
     assert base_note is not None
     assert "float: right" not in base_note.group(1)
+
+
+def test_report_body_uses_sans_serif_typography() -> None:
+    """HTML reports use `var(--font-family-sans)` for body prose rather than serif fallbacks."""
+    text = _report_css_path().read_text(encoding="utf-8")
+    body_block = re.search(r"(?m)^body\s*\{(.*?)\n\}", text, flags=re.DOTALL)
+    assert body_block is not None
+    body_rules = body_block.group(1)
+    assert "font-family: var(--font-family-sans);" in body_rules
+    assert "var(--font-family-serif)" not in text
