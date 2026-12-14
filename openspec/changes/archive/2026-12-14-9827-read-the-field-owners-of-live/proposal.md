@@ -4,7 +4,7 @@
 
 `devops k8s push-secrets` reads each live Secret with `kubectl get secret/NAME -n NAMESPACE --ignore-not-found -o json`. Since Kubernetes 1.21, kubectl leaves `metadata.managedFields` out of that output without `--show-managed-fields`. So `LiveSecret.owned_keys` and `LiveSecret.foreign_keys` are always empty on a real cluster.
 
-`SecretPlan.changed` counts a key that the field manager `devops-cli` owns and the push no longer writes as removed. With empty owners, it never counts one. Server-side apply still removes the key, but the push restarts no workload. A running pod then keeps the old value until some other restart. #9778 depends on this count to restart `deployment/mcp-server` after it removes an admin token.
+`SecretPlan.changed` counts a key that the field manager `devops-cli` owns and the push no longer writes as removed. With empty owners, it never counts one. Server-side apply still removes the key, but the push restarts no workload. A running pod then keeps the old value until some other restart. Such a key is, for example, the key of a row that a change removed, as `DEVOPS_CLI_AI_API_KEY` of `devops/devops-cli` (#9836).
 
 ## What Changes
 
@@ -26,7 +26,7 @@ None.
 
 - `src/devops_cli/k8s/secret_push.py`, `tests/support/cluster_secret_fakes.py` and the dry-run tests.
 - A push now restarts the workloads of a Secret when it removes a key that it owns alone. Before, server-side apply removed the key with no restart.
-- The change fits in PR #9812, which changes the same file for #9778. It deletes no code.
+- The change fits one pull request, together with #9778, which changes the same file. It deletes no code.
 
 ## Feasibility
 
@@ -34,7 +34,7 @@ Read on 2026-12-14 with kubectl v1.37.4 on the homelab cluster:
 
 - `kubectl get secret/mcp-server -n devops -o json | jq '.metadata | has("managedFields")'` gives `false`.
 - The same command with `--show-managed-fields` gives one entry: manager `devops-cli`, operation `Apply`, keys `DEVOPS_CLI_ARGOCD_TOKEN` and `DEVOPS_CLI_MCP_TOKEN`. No value was read.
-- Reviews Y and Z of PR #9812 ran the push code on that object. Without the flag, `changed()` gave False and the plan showed `would restart: none`. With the flag, it gave True.
+- Two reviews of this change ran the push code on that object. Without the flag, `changed()` gave False and the plan showed `would restart: none`. With the flag, it gave True.
 
 ## Existing Tool Considered
 
