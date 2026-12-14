@@ -2913,44 +2913,6 @@
       "type": "object"
     }
   },
-  "gh_project_audit": {
-    "description": "Audit the project board's views against the template.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target repository"
-        },
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
-        }
-      },
-      "type": "object"
-    }
-  },
   "gh_project_list": {
     "description": "List available GitHub Projects v2 boards for user or organization.",
     "input_schema": {
@@ -2972,27 +2934,6 @@
           ],
           "default": null,
           "description": "Target user or organization"
-        }
-      },
-      "type": "object"
-    }
-  },
-  "gh_project_status": {
-    "description": "Inspect the declarative GitHub Projects v2 template structure and views.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
         }
       },
       "type": "object"
@@ -3400,103 +3341,6 @@
           ],
           "default": null,
           "description": "Format JSON output using a Go template"
-        }
-      },
-      "type": "object"
-    }
-  },
-  "gh_views_audit": {
-    "description": "Audit remote project views against standardized template specifications.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target repository"
-        },
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
-        }
-      },
-      "type": "object"
-    }
-  },
-  "gh_views_spec": {
-    "description": "Output JSON schema specification for all configured project views.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
-        }
-      },
-      "type": "object"
-    }
-  },
-  "gh_views_sync": {
-    "description": "Synchronize standardized views with the remote GitHub Projects v2 board.",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "dry_run": {
-          "default": false,
-          "description": "Preview execution plan without mutating external state.",
-          "type": "boolean"
-        },
-        "repo": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Target repository"
-        },
-        "template_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Path to the project template JSON; defaults to .github/project-template.json at the repository root."
         }
       },
       "type": "object"
