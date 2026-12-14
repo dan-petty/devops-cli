@@ -232,35 +232,32 @@ def test_a_reply_error_leaves_the_breaker_closed_and_counts_one_error(
     assert (refused, tier.is_open, _errors(otlp)) == (None, False, {("get", "reply"): 1.0})
 
 
-def _caches_of_one_process(tmp_path: Path) -> tuple[object, object, object, object]:
-    """The Valkey tiers of two embeddings engines, one Radar client and the `ai ingest` store.
+def _caches_of_one_process(tmp_path: Path) -> tuple[object, object, object]:
+    """The Valkey tiers of two embeddings engines and one Radar client.
 
     The imports are local, so the module loads on a base without the shared tier.
     """
     from devops_cli.ai.rag.embeddings import EmbeddingsEngine
-    from devops_cli.ai.rag.library_store import build_library_vector_store
     from devops_cli.security.vulnerability_lookup import CloudflareRadarClient
 
-    store = build_library_vector_store(tmp_path, semantic_needed=False)
+    _ = tmp_path
     return (
         EmbeddingsEngine()._l2,
         EmbeddingsEngine()._l2,
         CloudflareRadarClient()._l2,
-        store.symbol_cache,
     )
 
 
 @pytest.mark.usefixtures("keyring_store")
 def test_the_caches_of_one_process_share_one_cache_tier(tmp_path: Path) -> None:
-    """Two engines, a Radar client and the library store hold one tier, so one breaker (#1992)."""
-    first_engine, second_engine, radar, symbols = _caches_of_one_process(tmp_path)
+    """Two engines and a Radar client hold one tier, so one breaker (#1992)."""
+    first_engine, second_engine, radar = _caches_of_one_process(tmp_path)
 
     assert (
         first_engine is not None,
         second_engine is first_engine,
         radar is first_engine,
-        symbols is first_engine,
-    ) == (True, True, True, True)
+    ) == (True, True, True)
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -293,7 +290,7 @@ def test_while_valkey_refuses_a_second_cache_dials_nothing_in_the_cooldown(
         finally:
             unexpected_loopback_connects.clear()
 
-    assert (reads, dials) == ([None] * 4, [f"127.0.0.1:{port} (MainThread)"])
+    assert (reads, dials) == ([None] * 3, [f"127.0.0.1:{port} (MainThread)"])
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -345,7 +342,7 @@ def test_a_valkey_url_that_is_not_valid_turns_each_cache_off_with_one_warning(
     ]
 
     assert (tiers, len(warnings), "valkey.url" in (warnings or [""])[0]) == (
-        (None, None, None, None),
+        (None, None, None),
         1,
         True,
     )

@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.345.1](https://github.com/dan-petty/devops-cli/compare/v0.345.0...v0.345.1) (2026-12-14)
+
+
+### Code Refactoring
+
+* **ai:** remove the unused ai ingest and library-contract commands ([#9862](https://github.com/dan-petty/devops-cli/issues/9862)) ([aa2717a](https://github.com/dan-petty/devops-cli/commit/aa2717a03d68bb59a2cd7ae395f2cf21b7f3135a))
+
 ## [0.345.0](https://github.com/dan-petty/devops-cli/compare/v0.344.1...v0.345.0) (2026-12-14)
 
 

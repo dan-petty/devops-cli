@@ -268,7 +268,6 @@ def test_every_review_command_resolves_data_where_a_review_wrote_it(
 
 def _review_data_locations() -> dict[str, Path]:
     """Where each kind of data a review keeps resolves, for whichever command asks."""
-    from devops_cli.ai.rag.library_store import library_contracts_dir
     from devops_cli.ai.review.exporter import _resolve_output_path
     from devops_cli.ai.review.samples import samples_dir
     from devops_cli.ai.run_store import runs_dir
@@ -281,7 +280,6 @@ def _review_data_locations() -> dict[str, Path]:
         "feedback dataset": _resolve_output_path(None, None, Path.cwd()),
         "runs": runs_dir(),
         "samples": samples_dir(),
-        "library contracts": library_contracts_dir(),
         "spend ledger": SpendLedger().db_path,
         "pricing": PricingRegistry().data_dir,
     }

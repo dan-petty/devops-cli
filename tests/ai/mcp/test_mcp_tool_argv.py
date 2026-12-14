@@ -7,68 +7,6 @@ from pathlib import Path
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
 
 
-def test_fastmcp_library_tools_and_resource(mcp_dispatcher: DispatcherFake) -> None:
-    """Verify library intelligence FastMCP tools and system resource execution."""
-
-    from devops_cli.ai.mcp.server import (
-        ai_ingest_library,
-        ai_ingest_query_library,
-        get_indexed_libraries_resource,
-    )
-    from devops_cli.config.defaults import (
-        DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
-        DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
-    )
-
-    mcp_dispatcher.answer('{"status": "ok"}')
-
-    res = ai_ingest_library(package_name="typer", max_depth=2)
-    assert res == '{"status": "ok"}'
-    assert (list(mcp_dispatcher.last.argv), mcp_dispatcher.last.timeout) == (
-        [
-            "uv",
-            "run",
-            "devops",
-            "ai",
-            "ingest",
-            "library",
-            "typer",
-            "--max-depth",
-            "2",
-            "--format",
-            "json",
-        ],
-        DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
-    )
-
-    res = ai_ingest_query_library(query="command", package="typer", exact=True, top_k=3)
-    assert res == '{"status": "ok"}'
-    assert (list(mcp_dispatcher.last.argv), mcp_dispatcher.last.timeout) == (
-        [
-            "uv",
-            "run",
-            "devops",
-            "ai",
-            "ingest",
-            "query-library",
-            "command",
-            "--package",
-            "typer",
-            "--exact",
-            "--top-k",
-            "3",
-            "--format",
-            "json",
-        ],
-        DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
-    )
-
-    # Test resource returns valid JSON
-    resource_data = get_indexed_libraries_resource()
-    assert isinstance(resource_data, str)
-    assert resource_data.startswith("[")
-
-
 def test_fastmcp_ast_tools(mcp_dispatcher: DispatcherFake) -> None:
     """Verify ai_ast_parse and ai_ast_graph FastMCP execution contracts."""
 
