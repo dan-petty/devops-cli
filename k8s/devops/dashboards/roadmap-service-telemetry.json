@@ -58,7 +58,8 @@
             "axisLabel": "Error share (%)"
           },
           "min": 0,
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -317,7 +318,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -1040,7 +1042,8 @@
             "axisLabel": "Deliveries (deliveries/h)"
           },
           "unit": "/h",
-          "min": 0
+          "min": 0,
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -1338,7 +1341,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -1436,7 +1440,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No retries in range"
         },
         "overrides": []
       },
@@ -1489,7 +1494,8 @@
             "drawStyle": "line",
             "axisLabel": "Failed deliveries (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -2092,7 +2098,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -2140,7 +2147,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -2391,7 +2399,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -2537,7 +2546,8 @@
             "fixedColor": "text",
             "mode": "fixed"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -3505,7 +3515,8 @@
             "axisLabel": "Decisions (decisions/h)"
           },
           "min": 0,
-          "unit": "/h"
+          "unit": "/h",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -3674,7 +3685,8 @@
               }
             ]
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -3859,7 +3871,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -3947,7 +3960,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day point grade (100, 90, 80, 70, 60, or 0) recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day point grade (100, 90, 80, 70, 60, or 0) recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4012,7 +4025,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day scored success ratio (excluding infrastructure cuts) recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day scored success ratio (excluding infrastructure cuts) recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4077,7 +4090,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day scored attempts n (excluding infrastructure cuts) recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day scored attempts n (excluding infrastructure cuts) recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4141,7 +4154,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day first-pass ratio recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day first-pass ratio recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4206,7 +4219,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day infrastructure cut share recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day infrastructure cut share recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4271,7 +4284,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "7-day LLM tokens spent per successful attempt recorded by roadmap-job-grades for each workflow and repository (#5919).",
+      "description": "7-day LLM tokens spent per successful attempt recorded by roadmap-job-grades for each workflow and repository (#5919). Blocked by dan-petty/homelab#293: the Loki ruler does not remote-write the devops_cli:job_* recording rules.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4338,7 +4351,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -4387,7 +4401,8 @@
           },
           "min": 0,
           "unit": "percentunit",
-          "max": 1
+          "max": 1,
+          "noValue": "No soft-cap decisions in range"
         }
       },
       "gridPos": {

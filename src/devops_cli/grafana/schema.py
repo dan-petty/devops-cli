@@ -99,11 +99,14 @@ class Legend(BaseModel):
 class FieldDefaults(BaseModel):
     """Default field configuration shared by a panel's series."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     color: dict[str, Any] = Field(default_factory=lambda: {"mode": "fixed", "fixedColor": "text"})
     custom: dict[str, Any] = Field(default_factory=dict)
     mappings: list[dict[str, Any]] = Field(default_factory=list)
     thresholds: dict[str, Any] | None = Field(default=None)
     unit: str | None = Field(default=None)
+    no_value: str | None = Field(default=None, alias="noValue")
 
 
 class FieldConfig(BaseModel):

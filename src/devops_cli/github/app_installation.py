@@ -40,6 +40,7 @@ from urllib.parse import urlsplit
 
 from devops_cli.config.constants import (
     CONST_GITHUB_APP_DRIFT_TOKEN_PERMISSIONS,
+    CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_LEDGER_KEY,
     CONST_GITHUB_APP_METRICS_TOKEN_PERMISSIONS,
     CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS,
@@ -482,6 +483,11 @@ SERVICE_PERMISSION_SETS: Final[tuple[tuple[str, Mapping[Any, Any]], ...]] = (
     (
         "CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS",
         CONST_GITHUB_APP_PAGES_HEALTH_TOKEN_PERMISSIONS,
+    ),
+    # The token of the incident step (`devops roadmap step incident`, #9554).
+    (
+        "CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS",
+        CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS,
     ),
 )
 

@@ -1,0 +1,62 @@
+{
+  "uid": "blocked-panel-without-issue",
+  "title": "Blocked panel without issue",
+  "description": "Fixture dashboard with a blocked panel whose description omits the blocking issue.",
+  "tags": [
+    "dan-petty/devops-cli",
+    "telemetry"
+  ],
+  "timezone": "utc",
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "links": [
+    {
+      "title": "dan-petty/devops-cli dashboards",
+      "type": "dashboards",
+      "tags": [
+        "dan-petty/devops-cli"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Job grade of the example",
+      "description": "7-day success ratio for the example job.",
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "devops_cli:job_success_ratio:ratio7d{job=\"example\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

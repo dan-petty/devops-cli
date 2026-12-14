@@ -7,7 +7,8 @@
 # The step reads no key of valkey-roadmap and uses no shared request window, so a missing sentinel,
 # a store that is down or a Service that crash-loops cannot stop it. The pod has no valkey-client
 # label, no Valkey password and no model key. It acts as the GitHub App of the Service with one key
-# of Secret devops-cli, the private key of the App, through `secretKeyRef`. It mounts no
+# of Secret devops-cli, the private key of the App, through `secretKeyRef`, and scopes its token to
+# `CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS` (#9554). It mounts no
 # ServiceAccount token, and ServiceAccount devops-cli has no Role. Its egress is that of
 # `devops-default-perimeter-egress` (DNS, the gateway, the cache Valkey and Qdrant ports in
 # namespace llm, OTLP and public HTTPS; the pod holds no key of the gateway, the cache Valkey or

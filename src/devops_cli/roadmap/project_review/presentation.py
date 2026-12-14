@@ -531,6 +531,12 @@ def build_ci_cd_context(
             }
         )
 
+    base_note = (
+        f"Compared against {ci.hist_total_runs:,} completed runs over the prior {ci.hist_days} days."
+        if ci.hist_total_runs > 0
+        else "No completed runs in the trailing historical window for comparison."
+    )
+    source_note = f"{base_note} {ci.reason}" if ci.reason else base_note
     return (
         {
             "has_data": True,
@@ -554,11 +560,7 @@ def build_ci_cd_context(
             "workflows": workflow_rows,
             "daily": ci.daily,
             "status_mark": mark,
-            "source_note": (
-                f"Compared against {ci.hist_total_runs:,} completed runs over the prior {ci.hist_days} days."
-                if ci.hist_total_runs > 0
-                else "No completed runs in the trailing historical window for comparison."
-            ),
+            "source_note": source_note,
         },
         charts,
     )

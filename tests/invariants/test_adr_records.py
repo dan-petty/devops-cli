@@ -84,6 +84,7 @@ def test_adr_0059_keeps_all_token_sets_guards_and_restated_rules() -> None:
         "CONST_GITHUB_APP_ONBOARD_TOKEN_PERMISSIONS",
         "CONST_GITHUB_APP_PREPARE_TOKEN_PERMISSIONS",
         "CONST_GITHUB_APP_PUBLISH_TOKEN_PERMISSIONS",
+        "CONST_GITHUB_APP_INCIDENT_TOKEN_PERMISSIONS",
         "bypass_actors",
         "Code Quality",
         "RouteWriter",
