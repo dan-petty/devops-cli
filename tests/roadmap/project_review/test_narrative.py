@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx2
 import pytest
+from pydantic_ai.exceptions import ModelHTTPError, ModelTimeoutError, UserError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -622,3 +623,36 @@ def test_run_review_populates_narrative_when_ai_configured(
         repo_dir, "example/project", window_req, catalog=load_catalog(cat_path), now=now
     )
     assert degraded.narrative is None
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: ModelTimeoutError(
+            model_name="deepseek/deepseek-chat", message="Request timed out."
+        ),
+        lambda: ModelHTTPError(
+            status_code=503, model_name="deepseek/deepseek-chat", body="upstream busy"
+        ),
+        lambda: UserError("invalid model settings"),
+    ],
+    ids=["model-timeout", "model-http-503", "user-error"],
+)
+def test_model_api_errors_fall_back_to_data_only_narrative(
+    otlp: FakeCollector, exc_factory: Any
+) -> None:
+    """ModelAPIError (including ModelTimeoutError/ModelHTTPError) and UserError fall back cleanly."""
+
+    def failing_handler(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        raise exc_factory()
+
+    narrative = generate_review_narrative(
+        _sample_data(),
+        model=FunctionModel(failing_handler, model_name="deepseek/deepseek-chat"),
+    )
+
+    assert narrative.result == "fallback"
+    assert len(narrative.paragraphs) == 2
+    assert all(p.source == "fallback" for p in narrative.paragraphs)
+    assert all("model-written" not in p.text for p in narrative.paragraphs)
+    assert otlp.points(PROJECT_REVIEW_NARRATIVE_TOTAL.name) == [({"result": "fallback"}, 1.0)]

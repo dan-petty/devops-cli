@@ -746,3 +746,111 @@ def test_presentation_formatters_and_fallback_ci_and_work_items() -> None:
     assert "v0.9.0" in rendered
     assert "Add dashboard charts" in rendered
     assert "type/feature" in rendered
+
+
+def test_collect_ci_cd_slices_high_volume_repos_past_page_cap() -> None:
+    """High-volume repos past the 10-page cap split into window/baseline slices and disclose sampling."""
+    from urllib.parse import parse_qs, urlparse
+
+    from devops_cli.github.error_classifier import listing_past_page_cap
+
+    start = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    window = _make_window("2026-W50", start)
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    seen_ranges: list[str] = []
+
+    class _HighVolumeSession:
+        def pages(self, path: str, *, max_pages: int | None = None) -> Any:
+            created = parse_qs(urlparse(path).query)["created"][0]
+            seen_ranges.append(created)
+            low_str, high_str = created.split("..")
+            low = datetime.fromisoformat(low_str.replace("Z", "+00:00"))
+            high = datetime.fromisoformat(high_str.replace("Z", "+00:00"))
+            span_days = (high - low).total_seconds() / 86400.0
+            if span_days > 10.0:
+                yield {"total_count": 2500, "workflow_runs": [{"id": 1}]}
+                raise listing_past_page_cap(path=path, max_pages=max_pages or 10)
+
+            mid = low + (high - low) / 2
+            day_stamp = mid.strftime("%Y-%m-%dT%H:%M:%SZ")
+            end_stamp = (mid + timedelta(seconds=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # Simulate a high-volume slice (> 200 runs) with 3 pages; collector stops cleanly at cap.
+            for page_idx in range(3):
+                if page_idx >= (max_pages or 10):
+                    raise listing_past_page_cap(path=path, max_pages=max_pages or 10)
+                run_id = int(mid.timestamp()) + page_idx
+                yield {
+                    "total_count": 1400,
+                    "workflow_runs": [
+                        {
+                            "id": run_id,
+                            "name": "CI Quality Gate",
+                            "conclusion": "success",
+                            "created_at": day_stamp,
+                            "run_started_at": day_stamp,
+                            "updated_at": end_stamp,
+                        }
+                    ]
+                    * 100,
+                }
+
+    reads = Reads()
+    res = collect_ci_cd(_HighVolumeSession(), "example/busy-repo", window, reads, now=now)
+
+    assert res.status is FactStatus.OK
+    assert res.total_runs == 14  # 7 daily slices * 2 capped pages (deduplicated by run_id)
+    assert res.hist_total_runs == 14  # 7 baseline slices * 2 capped pages
+    assert len(res.daily) == 7
+    assert res.success_rate == 1.0
+    assert res.avg_duration_s == 90.0
+    assert res.hist_success_rate == 1.0
+    assert "sampled" in res.reason.lower()
+    # Initial probe + 7 window slices + 7 baseline slices = 15 ranges.
+    assert len(seen_ranges) == 15
+
+    # Presentation surfaces the sampling note alongside the historical comparison count.
+    review_data = ReviewData(repo="example/busy-repo", window=window, facts=[], ci_cd=res)
+    ci_ctx, _charts = build_ci_cd_context(review_data, {})
+    assert ci_ctx["has_data"] is True
+    assert "sampled" in ci_ctx["source_note"].lower()
+
+
+def test_collect_ci_cd_recovers_when_initial_listing_raises_page_cap_without_total_count() -> None:
+    """When a listing omits total_count and raises listing_past_page_cap, slicing recovers cleanly."""
+    from urllib.parse import parse_qs, urlparse
+
+    from devops_cli.github.error_classifier import listing_past_page_cap
+
+    start = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    window = _make_window("2026-W50", start)
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+
+    class _NoCountOverflowSession:
+        def pages(self, path: str, *, max_pages: int | None = None) -> Any:
+            created = parse_qs(urlparse(path).query)["created"][0]
+            low_str, high_str = created.split("..")
+            low = datetime.fromisoformat(low_str.replace("Z", "+00:00"))
+            high = datetime.fromisoformat(high_str.replace("Z", "+00:00"))
+            if (high - low).total_seconds() > 10 * 86400:
+                raise listing_past_page_cap(path=path, max_pages=max_pages or 10)
+            mid = low + (high - low) / 2
+            ts = mid.strftime("%Y-%m-%dT%H:%M:%SZ")
+            end_ts = (mid + timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            yield {
+                "workflow_runs": [
+                    {
+                        "id": int(mid.timestamp()),
+                        "name": "PR Checks",
+                        "conclusion": "success",
+                        "created_at": ts,
+                        "run_started_at": ts,
+                        "updated_at": end_ts,
+                    }
+                ]
+            }
+
+    res = collect_ci_cd(_NoCountOverflowSession(), "example/medium-repo", window, Reads(), now=now)
+    assert res.status is FactStatus.OK
+    assert res.total_runs == 7
+    assert res.hist_total_runs == 7
+    assert res.reason == ""
