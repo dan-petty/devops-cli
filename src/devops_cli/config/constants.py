@@ -3204,6 +3204,7 @@ class BrainStore(StrEnum):
     SNAPSHOT = "snapshot"
     FACT = "fact"
     ISSUE = "issue"
+    PULL_REQUEST = "pull_request"
     BRAIN_INDEX = "brain_index"
 
 

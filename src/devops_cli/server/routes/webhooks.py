@@ -332,12 +332,35 @@ def _forget_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
         forget_issue(repo, payload.issue.number, private=private)
 
 
+def _remember_delivery_pull_request(repo: str, payload: GitHubWebhookPayload | None) -> None:
+    """Remember the delivery pull request when its `updated_at` is strictly newer than any stored
+    entry (#6630). Uses the same visibility rule as `_remember_delivery_issue` so private and
+    unknown repositories write no entry."""
+    if payload is None or payload.pull_request is None or payload.pull_request.number is None:
+        return
+    from devops_cli.roadmap.stores.brain_issues import (
+        cached_pull_request,
+        pull_request_from_event,
+        remember_pull_request,
+    )
+
+    pull = payload.pull_request
+    number = pull.number
+    if number is None:
+        return
+    private = payload.repository.private if payload.repository is not None else None
+    existing = cached_pull_request(repo, number, private=private)
+    if existing is not None and existing.record.updated_at is not None:
+        if pull.updated_at is None or pull.updated_at <= existing.record.updated_at:
+            return
+    remember_pull_request(repo, pull_request_from_event(pull), private=private)
+
+
 def _keep_delivery_issue(
     repo: str, event: str, action: str, payload: GitHubWebhookPayload | None
 ) -> None:
-    """Bring the brain entry and Valkey read model of the issue of a delivery up to date before
-    the lanes wake: remove it when the delivery says that the issue left the repository, else
-    write it."""
+    """Bring the brain entry and Valkey read model of the issue or pull request of a delivery up
+    to date before the lanes wake: remove an issue that left the repository, else write it."""
     from devops_cli.roadmap.stores.item_read_model import update_item_from_webhook
 
     update_item_from_webhook(repo, event, action, payload)
@@ -345,6 +368,7 @@ def _keep_delivery_issue(
         _forget_delivery_issue(repo, payload)
     else:
         _remember_delivery_issue(repo, payload)
+    _remember_delivery_pull_request(repo, payload)
 
 
 def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> None:
@@ -386,12 +410,14 @@ def _remember_own_delivery_issue(repo: str, payload: GitHubWebhookPayload) -> No
 
 
 def _own_write_refusal(bot: str | None, payload: GitHubWebhookPayload) -> str | None:
-    """Refuse webhooks authored by the Service bot after refreshing newer `issues` payloads."""
+    """Refuse webhooks authored by the Service bot after refreshing newer `issues` and
+    `pull_request` payloads."""
     sender = payload.sender
     if not (bot and sender and sender.login.lower() == bot.lower()):
         return None
     if payload.repository is not None:
         _remember_own_delivery_issue(payload.repository.full_name, payload)
+        _remember_delivery_pull_request(payload.repository.full_name, payload)
     return CONST_SERVICE_STATUS_OWN_WRITE
 
 

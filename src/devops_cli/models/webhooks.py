@@ -71,15 +71,19 @@ class WebhookPullRequestHead(BaseModel):
 
 
 class WebhookPullRequest(BaseModel):
-    """A pull request that an event is about."""
+    """A pull request that an event is about (#6630)."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     number: int | None = None
+    title: str = ""
     state: str | None = None
+    draft: bool = False
     merged: bool | None = None
     merge_commit_sha: str | None = None
     head: WebhookPullRequestHead | None = None
+    labels: tuple[WebhookLabel, ...] = ()
+    updated_at: datetime | None = None
 
 
 class WebhookIssue(BaseModel):

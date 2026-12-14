@@ -50,7 +50,7 @@ from devops_cli.config.defaults import (
     DEFAULT_BRAIN_ISSUE_TTL_SECONDS,
 )
 from devops_cli.github.repo_ref import RepoRef
-from devops_cli.models.webhooks import WebhookIssue
+from devops_cli.models.webhooks import WebhookIssue, WebhookPullRequest
 from devops_cli.roadmap.stores.store import (
     GitHubState,
     IssueRecord,
@@ -62,10 +62,13 @@ from devops_cli.roadmap.stores.store import (
 # The modules `visibility`, `valkey.cache` and `valkey.tiered` are imported in the functions that
 # use them: the GitHub store imports this module, and the help of a command loads no cachetools.
 if TYPE_CHECKING:
+    from devops_cli.valkey.cache import ValkeyCacheTier
     from devops_cli.valkey.tiered import TieredMapping
 
-# The key prefix of each cached issue. No key has this name, so a `GET` of it holds no value.
+# The key prefixes of cached issues and pull requests. No key has these names, so a `GET` of
+# `_ISSUE_PREFIX` holds no value.
 _ISSUE_PREFIX: Final = f"{CONST_VALKEY_ROADMAP_PREFIX}:issue"
+_PULL_REQUEST_PREFIX: Final = f"{CONST_VALKEY_ROADMAP_PREFIX}:pull_request"
 # Scan bounds when removing the cached issues of a private repository (#7298): each `SCAN`
 # asks for at most 500 keys, and one removal stops after 5 seconds or 10,000 scanned keys.
 _REMOVE_SCAN_COUNT: Final[int] = 500
@@ -96,6 +99,63 @@ class CachedIssue(BaseModel):
 
 
 _CACHED_ISSUE_ADAPTER: TypeAdapter[CachedIssue] = TypeAdapter(CachedIssue)
+
+
+class PullRequestRecord(BaseModel):
+    """The cached fields of a GitHub pull request in the project brain (#6630)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    number: int
+    title: str = ""
+    state: GitHubState = GitHubState.OPEN
+    draft: bool = False
+    head_ref: str | None = None
+    head_sha: str | None = None
+    labels: tuple[str, ...] = ()
+    updated_at: datetime | None = None
+
+
+class CachedPullRequest(BaseModel):
+    """The cached state of a GitHub pull request in the project brain (#6630)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    record: PullRequestRecord
+    checked_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    def is_fresh(
+        self,
+        max_age: float = DEFAULT_BRAIN_ISSUE_MAX_AGE_SECONDS,
+        now: datetime | None = None,
+    ) -> bool:
+        """Whether the entry's check time is younger than `max_age`."""
+        current = datetime.now(UTC) if now is None else now
+        return (current - self.checked_at).total_seconds() < max_age
+
+
+_CACHED_PULL_REQUEST_ADAPTER: TypeAdapter[CachedPullRequest] = TypeAdapter(CachedPullRequest)
+
+
+def _pull_request_cache(repo: str | RepoRef) -> TieredMapping[CachedPullRequest]:
+    """A `TieredMapping[CachedPullRequest]` for `repo`, backed by the shared cache tier under
+    `valkey:roadmap:v1:pull_request:<owner>/<name>` (#6630)."""
+    from devops_cli.valkey.tiered import TieredMapping
+
+    ref = repo if isinstance(repo, RepoRef) else RepoRef(repo)
+    return TieredMapping(
+        f"{_PULL_REQUEST_PREFIX}:{ref.key}",
+        _CACHED_PULL_REQUEST_ADAPTER,
+        ttl=DEFAULT_BRAIN_ISSUE_TTL_SECONDS,
+        store=BrainStore.PULL_REQUEST,
+        entries=0,
+    )
+
+
+def pull_request_key(repo: str | RepoRef, number: int) -> str:
+    """The Valkey key of cached pull request `number` of `repo`,
+    `valkey:roadmap:v1:pull_request:<owner>/<name>:<number>` (#6630)."""
+    return _pull_request_cache(repo).shared_key(str(number))
 
 
 def _issue_cache(repo: str | RepoRef) -> TieredMapping[CachedIssue]:
@@ -175,21 +235,19 @@ def _count_scan_budget_error() -> None:
     emit(VALKEY_CACHE_ERRORS_TOTAL, 1, {"op": "scan", "error": ValkeyCacheError.BUDGET.value})
 
 
-def _remove_private(repo_key: str) -> bool:
-    """Remove each cached issue key of `repo_key` from the shared tier within bounded scan cost.
-
-    Returns True when the scan completed without a tier failure or budget limit.
-    """
+def _remove_prefix(
+    tier: ValkeyCacheTier,
+    prefix: str,
+    repo_key: str,
+    store: BrainStore,
+    started: float,
+    scanned: int,
+) -> tuple[bool, int]:
+    """Scan and unlink keys matching `{prefix}:{repo_key}:*` within the shared removal budget."""
     from devops_cli.core import clock
-    from devops_cli.valkey.cache import shared_cache_tier
     from devops_cli.valkey.tiered import count_write
 
-    tier = shared_cache_tier()
-    if tier is None:
-        return True
-    pattern = f"{_ISSUE_PREFIX}:{repo_key}:*"
-    started = clock.monotonic()
-    scanned = 0
+    pattern = f"{prefix}:{repo_key}:*"
     removed = 0
     cursor = 0
     completed = True
@@ -216,8 +274,32 @@ def _remove_private(repo_key: str) -> bool:
         if cursor == 0:
             break
     if removed:
-        count_write(BrainStore.ISSUE, BrainWrite.REMOVED)
-    return completed
+        count_write(store, BrainWrite.REMOVED)
+    return completed, scanned
+
+
+def _remove_private(repo_key: str) -> bool:
+    """Remove each cached issue and pull request key of `repo_key` from the shared tier within
+    bounded scan cost (#7298, #6630).
+
+    Returns True when the scan completed without a tier failure or budget limit.
+    """
+    from devops_cli.core import clock
+    from devops_cli.valkey.cache import shared_cache_tier
+
+    tier = shared_cache_tier()
+    if tier is None:
+        return True
+    started = clock.monotonic()
+    scanned = 0
+    for prefix, store in (
+        (_ISSUE_PREFIX, BrainStore.ISSUE),
+        (_PULL_REQUEST_PREFIX, BrainStore.PULL_REQUEST),
+    ):
+        completed, scanned = _remove_prefix(tier, prefix, repo_key, store, started, scanned)
+        if not completed:
+            return False
+    return True
 
 
 def _refusal(
@@ -360,3 +442,77 @@ def issue_from_event(repo: str | RepoRef, issue: WebhookIssue) -> CachedIssue:
         foreign_record=written_elsewhere(held, number=number),
     )
     return CachedIssue(record=record, etag=None, checked_at=datetime.now(UTC))
+
+
+def cached_pull_request(
+    repo: str | RepoRef,
+    number: int,
+    *,
+    private: bool | None = None,
+    is_private: Callable[[], bool] | None = None,
+) -> CachedPullRequest | None:
+    """Read the cached pull request from the brain, or None on miss, tier failure, or private/unknown
+    visibility (#6630)."""
+    refused = _refusal(repo, private, is_private)
+    if refused is not None:
+        from devops_cli.valkey.tiered import count_read
+
+        count_read(BrainStore.PULL_REQUEST, refused[0])
+        return None
+    try:
+        return _pull_request_cache(repo)[str(number)]
+    except KeyError:
+        return None
+
+
+def remember_pull_request(
+    repo: str | RepoRef,
+    entry: CachedPullRequest,
+    *,
+    private: bool | None = None,
+    is_private: Callable[[], bool] | None = None,
+) -> None:
+    """Write `entry` into the brain cache under its pull request number. A private or unknown
+    repository writes nothing (#6630)."""
+    refused = _refusal(repo, private, is_private)
+    if refused is not None:
+        from devops_cli.valkey.tiered import count_write
+
+        count_write(BrainStore.PULL_REQUEST, refused[1])
+        return
+    _pull_request_cache(repo)[str(entry.record.number)] = entry
+
+
+def forget_pull_request(
+    repo: str | RepoRef,
+    number: int,
+    *,
+    private: bool | None = None,
+    is_private: Callable[[], bool] | None = None,
+) -> None:
+    """Remove the cached pull request entry of `number` when the shared tier accepts `repo`."""
+    if _refusal(repo, private, is_private) is None:
+        del _pull_request_cache(repo)[str(number)]
+
+
+def pull_request_from_event(
+    pull_request: WebhookPullRequest,
+) -> CachedPullRequest:
+    """Build a `CachedPullRequest` from the `WebhookPullRequest` of a delivery (#6630)."""
+    number = pull_request.number or 0
+    raw_state = (pull_request.state or "open").lower()
+    state = GitHubState.CLOSED if raw_state == "closed" else GitHubState.OPEN
+    head_ref = pull_request.head.ref if pull_request.head is not None else None
+    head_sha = pull_request.head.sha if pull_request.head is not None else None
+    labels = tuple(lbl.name for lbl in pull_request.labels if lbl.name)
+    record = PullRequestRecord(
+        number=number,
+        title=pull_request.title,
+        state=state,
+        draft=pull_request.draft,
+        head_ref=head_ref,
+        head_sha=head_sha,
+        labels=labels,
+        updated_at=pull_request.updated_at,
+    )
+    return CachedPullRequest(record=record, checked_at=datetime.now(UTC))
