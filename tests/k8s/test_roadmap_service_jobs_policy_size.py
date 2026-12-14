@@ -17,6 +17,7 @@ from typing import Any
 import celpy
 import pytest
 import yaml
+from celpy.adapter import json_to_cel
 
 from devops_cli.config.settings import (
     GitHubAppConfig,
@@ -73,7 +74,7 @@ def _admits(job: dict[str, Any]) -> bool:
             "containers": [*pod_spec["initContainers"], *pod_spec["containers"]],
         },
     }
-    return bool(_size_rule().evaluate(celpy.json_to_cel(activation)))
+    return bool(_size_rule().evaluate(json_to_cel(activation)))
 
 
 def _agent(job: dict[str, Any]) -> dict[str, Any]:

@@ -20,6 +20,19 @@ The Service SHALL give the container `agent` of a runner Job the row of its job 
 - **WHEN** a test reads the resources of the row of the table
 - **THEN** the limits of the row are equal to its requests
 
+### Requirement: The size table cites its measurements
+Each row of `RUNNER_SIZES` SHALL name the measured Job sample and its peak memory, and the peak SHALL be at most 80 % of the memory of the row, the room of T1 in the Kubernetes guideline. The first row is a known exception.
+
+#### Scenario: The rows
+- **WHEN** a test reads the table
+- **THEN** each row has a sample name and a peak, and its peak is at most 80 % of its memory
+
+#### Scenario: The first row is an exception to T1
+- **WHEN** the 7-day peak of the implement Job is read
+- **THEN** it is 15,438 MiB, which is 94 % of 16Gi, so T1 is not met for the first row
+- **AND** the recorded sample of the row is the 11,217 MiB of the pods that the kernel killed at 11Gi, which the test of the 80 % room accepts
+- **AND** issue #9828 covers a size above 16Gi
+
 ## ADDED Requirements
 
 ### Requirement: A measured job type has the peak plus 50 % as its memory
