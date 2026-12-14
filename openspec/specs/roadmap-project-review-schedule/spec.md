@@ -72,3 +72,10 @@ Each `devops roadmap review` command SHALL follow the rule of `devops review` fo
 #### Scenario: A clone names its own telemetry endpoint
 - **WHEN** a person runs `devops roadmap review run --dry-run` in a clone that commits `.devops/config.yaml` with its own `telemetry.endpoint`, and `DEVOPS_CLI_CONFIG` is not set
 - **THEN** the tracer of the process uses the endpoint of the user's config, not the endpoint of the clone
+
+### Requirement: A project review finds the data that other commands keep
+Under the rule of `devops review`, a project review SHALL queue a store upload where `devops store sync` reads the queue, and SHALL read the listing snapshot where `devops roadmap intake` writes it, when the commands start in the same working directory.
+
+#### Scenario: A git repository that is not devops-cli's own
+- **WHEN** a test resolves the store upload queue and the listing snapshots in such a repository, inside a review and out
+- **THEN** each resolves to one path under the user-level data root

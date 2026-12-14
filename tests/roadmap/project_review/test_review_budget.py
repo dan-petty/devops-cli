@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from devops_cli.config.settings import load_settings
@@ -37,6 +38,7 @@ from devops_cli.roadmap.project_review.self_improvement import (
 from devops_cli.roadmap.project_review.window import Tag
 from devops_cli.roadmap.stores.listing_snapshot import (
     LISTING_SCHEMA_KEY,
+    FileSnapshotStore,
     ListingSnapshot,
     review_listing,
     snapshot_root,
@@ -474,9 +476,11 @@ def test_rebuild_renders_section_order_details_no_dots_n8_and_n9(
     assert "Model tier candidates" in expired_html
 
 
+@pytest.mark.parametrize("kept_by", ["review", "intake"])
 def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
     tmp_path: Path,
     config: object,
+    kept_by: str,
 ) -> None:
     """Exercise efficiency, usage_error, tool_error, config links, open PRs, and live config overrides."""
     subprocess.run(
@@ -644,7 +648,7 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
     limits = collect_config_limits(settings, live_config={"roadmap.intake.limit": 20})
     assert limits
 
-    # Also exercise FileSnapshotStore lookup helper directly with `review_listing` and `run_review`.
+    # `run_review` grades the jobs from the snapshot that the dispatch of a review keeps.
     import yaml
 
     from devops_cli.roadmap.project_review.catalog import load_catalog
@@ -671,9 +675,9 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
         ),
         encoding="utf-8",
     )
-    from devops_cli.core.repo import resolve_data_path
-
-    store = review_listing(snapshot_root(resolve_data_path(load_settings().data.dir)))
+    # The snapshot goes where the dispatch of a review or intake keeps it (#9976). The review
+    # reads its own snapshot, else the snapshot of intake.
+    store = review_listing() if kept_by == "review" else FileSnapshotStore(snapshot_root())
     store.save(snapshot)
     assert store.load("dan-petty/devops-cli") is not None
     reviewed = run_review(

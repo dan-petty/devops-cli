@@ -145,8 +145,11 @@ def run_review(
             snapshot_root,
         )
 
-        root = snapshot_root(settings.data.dir)
-        loaded_snapshot = review_listing(root).load(repo) or FileSnapshotStore(root).load(repo)
+        # The snapshots that the dispatch of a review and intake keep, in the state directory
+        # of the roadmap (#9976).
+        loaded_snapshot = review_listing().load(repo) or FileSnapshotStore(snapshot_root()).load(
+            repo
+        )
         raw_closing = (
             try_git(checkout, closing_log_args(since=window.start - timedelta(days=30)))
             if loaded_snapshot is not None

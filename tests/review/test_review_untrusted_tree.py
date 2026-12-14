@@ -314,6 +314,8 @@ def _review_data_locations() -> dict[str, Path]:
     from devops_cli.ai.spend.ledger import SpendLedger
     from devops_cli.ai.spend.pricing import PricingRegistry
     from devops_cli.review.session import ReviewSessionStore
+    from devops_cli.roadmap.stores.listing_snapshot import review_listing, snapshot_root
+    from devops_cli.store.queue import pending_queue_path
 
     return {
         "reviews": ReviewSessionStore.root(),
@@ -322,6 +324,11 @@ def _review_data_locations() -> dict[str, Path]:
         "samples": samples_dir(),
         "spend ledger": SpendLedger().db_path,
         "pricing": PricingRegistry().data_dir,
+        # A project review queues a store upload that `devops store sync` sends, and it reads
+        # the listing snapshot that intake writes (#9976).
+        "store upload queue": pending_queue_path(),
+        "intake listing snapshot": snapshot_root(),
+        "review listing snapshot": review_listing().path("example/app"),
     }
 
 
