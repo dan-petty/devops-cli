@@ -76,7 +76,7 @@ class RunnerUnit:
 
     row: ServiceRow
     repo: RepoRef
-    item: int
+    item: int | None
     args: tuple[str, ...]
     size: RunnerSize
     name: str

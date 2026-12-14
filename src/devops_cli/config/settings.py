@@ -2083,7 +2083,7 @@ class RoadmapFixConflictConfig(RowCadenceConfig, _EvaluateSettingsMixin):
     )
     mode: Annotated[RowMode, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_MODE,
-        description="What the watch row does for a bot pull request with a conflict (#5028): 'off', 'plan', or 'on'.",
+        description="What the watch row does for an open pull request with a conflict (#5028): 'off', 'plan', or 'on'.",
     )
     tier1_mode: Annotated[RowMode, Variable()] = Field(
         default=DEFAULT_ROADMAP_FIX_CONFLICT_TIER1_MODE,

@@ -1711,7 +1711,7 @@ class RoadmapCommandHelp:
         "one purpose. Details: docs/roadmap/stage.md."
     )
     step_fix_conflict: str = (
-        "Settle merge conflicts on a bot pull request with the default branch (#5019). With "
+        "Settle merge conflicts on an open pull request with the default branch (#5019). With "
         "tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no "
         "model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and "
         "the model conflict step settles remaining paths. So confirm and push run only in a runner "

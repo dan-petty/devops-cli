@@ -253,7 +253,7 @@ data:
       # (#9492). This file sets no value for the setting, so the default of 3 applies.
       fix_checks:
         mode: "on"
-      # The watch row starts a fix-conflict Job for a bot pull request with a conflict (#5028).
+      # The watch row starts a fix-conflict Job for an open pull request with a conflict (#5028).
       # Owner decision D9 of 2026-11-13 (#5482) sets `mode` to `"on"` after 1 week of tier 2 in
       # `plan` (ending 2026-12-12 18:28 UTC); merge on or after that time sets the mode (#6043).
       fix_conflict:

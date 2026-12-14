@@ -31,15 +31,15 @@ The watch row SHALL keep a ledger recording the pull request number, head SHA, v
 - **THEN** the row reads the new head immediately
 
 ### Requirement: The due_steps pure function routes pull request states
-`due_steps(state)` SHALL return the due actions of a pull request and `()` when held by a live unit or owner claim. Unclaimed ready bot PRs with failed required checks or conflicts SHALL return `draft` while `draft_cycles < 3` and `stop` at cycle 3 (`#5505`). Unclaimed drafts route to `fix_checks`, `fix_conflict`, or `stop`; person conflicts route to `comment_conflict`.
+`due_steps(state)` SHALL return the due actions of a pull request and `()` when held by a live unit. Unclaimed ready bot PRs with failed required checks or conflicts SHALL return `draft` while `draft_cycles < 3` and `stop` at cycle 3 (`#5505`). For `CONFLICT`, stopped items, forks, and untrusted authors SHALL return `()`; other trusted same-repo PRs SHALL route to `fix_conflict` (or `stop` for unowned delivery drafts), with no conflict comment.
 
 #### Scenario: Bot pull request is ready
 - **WHEN** a bot pull request has all checks passing
 - **THEN** `due_steps` returns the `ready` step
 
-#### Scenario: Person pull request has a conflict
-- **WHEN** a person pull request has merge conflicts with the default branch
-- **THEN** `due_steps` returns the `comment_conflict` step
+#### Scenario: Trusted person pull request has a conflict
+- **WHEN** a same-repo pull request from a trusted author has merge conflicts with the default branch
+- **THEN** `due_steps` returns the `fix_conflict` step and posts no conflict comment
 
 #### Scenario: Pull request is merged or closed
 - **WHEN** a pull request is merged or closed
@@ -110,16 +110,16 @@ For a green bot draft that an item records as `stage.pr`, the watch row SHALL re
 - **WHEN** an item records a green bot draft as `stage.pr` and `draft_readiness` answers ready
 - **THEN** the row marks it ready and records `stage.ready`
 
-### Requirement: A pull request holds one conflict comment
-The `comment_conflict` step SHALL keep one conflict comment on a pull request. The marker `<!-- devops roadmap pr_conflicts -->` SHALL be the only key of the comment. When the pull request holds a comment with the marker, the step SHALL edit that comment in place with the text of the current head, and SHALL post no second comment. The step SHALL post a comment only when no comment of the pull request holds the marker.
+### Requirement: The watch row posts no merge conflict comment
+The watch row SHALL NOT post or edit merge conflict comments on open pull requests. Conflicting same-repo pull requests from trusted authors and bots SHALL route to `fix_conflict` instead, and forks, untrusted authors, and stopped items SHALL get neither a comment nor a `fix-conflict` Job.
 
-#### Scenario: The first conflict
-- **WHEN** a person pull request that holds no conflict comment has a merge conflict
-- **THEN** the row posts one conflict comment that names the base branch and the head commit
+#### Scenario: A conflicting person pull request gets no conflict comment
+- **WHEN** a same-repo pull request from a trusted person has a merge conflict with the default branch
+- **THEN** the row posts zero conflict comments and queues one `fix-conflict` Job
 
-#### Scenario: A conflict at a new head
-- **WHEN** the pull request holds the conflict comment of an older head and has a conflict at a new head
-- **THEN** the row edits that comment with the new head and posts no comment
+#### Scenario: A legacy watch ledger with commented_head still loads
+- **WHEN** `watch.json` on disk holds an entry with `commented_head`
+- **THEN** `WatchLedger.read` loads the ledger cleanly and ignores the legacy key
 
 ### Requirement: The watch row marks a delivery draft ready after a fix or a drafted end
 For a delivery draft with the verdict READY whose item holds no stop and records `fix_checks.result` as `repaired` or `rebased`, or `implement.result` as `drafted`, the watch row SHALL run only the ready path of the step `fix-checks`, once for each head that it reported on, with `--confirm` only in mode `on` of `roadmap.fix_checks.mode`. A Staged item that delivers on its plan pull request SHALL get the same guards on the plan path. The row SHALL send no request for each other delivery draft.
@@ -247,19 +247,23 @@ The GraphQL query of the watch row SHALL read the head branch of each open pull 
 - **THEN** the round records `stage.ready` for the item
 
 ### Requirement: The watch row starts a fix-conflict Job from its due predicate
-The watch row SHALL start one `fix-conflict` Job through the shared `job_launcher` seam when `due_steps` returns `DueStep.FIX_CONFLICT` for an unclaimed, unstopped bot pull request with a `CONFLICT` verdict and no live unit, writing no due mark. A pull request that a person wrote SHALL receive one conflict comment and no Job.
+The watch row SHALL start one `fix-conflict` Job through `job_launcher` when `due_steps` returns `DueStep.FIX_CONFLICT` for a trusted same-repo PR targeting the default branch, with no live unit, no stopped item, no due mark, and no conflict comment. Non-roadmap PR conflict outcomes SHALL persist in `watch.json`. Forks, untrusted authors, and stopped items SHALL get neither a comment nor a Job.
 
 #### Scenario: An unclaimed bot pull request with a conflict starts a Job
-- **WHEN** `watch_round` evaluates a bot pull request with `PRVerdict.CONFLICT` and no owner label or claim while `roadmap.fix_conflict.mode` is `on`
+- **WHEN** `watch_round` evaluates a bot pull request with `PRVerdict.CONFLICT` while `roadmap.fix_conflict.mode` is `on`
 - **THEN** the launcher creates one `devops-cli-runner` Job named from `RepoRef.unit_name(FIX_CONFLICT, "<pr>:<base>:<head>", item)` using the row of the fix-conflict Job (`runner_size`, 1 CPU with 512Mi) and args holding `roadmap step fix-conflict` with `--pull N` and `--confirm`
 
 #### Scenario: A second create of the same conflict unit returns 409
 - **WHEN** the launcher attempts to create a `fix-conflict` Job whose `<pr>:<base>:<head>` unit already exists
 - **THEN** `ClusterJobExistsError` (`409`) is handled as `existed` and the cluster retains one Job
 
-#### Scenario: A person pull request or claimed bot pull request gets no Job
-- **WHEN** a person pull request or an owner-claimed bot pull request has `PRVerdict.CONFLICT`
-- **THEN** a person pull request gets one conflict comment and no Job, and a claimed bot pull request gets neither comment nor Job
+#### Scenario: Trusted person, claimed, and non-roadmap pull requests start a Job
+- **WHEN** a same-repo pull request from a trusted person, a claimed bot pull request, or a non-roadmap same-repo pull request targeting the default branch has `PRVerdict.CONFLICT`
+- **THEN** each starts one `fix-conflict` Job without converting ready person or claimed pull requests to draft and without posting any conflict comment
+
+#### Scenario: Fork, untrusted, and stopped pull requests get no Job and no comment
+- **WHEN** a fork pull request, a pull request from an untrusted external author, or a pull request of a stopped item has `PRVerdict.CONFLICT`
+- **THEN** the watch row posts zero conflict comments and creates zero Jobs
 
 #### Scenario: Plan mode writes zero GitHub requests
 - **WHEN** `watch_round` launches a `fix-conflict` unit with `roadmap.fix_conflict.mode` set to `plan`
