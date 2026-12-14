@@ -24,8 +24,11 @@ Each row is due by its interval, by a hint in the batch (a webhook key, or an in
 its due rule, which judges the changes made since the row last succeeded: intake's is an issue
 reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside `schedule.json`).
 A round's intake decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. Refine is due every 7
-minutes by default, on a first run, and by the internal key that the lane of `alternatives` sends
-after it wrote the check of a P0 or a P1 item (#9817). Stage is due every 37 minutes by default
+minutes by default, on a first run, in a round where intake placed a P0 or a P1 item (#1515,
+#9817), and by the internal key that the lane of `alternatives` sends after it wrote the check of
+a P0 or a P1 item. The round of the first rule is one round of one lane: the sweep, or a lane that
+holds intake and refine. With the check on, that round waits for the check of the item
+with no model call (#9646). Stage is due every 37 minutes by default
 and on a first run; no due mark is written between rows (#4565, ADR 0049).
 The rows intake, stage, refine and alternatives read their interval at each round from
 `roadmap.<row>.interval_minutes`, and use `roadmap.<row>.backlog_interval_minutes` while the queue

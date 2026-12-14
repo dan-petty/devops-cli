@@ -834,11 +834,13 @@ class CheckFailure:
 @dataclass(frozen=True)
 class Coverage:
     """How far the check reaches over the items that it can take (#2950): `unchecked` counts the
-    eligible items with no check, an item in the retry delay too, and `oldest_age` is the age of the
-    oldest check among the eligible items, or None while none has a check."""
+    eligible items with no check, an item in the retry delay too, `takeable` counts those of them
+    that a round can take now, which is the queue of the row (#9817), and `oldest_age` is the age
+    of the oldest check among the eligible items, or None while none has a check."""
 
     unchecked: int
     oldest_age: timedelta | None
+    takeable: int
 
 
 @dataclass(frozen=True)
@@ -872,10 +874,11 @@ class AlternativesPlan:
 
     @property
     def queue(self) -> int | None:
-        """The items that the check can take and has not checked, which the Service row records as
-        its queue (#5470), or None for a plan with no coverage: a check that is off, or a named
-        item."""
-        return None if self.coverage is None else self.coverage.unchecked
+        """The items that the check can take now and has not checked, which the Service row records
+        as its queue (#5470), or None for a plan with no coverage: a check that is off, or a named
+        item. An item in the retry delay is not in it: a round with only such items rechecks, so
+        it is no backlog round (#9817)."""
+        return None if self.coverage is None else self.coverage.takeable
 
 
 def _person_text(body: str) -> str:
@@ -1036,7 +1039,9 @@ def select_items(
     else:
         ordered = [item for _, item in sorted(due, key=lambda pair: (pair[0], pair[1].number))]
         cap = limit
-    coverage = Coverage(without_check, None if oldest_check is None else now - oldest_check)
+    coverage = Coverage(
+        without_check, None if oldest_check is None else now - oldest_check, len(unchecked)
+    )
     return Selection(ordered[:cap], current, coverage)
 
 

@@ -7,7 +7,7 @@
 | Job | Unit of one pod | What makes it due | Detail |
 | :--- | :--- | :--- | :--- |
 | stage | One Ready item | The sweep, when `due_jobs` names stage for the item | [Stage](stage.md) |
-| refine | One item | The sweep, when `due_jobs` names refine for the item. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817) | [Refine](refine.md) |
+| refine | One item | The sweep, when `due_jobs` names refine for the item. The row is also due in a round where intake placed a P0 or a P1 item, when intake and refine run in one round. In the Service, the row is also due after the alternatives check of a P0 or a P1 item, through an internal key (#9817) | [Refine](refine.md) |
 | alternatives | One item | The sweep, when `due_jobs` names the check for the item. In the Service, the row is due every 20 minutes while an item has no check, and 10 minutes after a scoped intake placed a P0 or a P1 item, through an internal key (#9817) | [Alternatives](alternatives.md) |
 | intake | One batch of at most 5 candidates | The sweep; a new issue (#4540) | [Intake](intake.md) |
 | scoped intake | One issue | The router, for an event with a scoped update | [ADR 0017](../adr/0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) |

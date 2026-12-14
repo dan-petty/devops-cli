@@ -48,6 +48,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap import alternatives
 from devops_cli.roadmap.adr import read_adrs
 from devops_cli.roadmap.alternatives import (
+    AlternativesPlan,
     AlternativesReply,
     AlternativesTools,
     Verdict,
@@ -2695,6 +2696,36 @@ def test_coverage_counts_the_eligible_items_that_have_no_check(
     coverage = _coverage(store)
 
     assert coverage.unchecked == 6
+
+
+def test_the_queue_leaves_out_an_item_in_the_retry_delay_so_that_a_recheck_round_is_not_a_backlog_round(
+    store: InMemoryRoadmapStore,
+) -> None:
+    for n in range(2):
+        _mark_failed(store, _item(store, f"Failed {n}"), days=1)
+    for n in range(8):
+        _mark_checked(store, _item(store, f"Old {n}"), days=40)
+
+    selection = select_items(
+        store, item_number=None, limit=5, first_pass_limit=3, recheck_days=30, retry_days=3, now=NOW
+    )
+    plan = AlternativesPlan(repo="example/repo", coverage=selection.coverage)
+
+    assert (len(selection.selected), selection.coverage.unchecked, plan.queue) == (5, 2, 0)
+
+
+def test_the_queue_counts_an_item_with_no_check_that_the_round_can_take(
+    store: InMemoryRoadmapStore,
+) -> None:
+    _mark_failed(store, _item(store, "Failed"), days=1)
+    for n in range(2):
+        _item(store, f"New {n}")
+
+    selection = select_items(
+        store, item_number=None, limit=5, first_pass_limit=3, recheck_days=30, retry_days=3, now=NOW
+    )
+
+    assert AlternativesPlan(repo="example/repo", coverage=selection.coverage).queue == 2
 
 
 def test_coverage_holds_the_age_of_the_oldest_check_also_of_an_item_in_the_retry_delay(
