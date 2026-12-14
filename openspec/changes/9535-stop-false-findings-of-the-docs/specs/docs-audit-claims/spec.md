@@ -27,11 +27,15 @@
 - **THEN** `run_docs_audit` reports the `src/missing.py` line as a `docs` group and reports zero findings for `src/app.py`
 
 ### Requirement: Path claims use the shared anchored check
-`collect_claim_groups` SHALL report a `missing-path-claim` finding only when the shared docs path check reports the span as missing, anchored at a tracked top-level entry or a package directory. A path of another product or a gitignored path SHALL give no finding.
+`collect_claim_groups` SHALL report a `missing-path-claim` finding only when the shared docs path check reports the span as missing, anchored at a tracked top-level entry or a package directory. A path that starts at no tracked top-level entry or package directory, such as a path of another product, SHALL give no finding. A gitignored file under a tracked top-level entry is not in the tracked tree and SHALL give a finding.
 
 #### Scenario: A file of another product gives no finding and a missing tracked path gives one
 - **WHEN** the fixture spec holds `template/default.tmpl` and `ansible/playbooks/nope.yaml`, and the tracked tree holds `ansible/` and no top-level `template/`
 - **THEN** `collect_claim_groups` returns no `missing-path-claim` finding for `template/default.tmpl` and one `missing-path-claim` finding for `ansible/playbooks/nope.yaml`
+
+#### Scenario: A gitignored file follows the tracked tree
+- **WHEN** a README names `.data/x.md`, `docs/a.md` and `docs/gen.md`, and `.gitignore` lists `.data/` and `docs/gen.md`, and `docs/a.md` is the only tracked file under `docs/`
+- **THEN** `collect_claim_groups` returns one `missing-path-claim` finding, for `docs/gen.md`
 
 ### Requirement: The claims module uses the existing public path function
 `src/devops_cli/roadmap/steps/docs_audit_claims.py` SHALL obtain each path defect from the public function `missing_path_for_span` in `src/devops_cli/docs/path_collector.py`, build its tree with `tracked_tree_from_files`, and SHALL NOT define `_looks_like_path` or `_path_exists`.

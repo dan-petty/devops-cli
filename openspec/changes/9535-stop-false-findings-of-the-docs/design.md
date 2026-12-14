@@ -29,10 +29,12 @@ The living `docs-audit-claims` spec holds the `check_commands` clause that #9866
    - `_audit_span` calls `missing_path_for_span(tree, span, False)`. The loop already drops a marked span, so the third argument is `False`.
    - Keep the lazy tree build: `_doc_needs_repo_index` returns true when an unmarked non-command span holds `/`. A span with no `/` cannot be a path claim, because `_missing_path_for_span` returns `None` before it reads the tree (`_missing_path_for_span` in `path_collector.py`).
    - `list_repo_files` returns the git-tracked files of a clone and walks a directory that is not a git repository (`list_repo_files` in `src/devops_cli/core/repo.py`), so a test fixture under `tmp_path` and a real clone take the same code path.
+   - Behavior change: the old `_path_exists` fell back to `(clone_dir / clean).exists()`, which accepted a gitignored file that is on disk. `list_repo_files` leaves out gitignored files, so the shared check reports one under a tracked top-level entry, such as an ignored `docs/gen.md` when `docs/a.md` is tracked. A gitignored path under no tracked top-level entry, such as `.data/x.md`, gives no finding. This is intended: a document claims a path of the repository. `test_claims_gitignored_path_follows_the_tracked_tree` covers both cases.
 
-2. **Delete the identifier rule and the corpus read.**
-   - Remove `_looks_like_identifier`, `_identifier_found`, `_SCREAMING_IDENT_RE`, `_SNAKE_IDENT_RE`, `_DOTTED_IDENT_RE`, `_NON_IDENT_SUFFIXES`, `_MAX_SOURCE_BYTES`, the `CONST_BINARY_EXTENSIONS` import and the corpus branch of `_load_repo_index`.
-   - `_load_repo_index` becomes `_load_tracked_tree` and returns only the tree. `_audit_span` and `collect_claim_groups` lose `repo_index` and `ident_cache`.
+2. **Delete the identifier rule and the corpus read, before the path swap.**
+   - The identifier branch of `_audit_span` reads the corpus that Decision 1 removes, so `tasks.md` removes the identifier rule first. `_load_repo_index` then returns only the file and directory sets, and Decision 1 replaces it.
+   - Remove `_looks_like_identifier`, `_identifier_found`, `_SCREAMING_IDENT_RE`, `_SNAKE_IDENT_RE`, `_DOTTED_IDENT_RE`, `_NON_IDENT_SUFFIXES`, `_MAX_SOURCE_BYTES`, the `CONST_BINARY_EXTENSIONS` import and the corpus read of `_load_repo_index`. Keep the `explicit_classes` import, which `_collect_claim_documents` uses.
+   - `_audit_span` and `collect_claim_groups` lose `ident_cache`. Decision 1 then replaces `_load_repo_index` with `_load_tracked_tree`, and `_audit_span` takes `tree` in place of `repo_index` and `clone_dir`.
    - A negation, a REST API field, a file of an upstream repository and an image version all stop being claims. #8648 takes the semantic cases.
 
 3. **Filter defects in `describe_unresolved_references`, not in the claims module.**

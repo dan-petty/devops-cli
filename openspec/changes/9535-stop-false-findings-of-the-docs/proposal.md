@@ -6,7 +6,7 @@ The claims check of the docs-audit step reports valid text as missing code: a ne
 
 ## What Changes
 
-- Replace the private path heuristics `_looks_like_path` and `_path_exists` in `src/devops_cli/roadmap/steps/docs_audit_claims.py` with the shared docs path check: build a `TrackedTree` with `tracked_tree_from_files` from `list_repo_files`, and call the public `missing_path_for_span` from `src/devops_cli/docs/path_collector.py`. A path claim counts only under a tracked top-level entry or a package directory.
+- Replace the private path heuristics `_looks_like_path` and `_path_exists` in `src/devops_cli/roadmap/steps/docs_audit_claims.py` with the shared docs path check: build a `TrackedTree` with `tracked_tree_from_files` from `list_repo_files`, and call the public `missing_path_for_span` from `src/devops_cli/docs/path_collector.py`. A path claim counts only under a tracked top-level entry or a package directory, and a gitignored file is no tracked path.
 - Remove the `missing-identifier-claim` rule and the source corpus scan. The claims check reports no identifier claim; semantic claims go to the decision point of #8648.
 - Report a command claim only for `UNKNOWN_COMMAND`, `UNKNOWN_OPTION`, `INVALID_CHOICE` and `UNEXPECTED_ARGUMENT`, and skip `MISSING_REQUIRED`. The filter acts on a clone with no `src/devops_cli`, where `check_commands` stays true; a clone that holds the CLI source resolves no command span (#9866). Add a keyword-only `defects` filter to `describe_unresolved_references` in `src/devops_cli/docs/source_argv_collector.py`; its default keeps every defect for the docs and source checks.
 - Give each claims group the title `fix missing claim in <path>`.
