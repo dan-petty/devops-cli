@@ -53,7 +53,12 @@ from devops_cli.http.client import request_timeout
 from devops_cli.http.urls import get_url_origin
 from devops_cli.models.ai import ChatMessage
 from devops_cli.telemetry import get_tracer, trace_span
-from devops_cli.telemetry.instruments import AI_CHAT_DURATION, emit
+from devops_cli.telemetry.instruments import (
+    AI_CALL_PATH_CHAT,
+    AI_CALL_PATH_STREAM,
+    AI_CHAT_DURATION,
+    emit,
+)
 
 if TYPE_CHECKING:
     from pydantic_ai.messages import FinishReason
@@ -482,6 +487,7 @@ class LLMClient(
                 task_name=getattr(self._config, "task_name", None),
                 server=self.backend_host,
                 backend_info=self.backend_info,
+                call_path=AI_CALL_PATH_CHAT,
             ),
         ):
             res = self._invoke_provider_messages(
@@ -584,6 +590,7 @@ class LLMClient(
             reasoning_tokens=r_tokens,
             cache_read_tokens=getattr(res, "cache_read_tokens", None) or 0,
             cache_write_tokens=getattr(res, "cache_write_tokens", None) or 0,
+            call_path=AI_CALL_PATH_CHAT,
         )
         if rec is not None:
             span_handle.set_attribute("llm.usage.cost_usd", rec.cost_usd)
@@ -729,6 +736,7 @@ class LLMClient(
             cached=True,
             request_type="chat_cache_hit",
             stage=resolve_spend_stage(None, getattr(self._config, "task_name", None)),
+            call_path=AI_CALL_PATH_CHAT,
         )
 
     def _handle_successful_chat_dispatch(
@@ -1229,6 +1237,7 @@ class LLMClient(
                 task_name=getattr(self._config, "task_name", None),
                 server=self.backend_host,
                 backend_info=self.backend_info,
+                call_path=AI_CALL_PATH_STREAM,
             ),
         ):
             network.stream_served_by.set(None)
@@ -1332,6 +1341,7 @@ class LLMClient(
             reasoning_tokens=r_tokens,
             cache_read_tokens=cache_tokens,
             cache_write_tokens=written_tokens,
+            call_path=AI_CALL_PATH_STREAM,
         )
         if rec is not None:
             span_h.set_attribute("llm.usage.cost_usd", rec.cost_usd)

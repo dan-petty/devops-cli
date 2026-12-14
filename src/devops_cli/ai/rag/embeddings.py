@@ -929,6 +929,7 @@ class EmbeddingsEngine:
             request_type=CONST_SPEND_REQUEST_TYPE_EMBEDDING,
             duration_seconds=seconds,
             stage=resolve_spend_stage(None, self.ai_config.task_name),
+            call_path="embeddings",
         )
 
     def _probe_openai_dimension(self) -> int | None:

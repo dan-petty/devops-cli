@@ -170,6 +170,7 @@ class DispatchContext:
     task_name: str | None = None
     server: str | None = None
     backend_info: str | None = None
+    call_path: str = "llm_client_chat"
 
 
 active_dispatch_context: ContextVar[DispatchContext | None] = ContextVar(
@@ -185,6 +186,7 @@ def bind_dispatch_context(
     task_name: str | None = None,
     server: str | None = None,
     backend_info: str | None = None,
+    call_path: str = "llm_client_chat",
 ) -> Generator[None]:
     """Bind dispatch metadata for the duration of a call so transports can record attempts."""
     token = active_dispatch_context.set(
@@ -195,6 +197,7 @@ def bind_dispatch_context(
             task_name=task_name,
             server=server,
             backend_info=backend_info,
+            call_path=call_path,
         )
     )
     try:

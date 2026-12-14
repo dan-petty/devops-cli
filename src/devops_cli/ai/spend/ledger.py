@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS ai_spend_records (
     reasoning_tokens INTEGER NOT NULL DEFAULT 0,
     served_model TEXT,
     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-    cache_write_tokens INTEGER NOT NULL DEFAULT 0
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    call_path TEXT NOT NULL DEFAULT ''
 );
 """
 _QUERY_IDX_TIMESTAMP = (
@@ -96,6 +97,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str], ...] = (
         "ALTER TABLE ai_spend_records ADD COLUMN cache_write_tokens INTEGER NOT NULL DEFAULT 0;",
     ),
     ("backend", "ALTER TABLE ai_spend_records ADD COLUMN backend TEXT NOT NULL DEFAULT '';"),
+    ("call_path", "ALTER TABLE ai_spend_records ADD COLUMN call_path TEXT NOT NULL DEFAULT '';"),
 )
 
 _QUERY_INSERT_RECORD = """
@@ -104,8 +106,8 @@ INSERT INTO ai_spend_records (
     prompt_tokens, completion_tokens, total_tokens,
     cost_usd, cached, request_type, duration_seconds, stage, finish_reason, pricing_source,
     reasoning_tokens,
-    served_model, cache_read_tokens, cache_write_tokens
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    served_model, cache_read_tokens, cache_write_tokens, call_path
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 """
 
 _QUERY_STAGE_BREAKDOWN = """
@@ -502,14 +504,29 @@ class SpendLedger:
         served_model: str | None = None,
         cache_read_tokens: int = 0,
         cache_write_tokens: int = 0,
+        call_path: str | None = None,
     ) -> SpendRecord | None:
         """Record an inference request in the persistent SQLite ledger.
 
         `cache_read_tokens` and `cache_write_tokens` are the parts of `prompt_tokens` that the
         provider read from its cache and wrote to it (#3658).
         """
-        from devops_cli.telemetry.instruments import backend_label
+        from devops_cli.telemetry.instruments import (
+            AI_CALL_PATH_CHAT,
+            AI_CALL_PATH_EMBEDDINGS,
+            backend_label,
+            validate_ai_call_path,
+        )
 
+        resolved_call_path = validate_ai_call_path(
+            call_path
+            if call_path is not None
+            else (
+                AI_CALL_PATH_EMBEDDINGS
+                if request_type == CONST_SPEND_REQUEST_TYPE_EMBEDDING
+                else AI_CALL_PATH_CHAT
+            )
+        )
         ts = timestamp or datetime.now(UTC).isoformat()
         total_tokens = prompt_tokens + completion_tokens
         round_cost = round(cost_usd, 6)
@@ -541,6 +558,7 @@ class SpendLedger:
                         served_model,
                         cache_read_tokens,
                         cache_write_tokens,
+                        resolved_call_path,
                     ),
                 )
                 rec_id = cursor.lastrowid
@@ -558,6 +576,7 @@ class SpendLedger:
                     total_tokens=total_tokens,
                     cost_usd=round_cost,
                     cached=cached,
+                    call_path=resolved_call_path,
                     request_type=request_type,
                     duration_seconds=duration_seconds,
                     stage=stage,
@@ -974,6 +993,7 @@ def track_request_spend(
     finish_reason: FinishReason | None = None,
     request_count: int = 1,
     attempt_samples: Sequence[tuple[str | None, str | None, int | None]] | None = None,
+    call_path: str | None = None,
 ) -> SpendRecord | None:
     """Calculate pricing, persist to lifetime ledger, and emit OpenTelemetry metrics.
 
@@ -1002,13 +1022,25 @@ def track_request_spend(
     from devops_cli.ai.spend.pricing import get_pricing_registry
     from devops_cli.ai.spend.stage import resolve_spend_stage
     from devops_cli.telemetry.instruments import (
+        AI_CALL_PATH_CHAT,
+        AI_CALL_PATH_EMBEDDINGS,
         AI_REQUESTS_TOTAL,
         AI_SPEND_USD_TOTAL,
         AI_TOKENS_TOTAL,
         backend_label,
         emit,
+        validate_ai_call_path,
     )
 
+    resolved_call_path = validate_ai_call_path(
+        call_path
+        if call_path is not None
+        else (
+            AI_CALL_PATH_EMBEDDINGS
+            if request_type == CONST_SPEND_REQUEST_TYPE_EMBEDDING
+            else AI_CALL_PATH_CHAT
+        )
+    )
     active_ledger = ledger or get_spend_ledger()
     now_utc = datetime.now(UTC)
     if (
@@ -1061,6 +1093,7 @@ def track_request_spend(
             served_model=served_model,
             cache_read_tokens=cache_read_tokens,
             cache_write_tokens=cache_write_tokens,
+            call_path=resolved_call_path,
         )
     except Exception:  # noqa: BLE001
         rec = None
@@ -1077,6 +1110,7 @@ def track_request_spend(
             "cache_write_tokens": cache_write_tokens,
             "cost_usd": cost,
             "cached": cached,
+            "call_path": resolved_call_path,
             "request_type": request_type,
             "duration_seconds": duration_seconds,
             "finish_reason": finish_reason,
@@ -1096,7 +1130,11 @@ def track_request_spend(
         "row": request_labels()["row"],
         "request_type": request_type,
     }
-    emit(AI_REQUESTS_TOTAL, max(request_count, 1), source | {"cached": str(cached).lower()})
+    emit(
+        AI_REQUESTS_TOTAL,
+        max(request_count, 1),
+        source | {"cached": str(cached).lower(), "call_path": resolved_call_path},
+    )
     tokens = source | {"local": str(pricing_source == CONST_PRICING_SOURCE_LOCAL).lower()}
     emit(AI_TOKENS_TOTAL, prompt_tokens, tokens | {"type": "prompt"})
     emit(AI_TOKENS_TOTAL, completion_tokens, tokens | {"type": "completion"})

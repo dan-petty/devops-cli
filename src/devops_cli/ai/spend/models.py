@@ -81,6 +81,7 @@ class SpendRecord(BaseModel):
     cache_write_tokens: int = 0
     cost_usd: float = 0.0
     cached: bool = False
+    call_path: str = ""
     request_type: str = "chat"
     duration_seconds: float = 0.0
     stage: str | None = None
