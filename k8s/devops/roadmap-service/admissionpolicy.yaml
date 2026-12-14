@@ -4,24 +4,16 @@
 # namespace, any other Secret and any volume that `restricted` admits. This policy refuses such a
 # Job when the Service makes it. It matches no other user: the CLI user, Argo CD and the CronJob
 # controller are never evaluated. It uses only standard CEL, so any CEL runner can evaluate
-# the same expressions against the Jobs that CronJobs `devops-cli-runner` and `roadmap-stage` make.
-# Every Job runs the runner image (#6417). A Job whose name starts with `devops-cli-stage-` is a
-# stage Job (#5483, `variables.stage`): through `secretKeyRef` only the listed keys of Secret
-# devops-cli, key `sweep` of Secret valkey-roadmap-auth and key `api-key` of Secret
-# devops-jobs-llm-key, no `envFrom`, the args `roadmap stage --repo <owner/name> --job-item <n>
-# --confirm` and, on each of the three containers (#6814), `--phase <name> --work /run/roadmap`,
-# only the plain env values of cronjob-stage.yaml and of `stage_job_env` with a token for the
-# repository of `--repo` on each container, 2 retries only after exit 75 (eviction or retryable
-# failure) or a disruption, exit 1 for non-retryable failures, the deadline of the template, the
-# stage resources and the component `roadmap-stage`. The one-container shape of a stage Job
-# passes only on an UPDATE, so a Job of the old template that the Service patches or deletes
-# keeps working.
+# the same expressions against the Jobs that CronJobs `devops-cli-runner` and
+# `devops-cli-planner-run` make. Every Job runs the runner image (#6417). The stage unit of an
+# item is no Job any more: it is an Argo Workflow of WorkflowTemplate `roadmap-stage` (#6594), which
+# the policy `roadmap-service-workflows` limits to a template name and arguments. So this policy
+# has no rule for a stage Job, and it refuses the component `roadmap-stage` on the pod of every Job.
 # The pod keeps the label `app.kubernetes.io/name: devops-cli-job`, because the NetworkPolicies of
 # the stack select pods by that label: a Job pod with the label of the Service would take its
 # egress to the API server. A runner Job runs its pod once, sets `priorityClassName: batch`,
 # and has no `command`, `imagePullSecrets` or `nodeName`.
-# A runner Job and a stage Job run as three containers, one after the other (#3700, #6814,
-# ADR 0061): the init
+# A runner Job runs as three containers, one after the other (#3700, #6814, ADR 0061): the init
 # containers `prepare` and `agent` and the container `publish`. Only `prepare` and `publish` read
 # the App key, only `agent` reads the model key, `agent` mounts neither the state folder nor a
 # home of the other two, and `publish` mounts the run folder read only. No container restarts in
@@ -33,10 +25,8 @@
 # Not pinned: the tag or digest of the image, the args of a runner Job but the phase and the run
 # folder of the three containers, and the plain `env` values but the values that the rules pin.
 # On the three containers, the runner rule pins the config, overrides and data paths, and the
-# resources rule pins the worker count of `agent`. On a stage Job, the stage rule also pins the
-# token repository, the overrides path and the roadmap state user. Also not pinned:
-# `nodeSelector`, `tolerations`, `hostUsers` and the number of Jobs (docs/CLUSTER.md, Runner Jobs
-# and Stage Jobs).
+# resources rule pins the worker count of `agent`. Also not pinned: `nodeSelector`,
+# `tolerations`, `hostUsers` and the number of Jobs (docs/CLUSTER.md, Runner Jobs).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -62,10 +52,6 @@ spec:
     - name: made-by-the-roadmap-service
       expression: request.userInfo.username == "system:serviceaccount:devops:roadmap-service"
   variables:
-    # The prefix of `RepoRef.unit_name` and `RepoRef.adhoc_name` for the row stage (ADR 0022).
-    - name: stage
-      expression: >-
-        has(object.metadata.name) && object.metadata.name.startsWith("devops-cli-stage-")
     # The planner's run Job carries its own pod label, so no egress allow policy selects it and the
     # deny-all policy applies (ADR 0061, #4003).
     - name: planner
@@ -80,7 +66,7 @@ spec:
         has(object.spec.template.spec.initContainers) ?
         object.spec.template.spec.initContainers + object.spec.template.spec.containers :
         object.spec.template.spec.containers
-    # A runner Job or a stage Job of the three containers (#3700, #6814).
+    # A runner Job of the three containers (#3700, #6814).
     - name: phases
       expression: >-
         !variables.planner &&
@@ -102,12 +88,12 @@ spec:
         (size(object.spec.template.spec.containers) == 1 &&
         (!has(object.spec.template.spec.initContainers) ||
         size(object.spec.template.spec.initContainers) == 0) &&
-        (variables.planner || (variables.stage && request.operation == "UPDATE"))) ||
+        variables.planner) ||
         (!variables.planner &&
         has(object.spec.template.spec.initContainers) &&
         object.spec.template.spec.initContainers.map(c, c.name) == ["prepare", "agent"] &&
         object.spec.template.spec.containers.map(c, c.name) == ["publish"])
-      message: A planner run Job must have one container and no init container, and a stage Job only on an update. A runner Job and a stage Job must have the init containers prepare and agent and the container publish.
+      message: A planner run Job must have one container and no init container. A runner Job must have the init containers prepare and agent and the container publish.
       reason: Forbidden
     # A container that restarts runs at the same time as another one (a native sidecar), or runs
     # `publish` again, which pushes and comments twice.
@@ -187,14 +173,14 @@ spec:
         object.spec.template.spec.automountServiceAccountToken == false
       message: The pod must set automountServiceAccountToken to false, so that it has no token.
       reason: Forbidden
-    # A Job takes no envFrom: a stage Job and a runner Job read their keys of the Secret with
+    # A Job takes no envFrom: a runner Job reads its keys of the Secret with
     # valueFrom (#6518).
     - expression: >-
         variables.containers.all(c, !has(c.envFrom))
       message: A Job must not use envFrom.
       reason: Forbidden
-    # `valueFrom` reads one key of any Secret, which `envFrom` does not allow. A stage Job and a
-    # runner Job (#6518, #7075) read the GitHub App key and Valkey passwords from Secret devops-cli,
+    # `valueFrom` reads one key of any Secret, which `envFrom` does not allow. A runner Job (#6518,
+    # #7075) reads the GitHub App key and Valkey passwords from Secret devops-cli,
     # the scoped virtual gateway key DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key
     # api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD, for the ACL user sweep of the roadmap
     # state Valkey, from Secret valkey-roadmap-auth (key sweep, #9397). On the three
@@ -222,43 +208,7 @@ spec:
         e.valueFrom.secretKeyRef.key == "sweep")) &&
         (!variables.phases || (c.name == "agent") ==
         (e.name == "DEVOPS_CLI_AI_API_KEY")))))
-      message: An env entry must not use valueFrom, except that runner and stage Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD from Secret valkey-roadmap-auth (key sweep). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, the Valkey password key and DEVOPS_CLI_ROADMAP_STATE_PASSWORD.
-      reason: Forbidden
-    # A stage Job of the Service runs the stage job of one item and nothing else, with the keys of
-    # the Secret. `devops k8s run-job` of a person is not evaluated, so this rule does not limit it.
-    - expression: >-
-        !variables.stage || variables.containers.all(c,
-        has(c.args) && (size(c.args) == 7 || (variables.phases && size(c.args) == 11)) &&
-        c.args[0] == "roadmap" && c.args[1] == "stage" &&
-        c.args[2] == "--repo" && c.args[3].matches("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") &&
-        c.args[4] == "--job-item" && c.args[5].matches("^[1-9][0-9]*$") &&
-        c.args[6] == "--confirm")
-      message: The args of a stage Job must be roadmap stage --repo <owner/name> --job-item <n> --confirm, and on the three containers also --phase and --work.
-      reason: Forbidden
-    # A plain value can change where a key goes, such as a base URL of the gateway, so a stage Job
-    # sets only the plain env values of cronjob-stage.yaml and of `stage_job_env` (keep the list
-    # equal to both). Its GitHub token names the repository of `--repo` and no other
-    # (#2667), and the Job refuses to run as the App without it. The ACL user of the roadmap state
-    # Valkey is `sweep`, and only on `prepare` and `publish`: the two containers that read the
-    # password of that user (#9486).
-    - expression: >-
-        !variables.stage || variables.containers.all(c, has(c.env) &&
-        c.env.exists(e, e.name == "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" &&
-        has(e.value) && has(c.args) && size(c.args) > 3 && e.value == c.args[3]) &&
-        c.env.all(e, has(e.valueFrom) || (e.name in ["DEVOPS_CLI_CONFIG",
-        "DEVOPS_CLI_CONFIG_OVERRIDE", "DEVOPS_CLI_DATA_DIR",
-        "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "K8S_CONTEXT", "POD_NAMESPACE",
-        "DO_NOT_TRACK", "PYTEST_XDIST_AUTO_NUM_WORKERS", "OPENSPEC_TELEMETRY",
-        "OPENSPEC_NO_UPDATE_CHECK", "PYDANTIC_AI_NO_BANNER",
-        "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY", "DEVOPS_CLI_ROADMAP_STAGE_JOB",
-        "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE", "DEVOPS_CLI_VALKEY_USER",
-        "DEVOPS_CLI_ROADMAP_STATE_USER"] &&
-        (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
-        (e.name != "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY" ||
-        (has(e.value) && has(c.args) && size(c.args) > 3 && e.value == c.args[3])) &&
-        (e.name != "DEVOPS_CLI_ROADMAP_STATE_USER" || (has(e.value) && e.value == "sweep" &&
-        c.name in ["prepare", "publish"])))))
-      message: A stage Job sets only the plain env values of CronJob roadmap-stage and of the Service, DEVOPS_CLI_ROADMAP_STATE_USER only as sweep on prepare and publish, and DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY must name the repository of --repo.
+      message: An env entry must not use valueFrom, except that runner Jobs read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY and Valkey password keys from Secret devops-cli and DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key) and DEVOPS_CLI_ROADMAP_STATE_PASSWORD from Secret valkey-roadmap-auth (key sweep). On the three containers, only agent reads DEVOPS_CLI_AI_API_KEY, and only prepare and publish read DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY, the Valkey password key and DEVOPS_CLI_ROADMAP_STATE_PASSWORD.
       reason: Forbidden
     # CronJob devops-cli-planner-run sets the 512Mi emptyDir.sizeLimit directly because
     # Kubernetes CEL drops EmptyDirVolumeSource.sizeLimit (Quantity uses oneOf, #7713).
@@ -319,12 +269,13 @@ spec:
       message: The pod must not use the host namespaces hostNetwork, hostPID or hostIPC.
       reason: Forbidden
     # The NetworkPolicies select pods by this label (networkpolicy-egress.yaml admits the label of
-    # the Service to the API server), so the label of a Job pod stays the label of a Job. This
-    # policy gives the component `roadmap-stage` to the pod of a stage Job and to no other pod, so
-    # only the pod of a stage Job carries it. The component `project-review` (Argo project-review
-    # workflow, Prometheus/Loki egress in homelab#276) is refused on non-stage Service Jobs (#7402),
-    # and so is `grade-check`, which CronWorkflow grade-check carries and
-    # `grade-check-loki-egress` admits to every log of the cluster (networkpolicy-grade-check.yaml).
+    # the Service to the API server), so the label of a Job pod stays the label of a Job. The
+    # component `roadmap-stage` belongs to the pod of the stage Workflow (#6594), which the
+    # NetworkPolicies select by it, so no Job pod of the Service carries it. The component
+    # `project-review` (Argo project-review workflow, Prometheus/Loki egress in homelab#276) is
+    # refused on Service Jobs too (#7402), and so is `grade-check`, which CronWorkflow grade-check
+    # carries and `grade-check-loki-egress` admits to every log of the cluster
+    # (networkpolicy-grade-check.yaml).
     - expression: >-
         has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) &&
         "app.kubernetes.io/name" in object.spec.template.metadata.labels &&
@@ -332,15 +283,12 @@ spec:
         (object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-planner-run" &&
         !("app.kubernetes.io/component" in object.spec.template.metadata.labels)) :
         (object.spec.template.metadata.labels["app.kubernetes.io/name"] == "devops-cli-job" &&
-        (variables.stage ==
-        ("app.kubernetes.io/component" in object.spec.template.metadata.labels &&
-        object.spec.template.metadata.labels["app.kubernetes.io/component"] == "roadmap-stage")) &&
-        (variables.stage ||
-        !("app.kubernetes.io/component" in object.spec.template.metadata.labels) ||
-        (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
+        (!("app.kubernetes.io/component" in object.spec.template.metadata.labels) ||
+        (object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-stage" &&
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] != "project-review" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "grade-check" &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] != "roadmap-usage-errors"))))
-      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is roadmap-stage on the pod of a stage Job and on no other pod, and is never project-review, grade-check, or roadmap-usage-errors.
+      message: The pod label app.kubernetes.io/name must be devops-cli-job, or devops-cli-planner-run for a planner run Job with no component label, and the pod label app.kubernetes.io/component is never roadmap-stage, project-review, grade-check, or roadmap-usage-errors.
       reason: Forbidden
     # `argo-workflow-egress` allows pods with `workflows.argoproj.io/workflow` to reach TCP 6443
     # and namespace `object-store` (#7364, #7412), so no Service Job pod may carry that key.
@@ -422,35 +370,20 @@ spec:
         has(m.readOnly) && m.readOnly))
       message: A planner run Job must mount tmp at /tmp, home at /home/devops, config at /config read only and repo at /repo read only.
       reason: Forbidden
-    # A runner Job that changed GitHub never runs twice (cronjob-runner.yaml). A stage Job runs its
-    # pod again only after exit 75 (an eviction or a retryable failure), or a disruption, at most
-    # twice (cronjob-stage.yaml): the pod that runs again removes the branch of its own intent
-    # mark. A non-retryable failure exits 1 and fails the Job.
+    # A runner Job that changed GitHub never runs twice (cronjob-runner.yaml).
     - expression: >-
-        has(object.spec.backoffLimit) && (variables.stage ?
-        (object.spec.backoffLimit == 2 && has(object.spec.podFailurePolicy) &&
-        object.spec.podFailurePolicy.rules.exists(r, r.action == "FailJob" &&
-        has(r.onExitCodes) && r.onExitCodes.operator == "NotIn" && r.onExitCodes.values == [75]) &&
-        object.spec.podFailurePolicy.rules.all(r,
-        (r.action == "Ignore" && has(r.onPodConditions) && !has(r.onExitCodes) &&
-        r.onPodConditions.all(p, p.type == "DisruptionTarget" &&
-        (!has(p.status) || p.status == "True"))) ||
-        (r.action == "FailJob" && has(r.onExitCodes) && r.onExitCodes.operator == "NotIn" &&
-        r.onExitCodes.values == [75]))) :
-        (object.spec.backoffLimit == 0 && !has(object.spec.podFailurePolicy)))
-      message: backoffLimit must be 0 with no podFailurePolicy for a runner Job, and 2 for a stage Job with a podFailurePolicy that fails the Job on each exit but 75 and ignores only a disruption.
+        has(object.spec.backoffLimit) && object.spec.backoffLimit == 0 &&
+        !has(object.spec.podFailurePolicy)
+      message: backoffLimit must be 0 with no podFailurePolicy for a runner Job.
       reason: Forbidden
     # The Service extends the deadline of its runner Job while the Job makes progress, up to
     # `roadmap.implement.deadline_ceiling_seconds` (#3063). The cap is the most that setting may be
-    # (`CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS`); a test holds both. A stage Job keeps the
-    # deadline of cronjob-stage.yaml (`CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS`), so the time
-    # budget and the check-out deadline of the Service stay inside it.
+    # (`CONST_ROADMAP_IMPLEMENT_DEADLINE_CAP_SECONDS`); a test holds both.
     - expression: >-
-        has(object.spec.activeDeadlineSeconds) && (variables.stage ?
-        object.spec.activeDeadlineSeconds == 10800 :
-        (variables.planner ? object.spec.activeDeadlineSeconds == 120 :
-        (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400)))
-      message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, a stage Job the deadline of 10800 seconds of its template, and a planner run Job the deadline of 120 seconds of its template.
+        has(object.spec.activeDeadlineSeconds) && (variables.planner ?
+        object.spec.activeDeadlineSeconds == 120 :
+        (object.spec.activeDeadlineSeconds > 0 && object.spec.activeDeadlineSeconds <= 14400))
+      message: The Job must set a deadline (activeDeadlineSeconds) of 14400 seconds at most, and a planner run Job the deadline of 120 seconds of its template.
       reason: Forbidden
     # A row of `RUNNER_SIZES`, the ladder of the size table: CPU 4 with 16Gi, 3 with 6Gi and 1
     # with 512Mi (#8213, #8488, #9813). The expression lists the same rows as the table, and a
@@ -459,8 +392,7 @@ spec:
     # The worker count of the test runner equals the CPU limit, because `pytest-xdist` counts the
     # CPUs of the node and not of the pod (#2806). On the three
     # containers the row is of `agent`, and `prepare` and `publish` have the small fixed row of
-    # the template. A stage Job has the size of cronjob-stage.yaml: `agent` has 12Gi requested and
-    # 16Gi at most (#8488). An update that keeps the pod
+    # the template. An update that keeps the pod
     # template keeps its size, so a change of the row does not refuse the update of a running Job
     # of the old row, such as the move of its deadline (#8005).
     - expression: >-
@@ -469,17 +401,6 @@ spec:
         has(c.resources.requests) && has(c.resources.limits) &&
         has(c.resources.requests.cpu) && has(c.resources.requests.memory) &&
         has(c.resources.limits.cpu) && has(c.resources.limits.memory) &&
-        (variables.stage ?
-        (c.resources.requests.cpu == "250m" &&
-        c.resources.requests.memory == (variables.phases ?
-        (c.name == "agent" ? "12Gi" : "512Mi") : "1Gi") &&
-        c.resources.limits.cpu == "1" &&
-        c.resources.limits.memory == ((variables.phases && c.name == "agent") ? "16Gi" : "2Gi") &&
-        (!(variables.phases && c.name == "agent") || (has(c.env) &&
-        c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" && has(e.value) &&
-        e.value == c.resources.limits.cpu) &&
-        c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
-        (has(e.value) && e.value == c.resources.limits.cpu))))) :
         (variables.planner ?
         (c.resources.requests.cpu == "1" && c.resources.limits.cpu == "1" &&
         c.resources.requests.memory == "2Gi" && c.resources.limits.memory == "2Gi") :
@@ -493,8 +414,8 @@ spec:
         has(c.env) && c.env.exists(e, e.name == "PYTEST_XDIST_AUTO_NUM_WORKERS" &&
         has(e.value) && e.value == c.resources.limits.cpu) &&
         c.env.all(e, e.name != "PYTEST_XDIST_AUTO_NUM_WORKERS" ||
-        (has(e.value) && e.value == c.resources.limits.cpu))))))
-      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 16Gi, 3 CPU with 6Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit, on the agent of a stage Job too. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi. A stage Job requests 250m CPU with 12Gi on agent and 512Mi on prepare and publish, with limits of 1 CPU and 16Gi on agent and 2Gi on prepare and publish, the stage size, and a planner run Job requests and limits 1 CPU and 2Gi.
+        (has(e.value) && e.value == c.resources.limits.cpu)))))
+      message: The CPU and the memory request of a runner Job, of agent on the three containers, must be a row of the size table (4 CPU with 16Gi, 3 CPU with 6Gi, or 1 CPU with 512Mi), each limit must equal its request, and PYTEST_XDIST_AUTO_NUM_WORKERS must equal the CPU limit. prepare and publish request 250m CPU and 512Mi with limits of 1 CPU and 2Gi, and a planner run Job requests and limits 1 CPU and 2Gi.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -515,12 +436,11 @@ spec:
       matchLabels:
         kubernetes.io/metadata.name: devops
 ---
-# The Service deletes a stage Job (#5483): a Job past the deadline of its check-out, and a failed
-# Job before it runs the item again. The watch row deletes a fix-checks Job that waited suspended
-# longer than roadmap.fix_checks.max_wait_minutes (#6018). RBAC cannot limit `delete` on `jobs` to
-# some names, so this policy admits the delete of a stage Job, and of a fix-checks Job that is
-# suspended, by the Service, and refuses the delete of any other Job, such as a runner Job that
-# runs. It matches no other user.
+# The watch row deletes a fix-checks Job that waited suspended longer than
+# roadmap.fix_checks.max_wait_minutes (#6018). RBAC cannot limit `delete` on `jobs` to some names,
+# so this policy admits the delete of a fix-checks Job that is suspended, by the Service, and
+# refuses the delete of any other Job, such as a runner Job that runs. The stage unit is a
+# Workflow, not a Job (#6594). It matches no other user.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -544,8 +464,6 @@ spec:
         has(oldObject.metadata.name) && has(oldObject.metadata.labels) &&
         "app.kubernetes.io/component" in oldObject.metadata.labels &&
         (
-          (oldObject.metadata.name.startsWith("devops-cli-stage-") &&
-            oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-stage") ||
           (oldObject.metadata.name.startsWith("devops-cli-fix-checks-") &&
             oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-fix-checks" &&
             has(oldObject.spec.suspend) && oldObject.spec.suspend == true) ||
@@ -553,7 +471,7 @@ spec:
             oldObject.metadata.labels["app.kubernetes.io/component"] == "roadmap-fix-conflict" &&
             has(oldObject.spec.suspend) && oldObject.spec.suspend == true)
         )
-      message: The roadmap Service may delete a stage Job and a waiting fix-checks Job, and no other Job.
+      message: The roadmap Service may delete a waiting fix-checks Job, and no other Job.
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

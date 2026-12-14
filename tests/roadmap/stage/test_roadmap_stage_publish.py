@@ -222,7 +222,7 @@ def test_publish_does_not_replay_prepare_request_count(
     assert run.exit_code is StageJobExit.RESULT
 
 
-@pytest.mark.parametrize("end", [StageJobExit.RESULT, StageJobExit.EVICTED])
+@pytest.mark.parametrize("end", [StageJobExit.RESULT, StageJobExit.EVICTED, StageJobExit.FAILURE])
 def test_publish_keeps_the_exit_code_of_a_run_that_prepare_ended(
     store: InMemoryRoadmapStore, gate_repo: StageRepo, tmp_path: Path, end: StageJobExit
 ) -> None:

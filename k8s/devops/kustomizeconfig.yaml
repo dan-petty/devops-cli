@@ -2,6 +2,10 @@
 # kustomize knows the image fields of the core workloads only. Without this entry, the
 # `spec.source.kustomize.images` entry of Application devops does not set the digest of a
 # template image, and each Workflow runs with the placeholder `set-by-environment` tag (#7893).
+# The init containers of a template get the same entry: the stage template runs `prepare` and
+# `agent` as init containers (#6594).
 images:
   - path: spec/templates[]/container/image
+    kind: WorkflowTemplate
+  - path: spec/templates[]/initContainers[]/image
     kind: WorkflowTemplate

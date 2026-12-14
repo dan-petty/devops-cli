@@ -1,11 +1,15 @@
 """The Kubernetes API calls of the Jobs that the roadmap Service creates (#2667).
 
 The Service builds a Job from a suspended CronJob's template (`cluster_job.build_job`), creates
-it, lists the Jobs of a repository, reads the tail of the log of a Job's pod, and deletes a stage
-Job (#5483). It uses the
+it, lists the Jobs of a repository, reads the tail of the log of a Job's pod, and deletes a
+waiting fix-checks Job (#6018). It makes the stage unit of an item as an Argo Workflow
+(`cluster_job.stage_workflow`) and lists, reads and deletes it by its labels (#6594): a listed
+Workflow is a `ClusterJob` with `workflow` set, so a caller reads the state of both kinds in one
+form. It uses the
 process's `KubernetesService`, so a pod connects with its projected service account token and a
 test connects to the fake cluster. The generic `CustomObjectsApi` reaches `batch/v1` `jobs` and
-`cronjobs`, as it reaches the custom resources, and returns the objects as dicts.
+`cronjobs`, as it reaches the custom resources, and returns the objects as dicts. The same
+client reaches `argoproj.io` `workflows`.
 
 `devops k8s run-job` uses it too, with the context of its option (#8507). Each call has a connect
 bound and a read bound (`_REQUEST_TIMEOUT`). They limit the silence of the API server, not the
@@ -40,6 +44,7 @@ from devops_cli.k8s.cluster_job import (
     DEFAULT_TEMPLATE,
     JOB_NAMESPACE,
     JOB_POD_SELECTOR_LABEL,
+    WORKFLOW_POD_SELECTOR_LABEL,
     JobTemplate,
     build_job,
     image_digest,
@@ -50,6 +55,7 @@ from devops_cli.lang import MESSAGES
 
 _BATCH = ("batch", "v1")
 _APPS = ("apps", "v1")
+_ARGO = ("argoproj.io", "v1alpha1")
 _NOT_FOUND = 404
 _CONFLICT = 409
 # The statuses of a create that the API server refuses: an admission policy and a Role give 403, a
@@ -63,6 +69,14 @@ _REQUEST_TIMEOUT = (DEFAULT_K8S_CONNECT_TIMEOUT_SECONDS, _API_READ_TIMEOUT_SECON
 _STATUS_MESSAGE_CHARS = 512
 # The conditions of a Job that ended.
 _END_CONDITIONS = frozenset({"Complete", "Failed"})
+# The phases of a Workflow that ended, and the node type of a Workflow that is a pod.
+_WORKFLOW_ENDED = {"Succeeded": "succeeded", "Failed": "failed", "Error": "failed"}
+_POD_NODE = "Pod"
+# The containers that Argo adds to the pod of a Workflow. The log and the end of a unit are those of
+# the containers of its template.
+_ARGO_CONTAINERS = frozenset({"init", "wait"})
+# The reason of a failed Job whose deadline passed, which a failed Workflow gets from its message.
+_DEADLINE_REASON = "DeadlineExceeded"
 
 
 def _call_failed(error: Exception) -> ClusterJobError:
@@ -100,7 +114,9 @@ class ClusterJob:
     ends, #4845), its labels, and the reason and the message of its condition Failed, such as
     `DeadlineExceeded`, `BackoffLimitExceeded` or `PodFailurePolicy` (empty until it fails,
     #4559). `suspended` is true while `spec.suspend` holds the Job: the controller starts no pod
-    (#5027)."""
+    (#5027). `workflow` is true for an Argo Workflow (#6594): its state is its phase, and
+    `exit_code` is the exit code of the container `main` of its last pod, None while that
+    container has none: a pod that a disruption or a failed init container ended."""
 
     name: str
     state: JobState
@@ -112,6 +128,8 @@ class ClusterJob:
     reason: str = ""
     message: str = ""
     suspended: bool = False
+    workflow: bool = False
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +226,57 @@ def job_state(job: Mapping[str, Any]) -> JobState:
     return JobState.FAILED if "Failed" in true else JobState.RUNNING
 
 
+def _main_exit_code(status: Mapping[str, Any]) -> int | None:
+    """The exit code of the container `main` of the last pod of a Workflow, read from its pod
+    nodes (Argo records it in `outputs.exitCode`), or None when that pod has none. A retried unit
+    has one pod node for each pod, so the last one by its start time is the pod that ended it."""
+    nodes = [
+        node
+        for node in (status.get("nodes") or {}).values()
+        if isinstance(node, Mapping) and node.get("type") == _POD_NODE
+    ]
+    if not nodes:
+        return None
+    last = max(nodes, key=lambda node: str(node.get("startedAt") or ""))
+    text = str(((last.get("outputs") or {}).get("exitCode")) or "")
+    return int(text) if text.lstrip("-").isdigit() else None
+
+
+def workflow_state(workflow: Mapping[str, Any]) -> JobState:
+    """The state of a Workflow: its phase `Succeeded`, `Failed` or `Error`, else running."""
+    phase = str((workflow.get("status") or {}).get("phase") or "")
+    return JobState(_WORKFLOW_ENDED.get(phase, JobState.RUNNING.value))
+
+
+def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
+    status = workflow.get("status") or {}
+    state = workflow_state(workflow)
+    code = _main_exit_code(status)
+    failed = state is JobState.FAILED
+    message = str(status.get("message") or "") if failed else ""
+    if failed and code is not None:
+        message = f"{message} Container main ended with exit code {code}.".strip()
+    started, ended = status.get("startedAt"), status.get("finishedAt")
+    return ClusterJob(
+        workflow["metadata"]["name"],
+        state,
+        started=datetime.fromisoformat(started) if started else None,
+        deadline=(workflow.get("spec") or {}).get("activeDeadlineSeconds"),
+        annotations=dict(workflow["metadata"].get("annotations") or {}),
+        ended=datetime.fromisoformat(ended) if ended and state is not JobState.RUNNING else None,
+        labels=dict(workflow["metadata"].get("labels") or {}),
+        reason=_DEADLINE_REASON if failed and "deadline" in message.lower() else "",
+        message=message,
+        workflow=True,
+        exit_code=code,
+    )
+
+
+def _pod_selector(name: str, workflow: bool) -> str:
+    """The label selector of the pods of Job `name`, or of Workflow `name` with `workflow`."""
+    return f"{WORKFLOW_POD_SELECTOR_LABEL if workflow else JOB_POD_SELECTOR_LABEL}={name}"
+
+
 def _one_container(job_pod: Any) -> bool:
     """Whether the pod has one container and no init container, as of the one-container runner
     template."""
@@ -243,7 +312,8 @@ def _ended_by(status: Any) -> tuple[str, int, str] | None:
     ends = [
         (str(getattr(container, "name", "") or ""), *end)
         for container in _statuses(status)
-        if (end := _terminated(container)) is not None
+        if getattr(container, "name", None) not in _ARGO_CONTAINERS
+        and (end := _terminated(container)) is not None
     ]
     return next((end for end in ends if end[1] != 0), ends[-1] if ends else None)
 
@@ -252,6 +322,8 @@ def _running_or_ended(status: Any) -> str | None:
     """The name of the container that runs, else of the container that ended the pod, else None
     for a pod that has started no container."""
     for container in _statuses(status):
+        if getattr(container, "name", None) in _ARGO_CONTAINERS:
+            continue
         state = getattr(container, "state", None)
         if getattr(state, "running", None) is not None:
             return str(getattr(container, "name", "") or "")
@@ -423,6 +495,88 @@ class ClusterJobs:
         return tuple(_listed(job) for job in listed.get("items", []))
 
     @_one_error
+    def create_workflow(self, workflow: dict[str, Any], *, dry_run: bool = False) -> str:
+        """Create the Workflow `workflow` (`cluster_job.stage_workflow`) and return its name.
+
+        With `dry_run=True`, sends `dry_run="All"` so the API server runs admission without
+        persisting the Workflow (#9493, #6594).
+
+        Raises ClusterJobExistsError when a Workflow of the name exists (409), and ClusterJobError
+        when the API refuses the create, such as the admission policy of the Service.
+        """
+        name = str(workflow["metadata"]["name"])
+        extra: dict[str, Any] = {"dry_run": "All"} if dry_run else {}
+        try:
+            self._custom().create_namespaced_custom_object(
+                *_ARGO,
+                JOB_NAMESPACE,
+                "workflows",
+                workflow,
+                _request_timeout=_REQUEST_TIMEOUT,
+                **extra,
+            )
+        except api_error_type() as error:
+            status = getattr(error, "status", None)
+            if status == _CONFLICT:
+                raise ClusterJobExistsError(MESSAGES.k8s.job_exists.format(name=name)) from error
+            refused = self._refused("create Workflow", error)
+            if status in _CREATE_REFUSED:
+                raise ClusterJobRefusedError(refused.message, status=status) from error
+            raise refused from error
+        return name
+
+    @_one_error
+    def list_workflows(self, labels: Mapping[str, str]) -> tuple[ClusterJob, ...]:
+        """The Workflows that carry every one of `labels`, selected by the API server, each as a
+        `ClusterJob` with `workflow` set."""
+        custom = self._custom()
+        selector = ",".join(f"{key}={value}" for key, value in labels.items())
+        try:
+            listed = custom.list_namespaced_custom_object(
+                *_ARGO,
+                JOB_NAMESPACE,
+                "workflows",
+                label_selector=selector,
+                _request_timeout=_REQUEST_TIMEOUT,
+            )
+        except api_error_type() as error:
+            raise self._refused("list Workflows", error) from error
+        return tuple(_listed_workflow(item) for item in listed.get("items", []))
+
+    def list_units(self, labels: Mapping[str, str]) -> tuple[ClusterJob, ...]:
+        """The Jobs and the Workflows that carry every one of `labels`: the units of the rows,
+        whether a row makes them as a Job or as a Workflow."""
+        return (*self.list_jobs(labels), *self.list_workflows(labels))
+
+    @_one_error
+    def delete_workflow(self, name: str) -> None:
+        """Delete Workflow `name`. The garbage collector deletes its pods after the Workflow is
+        gone (propagation `Background`). A Workflow that is gone already is no error.
+
+        Raises ClusterJobError when the API refuses the delete.
+        """
+        try:
+            self._custom().delete_namespaced_custom_object(
+                *_ARGO,
+                JOB_NAMESPACE,
+                "workflows",
+                name,
+                propagation_policy="Background",
+                _request_timeout=_REQUEST_TIMEOUT,
+            )
+        except api_error_type() as error:
+            if getattr(error, "status", None) == _NOT_FOUND:
+                return
+            raise self._refused("delete Workflow", error) from error
+
+    def delete_unit(self, unit: ClusterJob) -> None:
+        """Delete `unit`, as the Job or as the Workflow that it is."""
+        if unit.workflow:
+            self.delete_workflow(unit.name)
+        else:
+            self.delete_job(unit.name)
+
+    @_one_error
     def patch_job(
         self,
         name: str,
@@ -479,7 +633,9 @@ class ClusterJobs:
             raise self._refused("delete Job", error) from error
 
     @_one_error
-    def log_tail(self, name: str, lines: int, *, container: str | None = None) -> str:
+    def log_tail(
+        self, name: str, lines: int, *, container: str | None = None, workflow: bool = False
+    ) -> str:
         """The last `lines` lines of the log of a container of Job `name`'s pod as text, or ""
         when the Job has no pod or the pod has started no container. The text is what the
         container wrote, decoded as UTF-8 (`read_pod_log_text`).
@@ -487,13 +643,14 @@ class ClusterJobs:
         A pod with one container, as of the one-container runner template, runs every phase in
         it, so the read takes that container whatever `container` names. In a pod on the phases
         (#3700), the read takes `container`, else the container that runs, else the container
-        that ended the pod (`_ended_by`).
+        that ended the pod (`_ended_by`). With `workflow`, `name` is a Workflow and the pods are
+        those that Argo labels with it (#6594).
         """
         core = self._core()
         try:
             pods = core.list_namespaced_pod(
                 JOB_NAMESPACE,
-                label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}",
+                label_selector=_pod_selector(name, workflow),
                 _request_timeout=_REQUEST_TIMEOUT,
             )
             if not pods.items:
@@ -522,12 +679,13 @@ class ClusterJobs:
             raise self._refused("read the log of a Job", error) from error
 
     @_one_error
-    def job_pods(self, name: str) -> tuple[JobPodSnapshot, ...]:
-        """Return phase and termination snapshots for every pod belonging to Job `name`."""
+    def job_pods(self, name: str, *, workflow: bool = False) -> tuple[JobPodSnapshot, ...]:
+        """Return phase and termination snapshots for every pod belonging to Job `name`, or to
+        Workflow `name` with `workflow`."""
         core = self._service.core_api()
         try:
             pods = core.list_namespaced_pod(
-                JOB_NAMESPACE, label_selector=f"{JOB_POD_SELECTOR_LABEL}={name}"
+                JOB_NAMESPACE, label_selector=_pod_selector(name, workflow)
             )
         except api_error_type() as error:
             raise self._refused("read the status of a Job pod", error) from error

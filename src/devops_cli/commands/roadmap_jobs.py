@@ -605,8 +605,10 @@ def stage_cmd(
     _stage_phase(_target(repo), job_item, source, phase, work)
 
 
-def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
-    """Print the plan and the end of the stage Job of item `number`, and exit with its code."""
+def _end_stage_job(run: StageJobRun, number: int, *, handed_on: bool = False) -> NoReturn:
+    """Print the plan and the end of the stage Job of item `number`, and exit with its code. With
+    `handed_on`, the end is recorded in the state file of the run and the command exits 0: `publish`
+    exits with the code of the end (#6594)."""
     from devops_cli.config.settings import load_settings
     from devops_cli.roadmap.stage.stage import render_stage_plan
 
@@ -625,7 +627,7 @@ def _end_stage_job(run: StageJobRun, number: int) -> NoReturn:
             ),
         )
     )
-    raise typer.Exit(int(run.exit_code))
+    raise typer.Exit(0 if handed_on else int(run.exit_code))
 
 
 def _set_runner_row(row: str) -> None:
@@ -641,8 +643,10 @@ def _stage_phase(
     """One phase of the stage Job of item `number` on the run folder `work` (#6705). The process
     is unreadable to its children before anything else, as in the phases of the implement job.
     The agent phase holds the model key only, so it opens no store, and it exits with the status
-    of the class of a kill. `prepare` exits 0 when it hands the run on, and a phase that ends the
-    Job exits with the code of the end."""
+    of the class of a kill. Argo reads only the exit code of the main container, which runs
+    `publish`, and retries only 75 (#6594). So `prepare` exits 0 when it hands the run on and when
+    it ends the run: it records the end in the state file, and `publish` exits with that code. The
+    phase `publish` exits with the code of its own end."""
     from devops_cli.core import process_hardening
 
     process_hardening.deny_environment_reads()
@@ -676,7 +680,7 @@ def _stage_phase(
                 raise typer.Exit(0)
         else:
             run = stage_job_phases.publish_stage_job(store, folders, repo=target, item=number)
-    _end_stage_job(run, number)
+    _end_stage_job(run, number, handed_on=phase is StagePhase.PREPARE)
 
 
 def _render_roadmap_run_dry_run(target: str) -> None:

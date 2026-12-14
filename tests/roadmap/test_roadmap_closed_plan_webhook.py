@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from devops_cli.k8s.cluster_job import ITEM_LABEL, RUNNER_TEMPLATE, STAGE_TEMPLATE
+from devops_cli.k8s.cluster_job import ITEM_LABEL, RUNNER_TEMPLATE
 from devops_cli.roadmap.run import DEFAULT_DUE_TABLE, JobOutcome, JobRow, build_stub_table
 from devops_cli.roadmap.stage.stage_rejected import recorded_rejection
 from devops_cli.roadmap.stores.store import (
@@ -67,11 +67,8 @@ def store() -> InMemoryRoadmapStore:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    """The fake cluster with the two CronJob templates that the rows read, built by the test."""
-    cluster.custom_objects.objects[CRONJOBS] = [
-        cronjob_template(RUNNER_TEMPLATE),
-        cronjob_template(STAGE_TEMPLATE),
-    ]
+    """The fake cluster with the CronJob template that the rows read, built by the test."""
+    cluster.custom_objects.objects[CRONJOBS] = [cronjob_template(RUNNER_TEMPLATE)]
     return cluster
 
 

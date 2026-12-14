@@ -1,14 +1,14 @@
-"""The `stage` row of the Service's status lane: a round submits one stage Job for each Ready item
-that has none, up to `roadmap.stage.jobs`, and recovers the check-out of a Job that is gone or
-ended with no check-in (#4559).
+"""The `stage` row of the Service's status lane: a round submits one stage Workflow for each Ready
+item that has none, up to `roadmap.stage.jobs`, and recovers the check-out of a Workflow that is
+gone or ended with no check-in (#4559, #6594).
 
 Git runs for real on a clone with an `origin`, GitHub and the Kubernetes API are faked at their
-edges, and the CronJob template is the committed manifest `k8s/devops/cronjob-stage.yaml`.
+edges. The unit of an item is an Argo Workflow of WorkflowTemplate `roadmap-stage`: the row reads
+no template and makes no Job, and a Workflow ends as the exit code of its container `main` says.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import time
@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import yaml
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_OWNER_SERVICE,
@@ -31,24 +30,22 @@ from devops_cli.github.repo_ref import RepoRef
 from devops_cli.k8s.cluster_job import (
     JOB_NAME_LABEL,
     JOB_NAME_LABEL_VALUE,
-    JOB_POD_SELECTOR_LABEL,
     OWNER_LABEL,
     REPO_LABEL,
+    WORKFLOW_POD_SELECTOR_LABEL,
     stage_job_labels,
 )
-from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.roadmap import run
 from devops_cli.roadmap.job_launcher import CREATED_AT_ANNOTATION
 from devops_cli.roadmap.run import MODEL_ROWS, NO_MODEL_ROWS, JobOutcome
 from devops_cli.roadmap.stage.stage_job import JobCheckIn
 from devops_cli.roadmap.stage.stage_left_out import LeftOutKind
-from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round, stage_job_call
+from devops_cli.roadmap.stage.stage_submit import job_name_of, run_stage_round
 from devops_cli.roadmap.stores.store import Item, StageRecordKey
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
 from tests.support.fakes.github import github_json
 from tests.support.fakes.kubernetes import api_exception, pod
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_job_result import result_fields
 from tests.support.roadmap_stage import STAGE_NAME, STAGE_REPO, StageRepo, seed_stageable
 
@@ -62,11 +59,13 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 JOBS = ("batch", "v1", "jobs")
-CRONJOBS = ("batch", "v1", "cronjobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 REPO = RepoRef(STAGE_REPO)
 NOW = datetime(2026, 11, 13, 12, 0, tzinfo=UTC)
 BRANCH = "fix/1-the-job-drops-a-comment"
 OTHER_KEY_JOB = "devops-cli-stage-roadmap-1-0000000000"
+# The message of Argo for a unit past its deadline.
+DEADLINE_MESSAGE = "Step exceeded its deadline"
 
 
 @pytest.fixture(autouse=True)
@@ -82,9 +81,7 @@ def store() -> InMemoryRoadmapStore:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    """The fake cluster with CronJob roadmap-stage of the committed manifest."""
-    manifest = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-stage.yaml").read_text("utf-8"))
-    cluster.custom_objects.objects[CRONJOBS] = [copy.deepcopy(manifest)]
+    """The fake cluster. The stage unit is a Workflow, so the row reads no CronJob."""
     return cluster
 
 
@@ -106,15 +103,16 @@ def _name(store: InMemoryRoadmapStore, number: int = 1) -> str:
     return job_name_of(STAGE_REPO, _item(store, number))
 
 
-def _jobs(kube: FakeCluster) -> list[dict[str, Any]]:
-    return kube.custom_objects.objects.get(JOBS, [])
+def _workflows(kube: FakeCluster) -> list[dict[str, Any]]:
+    return kube.custom_objects.objects.get(WORKFLOWS, [])
 
 
-def _creates(kube: FakeCluster) -> list[dict[str, Any]]:
+def _creates(kube: FakeCluster, plural: str = "workflows") -> list[dict[str, Any]]:
+    """The body of each create of a custom object of `plural`."""
     return [
         call[1]["body"]
         for call in kube.custom_objects.calls
-        if call[0] == "create_namespaced_custom_object"
+        if call[0] == "create_namespaced_custom_object" and call[1]["plural"] == plural
     ]
 
 
@@ -122,34 +120,34 @@ def _deletes(kube: FakeCluster) -> list[str]:
     return [
         call[1]["name"]
         for call in kube.custom_objects.calls
-        if call[0] == "delete_namespaced_custom_object"
+        if call[0] == "delete_namespaced_custom_object" and call[1]["plural"] == "workflows"
     ]
 
 
 def _listed(
     name: str,
     item: int,
-    *conditions: str,
-    reason: str = "",
+    phase: str = "",
+    *,
+    exit_code: int | None = None,
     message: str = "",
     labels: bool = True,
 ) -> dict[str, Any]:
-    """A stage Job as the API lists it: the labels of its item, and the conditions that are True.
-    With no condition the Job has not ended."""
+    """A stage Workflow as the API lists it: the labels of its item, its phase, and the exit code
+    of the container `main` of its one pod. With no phase the Workflow has not ended. With no exit
+    code the pod has none: a disruption or an init container ended it."""
     metadata: dict[str, Any] = {"name": name, "namespace": "devops"}
     if labels:
         metadata["labels"] = {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, **stage_job_labels(REPO, item)}
-    status = {
-        "conditions": [
-            {"type": kind, "status": "True", "reason": reason, "message": message}
-            for kind in conditions
-        ]
-    }
+    node: dict[str, Any] = {"type": "Pod", "startedAt": NOW.isoformat()}
+    if exit_code is not None:
+        node["outputs"] = {"exitCode": str(exit_code)}
+    status: dict[str, Any] = {"phase": phase, "message": message, "nodes": {name: node}}
     return {"metadata": metadata, "status": status}
 
 
-def _hold(kube: FakeCluster, job: dict[str, Any]) -> None:
-    kube.custom_objects.objects.setdefault(JOBS, []).append(job)
+def _hold(kube: FakeCluster, workflow: dict[str, Any]) -> None:
+    kube.custom_objects.objects.setdefault(WORKFLOWS, []).append(workflow)
 
 
 def _check_out(
@@ -317,7 +315,7 @@ def test_the_row_makes_no_model_call_and_no_model_clone(
 
     outcome = STAGE_ROW.runner(store=store, repo=STAGE_REPO, clone_path=stage_repo.clone)
 
-    assert (outcome, len(_jobs(kube))) == (JobOutcome(queue=1), 1)
+    assert (outcome, len(_workflows(kube))) == (JobOutcome(queue=1), 1)
 
 
 def test_a_round_with_no_repository_is_refused_before_any_request(
@@ -446,7 +444,7 @@ def test_a_repeated_submit_of_the_same_item_and_plan_key_gets_409_and_makes_no_s
     assert (
         result.created,
         result.existed,
-        len(_jobs(kube)),
+        len(_workflows(kube)),
         _record(store)["stage.job"],
         _counted("existed"),
     ) == ((), (_name(store),), 1, _name(store), 1.0)
@@ -519,90 +517,64 @@ def test_a_refused_create_writes_one_failed_line_with_a_class_that_is_no_infra_c
     assert [fields["unit"] for fields in result_fields(caplog)] == [_name(store)]
 
 
-def test_the_created_job_has_no_owner_reference_and_names_its_item_and_itself(
+def test_a_submission_makes_a_workflow_of_the_template_and_no_job(
     store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
 ) -> None:
+    """The `spec` of the Workflow holds only the reference to WorkflowTemplate `roadmap-stage` and
+    the arguments, as the admission policy of the Service allows. The Workflow has the unit name
+    and the labels and annotations of ADR 0022, and the round makes no Job (#6594)."""
     seed_stageable(store)
 
     _round(store, stage_repo)
 
-    (job,) = _creates(kube)
-    pod = job["spec"]["template"]["spec"]
-    containers = [*pod["initContainers"], *pod["containers"]]
-    container = containers[-1]
-    env = {entry["name"]: entry.get("value") for entry in container["env"]}
-    otel_entries = [e for e in container["env"] if e["name"] == "OTEL_RESOURCE_ATTRIBUTES"]
-    stage_args = ["roadmap", "stage", "--repo", STAGE_REPO, "--job-item", "1", "--confirm"]
+    (workflow,) = _creates(kube)
+    metadata = workflow["metadata"]
+    arguments = {p["name"]: p["value"] for p in workflow["spec"]["arguments"]["parameters"]}
     assert (
-        "ownerReferences" in job["metadata"],
-        job["metadata"]["labels"]["roadmap.devops-cli/item"],
-        [(c["name"], c["args"]) for c in containers],
-        env["DEVOPS_CLI_ROADMAP_STAGE_JOB"],
-        env["DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"],
-        len(otel_entries),
-        "valueFrom" in otel_entries[0],
-        otel_entries[0].get("value"),
+        _creates(kube, "jobs"),
+        workflow["kind"],
+        metadata["name"],
+        set(workflow["spec"]),
+        workflow["spec"]["workflowTemplateRef"],
+        "ownerReferences" in metadata,
+        metadata["labels"],
+        metadata["annotations"],
+        arguments,
         _counted("created"),
     ) == (
-        False,
-        "1",
-        [
-            (name, [*stage_args, "--phase", name, "--work", "/run/roadmap"])
-            for name in ("prepare", "agent", "publish")
-        ],
+        [],
+        "Workflow",
         _name(store),
-        _record(store)["stage.job_deadline"],
-        1,
+        {"workflowTemplateRef", "arguments"},
+        {"name": "roadmap-stage"},
         False,
-        f"service.instance.id={_name(store)}",
+        {
+            "app.kubernetes.io/name": "devops-cli-job",
+            "app.kubernetes.io/component": "roadmap-stage",
+            "app.kubernetes.io/part-of": "devops-cli-stack",
+            "app.kubernetes.io/managed-by": "devops-cli",
+            "roadmap.devops-cli/owner": REPO.owner_label,
+            "roadmap.devops-cli/repo": REPO.repo_label,
+            "roadmap.devops-cli/item": "1",
+        },
+        {
+            "roadmap.devops-cli/repository": REPO.key,
+            "roadmap.devops-cli/branch": BRANCH,
+            "roadmap.devops-cli/worktree": str(stage_repo.clone),
+        },
+        {
+            "repo": STAGE_REPO,
+            "repository": REPO.key,
+            "owner": REPO.owner_label,
+            "name": REPO.repo_label,
+            "lock": ".".join(REPO.path_parts),
+            "item": "1",
+            "deadline": _record(store)["stage.job_deadline"],
+            "branch": BRANCH,
+            "worktree": str(stage_repo.clone),
+        },
         1.0,
     )
-
-
-def test_the_job_of_a_round_equals_the_job_that_stage_job_call_builds_for_the_same_inputs(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
-) -> None:
-    """The probe of the Job creates builds its stage Job with `stage_job_call`, so the body that
-    the round sends and the probe body differ only by a different input (#9493)."""
-    seed_stageable(store)
-    _round(store, stage_repo)
-    (real,) = _creates(kube)
-    annotations = real["metadata"]["annotations"]
-    cronjob = kube.custom_objects.objects[CRONJOBS][0]
-    deadline = datetime.fromisoformat(_record(store)["stage.job_deadline"])
-
-    args, options = stage_job_call(
-        STAGE_REPO,
-        1,
-        name=real["metadata"]["name"],
-        deadline=deadline,
-        branch=annotations["roadmap.devops-cli/branch"],
-        source=annotations["roadmap.devops-cli/worktree"],
-    )
-    kube.custom_objects.objects[JOBS] = []  # the name is free again, as for a probe
-    ClusterJobs().create(args, cronjob=cronjob, dry_run=True, **options)
-
-    assert _creates(kube)[1] == real
-
-
-def test_the_stage_job_carries_its_branch_and_lane_clone(
-    store: InMemoryRoadmapStore, stage_repo: StageRepo, kube: FakeCluster
-) -> None:
-    """The Job and its pod hold the branch of the item and the clone path of the round, so the
-    Service dashboard shows them (#4621)."""
-    seed_stageable(store)
-
-    _round(store, stage_repo)
-
-    (job,) = _creates(kube)
-    wanted = {
-        "roadmap.devops-cli/branch": "fix/1-the-job-drops-a-comment",
-        "roadmap.devops-cli/worktree": str(stage_repo.clone),
-    }
-    assert (
-        wanted.items() <= job["metadata"]["annotations"].items(),
-        wanted.items() <= job["spec"]["template"]["metadata"]["annotations"].items(),
-    ) == (True, True)
 
 
 def test_a_round_with_a_running_job_inside_its_deadline_deletes_nothing_and_keeps_the_check_out(
@@ -730,7 +702,7 @@ def test_a_check_in_after_the_round_read_its_items_is_no_recovery_and_keeps_the_
             StageRecordKey.JOB_RESULT: check_in.record,
         },
     )
-    _hold(kube, _listed(name, 1, "Complete"))
+    _hold(kube, _listed(name, 1, "Succeeded"))
 
     recovered = _poll(store)
     result = _round(store, stage_repo)
@@ -755,7 +727,7 @@ def test_an_orphan_of_a_counted_end_keeps_the_failure_ledger_and_the_item_waits(
     name = _name(store)
     _check_out(store, 1, name, marks={StageRecordKey.PENDING: _pending(10)})
     stage_repo.push_branch(BRANCH, author=STAGE_NAME)
-    _hold(kube, _listed(name, 1, "Failed", reason="DeadlineExceeded"))
+    _hold(kube, _listed(name, 1, "Failed", message=DEADLINE_MESSAGE))
     _pod_log(kube, name, "The stage Job planned item #1.")
 
     _poll(store)
@@ -801,11 +773,7 @@ def test_a_job_that_ended_after_it_published_its_plan_checks_in_as_succeeded(
     seed_stageable(store)
     name = _name(store)
     _check_out(store, 1, name, marks={StageRecordKey.PR: "5", StageRecordKey.BRANCH: BRANCH})
-    message = (
-        f"Container stage for pod devops/{name}-x failed with exit code 143 matching FailJob rule"
-        " at index 1"
-    )
-    _hold(kube, _listed(name, 1, "Failed", reason="PodFailurePolicy", message=message))
+    _hold(kube, _listed(name, 1, "Failed", exit_code=143))
     _pod_log(kube, name, "SIGTERM")
     github_api.route(
         "GET",
@@ -831,6 +799,37 @@ def _end(store: InMemoryRoadmapStore) -> tuple[str | None, str | None]:
         return (None, None)
     check_in = JobCheckIn.model_validate_json(raw)
     return (check_in.job, check_in.result)
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "result"),
+    [
+        pytest.param(None, "evicted", id="no-exit-code-of-main"),
+        pytest.param(1, "failed", id="main-exit-1"),
+    ],
+)
+def test_a_failed_workflow_ends_evicted_with_no_exit_code_of_main_and_failed_with_exit_1(
+    store: InMemoryRoadmapStore,
+    kube: FakeCluster,
+    exit_code: int | None,
+    result: str,
+) -> None:
+    """Argo reads only the exit code of `main`, which runs `publish`. A Workflow that a disruption
+    or an init container ended has none, and the row ends it as an eviction. A `main` that exited
+    1 is a failure of the item (#6594)."""
+    seed_stageable(store)
+    name = _name(store)
+    _check_out(store, 1, name)
+    _hold(kube, _listed(name, 1, "Failed", exit_code=exit_code))
+
+    recovered = _poll(store)
+
+    failure = _record(store).get("stage.failed_class", "none")
+    assert (
+        [(found.number, found.result) for found in recovered],
+        _end(store),
+        _counted(result, failure),
+    ) == ([(1, result)], (name, result), 1.0)
 
 
 def test_a_missing_job_is_evicted_freed_and_submitted_again_at_once(
@@ -859,7 +858,7 @@ def _evicted_pod(kube: FakeCluster, job: str, message: str) -> None:
     evicted = pod(
         f"{job}-x1", namespace="devops", phase="Failed", reason="Evicted", message=message
     )
-    evicted.metadata.labels = {JOB_POD_SELECTOR_LABEL: job}
+    evicted.metadata.labels = {WORKFLOW_POD_SELECTOR_LABEL: job}
     kube.core.answers["list_namespaced_pod"] = [evicted]
 
 
@@ -913,7 +912,7 @@ def test_the_fourth_eviction_on_one_body_counts_as_a_failure(
     seed_stageable(store)
     first = _round(store, stage_repo)
     for _ in range(4):
-        _jobs(kube).clear()
+        _workflows(kube).clear()
         _poll(store)
         _round(store, stage_repo)
 
@@ -933,7 +932,7 @@ def test_a_job_failed_by_its_deadline_records_deadline_and_counts(
 ) -> None:
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
+    _hold(kube, _listed(_name(store), 1, "Failed", message=DEADLINE_MESSAGE))
     _pod_log(kube, _name(store), "The stage Job planned item #1.")
 
     _poll(store)
@@ -956,7 +955,7 @@ def test_a_job_whose_pod_never_ran_before_its_deadline_is_ci_infra_and_does_not_
     outage of the cluster, not a plan that is too large."""
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
+    _hold(kube, _listed(_name(store), 1, "Failed", message=DEADLINE_MESSAGE))
 
     _poll(store)
 
@@ -977,8 +976,7 @@ def test_a_failed_job_of_a_provider_outage_waits_and_does_not_count_toward_a_spl
     seed_stageable(store)
     name = _name(store)
     _check_out(store, 1, name)
-    message = "Container stage for pod devops/x failed with exit code 1 matching FailJob rule"
-    _hold(kube, _listed(name, 1, "Failed", reason="PodFailurePolicy", message=message))
+    _hold(kube, _listed(name, 1, "Failed", exit_code=1))
     _pod_log(kube, name, "AIClientError: HTTP 503 ServiceUnavailable")
 
     _poll(store)
@@ -1014,11 +1012,7 @@ def test_the_result_line_of_a_job_that_left_none_names_the_job(
     field `unit` holds the name of the Job (#6260)."""
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    message = (
-        f"Container stage for pod devops/{_name(store)}-x failed with exit code 137 matching"
-        " FailJob rule at index 1"
-    )
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
+    _hold(kube, _listed(_name(store), 1, "Failed", exit_code=137))
 
     with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
         _poll(store)
@@ -1031,11 +1025,7 @@ def test_a_job_failed_by_its_pod_failure_policy_with_no_check_in_is_failed_by_it
 ) -> None:
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    message = (
-        f"Container stage for pod devops/{_name(store)}-x failed with exit code 137 matching"
-        " FailJob rule at index 1"
-    )
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
+    _hold(kube, _listed(_name(store), 1, "Failed", exit_code=137))
 
     _poll(store)
 
@@ -1051,7 +1041,7 @@ def test_a_succeeded_job_with_a_lost_check_in_is_freed_with_no_failure(
 ) -> None:
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    _hold(kube, _listed(_name(store), 1, "Complete"))
+    _hold(kube, _listed(_name(store), 1, "Succeeded"))
     stage_repo.push_branch(BRANCH, author=STAGE_NAME)
 
     _poll(store)
@@ -1070,15 +1060,14 @@ def test_a_failed_job_is_deleted_only_when_the_failure_wait_of_its_item_ended(
 ) -> None:
     seed_stageable(store)
     _check_out(store, 1, _name(store))
-    message = "Container stage for pod devops/x failed with exit code 1 matching FailJob rule"
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="PodFailurePolicy", message=message))
+    _hold(kube, _listed(_name(store), 1, "Failed", exit_code=1))
 
     _poll(store)
     waiting = _round(store, stage_repo, now=NOW + timedelta(minutes=30))
     deleted_while_waiting = list(_deletes(kube))
     after = _round(store, stage_repo, now=NOW + timedelta(hours=2))
 
-    (job,) = _jobs(kube)
+    (job,) = _workflows(kube)
     assert (
         waiting.created,
         deleted_while_waiting,
@@ -1103,7 +1092,7 @@ def test_the_third_counted_end_on_one_body_returns_the_item_to_new_and_asks_for_
             StageRecordKey.PLAN_DEFECTS_BODY: plan_body_hash(_item(store)),
         },
     )
-    _hold(kube, _listed(_name(store), 1, "Failed", reason="DeadlineExceeded"))
+    _hold(kube, _listed(_name(store), 1, "Failed", message=DEADLINE_MESSAGE))
     _pod_log(kube, _name(store), "The stage Job planned item #1.")
 
     _poll(store)

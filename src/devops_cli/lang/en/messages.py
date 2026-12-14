@@ -1009,16 +1009,8 @@ class K8sMessages:
         "token then names only that repository. No Job was created."
     )
     job_repo_needs_runner: str = (
-        "--repo sets the repository of a runner Job or a stage Job. Use it with --template runner "
-        "or --template stage. No Job was created."
-    )
-    job_stage_needs_item: str = (
-        "A stage Job needs the repository and the item it plans. Pass --repo owner/name and "
-        "--item <number>, and give the same number to `roadmap stage --job-item`. No Job was "
+        "--repo sets the repository of a runner Job. Use it with --template runner. No Job was "
         "created."
-    )
-    job_item_needs_stage: str = (
-        "--item sets the item of a stage Job. Use it with --template stage. No Job was created."
     )
     job_runner_running: str = (
         "A Job of {repo} with the same labels has not ended: {names}. A second Job could push to "

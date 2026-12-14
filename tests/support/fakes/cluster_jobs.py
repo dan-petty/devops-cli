@@ -66,14 +66,6 @@ def phase_runner_cronjob_manifest() -> dict[str, Any]:
     return cronjob
 
 
-def stage_cronjob_manifest() -> dict[str, Any]:
-    """CronJob roadmap-stage as the manifest names it (#5483)."""
-    loaded: dict[str, Any] = yaml.safe_load(
-        (REPO_ROOT / "k8s" / "devops" / "cronjob-stage.yaml").read_text(encoding="utf-8")
-    )
-    return loaded
-
-
 def listed_job(name: str, repo: str, *conditions: str) -> dict[str, Any]:
     """A runner Job as the API lists it: the label of `repo`, and the conditions that are True.
     With no condition the Job has not ended."""
@@ -129,7 +121,7 @@ def ended_pod(code: int = 0, name: str = "job-pod") -> Any:
 
 @dataclass
 class JobCluster:
-    """The Jobs of namespace devops on a `FakeCluster`: it holds the three CronJobs and a pod whose
+    """The Jobs of namespace devops on a `FakeCluster`: it holds the two CronJobs and a pod whose
     containers all ended with 0."""
 
     cluster: FakeCluster
@@ -138,7 +130,6 @@ class JobCluster:
         self.cluster.custom_objects.objects[CRONJOBS] = [
             copy.deepcopy(CRONJOB),
             runner_cronjob_manifest(),
-            stage_cronjob_manifest(),
         ]
         self.pods(ended_pod())
 
