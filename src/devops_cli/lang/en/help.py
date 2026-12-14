@@ -1804,6 +1804,15 @@ class RoadmapCommandHelp:
         "Write the verdict and take its next action in a runner Job, in the mode on of "
         "roadmap.review.mode. Without it, the step prints the verdict and writes nothing."
     )
+    step_review_phase: str = (
+        "The phase of the review: prepare (GitHub reads, clone, and review input), agent "
+        "(model judge with no App key), publish (label, review comment, and next action), "
+        "or all, the three in one process."
+    )
+    step_review_work: str = (
+        "The run folder of a phase other than all: state/ for prepare and publish, work/ for the "
+        "clone and the review input, and out/ for the verdict."
+    )
     step_review_dry_run: str = "Make no network request and change nothing."
     step_infra_apply: str = "Apply a merged infra pull request in a step job (#5130)."
     step_infra_apply_pull: str = "Number of the merged pull request to apply."

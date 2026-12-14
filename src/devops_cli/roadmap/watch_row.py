@@ -112,6 +112,7 @@ from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
+from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -254,6 +255,7 @@ class WatchLedgerEntry(BaseModel):
     ready_head: str | None = None
     pre_merge_head: str | None = None
     conflict_units: str | None = None
+    review_head: str | None = None
 
 
 class WatchLedger(BaseModel):
@@ -295,6 +297,7 @@ class WatchRoundResult:
     fix_checks: FixChecksRound = field(default_factory=FixChecksRound)
     fix_conflict: FixChecksRound = field(default_factory=FixChecksRound)
     review_due: tuple[int, ...] = ()
+    reviews: ReviewRound = field(default_factory=ReviewRound)
     held_pre_merge: tuple[int, ...] = ()
 
     def to_json(self) -> str:
@@ -459,6 +462,7 @@ class _WatchContext:
     fix_due: list[FixDue] = field(default_factory=list[FixDue])
     conflict_due: list[FixConflictDue] = field(default_factory=list[FixConflictDue])
     review_due: list[int] = field(default_factory=list[int])
+    review_due_details: dict[int, ReviewDue] = field(default_factory=dict[int, ReviewDue])
     held_pre_merge: list[int] = field(default_factory=list[int])
     total_conflicted: int = 0
     watched_count: int = 0
@@ -528,6 +532,7 @@ def _record_verdict_entry(
         ready_head=entry.ready_head if entry else None,
         pre_merge_head=entry.pre_merge_head if entry else None,
         conflict_units=entry.conflict_units if entry else None,
+        review_head=entry.review_head if entry else None,
     )
     return previous
 
@@ -615,6 +620,9 @@ def _evaluate_pull(
     steps = due_steps(state)
     if review_due(state):
         ctx.review_due.append(pr_number)
+        ctx.review_due_details[pr_number] = ReviewDue(
+            pull=pr_number, head=head_sha, item=item.number
+        )
     if DueStep.FIX_CHECKS in steps and (check := fix_checks_check(state)) is not None:
         units = item.job_record.get(FixChecksRecordKey.UNITS)
         ctx.fix_due.append(FixDue(pr_number, head_sha, check, item.number, units))
@@ -1592,6 +1600,23 @@ def watch_round(
                 )
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
 
+    due_reviews = tuple(
+        ctx.review_due_details[pull] for pull in ctx.review_due if pull in ctx.review_due_details
+    )
+    try:
+        reviews = run_review_round(
+            repo,
+            due_reviews,
+            now=current_time,
+            recorded_pulls=ctx.recorded_pulls,
+        )
+    except (KubernetesError, ConfigurationError) as error:
+        logger.warning("Review launcher round failed for %s: %s", repo, error)
+        reviews = ReviewRound()
+    else:
+        if reviews.started:
+            WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
+
     return WatchRoundResult(
         watched=ctx.watched_count,
         marked_ready=tuple(ctx.marked_ready),
@@ -1600,5 +1625,6 @@ def watch_round(
         fix_checks=fixes,
         fix_conflict=conflicts,
         review_due=tuple(ctx.review_due),
+        reviews=reviews,
         held_pre_merge=tuple(ctx.held_pre_merge),
     )
