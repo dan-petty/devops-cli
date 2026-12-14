@@ -525,7 +525,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])))",
+          "expr": "round(sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])))",
           "refId": "A",
           "legendFormat": "{{command}}",
           "instant": true,
@@ -664,7 +664,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])))",
+          "expr": "round(sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])))",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -675,7 +675,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "round(sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range])) or sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])) * 0)",
+          "expr": "round(sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range])) or sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])) * 0)",
           "refId": "B",
           "instant": true,
           "range": false,
@@ -686,7 +686,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range])) or sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])) * 0) / sum by (command) (increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]))",
+          "expr": "(sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\",status=\"error\"}[$__range])) or sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range])) * 0) / sum by (command) ((last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]) unless last_over_time(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range] offset $__range)) or increase(devops_cli_command_total{job=~\"$job\",command=~\"$command\"}[$__range]))",
           "refId": "C",
           "instant": true,
           "range": false,

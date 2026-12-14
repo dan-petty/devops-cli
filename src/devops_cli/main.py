@@ -20,6 +20,7 @@ from devops_cli.config.constants import (
     CONST_EXIT_FAILURE,
     CONST_REVIEW_COMMAND_WORDS,
 )
+from devops_cli.core.caller import runs_in_cluster
 from devops_cli.core.cli import (
     COMMAND_RUN,
     COMMAND_STATUS,
@@ -201,22 +202,37 @@ def _log_failed_command(
     )
 
 
+def _count_command(command_name: str, status: str) -> None:
+    """Count one finished command, after the zero sample of its label set in a cluster pod.
+
+    The SDK gives the label set the time of the count as its start time, and the flush of
+    `_delegate` follows in the same millisecond, so Prometheus writes no created-timestamp
+    zero sample and `increase()` loses the count (#6425). `prime_counter` exports a point of
+    the value 0 first.
+    """
+    from devops_cli.telemetry.instruments import COMMAND_TOTAL, emit, prime_counter
+    from devops_cli.telemetry.sigterm_export import command_labels
+
+    labels = command_labels(command_name, status)
+    if runs_in_cluster():
+        prime_counter(COMMAND_TOTAL, [labels])
+    emit(COMMAND_TOTAL, 1.0, labels)
+
+
 def _record_command_exit(command_name: str, status: str, duration: float) -> None:
     """Count and time one finished command, unless the SIGTERM handler recorded that exit (#9219).
     A signal that came while this function counts waits for the two points and runs after them
     (#9487)."""
-    from devops_cli.telemetry.instruments import COMMAND_DURATION, COMMAND_TOTAL, emit
+    from devops_cli.telemetry.instruments import COMMAND_DURATION, emit
     from devops_cli.telemetry.sigterm_export import (
         claim_command_exit,
-        command_labels,
         run_deferred_sigterm,
     )
 
-    labels = command_labels(command_name, status)
     try:
         if not claim_command_exit():
             return
-        emit(COMMAND_TOTAL, 1.0, labels)
+        _count_command(command_name, status)
         emit(COMMAND_DURATION, duration, {"command": command_name})
     finally:
         run_deferred_sigterm()
