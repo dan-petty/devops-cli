@@ -26,7 +26,7 @@ from devops_cli.roadmap.phases.agent import AgentReport, AgentRequest
 from devops_cli.roadmap.phases.files import RunFolders
 from devops_cli.roadmap.phases.rebase import ConflictResolution, ResolvedConflictFile
 from devops_cli.roadmap.steps import fix_checks_phases
-from devops_cli.roadmap.steps.fix_checks import Repair, run_fix_checks
+from devops_cli.roadmap.steps.fix_checks import FixChecksReport, Repair
 from devops_cli.roadmap.steps.fix_checks_phases import (
     agent_phase,
     job_repair,
@@ -146,8 +146,35 @@ def _repair(seen: list[AgentRequest], work: Callable[[Path], None] | None = _com
     return replace(job_repair(STAGE_REPO), agent=agent)
 
 
+def _run_phases(store: InMemoryRoadmapStore, repair: Repair) -> FixChecksReport:
+    """Run `prepare_phase`, `agent_phase`, and `publish_phase` on a temporary run folder (#8540)."""
+    import tempfile
+
+    client = get_github_session().client
+    with tempfile.TemporaryDirectory(prefix="devops-fix-checks-test-") as root:
+        folders = RunFolders(Path(root))
+        prepared = prepare_phase(
+            store,
+            client,
+            STAGE_REPO,
+            PULL,
+            head=None,
+            check=None,
+            repair=repair,
+            folders=folders,
+        )
+        if prepared is not None:
+            return prepared
+        agent_phase(folders, repair, install_hooks=False)
+        published = publish_phase(
+            store, client, folders, repair, repo=STAGE_REPO, pull=PULL, head=None, check=None
+        )
+        assert published is not None
+        return published
+
+
 def _run(store: InMemoryRoadmapStore, repair: Repair) -> tuple[FixChecksResult, str]:
-    report = run_fix_checks(store, STAGE_REPO, PULL, confirm=True, repair=repair)
+    report = _run_phases(store, repair)
     return report.result, report.reason
 
 
@@ -352,13 +379,7 @@ def test_a_moved_remote_head_at_checkout_skips_with_exit_zero(
     repo.git("push", "-q", "origin", f"{moved}:refs/heads/{BRANCH}")
     seen: list[AgentRequest] = []
 
-    report = run_fix_checks(
-        store,
-        STAGE_REPO,
-        PULL,
-        confirm=True,
-        repair=_repair(seen),
-    )
+    report = _run_phases(store, _repair(seen))
 
     assert (report.result, report.reason, report.head) == (
         FixChecksResult.SKIPPED,
@@ -427,7 +448,7 @@ def test_a_source_conflict_is_settled_by_the_conflict_model_and_pushed(
     )
     repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))
 
-    report = run_fix_checks(store, STAGE_REPO, PULL, confirm=True, repair=repair)
+    report = _run_phases(store, repair)
 
     assert report.result is FixChecksResult.REPAIRED
     assert len(fake.sent) == 1
@@ -448,7 +469,7 @@ def test_a_source_conflict_left_unsettled_stops_with_class_conflict(
     fake.answer(ConflictResolution(resolved=False, reason="cannot merge"))
     repair = replace(_repair([]), conflict_model=lambda _item: (fake, 32768))
 
-    report = run_fix_checks(store, STAGE_REPO, PULL, confirm=True, repair=repair)
+    report = _run_phases(store, repair)
 
     assert report.result is FixChecksResult.STOPPED
     assert report.failure is FailureClass.CONFLICT

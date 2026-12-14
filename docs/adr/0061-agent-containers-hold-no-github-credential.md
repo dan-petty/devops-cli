@@ -66,3 +66,7 @@ Chosen option: "Three phases in their own containers, with the agent outputs rea
 - The specs: `openspec/specs/roadmap-phases/spec.md` and `openspec/specs/roadmap-fix-checks/spec.md`.
 - The token sets of each phase: [ADR 0015](0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md), #6780 and #8235.
 - The first designs: [ADR 0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md), [ADR 0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md), [ADR 0036](0036-the-stage-agent-runs-stock-coder-and-publish-checks.md), #2695 and #3702.
+
+## Status History
+
+2026-12-14: Fact out of date: --phase all is removed (#8540).

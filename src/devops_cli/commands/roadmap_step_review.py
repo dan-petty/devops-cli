@@ -73,8 +73,8 @@ def review_cmd(
         bool, typer.Option("--confirm", help=HELP.roadmap.step_review_confirm)
     ] = False,
     phase: Annotated[
-        RunPhase, typer.Option("--phase", help=HELP.roadmap.step_review_phase)
-    ] = RunPhase.ALL,
+        RunPhase | None, typer.Option("--phase", help=HELP.roadmap.step_review_phase)
+    ] = None,
     work: Annotated[Path | None, typer.Option("--work", help=HELP.roadmap.step_review_work)] = None,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_review_dry_run)
@@ -85,7 +85,7 @@ def review_cmd(
     if pull is None:
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
-    if phase is not RunPhase.ALL and work is None:
+    if phase is not None and work is None:
         print_error("A phase of a review runs only with --work <folder>.")
         raise typer.Exit(1)
     if dry_run or is_dry_run():
@@ -128,10 +128,10 @@ def _run(
     head: str | None,
     source: Path | None,
     confirm: bool,
-    phase: RunPhase,
+    phase: RunPhase | None,
     work: Path | None,
 ) -> ReviewReport | ReviewPhaseReport | None:
-    if confirm or phase is not RunPhase.ALL:
+    if confirm or phase is not None:
         from devops_cli.core import process_hardening
         from devops_cli.telemetry import set_root_span_attribute
 
@@ -149,18 +149,18 @@ def _run_in_scope(
     head: str | None,
     source: Path | None,
     confirm: bool,
-    phase: RunPhase,
+    phase: RunPhase | None,
     work: Path | None,
 ) -> ReviewReport | ReviewPhaseReport | None:
     from devops_cli.roadmap.phases.guard import require_agent_runner, require_runner
 
-    if confirm or phase is not RunPhase.ALL:
+    if confirm or phase is not None:
         if phase is RunPhase.AGENT:
             require_agent_runner()
         else:
             require_runner(target)
 
-    if phase is RunPhase.ALL:
+    if phase is None:
         from devops_cli.config.settings import load_settings
         from devops_cli.roadmap.steps.review import run_review
         from devops_cli.roadmap.stores.store import get_roadmap_store

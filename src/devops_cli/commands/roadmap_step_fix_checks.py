@@ -57,8 +57,8 @@ def fix_checks_cmd(
         bool, typer.Option("--confirm", help=HELP.roadmap.step_fix_checks_confirm)
     ] = False,
     phase: Annotated[
-        RunPhase, typer.Option("--phase", help=HELP.roadmap.step_fix_checks_phase)
-    ] = RunPhase.ALL,
+        RunPhase | None, typer.Option("--phase", help=HELP.roadmap.step_fix_checks_phase)
+    ] = None,
     work: Annotated[
         Path | None, typer.Option("--work", help=HELP.roadmap.step_fix_checks_work)
     ] = None,
@@ -71,11 +71,19 @@ def fix_checks_cmd(
     if pull is None:
         print_error("Pass --pull <number>.")
         raise typer.Exit(1)
-    if phase is not RunPhase.ALL and confirm and work is None:
+    if phase is not None and confirm and work is None:
         print_error("A phase of a repair runs only with --work <folder>.")
         raise typer.Exit(1)
     if dry_run or is_dry_run():
         return
+    if confirm and phase is None:
+        from devops_cli.config.settings import load_settings
+
+        if load_settings().roadmap.implement.in_runner:
+            raise typer.BadParameter(
+                "In a runner, --confirm requires --phase (prepare, agent, or publish).",
+                param_hint="'--phase'",
+            )
     from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, sigterm_raises
     from devops_cli.roadmap.job_result import job_lines_to_stderr, log_job_line
 
@@ -99,7 +107,7 @@ def _run(
     head: str | None,
     check: str | None,
     confirm: bool,
-    phase: RunPhase,
+    phase: RunPhase | None,
     work: Path | None,
 ) -> FixChecksReport | None:
     """The round, or the phase of it, that the options ask for: the report, or None for the agent
@@ -128,7 +136,7 @@ def _run_in_scope(
     head: str | None,
     check: str | None,
     confirm: bool,
-    phase: RunPhase,
+    phase: RunPhase | None,
     work: Path | None,
 ) -> FixChecksReport | None:
     """Execute fix-checks inside the repository scope."""
@@ -145,20 +153,23 @@ def _run_in_scope(
             require_agent_runner()
         else:
             require_runner(target)
+        if phase is None:
+            raise ValidationError(
+                "A confirmed repair requires --phase (prepare, agent, or publish)."
+            )
         repair = job_repair(target)
-    # A phase with no `--confirm` is a plan, as a Job in mode `plan` on the phases runs it (#6690):
-    # `prepare` runs the plan round and prints its result, and `agent` and `publish` do nothing.
-    if phase is RunPhase.ALL or (repair is None and phase is RunPhase.PREPARE):
+    # A run with no `--confirm` is a plan (#6690): no `--phase` or `prepare` runs the plan round
+    # and prints its result, and `agent` and `publish` do nothing.
+    if repair is None and (phase is None or phase is RunPhase.PREPARE):
         return run_fix_checks(
             get_roadmap_store(target),
             target,
             pull,
             head=head,
             check=check,
-            confirm=confirm,
-            repair=repair,
+            confirm=False,
         )
-    if repair is None:
+    if repair is None or phase is None:
         return None
     from devops_cli.roadmap.phases.files import RunFolders
 

@@ -47,7 +47,7 @@ Tier 1 runs code of the checkout (`uv lock`), so the step `fix-conflict` SHALL r
 - **THEN** it calls `deny_environment_reads`, then the runner check, and only then the step
 
 ### Requirement: The step runs on the phases prepare, agent and publish
-With `--confirm`, the step SHALL take `--phase prepare|agent|publish|all`, with `all` by default and `--work` for each other phase. `prepare` SHALL admit the round, clone the head branch plainly (`clone_branch`), and record `onto` and the judged head. The agent phase SHALL make no GitHub call. `publish` SHALL push the patch as one commit of the bot on `onto` from a new repository, with a lease on the judged head, and only a result that holds a commit past the default branch.
+With `--confirm`, the step SHALL take `--phase prepare|agent|publish` and `--work` (#8540); in a runner, no `--phase` or `--phase all` SHALL exit 2. `prepare` SHALL admit the round and clone the head branch (`clone_branch`). `agent` SHALL make no GitHub call. `publish` SHALL push the patch from a new repository on `onto` with a lease on the judged head, only with a commit past the default branch.
 
 #### Scenario: A setting that tier 1 writes changes no push
 - **WHEN** in a runner Job, tier 1 writes a `pre-push` hook, `remote.origin.pushurl`, `remote.origin.receivepack`, a `url.<base>.insteadOf` rule, or a `reference-transaction` hook that refuses an update of a remote-tracking ref into the clone
@@ -67,7 +67,7 @@ With `--confirm`, the step SHALL take `--phase prepare|agent|publish|all`, with 
 
 #### Scenario: A claim after a stop of the agent
 - **WHEN** the agent phase stops on a conflict that no rule settles, and a person then claims the item
-- **THEN** `publish` returns `stopped` with the reason of the agent, in a separate `publish` as with `--phase all`
+- **THEN** `publish` returns `stopped` with the reason of the agent
 
 #### Scenario: A phase with no run folder
 - **WHEN** the command runs `--phase agent` or `--phase publish` with `--confirm` and no `--work`

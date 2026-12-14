@@ -64,35 +64,47 @@ def test_confirm_outside_a_runner_job_runs_no_step(
     assert "runner" in result.output
 
 
-def test_a_confirmed_round_in_a_runner_makes_its_process_unreadable_before_the_step(
-    cli: Cli, roadmap_store: InMemoryRoadmapStore, monkeypatch: pytest.MonkeyPatch
+def test_confirmed_fix_conflict_in_runner_without_phase_exits_2(
+    cli: Cli,
+    config: Any,
 ) -> None:
-    """Tier 1 runs code of the pull request as the user of the Job, so the Job clears its dumpable
-    flag first, then checks that it is a runner, as the fix-checks Job does. The spy replaces the
-    kernel call, which would change the test run."""
-    from devops_cli.core import process_hardening
-    from devops_cli.roadmap.phases import guard
-    from devops_cli.roadmap.steps import fix_conflict
-    from devops_cli.roadmap.steps.fix_conflict import FixConflictReport, FixConflictResult
-
-    seen: list[str] = []
-    monkeypatch.setattr(guard, "require_runner", lambda _repo: seen.append("runner"))
-    monkeypatch.setattr(
-        process_hardening, "deny_environment_reads", lambda: seen.append("unreadable")
-    )
-
-    def step(*_: Any, **kwargs: Any) -> FixConflictReport:
-        seen.append(f"step confirm={kwargs['confirm']}")
-        return FixConflictReport("example/project", 42, FixConflictResult.NO_CONFLICT)
-
-    monkeypatch.setattr(fix_conflict, "run_fix_conflict", step)
+    """In a runner, `--confirm` without `--phase` exits 2 with a parser usage error (#8540)."""
+    config(roadmap={"implement": {"in_runner": True}})
 
     result = cli(
-        "roadmap", "step", "fix-conflict", "--repo", "example/project", "--pull", "42", "--confirm"
+        "roadmap",
+        "step",
+        "fix-conflict",
+        "--repo",
+        "example/project",
+        "--pull",
+        "42",
+        "--confirm",
     )
 
-    assert result.exit_code == 0
-    assert seen == ["unreadable", "runner", "step confirm=True"]
+    assert result.exit_code == 2
+    assert "--phase" in result.output
+
+
+def test_fix_conflict_rejects_phase_all_with_usage_error(cli: Cli) -> None:
+    """`--phase all` exits 2 and names `prepare`, `agent` and `publish` (#8540)."""
+    result = cli(
+        "roadmap",
+        "step",
+        "fix-conflict",
+        "--repo",
+        "example/project",
+        "--pull",
+        "42",
+        "--confirm",
+        "--phase",
+        "all",
+    )
+
+    assert result.exit_code == 2
+    assert "prepare" in result.output
+    assert "agent" in result.output
+    assert "publish" in result.output
 
 
 @pytest.mark.parametrize(

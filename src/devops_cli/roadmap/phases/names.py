@@ -7,12 +7,11 @@ from enum import StrEnum
 
 
 class RunPhase(StrEnum):
-    """The phase that `--phase` runs: one of the three, or `all`, the three in one process."""
+    """The phase that `--phase` runs: `prepare`, `agent` or `publish` (#8540)."""
 
     PREPARE = "prepare"
     AGENT = "agent"
     PUBLISH = "publish"
-    ALL = "all"
 
 
 class StagePhase(StrEnum):
