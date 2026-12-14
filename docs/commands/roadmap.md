@@ -816,7 +816,7 @@ devops roadmap step fix-checks [OPTIONS]
 
 ### `devops roadmap step fix-conflict`
 
-**Settle merge conflicts on a bot pull request with the default branch (#5019). With tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and the model conflict step settles remaining paths. So confirm and push run only in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
+**Settle merge conflicts on an open pull request with the default branch (#5019). With tier1_mode on, tier 1 settles archive, generated document and lockfile conflicts with no model (it runs uv lock for lockfile conflicts, which runs code of the pull request), and the model conflict step settles remaining paths. So confirm and push run only in a runner Job. Without --confirm, the step prints its plan, runs no code of the pull request and writes nothing.**
 
 ```bash
 devops roadmap step fix-conflict [OPTIONS]

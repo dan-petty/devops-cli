@@ -69,16 +69,23 @@ def test_due_steps_ready(is_bot: bool, is_plan: bool, expected_steps: tuple[DueS
         "conflict_repairs",
         "conflict_ended",
         "labels",
+        "author_association",
+        "is_cross_repository",
+        "stopped",
         "expected_values",
     ),
     [
-        (True, True, True, False, False, (), ["stop"]),
-        (True, True, True, True, False, (), ["fix_conflict"]),
-        (True, True, True, True, True, (), ["stop"]),
-        (True, True, False, False, False, (), ["fix_conflict"]),
-        (True, False, False, False, False, (), ["draft"]),
-        (True, True, False, False, False, ("owner/person",), []),
-        (False, False, False, False, False, (), ["comment_conflict"]),
+        (True, True, True, False, False, (), "", False, False, ["stop"]),
+        (True, True, True, True, False, (), "", False, False, ["fix_conflict"]),
+        (True, True, True, True, True, (), "", False, False, ["stop"]),
+        (True, True, False, False, False, (), "", False, False, ["fix_conflict"]),
+        (True, False, False, False, False, (), "", False, False, ["draft"]),
+        (True, True, False, False, False, ("owner/person",), "", False, False, ["fix_conflict"]),
+        (True, False, False, False, False, ("owner/human",), "", False, False, ["fix_conflict"]),
+        (False, False, False, False, False, (), "OWNER", False, False, ["fix_conflict"]),
+        (False, False, False, False, False, (), "NONE", False, False, []),
+        (False, False, False, False, False, (), "OWNER", True, False, []),
+        (True, True, False, False, False, (), "", False, True, []),
     ],
     ids=[
         "delivery-draft-mode-not-on",
@@ -86,8 +93,12 @@ def test_due_steps_ready(is_bot: bool, is_plan: bool, expected_steps: tuple[DueS
         "delivery-draft-ended",
         "bot-draft",
         "bot-ready",
-        "claimed-bot",
-        "person",
+        "claimed-bot-draft",
+        "claimed-bot-ready",
+        "trusted-person",
+        "untrusted-person",
+        "fork-pr",
+        "stopped-item",
     ],
 )
 def test_due_steps_conflict(
@@ -97,12 +108,15 @@ def test_due_steps_conflict(
     conflict_repairs: bool,
     conflict_ended: bool,
     labels: tuple[str, ...],
+    author_association: str,
+    is_cross_repository: bool,
+    stopped: bool,
     expected_values: list[str],
 ) -> None:
-    """A CONFLICT verdict gives one comment per head for person PRs, nothing for a claimed bot PR,
-    `draft` for an unclaimed ready bot PR (#5505), `fix_conflict` for an unclaimed bot draft (or
-    delivery draft in mode `on` whose unit has not ended), and `stop` for a delivery draft that no
-    repair owner takes (#5028, #6559)."""
+    """A CONFLICT verdict gives nothing for stopped items, forks, or untrusted authors; `draft`
+    for an unclaimed ready bot PR (#5505); `fix_conflict` for trusted person PRs, claimed PRs,
+    unclaimed bot drafts, and delivery drafts in mode `on` whose unit has not ended; and `stop`
+    for a delivery draft that no repair owner takes (#5028, #6559)."""
     state = WatchState(
         pull=102,
         head_sha="b" * 40,
@@ -111,6 +125,9 @@ def test_due_steps_conflict(
         mergeable=False,
         mergeable_state="dirty",
         is_bot=is_bot,
+        author_association=author_association,
+        is_cross_repository=is_cross_repository,
+        stopped=stopped,
         delivery=delivery,
         conflict_repairs=conflict_repairs,
         conflict_ended=conflict_ended,

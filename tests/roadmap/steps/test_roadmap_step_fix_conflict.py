@@ -47,7 +47,7 @@ from devops_cli.roadmap.steps.fix_conflict import (
     is_release_path,
     run_fix_conflict,
 )
-from devops_cli.roadmap.stores.store import FixConflictRecordKey
+from devops_cli.roadmap.stores.store import FixConflictRecordKey, ImplementRecordKey
 from tests.support.fakes.model import ModelFake
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
 from tests.support.run_folders import read_only_run
@@ -127,8 +127,8 @@ def test_is_path_helpers() -> None:
     assert not is_lockfile_path("package-lock.json")
 
 
-def test_person_pull_request_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A person's pull request is refused."""
+def test_untrusted_author_pull_request_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pull request from an untrusted external author is refused."""
     store = InMemoryRoadmapStore(repo=REPO)
     human_status = PullStatus.model_validate(
         {
@@ -136,7 +136,8 @@ def test_person_pull_request_is_refused(monkeypatch: pytest.MonkeyPatch) -> None
             "draft": False,
             "head": {"ref": BRANCH, "sha": "111111"},
             "base": {"ref": CONST_GIT_MAIN_BRANCH},
-            "user": {"login": "human-developer"},
+            "user": {"login": "external-developer"},
+            "author_association": "NONE",
             "labels": [],
         }
     )
@@ -152,16 +153,19 @@ def test_person_pull_request_is_refused(monkeypatch: pytest.MonkeyPatch) -> None
 
     report = run_fix_conflict(store, REPO, 42)
     assert report.result == FixConflictResult.REFUSED
-    assert "not a bot" in report.reason
+    assert "not a trusted" in report.reason
 
 
-def test_owner_label_or_claim_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An item or PR holding an owner label is refused."""
+def test_stopped_item_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An item holding `implement.stopped` is refused."""
     store = InMemoryRoadmapStore(repo=REPO)
     num = store.seed_issue(
         title="feat: something",
-        labels=("status/in-progress", "priority/p2-medium", "owner/human"),
+        labels=("status/blocked", "priority/p2-medium"),
     )
+    item = store.item(num)
+    assert item is not None
+    store.set_marks(item, {ImplementRecordKey.STOPPED: "tests"})
     bot_status = PullStatus.model_validate(
         {
             "state": "open",
@@ -169,7 +173,7 @@ def test_owner_label_or_claim_is_refused(monkeypatch: pytest.MonkeyPatch) -> Non
             "head": {"ref": f"feat/{num}-fix-conflict", "sha": "111111"},
             "base": {"ref": CONST_GIT_MAIN_BRANCH},
             "user": {"login": BOT_USER},
-            "labels": ["owner/human"],
+            "labels": [],
         }
     )
 
@@ -184,7 +188,7 @@ def test_owner_label_or_claim_is_refused(monkeypatch: pytest.MonkeyPatch) -> Non
 
     report = run_fix_conflict(store, REPO, num)
     assert report.result == FixConflictResult.REFUSED
-    assert "owner label" in report.reason or "claimed" in report.reason
+    assert "stopped" in report.reason
 
 
 def test_caps_hold(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -264,31 +268,23 @@ def test_admission_expected_head_mismatch_and_labels() -> None:
     assert err is not None
     assert "head moved" in err
 
-    # PR holds owner label
-    err2 = fix_conflict.admission_bounds(status, None)
-    assert err2 is not None
-    assert "PR holds owner label" in err2
+    # Owner labels on PR or item do not stop conflict resolution
+    assert fix_conflict.admission_bounds(status, None) is None
 
-    # Item claimed
     store = InMemoryRoadmapStore(repo=REPO)
     num = store.seed_issue(
         title="feat: test",
         labels=("status/in-progress", "priority/p2-medium", "owner/human"),
     )
     item = store.item(num)
-    status_clean = PullStatus.model_validate(
-        {
-            "state": "open",
-            "draft": False,
-            "head": {"ref": BRANCH, "sha": "111111"},
-            "base": {"ref": CONST_GIT_MAIN_BRANCH},
-            "user": {"login": BOT_USER},
-            "labels": [],
-        }
-    )
-    err3 = fix_conflict.admission_bounds(status_clean, item)
-    assert err3 is not None
-    assert "owner" in err3
+    assert item is not None
+    assert fix_conflict.admission_bounds(status, item) is None
+
+    # Stopped item is refused
+    store.set_marks(item, {ImplementRecordKey.STOPPED: "tests"})
+    err_stopped = fix_conflict.admission_bounds(status, store.item(num))
+    assert err_stopped is not None
+    assert "stopped" in err_stopped
 
 
 def test_the_service_claim_label_does_not_stop_the_admission() -> None:
@@ -437,7 +433,7 @@ def test_run_fix_conflict_scenarios(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     rep = run_fix_conflict(store, REPO, num)
     assert rep.result == FixConflictResult.NO_CONFLICT
 
-    # 2. A commit of a person: the clone of a confirmed round fails on it
+    # 2. A commit of a person on a clean branch is admitted (no conflict)
     _git(clone_dir, "config", "user.name", "Alice Human")
     (clone_dir / "human.txt").write_text("human\n", encoding="utf-8")
     _git(clone_dir, "add", "-A")
@@ -447,8 +443,7 @@ def test_run_fix_conflict_scenarios(tmp_path: Path, monkeypatch: pytest.MonkeyPa
         monkeypatch, _pull_status(_git(clone_dir, "rev-parse", "HEAD"), branch_clean), origin_dir
     )
     rep_human = run_fix_conflict(store, REPO, num, confirm=True)
-    assert rep_human.result == FixConflictResult.FAILED
-    assert "Alice Human, not by the App" in rep_human.reason
+    assert rep_human.result == FixConflictResult.NO_CONFLICT
 
     # 3. A conflict in a source file: the plan without --confirm, and a stop of tier 1 with it
     _git(clone_dir, "checkout", "main")
@@ -511,7 +506,7 @@ def test_fix_conflict_internal_helpers(tmp_path: Path, monkeypatch: pytest.Monke
     )
     assert fix_conflict.validate_strict_specs(tmp_path) is False
 
-    # 6. admission_bounds with claimed_by and owner label
+    # 6. admission_bounds admits claimed items and refuses stopped items
     num_owner = store.seed_issue(
         title="feat: item owner", labels=("owner/infra", "priority/p2-medium")
     )
@@ -528,19 +523,18 @@ def test_fix_conflict_internal_helpers(tmp_path: Path, monkeypatch: pytest.Monke
             "labels": [],
         }
     )
-    err = fix_conflict.admission_bounds(status, item_owner)
-    assert err
-    assert "holds owner label" in err
+    assert fix_conflict.admission_bounds(status, item_owner) is None
 
     num_claimed = store.seed_issue(title="feat: item claimed", labels=("priority/p2-medium",))
     item_claimed = store.item(num_claimed)
     assert item_claimed is not None
-    # Simulate a human claim
     item_claimed = item_claimed.model_copy(update={"owner": "human"})
+    assert fix_conflict.admission_bounds(status, item_claimed) is None
 
-    err2 = fix_conflict.admission_bounds(status, item_claimed)
-    assert err2
-    assert "claimed by" in err2
+    store.set_marks(item_owner, {ImplementRecordKey.STOPPED: "tests"})
+    err_stopped = fix_conflict.admission_bounds(status, store.item(num_owner))
+    assert err_stopped
+    assert "stopped" in err_stopped
 
 
 def test_a_clone_that_fails_ends_the_round(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1182,27 +1176,29 @@ def test_a_head_that_moved_before_the_clone_fails_the_round(
     assert ran == []
 
 
-def test_a_claim_during_the_round_refuses_the_push(
+def test_a_stop_during_the_round_refuses_the_push(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A person claims the item while the agent phase runs. `publish` checks the admission bounds
+    """An item stops while the agent phase runs. `publish` checks the admission bounds
     again right before the push, so it pushes nothing."""
     pull = _pull_with_docs_conflict(tmp_path)
     _with_pull_request_code(monkeypatch, pull)
     agent = fix_conflict_phases.agent_phase
 
-    def agent_then_claim(folders: RunFolders) -> None:
+    def agent_then_stop(folders: RunFolders) -> None:
         agent(folders)
-        pull.store.add_label(pull.number, "owner/agent")
+        item = pull.store.item(pull.number)
+        assert item is not None
+        pull.store.set_marks(item, {ImplementRecordKey.STOPPED: "tests"})
 
-    monkeypatch.setattr(fix_conflict_phases, "agent_phase", agent_then_claim)
+    monkeypatch.setattr(fix_conflict_phases, "agent_phase", agent_then_stop)
 
     report = run_fix_conflict(pull.store, REPO, pull.number, confirm=True)
 
     item = pull.store.item(pull.number)
     assert item is not None
     assert report.result == FixConflictResult.REFUSED
-    assert "owner label" in report.reason
+    assert "stopped" in report.reason
     assert (pull.pushed(), item.job_record.get(FixConflictRecordKey.ROUNDS)) == (pull.head, "1")
 
 
@@ -1239,7 +1235,9 @@ def test_a_separate_publish_takes_only_the_state_of_its_round(
     assert pull.pushed() == pull.head
 
     ended = RunFolders(tmp_path / "ended")
-    pull.store.add_label(pull.number, "owner/agent")
+    held = pull.store.item(pull.number)
+    assert held is not None
+    pull.store.set_marks(held, {ImplementRecordKey.STOPPED: "tests"})
     refused = fix_conflict_phases.prepare_phase(
         pull.store, client, REPO, pull.number, head=None, folders=ended
     )
@@ -1348,18 +1346,23 @@ def test_a_separate_publish_takes_no_cap_for_the_round_that_prepare_counted(
     assert pull.pushed() == report.head != pull.head
 
 
-def test_a_claim_before_a_separate_publish_is_recorded(
+def test_a_stop_before_a_separate_publish_is_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A person claims the item after the agent phase. A separate `publish` refuses the push
+    """An item stops after the agent phase. A separate `publish` refuses the push
     (`before_push`), and the record holds the refusal and the round that `prepare` counted."""
     pull = _pull_with_docs_conflict(tmp_path)
     _with_pull_request_code(monkeypatch, pull)
 
+    def stop_item() -> None:
+        held = pull.store.item(pull.number)
+        assert held is not None
+        pull.store.set_marks(held, {ImplementRecordKey.STOPPED: "tests"})
+
     report = _separate_phases(
         pull,
         RunFolders(tmp_path / "run"),
-        lambda: pull.store.add_label(pull.number, "owner/agent"),
+        stop_item,
     )
 
     item = pull.store.item(pull.number)
@@ -1651,3 +1654,155 @@ def test_a_confirmed_stop_at_the_hard_cap_settles_the_ids_as_a_failure(
         ("extension-id", "failure")
     ]
     assert store.item(item.number).job_record.get(FixConflictRecordKey.DECISION_ID) is None
+
+
+def test_trusted_person_pr_with_person_commits_and_owner_label_is_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A same-repo PR authored by a trusted person with person-authored commits, a custom branch
+    name, and an owner/human label is admitted, rebased onto main, and pushed."""
+    parts = _repositories(tmp_path)
+    seed, number = parts[3], parts[5]
+    _commit_files(seed, _DOCS_BASE, "chore: base")
+    branch = "custom-person-branch"
+    _git(seed, "checkout", "-q", "-b", branch)
+    # Person commits (Alice Human from _repositories), NOT bot commits.
+    _commit_files(seed, _DOCS_BRANCH, "feat: person feature")
+    _git(seed, "checkout", "-q", "main")
+    _commit_files(seed, _DOCS_MAIN, "chore: main moves")
+    pull = _finish(tmp_path, parts, branch)
+    pull.store.add_label(number, "owner/human")
+
+    person_status = PullStatus.model_validate(
+        {
+            "state": "open",
+            "draft": False,
+            "title": "feat: person feature",
+            "body": f"Closes #{number}",
+            "head": {"ref": branch, "sha": pull.head, "repo": {"full_name": REPO}},
+            "base": {
+                "ref": CONST_GIT_MAIN_BRANCH,
+                "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+            },
+            "user": {"login": "alice"},
+            "author_association": "OWNER",
+            "labels": ["owner/human"],
+        }
+    )
+    _with_pull_request_code(monkeypatch, pull)
+    _fake_github(monkeypatch, person_status, pull.upstream)
+
+    report = run_fix_conflict(pull.store, REPO, 77, head=pull.head, confirm=True)
+
+    item = pull.store.item(number)
+    assert item is not None
+    assert report.result == FixConflictResult.RESOLVED
+    assert pull.pushed() == report.head != pull.head
+    assert pull.pushed_file("src/feature.py") == "A = 1\n"
+    assert item.job_record.get(FixConflictRecordKey.ROUNDS) == "1"
+    assert item.job_record.get(FixConflictRecordKey.RESULT) == FixConflictResult.RESOLVED.value
+
+
+def test_non_roadmap_trusted_person_pr_is_resolved_without_item(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A same-repo non-roadmap PR (no Closes #N, custom branch) from a trusted person is
+    resolved and pushed cleanly without needing a roadmap item."""
+    parts = _repositories(tmp_path)
+    seed = parts[3]
+    _commit_files(seed, _DOCS_BASE, "chore: base")
+    branch = "adhoc-cleanup"
+    _git(seed, "checkout", "-q", "-b", branch)
+    _commit_files(seed, _DOCS_BRANCH, "chore: adhoc")
+    _git(seed, "checkout", "-q", "main")
+    _commit_files(seed, _DOCS_MAIN, "chore: main moves")
+    pull = _finish(tmp_path, parts, branch)
+
+    person_status = PullStatus.model_validate(
+        {
+            "state": "open",
+            "draft": False,
+            "title": "chore: adhoc cleanup",
+            "body": "No linked issue.",
+            "head": {"ref": branch, "sha": pull.head, "repo": {"full_name": REPO}},
+            "base": {
+                "ref": CONST_GIT_MAIN_BRANCH,
+                "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+            },
+            "user": {"login": "alice"},
+            "author_association": "COLLABORATOR",
+            "labels": [],
+        }
+    )
+    _with_pull_request_code(monkeypatch, pull)
+    _fake_github(monkeypatch, person_status, pull.upstream)
+
+    report = run_fix_conflict(pull.store, REPO, 88, head=pull.head, confirm=True)
+
+    assert report.result == FixConflictResult.RESOLVED
+    assert pull.pushed() == report.head != pull.head
+    assert pull.pushed_file("src/feature.py") == "A = 1\n"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_fragment"),
+    [
+        (
+            {
+                "head": {"ref": BRANCH, "sha": "111111", "repo": {"full_name": "other/project"}},
+                "base": {
+                    "ref": CONST_GIT_MAIN_BRANCH,
+                    "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+                },
+                "user": {"login": "alice"},
+                "author_association": "OWNER",
+            },
+            "fork",
+        ),
+        (
+            {
+                "head": {"ref": BRANCH, "sha": "111111", "repo": None},
+                "base": {
+                    "ref": CONST_GIT_MAIN_BRANCH,
+                    "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+                },
+                "user": {"login": "alice"},
+                "author_association": "OWNER",
+            },
+            "fork",
+        ),
+        (
+            {
+                "head": {"ref": BRANCH, "sha": "111111", "repo": {"full_name": REPO}},
+                "base": {
+                    "ref": CONST_GIT_MAIN_BRANCH,
+                    "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+                },
+                "user": {"login": "stranger"},
+                "author_association": "NONE",
+            },
+            "not a trusted",
+        ),
+        (
+            {
+                "head": {"ref": BRANCH, "sha": "111111", "repo": {"full_name": REPO}},
+                "base": {
+                    "ref": "release/v1",
+                    "repo": {"full_name": REPO, "default_branch": CONST_GIT_MAIN_BRANCH},
+                },
+                "user": {"login": "alice"},
+                "author_association": "OWNER",
+            },
+            "default branch",
+        ),
+    ],
+    ids=["fork-repo", "deleted-fork", "untrusted-author", "non-default-base"],
+)
+def test_admission_refuses_fork_untrusted_and_non_default_base(
+    overrides: dict[str, Any], expected_fragment: str
+) -> None:
+    """Admission refuses fork PRs, untrusted authors, and PRs targeting a non-default base."""
+    status = PullStatus.model_validate({"state": "open", "draft": False, "labels": [], **overrides})
+    err = fix_conflict.admission_bounds(status, None)
+    assert err is not None
+    assert expected_fragment in err.lower()

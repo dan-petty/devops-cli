@@ -179,12 +179,12 @@ class FixDue:
 @dataclass(frozen=True)
 class FixConflictDue:
     """A fix-conflict unit found due by the watch row: pull request, base branch, head SHA,
-    item number, and the existing `fix_conflict.units` JSON text (#5028)."""
+    optional item number, and the existing `fix_conflict.units` JSON text (#5028)."""
 
     pull: int
     base: str
     head: str
-    item: int
+    item: int | None = None
     units: str | None = field(default=None, compare=False)
 
     @property
@@ -370,6 +370,18 @@ def fix_conflict_unit(
     )
 
 
+def conflict_units_ended(
+    units_text: str | None, pull: int, base: str, head: str, extra: int
+) -> bool:
+    """Whether a fix-conflict units record ended `<pull>:<base>:<head>` without resolving."""
+    unit = unit_records(units_text).get(f"{pull}:{base}:{head}")
+    if unit is None:
+        return False
+    if unit.outcome == OUTCOME_NONE:
+        return unit.attempt > extra
+    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
+
+
 def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extra: int) -> bool:
     """Whether the fix-conflict unit for `<pull>:<base>:<head>` ended without resolving (#5028)."""
     if (
@@ -377,12 +389,7 @@ def conflict_unit_ended(record: JobRecord, pull: int, base: str, head: str, extr
         and record.get(FixConflictRecordKey.RESULT) in _CONFLICT_ENDED_RESULTS
     ):
         return True
-    unit = unit_records(record.get(FixConflictRecordKey.UNITS)).get(f"{pull}:{base}:{head}")
-    if unit is None:
-        return False
-    if unit.outcome == OUTCOME_NONE:
-        return unit.attempt > extra
-    return unit.outcome not in _CONFLICT_RESOLVED_RESULTS
+    return conflict_units_ended(record.get(FixConflictRecordKey.UNITS), pull, base, head, extra)
 
 
 @dataclass(frozen=True)
@@ -554,21 +561,19 @@ def _log_reported_job(
 
 
 def _record_unit(
-    store: RoadmapStore,
+    store: RoadmapStore | None,
     job: ClusterJob,
     outcome: str,
     *,
     record_key: FixChecksRecordKey | FixConflictRecordKey = FixChecksRecordKey.UNITS,
     head_index: int = 1,
+    unlinked_units: dict[int, str] | None = None,
 ) -> None:
     """Write the attempt, the outcome and the next allowed time of the unit of `job` in the record
-    of its item, as the item holds it now. A Job with no unit key or no item writes nothing."""
+    of its item, as the item holds it now, or in `unlinked_units` for a pull request with no item.
+    A Job with no unit key writes nothing."""
     key = job.annotations.get(UNIT_KEY_ANNOTATION, "")
-    item_text = job.labels.get(ITEM_LABEL, "")
-    if not key or not item_text.isdecimal():
-        return
-    item = store.item(int(item_text), fresh=True)
-    if item is None:
+    if not key:
         return
     attempt = _attempt(job)
     record = UnitRecord(
@@ -576,8 +581,19 @@ def _record_unit(
         outcome=outcome,
         retry_at=_retry_at(job.ended, attempt) if outcome == OUTCOME_NONE else 0,
     )
-    units = unit_records(item.job_record.get(record_key))
-    store.set_marks(item, {record_key: with_unit(units, key, record, head_index=head_index)})
+    item_text = job.labels.get(ITEM_LABEL, "")
+    if item_text.isdecimal():
+        if store is None:
+            return
+        item = store.item(int(item_text), fresh=True)
+        if item is None:
+            return
+        units = unit_records(item.job_record.get(record_key))
+        store.set_marks(item, {record_key: with_unit(units, key, record, head_index=head_index)})
+        return
+    if unlinked_units is not None and (pull := _pull_of(job)) is not None:
+        units = unit_records(unlinked_units.get(pull))
+        unlinked_units[pull] = with_unit(units, key, record, head_index=head_index)
 
 
 def _report(
@@ -586,11 +602,13 @@ def _report(
     held: Sequence[ClusterJob],
     store: RoadmapStore | None,
     spec: _FixSpec | None = None,
+    *,
+    unlinked_units: dict[int, str] | None = None,
 ) -> dict[str, str]:
     """Report each ended fix Job that has no outcome yet, as the module says, and write its unit
-    record in `store` when one is given. The record goes first: a write that fails leaves the Job
-    with no annotation, so the next round reports it again. The outcome of each, by the name of
-    its Job."""
+    record in `store` (or `unlinked_units` for an unlinked pull request) when given. The record
+    goes first: a write that fails leaves the Job with no annotation, so the next round reports
+    it again. The outcome of each, by the name of its Job."""
     step_job = spec.step_job if spec is not None else _STEP_JOB
     record_key = spec.record_key if spec is not None else FixChecksRecordKey.UNITS
     head_index = spec.head_index if spec is not None else 1
@@ -602,8 +620,15 @@ def _report(
             continue
         entry = _outcome_with_tokens(api, job, step_job=step_job)
         outcome = entry.outcome
-        if store is not None:
-            _record_unit(store, job, outcome, record_key=record_key, head_index=head_index)
+        if store is not None or unlinked_units is not None:
+            _record_unit(
+                store,
+                job,
+                outcome,
+                record_key=record_key,
+                head_index=head_index,
+                unlinked_units=unlinked_units,
+            )
         api.patch_job(job.name, annotations={OUTCOME_ANNOTATION: outcome})
         _log_reported_job(job, repo, job_kind, entry)
         _count(repo, outcome, metric=metric)
@@ -745,6 +770,7 @@ def _run_fix_round(
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
     head_of: Callable[[int], str | None] | None = None,
+    unlinked_units: dict[int, str] | None = None,
 ) -> FixChecksRound:
     """Execute one watch-row round of fix units described by `spec`."""
     if mode == "off":
@@ -755,7 +781,14 @@ def _run_fix_round(
     listed = api.list_jobs({COMPONENT_LABEL: spec.component})
     expired = _expire(api, repo, listed, now, spec)
     held = [job for job in listed if _of_repo(job, ref) and job.name not in expired]
-    reported = _report(api, repo, held, store if mode == "on" else None, spec)
+    reported = _report(
+        api,
+        repo,
+        held,
+        store if mode == "on" else None,
+        spec,
+        unlinked_units=unlinked_units if mode == "on" else None,
+    )
     starts = _starts(due, held, reported, now, settings.implement.continuations_per_item)
     waiting = oldest_first(job for job in held if waits(job) and not stale(job, now))
     if not starts and not waiting:
@@ -843,6 +876,7 @@ def run_fix_conflict_round(
     now: datetime,
     jobs: ClusterJobs | None = None,
     store: RoadmapStore | None = None,
+    unlinked_units: dict[int, str] | None = None,
 ) -> FixChecksRound:
     """One round of the fix-conflict units of `repo`, launched through `job_launcher` (#5028)."""
     settings = load_settings().roadmap
@@ -859,7 +893,14 @@ def run_fix_conflict_round(
         metric=None,
     )
     return _run_fix_round(
-        repo, due, mode=settings.fix_conflict.mode, spec=spec, now=now, jobs=jobs, store=store
+        repo,
+        due,
+        mode=settings.fix_conflict.mode,
+        spec=spec,
+        now=now,
+        jobs=jobs,
+        store=store,
+        unlinked_units=unlinked_units,
     )
 
 
@@ -970,6 +1011,7 @@ __all__ = [
     "FixDue",
     "UnitRecord",
     "conflict_unit_ended",
+    "conflict_units_ended",
     "fix_args",
     "fix_checks_deadline",
     "fix_conflict_args",
