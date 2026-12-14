@@ -1832,6 +1832,12 @@ class RoadmapCommandHelp:
     step_infra_plan: str = (
         "Plan an open infra pull request and post or update its marked comment (#5129)."
     )
+    renovate_artifacts: str = (
+        "Inspect open Renovate pull requests with a failed uv.lock renovate/artifacts check, "
+        "reuse an existing open issue for the conflicting package pair, or file one fix(deps) "
+        "candidate through roadmap intake (#8847)."
+    )
+    renovate_artifacts_dry_run: str = "Read open Renovate pull requests and print selected conflicts without filing or commenting."
     step_infra_plan_pull: str = "Number of the pull request to plan."
     step_infra_plan_head: str = "Commit SHA of the pull request head."
     step_infra_plan_phase: str = (

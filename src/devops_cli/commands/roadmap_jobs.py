@@ -1316,3 +1316,22 @@ def resume_cmd(
         print_success("Cleared roadmap maintenance pause.")
     else:
         print_info("No roadmap maintenance pause was active.")
+
+
+@dry_run_class("request-plan")
+def renovate_artifacts_cmd(
+    repo: RepoOption = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help=HELP.roadmap.renovate_artifacts_dry_run)
+    ] = False,
+) -> None:
+    """Inspect failed Renovate uv.lock pull requests and file or link fix(deps) items (#8847)."""
+    from devops_cli.roadmap.renovate_artifacts import (
+        render_renovate_artifacts_report,
+        run_renovate_artifacts,
+    )
+
+    target = _target(repo)
+    with _exit_on_failure("Could not inspect Renovate artifact failures"):
+        report = run_renovate_artifacts(target, dry_run=dry_run or is_dry_run())
+    write_stdout(render_renovate_artifacts_report(report))

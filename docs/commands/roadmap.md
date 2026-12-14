@@ -357,6 +357,23 @@ devops roadmap finding-issues [OPTIONS]
 
 ---
 
+## `devops roadmap renovate-artifacts`
+
+**Inspect open Renovate pull requests with a failed uv.lock renovate/artifacts check, reuse an existing open issue for the conflicting package pair, or file one fix(deps) candidate through roadmap intake (#8847).**
+
+```bash
+devops roadmap renovate-artifacts [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--dry-run` | `boolean` | - | Read open Renovate pull requests and print selected conflicts without filing or commenting. |
+
+---
+
 ## `devops roadmap pause`
 
 **Pause new Service runner Jobs in `valkey-roadmap` until a future UTC timestamp (#7454). A scheduled roadmap run that passes `--skip-if-paused` stops while the pause is in force, and a manual run keeps its behavior (#8979).**
