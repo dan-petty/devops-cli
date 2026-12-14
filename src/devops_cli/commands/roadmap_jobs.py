@@ -984,14 +984,14 @@ def _implement_job(
     why: bool,
     context: str | None = None,
     wait: bool = True,
-    phase: RunPhase = RunPhase.ALL,
+    phase: RunPhase | None = None,
     work: Path | None = None,
 ) -> None:
     """Take the Staged and Planned items that the filter names to a draft pull request. Outside a
     runner, `--confirm` and `--dry-run` with `--item` start the runner Job instead (#2913). A
-    phase other than `all` runs that phase of one item (#3702)."""
+    `--phase` runs that phase of one item (#3702, #8540)."""
     _one_mode(dry_run=dry_run, plan=plan_only, confirm=confirm)
-    if phase is not RunPhase.ALL:
+    if phase is not None:
         if not confirm or work is None or item is None:
             _refuse(MESSAGES.roadmap.implement_phase_options)
         _implement_phase(repo, source, item, phase, work, rebase=rebase)
@@ -1003,8 +1003,6 @@ def _implement_job(
         plan_implement,
         render_implement_plan,
     )
-    from devops_cli.roadmap.implement.implement_phases import apply_implement, raise_for_failed
-    from devops_cli.roadmap.phases.guard import require_runner
 
     with _exit_on_failure("Could not read the options"):
         parsed = parse_implement_filters(filters or ())
@@ -1034,15 +1032,11 @@ def _implement_job(
         options = runner_only_options(source=source, filters=filters, limit=limit, rebase=rebase)
         _refuse(refusal(target, options=options))
     if confirm:
-        with _exit_on_failure("Could not run the job"):
-            require_runner(target)
-        from devops_cli.core import process_hardening
-
-        # The run starts the code of a pull request as the user of the Job, so the process is
-        # unreadable to its children before the plan starts one (#2667, #3702).
-        process_hardening.deny_environment_reads()
-        _set_runner_row("implement")
-    elif not plan_only:
+        raise typer.BadParameter(
+            "In a runner, --confirm requires --phase (prepare, agent, or publish).",
+            param_hint="'--phase'",
+        )
+    if not plan_only:
         print_info(MESSAGES.roadmap.implement_job_plain_note)
     from devops_cli.roadmap.run import model_clone
     from devops_cli.telemetry.repo_context import repo_scope
@@ -1061,39 +1055,7 @@ def _implement_job(
                 why=why,
             )
         write_stdout(render_implement_plan(plan) + "\n")
-        if not confirm:
-            print_info(MESSAGES.roadmap.preview_only)
-            return
-
-        from devops_cli.ai.client.factory import get_task_model
-        from devops_cli.github.request_scope import request_scope
-        from devops_cli.roadmap.job_result import job_lines_to_stderr
-
-        # The runner Job does the work of the implement row, so its series name that row (#4475).
-        with (
-            _exit_on_failure("Could not run the job"),
-            job_lines_to_stderr(),
-            request_scope(row="implement"),
-        ):
-            applied = apply_implement(
-                store,
-                plan,
-                rebase=rebase,
-                model=get_task_model("implement"),
-                window=load_settings().ai.for_task("implement").context_window,
-            )
-        print_success(
-            MESSAGES.roadmap.implement_job_applied.format(
-                drafted=len(applied.drafted), stopped=len(applied.stopped)
-            )
-        )
-        if applied.yielded:
-            print_info(
-                MESSAGES.roadmap.implement_job_yielded.format(yielded=len(applied.yielded)),
-                prefix=False,
-            )
-        with _exit_on_failure("The job is incomplete"):
-            raise_for_failed(applied.failed)
+        print_info(MESSAGES.roadmap.preview_only)
 
 
 def _implement_phase(
@@ -1194,8 +1156,8 @@ def implement_cmd(
         bool, typer.Option("--wait/--no-wait", help=HELP.roadmap.implement_wait)
     ] = True,
     phase: Annotated[
-        RunPhase, typer.Option("--phase", help=HELP.roadmap.implement_phase)
-    ] = RunPhase.ALL,
+        RunPhase | None, typer.Option("--phase", help=HELP.roadmap.implement_phase)
+    ] = None,
     work: Annotated[Path | None, typer.Option("--work", help=HELP.roadmap.implement_work)] = None,
 ) -> None:
     """Take the Staged and Planned items that the filter names to a draft pull request."""

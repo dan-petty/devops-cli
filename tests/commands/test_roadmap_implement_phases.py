@@ -153,3 +153,49 @@ def test_a_publish_after_a_prepare_that_left_the_item_out_ends_with_its_reason(
         r["level"] == "INFO" and bool(r["time"]) and "the item is not Ready" in r["message"]
         for r in records
     )
+
+
+def test_confirmed_implement_in_runner_without_phase_exits_2(
+    cli: Cli,
+    config: Any,
+) -> None:
+    """In a runner, `--confirm` without `--phase` exits 2 with a parser usage error (#8540)."""
+    config(roadmap={"implement": {"in_runner": True}})
+
+    result = cli("roadmap", "implement", "--repo", "example/project", "--item", "1", "--confirm")
+
+    assert result.exit_code == 2
+    assert "--phase" in result.output
+
+
+def test_implement_rejects_phase_all_with_usage_error(cli: Cli) -> None:
+    """`--phase all` exits 2 and names `prepare`, `agent` and `publish` (#8540)."""
+    result = cli(
+        "roadmap",
+        "implement",
+        "--repo",
+        "example/project",
+        "--item",
+        "1",
+        "--confirm",
+        "--phase",
+        "all",
+    )
+
+    assert result.exit_code == 2
+    assert "prepare" in result.output
+    assert "agent" in result.output
+    assert "publish" in result.output
+
+
+def test_implement_phase_enum_and_module_remove_one_process_entry() -> None:
+    """`RunPhase` has no `ALL` member, and `implement_phases` has no `apply_implement` (#8540)."""
+    from devops_cli.config import constants
+    from devops_cli.roadmap.implement import implement_phases
+    from devops_cli.roadmap.phases.names import RunPhase
+
+    assert not hasattr(RunPhase, "ALL")
+    assert [member.value for member in RunPhase] == ["prepare", "agent", "publish"]
+    assert not hasattr(implement_phases, "apply_implement")
+    assert isinstance(constants.CONST_RUNNER_PHASE_PREPARE, str)
+    assert isinstance(constants.CONST_RUNNER_PHASE_AGENT, str)

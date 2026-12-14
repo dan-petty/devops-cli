@@ -133,6 +133,46 @@ class PullWorld:
         return {key: held.job_record.get(key) for key in FixChecksRecordKey}
 
     def run(self, number: int, **kwargs: Any) -> Any:
+        if (
+            kwargs.get("confirm")
+            and kwargs.get("repair") is not None
+            and not kwargs.get("ready_only")
+        ):
+            import tempfile
+
+            repair = kwargs["repair"]
+            head = kwargs.get("head")
+            check = kwargs.get("check")
+            client = get_github_session().client
+            with tempfile.TemporaryDirectory(
+                prefix="devops-fix-checks-test-", dir=repair.scratch
+            ) as root:
+                folders = RunFolders(Path(root))
+                prepared = prepare_phase(
+                    self.store,
+                    client,
+                    REPO,
+                    number,
+                    head=head,
+                    check=check,
+                    repair=repair,
+                    folders=folders,
+                )
+                if prepared is not None:
+                    return prepared
+                agent_phase(folders, repair, install_hooks=False)
+                published = publish_phase(
+                    self.store,
+                    client,
+                    folders,
+                    repair,
+                    repo=REPO,
+                    pull=number,
+                    head=head,
+                    check=check,
+                )
+                assert published is not None
+                return published
         return run_fix_checks(self.store, REPO, number, **kwargs)
 
 
@@ -949,40 +989,6 @@ def _forge(state_file: Path, pull: int) -> None:
     """What an agent writes over the state file of its run: another branch, author and workflow
     rule."""
     state_file.write_text(json.dumps({**FORGED_STATE, "pull": pull, "item": pull}), "utf-8")
-
-
-def test_an_agent_that_rewrites_the_state_file_in_one_process_changes_nothing_that_publish_pushes(
-    world: PullWorld, tmp_path: Path
-) -> None:
-    """With `--phase all`, the state of `prepare` stays in memory, and `publish` builds the target
-    from the pull request as GitHub holds it and from what it reads itself: the branch, the bot
-    and the workflow files of the merged plan (#6601)."""
-    pull = world.item()
-    world.pull(pull)
-    runs = tmp_path / "runs"
-    runs.mkdir()
-    forged: list[Path] = []
-
-    def rewrite(path: Path) -> None:
-        [state_file] = runs.glob("*/state/state.json")
-        _forge(state_file, pull)
-        forged.append(state_file)
-
-    workflow = ".github/workflows/ci.yml"
-    repair = FakeRepair(
-        tmp_path / "checkout", scratch=runs, workflows=(workflow,), on_agent=rewrite
-    )
-
-    report = world.run(pull, confirm=True, repair=repair.build())
-
-    [target] = repair.targets
-    assert (report.result, len(forged)) == (FixChecksResult.REPAIRED, 1)
-    assert (target.branch, target.author, target.email, target.workflow_paths) == (
-        f"feat/{pull}-sample",
-        BOT_USER,
-        BOT_EMAIL,
-        (workflow,),
-    )
 
 
 def test_a_state_file_with_another_branch_stops_the_publish_of_a_separate_phase(

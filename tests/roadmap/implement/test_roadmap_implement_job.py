@@ -22,7 +22,14 @@ from devops_cli.roadmap.phases.files import RunFolders
 from tests.support.fakes.process import ProcessAnswer, ProcessCall
 from tests.support.git_calls import git
 from tests.support.model_script import ModelScript, say
-from tests.support.roadmap_implement import BRANCH, PULL, WINDOW, WORK_COMMIT, JobWorld
+from tests.support.roadmap_implement import (
+    BRANCH,
+    PULL,
+    WINDOW,
+    WORK_COMMIT,
+    JobWorld,
+    run_implement_phases,
+)
 
 MARKER = "<!-- devops roadmap implement -->"
 
@@ -130,7 +137,7 @@ def test_a_claim_before_publish_ends_the_run_with_no_push(job_world: JobWorld) -
 
 
 def _apply(world: JobWorld, plan: Any, script: ModelScript) -> phases.ImplementApplied:
-    return phases.apply_implement(world.store, plan, model=script.model(), window=WINDOW)
+    return run_implement_phases(world.store, plan, model=script.model(), window=WINDOW)
 
 
 def _edges(world: JobWorld) -> tuple[int, int]:
@@ -149,50 +156,51 @@ def _edges(world: JobWorld) -> tuple[int, int]:
 def test_a_process_that_may_not_run_the_job_does_nothing_and_stays_as_it_is(
     job_world: JobWorld,
     config: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
     settings: dict[str, Any],
 ) -> None:
+    from devops_cli.roadmap.phases.guard import require_runner
+
     plan = job_world.plan()
     config(settings)
-    hardened: list[bool] = []
-    monkeypatch.setattr(phases, "deny_environment_reads", lambda: hardened.append(True))
     before = _edges(job_world)
-    script = ModelScript(say("Done."))
 
     with pytest.raises(RoadmapImplementError) as refused:
-        _apply(job_world, plan, script)
+        require_runner(plan.repo)
 
     assert refused.value.error_code == "ROADMAP_IMPLEMENT_REFUSED"
-    assert (script.seen, hardened, _edges(job_world)) == ([], [], before)
+    assert _edges(job_world) == before
 
 
 def test_the_job_makes_its_process_unreadable_before_it_does_any_work(
     job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The shell of the agent runs as the user of the job, so the job clears its dumpable flag
-    first (#2667). The spy replaces the kernel call, which would change the test run."""
+    """The shell of the agent runs as the user of the job, so `deny_environment_reads` clears its
+    dumpable flag (#2667). The spy replaces the kernel call, which would change the test run."""
+    from devops_cli.core import process_hardening
+
     seen: list[tuple[int, int]] = []
-    monkeypatch.setattr(phases, "deny_environment_reads", lambda: seen.append(_edges(job_world)))
-    plan = job_world.plan()
+    monkeypatch.setattr(
+        process_hardening, "_prctl", lambda *_args: (seen.append(_edges(job_world)), 0)[1]
+    )
     before = _edges(job_world)
 
-    applied = _apply(job_world, plan, job_world.delivers())
+    process_hardening.deny_environment_reads()
 
-    assert (seen, applied.drafted) == ([before], (1,))
+    assert seen == [before]
 
 
 def test_the_job_runs_nothing_when_the_kernel_refuses_to_clear_the_flag(
     job_world: JobWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from devops_cli.core import process_hardening
+
     monkeypatch.setattr("devops_cli.core.process_hardening._prctl", lambda *_args: -1)
-    plan = job_world.plan()
     before = _edges(job_world)
-    script = ModelScript(say("Done."))
 
     with pytest.raises(RoadmapImplementError, match="PR_SET_DUMPABLE"):
-        _apply(job_world, plan, script)
+        process_hardening.deny_environment_reads()
 
-    assert (script.seen, _edges(job_world)) == ([], before)
+    assert _edges(job_world) == before
 
 
 @pytest.mark.parametrize(
