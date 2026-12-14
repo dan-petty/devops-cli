@@ -2,9 +2,10 @@
 maintained tool or library covers the item's need, in whole or in part.
 
 **Selection.** An open Item with Status New or Ready, whose author has write access, is taken.
-Items with no check come first, lowest number first, then items whose last check is older than
+A round takes the items with no check, the highest priority first and then the lowest number first,
+and no other item while one has no check (#9817). Only a round with no such item takes the items whose last check is older than
 `roadmap.alternatives.recheck_days` or whose text changed since, oldest check first. The cap of a round is
-`roadmap.alternatives.first_pass_limit` while such an item has no check and
+`roadmap.alternatives.first_pass_limit` while an item has no check and
 `roadmap.alternatives.limit` after. An item of no skip class is also due when the hash of the ADRs
 that its check read differs from the hash of the ADRs at HEAD, or its check recorded none (#4661). `--limit` replaces both for a run.
 An item whose last check failed less than `roadmap.alternatives.retry_days` ago is
@@ -214,6 +215,7 @@ from devops_cli.roadmap.references.step import (
 )
 from devops_cli.roadmap.refine.refine import (
     comments_without_jobs,
+    priority_rank,
     replies_after_marker,
     sanitize_text,
     web_search_of,
@@ -951,8 +953,9 @@ def select_items(
     now: datetime,
     adr_hash: str | None = None,
 ) -> Selection:
-    """Up to `limit` items to check, or up to `first_pass_limit` while an eligible item has no
-    check, in the order the module's docstring gives, and the eligible
+    """Up to `first_pass_limit` items with no check, in the order of their priority and then of
+    their number, while an eligible item has no check, with no recheck in that round (#9817).
+    Else up to `limit` items whose check is due, oldest check first, and the eligible
     items whose check is current. An item whose check failed less than `retry_days` days ago is in
     neither list, but the coverage counts it. `item_number` names the one open item to check, whatever its failure.
     `adr_hash` is the hash of the ADRs at HEAD, which makes due an item whose check read others."""
@@ -978,9 +981,12 @@ def select_items(
             due.append((checked_at, item))
         else:
             current.append(item)
-    ordered = sorted(unchecked, key=lambda it: it.number)
-    ordered += [item for _, item in sorted(due, key=lambda pair: (pair[0], pair[1].number))]
-    cap = first_pass_limit if unchecked and first_pass_limit is not None else limit
+    if unchecked:
+        ordered = sorted(unchecked, key=lambda it: (priority_rank(it.priority), it.number))
+        cap = first_pass_limit if first_pass_limit is not None else limit
+    else:
+        ordered = [item for _, item in sorted(due, key=lambda pair: (pair[0], pair[1].number))]
+        cap = limit
     coverage = Coverage(without_check, None if oldest_check is None else now - oldest_check)
     return Selection(ordered[:cap], current, coverage)
 

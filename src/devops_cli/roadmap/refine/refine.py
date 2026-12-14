@@ -3355,7 +3355,8 @@ _PRIORITY_ORDER: Final[dict[str | None, int]] = {
 _BACKLOG_FIRST_RANK: Final[int] = _PRIORITY_ORDER[CONST_ROADMAP_P1_PRIORITY]
 
 
-def _priority_rank(priority: str | None) -> int:
+def priority_rank(priority: str | None) -> int:
+    """The rank of `priority`, 0 for a critical item to 4 for P3, and 5 for an item with none."""
     return _PRIORITY_ORDER.get(priority, 5)
 
 
@@ -4746,7 +4747,7 @@ def _refinable(
             continue
         if due:
             picked.append(it)
-    return sorted(picked, key=lambda it: _priority_rank(it.priority))
+    return sorted(picked, key=lambda it: priority_rank(it.priority))
 
 
 def select_candidates(
@@ -4830,11 +4831,9 @@ def _select_round(
         return is_person_comment(comment, actor)
 
     first_backlog = [
-        it for it in backlog_items if _priority_rank(it.priority) <= _BACKLOG_FIRST_RANK
+        it for it in backlog_items if priority_rank(it.priority) <= _BACKLOG_FIRST_RANK
     ]
-    later_backlog = [
-        it for it in backlog_items if _priority_rank(it.priority) > _BACKLOG_FIRST_RANK
-    ]
+    later_backlog = [it for it in backlog_items if priority_rank(it.priority) > _BACKLOG_FIRST_RANK]
     ordered = [
         # The open milestones' items, nearest first, then the backlog's P0 and P1 items
         *(
@@ -4861,6 +4860,10 @@ def _select_round(
             trusted=trusted_comment,
         ),
     ]
+    # Every critical item comes first, in a milestone or not (#9817). The sort is stable, so the
+    # order inside each group stays as it is.
+    critical_rank = priority_rank(CONST_ROADMAP_CRITICAL_PRIORITY)
+    ordered = sorted(ordered, key=lambda it: priority_rank(it.priority) > critical_rank)
     for it in ordered:
         if len(selection.selected) >= limit:
             break

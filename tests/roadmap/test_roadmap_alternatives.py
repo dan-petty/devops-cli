@@ -152,11 +152,12 @@ def _item(
     body: str = "The job needs to read every file of a directory.",
     status: str = "New",
     association: str = "COLLABORATOR",
+    priority: str = "P2-Medium",
 ) -> int:
     return store.seed_issue(
         title,
         body=body,
-        fields={**PLACED, ItemField.STATUS: status},
+        fields={ItemField.PRIORITY: priority, ItemField.STATUS: status},
         author_association=association,
     )
 
@@ -324,7 +325,7 @@ def _by_item(replies: dict[int, Any]) -> Script:
 # ── Selection ─────────────────────────────────────────────────────────────────
 
 
-def test_unchecked_items_come_before_stale_items_and_the_limit_caps_the_run(
+def test_a_round_with_unchecked_items_takes_no_stale_item(
     store: InMemoryRoadmapStore,
 ) -> None:
     stale = _item(store, "Stale")
@@ -341,7 +342,49 @@ def test_unchecked_items_come_before_stale_items_and_the_limit_caps_the_run(
     assert (
         [item.number for item in selection.selected],
         [item.number for item in selection.current],
-    ) == ([first, second, stale], [fresh])
+    ) == ([first, second], [fresh])
+
+
+def test_a_round_with_no_unchecked_item_takes_the_stale_items(
+    store: InMemoryRoadmapStore,
+) -> None:
+    stale = _item(store, "Stale")
+    fresh = _item(store, "Fresh")
+    _mark_checked(store, stale, days=40)
+    _mark_checked(store, fresh, days=2)
+
+    selection = select_items(
+        store, item_number=None, limit=3, recheck_days=30, retry_days=3, now=NOW
+    )
+
+    assert [item.number for item in selection.selected] == [stale]
+
+
+def test_unchecked_items_come_by_priority_then_by_number(store: InMemoryRoadmapStore) -> None:
+    low = _item(store, "Low", priority="P3-Low")
+    medium = _item(store, "Medium")
+    high_late = _item(store, "High late", priority="P1-High")
+    critical = _item(store, "Critical", priority="P0-Critical")
+    high_early = _item(store, "High early", priority="P1-High")
+
+    assert _first_pass(store, first_pass_limit=20) == [
+        critical,
+        high_late,
+        high_early,
+        medium,
+        low,
+    ]
+
+
+def test_the_first_pass_limit_keeps_the_items_of_the_highest_priority(
+    store: InMemoryRoadmapStore,
+) -> None:
+    for n in range(4):
+        _item(store, f"Medium {n}")
+    high = _item(store, "High", priority="P1-High")
+    critical = _item(store, "Critical", priority="P0-Critical")
+
+    assert _first_pass(store, first_pass_limit=2) == [critical, high]
 
 
 def _first_pass(store: InMemoryRoadmapStore, *, first_pass_limit: int | None) -> list[int]:
@@ -370,7 +413,7 @@ def test_checked_items_only_take_the_limit(store: InMemoryRoadmapStore) -> None:
     assert len(_first_pass(store, first_pass_limit=20)) == 5
 
 
-def test_stale_items_join_a_first_pass_after_the_unchecked_ones(
+def test_stale_items_wait_while_an_item_has_no_check(
     store: InMemoryRoadmapStore,
 ) -> None:
     unchecked = [_item(store, f"New {n}") for n in range(3)]
@@ -378,7 +421,7 @@ def test_stale_items_join_a_first_pass_after_the_unchecked_ones(
     for age, number in enumerate(stale):
         _mark_checked(store, number, days=90 - age)
 
-    assert _first_pass(store, first_pass_limit=20) == unchecked + stale
+    assert _first_pass(store, first_pass_limit=20) == unchecked
 
 
 def test_items_in_the_retry_delay_do_not_hold_the_first_pass(

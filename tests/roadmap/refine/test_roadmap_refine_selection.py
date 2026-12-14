@@ -87,7 +87,25 @@ def test_selection_second_milestone_backlog_priorities_and_cap(store: InMemoryRo
         sel_nums,
         b2 not in sel_nums,
         b3 not in sel_nums,
-    ) == ([n1, n2, b1], True, True)
+    ) == ([n1, b1, n2], True, True)
+
+
+def test_a_new_backlog_critical_item_comes_before_a_milestone_item_of_lower_priority(
+    store: InMemoryRoadmapStore,
+) -> None:
+    """Every critical item comes first in a round, in a milestone or not (#9817)."""
+    milestone_low = store.seed_issue("Milestone low", milestone=FIRST, fields=PLACED)
+    backlog_critical = store.seed_issue("Backlog critical", fields=PLACED)
+    store.set_field(require_item(store, milestone_low), ItemField.STATUS, "New")
+    store.set_field(require_item(store, milestone_low), ItemField.PRIORITY, "P3-Low")
+    store.set_field(require_item(store, backlog_critical), ItemField.STATUS, "New")
+    store.set_field(
+        require_item(store, backlog_critical), ItemField.PRIORITY, CONST_ROADMAP_CRITICAL_PRIORITY
+    )
+
+    selected, _waiting = select_candidates(store, limit=1)
+
+    assert [it.number for it in selected] == [backlog_critical]
 
 
 def test_an_unchanged_item_that_waits_on_a_body_edit_is_selected_once_its_body_changes(
