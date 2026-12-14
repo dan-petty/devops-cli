@@ -17,9 +17,9 @@
 
 Kind: behavior.
 
-- [x] 1.1 Add the failing tests to `tests/core/test_process_contract.py`. Through `popen_answering`, an answer makes `kustomize-1` in the `TMPDIR` of the child and exits 0, exits 3 or raises `TimeoutExpired`: the `TMPDIR` is a folder with the prefix `CONST_CHILD_TMPDIR_PREFIX` in `tmp_path`, the offline keys of the caller `env` reach the child, and the folder does not exist after the call. A dry run makes no folder. A worker call whose answer blocks loses its folder when `stop_children()` returns. A fresh interpreter with `install_sigterm_export()` runs a `sh` child with `private_tmpdir=True`, and SIGTERM ends it with `-SIGTERM` and no folder. `ProcessFake` records `private_tmpdir`.
+- [x] 1.1 Add the failing tests to `tests/core/test_process_contract.py`. Through `popen_answering`, an answer makes `kustomize-1` in the `TMPDIR` of the child and exits 0, exits 3 or raises `TimeoutExpired`. The `TMPDIR` is a folder with the prefix `CONST_CHILD_TMPDIR_PREFIX` in `tmp_path`. The offline keys of the caller `env` reach the child, and the folder does not exist after the call. A dry run makes no folder. A worker call whose answer blocks loses its folder when `stop_children()` returns. A fresh interpreter with `install_sigterm_export()` runs a `sh` child with `private_tmpdir=True`, and SIGTERM ends it with `-SIGTERM` and no folder. `ProcessFake` records `private_tmpdir`.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/core/test_process_contract.py`
-- [x] 1.2 Add `CONST_CHILD_TMPDIR_PREFIX` to `src/devops_cli/config/constants.py`. In `src/devops_cli/core/process.py`, add `private_tmpdir` to `run_subprocess`, to the `ProcessRunner` protocol and to `DefaultProcessRunner.run`. After the dry-run branch, `run` makes the folder with `tempfile.TemporaryDirectory`, records it, sets `TMPDIR` on top of the caller `env`, and removes the folder and its record when the call ends. `_stop_recorded_children` removes each recorded folder after its stop. In `tests/support/fakes/process.py`, add `private_tmpdir` to `ProcessCall` and record it in `ProcessFake.run`.
+- [x] 1.2 Add `CONST_CHILD_TMPDIR_PREFIX` to `src/devops_cli/config/constants.py`. In `src/devops_cli/core/process.py`, add `private_tmpdir` to `run_subprocess`, to the `ProcessRunner` protocol and to `DefaultProcessRunner.run`. After the dry-run branch, `run` makes the folder with `tempfile.TemporaryDirectory`, records it and sets `TMPDIR` on top of the caller `env`. It removes the folder and its record when the call ends. `_stop_recorded_children` removes each recorded folder after its stop. In `tests/support/fakes/process.py`, add `private_tmpdir` to `ProcessCall` and record it in `ProcessFake.run`.
   - Verification: `$ uv run pytest -n 4 -q -p no:randomly tests/core/test_process_contract.py tests/core/test_subprocess_env_boundary.py tests/telemetry/test_sigterm_export.py`
 
 ## 2. The children that clone remote bases pass the option
@@ -42,7 +42,7 @@ Kind: other.
 
 Kind: other.
 
-- [x] 4.1 Add a bullet "Private TMPDIR" to section 3 of `ARCHITECTURE.md`: the option, the prefix, the removal at the end of the call and at the stop, and the children that use it.
+- [x] 4.1 Add a bullet "Private TMPDIR" to section 3 of `ARCHITECTURE.md`. It names the option, the prefix, the removal at the end of the call and at the stop, and the children that use it.
   - Verification: `$ git grep -n -F "private_tmpdir" ARCHITECTURE.md`
   - Verification: `$ uv run devops docs check`
 

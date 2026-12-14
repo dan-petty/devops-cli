@@ -2760,6 +2760,7 @@ def test_each_kustomization_call_of_a_stack_runs_with_a_private_tmpdir(
     kustomizations: set[tuple[str, str]],
     make_cluster: ClusterFactory,
     process_fake: ProcessFake,
+    cli: Any,
 ) -> None:
     """`kubectl apply -k` and `kubectl delete -k` clone each remote base of the kustomization into
     `TMPDIR`, and a stopped call keeps its clone there (#9775). Each such call of deploy-stack and
@@ -2768,7 +2769,7 @@ def test_each_kustomization_call_of_a_stack_runs_with_a_private_tmpdir(
     make_cluster(argo=False)
     answer_no_pending_releases(process_fake)
 
-    res = runner.invoke(app, [*args, "--k8s-dir", "k8s", *_CONTEXT])
+    res = cli("k8s", *args, "--k8s-dir", "k8s", *_CONTEXT)
 
     calls = [call for call in process_fake.calls if call.argv[2:3] == ("-k",)]
     assert (

@@ -12,9 +12,9 @@ On 2026-12-13 the devcontainer disk was full: `/tmp` held 9,170 such folders (17
 ## What Changes
 
 - `run_subprocess` and the `ProcessRunner` protocol get the option `private_tmpdir`. The default runner then makes a folder with the prefix `CONST_CHILD_TMPDIR_PREFIX` in the temporary folder of the process, just before a real child start. The child gets `TMPDIR` set to that folder. The runner removes the folder when the call ends: after a normal exit, a non-zero exit, a timeout, a Ctrl+C or another error. A dry-run plan makes no folder.
-- The stop of the recorded children (`stop_children`, which `SigtermExport` calls) removes each private folder of a call that has not ended, after it stops the children. So a SIGTERM of devops-cli removes the folders too.
+- The stop of the recorded children (`stop_children`, which `SigtermExport` calls) removes each private folder of a call that has not ended, after it stops the children. So a SIGTERM of devops-cli removes the folder of each child that ends in the stop grace. A child that outlives the grace keeps its folder (#9816).
 - These children run with `private_tmpdir=True`: the `kubectl kustomize` build of `build_manifest_path` and `render_manifest_path` (`k8s/template.py`), `kustomize build`, `kubectl diff -k` and `kubectl apply -k` of `devops kustomize`, the `kubectl apply -k` and `kubectl delete -k` calls of `deploy-stack` and `teardown-stack` (through `_run_cmd` of `commands/k8s/cluster_runtime.py`), and each tool of the direct tool executor (`security/tool_executor.py`). The sandbox executor keeps the `TMPDIR` of its sandbox, which is on its own tmpfs.
-- The hook `kubeconform` of `.pre-commit-config.yaml` runs `kubectl kustomize k8s/devops` with `TMPDIR` set to a `mktemp -d` folder. A trap removes the folder on EXIT, and each signal trap exits with 129, 130 or 143, so a stopped hook fails and removes its folder.
+- The hook `kubeconform` of `.pre-commit-config.yaml` runs `kubectl kustomize k8s/devops` with `TMPDIR` set to a `mktemp -d` folder. A trap removes the folder on EXIT. Each signal trap exits with 129, 130 or 143, so a stopped hook fails and removes its folder.
 - `ProcessFake` records `private_tmpdir` in each `ProcessCall`.
 - `ARCHITECTURE.md` names the private `TMPDIR` of a child in its subprocess section.
 - The change alters what a child of devops-cli gets and what the process runner removes, so it carries a spec delta for `subprocess-environment`.
@@ -44,24 +44,24 @@ These are the acceptance criteria of #9775. The tasks and tests below map each o
 - Tests: `tests/core/test_process_contract.py`, `tests/k8s/test_k8s_template.py`, `tests/commands/test_kustomize.py`, `tests/commands/k8s/test_k8s.py`, `tests/commands/k8s/test_k8s_devops_stack.py`, the tests of the tool executors.
 - Configuration: the hook `kubeconform` of `.pre-commit-config.yaml`. The file is in `_skip_if_exists` of the Copier template, so the template does not write it again.
 - Documents: `ARCHITECTURE.md`.
-- A child with `private_tmpdir=True` can no longer leave a file in the shared temporary folder for a later run. No caller reads such a file: each site captures the output of the child or writes to a path that the user gives, and `kubectl diff -k` keeps its `LIVE-<n>` and `MERGED-<n>` folders only while it runs.
+- A child with `private_tmpdir=True` can no longer leave a file in the shared temporary folder for a later run. No caller reads such a file: each site captures the output of the child or writes to a path that the user gives. `kubectl diff -k` keeps its `LIVE-<n>` and `MERGED-<n>` folders only while it runs.
 - A SIGKILL or a SIGHUP of devops-cli still leaves its private folders. Their prefix names devops-cli as the owner.
 - The change fits one pull request.
 
 ## Feasibility
 
-- Go `os.MkdirTemp("", ...)` uses `os.TempDir()`, which returns `$TMPDIR` on Unix when it is set (`os/file_unix.go`). Kustomize makes each clone with `os.MkdirTemp("", "kustomize-")` (`kyaml/filesys/confirmeddir.go:20` at `api/v0.21.1`, the version in kubectl v1.37.4). With `TMPDIR=<folder>`, strace of kubectl, kustomize v5.8.3 and kube-linter 0.8.3 shows each clone in that folder and no path under `/tmp`.
+- Go `os.MkdirTemp("", ...)` uses `os.TempDir()`, which returns `$TMPDIR` on Unix when it is set (`os/file_unix.go`). Kustomize makes each clone with `os.MkdirTemp("", "kustomize-")` (`kyaml/filesys/confirmeddir.go:20` at `api/v0.21.1`). kubectl v1.37.4 has that version. With `TMPDIR=<folder>`, strace of kubectl, kustomize v5.8.3 and kube-linter 0.8.3 shows each clone in that folder and no path under `/tmp`.
 - `TMPDIR=<folder> kube-linter lint k8s/devops/valkey-roadmap` exited 0 and left 4 folders `kustomize-<n>` of 7.3 MB in `<folder>`. `TMPDIR=<folder> kubectl kustomize k8s/devops/valkey-roadmap` with SIGTERM after 2 s exited 143 and left 1 folder.
 - `TMPDIR` is in `DEFAULT_ALLOWED_ENV_VARS` (`core/process.py:107`), and no pattern of `CONST_CODE_LOADING_ENV_PATTERNS` matches it, so `build_subprocess_env` takes it from a caller.
-- `SigtermExport` stops the recorded children on a daemon thread and joins it before it sends SIGTERM again with the default action (`telemetry/sigterm_export.py:234-261`). A removal at the end of that stop runs before the process ends. A Python `with` block does not, which is why the stop removes the folders.
+- `SigtermExport` stops the recorded children on a daemon thread, and waits for it for the stop grace. Then it sends SIGTERM again with the default action (`telemetry/sigterm_export.py:237-275`). A removal at the end of that stop runs before the process ends when each child ends in the grace (#9816). A Python `with` block does not, which is why the stop removes the folders.
 
 ## Existing Tool Considered
 
 - `tempfile.TemporaryDirectory` of the standard library makes and removes each folder. It resets the permissions of read-only entries, such as the objects of a git clone, before it removes them.
-- `kustomize localize` (alpha in kustomize v5.8.3, not in kubectl) copies remote bases into a folder. Rejected: ADR 0032 keeps one copy of each base in `dan-petty/infra`, which consumers pin by `?ref=`, and kube-linter would still clone the refs of a target that is not localized.
-- No kustomize or git option and no `KUSTOMIZE_*` variable sets the clone folder (`api/internal/git/gitrunner.go:24-38`; the only `KUSTOMIZE_` strings in the binaries are the managed-by label and three plugin keys).
+- `kustomize localize` (alpha in kustomize v5.8.3, not in kubectl) copies remote bases into a folder. Rejected: ADR 0032 keeps one copy of each base in `dan-petty/infra`, which consumers pin by `?ref=`. kube-linter would still clone the refs of a target that is not localized.
+- No kustomize or git option and no `KUSTOMIZE_*` variable sets the clone folder (`api/internal/git/gitrunner.go:24-38`). The only `KUSTOMIZE_` strings in the binaries are the managed-by label and three plugin keys.
 - `systemd-tmpfiles` or `tmpreaper` remove old files of `/tmp`. Rejected: PID 1 of the devcontainer is `sh`, so no timer runs, and an age rule removes the clone of a build that still runs.
 - A private tmpfs (`bwrap --tmpfs /tmp`) is what the sandbox executor already uses. The direct executor and the kubectl children run where the host may not allow user namespaces, so this change uses `TMPDIR`.
 - The upstream fix of the kube-linter leak is in `k8s-manifests-lib`. This change does not wait for it: each kube-linter clone goes into a folder that the runner removes.
 
-Cost to build instead of a tool: about 60,000 tokens and 2 hours to write and test, and a small cost to keep, because the code uses `tempfile.TemporaryDirectory` and the existing stop of the process runner.
+Cost to build instead of a tool: about 60,000 tokens and 2 hours to write and test. The cost to keep is small, because the code uses `tempfile.TemporaryDirectory` and the existing stop of the process runner.

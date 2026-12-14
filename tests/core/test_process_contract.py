@@ -758,9 +758,10 @@ def test_a_dry_run_with_a_private_tmpdir_makes_no_folder(tmp_path: Path) -> None
 def test_a_stop_removes_the_private_tmpdir_of_a_call_that_has_not_ended(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`stop_children()` removes the private folder of a call whose child still runs, so a stop
-    that ends the process leaves no folder. The call of the worker ends after the release
-    (#9775)."""
+    """`stop_children()` removes the private folder of a call that has not ended, so a stop that
+    ends the process leaves no folder. The answer of the worker blocks, and the fake child has no
+    live process, so this stop signals nothing. The SIGTERM test below stops a real child. The
+    call of the worker ends after the release (#9775)."""
     started = threading.Event()
     release = threading.Event()
     seen: list[Path] = []
