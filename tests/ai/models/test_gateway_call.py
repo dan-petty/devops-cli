@@ -23,6 +23,7 @@ from pydantic_ai.exceptions import (
     ModelRequestTimeout,
 )
 from pydantic_ai.models.test import TestModel
+from pydantic_ai_harness.compaction import ClearToolResults
 
 from devops_cli.ai import pydantic_ai_bridge
 from devops_cli.config.settings import AIConfig, Settings
@@ -208,7 +209,57 @@ def test_a_gateway_chat_model_holds_the_call_deadline_and_no_sdk_retries() -> No
     assert (settings.get("request_timeout"), settings.get("max_retries")) == (300, 0)
 
 
-def test_one_deadline_covers_every_send_of_a_call() -> None:
+def test_a_stream_that_the_agent_opens_early_reads_the_reply(web: WebFake) -> None:
+    """The agent opens a stream before it gives it to the run when a capability can compact the
+    history, as the `ClearToolResults` of `Coder` in a roadmap job can (#9837). The stream of
+    the gateway gives the reply under the deadline of the call."""
+    calls = _gateway(web, lambda _r: _reply())
+    model = pydantic_ai_bridge.resolve_pydantic_ai_model("devops-coder", settings=_settings())
+    agent = Agent(model, capabilities=[ClearToolResults[None]()])
+
+    output = agent.run_sync("go", event_stream_handler=_drain).output
+
+    assert (output, len(calls)) == (REPLY, 1)
+
+
+@pytest.mark.parametrize(
+    "capabilities",
+    [pytest.param([], id="lazy"), pytest.param([ClearToolResults[None]()], id="opened-early")],
+)
+def test_a_stream_that_stalls_after_its_first_event_ends_at_the_call_deadline(
+    web: WebFake, capabilities: list[Any]
+) -> None:
+    """The deadline of the call covers the read of the stream after its first event too, also
+    when the agent opens the stream early."""
+    from devops_cli.ai.models.gateway import GatewayCallModel
+
+    def stall(_request: httpx2.Request) -> httpx2.Response:
+        async def body() -> AsyncIterator[bytes]:
+            yield openai_chunk("first ")
+            await anyio.sleep(5)
+            yield OPENAI_DONE
+
+        return httpx2.Response(200, headers={"content-type": SSE}, content=body())
+
+    calls = _gateway(web, stall)
+    base_model = pydantic_ai_bridge._resolve_string_model("devops-coder", _settings()).wrapped
+    model = GatewayCallModel(base_model, max_retries=1, request_timeout=0.3)
+
+    with pytest.raises(ModelRequestTimeout) as raised:
+        Agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
+
+    assert (raised.value.setting, raised.value.timeout, len(calls)) == (
+        "request_timeout",
+        0.3,
+        1,
+    )
+
+
+@pytest.mark.parametrize(
+    "capabilities",
+    [pytest.param([], id="lazy"), pytest.param([ClearToolResults[None]()], id="opened-early")],
+)
+def test_one_deadline_covers_every_send_of_a_call(capabilities: list[Any]) -> None:
     """The deadline starts once for a call. The second send answers 0.3 s after it starts, which
     a new deadline for each send would allow, but the first send took 0.4 s of the one deadline of
     0.5 s already, so the call times out."""
@@ -230,7 +281,7 @@ def test_one_deadline_covers_every_send_of_a_call() -> None:
     model = GatewayCallModel(_SlowGateway(), max_retries=1, request_timeout=0.5)
 
     with pytest.raises(ModelRequestTimeout) as raised:
-        Agent(model).run_sync("go", event_stream_handler=_drain)
+        Agent(model, capabilities=capabilities).run_sync("go", event_stream_handler=_drain)
 
     assert (raised.value.timeout, len(sends)) == (0.5, 2)
 
