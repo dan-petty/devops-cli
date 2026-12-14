@@ -411,7 +411,7 @@ def test_resolve_measures_a_repo_that_has_no_eligible_item_without_a_clone(
     items whose 7 days ended, as the run of one repository did before #8884. The packaged gold
     score lets the live run start."""
     monkeypatch.setenv("DEVOPS_CLI_USER_DATA_ROOT", str(tmp_path / "data"))
-    config(service={"repos": [_ONE]})
+    config(service={"repos": [_ONE]}, roadmap={"resolve": {"mode": "on"}})
     store = InMemoryRoadmapStore(clock=lambda: NOW - timedelta(days=3))
     answered = _seed_trusted_item(
         store,

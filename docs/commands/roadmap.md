@@ -115,6 +115,8 @@ devops roadmap resolve [OPTIONS]
 | `--plan` | `boolean` | - | Read GitHub, classify and answer open questions, and print the answers without writing any comment or record mark. |
 | `--dry-run` | `boolean` | - | Make no request: print the requests a run makes, with placeholders. |
 | `--skip-if-paused` | `boolean` | - | Read the maintenance pause `roadmap:pause` before any GitHub request or model call, and exit 0 with the end time while the pause is in force (#8979). A scheduled run passes it; a manual run leaves it out. A store that gives no reply exits 75. |
+| `--phase` | `choice (prepare|agent|publish)` | - | The phase of the stage Job, with --job-item, --confirm and --work: prepare (the reads, the writes that need no model, and the clone of the stage agent with the dated scaffold), agent (the stock Coder agent, with no store and no GitHub credential) or publish (the checks, the plan commit, the draft and the record). |
+| `--work` | `path` | - | The run folder of a phase: state/, work/ and out/. |
 
 ---
 
