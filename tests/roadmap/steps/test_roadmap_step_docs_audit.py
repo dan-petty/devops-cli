@@ -1457,3 +1457,64 @@ def test_prose_claim_dry_run_makes_zero_calls(
 
     assert result.dry_run is True
     assert calls == []
+
+
+def test_prose_claim_extraction_and_git_grep_edge_cases(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+) -> None:
+    """Extraction skips fences, front matter, short lines, and code spans; git grep runs when `.git` exists (#8648)."""
+    from devops_cli.roadmap.steps.docs_audit_claims import _collect_claim_documents
+    from devops_cli.roadmap.steps.docs_audit_prose_claim import (
+        extract_code_evidence,
+        extract_prose_only_claims,
+        select_prose_claim_window,
+    )
+
+    assert select_prose_claim_window([], limit=5) == ([], 0)
+    assert extract_code_evidence("the and for", tmp_path) == ""
+
+    # `.git` present -> calls git grep with targets and without targets
+    (tmp_path / ".git").mkdir()
+    process_fake.answer(
+        ("git", "grep", "-n", "-I", "-i", "--max-count=3", "-e", "renewal", "--", ".", ":!*.md"),
+        ProcessAnswer(stdout="renew.py:1:def renewal():\n"),
+    )
+    assert "renew.py:1:def renewal():" in extract_code_evidence("renewal", tmp_path)
+
+    (tmp_path / "src").mkdir()
+    process_fake.answer(
+        ("git", "grep", "-n", "-I", "-i", "--max-count=3", "-e", "renewal", "--", "src"),
+        ProcessAnswer(stdout="src/renew.py:2:def renewal():\n"),
+    )
+    assert "src/renew.py:2:def renewal():" in extract_code_evidence("renewal", tmp_path)
+
+    # Front matter, fences, headings, tables, short lines, code spans
+    spec_dir = tmp_path / "openspec" / "specs" / "edge"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "---\ntitle: Edge\n---\n"
+        "# edge Specification\n\n"
+        "```python\n### Requirement: InsideFence\nIgnored inside fence.\n```\n\n"
+        "### Requirement: EmptyThenHeading\n\n#### Scenario: Immediate\n\n"
+        "### Requirement: WithCode\nCalls `do_thing` at startup.\n\n"
+        "### Requirement: TooShort\nShort line.\n\n"
+        "### Requirement: RealClaim\n\nEvery worker publishes metrics on shutdown.\n",
+        encoding="utf-8",
+    )
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        "---\ntitle: Readme\n---\n"
+        "```bash\nThis fenced line is ignored entirely.\n```\n"
+        "--- | ---\n"
+        "Too short.\n"
+        "- Valid declarative claim about automatic cache invalidation.\n",
+        encoding="utf-8",
+    )
+
+    claims = extract_prose_only_claims(_collect_claim_documents(tmp_path, ("README.md",)))
+    texts = [claim.text for claim in claims]
+    assert texts == [
+        "Valid declarative claim about automatic cache invalidation.",
+        "Every worker publishes metrics on shutdown.",
+    ]
