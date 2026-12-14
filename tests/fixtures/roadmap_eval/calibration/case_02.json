@@ -1,0 +1,36 @@
+{
+  "job": "stage",
+  "repo": "example/devops-cli",
+  "item": 9002,
+  "attempt": 1,
+  "failure_class": "plan_defect",
+  "run_facts": {
+    "repeat_reads": 2,
+    "repeat_searches": 0,
+    "tool_errors": 0,
+    "context_tokens": 12000,
+    "open_findings": 0
+  },
+  "questions": {
+    "cause": {
+      "answer": "plan_defect",
+      "probability": 0.9,
+      "label": "plan_defect"
+    },
+    "open_findings_scope": {
+      "answer": "outside_issue",
+      "probability": 0.95,
+      "label": "plan_defect"
+    },
+    "failure_class_echo": {
+      "answer": "plan_defect",
+      "probability": 0.92,
+      "label": "plan_defect"
+    },
+    "repeated_common_info": {
+      "answer": "yes",
+      "probability": 0.91,
+      "label": "yes"
+    }
+  }
+}

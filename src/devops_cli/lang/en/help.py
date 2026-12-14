@@ -1672,6 +1672,13 @@ class RoadmapCommandHelp:
     eval_alternatives_dry_run: str = (
         "Make no model or web request: list the cases and their expected verdict and tool only."
     )
+    eval_calibrate: str = (
+        "Calibrate attempt evaluation questions offline from a folder of labelled case JSON "
+        "files and print one JSON report with attempts, retained, and removed."
+    )
+    eval_calibrate_cases: str = (
+        "Folder holding bar.json and one JSON case file per labelled failed attempt."
+    )
     eval_jev: str = (
         "Compare Jev (typesafe/jev-1.14) with the triage model on the proposal fields of "
         "intake. Both models run the duplicate cases of the intake evaluation set and the label "
