@@ -141,11 +141,19 @@ The command SHALL give the same totals as a JSON object when it runs with `--jso
 - **THEN** the JSON object holds `tokens_total` 1500, `seconds_total` 90, `repair_rounds` 1 and `outcomes` with 1 failed and 1 passed, and the text output holds the same values
 
 ### Requirement: Explain names a refine failure wait
-For a New item whose job record holds `refine.failed_at` younger than the wait of `refine.failed_class`, `devops roadmap explain <issue>` SHALL print that the refine job is `no`, and the reason SHALL name the time after which refine takes the item again.
+For a New item whose job record holds `refine.failed_at` younger than the wait of `refine.failed_class` and the Priority of the item, `devops roadmap explain <issue>` SHALL print that the refine job is `no`, and the reason SHALL name the time after which refine takes the item again.
 
 #### Scenario: A held item
-- **WHEN** a New item's refine round failed with a `provider` error at 12:00 UTC and the clock reads 12:10
+- **WHEN** a New P2 item's refine round failed with a `provider` error at 12:00 UTC and the clock reads 12:10
 - **THEN** the refine job is `no` and the reason names 13:00
+
+#### Scenario: A held P1 item
+- **WHEN** a New P1 item's refine round failed with a `provider` error at 12:00 UTC and the clock reads 12:03
+- **THEN** the refine job is `no` and the reason names 12:05
+
+#### Scenario: A P1 item after the short wait
+- **WHEN** a New P1 item's refine round failed with a `provider` error at 12:00 UTC and the clock reads 12:10
+- **THEN** explain does not say that the wait holds the item
 
 ### Requirement: Explain prints item phase and phase age
 `devops roadmap explain <issue>` SHALL print the phase and the phase age of the issue. For an item whose record holds `implement.result` equal to `drafted`, it SHALL read the pull request of `implement.pr`, one read, and the phase SHALL be `in-review` while that pull request is a draft and `ready-for-review` when it is out of draft.

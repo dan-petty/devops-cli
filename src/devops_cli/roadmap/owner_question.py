@@ -104,6 +104,14 @@ def frame_hash(body: str) -> str | None:
     return found[-1] if found else None
 
 
+def asks_a_person(body: str) -> bool:
+    """Whether `body` asks a person a question: it is the frame of an owner question, or a link to
+    the frame of another item. The event line of a status comment and of a wait comment asks
+    nobody, so the cap on the comments of a P0 or P1 item counts only the frames and the links
+    (#9819)."""
+    return frame_hash(body) is not None or _LINK.search(body) is not None
+
+
 def linked_frame_item(comments: Sequence[IssueComment]) -> int | None:
     """The item number named by the newest active `OwnerQuestion.link_comment` in `comments`, or
     None when no comment links to a frame or a newer frame comment took over (#6602)."""

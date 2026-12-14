@@ -680,6 +680,41 @@ def test_retry_after_is_a_table_that_no_caller_can_change() -> None:
         failure_module.RETRY_AFTER[FailureClass.PROVIDER] = timedelta(0)  # type: ignore[index]
 
 
+def test_the_urgent_classes_and_their_short_wait_are_the_three_classes() -> None:
+    """A P0 or P1 item tries the three classes again in the next refine round (#9819)."""
+    assert (
+        failure_module.URGENT_RETRY_CLASSES,
+        failure_module.URGENT_RETRY_AFTER,
+    ) == (
+        frozenset({FailureClass.PROVIDER, FailureClass.CI_INFRA, FailureClass.SPEND_LIMIT}),
+        timedelta(minutes=5),
+    )
+
+
+@pytest.mark.parametrize(
+    ("recorded", "priority", "wait"),
+    [
+        pytest.param("provider", "P0", timedelta(minutes=5), id="provider-p0"),
+        pytest.param("ci_infra", "P1-High", timedelta(minutes=5), id="ci_infra-p1"),
+        pytest.param("spend_limit", "P1-High", timedelta(minutes=5), id="spend_limit-p1"),
+        pytest.param("parser", "P0", timedelta(hours=6), id="parser-p0"),
+        pytest.param("plan_defect", "P0-Critical", timedelta(hours=1), id="plan_defect-p0"),
+        pytest.param("provider", None, timedelta(hours=1), id="provider-with-no-priority"),
+        pytest.param("provider", "P2-Medium", timedelta(hours=1), id="provider-p2"),
+        pytest.param("ci_infra", "P3-Low", timedelta(hours=1), id="ci_infra-p3"),
+        pytest.param(None, "P0", timedelta(minutes=5), id="no-class-waits-as-ci_infra"),
+        pytest.param("not_a_class", "P1-High", timedelta(minutes=5), id="unknown-class"),
+        pytest.param("head_moved", "P0", timedelta(0), id="head_moved-waits-no-time"),
+    ],
+)
+def test_retry_after_gives_the_short_wait_to_an_urgent_item(
+    recorded: str | None, priority: str | None, wait: timedelta
+) -> None:
+    """A P0 or P1 item waits 5 minutes for `provider`, `ci_infra` and `spend_limit`, and the wait
+    of `RETRY_AFTER` for the other classes and with no Priority (#9819)."""
+    assert failure_module.retry_after(recorded, priority=priority) == wait
+
+
 def test_step_name_values_are_unique_one_word_strings() -> None:
     values = [step.value for step in failure_module.StepName]
 

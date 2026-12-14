@@ -3252,11 +3252,27 @@ class RoadmapMessages:
         "`devops roadmap refine --item {number}`. Refine writes no second comment about this."
     )
     refine_author_unknown: str = "unknown"
-    # Why a refine round leaves an item that refine commented on too often (#2475).
+    # Why a refine round leaves an item that refine commented on too often (#2475). For an item of
+    # `CONST_ROADMAP_URGENT_PRIORITIES` the cap counts only the comments that ask a person a
+    # question (#9819).
     refine_comment_cap: str = (
         "Refine wrote {count} comments on this item in the last {hours} hours, which is its "
         "limit. A round after the oldest of these comments is {hours} hours old looks at the "
         "item again. A person refines it now with --item {number}."
+    )
+    refine_comment_cap_urgent: str = (
+        "Refine asked {count} questions on this item in the last {hours} hours, which is its "
+        "limit. A round after the oldest of these questions is {hours} hours old looks at the "
+        "item again. A person refines it now with --item {number}."
+    )
+    # The warning and the count of the comment that the cap stopped, once for each comment (#2475).
+    refine_comment_cap_warning: str = (
+        "Refine left #{number} alone and wrote no comment: it reached its limit of {count} "
+        "comments on the item in {hours} hours."
+    )
+    refine_comment_cap_warning_urgent: str = (
+        "Refine left #{number} alone and wrote no comment: it reached its limit of {count} "
+        "questions on the item in {hours} hours."
     )
     refine_title: str = "# Refinement plan for {repo}"
     # Why a refine round had no web search (#2398).

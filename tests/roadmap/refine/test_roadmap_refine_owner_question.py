@@ -39,6 +39,32 @@ SECOND_QUESTION = "Should the job keep the old name?"
 FIRST_OPEN = f"{FIRST_QUESTION} (a person decides)"
 MARKER = constants.CONST_ROADMAP_REFINE_COMMENT_MARKER
 
+# The body of a comment that asks a person a question, and of one that asks nobody (#9819).
+FRAME = f"{MARKER}\n**Owner question:** {FIRST_QUESTION}\n\n<!-- owner-question:{'a' * 64} -->"
+LINK = (
+    f"{MARKER}\nThe owner question of this item is on #4605: "
+    "https://example.com/issues/4605#issuecomment-1\n\nAnswer it there."
+)
+STATUS = (
+    f"{MARKER}\nNext step: the stage job writes the plan of the item.\n"
+    "See the section Proposed design of the body."
+)
+WAIT = f"{MARKER}\nNext step: wait until 2026-12-15."
+
+
+def test_a_comment_asks_a_person_a_question_only_as_a_frame_or_a_link() -> None:
+    """The cap on the comments of a P0 or P1 item counts only the comments that ask a person a
+    question (#9819). A frame asks the owner, and a link asks the owner to answer the frame of
+    another item. A status comment and a wait comment ask nobody."""
+    from devops_cli.roadmap.owner_question import asks_a_person
+
+    assert (
+        asks_a_person(FRAME),
+        asks_a_person(LINK),
+        asks_a_person(STATUS),
+        asks_a_person(WAIT),
+    ) == (True, True, False, False)
+
 
 def _two_questions() -> object:
     """A proposal that leaves two questions to a person: the first is the one that a round asks."""
