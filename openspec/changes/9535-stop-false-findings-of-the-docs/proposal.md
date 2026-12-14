@@ -21,7 +21,7 @@ None.
 
 ### Modified Capabilities
 
-- `docs-audit-claims`: the two existing requirements lose the identifier rule, and new requirements state the anchored shared path check, the command defect filter and the neutral title.
+- `docs-audit-claims`: the two existing claim requirements are replaced by two requirements without the identifier rule (REMOVED and ADDED), and new requirements state the anchored shared path check, the command defect filter and the neutral title.
 
 ## Impact
 

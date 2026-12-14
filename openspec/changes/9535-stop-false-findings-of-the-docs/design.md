@@ -46,8 +46,8 @@ The living `docs-audit-claims` spec holds the `check_commands` clause that #9866
    - The group `kind` keeps `FindingKind.FEAT` for specs and ADRs, so the category does not change.
 
 5. **Write the delta on the living spec and keep its `check_commands` clause.**
-   - The two MODIFIED blocks in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` keep the `check_commands` exception of the living requirements. The living requirement "The claims check resolves command spans only when asked" stays unchanged.
-   - OpenSpec refuses a MODIFIED block that drops an existing scenario, so the two blocks keep the existing scenario names; their steps now name a path, not an identifier.
+   - The delta in `openspec/changes/9535-stop-false-findings-of-the-docs/specs/docs-audit-claims/spec.md` REMOVES the two living requirements "Spec and ADR claim findings emit feat groups" and "Guide and README missing claims emit docs groups", and ADDS the requirements "Spec and ADR path and command claims emit feat groups" and "Guide and README path and command claims emit docs groups". Each new requirement keeps the `check_commands` exception, and each new scenario title names a path, not an identifier. The living requirement "The claims check resolves command spans only when asked" stays unchanged.
+   - A MODIFIED block cannot rename a scenario: `openspec archive` stops when the living requirement holds a scenario that the block does not hold. A MODIFIED block that keeps the old titles would leave scenario titles in the living spec that say the check reports identifiers. REMOVED plus ADDED with new names is the OpenSpec way to rename.
    - The archive pull request edits the Purpose of `openspec/specs/docs-audit-claims/spec.md` to drop `source identifiers`, because `openspec archive` keeps the existing Purpose.
 
 ## Rejected alternatives

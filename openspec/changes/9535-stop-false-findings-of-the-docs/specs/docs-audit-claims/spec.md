@@ -1,22 +1,30 @@
 # Spec Delta
 
-## MODIFIED Requirements
+## REMOVED Requirements
 
 ### Requirement: Spec and ADR claim findings emit feat groups
+**Reason**: The requirement and its scenario name an identifier claim. The change removes the identifier rule. A new requirement states the path and command claims.
+**Migration**: Use the requirement "Spec and ADR path and command claims emit feat groups".
+
+### Requirement: Guide and README missing claims emit docs groups
+**Reason**: The requirement and its scenario name an identifier claim. The change removes the identifier rule. A new requirement states the path and command claims.
+**Migration**: Use the requirement "Guide and README path and command claims emit docs groups".
+
+## ADDED Requirements
+
+### Requirement: Spec and ADR path and command claims emit feat groups
 `collect_claim_groups` SHALL report one `feat` group (`FindingCategory.MISSING_FUNCTIONALITY`) per OpenSpec spec (`openspec/specs/**/spec.md`) or accepted ADR (`docs/adr/[0-9]*.md` with `status: accepted`) that claims a missing `devops` command or path, and SHALL report zero findings for valid claims or prose-only text. When `check_commands` is false, it SHALL report no `missing-command-claim` finding for a `devops` command span.
 
-#### Scenario: Missing command in spec and missing identifier in accepted ADR
+#### Scenario: Missing command in a spec and missing path in an accepted ADR
 - **WHEN** an OpenSpec requirement names `devops foo bar` *(example)* or an accepted ADR names a path under a tracked top-level entry that the tree does not hold
 - **THEN** `run_docs_audit` emits one `feat` group naming the spec requirement or ADR line with build and delta/update fixes
 
-### Requirement: Guide and README missing claims emit docs groups
+### Requirement: Guide and README path and command claims emit docs groups
 `collect_claim_groups` SHALL report one `docs` group per README or guide whose code span names a missing path or unknown `devops` command, while dry-run performs zero requests or tool calls. When `check_commands` is false, it SHALL report no `missing-command-claim` finding for a `devops` command span.
 
-#### Scenario: Guide missing path or identifier vs present source symbol
+#### Scenario: Guide missing path vs present tracked file
 - **WHEN** a README names `src/missing.py` and `src/app.py`, while `src/app.py` is tracked
 - **THEN** `run_docs_audit` reports the `src/missing.py` line as a `docs` group and reports zero findings for `src/app.py`
-
-## ADDED Requirements
 
 ### Requirement: Path claims use the shared anchored check
 `collect_claim_groups` SHALL report a `missing-path-claim` finding only when the shared docs path check reports the span as missing, anchored at a tracked top-level entry or a package directory. A path of another product or a gitignored path SHALL give no finding.
@@ -32,8 +40,8 @@
 - **WHEN** a test imports `devops_cli.roadmap.steps.docs_audit_claims` and reads its names
 - **THEN** the name `missing_path_for_span` of the module is the object `devops_cli.docs.path_collector.missing_path_for_span`, and the module has no attribute `_looks_like_path` and no attribute `_path_exists`
 
-### Requirement: The identifier claim rule is removed
-The claims check SHALL NOT report a `missing-identifier-claim` finding and SHALL NOT read source files to find identifiers.
+### Requirement: The claims check reads no source symbol
+The claims check SHALL NOT report a finding for the name of a source symbol, such as a constant, a function or a dotted name, and SHALL NOT read source files to find such names.
 
 #### Scenario: A negation with a snake_case name gives no group
 - **WHEN** an accepted ADR in the fixture holds a line that says the name `foo_bar` is gone, and it holds no other claim
