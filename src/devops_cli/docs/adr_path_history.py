@@ -10,7 +10,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from markdown_it import MarkdownIt
 from mdit_py_plugins.front_matter import front_matter_plugin
@@ -108,7 +108,7 @@ def _parse_cat_file_batch(specs: Sequence[str], raw: bytes) -> dict[str, str]:
 
 
 def _read_many_at(root: Path, specs: Sequence[str]) -> dict[str, str]:
-    """Read all git blob `specs` in one `git cat-file --batch` subprocess (#9400)."""
+    """Read all git blob `specs` as raw bytes in one `git cat-file --batch` subprocess (#9400, #9670)."""
     if not specs:
         return {}
     proc = run_subprocess(
@@ -116,10 +116,10 @@ def _read_many_at(root: Path, specs: Sequence[str]) -> dict[str, str]:
         input="\n".join(specs) + "\n",
         check=True,
         capture_output=True,
-        text=True,
+        text=False,
         quiet=True,
     )
-    return _parse_cat_file_batch(specs, proc.stdout.encode("utf-8"))
+    return _parse_cat_file_batch(specs, cast("bytes", proc.stdout))
 
 
 def _split_adr_sections(text: str) -> tuple[str, list[str]]:

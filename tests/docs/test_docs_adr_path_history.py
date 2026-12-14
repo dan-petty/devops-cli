@@ -324,3 +324,37 @@ def test_parse_cat_file_batch_handles_truncated_malformed_and_empty(tmp_path: Pa
     assert _parse_cat_file_batch(["a", "b"], b"") == {"a": "", "b": ""}
     assert _parse_cat_file_batch(["a"], b"no-newline") == {"a": ""}
     assert _parse_cat_file_batch(["a"], b"bad header\n") == {"a": ""}
+
+
+def test_read_many_at_preserves_offsets_for_crlf_and_non_utf8_blobs(tmp_path: Path) -> None:
+    """Verify `_read_many_at` reads raw bytes so CRLF and non-UTF-8 blobs do not shift offsets (#9670)."""
+    from devops_cli.docs.adr_path_history import _read_many_at
+
+    repo = tmp_path / "repo"
+    (repo / "docs" / "adr").mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    for key, value in (("user.email", "ci@example.com"), ("user.name", "CI")):
+        _git(repo, "config", key, value)
+    _git(repo, "config", "commit.gpgsign", "false")
+    _git(repo, "config", "core.autocrlf", "false")
+
+    (repo / "docs" / "adr" / "0001-crlf.md").write_bytes(b"line1\r\nline2\r\n")
+    (repo / "docs" / "adr" / "0002-nonutf8.md").write_bytes(b"before \xff\xfe after\n")
+    (repo / "docs" / "adr" / "0003-after.md").write_bytes(b"tail-marker-ok\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "add crlf and binary blobs")
+
+    parsed = _read_many_at(
+        repo,
+        [
+            "HEAD:docs/adr/0001-crlf.md",
+            "HEAD:docs/adr/0002-nonutf8.md",
+            "HEAD:docs/adr/0003-after.md",
+        ],
+    )
+
+    assert parsed == {
+        "HEAD:docs/adr/0001-crlf.md": "line1\r\nline2\r\n",
+        "HEAD:docs/adr/0002-nonutf8.md": "before \ufffd\ufffd after\n",
+        "HEAD:docs/adr/0003-after.md": "tail-marker-ok\n",
+    }
