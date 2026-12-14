@@ -1,7 +1,7 @@
-"""GitHub Projects v2: the board template and its views.
+"""GitHub Projects v2 board lookup, linking, fields, and built-in workflows.
 
 No roadmap job reads or writes a board: labels hold an Item's fields (ADR 0042), and the
-built-in GitHub Projects workflows keep cards synchronized (#5291).
+built-in GitHub Projects workflows keep cards synchronized (#5291, #7803).
 """
 
 from __future__ import annotations
@@ -9,15 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import subprocess
-from pathlib import Path
 from typing import Any, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from devops_cli.config.constants import (
     CONST_GH_CLI,
     CONST_GH_PROJECT_SCOPE,
-    CONST_PROJECT_TEMPLATE_PATH,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_MAX_PAGINATED_PAGES,
@@ -25,7 +23,6 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_PROJECT_OPTION_COLOR,
     DEFAULT_GH_REST_PER_PAGE,
 )
-from devops_cli.core.repo import find_repo_root
 from devops_cli.dry_run.requests import PlannedRequest
 from devops_cli.exceptions.git import (
     GitHubNotFoundError,
@@ -79,64 +76,12 @@ class ProjectFieldOption(BaseModel):
 
 
 class ProjectField(BaseModel):
-    """Custom field definition in a GitHub Projects v2 template."""
+    """Custom field definition for a GitHub Projects v2 board."""
 
     name: str
     type: str
     description: str = ""
     options: list[ProjectFieldOption] = Field(default_factory=list)
-
-
-class ProjectView(BaseModel):
-    """Standardized view definition for GitHub Projects v2."""
-
-    name: str
-    layout: str
-    group_by: str | None = None
-    visible_fields: list[str] = Field(default_factory=list)
-    filter: str | None = None
-    sort_by: list[dict[str, str]] = Field(default_factory=list)
-    date_fields: list[str] = Field(default_factory=list)
-    description: str = ""
-
-
-class ProjectTemplate(BaseModel):
-    """GitHub Projects v2 workspace template with fields and views."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    name: str
-    description: str = ""
-    short_name: str = ""
-    fields: list[ProjectField] = Field(default_factory=list)
-    views: list[ProjectView] = Field(default_factory=list)
-
-
-def project_template_path(template_path: Path | None = None) -> Path:
-    """The template file given, or `.github/project-template.json` at the root of the checkout
-    the command runs in, from any of its subdirectories (#1010)."""
-    return template_path or find_repo_root() / CONST_PROJECT_TEMPLATE_PATH
-
-
-def load_project_template(template_path: Path | None = None) -> ProjectTemplate:
-    """Load and validate declarative GitHub Projects v2 template from JSON."""
-    path = project_template_path(template_path)
-    if not path.is_file():
-        raise GitHubOperationError(
-            f"Project template file not found: {path}",
-            operation="load_project_template",
-            details={"path": str(path)},
-        )
-
-    try:
-        content = path.read_text(encoding="utf-8")
-        return ProjectTemplate.model_validate_json(content)
-    except Exception as exc:
-        raise GitHubOperationError(
-            f"Failed to load project template {path}: {exc}",
-            operation="load_project_template",
-            details={"path": str(path), "error": str(exc)},
-        ) from exc
 
 
 def _gh_output(proc: subprocess.CompletedProcess[str]) -> str:
@@ -441,20 +386,6 @@ def find_remote_project(
         if matched:
             return matched
     return find_project_via_rest(owner, name_or_short) or find_project_via_cli(owner, name_or_short)
-
-
-def find_project_by_template(owner: str, repo: str, template: ProjectTemplate) -> int | None:
-    """The number of `owner`'s board named as `template` names it, by title, then short name."""
-    for name in _template_names(template):
-        matched = find_remote_project(owner, name, repo=repo)
-        if matched and matched.get("number"):
-            return int(matched["number"])
-    return None
-
-
-def _template_names(template: ProjectTemplate) -> list[str]:
-    """The names a board made from `template` goes by: its title, then its short name."""
-    return [template.name, *([template.short_name] if template.short_name else [])]
 
 
 def create_remote_project(owner: str, title: str) -> dict[str, Any]:
@@ -921,165 +852,6 @@ def fetch_repository_prs(repo: str, state: str = "open") -> list[dict[str, Any]]
     return _fetch_repository_list(repo, "pulls", state)
 
 
-def map_view_layout(layout: str) -> str:
-    """Map template layout string to GraphQL ProjectV2ViewLayout enum."""
-    cleaned = layout.strip().lower()
-    if "board" in cleaned:
-        return "BOARD_LAYOUT"
-    if "roadmap" in cleaned:
-        return "ROADMAP_LAYOUT"
-    return "TABLE_LAYOUT"
-
-
-def remote_project_views_args(owner: str, repo: str) -> list[str]:
-    """Arguments for querying remote ProjectV2 views via GraphQL."""
-    repo_clean = repo.split("/")[-1]
-    query = (
-        f"query {{ repository(owner: {json.dumps(owner)}, name: {json.dumps(repo_clean)}) {{ "
-        f"projectsV2(first: 5) {{ nodes {{ id number title views(first: 20) {{ nodes {{ id name layout }} }} }} }} }} }}"
-    )
-    return ["api", "graphql", "-f", f"query={query}"]
-
-
-def audit_project_requests(
-    owner: str, repo: str, template: ProjectTemplate
-) -> list[PlannedRequest]:
-    """Planned requests for auditing project board drift."""
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    cmd = remote_project_views_args(owner, repo)
-    return [planned_gh(cmd, f"projects and views linked to {owner}/{repo}")]
-
-
-def audit_views_requests(owner: str, repo: str, template: ProjectTemplate) -> list[PlannedRequest]:
-    """Planned requests for auditing remote project views."""
-    return audit_project_requests(owner, repo, template)
-
-
-def create_project_view_args(project_id: str, name: str, layout: str) -> list[str]:
-    """Arguments for creating a project view via GraphQL mutation."""
-    layout_enum = map_view_layout(layout)
-    mutation = (
-        f"mutation {{ createProjectV2View(input: {{ projectId: {json.dumps(project_id)}, "
-        f"name: {json.dumps(name)}, layout: {layout_enum} }}) {{ projectV2View {{ id name }} }} }}"
-    )
-    return ["api", "graphql", "-f", f"query={mutation}"]
-
-
-def rename_default_view_args(view_id: str, name: str, layout: str) -> list[str]:
-    """Arguments for renaming default View 1 via GraphQL mutation."""
-    layout_enum = map_view_layout(layout)
-    mutation = (
-        f"mutation {{ updateProjectV2View(input: {{ viewId: {json.dumps(view_id)}, "
-        f"name: {json.dumps(name)}, layout: {layout_enum} }}) {{ projectV2View {{ id name }} }} }}"
-    )
-    return ["api", "graphql", "-f", f"query={mutation}"]
-
-
-def sync_views_requests(owner: str, repo: str, template: ProjectTemplate) -> list[PlannedRequest]:
-    """Planned requests for synchronizing standardized views with remote project."""
-    from devops_cli.roadmap.request_plan import planned_gh
-
-    requests: list[PlannedRequest] = [
-        planned_gh(
-            ["project", "list", "--owner", "@me", "--format", "json"],
-            "verify project scope",
-        ),
-        planned_gh(
-            remote_project_views_args(owner, repo),
-            f"projects and views linked to {owner}/{repo}",
-        ),
-    ]
-    for view in template.views:
-        requests.append(
-            planned_gh(
-                create_project_view_args("<project_id>", view.name, view.layout),
-                f"create view '{view.name}'",
-            )
-        )
-    return requests
-
-
-def get_remote_project_views(
-    owner: str, repo: str
-) -> tuple[str | None, int | None, list[dict[str, str]]]:
-    """Fetch remote ProjectV2 ID, number, and views for the given repository."""
-    cmd = remote_project_views_args(owner, repo)
-    proc = run_gh(cmd, check=False, quiet=True)
-    if proc.returncode != 0 or not proc.stdout:
-        return None, None, []
-    data = _parse_json_stdout(proc.stdout)
-    if not isinstance(data, dict):
-        return None, None, []
-    nodes = data.get("data", {}).get("repository", {}).get("projectsV2", {}).get("nodes", [])
-    if not nodes:
-        return None, None, []
-    proj = nodes[0]
-    views: list[dict[str, str]] = proj.get("views", {}).get("nodes", [])
-    return proj.get("id"), proj.get("number"), views
-
-
-def create_project_view(project_id: str, name: str, layout: str) -> bool:
-    """Create a project view via GraphQL mutation."""
-    cmd = create_project_view_args(project_id, name, layout)
-    proc = run_gh(
-        cmd,
-        check=False,
-        quiet=True,
-    )
-    return proc.returncode == 0
-
-
-def rename_default_view(view_id: str, name: str, layout: str) -> bool:
-    """Rename default View 1 via GraphQL mutation."""
-    cmd = rename_default_view_args(view_id, name, layout)
-    proc = run_gh(
-        cmd,
-        check=False,
-        quiet=True,
-    )
-    return proc.returncode == 0
-
-
-def sync_remote_project_views(owner: str, repo: str, template: ProjectTemplate) -> dict[str, Any]:
-    """Reconcile template views against the remote GitHub Projects v2 board."""
-    verify_project_auth_scopes()
-    proj_id, proj_num, existing_views = get_remote_project_views(owner, repo)
-    if not proj_id:
-        return {
-            "project_number": None,
-            "created": [],
-            "existing": [],
-            "status": "No linked project found on repository",
-        }
-
-    existing_by_name = {v.get("name", "").lower(): v for v in existing_views}
-    created: list[str] = []
-    existing: list[str] = []
-
-    for tv in template.views:
-        if tv.name.lower() in existing_by_name:
-            existing.append(tv.name)
-            continue
-
-        if "view 1" in existing_by_name and not created and not existing:
-            view1_id = existing_by_name["view 1"].get("id", "")
-            if rename_default_view(view1_id, tv.name, tv.layout):
-                created.append(tv.name)
-                del existing_by_name["view 1"]
-                continue
-
-        if create_project_view(proj_id, tv.name, tv.layout):
-            created.append(tv.name)
-
-    return {
-        "project_number": proj_num,
-        "created": created,
-        "existing": existing,
-        "views": [v.name for v in template.views],
-    }
-
-
 def list_projects_via_rest(owner: str) -> list[dict[str, Any]]:
     """List projects using GitHub REST API."""
     for endpoint in (f"users/{owner}/projectsV2", f"orgs/{owner}/projectsV2"):
@@ -1188,46 +960,3 @@ def project_list_requests(owner: str) -> list[PlannedRequest]:
 def list_remote_projects(owner: str) -> list[dict[str, Any]]:
     """List GitHub Projects v2 boards belonging to the user or organization."""
     return list_projects_via_rest(owner) or list_projects_via_cli(owner)
-
-
-def audit_remote_project_views(owner: str, repo: str, template: ProjectTemplate) -> dict[str, Any]:
-    """Audit remote project views against template requirements."""
-    _, proj_num, existing_views = get_remote_project_views(owner, repo)
-    if not proj_num:
-        return {
-            "project_number": None,
-            "compliant": False,
-            "missing_views": [v.name for v in template.views],
-            "matching_views": [],
-            "total_remote_views": 0,
-        }
-
-    existing_names = {v.get("name", "").strip().lower() for v in existing_views}
-    expected_names = [v.name for v in template.views]
-    missing = [name for name in expected_names if name.lower() not in existing_names]
-    matching = [name for name in expected_names if name.lower() in existing_names]
-
-    return {
-        "project_number": proj_num,
-        "compliant": len(missing) == 0,
-        "missing_views": missing,
-        "matching_views": matching,
-        "total_remote_views": len(existing_views),
-    }
-
-
-def audit_project_drift(owner: str, repo: str, template: ProjectTemplate) -> dict[str, Any]:
-    """Audit project board health, field presence, and view alignment."""
-    views_audit = audit_remote_project_views(owner, repo, template)
-    matched = find_remote_project(owner, template.name, repo=repo)
-    if not matched and template.short_name:
-        matched = find_remote_project(owner, template.short_name, repo=repo)
-
-    proj_num = matched.get("number") if matched else views_audit.get("project_number")
-    return {
-        "project_number": proj_num,
-        "project_found": proj_num is not None,
-        "views_compliant": views_audit.get("compliant", False),
-        "missing_views": views_audit.get("missing_views", []),
-        "matching_views": views_audit.get("matching_views", []),
-    }

@@ -215,24 +215,6 @@ def get_gh_issue_resource() -> str:
     )
 
 
-@mcp.resource("resource://gh/project/status")
-def get_gh_project_resource() -> str:
-    """Return live GitHub Projects v2 board configuration and field mappings."""
-    return _run_mcp_cmd(
-        ["uv", "run", "devops", "gh", "project", "status"],
-        timeout=DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
-    )
-
-
-@mcp.resource("resource://gh/views/status")
-def get_gh_views_resource() -> str:
-    """Return remote GitHub Projects views synchronization and audit status."""
-    return _run_mcp_cmd(
-        ["uv", "run", "devops", "gh", "views", "audit"],
-        timeout=DEFAULT_MCP_TOOL_TIMEOUT_SECONDS,
-    )
-
-
 @mcp.resource("resource://argo/fleet/status")
 def get_argo_fleet_status_resource() -> str:
     """Return live ArgoCD multi-cluster fleet synchronization status across all managed clusters."""
