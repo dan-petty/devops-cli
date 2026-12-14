@@ -202,16 +202,17 @@ def build_role_server(role: str, *, auth: AuthProvider | None = None) -> FastMCP
 def build_http_app(token: str) -> FastAPI:
     """The ASGI app that serves `/<role>/mcp` for each job role behind the bearer `token`.
 
-    Each endpoint is stateless and answers in JSON, so no connection keeps state that another
-    connection can see. A path that is no role endpoint gives 404, and `ops` has none.
+    Each endpoint keeps one session for each client and answers in an event stream, so cancellation
+    stays active and no connection sees the state of another connection. A path that is no role
+    endpoint gives 404, and `ops` has none.
     """
     verifier = BearerTokenVerifier(token)
     role_apps = {
         role: build_role_server(role, auth=verifier).http_app(
             path=_ENDPOINT_PATH,
             transport="streamable-http",
-            json_response=True,
-            stateless_http=True,
+            json_response=False,
+            stateless_http=False,
         )
         for role in JOB_ROLES
     }

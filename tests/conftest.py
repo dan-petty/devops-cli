@@ -88,7 +88,7 @@ _PROCESS_STATE_RESETS: dict[str, tuple[str, ...]] = {
     "devops_cli.ai.kb": ("reset_uv_lock_cache",),
     "devops_cli.ai.mcp.dispatcher": ("reset_mcp_dispatcher",),
     "devops_cli.ai.mcp.generator": ("reset_click_command_cache",),
-    "devops_cli.ai.mcp.server": ("reset_hydrated_domains",),
+    "devops_cli.ai.mcp.server": ("reset_hydrated_domains", "remove_fastmcp_runner"),
     "devops_cli.ai.page_browser": ("reset_browser_driver",),
     "devops_cli.ai.personas": ("reset_persona_caches",),
     "devops_cli.ai.personas.lens": ("reset_lens_caches",),

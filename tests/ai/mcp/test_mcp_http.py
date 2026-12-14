@@ -3,6 +3,7 @@ bearer token (#3219). The app runs in process, and no test opens a socket."""
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterator
 from typing import Any
@@ -23,16 +24,65 @@ def _rpc(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
 
 
-def _post(client: TestClient, path: str, body: dict[str, Any], token: str | None = _TOKEN) -> Any:
+def _post(
+    client: TestClient,
+    path: str,
+    body: dict[str, Any],
+    token: str | None = _TOKEN,
+    session_id: str | None = None,
+) -> Any:
     headers = dict(_HEADERS)
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
+    if session_id is not None:
+        headers["Mcp-Session-Id"] = session_id
     return client.post(path, headers=headers, json=body)
 
 
-def _tool_names(client: TestClient, role: str) -> set[str]:
-    response = _post(client, f"/{role}/mcp", _rpc("tools/list"))
-    return {tool["name"] for tool in response.json()["result"]["tools"]}
+def _sse_json(response: Any) -> dict[str, Any]:
+    """Parse the first JSON-RPC `data:` payload from a `text/event-stream` response."""
+    assert response.headers["content-type"].startswith("text/event-stream")
+    for line in response.text.splitlines():
+        if line.startswith("data:"):
+            payload = line.removeprefix("data:").strip()
+            if payload:
+                result: dict[str, Any] = json.loads(payload)
+                return result
+    raise AssertionError(f"No SSE data payload in response: {response.text!r}")
+
+
+def _open_session(client: TestClient, role: str) -> str:
+    """Open an MCP streamable-http session (`initialize` + `notifications/initialized`)."""
+    init = _post(
+        client,
+        f"/{role}/mcp",
+        _rpc(
+            "initialize",
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        ),
+    )
+    assert init.status_code == 200, init.text
+    session_id = str(init.headers["mcp-session-id"])
+    assert session_id
+    notify = _post(
+        client,
+        f"/{role}/mcp",
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        session_id=session_id,
+    )
+    assert notify.status_code == 202, notify.text
+    return session_id
+
+
+def _tool_names(client: TestClient, role: str, session_id: str | None = None) -> set[str]:
+    sid = session_id or _open_session(client, role)
+    response = _post(client, f"/{role}/mcp", _rpc("tools/list"), session_id=sid)
+    assert response.status_code == 200, response.text
+    return {tool["name"] for tool in _sse_json(response)["result"]["tools"]}
 
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -82,8 +132,10 @@ def test_a_request_with_a_basic_credential_is_refused(client: TestClient) -> Non
 
 
 def test_a_mutating_tool_called_by_name_on_a_job_endpoint_is_unknown(client: TestClient) -> None:
+    session_id = _open_session(client, "planning")
     body = _rpc("tools/call", {"name": "gh_issue_create", "arguments": {}})
-    result = _post(client, "/planning/mcp", body).json()["result"]
+    response = _post(client, "/planning/mcp", body, session_id=session_id)
+    result = _sse_json(response)["result"]
     assert (result["isError"], result["content"][0]["text"]) == (
         True,
         "Unknown tool: 'gh_issue_create'",
@@ -94,12 +146,59 @@ def test_a_tool_call_is_logged_with_its_role_and_no_argument(
     client: TestClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     # `number` is a string, so the argument contract refuses the call before the tool runs.
+    session_id = _open_session(client, "review")
     body = _rpc("tools/call", {"name": "pr_diff", "arguments": {"number": "1", "repo": "o/secret"}})
     with caplog.at_level(logging.INFO):
-        _post(client, "/review/mcp", body)
+        _post(client, "/review/mcp", body, session_id=session_id)
     assert [r for r in caplog.messages if "MCP tool call" in r] == [
         "MCP tool call: role=review tool=pr_diff"
     ]
+
+
+def test_each_client_has_its_own_session(client: TestClient) -> None:
+    """Two clients on `/planning/mcp` receive distinct `Mcp-Session-Id` headers and each lists the
+    25 planning tools (#9787)."""
+    first = _open_session(client, "planning")
+    second = _open_session(client, "planning")
+
+    assert first != second
+    assert len(_tool_names(client, "planning", first)) == 25
+    assert len(_tool_names(client, "planning", second)) == 25
+
+
+def test_role_endpoint_answers_over_event_stream(client: TestClient) -> None:
+    """A role endpoint answers both `tools/list` and `tools/call` as `text/event-stream` whose
+    `data:` line holds the JSON-RPC result (#9787)."""
+    session_id = _open_session(client, "planning")
+    list_response = _post(client, "/planning/mcp", _rpc("tools/list"), session_id=session_id)
+    call_response = _post(
+        client,
+        "/planning/mcp",
+        _rpc("tools/call", {"name": "gh_issue_create", "arguments": {}}),
+        session_id=session_id,
+    )
+
+    assert list_response.status_code == 200
+    assert call_response.status_code == 200
+    assert len(_sse_json(list_response)["result"]["tools"]) == 25
+    call_result = _sse_json(call_response)["result"]
+    assert call_result["isError"] is True
+    assert call_result["content"][0]["text"] == "Unknown tool: 'gh_issue_create'"
+
+
+def test_unknown_session_returns_404_and_new_initialize_works(client: TestClient) -> None:
+    """A request carrying a session id that the pod never issued gets HTTP 404, and opening a new
+    session with `initialize` succeeds (#9787)."""
+    stale = _post(
+        client,
+        "/planning/mcp",
+        _rpc("tools/list"),
+        session_id="00000000000000000000000000000000",
+    )
+    assert stale.status_code == 404
+
+    fresh = _open_session(client, "planning")
+    assert len(_tool_names(client, "planning", fresh)) == 25
 
 
 @pytest.mark.parametrize("path", ["/ops/mcp", "/mcp", "/", "/planning", "/planning/sse"])

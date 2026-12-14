@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -761,6 +761,38 @@ def _pin(pin: _GitHubPin | None, sub_env: dict[str, str]) -> None:
     sub_env.update(pin.env)
 
 
+_CANCEL_POLL_SLICE_SECONDS = 0.1
+
+
+def _communicate_with_cancel(
+    child: subprocess.Popen[Any],
+    cmd: list[str],
+    input: str | bytes | None,
+    timeout: float | None,
+    cancel_probe: Callable[[], None],
+) -> tuple[Any, Any]:
+    """Wait for `child` in 0.1 s slices while polling `cancel_probe` on each slice timeout."""
+    deadline = None if timeout is None else clock.monotonic() + timeout
+    first = True
+    while True:
+        if deadline is None:
+            slice_timeout = _CANCEL_POLL_SLICE_SECONDS
+        else:
+            remaining = deadline - clock.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(cmd, timeout or 0.0)
+            slice_timeout = min(_CANCEL_POLL_SLICE_SECONDS, remaining)
+        try:
+            return child.communicate(input if first else None, timeout=slice_timeout)
+        except subprocess.TimeoutExpired as exc:
+            first = False
+            cancel_probe()
+            if deadline is not None and clock.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(
+                    cmd, timeout or 0.0, output=exc.output, stderr=exc.stderr
+                ) from None
+
+
 def _run_child(
     cmd: list[str],
     *,
@@ -768,12 +800,13 @@ def _run_child(
     input: str | bytes | None = None,
     capture_output: bool = False,
     timeout: float | None = None,
+    cancel_probe: Callable[[], None] | None = None,
     **kwargs: Any,
 ) -> subprocess.CompletedProcess[str]:
     """Start `cmd` and wait up to `timeout` for it, as `subprocess.run` does with no `check`. A
     child that gets the session's token starts in a session of its own (`own_session`). A
-    timeout, a Ctrl+C or another error while the child runs stops the child and its descendants
-    (`_stop_tree`), then raises again."""
+    timeout, a Ctrl+C, a cancellation probe or another error while the child runs stops the child
+    and its descendants (`_stop_tree`), then raises again."""
     if input is not None:
         kwargs["stdin"] = subprocess.PIPE
     if capture_output:
@@ -784,7 +817,12 @@ def _run_child(
             try:
                 _record_child(child)
                 hold.release()
-                stdout, stderr = child.communicate(input, timeout=timeout)
+                if cancel_probe is None:
+                    stdout, stderr = child.communicate(input, timeout=timeout)
+                else:
+                    stdout, stderr = _communicate_with_cancel(
+                        child, cmd, input, timeout, cancel_probe
+                    )
             except BaseException as error:
                 hold.release()
                 _stop_tree(child, own_session, interrupted=isinstance(error, KeyboardInterrupt))
@@ -1181,6 +1219,7 @@ class ProcessRunner(Protocol):
         local_read: bool = False,
         intent: str | None = None,
         private_tmpdir: bool = False,
+        cancel_probe: Callable[[], None] | None = None,
     ) -> subprocess.CompletedProcess[str]: ...
 
     def spawn_detached(
@@ -1400,6 +1439,7 @@ class DefaultProcessRunner:
         local_read: bool = False,
         intent: str | None = None,
         private_tmpdir: bool = False,
+        cancel_probe: Callable[[], None] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         full_cmd = list(cmd)
         _validate_subprocess_cwd(cwd)
@@ -1453,6 +1493,7 @@ class DefaultProcessRunner:
                     text=text,
                     errors="replace" if text else None,
                     timeout=timeout,
+                    cancel_probe=cancel_probe,
                 )
             except FileNotFoundError:
                 dur = time.perf_counter() - start_time
@@ -1525,12 +1566,32 @@ def run_subprocess(
     local_read: bool = False,
     intent: str | None = None,
     private_tmpdir: bool = False,
+    cancel_probe: Callable[[], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Execute a subprocess command with unified timeout bounds, dry-run reporting,
     W3C trace context propagation, OpenTelemetry tracing, and ambient environment isolation.
     With `private_tmpdir`, the child gets `TMPDIR` set to a folder of its own, which the runner
     removes when the call ends or a stop ends the child (#9775)."""
-    return get_process_runner().run(
+    runner = get_process_runner()
+    if cancel_probe is not None:
+        return runner.run(
+            cmd,
+            input=input,
+            cwd=cwd,
+            env=env,
+            capture_output=capture_output,
+            text=text,
+            check=check,
+            quiet=quiet,
+            timeout=timeout,
+            isolate_env=isolate_env,
+            extra_allowed_env=extra_allowed_env,
+            local_read=local_read,
+            intent=intent,
+            private_tmpdir=private_tmpdir,
+            cancel_probe=cancel_probe,
+        )
+    return runner.run(
         cmd,
         input=input,
         cwd=cwd,
