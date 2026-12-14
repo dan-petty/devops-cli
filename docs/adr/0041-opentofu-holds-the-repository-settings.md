@@ -64,7 +64,7 @@ This amends decision 7 of ADR 0026. A provider update drops each rule that the p
 
 ### 4. What onboard keeps
 
-`devops repos onboard` keeps the template pull request, the labels, the webhook, the release key, and the Service, cluster, RAG and OpenSpec rows. Each setting that provider 6.13.0 cannot hold keeps one API call that names its upstream item: private vulnerability reporting (#2399), immutable releases (#2746), code scanning default setup (#3315), the Code Quality setup (#2877), and the creation of ruleset `quality` (#3664).
+`devops repos onboard` keeps the template pull request, missing labels (the workflow Labels of the template creates and updates each `scope/*` label of `.github/labels.yml`), the webhook, the release key, and the Service, cluster, RAG and OpenSpec rows. Each setting that provider 6.13.0 cannot hold keeps one API call that names its upstream item: private vulnerability reporting (#2399), immutable releases (#2746), code scanning default setup (#3315), the Code Quality setup (#2877), and the creation of ruleset `quality` (#3664).
 
 ### 5. A person merges, and a command applies
 
