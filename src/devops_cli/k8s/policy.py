@@ -15,6 +15,7 @@ from devops_cli.config.commands import (
 from devops_cli.config.defaults import DEFAULT_K8S_POLICY_ENGINE
 from devops_cli.core.process import run_subprocess
 from devops_cli.dry_run import is_dry_run, render_dry_run_result
+from devops_cli.exceptions.k8s import KubernetesError
 from devops_cli.telemetry.tracer import trace_span
 
 
@@ -146,11 +147,24 @@ def validate_k8s_policy(
             cmd = build_kyverno_validate_cmd(manifest_path=manifest_path, policy_path=policy_path)
 
         res = run_subprocess(cmd, check=False)
+        if res.returncode == 127:
+            detail = (res.stderr or f"Executable '{cmd[0]}' not found in PATH").strip()
+            raise KubernetesError(
+                f"Policy engine '{cmd[0]}' is unavailable: {detail}",
+                exit_code=127,
+            )
+
         rule_results = (
             parse_opa_output(res.stdout)
             if norm_engine == "opa"
             else parse_kyverno_output(res.stdout)
         )
+        if res.returncode != 0 and not rule_results:
+            detail = (res.stderr or res.stdout or f"exit code {res.returncode}").strip()
+            raise KubernetesError(
+                f"Policy engine '{norm_engine}' failed with exit code {res.returncode}: {detail}",
+                exit_code=res.returncode,
+            )
 
         passed_c = sum(1 for r in rule_results if r.status in ("pass", "success"))
         failed_c = sum(1 for r in rule_results if r.status in ("fail", "error"))
