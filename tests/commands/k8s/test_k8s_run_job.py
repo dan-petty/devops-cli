@@ -154,17 +154,6 @@ def test_the_follow_streams_the_whole_log_and_is_bound_by_the_deadline_of_the_cr
     ) == (0, False, False, (5.0, 7200.0 + 300.0))
 
 
-def test_the_follow_of_a_stage_job_is_bound_by_its_longer_deadline(
-    cluster_jobs: JobCluster,
-) -> None:
-    result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
-    reads = cluster_jobs.log_reads()
-    assert (result.exit_code, {read["_request_timeout"] for read in reads}) == (
-        0,
-        {(5.0, 10800.0 + 300.0)},
-    )
-
-
 def test_the_follow_masks_a_secret_in_a_log_line(cluster_jobs: JobCluster) -> None:
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
     cluster_jobs.logs(f"token {secret}\n".encode())
@@ -960,87 +949,21 @@ def test_the_dry_run_of_the_runner_template_shows_job_name_placeholder_and_repo_
     assert '"app.kubernetes.io/component": "roadmap-implement"' in result.output
 
 
-# ── The stage template (#5483) ────────────────────────────────────────────────
-
-STAGE_ARGS = ("roadmap", "stage", "--repo", REPO, "--job-item", "7", "--confirm")
-
-
-def test_a_stage_job_carries_the_labels_of_its_item_and_names_itself_and_its_deadline(
-    cluster_jobs: JobCluster,
-) -> None:
-    before = datetime.now(UTC)
-
-    result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
-
-    (job,) = cluster_jobs.created
-    pod = job["spec"]["template"]["spec"]
-    containers = [*pod["initContainers"], *pod["containers"]]
-    container = containers[-1]
-    env = {entry["name"]: entry.get("value") for entry in container["env"]}
-    deadline = datetime.fromisoformat(env["DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"])
-    labels = job["spec"]["template"]["metadata"]["labels"]
-    assert result.exit_code == 0, result.output
-    assert (
-        job["metadata"]["name"].startswith("devops-cli-stage-roadmap-7-"),
-        [c["name"] for c in containers],
-        [c["args"] for c in containers],
-        env["DEVOPS_CLI_ROADMAP_STAGE_JOB"],
-        env[REPO_ENV],
-        deadline >= before + timedelta(seconds=10800),
-        labels["roadmap.devops-cli/item"],
-        labels["app.kubernetes.io/component"],
-    ) == (
-        True,
-        ["prepare", "agent", "publish"],
-        [[*STAGE_ARGS, "--phase", name, "--work", "/run/roadmap"] for name in PHASES],
-        job["metadata"]["name"],
-        REPO,
-        True,
-        "7",
-        "roadmap-stage",
-    )
-
-
-def test_a_running_stage_job_of_the_item_blocks_a_second_one(cluster_jobs: JobCluster) -> None:
-    from devops_cli.github.repo_ref import RepoRef
-    from devops_cli.k8s.cluster_job import stage_job_labels
-
-    cluster_jobs.listed = [
-        {
-            "metadata": {
-                "name": "devops-cli-stage-a",
-                "namespace": "devops",
-                "labels": stage_job_labels(RepoRef(REPO), 7),
-            }
-        }
-    ]
-
-    result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--", *STAGE_ARGS)
-
-    assert (result.exit_code, cluster_jobs.created) == (1, [])
-    assert "devops-cli-stage-a" in result.output
+# ── The stage unit is a Workflow (#6594) ──────────────────────────────────────
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        pytest.param(("--template", "stage", "--repo", REPO), id="stage-without-item"),
-        pytest.param(("--template", "stage", "--item", "7"), id="stage-without-repo"),
-        pytest.param(("--template", "runner", "--repo", REPO, "--item", "7"), id="item-on-runner"),
-        pytest.param(("--item", "7"), id="item-on-default"),
+        pytest.param(("--template", "stage", "--repo", REPO), id="stage-template"),
+        pytest.param(("--repo", REPO, "--item", "7"), id="item-option"),
     ],
 )
-def test_the_item_goes_with_the_stage_template_and_its_repository(
+def test_the_stage_template_and_the_item_option_are_gone(
     cluster_jobs: JobCluster, args: tuple[str, ...]
 ) -> None:
-    result = _run(*args, "--", *STAGE_ARGS)
+    """The stage unit of an item is an Argo Workflow of WorkflowTemplate `roadmap-stage`, so there
+    is no CronJob that run-job can make a Job from."""
+    result = _run(*args, "--", "x")
 
-    assert (result.exit_code, cluster_jobs.calls) == (1, [])
-
-
-def test_the_dry_run_of_the_stage_template_names_its_cronjob_and_its_labels() -> None:
-    result = _run("--template", "stage", "--repo", REPO, "--item", "7", "--dry-run", "--", "x")
-
-    assert result.exit_code == 0, result.output
-    assert "GET cronjob devops/roadmap-stage" in result.output
-    assert "roadmap.devops-cli/item=7" in result.output
+    assert (result.exit_code, cluster_jobs.calls) == (2, [])

@@ -1,4 +1,4 @@
-"""The Job that a CronJob's template makes: the stage Job of one item (#5483).
+"""The Job that a CronJob's template makes, and the stage Workflow of one item (#5483, #6594).
 
 The CronJob template has the shape of each template (`tests.support.job_templates`), not the values
 of a committed manifest.
@@ -15,15 +15,13 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     PLANNER_TEMPLATE,
     RUNNER_TEMPLATE,
-    STAGE_TEMPLATE,
     TemplateName,
     build_job,
     image_digest,
     runner_job_labels,
     runner_job_name,
-    stage_job_env,
-    stage_job_labels,
     stage_job_name,
+    stage_workflow,
     template_container,
 )
 from devops_cli.roadmap.implement.implement_size import RUNNER_SIZES
@@ -36,45 +34,30 @@ from tests.support.job_templates import (
 
 REPO = RepoRef("Example/Project")
 DEADLINE = datetime(2026, 11, 13, 15, 0, tzinfo=UTC)
-ARGS = ["roadmap", "stage", "--repo", "Example/Project", "--job-item", "42", "--confirm"]
+BRANCH = "fix/42-the-job-drops-a-comment"
 
 
-def _stage_job(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
+def _stage_workflow(item: int = 42, plan_key: str = "body-hash") -> dict[str, Any]:
     name = stage_job_name(REPO, item, plan_key)
-    return build_job(
-        cronjob_template(STAGE_TEMPLATE),
-        ARGS,
-        name,
-        template=STAGE_TEMPLATE,
-        env=stage_job_env(REPO, name, DEADLINE),
-        labels=stage_job_labels(REPO, item),
-    )
+    return stage_workflow(REPO, item, name, deadline=DEADLINE, branch=BRANCH, worktree="/clone")
 
 
-def test_the_stage_name_reads_the_stage_template() -> None:
-    assert TemplateName.STAGE.template == STAGE_TEMPLATE
+def test_the_run_job_templates_are_the_default_and_the_runner_only() -> None:
+    assert [member.value for member in TemplateName] == ["default", "runner"]
 
 
-def test_the_args_go_to_the_container_stage() -> None:
-    (container,) = _stage_job()["spec"]["template"]["spec"]["containers"]
+def test_the_workflow_carries_the_component_owner_repo_and_item_labels() -> None:
+    workflow = _stage_workflow()
 
-    assert (container["name"], container["args"]) == ("stage", ARGS)
-
-
-def test_the_job_and_its_pod_carry_the_component_owner_repo_and_item_labels() -> None:
-    job = _stage_job()
-    wanted = {
+    assert workflow["metadata"]["labels"] == {
         "app.kubernetes.io/name": "devops-cli-job",
         "app.kubernetes.io/component": "roadmap-stage",
+        "app.kubernetes.io/part-of": "devops-cli-stack",
+        "app.kubernetes.io/managed-by": "devops-cli",
         "roadmap.devops-cli/owner": "example",
         "roadmap.devops-cli/repo": "project",
         "roadmap.devops-cli/item": "42",
     }
-
-    assert (
-        wanted.items() <= job["metadata"]["labels"].items(),
-        wanted.items() <= job["spec"]["template"]["metadata"]["labels"].items(),
-    ) == (True, True)
 
 
 @pytest.mark.parametrize("name", ["a", "a-very-long-repository-name-" * 4])
@@ -94,16 +77,25 @@ def test_the_same_item_and_plan_key_give_the_same_name_and_another_key_another_n
     ) == (first, True, True)
 
 
-def test_the_job_names_itself_its_deadline_and_the_repository_of_its_token() -> None:
-    job = _stage_job()
-    (container,) = job["spec"]["template"]["spec"]["containers"]
-    env = {entry["name"]: entry.get("value") for entry in container["env"]}
+def test_the_workflow_holds_only_the_template_and_the_arguments_of_the_item() -> None:
+    workflow = _stage_workflow()
+    arguments = {p["name"]: p["value"] for p in workflow["spec"]["arguments"]["parameters"]}
 
-    assert (
-        env["DEVOPS_CLI_ROADMAP_STAGE_JOB"],
-        env["DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE"],
-        env["DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY"],
-    ) == (job["metadata"]["name"], "2026-11-13T15:00:00+00:00", "Example/Project")
+    assert (workflow["spec"]["workflowTemplateRef"], set(workflow["spec"]), arguments) == (
+        {"name": "roadmap-stage"},
+        {"workflowTemplateRef", "arguments"},
+        {
+            "repo": "Example/Project",
+            "repository": "example/project",
+            "owner": "example",
+            "name": "project",
+            "lock": "example.project",
+            "item": "42",
+            "deadline": "2026-11-13T15:00:00+00:00",
+            "branch": BRANCH,
+            "worktree": "/clone",
+        },
+    )
 
 
 def test_runner_job_labels_and_annotation_reach_job_and_pod() -> None:
@@ -255,28 +247,6 @@ def test_the_template_container_is_found_by_its_name(
 def test_the_image_digest_is_read_from_either_template(make: Any) -> None:
     cronjob = make(RUNNER_TEMPLATE, image="registry.example.com/runner@sha256:abc")
     assert image_digest(cronjob, RUNNER_TEMPLATE) == "sha256:abc"
-
-
-def test_two_stage_jobs_carry_distinct_plain_instance_ids() -> None:
-    """Each stage Job receives its own `service.instance.id` from `stage_job_env` as a plain env
-    value without `valueFrom`, keeping each Job in its own Prometheus series (#6364)."""
-    first = _stage_job(item=42, plan_key="key-one")
-    second = _stage_job(item=43, plan_key="key-two")
-
-    entries = [
-        next(
-            entry
-            for entry in job["spec"]["template"]["spec"]["containers"][0]["env"]
-            if entry["name"] == "OTEL_RESOURCE_ATTRIBUTES"
-        )
-        for job in (first, second)
-    ]
-
-    assert [("valueFrom" in entry, entry.get("value")) for entry in entries] == [
-        (False, f"service.instance.id={first['metadata']['name']}"),
-        (False, f"service.instance.id={second['metadata']['name']}"),
-    ]
-    assert entries[0]["value"] != entries[1]["value"]
 
 
 def test_two_runner_jobs_carry_distinct_instance_ids_on_every_phase_container() -> None:

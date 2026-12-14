@@ -1,28 +1,34 @@
-"""The stage row of the Service: one stage Job for each Ready item (#4559).
+"""The stage row of the Service: one stage Workflow for each Ready item (#4559, #6594).
 
 The Service plans no item. A round of its `stage` row talks to the Kubernetes API and GitHub, in
-four moves, as the `implement` row does (`implement_submit.py`). The Job list is the lock: the
-round lists the stage Jobs of every repository by their component label (ADR 0022), so a restart
-of the Service loses nothing.
+four moves, as the `implement` row does (`implement_submit.py`). The unit of an item is an Argo
+Workflow of WorkflowTemplate `roadmap-stage`, not a Job (ADR 0052). The Workflow list is the lock:
+the round lists the stage Workflows of every repository by their component label (ADR 0022), so a
+restart of the Service loses nothing. The template also holds the Argo mutex of the item, so a
+Workflow that another submitter makes for the item waits.
 
-**Recover.** An item whose record holds a check-out (`stage.job`) has a Job that has not checked
-in. The round compares the check-out with the Job that the list holds, and checks in for the Job
-that ended with no check-in (`stage_job.check_in`). The record is text of the issue, which its
-author can edit, so the round acts on a listed Job only when the item label of the Job, which the
-Service sets, names the item. The round reads its items before it lists the Jobs, so a Job can
-check in between the two: `check_in` reads the item again, and an item that no check-out names now
-is no recovery. Recovery runs in the poll (`checkout.recover_checkouts`, #5524), not in the stage round.
+**Recover.** An item whose record holds a check-out (`stage.job`) has a Workflow that has not
+checked in. The round compares the check-out with the Workflow that the list holds, and checks in
+for the Workflow that ended with no check-in (`stage_job.check_in`). The record is text of the
+issue, which its author can edit, so the round acts on a listed Workflow only when the item label
+of the Workflow, which the Service sets, names the item. The round reads its items before it lists
+the Workflows, so a Workflow can check in between the two: `check_in` reads the item again, and an
+item that no check-out names now is no recovery. Recovery runs in the poll
+(`checkout.recover_checkouts`, #5524), not in the stage round.
 
-- `evicted`: the Job is gone, such as a Job that a person or a drain deleted. The item is due at
-  once, and the round records the count of these ends on the body in `stage.evictions`. The
+- `evicted`: the Workflow is gone, such as one that a person or a drain deleted, or it failed
+  with no exit code of its container `main`: a disruption ended its pod, or an init container
+  did. Argo reads only the exit code of `main`, which runs the phase `publish`. The item is due
+  at once, and the round records the count of these ends on the body in `stage.evictions`. The
   ends after `CONST_ROADMAP_STAGE_FREE_EVICTIONS` on one body count as `ci_infra` failures.
-- `deadline`: the Job failed with `DeadlineExceeded`, or it still runs
+- `deadline`: the Workflow failed with its deadline, or it still runs
   `CONST_ROADMAP_STAGE_JOB_OVERRUN_SECONDS` after the deadline of the check-out, and the round
   deletes it. The class is `timeout` when its pod ran, and `ci_infra` when its pod has no log,
   such as a pod that waited for its image or a node until the deadline.
-- `failed`: the Job failed by its pod failure policy or its backoff limit. The class comes from
-  the exit code in the message of the condition and the tail of the log of its pod.
-- `succeeded`: the Job completed and its check-in was lost. The item is free, with no failure.
+- `failed`: the container `main` of the Workflow exited with a code that is no success. The
+  class comes from that code and the tail of the log of its pod.
+- `succeeded`: the Workflow completed and its check-in was lost. The item is free, with no
+  failure.
 
 An end that fails gets the failure marks and waits for the wait of its class (`RETRY_AFTER`).
 Only a class of `SPLIT_CLASSES` counts toward `roadmap.stage.plan_defect_limit`: the end that
@@ -36,20 +42,22 @@ and the orphans, and writes the rejections (`steps/cleanup.py`, #5026). The roun
 resets of records that were written for another issue.
 
 **Submit.** The selection is the normal one (`read_stage_round`), with each item that a running
-stage Job works on left out, up to `roadmap.stage.jobs` less the stage Jobs that run in the
-cluster, for every repository: each Job gets its own `service.instance.id` equal to its Job name,
-and the 2026-11-19 owner decision holds the default at 1 until #6319 and #4563 (#6364). The count
-also stays inside the places that the model Jobs of the cluster leave free, less one for each
-fix-checks Job that waits suspended, so a fix goes first (`job_launcher.model_slots`, #5027). For each item that
-it takes, the round writes the check-out with the claim `owner/service` first, then creates the Job
-from CronJob `roadmap-stage`, named `RepoRef.unit_name` of the item and the hash of its body. A
-create that gets 409 finds the Job of the same item and body: the check-out names it. A Job of
-that name that ended is deleted first, so the item gets its new Job only when its failure wait
-allows it. A create that fails takes the check-out and the claim back.
+stage Workflow works on left out, up to `roadmap.stage.jobs` less the stage Workflows that run in
+the cluster, for every repository: each Workflow gets its own `service.instance.id` equal to its
+name, and the 2026-11-19 owner decision holds the default at 1 until #6319 and #4563 (#6364). The
+count also stays inside the places that the model Jobs of the cluster leave free, less one for each
+fix-checks Job that waits suspended, so a fix goes first (`job_launcher.model_slots`, #5027). For
+each item that it takes, the round writes the check-out with the claim `owner/service` first, then
+creates the Workflow of WorkflowTemplate `roadmap-stage` (`cluster_job.stage_workflow`), named
+`RepoRef.unit_name` of the item and the hash of its body. Its `spec` holds only the reference to
+the template and the arguments. A create that gets 409 finds the Workflow of the same item and
+body: the check-out names it. A Workflow of that name that ended is deleted first, so the item gets
+its new Workflow only when its failure wait allows it. A create that fails takes the check-out and
+the claim back. The deadline of the check-out is `CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS`.
 
 **Status and counts.** The round sets the Status of each item from the record and the plans
 (`status_sync.py`), counts the left-out items in `devops_cli_roadmap_stage_total`, and counts each
-Job in `devops_cli_service_stage_jobs_total` by `result` and `class`.
+unit in `devops_cli_service_stage_jobs_total` by `result` and `class`.
 """
 
 from __future__ import annotations
@@ -60,13 +68,14 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Final
+from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
 from devops_cli.config.constants import (
     CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES,
     CONST_ROADMAP_STAGE_FREE_EVICTIONS,
+    CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS,
     CONST_SERVICE_METRIC_STAGE_JOBS,
 )
 from devops_cli.config.settings import load_settings
@@ -77,12 +86,9 @@ from devops_cli.k8s.cluster_job import (
     ITEM_LABEL,
     OWNER_LABEL,
     REPO_LABEL,
-    STAGE_TEMPLATE,
-    stage_job_annotations,
-    stage_job_env,
-    stage_job_labels,
     stage_job_name,
     stage_jobs_selector,
+    stage_workflow,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapshot, JobState
 from devops_cli.lang import MESSAGES
@@ -159,8 +165,8 @@ class StageSubmitResult:
 
 
 def job_name_of(repo: str, item: Item) -> str:
-    """The name of the stage Job of `item`: the unit name of the item and the hash of its body,
-    so a second create for the same body gets 409."""
+    """The name of the stage Workflow of `item`: the unit name of the item and the hash of its
+    body, so a second create for the same body gets 409."""
     return stage_job_name(RepoRef(repo), item.number, plan_body_hash(item))
 
 
@@ -183,11 +189,11 @@ def _evictions(item: Item) -> Evictions:
 
 
 def _log_tail(api: ClusterJobs, name: str) -> str:
-    """The tail of the log of the pod of Job `name`, or empty when the API refuses it: a pod that
-    was evicted or never started has no log. A pod of the three containers (#6814) gives the log
-    of the container that runs, else of the one that ended it; a pod of the old template has one."""
+    """The tail of the log of the pod of Workflow `name`, or empty when the API refuses it: a pod
+    that was evicted or never started has no log. A pod of the three containers (#6814) gives the
+    log of the container that runs, else of the one that ended it."""
     try:
-        return api.log_tail(name, CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES)
+        return api.log_tail(name, CONST_ROADMAP_IMPLEMENT_JOB_LOG_LINES, workflow=True)
     except ClusterJobError:
         return ""
 
@@ -299,38 +305,9 @@ def _busy(running: Iterable[ClusterJob]) -> dict[int, str]:
     }
 
 
-def stage_deadline(cronjob: dict[str, Any], now: datetime) -> datetime:
-    """The time at which a stage Job that starts at `now` ends: the `activeDeadlineSeconds` of
-    CronJob `roadmap-stage` after `now`, in UTC. Raises ClusterJobError when the CronJob has no
-    valid `activeDeadlineSeconds`, so a template change that drops it is an error that the caller
-    handles, not a KeyError (#9493)."""
-    path = "spec.jobTemplate.spec.activeDeadlineSeconds"
-    try:
-        seconds = int(cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
-    except (KeyError, TypeError, ValueError) as error:
-        raise ClusterJobError(
-            MESSAGES.k8s.job_cronjob_field_missing.format(cronjob=STAGE_TEMPLATE.cronjob, path=path)
-        ) from error
-    return (now + timedelta(seconds=seconds)).astimezone(UTC)
-
-
-def stage_job_call(
-    repo: str, number: int, *, name: str, deadline: datetime, branch: str, source: Path | str
-) -> tuple[list[str], dict[str, Any]]:
-    """The args and the keyword arguments of `ClusterJobs.create` for the stage Job `name` of
-    item `number` of `repo`: the command of the Job, its template, the env, the labels and the
-    annotations. Pure: `_submit` and the probe of the Job creates both create the Job from it
-    (#9493)."""
-    ref = RepoRef(repo)
-    args = ["roadmap", "stage", "--repo", repo, "--job-item", str(number), "--confirm"]
-    options: dict[str, Any] = {
-        "template": STAGE_TEMPLATE,
-        "env": stage_job_env(ref, name, deadline),
-        "labels": stage_job_labels(ref, number),
-        "annotations": stage_job_annotations(branch, str(source)),
-        "name": name,
-    }
-    return args, options
+def stage_deadline_at(now: datetime) -> datetime:
+    """The deadline of a stage Workflow started at `now`, in UTC (#6594)."""
+    return (now + timedelta(seconds=CONST_ROADMAP_STAGE_JOB_DEADLINE_SECONDS)).astimezone(UTC)
 
 
 def _submit(
@@ -339,17 +316,17 @@ def _submit(
     repo: str,
     target: StageTarget,
     name: str,
-    cronjob: dict[str, Any],
     now: datetime,
     source: Path,
 ) -> str | None:
-    """Check the item of `target` out for the Job `name`, then create the Job. The check-out comes first: a
-    round that dies between the two leaves a check-out of a Job that does not exist, which the
-    next round recovers as `evicted`. `created`, `existed` for a create that got 409, or None, with
-    nothing written, when an agent or a person claimed the item since the read."""
+    """Check the item of `target` out for the Workflow `name`, then create the Workflow. The
+    check-out comes first: a round that dies between the two leaves a check-out of a Workflow that
+    does not exist, which the next round recovers as `evicted`. `created`, `existed` for a create
+    that got 409, or None, with nothing written, when an agent or a person claimed the item since
+    the read."""
     item = target.item
     ref = RepoRef(repo)
-    deadline = stage_deadline(cronjob, now)
+    deadline = stage_deadline_at(now)
     marks = {
         StageRecordKey.JOB: name,
         StageRecordKey.JOB_AT: now.astimezone(UTC).isoformat(),
@@ -358,11 +335,17 @@ def _submit(
     if not service_claim(store, item.number, marks):
         return None
     try:
-        args, options = stage_job_call(
-            repo, item.number, name=name, deadline=deadline, branch=target.branch, source=source
-        )
         with refusal_noted(ServiceRow.STAGE, ref):
-            api.create(args, cronjob=cronjob, **options)
+            api.create_workflow(
+                stage_workflow(
+                    ref,
+                    item.number,
+                    name,
+                    deadline=deadline,
+                    branch=target.branch,
+                    worktree=str(source),
+                )
+            )
     except ClusterJobExistsError:
         return "existed"
     except ClusterJobError:
@@ -392,8 +375,7 @@ def run_stage_round(
 ) -> StageSubmitResult:
     """One round of the `stage` row, as the module says, in the clone `source` of `repo`.
 
-    Raises ClusterJobError when the Kubernetes API refuses a call or CronJob `roadmap-stage` is
-    missing. Raises RoadmapStageError before any request when `repo` is empty: each counter of
+    Raises ClusterJobError when the Kubernetes API refuses a call. Raises RoadmapStageError before any request when `repo` is empty: each counter of
     the round has the label `repo`.
     """
     if not repo:
@@ -401,7 +383,7 @@ def run_stage_round(
     api = jobs or ClusterJobs()
     at = now or datetime.now(UTC)
     ref = RepoRef(repo)
-    listed = api.list_jobs(stage_jobs_selector())
+    listed = api.list_workflows(stage_jobs_selector())
     held = {job.name: job for job in listed if _of_repo(job, ref)}
     recovered: tuple[Recovered, ...] = ()
     deleted: list[str] = []
@@ -423,15 +405,14 @@ def run_stage_round(
     writer.begin(read.plan, {target.item.number for target in read.selected})
     created: list[str] = []
     existed: list[str] = []
-    cronjob = api.cronjob(STAGE_TEMPLATE) if read.selected else {}
     for target in read.selected:
         name = job_name_of(repo, target.item)
         old = held.get(name)
         try:
             if old is not None and old.state is not JobState.RUNNING and name not in deleted:
-                api.delete_job(name)
+                api.delete_workflow(name)
                 deleted.append(name)
-            result = _submit(store, api, repo, target, name, cronjob, at, Path(source))
+            result = _submit(store, api, repo, target, name, at, Path(source))
         except GitHubNotAnIssueError as gone:
             gone.require_issue(target.item.number)
             continue
@@ -461,6 +442,5 @@ __all__ = [
     "job_name_of",
     "recover_stage_checkout",
     "run_stage_round",
-    "stage_deadline",
-    "stage_job_call",
+    "stage_deadline_at",
 ]

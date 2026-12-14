@@ -16,7 +16,6 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "cronjob.yaml",
     "cronjob-research-sweep.yaml",
     "cronjob-runner.yaml",
-    "cronjob-stage.yaml",
     "mcp-server/deployment.yaml",
     "workflowtemplate-grade-check.yaml",
     "workflowtemplate-infra-drift.yaml",
@@ -27,6 +26,7 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
     "workflowtemplate-roadmap-resolve.yaml",
     "workflowtemplate-roadmap-split.yaml",
     "workflowtemplate-roadmap-usage-errors.yaml",
+    "workflowtemplate-stage.yaml",
 )
 
 
@@ -45,6 +45,7 @@ def _containers_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
             container = template.get("container")
             if isinstance(container, dict):
                 found.append(container)
+            found.extend(c for c in template.get("initContainers", []) if isinstance(c, dict))
         return found
     return []
 

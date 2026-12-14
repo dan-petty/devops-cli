@@ -12,10 +12,10 @@ API server runs its admission and makes no Job and no pod, and the probe claims 
 
 Each body comes from the builder that the real create calls, with inputs that only the probe uses:
 `job_launcher.runner_job` and the unit builders of the rows for the six runner kinds, and
-`stage_submit.stage_job_call` for the stage kind. So a change of a real Job changes its probe, and
-no copy of a Job or of a CEL rule drifts. The name of a probe keeps the prefix of its kind, because
-the policy picks the rules of a stage Job by the name `devops-cli-stage-`, and no real Job has it.
-The probe does not call `launch`, which stops while a Service maintenance pause is active.
+`cluster_job.stage_workflow` for the stage kind (#6594). So a change of a real Job or Workflow
+changes its probe, and no copy of a manifest or of a CEL rule drifts. The name of a probe keeps the
+prefix of its kind, and no real Job or Workflow has it. The probe does not call `launch`, which
+stops while a Service maintenance pause is active.
 
 The create sets the gauge `devops_cli_service_job_create_refused{row, repo}` (`refusal_noted`):
 1 when the API refuses it with 403 or 422, and 0 when it accepts it. A dry-run create of a name
@@ -23,10 +23,9 @@ that exists gets 409 and no admission decision, so it is no refusal. A request t
 another reason (a missing CronJob, a 500, no answer) fails its kind only: the probe logs it at
 ERROR, sends the other kinds, and raises at the end. A kind has a probe only when
 a repository serves it: the first repository of `service.repos` for the five repository rows, and
-the first of `infra.repos` for `infra-plan` and `infra-apply`. The round reads each CronJob once
-(`_RoundCronJobs`): 2 reads and 7 creates, and a failed read fails the kinds of that CronJob only.
-The stage rules pin the repository of the token to the repository of `--repo` only, so one
-repository for each kind is enough.
+the first of `infra.repos` for `infra-plan` and `infra-apply`. The round reads CronJob
+`devops-cli-runner` once (`_RoundCronJobs`): 1 CronJob read and 7 creates (1 stage Workflow and
+6 runner Jobs), and a failed read fails the runner kinds only.
 """
 
 from __future__ import annotations
@@ -48,16 +47,16 @@ from devops_cli.exceptions.k8s import (
 from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     RUNNER_TEMPLATE,
-    STAGE_TEMPLATE,
     JobTemplate,
     repository_label,
+    stage_workflow,
 )
 from devops_cli.k8s.cluster_job_api import ClusterJobs
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.fix_checks_row import FixConflictDue, FixDue, fix_conflict_unit, fix_unit
 from devops_cli.roadmap.implement.implement_submit import implement_unit
 from devops_cli.roadmap.job_launcher import RunnerUnit, dry_run, refusal_noted
-from devops_cli.roadmap.stage.stage_submit import stage_deadline, stage_job_call
+from devops_cli.roadmap.stage.stage_submit import stage_deadline_at
 from devops_cli.roadmap.steps.docs_audit import docs_audit_unit
 from devops_cli.roadmap.steps.infra_apply import infra_apply_unit
 from devops_cli.roadmap.steps.infra_plan import infra_plan_unit
@@ -163,22 +162,20 @@ class _RoundCronJobs:
         return cronjob
 
 
-def _send_stage(api: ClusterJobs, cronjobs: _RoundCronJobs, repo: str, now: datetime) -> str:
-    """The dry-run create of the stage Job of the probe of `repo`, from CronJob `roadmap-stage`.
-    The read of the CronJob is part of this send, so a missing CronJob fails the stage kind only."""
-    cronjob = cronjobs.get(STAGE_TEMPLATE)
+def _send_stage(api: ClusterJobs, repo: str, now: datetime) -> str:
+    """The dry-run create of the stage Workflow of the probe of `repo` (#6594, #9493)."""
     ref = RepoRef(repo)
     name = ref.unit_name(ServiceRow.STAGE, PROBE_KEY, PROBE_NUMBER)
-    args, options = stage_job_call(
-        repo,
+    workflow = stage_workflow(
+        ref,
         PROBE_NUMBER,
-        name=name,
-        deadline=stage_deadline(cronjob, now),
+        name,
+        deadline=stage_deadline_at(now),
         branch=PROBE_KEY,
-        source=PROBE_KEY,
+        worktree=PROBE_KEY,
     )
     with refusal_noted(ServiceRow.STAGE, ref):
-        return api.create(args, cronjob=cronjob, dry_run=True, **options)
+        return api.create_workflow(workflow, dry_run=True)
 
 
 def _send_runner(api: ClusterJobs, cronjobs: _RoundCronJobs, unit: RunnerUnit) -> str:
@@ -210,9 +207,7 @@ def run_job_probe(
     sends: list[tuple[ServiceRow, str, Callable[[], str]]] = []
     if active.service.repos:
         stage_repo = active.service.repos[0]
-        sends.append(
-            (ServiceRow.STAGE, stage_repo, partial(_send_stage, api, cronjobs, stage_repo, moment))
-        )
+        sends.append((ServiceRow.STAGE, stage_repo, partial(_send_stage, api, stage_repo, moment)))
     sends.extend(
         (row, unit.repo.key, partial(_send_runner, api, cronjobs, unit))
         for row, unit in units.items()

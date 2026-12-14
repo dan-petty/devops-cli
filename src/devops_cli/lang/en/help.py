@@ -416,21 +416,15 @@ class K8sCommandHelp:
         "with only its arguments changed, follow its log and exit with its exit code."
     )
     run_job_template: str = (
-        "The CronJob whose template makes the Job: default is CronJob devops-cli, runner is "
+        "The CronJob whose template makes the Job: default is CronJob devops-cli, and runner is "
         "CronJob devops-cli-runner, the pod of the implement job (it sets "
-        "roadmap.implement.in_runner), and stage is CronJob roadmap-stage, the pod of the stage "
-        "job of one item."
+        "roadmap.implement.in_runner)."
     )
     run_job_repo: str = (
-        "owner/name of the one repository the runner Job or the stage Job may use. The Job's "
-        "GitHub token names only that repository. Required with --template runner and --template "
-        "stage, and used with no other template. The Job carries labels of the repository, and "
-        "the command creates no Job while another Job with the same labels has not ended."
-    )
-    run_job_item: str = (
-        "The issue number of a stage Job: the label roadmap.devops-cli/item of the Job. Required "
-        "with --template stage, and used with no other template. Pass the same number to "
-        "`roadmap stage --job-item`."
+        "owner/name of the one repository the runner Job may use. The Job's GitHub token names "
+        "only that repository. Required with --template runner, and used with no other template. "
+        "The Job carries a label of the repository, and the command creates no Job while another "
+        "Job with the same label has not ended."
     )
     run_job_args: str = "The devops arguments the Job runs, after `--`."
     run_job_wait: str = (

@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from devops_cli.k8s.cluster_job import PLANNER_TEMPLATE, RUNNER_TEMPLATE, STAGE_TEMPLATE, build_job
+from devops_cli.k8s.cluster_job import PLANNER_TEMPLATE, RUNNER_TEMPLATE, build_job
 from tests.support.paths import REPO_ROOT
 
 K8S_DEVOPS = REPO_ROOT / "k8s" / "devops"
@@ -47,7 +47,6 @@ def test_priority_classes_order_and_batch_preemption_policy() -> None:
 def test_workloads_declare_expected_priority_classes_and_build_job_preserves_batch() -> None:
     for rel_path, template in (
         ("cronjob-runner.yaml", RUNNER_TEMPLATE),
-        ("cronjob-stage.yaml", STAGE_TEMPLATE),
         ("roadmap-service/cronjob-planner-run.yaml", PLANNER_TEMPLATE),
     ):
         cronjob = _load_yaml(rel_path)
@@ -109,7 +108,6 @@ def test_admission_policy_refuses_workflow_pod_label_and_templates_omit_it() -> 
 
     for rel_path in (
         "cronjob-runner.yaml",
-        "cronjob-stage.yaml",
         "roadmap-service/cronjob-planner-run.yaml",
     ):
         cronjob = _load_yaml(rel_path)

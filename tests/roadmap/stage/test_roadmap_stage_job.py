@@ -7,14 +7,12 @@ real on a clone with an `origin`, GitHub and the Kubernetes API are faked at the
 
 from __future__ import annotations
 
-import copy
 import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import yaml
 
 from devops_cli.exceptions import GitOperationError
 from devops_cli.roadmap import run
@@ -24,7 +22,6 @@ from devops_cli.roadmap.stores.store import ItemField
 from devops_cli.telemetry.instruments import ROADMAP_STAGE_TOTAL
 from tests.support.fakes.github import github_json
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
-from tests.support.paths import REPO_ROOT
 from tests.support.roadmap_implement import merge_plan
 from tests.support.roadmap_stage import (
     STAGE_REPO,
@@ -44,8 +41,7 @@ pytestmark = pytest.mark.usefixtures("keyring_store")
 
 STAGE_ROW = next(row for row in NO_MODEL_ROWS if row.name == "stage")
 OPENED = github_json({"number": 5, "html_url": "https://example.com/pull/5"}, status=201)
-CRONJOBS = ("batch", "v1", "cronjobs")
-JOBS = ("batch", "v1", "jobs")
+WORKFLOWS = ("argoproj.io", "v1alpha1", "workflows")
 
 
 @pytest.fixture
@@ -62,9 +58,7 @@ def valid_openspec(openspec_fake: OpenSpecFake) -> OpenSpecFake:
 
 @pytest.fixture
 def kube(cluster: FakeCluster) -> FakeCluster:
-    """The fake cluster with CronJob roadmap-stage of the committed manifest."""
-    manifest = yaml.safe_load((REPO_ROOT / "k8s/devops/cronjob-stage.yaml").read_text("utf-8"))
-    cluster.custom_objects.objects[CRONJOBS] = [copy.deepcopy(manifest)]
+    """The fake cluster: the stage unit is a Workflow, so no template is read."""
     return cluster
 
 
@@ -74,10 +68,10 @@ def _round(store: InMemoryRoadmapStore, repo: StageRepo) -> JobOutcome:
 
 
 def _job_items(kube: FakeCluster) -> list[str]:
-    """The item of each stage Job that the rounds created."""
+    """The item of each stage Workflow that the rounds created."""
     return [
         job["metadata"]["labels"]["roadmap.devops-cli/item"]
-        for job in kube.custom_objects.objects.get(JOBS, [])
+        for job in kube.custom_objects.objects.get(WORKFLOWS, [])
     ]
 
 

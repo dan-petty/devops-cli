@@ -4,12 +4,11 @@
 pod fails the namespace's `restricted` Pod Security or drifts from git, so this command builds
 the Job from a CronJob's template with only the args, name and label changed. `--template`
 chooses the CronJob: `default` is CronJob devops-cli, `runner` is CronJob devops-cli-runner, the
-template of the implement job's runner (#2667), and `stage` is CronJob roadmap-stage, the template
-of the stage Job of one item (#5483). A runner Job carries the label of its repository, and none
-is created while another of that repository has not ended (#2913). A stage Job carries the labels
-of its repository and its item (ADR 0022), names itself and the end of its deadline in its
-environment, and none is created while another of the item has not ended. `start_job` is the body
-of the command; `devops roadmap implement --item` calls it too.
+template of the implement job's runner (#2667). A runner Job carries the label of its repository,
+and none is created while another of that repository has not ended (#2913). The stage unit of an
+item is an Argo Workflow of WorkflowTemplate `roadmap-stage`, not a Job (#6594), so this command
+has no template for it. `start_job` is the body of the command; `devops roadmap implement --item`
+calls it too.
 
 The command makes every call through the Kubernetes client (`ClusterJobs`, #8507), so it needs no
 kubectl on PATH. The start wait, the container wait and the exit code read use `core.polling.poll`.
@@ -24,7 +23,6 @@ import contextlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import typer
@@ -48,7 +46,6 @@ from devops_cli.github.repo_ref import RepoRef, ServiceRow
 from devops_cli.k8s.cluster_job import (
     COMPONENT_LABEL,
     DEFAULT_TEMPLATE,
-    ITEM_LABEL,
     JOB_NAME_LABEL,
     JOB_NAME_LABEL_VALUE,
     JOB_NAMESPACE,
@@ -60,7 +57,6 @@ from devops_cli.k8s.cluster_job import (
     REPO_LABEL,
     REPOSITORY_ANNOTATION,
     RUNNER_TEMPLATE,
-    STAGE_TEMPLATE,
     JobTemplate,
     TemplateName,
     job_name,
@@ -68,8 +64,6 @@ from devops_cli.k8s.cluster_job import (
     phase_containers,
     repository_label,
     runner_job_name,
-    stage_job_env,
-    stage_job_labels,
 )
 from devops_cli.k8s.cluster_job_api import (
     ClusterJobs,
@@ -95,16 +89,10 @@ _PHASE_CONTAINERS = (
 )
 
 
-def _name_placeholder(template: JobTemplate, item: int | None = None) -> str:
+def _name_placeholder(template: JobTemplate) -> str:
     """Where a dry run shows the Job's name, which a run chooses when it creates the Job."""
-    if template == STAGE_TEMPLATE:
-        return "<devops-cli-stage-name-item-xxxxxx>"
     if template == RUNNER_TEMPLATE:
-        return (
-            "<devops-cli-implement-name-item-xxxxxx>"
-            if item is not None
-            else "<devops-cli-implement-name-xxxxxx>"
-        )
+        return "<devops-cli-implement-name-xxxxxx>"
     return f"<{template.cronjob}-yyyymmdd-hhmmss-xxxx>"
 
 
@@ -122,37 +110,19 @@ class JobRun:
     dry_run: bool = False
 
 
-def _repo_labels(
-    repo: str | None, template: JobTemplate = DEFAULT_TEMPLATE, item: int | None = None
-) -> dict[str, str]:
-    """The labels of the runner Job of `repo`, or of the stage Job of `item`: the ones the
-    Service lists its Jobs by."""
+def _repo_labels(repo: str | None) -> dict[str, str]:
+    """The label of the runner Job of `repo`: the one the Service lists its Jobs by."""
     if repo is None:
         return {}
-    if template == STAGE_TEMPLATE and item is not None:
-        return stage_job_labels(RepoRef(repo), item)
     return {CONST_ROADMAP_IMPLEMENT_JOB_LABEL: repository_label(repo)}
 
 
-def _new_name(template: JobTemplate, repo: str | None, item: int | None) -> str:
-    """The name of a new Job: `RepoRef.adhoc_name` for a stage or runner Job that a person starts,
-    so the name starts with the prefix of the row (ADR 0022), else `job_name`."""
-    if template == STAGE_TEMPLATE and repo is not None and item is not None:
-        return RepoRef(repo).adhoc_name(ServiceRow.STAGE.value, item)
+def _new_name(template: JobTemplate, repo: str | None) -> str:
+    """The name of a new Job: `RepoRef.adhoc_name` for a runner Job that a person starts, so the
+    name starts with the prefix of the row (ADR 0022), else `job_name`."""
     if template == RUNNER_TEMPLATE and repo is not None:
-        return runner_job_name(RepoRef(repo), item)
+        return runner_job_name(RepoRef(repo))
     return job_name(template=template)
-
-
-def _job_env(
-    template: JobTemplate, repo: str | None, name: str, cronjob: Mapping[str, Any]
-) -> dict[str, str]:
-    """Per-Job environment values: its unique `service.instance.id` (#8463), plus the repository,
-    Job name, and template deadline when running the stage template (#5483)."""
-    if template == STAGE_TEMPLATE and repo is not None:
-        seconds = cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
-        return stage_job_env(RepoRef(repo), name, datetime.now(UTC) + timedelta(seconds=seconds))
-    return otel_instance_env(name)
 
 
 def _selector(labels: Mapping[str, str]) -> str:
@@ -219,7 +189,7 @@ def _followed(cronjob: Mapping[str, Any], template: JobTemplate) -> tuple[str, .
 
 
 def _deadline(cronjob: Mapping[str, Any]) -> float:
-    """The `activeDeadlineSeconds` of the CronJob's Job, as `_stage_env` reads it."""
+    """The `activeDeadlineSeconds` of the CronJob's Job."""
     seconds = cronjob["spec"]["jobTemplate"]["spec"].get("activeDeadlineSeconds")
     return float(seconds) if seconds else _DEFAULT_DEADLINE_SECONDS
 
@@ -293,7 +263,6 @@ def _job_preview(
     env: Mapping[str, str] | None = None,
     labels: Mapping[str, str] | None = None,
     repo: str | None = None,
-    item: int | None = None,
     phases: Sequence[str] = (),
 ) -> str:
     """The Job a run creates, with what it copies from the CronJob as placeholders, and the
@@ -305,25 +274,18 @@ def _job_preview(
         repo_ref = RepoRef(repo)
         extra_labels[OWNER_LABEL] = repo_ref.owner_label
         extra_labels[REPO_LABEL] = repo_ref.repo_label
-        if item is not None:
-            extra_labels[ITEM_LABEL] = str(item)
         if template == RUNNER_TEMPLATE:
             extra_labels[CONST_ROADMAP_IMPLEMENT_JOB_LABEL] = repo_ref.id
         extra_annotations[REPOSITORY_ANNOTATION] = repo_ref.key
 
-    row = (
-        ServiceRow.IMPLEMENT.value
-        if template == RUNNER_TEMPLATE
-        else (ServiceRow.STAGE.value if template == STAGE_TEMPLATE else None)
-    )
-    if row:
-        extra_labels[COMPONENT_LABEL] = f"roadmap-{row}"
+    if template == RUNNER_TEMPLATE:
+        extra_labels[COMPONENT_LABEL] = f"roadmap-{ServiceRow.IMPLEMENT.value}"
         extra_labels[PART_OF_LABEL] = PART_OF_LABEL_VALUE
         extra_labels[MANAGED_BY_LABEL] = MANAGED_BY_LABEL_VALUE
 
     own = {JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE, **extra_labels, **(labels or {})}
     metadata: dict[str, Any] = {
-        "name": _name_placeholder(template, item),
+        "name": _name_placeholder(template),
         "namespace": JOB_NAMESPACE,
         "labels": {"...": copied, **own},
     }
@@ -365,11 +327,10 @@ def dry_run_job(
     env: Mapping[str, str] | None = None,
     labels: Mapping[str, str] | None = None,
     repo: str | None = None,
-    item: int | None = None,
 ) -> JobRun:
     """The API calls a run would make, in order, making none: not even the CronJob is read."""
-    name = _name_placeholder(template, item)
-    repo_labels = _repo_labels(repo, template, item)
+    name = _name_placeholder(template)
+    repo_labels = _repo_labels(repo)
     job_labels = {**repo_labels, **(labels or {})}
 
     requests = [
@@ -394,9 +355,7 @@ def dry_run_job(
             "POST",
             f"job {JOB_NAMESPACE}/{name}",
             context,
-            stdin=_job_preview(
-                args, template, env, job_labels, repo=repo, item=item, phases=phases
-            ),
+            stdin=_job_preview(args, template, env, job_labels, repo=repo, phases=phases),
             condition=f"CronJob {JOB_NAMESPACE}/{template.cronjob} exists",
         )
     )
@@ -443,28 +402,26 @@ def execute_job(
     env: Mapping[str, str] | None = None,
     labels: Mapping[str, str] | None = None,
     repo: str | None = None,
-    item: int | None = None,
 ) -> JobRun:
     """Create the Job from the CronJob's template and, with `wait`, follow it to its exit code.
     With `repo`, a runner Job's repository, the Job and its pod carry the label that the Service
     lists its Jobs by, and no Job is created while a Job with that label has not ended: a
-    repository has one runner Job at a time, whoever starts it. A stage Job of `item` carries the
-    labels of its repository and its item, so an item has one stage Job at a time. `labels` are
-    further labels of the Job and of its pod, such as the `browser-client` label of the browser
-    check (#8122), and they take no part in the running-Job guard.
+    repository has one runner Job at a time, whoever starts it. `labels` are further labels of
+    the Job and of its pod, such as the `browser-client` label of the browser check (#8122), and
+    they take no part in the running-Job guard.
 
     Raises ClusterJobError when the CronJob is missing, a Job of the repository has not ended, a
     call of the Kubernetes API fails, or the stream of the log breaks.
     """
     jobs = ClusterJobs(context=context)
     cronjob = jobs.cronjob(template)
-    repo_labels = _repo_labels(repo, template, item)
+    repo_labels = _repo_labels(repo)
     if repo_labels and (running := _running_jobs(jobs, repo_labels)):
         raise ClusterJobError(
             MESSAGES.k8s.job_runner_running.format(repo=repo, names=", ".join(running))
         )
-    name = _new_name(template, repo, item)
-    env = {**(env or {}), **_job_env(template, repo, name, cronjob)}
+    name = _new_name(template, repo)
+    env = {**(env or {}), **otel_instance_env(name)}
     jobs.create(
         list(args),
         template=template,
@@ -473,7 +430,6 @@ def execute_job(
         name=name,
         cronjob=cronjob,
         repo=repo,
-        item=item,
     )
     if not wait:
         return JobRun(name)
@@ -501,24 +457,14 @@ def _refused(message: str) -> typer.Exit:
     return typer.Exit(1)
 
 
-def _runner_env(
-    template: TemplateName, repo: str | None, item: int | None = None
-) -> dict[str, str] | None:
+def _runner_env(template: TemplateName, repo: str | None) -> dict[str, str] | None:
     """The environment a runner Job gets so that its GitHub token names one repository: the
     variable of `service.github_app.token_repository`, as the Service sets it on its Jobs. The
     Job refuses to run without it (#2667), so a runner Job with no `--repo` is refused here, before
-    any request. A stage Job needs `--repo` and `--item`, and gets its environment when the Job is
-    made (`_stage_env`). Raises `typer.Exit` after it prints why."""
-    if item is not None and template is not TemplateName.STAGE:
-        raise _refused(MESSAGES.k8s.job_item_needs_stage)
+    any request. Raises `typer.Exit` after it prints why."""
     if template is TemplateName.DEFAULT:
         if repo is not None:
             raise _refused(MESSAGES.k8s.job_repo_needs_runner)
-        return None
-    if template is TemplateName.STAGE:
-        if repo is None or item is None:
-            raise _refused(MESSAGES.k8s.job_stage_needs_item)
-        check_repo(repo)
         return None
     if repo is None:
         raise _refused(MESSAGES.k8s.job_runner_needs_repo)
@@ -536,13 +482,12 @@ def start_job(
     start_timeout: float,
     dry_run: bool,
     before: Sequence[PlannedRequest] = (),
-    item: int | None = None,
 ) -> None:
     """Make the Job of `devops k8s run-job` and follow it, or print the requests of a dry run.
     `devops roadmap implement` calls this too, so the two commands make the same Job. `before` are
     the requests the caller makes first, shown in front of the plan of a dry run. Raises
     `typer.Exit`: with the exit code of the container, or 1 when the Job could not run."""
-    env = _runner_env(template, repo, item)
+    env = _runner_env(template, repo)
     effective_context = runtime.resolve_effective_context(context)
     if effective_context:
         runtime._validate_kubeconfig_context_name(effective_context, "context")
@@ -555,7 +500,6 @@ def start_job(
             template=template.template,
             env=env,
             repo=repo,
-            item=item,
         )
         render_request_plan(
             MESSAGES.k8s.job_dry_run_heading,
@@ -572,7 +516,6 @@ def start_job(
             template=template.template,
             env=env,
             repo=repo,
-            item=item,
         )
     except ClusterJobError as exc:
         print_error(str(exc), prefix=False, safe=True)
@@ -593,7 +536,6 @@ def run_job(
         TemplateName, typer.Option("--template", help=HELP.k8s.run_job_template)
     ] = TemplateName.DEFAULT,
     repo: Annotated[str | None, typer.Option("--repo", help=HELP.k8s.run_job_repo)] = None,
-    item: Annotated[int | None, typer.Option("--item", min=1, help=HELP.k8s.run_job_item)] = None,
     wait: Annotated[bool, typer.Option("--wait/--no-wait", help=HELP.k8s.run_job_wait)] = True,
     start_timeout: Annotated[
         float, typer.Option("--start-timeout", min=0, help=HELP.k8s.run_job_start_timeout)
@@ -609,5 +551,4 @@ def run_job(
         wait=wait,
         start_timeout=start_timeout,
         dry_run=dry_run,
-        item=item,
     )
