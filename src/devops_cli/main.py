@@ -257,6 +257,7 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         # A module can read the working directory when it loads, so the check comes first (#2531).
         require_working_directory()
 
+    start_time = time.perf_counter()
     module = import_module(module_path)
     module_app = module.app
     command = typer.main.get_command(module_app)
@@ -294,7 +295,6 @@ def _delegate(module_path: str, command_name: str, args: list[str]) -> None:
         if _runs_a_review(command_name, args)
         else contextlib.nullcontext()
     )
-    start_time = time.perf_counter()
     # The span holds the number of arguments and no argument value: an argument can be a
     # credential (`devops config set <key> <value>`), and the span goes to the trace backend.
     # OpenTelemetry gives `process.command_args` as Opt-In for this reason (#1996).
