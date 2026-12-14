@@ -6,6 +6,7 @@ import json
 import logging
 import shutil
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,12 @@ from devops_cli.core.paths import is_forbidden_system_path, safe_resolve_subpath
 from devops_cli.core.repo import resolve_data_path
 from devops_cli.exceptions import (
     ConfigurationError,
+    DevOpsCLIError,
     GitOperationError,
 )
 from devops_cli.exceptions.ai import RagIngestError
 from devops_cli.exceptions.git import GitHubRateLimitError, GitHubUnreadError
+from devops_cli.github.pr_threads import graphql_args
 from devops_cli.telemetry.instruments import (
     RAG_INGEST_LAST_SUCCESS_TIMESTAMP,
     RAG_INGEST_RUNS_TOTAL,
@@ -94,6 +97,60 @@ def read_repo_visibility(repo: str, gh_runner: Any) -> str:
     except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         logger.debug("Failed to parse GitHub repo payload for %s: %s", repo, exc)
     return "private"
+
+
+def _build_visibility_batch_query(
+    owner: str, repos: Sequence[str]
+) -> tuple[str, dict[str, Any], list[tuple[str, str]]]:
+    """Build one GraphQL query with one `isPrivate` alias per repository of `owner` (#9224)."""
+    var_decls = ["$owner: String!"]
+    fields: list[str] = []
+    variables: dict[str, Any] = {"owner": owner}
+    aliases: list[tuple[str, str]] = []
+    for idx, repo in enumerate(repos):
+        name = repo.split("/", 1)[1]
+        alias = f"r{idx}"
+        var = f"n{idx}"
+        var_decls.append(f"${var}: String!")
+        fields.append(f"{alias}: repository(owner: $owner, name: ${var}) {{ isPrivate }}")
+        variables[var] = name
+        aliases.append((alias, repo))
+    query = f"query({', '.join(var_decls)}) {{ {' '.join(fields)} }}"
+    return query, variables, aliases
+
+
+def read_owner_visibilities(owner: str, repos: Sequence[str], gh_runner: Any) -> dict[str, str]:
+    """Read visibility of every repository of `owner` in one GraphQL call, failing closed to
+    `private` on any request error, parse error, or missing entry (#9224)."""
+    defaults = dict.fromkeys(repos, "private")
+    if not repos:
+        return defaults
+    query, variables, aliases = _build_visibility_batch_query(owner, repos)
+    cmd = [CONST_GH_CLI, *graphql_args(query, variables)]
+    try:
+        res = gh_runner(cmd, check=False, quiet=True)
+    except (DevOpsCLIError, OSError, RuntimeError, ValueError) as exc:
+        logger.debug("Batched visibility GraphQL call failed for owner %s: %s", owner, exc)
+        return defaults
+    if getattr(res, "returncode", 1) != 0:
+        return defaults
+    try:
+        stdout_text = res.stdout if isinstance(res.stdout, str) else ""
+        payload = json.loads(stdout_text or "{}")
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        logger.debug("Failed to parse GraphQL visibility payload for owner %s: %s", owner, exc)
+        return defaults
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        return defaults
+    result: dict[str, str] = {}
+    for alias, repo in aliases:
+        entry = data.get(alias)
+        if isinstance(entry, dict) and entry.get("isPrivate") is False:
+            result[repo] = "public"
+        else:
+            result[repo] = "private"
+    return result
 
 
 def _parse_ls_remote(output: str) -> tuple[str, str]:
@@ -194,13 +251,14 @@ def ingest_repository(
     gh_runner: Any = None,
     indexer: WorkspaceIndexer | None = None,
     settings: Settings | None = None,
+    visibility: str | None = None,
 ) -> IngestResult:
     """Execute ingestion pass for one repository."""
     if git_runner is None:
         from devops_cli.core.process import run_subprocess
 
         git_runner = run_subprocess
-    if gh_runner is None:
+    if visibility is None and gh_runner is None:
         from devops_cli.github.rate_limiter import run_gh
 
         gh_runner = run_gh
@@ -224,9 +282,11 @@ def ingest_repository(
     )
 
     state = repo_indexer.read_project_state(repo)
-    visibility = read_repo_visibility(repo, gh_runner)
-    if state and state.get("visibility") != visibility:
-        update_points_visibility(repo_indexer, repo, visibility)
+    resolved_visibility = (
+        visibility if visibility is not None else read_repo_visibility(repo, gh_runner)
+    )
+    if state and state.get("visibility") != resolved_visibility:
+        update_points_visibility(repo_indexer, repo, resolved_visibility)
 
     url = remote_url or f"https://github.com/{repo}.git"
     ls_res = git_runner(
@@ -237,14 +297,24 @@ def ingest_repository(
 
     if not head:
         return IngestResult(
-            repo=repo, head="", branch=branch, visibility=visibility, success=True, skipped=True
+            repo=repo,
+            head="",
+            branch=branch,
+            visibility=resolved_visibility,
+            success=True,
+            skipped=True,
         )
 
     recorded_head = state.get("head")
     intact = repo_indexer.points_intact(repo)
     if recorded_head == head and intact:
         return IngestResult(
-            repo=repo, head=head, branch=branch, visibility=visibility, success=True, skipped=True
+            repo=repo,
+            head=head,
+            branch=branch,
+            visibility=resolved_visibility,
+            success=True,
+            skipped=True,
         )
 
     _sync_shallow_checkout(tree_dir, url, branch, git_runner)
@@ -253,12 +323,14 @@ def ingest_repository(
         tree_dir,
         project=repo,
         force=(not intact),
-        visibility=visibility,
+        visibility=resolved_visibility,
         commit=head,
     )
 
-    repo_indexer.write_project_state(repo, head=head, branch=branch, visibility=visibility)
-    return IngestResult(repo=repo, head=head, branch=branch, visibility=visibility, success=True)
+    repo_indexer.write_project_state(repo, head=head, branch=branch, visibility=resolved_visibility)
+    return IngestResult(
+        repo=repo, head=head, branch=branch, visibility=resolved_visibility, success=True
+    )
 
 
 def _validate_target_repos(
@@ -343,6 +415,19 @@ def run_ingest_pass(
     failures: list[str] = []
     all_transient = True
 
+    resolved_gh_runner = gh_runner
+    if resolved_gh_runner is None:
+        from devops_cli.github.rate_limiter import run_gh
+
+        resolved_gh_runner = run_gh
+
+    repos_by_owner: dict[str, list[str]] = {}
+    for target in targets:
+        parts = target.split("/")
+        if len(parts) == 2 and parts[0] and parts[1]:
+            repos_by_owner.setdefault(parts[0], []).append(target)
+    owner_visibilities: dict[str, dict[str, str]] = {}
+
     for repo in targets:
         remote_url = remote_urls.get(repo) if remote_urls else None
         # The scope lets a GitHub App with several owners pick the installation of this repo.
@@ -351,14 +436,25 @@ def run_ingest_pass(
             trace_span("ai.rag.ingest", attributes={"rag.repo": repo, "repo": repo}),
         ):
             try:
+                owner = repo.split("/")[0] if "/" in repo else ""
+                if owner in repos_by_owner and owner not in owner_visibilities:
+                    owner_visibilities[owner] = read_owner_visibilities(
+                        owner, repos_by_owner[owner], resolved_gh_runner
+                    )
+                repo_visibility = (
+                    owner_visibilities[owner][repo]
+                    if owner in owner_visibilities and repo in owner_visibilities[owner]
+                    else None
+                )
                 res = ingest_repository(
                     repo,
                     data_dir=rag_dir,
                     remote_url=remote_url,
                     git_runner=git_runner,
-                    gh_runner=gh_runner,
+                    gh_runner=resolved_gh_runner,
                     indexer=indexer,
                     settings=settings,
+                    visibility=repo_visibility,
                 )
                 results.append(res)
                 now_ts = time.time()
