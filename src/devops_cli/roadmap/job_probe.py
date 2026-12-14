@@ -56,6 +56,7 @@ from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.fix_checks_row import FixConflictDue, FixDue, fix_conflict_unit, fix_unit
 from devops_cli.roadmap.implement.implement_submit import implement_unit
 from devops_cli.roadmap.job_launcher import RunnerUnit, dry_run, refusal_noted
+from devops_cli.roadmap.review_row import ReviewDue, review_unit
 from devops_cli.roadmap.stage.stage_submit import stage_deadline_at
 from devops_cli.roadmap.steps.docs_audit import docs_audit_unit
 from devops_cli.roadmap.steps.infra_apply import infra_apply_unit
@@ -115,6 +116,14 @@ def probe_units(settings: Settings, now: datetime) -> dict[ServiceRow, RunnerUni
         )
         units[ServiceRow.FIX_CONFLICT] = fix_conflict_unit(
             repo, conflict, attempt=1, confirm=True, suspend=False, now=now
+        )
+        review = ReviewDue(pull=PROBE_NUMBER, head=PROBE_KEY, item=PROBE_NUMBER)
+        units[ServiceRow.REVIEW] = review_unit(
+            repo,
+            review,
+            confirm=True,
+            now=now,
+            name=ref.unit_name(ServiceRow.REVIEW, PROBE_KEY, PROBE_NUMBER),
         )
         units[ServiceRow.DOCS_AUDIT] = docs_audit_unit(repo, head=PROBE_KEY)
     if settings.infra.repos:
