@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from devops_cli.config.constants import CONST_GITHUB_GHOST_LOGIN
 from devops_cli.config.defaults import DEFAULT_GH_MAX_PAGINATED_PAGES
 from devops_cli.exceptions.git import GitHubOperationError
-from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, run_gh
 
 logger = logging.getLogger(__name__)
 
@@ -107,15 +107,10 @@ def _run_graphql_query(query: str, variables: dict[str, Any]) -> dict[str, Any]:
     return _run_graphql(graphql_args(query, variables))
 
 
-_QUERY_GET_REVIEW_THREADS = """
-query GetReviewThreads($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
-  rateLimit {
-    limit
-    remaining
-    cost
-    resetAt
-  }
-  repository(owner: $owner, name: $repo) {
+_QUERY_GET_REVIEW_THREADS = (
+    "query GetReviewThreads($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {\n"
+    f"  {GRAPHQL_RATE_LIMIT_SELECTION}\n"
+    """  repository(owner: $owner, name: $repo) {
     pullRequest(number: $pr) {
       reviewThreads(first: 50, after: $cursor) {
         pageInfo {
@@ -147,7 +142,8 @@ query GetReviewThreads($owner: String!, $repo: String!, $pr: Int!, $cursor: Stri
     }
   }
 }
-""".strip()
+"""
+).strip()
 
 _QUERY_GET_REVIEW_THREAD = """
 query GetReviewThread($threadId: ID!) {

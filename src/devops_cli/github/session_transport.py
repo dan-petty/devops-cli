@@ -48,6 +48,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import time
 import weakref
 from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import CancelledError
@@ -367,6 +368,7 @@ class SessionGitHubAPI(GitHubAPI):
                 self._pace, method, url, abandon_on_cancel=True
             )
             status: int | None = None
+            req_start: float | None = None
             try:
                 bearer = _OVERRIDE_BEARER_TOKEN.get()
                 scheme, lookup = (
@@ -374,6 +376,7 @@ class SessionGitHubAPI(GitHubAPI):
                 )
                 token = await anyio.to_thread.run_sync(lookup, abandon_on_cancel=True)
                 sent = {**headers, "authorization": f"{scheme} {token}"}
+                req_start = time.perf_counter()
                 answer = await super()._request(method, url, sent, body)
                 status = answer[0]
             except _LOST_CONNECTION as error:
@@ -385,7 +388,23 @@ class SessionGitHubAPI(GitHubAPI):
                 continue
             finally:
                 if labels is not None:
-                    count_request(resource, method.upper(), status, labels)
+                    method_upper = method.upper()
+                    count_request(resource, method_upper, status, labels)
+                    if req_start is not None:
+                        from devops_cli.telemetry.instruments import (
+                            GITHUB_SESSION_REQUEST_SECONDS,
+                            emit,
+                        )
+
+                        emit(
+                            GITHUB_SESSION_REQUEST_SECONDS,
+                            max(0.0, time.perf_counter() - req_start),
+                            {
+                                "resource": resource,
+                                "method": method_upper,
+                                "row": labels["row"],
+                            },
+                        )
             self._last_body_empty = (answer[2] == b"") and bool(answer[1].get("content-type"))
             await anyio.to_thread.run_sync(charge_response, answer[1], resource, self._identity.key)
             return answer

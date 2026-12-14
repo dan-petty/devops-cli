@@ -756,23 +756,25 @@ def _caused_by(cause: Exception) -> Exception:
 
 
 @pytest.mark.parametrize(
-    ("error", "counts"),
+    ("make_error", "counts"),
     [
-        pytest.param(_caused_by(_stopping()), False, id="the stop is the cause"),
-        pytest.param(ExceptionGroup("g", [_stopping(), _stopping()]), False, id="stops only"),
+        pytest.param(lambda: _caused_by(_stopping()), False, id="the stop is the cause"),
         pytest.param(
-            ExceptionGroup("g", [_stopping(), GitHubOperationError("read")]),
+            lambda: ExceptionGroup("g", [_stopping(), _stopping()]), False, id="stops only"
+        ),
+        pytest.param(
+            lambda: ExceptionGroup("g", [_stopping(), GitHubOperationError("read")]),
             True,
             id="a stop and a real failure",
         ),
-        pytest.param(_caused_by(GitHubOperationError("read")), True, id="a real cause"),
+        pytest.param(lambda: _caused_by(GitHubOperationError("read")), True, id="a real cause"),
     ],
 )
 def test_a_stop_in_the_cause_chain_or_in_a_group_is_a_stop_only_when_no_real_failure_is_with_it(
-    tmp_path: Path, error: Exception, counts: bool
+    tmp_path: Path, make_error: Callable[[], Exception], counts: bool
 ) -> None:
     """With a limit of 1, a failure that counts suspends the row at once."""
-    rounds = _Rounds(error, limit=1)
+    rounds = _Rounds(make_error(), limit=1)
     rounds.fail(tmp_path)
 
     rounds.poll(tmp_path)
@@ -1075,3 +1077,37 @@ def test_a_scoped_update_names_the_webhook_loop() -> None:
         _stop(manager)
 
     assert seen == [{"repo": REPO_A, "row": "webhook"}]
+
+
+def test_budget_wait_is_observed_in_request_windows_admit(
+    otlp: Any,
+) -> None:
+    """`RequestWindows.admit` observes admission duration in `devops_cli_service_budget_wait_seconds` (#9216)."""
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.telemetry.instruments import SERVICE_BUDGET_WAIT_SECONDS
+
+    client = valkey_client_on(FakeServer())
+    windows = RequestWindows(
+        client,
+        installation="42",
+        limits=RequestLimits(per_hour=500, content_per_minute=60, content_per_hour=400),
+    )
+
+    with request_scope(repo=REPO_A, row="watch"):
+        windows.admit()
+
+    points = [
+        (
+            {a["key"]: next(iter(a["value"].values())) for a in dp["attributes"]},
+            int(dp["count"]),
+            float(dp["sum"]),
+        )
+        for m in otlp.metrics
+        if m["name"] == SERVICE_BUDGET_WAIT_SECONDS.name
+        for dp in m["exponentialHistogram"]["dataPoints"]
+    ]
+    assert len(points) == 1
+    attrs, count, total = points[0]
+    assert attrs == {"row": "watch"}
+    assert count == 1
+    assert total > 0.0

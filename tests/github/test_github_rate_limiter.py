@@ -40,6 +40,7 @@ from devops_cli.github.rate_limiter import (
     run_gh,
 )
 from tests.support.fakes.clock import ClockFake
+from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.github_identity import faked_children, token_seen
 
@@ -2926,3 +2927,95 @@ def test_run_gh_reads_a_deleted_git_ref_at_the_exact_path_after_a_truncated_repl
 
     assert (result.returncode, result.stdout) == (0, "")
     assert _sent(process_fake) == [ref_delete, ref_read]
+
+
+def test_pace_wait_is_observed_including_zero_sleep(
+    tmp_path: Path,
+    clock: ClockFake,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`GitHubRateLimiter.acquire` observes pace sleeps (0 and non-zero) by resource and row (#9216)."""
+    from devops_cli.github.rate_limiter import GitHubRateLimiter
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.telemetry.instruments import GITHUB_PACE_WAIT_SECONDS
+
+    limiter = GitHubRateLimiter(
+        persist_path=tmp_path / "quota.json",
+        min_interval=0.0,
+        mutation_min_interval=0.0,
+    )
+    now = time.time()
+    limiter.update_quota("core", remaining=5000, limit=5000, reset_epoch=now + 3600)
+    monkeypatch.setattr(limiter, "calculate_delay", lambda _sub="core": 0.0)
+
+    with request_scope(repo="example/app", row="watch"):
+        first = limiter.acquire("core")
+        limiter._next_allowed_time["core"] = time.time() + 2.0
+        second = limiter.acquire("core")
+
+    assert first == 0.0
+    assert second == pytest.approx(2.0, abs=0.05)
+
+    points = [
+        (
+            {a["key"]: next(iter(a["value"].values())) for a in dp["attributes"]},
+            int(dp["count"]),
+            float(dp["sum"]),
+        )
+        for m in otlp.metrics
+        if m["name"] == GITHUB_PACE_WAIT_SECONDS.name
+        for dp in m["exponentialHistogram"]["dataPoints"]
+    ]
+    assert len(points) == 1
+    attrs, count, total = points[0]
+    assert attrs == {"resource": "core", "row": "watch"}
+    assert count == 2
+    assert total == pytest.approx(2.0, abs=0.05)
+
+
+def test_ledger_lock_wait_is_observed(
+    tmp_path: Path,
+    otlp: FakeCollector,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_hold_ledger_lock` observes lock acquisition wait time with operation and row (#9216)."""
+    from devops_cli.github import rate_limiter as rl_mod
+    from devops_cli.github.rate_limiter import GitHubRateLimiter
+    from devops_cli.github.request_scope import request_scope
+    from devops_cli.telemetry.instruments import GITHUB_LEDGER_LOCK_WAIT_SECONDS
+
+    limiter = GitHubRateLimiter(persist_path=tmp_path / "quota.json", min_interval=0.0)
+    now = [50.0]
+    monkeypatch.setattr(rl_mod.time, "perf_counter", lambda: now[0])
+
+    real_enter = limiter._ledger_lock.__enter__
+
+    def _delayed_enter() -> Any:
+        now[0] += 1.0
+        return real_enter()
+
+    monkeypatch.setattr(limiter._ledger_lock, "__enter__", _delayed_enter)
+    limiter.update_quota("core", remaining=5000, limit=5000, reset_epoch=time.time() + 3600)
+
+    with request_scope(repo="example/app", row="watch"):
+        limiter.acquire("core")
+
+    points = [
+        (
+            {a["key"]: next(iter(a["value"].values())) for a in dp["attributes"]},
+            int(dp["count"]),
+            float(dp["sum"]),
+        )
+        for m in otlp.metrics
+        if m["name"] == GITHUB_LEDGER_LOCK_WAIT_SECONDS.name
+        for dp in m["exponentialHistogram"]["dataPoints"]
+    ]
+    acquire_points = [
+        (attrs, c, s) for attrs, c, s in points if attrs.get("operation") == "acquire"
+    ]
+    assert len(acquire_points) == 1
+    attrs, count, total = acquire_points[0]
+    assert attrs == {"operation": "acquire", "row": "watch"}
+    assert count == 1
+    assert total >= 1.0

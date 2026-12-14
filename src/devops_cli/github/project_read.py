@@ -36,13 +36,14 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_PROJECT_ITEM_PAGE_SIZE,
 )
 from devops_cli.exceptions.git import GitHubRateLimitError
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
 from devops_cli.lang import MESSAGES
 
 BOARD_ITEMS_OPERATION = "RoadmapBoardItems"
 BOARD_BUDGET_OPERATION = "RoadmapBoardBudget"
 GRAPHQL_BUDGET_OPERATION = "RoadmapGraphQLBudget"
 
-_RATE_LIMIT = "rateLimit { cost limit remaining used resetAt }"
+_RATE_LIMIT = GRAPHQL_RATE_LIMIT_SELECTION
 _ITEMS = "items(first: {first}, {after}query: $filter, archivedStates: [NOT_ARCHIVED])"
 _OWNED_BOARD = (
     "repositoryOwner(login: $owner) {{ ... on ProjectV2Owner {{ "

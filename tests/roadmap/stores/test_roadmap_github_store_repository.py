@@ -72,7 +72,7 @@ def test_the_visibility_read_and_the_issue_write_send_their_arguments() -> None:
             "api",
             "graphql",
             "-f",
-            "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { isPrivate } }",
+            "query=query($owner: String!, $name: String!) { rateLimit { cost limit remaining used resetAt } repository(owner: $owner, name: $name) { isPrivate } }",
             "-f",
             f"owner={owner}",
             "-f",

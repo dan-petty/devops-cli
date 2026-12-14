@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.parser import HeaderParser
 from pathlib import Path
-from typing import Any, Protocol, assert_never
+from typing import Any, Final, Protocol, assert_never
 
 from filelock import FileLock
 from tenacity import RetryCallState, Retrying, stop_after_attempt, wait_random_exponential
@@ -93,6 +93,8 @@ from devops_cli.github.request_classifier import (
 from devops_cli.github.request_scope import request_labels
 from devops_cli.telemetry.instruments import (
     GITHUB_GRAPHQL_POINTS_TOTAL,
+    GITHUB_LEDGER_LOCK_WAIT_SECONDS,
+    GITHUB_PACE_WAIT_SECONDS,
     GITHUB_RATE_LIMIT_LIMIT,
     GITHUB_RATE_LIMIT_REMAINING,
     GITHUB_RATE_LIMIT_RESET,
@@ -467,20 +469,29 @@ def parse_reset_epoch(reset_at: str | None) -> float | None:
         raise ValidationError(f"Failed to parse resetAt timestamp '{reset_at}': {err}") from err
 
 
-def _extract_graphql_ratelimit_json(output: str, limiter: GitHubRateLimiter) -> None:
+GRAPHQL_RATE_LIMIT_SELECTION: Final[str] = "rateLimit { cost limit remaining used resetAt }"
+
+
+def _extract_graphql_ratelimit_json(
+    output: str | Mapping[str, Any], limiter: GitHubRateLimiter
+) -> None:
     """Charge the points a GraphQL response's `rateLimit` reports it cost, and track the points
-    left; a response without one is charged only `acquire`'s estimate."""
-    try:
-        payload = json.loads(output)
-    except json.JSONDecodeError, TypeError:
-        return
-    if not isinstance(payload, dict):
+    left; a response without one is charged only `acquire`'s estimate (#9216)."""
+    payload: Any
+    if isinstance(output, Mapping):
+        payload = output
+    else:
+        try:
+            payload = json.loads(output)
+        except json.JSONDecodeError, TypeError:
+            return
+    if not isinstance(payload, Mapping):
         return
     data = payload.get("data", {})
-    if not isinstance(data, dict):
+    if not isinstance(data, Mapping):
         return
     rl = data.get("rateLimit")
-    if isinstance(rl, dict):
+    if isinstance(rl, Mapping):
         cost = rl.get("cost")
         if isinstance(cost, int):
             limiter.charge_points("graphql", cost)
@@ -866,6 +877,7 @@ class GitHubRateLimiter:
         if _quota_ledger_disabled or self._ledger_lock_path is None:
             yield
             return
+        start = time.perf_counter()
         try:
             self._ledger_lock.__enter__()
         except OSError as err:
@@ -875,6 +887,11 @@ class GitHubRateLimiter:
                 operation=operation,
                 details={"path": lock_path},
             ) from err
+        emit(
+            GITHUB_LEDGER_LOCK_WAIT_SECONDS,
+            max(0.0, time.perf_counter() - start),
+            {"operation": operation, "row": request_labels()["row"]},
+        )
         try:
             yield
         finally:
@@ -1131,6 +1148,11 @@ class GitHubRateLimiter:
             )
             clock.sleep(sleep_duration)
 
+        emit(
+            GITHUB_PACE_WAIT_SECONDS,
+            sleep_duration,
+            {"resource": target, "row": request_labels()["row"]},
+        )
         return sleep_duration
 
     def _acquire_locked(self, target: str, is_mutation: bool = False, cost: int = 1) -> float:
@@ -1301,7 +1323,7 @@ class GitHubRateLimiter:
             raise ValidationError(f"charged points must be non-negative, got {points}")
         with self._lock:
             self._points_charged[subcommand] = self._points_charged.get(subcommand, 0) + points
-        emit(GITHUB_GRAPHQL_POINTS_TOTAL, points)
+        emit(GITHUB_GRAPHQL_POINTS_TOTAL, points, {"row": request_labels()["row"]})
 
     def points_charged(self, subcommand: str) -> int:
         """The points the responses on `subcommand` reported they cost."""

@@ -78,7 +78,7 @@ from devops_cli.github.check_verdict import (
 )
 from devops_cli.github.client import GitHubClient, PullStatus
 from devops_cli.github.merge_readiness import merge_conflict, read_changed_files
-from devops_cli.github.rate_limiter import get_github_rate_limiter
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION, get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.due import DueSubject, Job, due_jobs
@@ -180,9 +180,10 @@ logger = logging.getLogger(__name__)
 
 _HEAD_CHARS = 12
 
-_OPEN_ROADMAP_PULLS_QUERY: Final[str] = """
-query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
+_OPEN_ROADMAP_PULLS_QUERY: Final[str] = (
+    "\nquery OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {\n"
+    f"  {GRAPHQL_RATE_LIMIT_SELECTION}\n"
+    """  repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 100, after: $cursor) {
       nodes {
         number
@@ -243,6 +244,7 @@ query OpenRoadmapPulls($owner: String!, $name: String!, $cursor: String) {
   }
 }
 """
+)
 
 
 class WatchLedgerEntry(BaseModel):

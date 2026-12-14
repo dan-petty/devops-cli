@@ -94,7 +94,12 @@ from devops_cli.github.issue_answer import (
     page_repository,
     says_no_issue,
 )
-from devops_cli.github.rate_limiter import parse_gh_include_output, pre_admitted_requests, run_gh
+from devops_cli.github.rate_limiter import (
+    GRAPHQL_RATE_LIMIT_SELECTION,
+    parse_gh_include_output,
+    pre_admitted_requests,
+    run_gh,
+)
 from devops_cli.github.repo_ref import RepoRef, is_repository_name
 from devops_cli.github.request_scope import request_labels
 from devops_cli.github.session import get_github_session
@@ -707,8 +712,10 @@ _NEWEST_ISSUES_PAGE = 10
 _FILE_ENTRY = "file"
 _DIR_ENTRY = "dir"
 
+_ESCAPED_RATE_LIMIT = GRAPHQL_RATE_LIMIT_SELECTION.replace("{", "{{").replace("}", "}}")
 _REPOSITORY = (
     "query($owner: String!, $name: String!{params}) {{ "
+    f"{_ESCAPED_RATE_LIMIT} "
     "repository(owner: $owner, name: $name) {{ {selection} }} }}"
 )
 _IS_PRIVATE_QUERY = _REPOSITORY.format(params="", selection="isPrivate")
