@@ -349,26 +349,41 @@ def _infra_job(row: ServiceRow) -> dict[str, Any]:
 
 @pytest.mark.parametrize("row", INFRA_ROWS, ids=[str(row) for row in INFRA_ROWS])
 def test_only_the_agent_of_an_infra_row_mounts_the_infra_ssh_key(row: ServiceRow) -> None:
-    """`runner_job` adds Secret `infra-ssh-key` with mode 0400, which is optional, mounts it read
-    only at `/home/devops/.ssh` in `agent`, and sets the key path on `agent` only (#9286)."""
+    """`runner_job` adds writable emptyDir `ssh-dir` and Secret `infra-ssh-key` (mode 0400,
+    optional), mounts `ssh-dir` at `/home/devops/.ssh` and `infra-ssh-key` read-only as `subPath:
+    id_ed25519` at `/home/devops/.ssh/id_ed25519` in `agent`, and sets the key path on `agent` only
+    (#9286, #9624)."""
     job = _infra_job(row)
     pod_spec = job["spec"]["template"]["spec"]
     containers = _containers(job)
 
-    assert [volume for volume in pod_spec["volumes"] if volume["name"] == "infra-ssh-key"] == [
+    assert [
+        volume for volume in pod_spec["volumes"] if volume["name"] in {"ssh-dir", "infra-ssh-key"}
+    ] == [
+        {"name": "ssh-dir", "emptyDir": {}},
         {
             "name": "infra-ssh-key",
             "secret": {"secretName": "infra-ssh-key", "defaultMode": 0o400, "optional": True},
-        }
+        },
     ]
     assert {
         name: [
-            mount for mount in container.get("volumeMounts", []) if mount["name"] == "infra-ssh-key"
+            mount
+            for mount in container.get("volumeMounts", [])
+            if mount["name"] in {"ssh-dir", "infra-ssh-key"}
         ]
         for name, container in containers.items()
     } == {
         "prepare": [],
-        "agent": [{"name": "infra-ssh-key", "mountPath": "/home/devops/.ssh", "readOnly": True}],
+        "agent": [
+            {"name": "ssh-dir", "mountPath": "/home/devops/.ssh"},
+            {
+                "name": "infra-ssh-key",
+                "mountPath": "/home/devops/.ssh/id_ed25519",
+                "subPath": "id_ed25519",
+                "readOnly": True,
+            },
+        ],
         "publish": [],
     }
     assert {

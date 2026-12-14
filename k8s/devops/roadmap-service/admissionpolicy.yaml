@@ -269,6 +269,7 @@ spec:
         (variables.phases &&
         v.name in ["run", "state", "prepare-tmp", "prepare-home", "agent-tmp", "agent-home",
         "publish-tmp", "publish-home"] && has(v.emptyDir)) ||
+        (variables.infraRow && v.name == "ssh-dir" && has(v.emptyDir)) ||
         (variables.infraRow && v.name == "infra-ssh-key" && has(v.secret) &&
         v.secret.secretName == "infra-ssh-key" && has(v.secret.defaultMode) &&
         v.secret.defaultMode == 256 && has(v.secret.optional) && v.secret.optional) ||
@@ -282,7 +283,7 @@ spec:
         (variables.planner && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
         has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row) and, for a planner run Job, repo (claim roadmap-service-home, read only).
+      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row) and, for a planner run Job, repo (claim roadmap-service-home, read only).
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
@@ -292,20 +293,24 @@ spec:
     - expression: >-
         !variables.phases || variables.containers.all(c,
         !(c.name in ["prepare", "agent", "publish"]) || has(c.volumeMounts) &&
-        c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr) &&
+        c.volumeMounts.all(m, !has(m.subPathExpr) &&
+        ((!has(m.subPath) &&
         ((m.name == "run" && m.mountPath == "/run/roadmap" &&
         (c.name != "publish" || (has(m.readOnly) && m.readOnly))) ||
         (m.name == "state" && m.mountPath == "/run/roadmap/state" && c.name != "agent" &&
         (c.name != "publish" || (has(m.readOnly) && m.readOnly))) ||
         (m.name == c.name + "-tmp" && m.mountPath == "/tmp") ||
         (m.name == c.name + "-home" && m.mountPath == "/home/devops") ||
+        (variables.infraRow && m.name == "ssh-dir" &&
+        m.mountPath == "/home/devops/.ssh" && c.name == "agent") ||
+        (m.name == "config" && m.mountPath == "/config" && has(m.readOnly) && m.readOnly))) ||
         (variables.infraRow && m.name == "infra-ssh-key" &&
-        m.mountPath == "/home/devops/.ssh" && c.name == "agent" &&
-        has(m.readOnly) && m.readOnly) ||
-        (m.name == "config" && m.mountPath == "/config" && has(m.readOnly) && m.readOnly))) &&
+        m.mountPath == "/home/devops/.ssh/id_ed25519" && c.name == "agent" &&
+        has(m.subPath) && m.subPath == "id_ed25519" &&
+        has(m.readOnly) && m.readOnly))) &&
         c.volumeMounts.exists(m, m.name == "run") &&
         (c.name == "agent" || c.volumeMounts.exists(m, m.name == "state")))
-      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, and infra-ssh-key at /home/devops/.ssh read only on agent of an infra row, with no subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
+      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, and on agent of an infra row ssh-dir at /home/devops/.ssh and infra-ssh-key at /home/devops/.ssh/id_ed25519 read only with subPath id_ed25519, with no other subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
       reason: Forbidden
     - expression: >-
         (!has(object.spec.template.spec.hostNetwork) || !object.spec.template.spec.hostNetwork) &&

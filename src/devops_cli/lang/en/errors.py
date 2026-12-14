@@ -732,6 +732,10 @@ class InfraErrorMessages:
         "{playbook} is not a playbook file of the infra repo. Give its path from the repo root, "
         "such as ansible/playbooks/site.yaml."
     )
+    host_key_scan_failed: str = (
+        "ssh-keyscan for host {host} stopped with exit code {code}: {detail}"
+    )
+    host_key_scan_empty: str = "ssh-keyscan returned no host key for host {host}."
     # `devops infra apply` (#5125): the guards that refuse an apply before it changes a host.
     apply_plan_id_invalid: str = (
         "{id} is not a plan id. Give the id of 64 hexadecimal characters that devops infra plan "

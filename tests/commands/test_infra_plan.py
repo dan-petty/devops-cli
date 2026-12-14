@@ -22,6 +22,7 @@ from tests.support.infra import (
     ORIGIN_COMMIT,
     SSH_KEY_NAME,
     answer_default_branch,
+    answer_keyscan,
     answer_runner,
     git_command,
     in_export,
@@ -59,6 +60,7 @@ def ready(
         [str(ansible_installed / "ansible-playbook")], ProcessAnswer(stdout=list_hosts_stdout)
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
+    answer_keyscan(process_fake)
 
     def entry(level: str = "none") -> Path:
         fields = {"repo": REPO, "path": str(infra_repo), "agent_access": level}

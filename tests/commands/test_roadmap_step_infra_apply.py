@@ -27,6 +27,7 @@ from tests.support.infra import (
     FakeCluster,
     FakeNode,
     answer_default_branch,
+    answer_keyscan,
     answer_runs,
     git_command,
     git_words,
@@ -135,6 +136,7 @@ def lab(
         ),
     )
     process_fake.answer([str(ansible_installed / "ansible-galaxy")], ProcessAnswer())
+    answer_keyscan(process_fake)
     steps: list[str] = []
     cluster = FakeCluster.of(*(FakeNode(f"node-{n}") for n in range(1, 5)))
     cluster.steps = steps

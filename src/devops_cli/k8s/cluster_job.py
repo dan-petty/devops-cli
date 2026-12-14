@@ -98,12 +98,14 @@ MODEL_COMPONENTS = frozenset(
 # container mounts Secret `infra-ssh-key`, and only their pod carries the SSH egress label. The key
 # stays out of the shared CronJob, so the `agent` of every other row never holds it.
 INFRA_SSH_ROWS = frozenset({ServiceRow.INFRA_PLAN, ServiceRow.INFRA_APPLY})
-# The Secret, the volume and the mount path of the infra SSH key: the same as the infra-drift
-# Workflow uses (#9286).
+# The Secret, the writable `.ssh` emptyDir, and the key subPath of the infra SSH key: the same
+# layout the infra-drift Workflow uses (#9286, #9624).
 INFRA_SSH_SECRET = "infra-ssh-key"  # nosec B105 # the name of the Secret, not a value; nothing here is a credential
 INFRA_SSH_VOLUME = "infra-ssh-key"
+INFRA_SSH_DIR_VOLUME = "ssh-dir"
 INFRA_SSH_MOUNT_PATH = "/home/devops/.ssh"
-INFRA_SSH_KEY_FILE = f"{INFRA_SSH_MOUNT_PATH}/id_ed25519"
+INFRA_SSH_KEY_NAME = "id_ed25519"
+INFRA_SSH_KEY_FILE = f"{INFRA_SSH_MOUNT_PATH}/{INFRA_SSH_KEY_NAME}"
 INFRA_SSH_KEY_VARIABLE = "ANSIBLE_SSH_PRIVATE_KEY_FILE"
 # The pod label of the SSH egress of an infra row: NetworkPolicy `runner-infra-ssh-egress` selects
 # it, and no other pod carries it (#9286).
@@ -327,19 +329,32 @@ def _row_labels(determined_row: str | None, template: JobTemplate) -> dict[str, 
 
 
 def _with_infra_key(pod_spec: dict[str, Any], template: JobTemplate) -> None:
-    """Add the infra SSH key to a pod spec of an infra row (#9286): Secret `infra-ssh-key` with mode
-    0400, which is optional, mounted read only at `/home/devops/.ssh` in `agent`, and the path of
-    the key file in `ANSIBLE_SSH_PRIVATE_KEY_FILE` on `agent`. `prepare` and `publish` hold the App
-    key, so neither mounts it."""
-    pod_spec.setdefault("volumes", []).append(
-        {
-            "name": INFRA_SSH_VOLUME,
-            "secret": {"secretName": INFRA_SSH_SECRET, "defaultMode": 0o400, "optional": True},
-        }
+    """Add the writable `.ssh` directory and infra SSH key to a pod spec of an infra row (#9286,
+    #9624): an `emptyDir` volume `ssh-dir` mounted writable at `/home/devops/.ssh`, Secret
+    `infra-ssh-key` with mode 0400 (optional) mounted read-only as `subPath: id_ed25519` at
+    `/home/devops/.ssh/id_ed25519` in `agent`, and the path of the key file in
+    `ANSIBLE_SSH_PRIVATE_KEY_FILE` on `agent`. `prepare` and `publish` hold the App key, so neither
+    mounts them."""
+    pod_spec.setdefault("volumes", []).extend(
+        [
+            {"name": INFRA_SSH_DIR_VOLUME, "emptyDir": {}},
+            {
+                "name": INFRA_SSH_VOLUME,
+                "secret": {"secretName": INFRA_SSH_SECRET, "defaultMode": 0o400, "optional": True},
+            },
+        ]
     )
     agent = template_container(pod_spec, template, CONST_RUNNER_PHASE_AGENT)
-    agent.setdefault("volumeMounts", []).append(
-        {"name": INFRA_SSH_VOLUME, "mountPath": INFRA_SSH_MOUNT_PATH, "readOnly": True}
+    agent.setdefault("volumeMounts", []).extend(
+        [
+            {"name": INFRA_SSH_DIR_VOLUME, "mountPath": INFRA_SSH_MOUNT_PATH},
+            {
+                "name": INFRA_SSH_VOLUME,
+                "mountPath": INFRA_SSH_KEY_FILE,
+                "subPath": INFRA_SSH_KEY_NAME,
+                "readOnly": True,
+            },
+        ]
     )
     _with_env(agent, {INFRA_SSH_KEY_VARIABLE: INFRA_SSH_KEY_FILE})
 

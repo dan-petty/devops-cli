@@ -84,7 +84,7 @@ spec:
               fieldRef:
                 fieldPath: metadata.namespace
           - name: ANSIBLE_SSH_PRIVATE_KEY_FILE
-            value: /secrets/ssh/id_ed25519
+            value: /home/devops/.ssh/id_ed25519
         volumeMounts:
           - name: tmp
             mountPath: /tmp
@@ -93,8 +93,11 @@ spec:
           - name: config
             mountPath: /config
             readOnly: true
+          - name: ssh-dir
+            mountPath: /home/devops/.ssh
           - name: ssh-key
-            mountPath: /secrets/ssh
+            mountPath: /home/devops/.ssh/id_ed25519
+            subPath: id_ed25519
             readOnly: true
         resources:
           requests:
@@ -115,6 +118,8 @@ spec:
                   name: devops-cli-config
               - configMap:
                   name: devops-cli-config-overrides
+        - name: ssh-dir
+          emptyDir: {}
         - name: ssh-key
           secret:
             secretName: infra-ssh-key

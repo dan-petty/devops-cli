@@ -31,6 +31,7 @@ from tests.support.infra import (
     FakeCNPGCluster,
     FakeNode,
     answer_default_branch,
+    answer_keyscan,
     answer_runs,
     git_command,
     in_export,
@@ -139,6 +140,7 @@ def lab(
         ),
     )
     process_fake.answer([str(ansible_installed / "ansible-galaxy")], ProcessAnswer())
+    answer_keyscan(process_fake)
     process_fake.answer(
         [str(ansible_installed / "ansible-config")],
         in_export(json.dumps(recorded_read("config", infra_repo)), infra_repo),

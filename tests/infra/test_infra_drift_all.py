@@ -21,6 +21,7 @@ from tests.support.fakes.github import GitHubApiFake, github_json, quota_headers
 from tests.support.fakes.process import ProcessAnswer, ProcessFake
 from tests.support.infra import (
     answer_default_branch,
+    answer_keyscan,
     answer_runner,
     in_export,
     recorded_read,
@@ -64,6 +65,7 @@ def two_repos_ready(
         ),
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
+    answer_keyscan(process_fake)
 
     return config(
         infra={
@@ -142,6 +144,7 @@ def test_drift_all_shallow_clones_missing_checkout_before_plan(
         ),
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
+    answer_keyscan(process_fake)
     answer_runner(process_fake, ansible_installed, "agent")
 
     search_payload = {"total_count": 0, "incomplete_results": False, "items": []}
@@ -211,6 +214,7 @@ def test_drift_all_continues_after_first_repo_clone_failure(
         ),
     )
     process_fake.answer([str(ansible_installed / _GALAXY)], ProcessAnswer())
+    answer_keyscan(process_fake)
     answer_runner(process_fake, ansible_installed, "agent")
 
     search_payload = {"total_count": 0, "incomplete_results": False, "items": []}
