@@ -241,7 +241,11 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
         from devops_cli.ai.spend.ledger import model_answer_labels, track_request_spend
         from devops_cli.ai.spend.pricing import is_gateway_server
         from devops_cli.config.constants import CONST_AI_GATEWAY_PROVIDER
-        from devops_cli.telemetry.instruments import AI_MODEL_ANSWERS_TOTAL, emit
+        from devops_cli.telemetry.instruments import (
+            AI_CALL_PATH_PYDANTIC_AI,
+            AI_MODEL_ANSWERS_TOTAL,
+            emit,
+        )
 
         m = request_context.model
         asked = str(getattr(m, "model_name", getattr(m, "model_id", "unknown")))
@@ -275,6 +279,7 @@ def spend_capability(request_type: str, stage: str | None) -> Any:
                 request_type=request_type,
                 duration_seconds=duration_seconds,
                 stage=stage,
+                call_path=AI_CALL_PATH_PYDANTIC_AI,
             )
         except OSError, RuntimeError, TypeError, ValueError, KeyError:
             # Spend reporting must not abort a completed model call (#4296, #5282).

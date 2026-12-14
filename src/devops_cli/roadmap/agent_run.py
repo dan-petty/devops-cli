@@ -827,6 +827,7 @@ def record_run_spend(
         stage=stage,
         request_count=len(replies),
         attempt_samples=samples,
+        call_path="pydantic_ai",
     )
 
 

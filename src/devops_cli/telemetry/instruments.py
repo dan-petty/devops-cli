@@ -142,12 +142,38 @@ DOCS_FINDINGS_TOTAL = Instrument(
     "1",
     "Documentation and Pages finding actions reconciled, by repo, row, check and action",
 )
+AI_CALL_PATH_CHAT: Final[str] = "llm_client_chat"
+AI_CALL_PATH_STREAM: Final[str] = "llm_client_stream"
+AI_CALL_PATH_PYDANTIC_AI: Final[str] = "pydantic_ai"
+AI_CALL_PATH_EMBEDDINGS: Final[str] = "embeddings"
+AI_CALL_PATHS: Final[tuple[str, ...]] = (
+    AI_CALL_PATH_CHAT,
+    AI_CALL_PATH_STREAM,
+    AI_CALL_PATH_PYDANTIC_AI,
+    AI_CALL_PATH_EMBEDDINGS,
+)
+
+
+def validate_ai_call_path(call_path: str) -> str:
+    """Return ``call_path`` when it is in ``AI_CALL_PATHS``, else raise ``ValidationError`` (#9133)."""
+    if call_path not in AI_CALL_PATHS:
+        from devops_cli.exceptions.validation import ValidationError
+
+        allowed = ", ".join(AI_CALL_PATHS)
+        raise ValidationError(
+            f"Unknown AI call_path {call_path!r}; expected one of: {allowed}",
+            field="call_path",
+        )
+    return call_path
+
+
 AI_REQUESTS_TOTAL = Instrument(
     "devops_cli_ai_requests_total",
     InstrumentKind.COUNTER,
     "1",
     "LLM calls and embedding requests, by operation (chat or embeddings), provider, model, server, "
-    "serving backend, whether the cache answered, request_type: the kind of call, such as judge or "
+    "serving backend, whether the cache answered, call_path (llm_client_chat, llm_client_stream, "
+    "pydantic_ai or embeddings), request_type: the kind of call, such as judge or "
     "agent_run, and row: the job row that sent the request",
 )
 AI_TOKENS_TOTAL = Instrument(
@@ -1334,6 +1360,11 @@ def backend_label(served_by: str | None, served_model: str | None = None) -> str
 
 
 __all__ = [
+    "AI_CALL_PATHS",
+    "AI_CALL_PATH_CHAT",
+    "AI_CALL_PATH_EMBEDDINGS",
+    "AI_CALL_PATH_PYDANTIC_AI",
+    "AI_CALL_PATH_STREAM",
     "AI_CAPABILITY_GATE_TOTAL",
     "AI_CHAT_DURATION",
     "AI_GATEWAY_FAILOVERS_TOTAL",
@@ -1479,6 +1510,7 @@ __all__ = [
     "emit",
     "prime_counter",
     "sent_series",
+    "validate_ai_call_path",
 ]
 
 

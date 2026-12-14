@@ -63,6 +63,7 @@ def record_failed_attempt(
         duration_seconds=duration,
         stage=resolve_spend_stage(None, ctx.task_name),
         finish_reason=CONST_FINISH_REASON_ERROR,
+        call_path=ctx.call_path,
     )
 
 

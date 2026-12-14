@@ -444,6 +444,7 @@ def test_the_ai_instrument_texts_name_the_new_labels() -> None:
     assert {name: "request_type" in declared[name].description for name in counted} == {
         name: True for name in counted
     }
+    assert "call_path" in declared["devops_cli_ai_requests_total"].description
     assert "served" in declared["devops_cli_ai_model_answers_total"].description
 
 
