@@ -1,0 +1,546 @@
+# Branch gate (#9756): run the checks of CI for one commit on the cluster, before the commit
+# reaches GitHub. An agent pushes the branch to Gitea, submits this template with the commit, and
+# pushes to GitHub only when the gate passes:
+#
+#   git push gitea <branch>
+#   argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait
+#   git push origin <branch>
+#
+# The pods and the order of the run:
+#   prep       clones the commit from Gitea once, packs the work tree with its .git, and hands the
+#              tar file to the other pods as an artifact. The venv stays out of it. Its limit is 4
+#              CPUs: with 1 CPU the clone took 68 to 72 s, and with 4 CPUs 13 to 27 s.
+#   shard-<k>  `make test SHARD=<k> SHARDS=<shards>` on 4 pytest workers, as the job `Tests &
+#              Coverage (shard k)` of ci.yml does, and keeps the coverage data of the shard.
+#   lint-*     `SKIP=openspec-validate,openspec-archived make lint` split in three groups with SKIP
+#              (hooks.py in ConfigMap branch-gate-lib), and the three OpenSpec commands of the job
+#              `OpenSpec` in the last group.
+#   join       starts when every other pod has ended, whatever its result. It installs the group
+#              `coverage` of uv.lock, runs `coverage combine`, `coverage report` and the
+#              changed-line coverage of the commit against origin/<base-ref> (only when prep and
+#              every shard passed), and then prints the summary: each group with its result and
+#              seconds, the end of the log of each failed step, and the checks that the gate does not
+#              run. It exits 1 unless every group passed. A failed group does not stop the others.
+#
+# Each check pod exits 0 or 1 by the result of its check, and keeps its result file as an artifact
+# under results/<group>. The join reads that folder, so it needs no output of a task that Argo did
+# not run, and it adds its own result before it prints the table. A group that did not run shows as
+# NOT RUN or FAIL, never as a pass. A pod that fails keeps its artifacts: the wait container uploads
+# them anyway.
+#
+# The pods hold no Kubernetes token. Only prep reads a Secret: the read-only Gitea token in
+# Secret branch-gate-gitea, key token (k8s/README.md, Branch Gate). The token goes to git in the
+# environment of the process, so it is in no argument, no .git/config, no artifact and no log.
+# NetworkPolicy branch-gate-gitea-egress gives the pods TCP 3000 to Gitea, and the peer rule of
+# namespace gitea (dan-petty/homelab) admits them.
+#
+# A gate runs one at a time: the mutex branch-gate holds the others in the queue. It holds about
+# 50 CPUs of limits while it runs. The priority class batch never preempts a pod of a service, and
+# a service can preempt a pod of the gate. A gate that a preemption stops fails, and the agent
+# submits it again.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: branch-gate
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: branch-gate
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: gate
+  arguments:
+    parameters:
+      # The commit to check. A parameter with no value is required.
+      - name: sha
+      # The branch that the pull request targets: origin/<base-ref> is the base of the changed-line
+      # coverage and of the check of the path history of an ADR.
+      - name: base-ref
+        value: main
+      # The number of test shards. `make test` splits the suite by the recorded time of each test
+      # file (tests/module_durations.json), as the job `Tests & Coverage` of ci.yml does. The full
+      # suite holds about 2,800 s of recorded time, so 14 shards give about 200 s of recorded time
+      # each. Each shard requests 6 GiB of memory and peaks at 5.7 GiB.
+      - name: shards
+        value: "14"
+      - name: gitea-path
+        value: dan-petty/devops-cli
+  synchronization:
+    mutexes:
+      - name: branch-gate
+  serviceAccountName: devops-cli
+  # The pods mount no account token. The executor writes the task results through the API server
+  # with the account argo-executor, which the environment repository makes with its Role.
+  automountServiceAccountToken: false
+  executor:
+    serviceAccountName: argo-executor
+  # The slowest known gate takes about 5 minutes. A gate that takes 15 is stuck.
+  activeDeadlineSeconds: 900
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  # A gate that fails keeps its pods, so a person reads the full log of a failed step until the
+  # Workflow goes.
+  podGC:
+    strategy: OnWorkflowSuccess
+  # batch (value -10, preemptionPolicy Never): the gate waits for room and never evicts a service.
+  podPriorityClassName: batch
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: branch-gate
+      app.kubernetes.io/part-of: devops-cli-stack
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  # Spread the pods over the nodes: a node that holds three test shards at 4 CPUs each is at its
+  # limit. The control plane node is the largest node (48 threads), so the test shards use it
+  # (their limits cap each pod at 4 CPUs). The lint pods do not: its CPU is about twice as slow as
+  # the others, and a lint hook with a 10 s limit (`ast-grep-scan`) ran out of time there.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: branch-gate
+  templateDefaults:
+    container:
+      imagePullPolicy: IfNotPresent
+      # Without a command the controller looks the image's entrypoint up in the registry over HTTPS.
+      command: [bash, -c]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      env:
+        - name: HOME
+          value: /home/devops
+        - name: TMPDIR
+          value: /tmp
+        - name: XDG_CACHE_HOME
+          value: /work/cache
+        - name: UV_CACHE_DIR
+          value: /work/uv-cache
+        - name: PRE_COMMIT_HOME
+          value: /work/cache/pre-commit
+        - name: npm_config_cache
+          value: /work/cache/npm
+        - name: DO_NOT_TRACK
+          value: "1"
+        # `uv sync` installs packages, so the malware check of uv stays on, as in CI (#4881).
+        - name: UV_MALWARE_CHECK
+          value: "1"
+        - name: UV_COMPILE_BYTECODE
+          value: "0"
+        - name: SHA
+          value: "{{workflow.parameters.sha}}"
+        - name: BASE_REF
+          value: "{{workflow.parameters.base-ref}}"
+        # The check of the path history of an ADR reads this variable, as it does in CI.
+        - name: GITHUB_BASE_REF
+          value: "{{workflow.parameters.base-ref}}"
+        - name: SHARDS
+          value: "{{workflow.parameters.shards}}"
+      volumeMounts:
+        - name: work
+          mountPath: /work
+        - name: home
+          mountPath: /home/devops
+        - name: tmp
+          mountPath: /tmp
+        - name: lib
+          mountPath: /lib/gate
+          readOnly: true
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+          ephemeral-storage: 4Gi
+        limits:
+          cpu: "1"
+          memory: 1Gi
+          ephemeral-storage: 24Gi
+    volumes:
+      - name: work
+        emptyDir:
+          sizeLimit: 16Gi
+      - name: home
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
+      - name: lib
+        configMap:
+          name: branch-gate-lib
+  templates:
+    - name: gate
+      dag:
+        # Every group runs to its end: a failed group does not stop the others.
+        failFast: false
+        tasks:
+          - name: prep
+            template: prep
+          - name: shard
+            template: shard
+            depends: prep
+            withSequence:
+              start: "1"
+              end: "{{workflow.parameters.shards}}"
+            arguments:
+              parameters:
+                - name: k
+                  value: "{{item}}"
+              artifacts:
+                - name: repo
+                  from: "{{tasks.prep.outputs.artifacts.repo}}"
+          - name: lint-types
+            template: lint
+            depends: prep
+            arguments:
+              parameters:
+                - name: group
+                  value: types
+              artifacts:
+                - name: repo
+                  from: "{{tasks.prep.outputs.artifacts.repo}}"
+          - name: lint-security
+            template: lint
+            depends: prep
+            arguments:
+              parameters:
+                - name: group
+                  value: security
+              artifacts:
+                - name: repo
+                  from: "{{tasks.prep.outputs.artifacts.repo}}"
+          - name: lint-rest
+            template: lint
+            depends: prep
+            arguments:
+              parameters:
+                - name: group
+                  value: rest
+              artifacts:
+                - name: repo
+                  from: "{{tasks.prep.outputs.artifacts.repo}}"
+          # The join waits for every other group, whatever its result, because it prints the table of
+          # the whole run. It reads the coverage data of every shard from the folder coverage/ of the
+          # artifact repository (the key of each shard artifact names its folder).
+          - name: join
+            template: join
+            depends: >-
+              (prep.Succeeded || prep.Failed || prep.Errored)
+              && (shard.Succeeded || shard.Failed || shard.Errored || shard.Omitted)
+              && (lint-types.Succeeded || lint-types.Failed || lint-types.Errored || lint-types.Omitted)
+              && (lint-security.Succeeded || lint-security.Failed || lint-security.Errored || lint-security.Omitted)
+              && (lint-rest.Succeeded || lint-rest.Failed || lint-rest.Errored || lint-rest.Omitted)
+
+    # The only pod that talks to Gitea. It clones the full history, checks out the commit, and fetches
+    # the base branch so that origin/<base-ref> exists. The shards must not clone: 14 shallow fetches
+    # at the same time ran the Gitea pod out of memory (limit 1 GiB).
+    - name: prep
+      outputs:
+        artifacts:
+          - name: repo
+            path: /work/out/repo.tar
+            archive:
+              none: {}
+            optional: true
+            # A fixed key, so the join reads the tar file with no `from` that Argo cannot resolve
+            # when prep failed.
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/repo/repo.tar"
+          - name: result
+            path: /work/out/result.json
+            archive:
+              none: {}
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/results/prep"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        args:
+          - |
+            . /lib/gate/gate.sh
+            GITEA_PATH="{{workflow.parameters.gitea-path}}"
+            # The token goes to git in the environment of the process: it is in no argument, so it is in no
+            # process list, no log and no .git/config.
+            gate_git() {
+              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader \
+                GIT_CONFIG_VALUE_0="Authorization: token ${GITEA_TOKEN}" \
+                GIT_TERMINAL_PROMPT=0 git "$@"
+            }
+            check_inputs() {
+              [ -n "${GITEA_TOKEN:-}" ] || {
+                echo "Secret devops/branch-gate-gitea has no key token. k8s/README.md, Branch Gate, gives the setup."
+                return 1
+              }
+              printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{7,40}$' || { echo "sha is not a hexadecimal commit id"; return 1; }
+              printf '%s' "$BASE_REF" | grep -Eq '^[A-Za-z0-9._/-]+$' || { echo "base-ref has a character that a branch name does not hold"; return 1; }
+              printf '%s' "$GITEA_PATH" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' || { echo "gitea-path is not owner/name"; return 1; }
+            }
+            step inputs check_inputs
+            if [ "$(failed_steps)" = 0 ]; then
+              # The first connection of a new pod can fail for about 3 s while the network policy
+              # reaches it (measured: the first try of 6 failed in 5 ms, the other 5 answered 200).
+              # curl retries it, so a Gitea that is down still fails the step.
+              step gitea-reach curl --silent --show-error --fail --output /dev/null --max-time 5 \
+                --retry 5 --retry-delay 2 --retry-all-errors "${GITEA_URL}/api/healthz"
+            fi
+            if [ "$(failed_steps)" = 0 ]; then
+              step clone gate_git clone --quiet "${GITEA_URL}/${GITEA_PATH}.git" /work/repo
+            fi
+            if [ "$(failed_steps)" = 0 ]; then
+              step checkout git -C /work/repo checkout --quiet --detach "$SHA"
+            fi
+            if [ "$(failed_steps)" = 0 ]; then
+              step base gate_git -C /work/repo fetch --quiet --no-tags origin "$BASE_REF"
+              step base-ref git -C /work/repo rev-parse --verify --quiet "origin/${BASE_REF}^{commit}"
+            fi
+            if [ "$(failed_steps)" = 0 ]; then
+              step pack tar -C /work -cf /work/out/repo.tar repo
+            fi
+            DETAIL=""
+            if [ "$(failed_steps)" = 0 ]; then
+              DETAIL=$(git -C /work/repo rev-parse --short=12 HEAD)
+            fi
+            finish prep "$DETAIL"
+        env:
+          - name: GITEA_URL
+            value: http://gitea-http.gitea.svc.cluster.local:3000
+          - name: GITEA_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: branch-gate-gitea
+                key: token
+                # The pod starts without the Secret, and the step `inputs` says what is missing.
+                optional: true
+        # The clone and the pack use up to 4 CPUs: with a limit of 1 CPU the clone took 68 to 72 s,
+        # and with 4 CPUs 13 to 27 s. The request stays small, because a request holds node room.
+        resources:
+          requests:
+            cpu: "1"
+            memory: 1Gi
+          limits:
+            cpu: "4"
+            memory: 2Gi
+
+    # One test shard. 4 CPUs measured 10 percent slower than 8 on the cluster, at less memory, and
+    # each pytest worker takes about 1 GiB.
+    - name: shard
+      inputs:
+        parameters:
+          - name: k
+        artifacts:
+          - name: repo
+            path: /work/in/repo.tar
+      outputs:
+        artifacts:
+          - name: coverage
+            path: /work/out/coverage
+            archive:
+              none: {}
+            optional: true
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/coverage/shard-{{inputs.parameters.k}}"
+          - name: result
+            path: /work/out/result.json
+            archive:
+              none: {}
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/results/shard-{{inputs.parameters.k}}"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        args:
+          - |
+            . /lib/gate/gate.sh
+            K="{{inputs.parameters.k}}"
+            step unpack tar -C /work -xf /work/in/repo.tar
+            if [ "$(failed_steps)" = 0 ]; then
+              cd /work/repo
+              step sync uv sync --locked --all-groups --all-extras
+            fi
+            if [ "$(failed_steps)" = 0 ]; then
+              mkdir -p .data/reviews .data/analysis .data/logs
+              # The environment is complete, so `make test` and the commands under it sync nothing.
+              export UV_NO_SYNC=1
+              step tests make test SHARD="$K" SHARDS="$SHARDS"
+              cp .data/.coverage /work/out/coverage 2>/dev/null
+            fi
+            DETAIL=$(grep -E '^=+ .*(passed|failed|error).* in [0-9.]+s' /work/steps/tests.log 2>/dev/null | tail -n 1 | sed -E 's/^=+ //; s/ =+$//')
+            finish "shard-${K}" "${DETAIL:-}"
+        env:
+          - name: PYTEST_ADDOPTS
+            value: "-n 4"
+        # A shard peaks at about 5.8 GiB of memory and 4 CPUs (measured with `kubectl top`). The memory
+        # request is above that peak, so the scheduler puts no more shards on a node than its memory
+        # holds: with a request of 4 GiB, 3 shards and the other pods took a node to 98 percent.
+        resources:
+          requests:
+            cpu: "2"
+            memory: 6Gi
+          limits:
+            cpu: "4"
+            memory: 8Gi
+
+    # One lint group. The group names its hooks in hooks.py, and the group `rest` runs the others
+    # and the three OpenSpec commands. Mypy takes the most time of the hooks (about 100 s), so it
+    # has a pod of its own.
+    - name: lint
+      # Not on the control plane node: a hook with a 10 s limit ran out of time on its slower CPU.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: branch-gate
+      inputs:
+        parameters:
+          - name: group
+        artifacts:
+          - name: repo
+            path: /work/in/repo.tar
+      outputs:
+        artifacts:
+          - name: result
+            path: /work/out/result.json
+            archive:
+              none: {}
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/results/lint-{{inputs.parameters.group}}"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        args:
+          - |
+            . /lib/gate/gate.sh
+            GROUP="{{inputs.parameters.group}}"
+            step unpack tar -C /work -xf /work/in/repo.tar
+            if [ "$(failed_steps)" = 0 ]; then
+              cd /work/repo
+              step sync uv sync --locked --all-groups --all-extras
+            fi
+            DETAIL=""
+            if [ "$(failed_steps)" = 0 ]; then
+              mkdir -p .data/reviews .data/analysis .data/logs
+              export UV_NO_SYNC=1
+              SKIP=$(uv run python /lib/gate/hooks.py "$GROUP" 2>/work/hooks.txt)
+              HOOKS_RC=$?
+              cat /work/hooks.txt
+              DETAIL=$(sed -E 's/^HOOKS //' /work/hooks.txt | cut -c1-200)
+              if [ "$HOOKS_RC" != 0 ] || [ -z "$SKIP" ]; then
+                echo "hooks.py gave no SKIP list" > /work/steps/hooks.log
+                printf 'hooks\t1\t0.0\n' >> /work/steps/index.tsv
+              else
+                export SKIP
+                step make-lint make lint
+                if [ "$GROUP" = rest ]; then
+                  # The job `OpenSpec` of ci.yml runs these three commands, and `make lint` skips the two hooks.
+                  step openspec-validate openspec validate --all --strict
+                  step openspec-archived openspec validate --archived
+                  step test-openspec make test-openspec
+                fi
+              fi
+            fi
+            finish "lint-${GROUP}" "$DETAIL"
+        # The hooks have time limits that a starved pod misses. `ast-grep-scan` stops after 10 s, and it
+        # took 13 s on 2 CPUs and 6 to 8 s on 4 CPUs (measured). It failed with exit status 124 in 2 gate
+        # runs on a limit of 2 CPUs. The request of 2 CPUs keeps the share of the pod when the node is
+        # full, and the limit of 4 lets the hook use idle CPUs.
+        resources:
+          requests:
+            cpu: "2"
+            memory: 2Gi
+          limits:
+            cpu: "4"
+            memory: 6Gi
+
+    # The last pod. It runs the checks of the job `Tests & Coverage` that follow the shards: the floor
+    # of the whole tree, and the changed-line coverage of the commit against origin/<base-ref>.
+    # `coverage report` and the changed-line step read the combined data and write no shared file, so
+    # they run side by side. Then it prints the summary of the whole run, and its exit status is the
+    # status of the gate. When prep or a shard failed, the coverage steps do not run, and the join
+    # reports itself as NOT RUN.
+    - name: join
+      inputs:
+        artifacts:
+          - name: repo
+            path: /work/in/repo.tar
+            optional: true
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/repo/repo.tar"
+          - name: coverage
+            path: /work/in/coverage
+            optional: true
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/coverage"
+          - name: results
+            path: /work/in/results
+            # No folder, no result: prep failed before any group reported.
+            optional: true
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/results"
+      outputs:
+        artifacts:
+          - name: result
+            path: /work/out/result.json
+            archive:
+              none: {}
+            s3:
+              key: "{{workflow.namespace}}/{{workflow.name}}/results/join"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        args:
+          - |
+            . /lib/gate/gate.sh
+            changed_lines() {
+              uv run coverage xml -q &&
+                uv run diff-cover .data/coverage.xml --compare-branch="origin/${BASE_REF}" --config-file pyproject.toml
+            }
+            mkdir -p /work/in/results
+            REASON=$(python3 /lib/gate/summary.py ready)
+            if [ -z "$REASON" ]; then
+              step unpack tar -C /work -xf /work/in/repo.tar
+              if [ "$(failed_steps)" = 0 ]; then
+                cd /work/repo
+                # The group coverage holds coverage and diff-cover, and it is the whole venv, so no
+                # `uv run` syncs the other groups (#7544).
+                step sync uv sync --locked --only-group coverage
+                export UV_NO_SYNC=1
+              fi
+              if [ "$(failed_steps)" = 0 ]; then
+                step combine uv run coverage combine /work/in/coverage/shard-*
+              fi
+              if [ "$(failed_steps)" = 0 ]; then
+                step coverage-report uv run coverage report &
+                REPORT=$!
+                step changed-lines changed_lines &
+                CHANGED=$!
+                wait "$REPORT" "$CHANGED"
+              fi
+            else
+              echo "The coverage steps do not run. $REASON"
+            fi
+            report join "" "$REASON"
+            cp /work/out/result.json /work/in/results/join
+            cd /work
+            python3 /lib/gate/summary.py
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi

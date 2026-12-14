@@ -899,6 +899,7 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             "grafana_mcp_token",
             "infra_ssh_private_key",
             "openrouter_management_key",
+            "gitea_gate_token",
             "renovate_github_app_private_key",
             "qdrant_api_key",
             "qdrant_read_only_api_key",

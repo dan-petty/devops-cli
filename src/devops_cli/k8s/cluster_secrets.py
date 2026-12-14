@@ -889,6 +889,24 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
         ),
         labels={"app.kubernetes.io/name": "openrouter-reconcile"},
     ),
+    # The read-only Gitea token of the pods of WorkflowTemplate `branch-gate` (#9756). The prep
+    # pod reads it from key `token` with `secretKeyRef` and clones the commit under test. A
+    # person makes the Gitea user and its token once (k8s/README.md, Branch Gate), and stores the
+    # token with `devops config set gitea.gate_token --from-file -`. Each Workflow pod reads the
+    # Secret at its start, so no workload restarts. A push with no token skips it.
+    ClusterSecret(
+        namespace="devops",
+        name="branch-gate-gitea",
+        stack="devops",
+        entries=(
+            SecretEntry(
+                "token",
+                KeyringSource.for_credential("gitea.gate_token"),
+                required=False,
+            ),
+        ),
+        labels={"app.kubernetes.io/name": "branch-gate"},
+    ),
 )
 
 # The Secrets that serve an optional feature: a workload starts without one, and only that
@@ -900,6 +918,7 @@ OPTIONAL_FEATURE_SECRETS: Final[tuple[str, ...]] = (
     "research/searxng-metrics-auth",
     "devops/qdrant-research-token",
     "devops/openrouter-activity",
+    "devops/branch-gate-gitea",
 )
 
 

@@ -150,6 +150,7 @@ All configuration options for `devops-cli` can be overridden via environment var
 | `DEVOPS_CLI_GITEA_ARGOCD_TOKEN` | `gitea.argocd_token` | 🔒 Yes | Gitea token with read:repository scope for Argo CD repo-creds (stored in OS keyring) |
 | `DEVOPS_CLI_GITEA_ARGOCD_USERNAME` | `gitea.argocd_username` | No | The Gitea user login that Argo CD uses to read repositories |
 | `DEVOPS_CLI_GITEA_EXTRA_CHECKOUTS` | `gitea.extra_checkouts` | No | Extra git checkouts outside repos/ carrying a gitea remote |
+| `DEVOPS_CLI_GITEA_GATE_TOKEN` | `gitea.gate_token` | 🔒 Yes | Token with read:repository scope of the read-only Gitea user branch-gate, which `devops k8s push-secrets` writes to Secret devops/branch-gate-gitea for the pods of WorkflowTemplate branch-gate (stored in OS keyring) |
 | `DEVOPS_CLI_GITEA_GITHUB_BRANCHES` | `gitea.github_branches` | No | The GitHub branch patterns mirrored to Gitea |
 | `DEVOPS_CLI_GITEA_TOKEN` | `gitea.token` | 🔒 Yes | Gitea API token (stored in OS keyring) |
 | `DEVOPS_CLI_GITEA_URL` | `gitea.url` | No | The HTTPS URL of the Gitea instance (with no path) |

@@ -295,6 +295,7 @@ def test_deploy_stack_dry_run_lists_the_secrets_and_key_names_and_runs_nothing(
             "devops/qdrant-api-key: api-key (if namespace devops exists)",
             "devops/qdrant-research-token: api-key (if namespace devops exists)",
             "devops/openrouter-activity: DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY (if namespace devops exists)",
+            "devops/branch-gate-gitea: token (if namespace devops exists)",
         ],
         [],
     )

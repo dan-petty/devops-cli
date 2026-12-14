@@ -150,6 +150,12 @@ CREDENTIALS: tuple[Credential, ...] = (
         "Gitea token with read:repository scope for Argo CD repo-creds (stored in OS keyring)",
     ),
     Credential(
+        "gitea.gate_token",
+        "Token with read:repository scope of the read-only Gitea user branch-gate, which "
+        "`devops k8s push-secrets` writes to Secret devops/branch-gate-gitea for the pods of "
+        "WorkflowTemplate branch-gate (stored in OS keyring)",
+    ),
+    Credential(
         "cloudflare.api_token",
         "Cloudflare API Token (stored in OS keyring)",
         aliases=("CLOUDFLARE_API_TOKEN",),

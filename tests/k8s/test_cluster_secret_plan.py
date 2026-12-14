@@ -696,6 +696,15 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             None,
             (),
         ),
+        (
+            "devops/branch-gate-gitea",
+            "token",
+            "devops",
+            False,
+            None,
+            None,
+            (),
+        ),
     ]
 
 

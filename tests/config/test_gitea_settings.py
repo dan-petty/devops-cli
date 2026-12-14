@@ -98,3 +98,12 @@ def test_gitea_argocd_token_resolution(
     monkeypatch.delenv("DEVOPS_CLI_GITEA_ARGOCD_TOKEN", raising=False)
     keyring_store.set_password("devops-cli", "gitea_argocd_token", "keyring-argo-token")
     assert get_gitea_argocd_token(load_settings()) == "keyring-argo-token"
+
+
+def test_gitea_gate_token_credential_declaration() -> None:
+    """gitea.gate_token is declared as a managed credential for the branch gate (#9756)."""
+    cred = credential("gitea.gate_token")
+    assert cred.key == "gitea.gate_token"
+    assert cred.keyring_name == "gitea_gate_token"
+    assert "DEVOPS_CLI_GITEA_GATE_TOKEN" in cred.env_vars
+    assert "gitea.gate_token" in secret_keys()

@@ -1,0 +1,26 @@
+# The pods of WorkflowTemplate branch-gate (#9756) clone the commit under test from Gitea. This
+# policy gives them TCP 3000 in namespace gitea and nothing else. It adds to
+# `devops-default-perimeter-egress` (DNS and public HTTPS, for PyPI and the hook repositories) and
+# `argo-workflow-egress` (the API server and the artifact store). The peer rule in namespace gitea,
+# which admits pods with the label app.kubernetes.io/name=branch-gate, lives in dan-petty/homelab.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: branch-gate-gitea-egress
+  namespace: devops
+  labels:
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: branch-gate
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gitea
+      ports:
+        - protocol: TCP
+          port: 3000

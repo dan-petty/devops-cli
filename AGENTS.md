@@ -25,7 +25,7 @@
 | When you | Read |
 | --- | --- |
 | look up a setting, error, metric or command | [README](README.md), [commands](docs/CLI_REFERENCE.md) |
-| set up, name a branch or pull request, run a check | [contributing](CONTRIBUTING.md) |
+| set up, name a branch or pull request, run a check or branch gate | [contributing](CONTRIBUTING.md) |
 | write or change a test | [testing](docs/TESTING.md) |
 | write code: errors, subprocesses, HTTP, models, prompts, constants | [architecture](ARCHITECTURE.md), [contributing](CONTRIBUTING.md) |
 | style an artifact | [design](docs/DESIGN.md) |

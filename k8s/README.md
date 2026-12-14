@@ -123,6 +123,85 @@ Measurement results on `2026-12-07` (`argo-workflows-workflow-controller` `v4.1.
 
 If two Workflows of one item ever run at the same time, the mutex with a parameter name does not work, so replace it with a Valkey lease per item.
 
+## Branch Gate
+
+WorkflowTemplate `branch-gate` (`k8s/devops/workflowtemplate-branch-gate.yaml`, #9756) runs the checks of CI for one commit on the cluster, before the commit reaches GitHub. An agent pushes the branch to Gitea, runs the gate for its commit, and pushes to GitHub only when the gate passed ([CONTRIBUTING.md](../CONTRIBUTING.md#the-branch-gate)).
+
+### What the gate runs
+
+| Pod | Count | Runs | Limits |
+|---|---|---|---|
+| `prep` | 1 | checks the inputs, clones the commit from Gitea (full history), checks it out, fetches `origin/<base-ref>`, and hands the work tree with its `.git` to the other pods as an artifact | 4 CPUs (request 1), 2 GiB |
+| `shard` | 14 (parameter `shards`) | `make test SHARD=<k> SHARDS=<n>` on 4 pytest workers, as `Tests & Coverage (shard k)` does. `make test` splits the test files by their recorded seconds in `tests/module_durations.json`, as CI does | 4 CPUs (request 2), 8 GiB (request 6 GiB) |
+| `lint` | 3 | `SKIP=openspec-validate,openspec-archived make lint` split in three groups with `SKIP`: `mypy`; `bandit-src`, `bandit-tests` and `docs-check`; every other hook, with `openspec validate --all --strict`, `openspec validate --archived` and `make test-openspec` | 4 CPUs (request 2), 6 GiB (request 2 GiB) |
+| `join` | 1 | starts when every other pod has ended. It installs the group `coverage` of `uv.lock`, runs `coverage combine`, `coverage report` (the floor of the whole tree) and the changed-line coverage against `origin/<base-ref>`, and then prints the summary of the run. Its exit status is the status of the gate | 2 CPUs (request 1), 4 GiB (request 2 GiB) |
+
+The three lint groups run the same hooks as the one command of CI. The script `hooks.py` in ConfigMap `branch-gate-lib` builds the `SKIP` list of each group from `.pre-commit-config.yaml` and prints the hooks that the group runs. The last group runs every hook that the two named groups and CI leave, so a new hook runs with no edit here.
+
+The gate does not run `make test-bwrap`, `Semantic PR title`, the security scan report, the gitleaks range scan and the rulesets that only GitHub applies. GitHub runs them on the pull request. The sandbox tests need `unshare --user`, which a restricted pod on runc does not allow (49 of 55 failed), and on RuntimeClass `gvisor` the Argo wait container does not see the main container exit. The summary names these checks in its last lines. A group that did not run shows as `NOT RUN` or `FAIL` and counts against the gate, so a check that did not run is never a pass.
+
+### Provision the read-only Gitea user
+
+Do this once. The pods clone with a token of a Gitea user that holds no write right.
+
+1. Make the non-admin user `branch-gate` in Gitea (a restricted user, with a random password that nobody stores).
+2. Add it as a read collaborator of the repository `<owner>/devops-cli`.
+3. Make a token for it with the scope `read:repository`.
+4. Store the token with `devops config set gitea.gate_token --from-file -`, from a pipe, so no terminal and no file holds it.
+5. Run `devops k8s push-secrets --only devops/branch-gate-gitea --plan`, and then without `--plan`. Check with `kubectl -n devops get secret branch-gate-gitea` that the Secret exists with the key `token`.
+
+The Gitea side of the network path is a peer rule for pods with the label `app.kubernetes.io/name=branch-gate` in `gitea-default-perimeter-ingress` of dan-petty/homelab. The devops side is `k8s/devops/networkpolicy-branch-gate.yaml`: egress to namespace `gitea` on TCP 3000, and nothing else. The Gitea host must hold the branch: `git push gitea <branch>` makes it.
+
+### Run the gate
+
+```bash
+git push gitea <branch>
+argo submit -n devops --from workflowtemplate/branch-gate -p sha=<sha> --wait --log
+git push origin <branch>   # only when the gate passed
+```
+
+The parameters are `sha` (required), `base-ref` (default `main`), `shards` (default `14`) and `gitea-path` (default `dan-petty/devops-cli`). The exit status is 0 when every group passed. `argo submit --wait` prints the summary at the end of the log.
+
+### Limits
+
+- One gate runs at a time: the mutex `branch-gate` holds the others in the queue. A queued Workflow does not count its wait toward `activeDeadlineSeconds` (900 s).
+- A gate holds about 62 CPUs of limits and 87 GiB of memory requests while it runs. A shard peaks at about 5.7 GiB, and its request is 6 GiB, so no node takes more shards than its memory holds. A gate waits for room when the nodes have no free requests. The pods use the priority class `batch`: they never preempt a service pod, and a service pod can preempt them. A gate that a preemption stops fails, and the agent runs it again.
+- The pods spread over the nodes with a preferred pod anti-affinity. The control plane node is the largest node (48 threads), so the test shards use it, and the CPU limit caps each pod at 4 CPUs. The lint pods never run there (a required node affinity): its CPU is about twice as slow, and a lint hook with a 10 s limit ran out of time. Read `kubectl top nodes` before a long series of runs, and stop when a node is above 80 percent of CPU or memory.
+- Each shard and lint pod runs `uv sync` because the image holds no venv. It took a median of 19 s (p90 36 s, 68 pods of 4 runs on 2026-12-14). An image with a baked venv would remove most of it. That image is not decided.
+- Each shard and lint pod loads the work tree as an artifact: a median of 16 s (p90 50 s) in its init container. Do not clone in each shard instead. A trial with 14 shallow fetches at the same time failed with `RPC failed` and `expected 'packfile'`, and the Gitea pod ran out of memory (limit 1 GiB) and restarted once. One clone in `prep` loads Gitea once.
+- The first connection of a new pod can fail for about 3 s while the network policy reaches it. `prep` retries it with `curl --retry-all-errors` before the clone.
+- `ast-grep-scan` stops after 10 s. It took 13 s on 2 CPUs and 6 to 8 s on 4 CPUs, so the lint pods have a limit of 4 CPUs.
+- The recorded test time of a shard is balanced to 3 percent (`make test` splits by `tests/module_durations.json`, as CI does). The real time of a shard differs more, because the control plane node runs a shard slower than the other nodes (median 207 s against 136 to 166 s), and the record of a module that is newer than the record falls back to its line count. On 2026-12-14 the record holds 1374 of 1438 test modules.
+- The artifacts go to the SeaweedFS repository of namespace `devops` and expire after 7 days by the bucket rule. A tar file of the work tree has about 200 MiB.
+
+### Read a failure
+
+1. Read the summary at the end of the log (`argo logs -n devops <workflow>`). It gives one line for each group, with `pass` or `FAIL` and its seconds, and under it the steps of the group.
+2. The summary prints the last 40 lines of the log of each failed step. A failed test shows in the lines `FAILED <test id>` of a shard, and a failed hook shows with its name in a lint group.
+3. For the full log of a pod, run `argo logs -n devops <workflow> <pod>`. A failed Workflow keeps its pods until its `ttlStrategy` (1 hour) removes them.
+4. A group with `no result` ended before it reported: read `argo get -n devops <workflow>` for the phase and the message of its pod (an out-of-memory kill, a preemption or a node loss).
+5. A failed `prep` stops every other group. The usual causes are a missing branch in Gitea, a wrong `sha`, and a missing or wrong token in Secret `branch-gate-gitea`.
+
+### Acceptance of the gate
+
+The gate is in trial. It becomes a step of every branch only when 30 runs over 3 days show a mean wall time of 300 s or less ([AGENTS.md](../AGENTS.md) rule 5). If the mean is higher, return the item with the numbers.
+
+1. Wait for the pull request that right-sizes the memory requests of the small runner Jobs (the 12 to 16 GiB requests that these Jobs use at 0.4 to 3.7 GiB). Before it, a shard waits for node memory, and the numbers hold that queue.
+2. Run the gate on 30 real commits, 10 each day on 3 days, at different hours. Count a green and a red run alike. Take no commit for its result.
+3. A run takes `finishedAt` minus `startedAt` of its Workflow. The mutex wait is before `startedAt`, so it is not in the number. After each run, keep one line, because `ttlStrategy` removes the Workflow after 1 hour:
+
+   ```bash
+   kubectl -n devops get workflow <name> -o json | jq -r '[.metadata.name, .spec.arguments.parameters[0].value, .status.phase, ((.status.finishedAt | fromdateiso8601) - (.status.startedAt | fromdateiso8601))] | @tsv' >> .data/agent/gate-runs.tsv
+   ```
+
+4. After 30 lines over 3 days, `awk -F'\t' '{ n++; t += $4 } END { printf "%d runs, mean %.0f s\n", n, t / n }' .data/agent/gate-runs.tsv` gives the number. The criterion is met when it prints 30 runs or more and a mean of 300 s or less.
+5. During the series, stop a run with `argo stop` when a node uses more than 85 percent of its memory (`kubectl top nodes`) or reports `MemoryPressure`, and count the run. Never cause an out-of-memory kill or an eviction of a pod that is not a gate pod.
+6. For each run, keep the time of each pod: `kubectl -n devops get pods -l workflows.argoproj.io/workflow=<name> -o json` gives `creationTimestamp`, the `PodScheduled` time and the container times (the pods of a green run go with `podGC`, so read them before). `Pending` is the time from creation to `PodScheduled`, and the `FailedScheduling` event names its cause.
+
+### Trial a change of the template
+
+Make a copy under another name with the label `trial=branch-gate` on the template, its ConfigMap, the Workflow and the pods (`podMetadata`), run it, and delete each trial object by name at the end. Do not patch an object that Argo CD manages. The copy of an image is pinned by digest (`kubectl -n argocd get application devops` gives the live tag and digest), because the placeholder tag `set-by-environment` exists only in the repository.
+
 ## Local-Path Volume Placement
 
 The StorageClasses `local-path` and `fast-nvme` use the local-path provisioner ([Prerequisites](#prerequisites)). It keeps a volume in a directory on one node, and it binds the volume on the node where the first pod of the claim runs (`WaitForFirstConsumer`). The volume then keeps each later pod of the claim on that node. The control-plane node of the homelab has the least free root disk space. So each pod that mounts a claim has this required node affinity:
@@ -361,6 +440,7 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/qdrant-api-key` | `api-key` | keyring `qdrant_api_key` | yes | adopt from `llm/qdrant-api-key api-key`; else generate `token_urlsafe(32)` | devops | none |
 | `devops/qdrant-research-token` | `api-key` | derived Qdrant JWT (`devops_research` `rw`) from keyring `qdrant_api_key` | yes | derived HS256 JWT with no `exp` claim; requires `qdrant_api_key` (#4015) | devops | `deployment/roadmap-service` |
 | `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` | keyring `openrouter_management_key` | no | none: a person types the management key (`devops config set openrouter.management_key`); else skip with a warning (the key of the gateway cannot read the activity, #8342) | devops | none |
+| `devops/branch-gate-gitea` | `token` | keyring `gitea_gate_token` | no | none: a person makes the Gitea user `branch-gate` and its token once ([Branch Gate](#branch-gate)); else skip with a warning | devops | none |
 
 - The keyring must be unlocked (`devops devcontainer unlock-keyring`); a locked or missing keyring stops the push before anything is read or written, and stops deploy-stack before it applies anything.
 - A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. Only values nobody types are generated, and each is stored in the keyring before it is pushed.
@@ -404,6 +484,7 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 - `devops/valkey-roadmap-auth` holds the ACL users of `valkey-roadmap` ([valkey-roadmap](../docs/CLUSTER.md#valkey-roadmap)). The push generates the passwords of `brain`, `agent` and `metrics` (64 hex characters each) and of `router` and `sweep` (`token_urlsafe(32)` each, #4563), and builds the aclfile `users.acl` from them in the same push. Their keyring values, `valkey_roadmap_brain`, `valkey_roadmap_agent`, `valkey_roadmap_metrics`, `valkey_roadmap_router` and `valkey_roadmap_sweep`, are no managed credentials: no setting reads them. No agent sees a value: the push generates each one into the keyring and the Secret. A client pod reads the key of its user with `secretKeyRef`, as `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`: Deployment `roadmap-service` reads key `router`, the `prepare` and `publish` containers of CronJobs `roadmap-stage` and `devops-cli-runner` read key `sweep`, WorkflowTemplate `roadmap-brain` reads key `brain`, and WorkflowTemplates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review` read key `agent`. A changed password restarts `deployment/valkey-roadmap` and `deployment/roadmap-service`.
 - `SEARXNG_SECRET` and `research/searxng-metrics-auth` are declared in `cluster-secrets.toml` of `dan-petty/homelab` for SearXNG in namespace `research` ([SearXNG](../docs/CLUSTER.md#searxng)). `SEARXNG_SECRET` reads keyring `searxng_secret_key`; `research/searxng-metrics-auth` reads keyring `searxng_metrics_password`, and the push generates the password when the keyring and the live Secret have none.
 - `devops/renovate` holds the GitHub App `dan-petty-renovate` that self-hosted Renovate acts as ([Renovate](../docs/CLUSTER.md#renovate)). Its keys are the variables of `renovate.github_app_id`, `renovate.github_app_installation_id` and `renovate.github_app_private_key`, so the init container `token` of CronJob `renovate` reads them with `envFrom`, and no other container reads the Secret. Store the values with `devops config set renovate.github_app_id <app-id>`, `devops config set renovate.github_app_installation_id <installation-id>` and `devops config set renovate.github_app_private_key --from-file <key.pem>`, then run `devops k8s push-secrets --only devops/renovate --plan` and `devops k8s push-secrets --only devops/renovate`. Each run reads the Secret at its start, so no workload restarts, and the `homelab` project of Argo CD ignores the pushed Secret as an orphan. Renovate is an optional feature: a push with no Renovate settings skips the three keys and writes no Secret, and the `token` container then names the settings that are not set and stops the run. Push it to one cluster only: two clusters that run Renovate as the same App push to the same branches.
+- `devops/branch-gate-gitea` holds the read-only Gitea token of WorkflowTemplate `branch-gate` in its key `token` ([Branch Gate](#branch-gate)). Only the prep pod reads it, with `secretKeyRef`, and the pod starts without the Secret and says what is missing. The keyring value, `gitea_gate_token`, is the managed credential `gitea.gate_token`. Each Workflow pod reads the Secret at its start, so no workload restarts.
 - `devops/infra-ssh-key` holds the private key of the infra SSH key in its key `id_ed25519` ([Infra drift](../docs/CLUSTER.md#infra-drift)). WorkflowTemplate `infra-drift` mounts the Secret read-only at `/secrets/ssh`, and Ansible reads the key as `ANSIBLE_SSH_PRIVATE_KEY_FILE`. The `agent` container of the runner Jobs of the rows `infra-plan` and `infra-apply` also mounts it read-only, at `/home/devops/.ssh`, and sets `ANSIBLE_SSH_PRIVATE_KEY_FILE` to `/home/devops/.ssh/id_ed25519`; no other container and no other row mounts it (#9286). NetworkPolicy `runner-infra-ssh-egress` admits TCP 22 to the cluster nodes to those pods alone. The pod does not start without the Secret. The keyring value, `infra_ssh_private_key`, is the managed credential `infra.ssh_private_key`. Store it with `devops config set infra.ssh_private_key --from-file <key-file>`. The file is the newest `<prefix>-id_ed25519-<YYYYMMDD>` file of `ssh.key_dir`, where `<prefix>` is the `ssh_key_prefix` of the entries of `infra.repos`. Do not use `keyring set`: it removes the last newline of the input from a pipe, and OpenSSH refuses a private key without that newline. Then run `devops k8s push-secrets --only devops/infra-ssh-key --plan` and `devops k8s push-secrets --only devops/infra-ssh-key`. Each Workflow pod mounts the Secret at its start, so no workload restarts. A push with no keyring value and no live value skips the Secret with a warning, and it writes the other Secrets of the stack. When the infra SSH key changes, store the new key and push with `--rotate`.
 - `DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY` is the private key of GitHub App `devops-cli-service`, which the roadmap Service and the cluster Jobs act as ([ADR 0059](../docs/adr/0059-github-app-token-sets-and-write-guards.md)). Store it with `devops config set service.github_app.private_key --from-file <key.pem>`. A pod whose environment holds the key acts as the App: it mints an installation token, mints a new one before the token expires, and gives the current token to each gh and git child as GH_TOKEN. A workstation keeps the key only in the keyring, so a workstation run keeps the gh login of its person.
 - `devops` rows are pushed wherever namespace `devops` exists, also by every deploy-stack run. `devops k8s deploy-stack --no-push-secrets` skips the push on a cluster without a keyring.

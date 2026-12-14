@@ -1,0 +1,255 @@
+# The scripts that the pods of WorkflowTemplate `branch-gate` share (#9756). Each pod mounts this
+# ConfigMap at /lib/gate and sources `gate.sh`. The pods run the checks of one commit, so each
+# script here only reads files of the pod and writes its result file: none reads a Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: branch-gate-lib
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: branch-gate
+    app.kubernetes.io/part-of: devops-cli-stack
+data:
+  # The helpers of every pod. A pod sources this file, runs the commands of its check group with
+  # `step`, and ends with `finish <group>`.
+  gate.sh: |
+    # Argo sets TRACEPARENT and TRACESTATE in each pod, and devops-cli reads both as the parent of
+    # its spans. A test that expects a root span fails when they are set.
+    unset TRACEPARENT TRACESTATE
+    set -u
+    GATE_START=$(date +%s.%N)
+    mkdir -p /work/out /work/steps
+    : > /work/steps/index.tsv
+
+    now() { date +%s.%N; }
+
+    # step NAME COMMAND...: run the command, show its output, and keep the output in
+    # /work/steps/NAME.log. A failed step does not stop the pod: the next step or `finish` decides.
+    step() {
+      local name="$1" started rc
+      shift
+      started=$(now)
+      echo "---- step ${name}: $*"
+      "$@" 2>&1 | tee "/work/steps/${name}.log"
+      rc=${PIPESTATUS[0]}
+      printf '%s\t%s\t%s\n' "$name" "$rc" \
+        "$(awk -v a="$started" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }')" \
+        >> /work/steps/index.tsv
+      return 0
+    }
+
+    # failed_steps: the number of steps that ended with a status other than 0.
+    failed_steps() { awk -F'\t' '$2 != 0 { n++ } END { print n + 0 }' /work/steps/index.tsv; }
+
+    # report GROUP [DETAIL] [SKIPPED]: write /work/out/result.json and return 1 when a step failed.
+    # SKIPPED is the reason that the group did not run: the result then holds no step, its status is
+    # 1, and the summary shows NOT RUN, never a pass.
+    report() {
+      GATE_GROUP="$1" GATE_DETAIL="${2:-}" GATE_SKIPPED="${3:-}" GATE_START="$GATE_START" \
+        python3 /lib/gate/report.py
+    }
+
+    # finish GROUP [DETAIL]: write the result and end the pod. The pod ends with status 1 when a step
+    # failed. The wait container still uploads the result of a failed pod.
+    finish() {
+      report "$@"
+      exit $?
+    }
+
+  # Write the result of one check group: its steps, and the end of the log of each failed step.
+  report.py: |
+    """Write /work/out/result.json for one check group of the branch gate (#9756)."""
+
+    import json
+    import os
+    import sys
+    import time
+
+    TAIL_LINES = 40
+    TAIL_CHARS = 6000
+    LINE_CHARS = 240
+
+
+    def tail(name: str) -> str:
+        """The last lines of the log of a step."""
+        try:
+            with open(f"/work/steps/{name}.log", errors="replace") as handle:
+                lines = handle.read().splitlines()[-TAIL_LINES:]
+        except OSError as error:
+            return f"the log of step {name} cannot be read: {error}"
+        return "\n".join(line[:LINE_CHARS] for line in lines)[-TAIL_CHARS:]
+
+
+    def main() -> int:
+        steps = []
+        with open("/work/steps/index.tsv") as handle:
+            for row in handle:
+                name, status, seconds = row.rstrip("\n").split("\t")
+                step = {"name": name, "rc": int(status), "seconds": float(seconds)}
+                if step["rc"] != 0:
+                    step["tail"] = tail(name)
+                steps.append(step)
+        failed = any(step["rc"] != 0 for step in steps)
+        skipped = os.environ.get("GATE_SKIPPED", "")
+        result = {
+            "group": os.environ["GATE_GROUP"],
+            "rc": 1 if failed or not steps or skipped else 0,
+            "seconds": round(time.time() - float(os.environ["GATE_START"]), 1),
+            "detail": skipped or os.environ["GATE_DETAIL"],
+            "skipped": bool(skipped),
+            "steps": steps,
+        }
+        with open("/work/out/result.json", "w") as handle:
+            json.dump(result, handle)
+        return result["rc"]
+
+
+    sys.exit(main())
+
+  # The SKIP list of one lint group. `make lint` runs each hook of the stage manual of
+  # .pre-commit-config.yaml. CI runs it with SKIP=openspec-validate,openspec-archived, because the
+  # OpenSpec job runs those two as commands. The gate splits that set in three groups. Two groups
+  # name their hooks. The third group runs every other hook, so a new hook runs in it with no edit.
+  hooks.py: |
+    """Print the SKIP list of one lint group of the branch gate (#9756).
+
+    Usage: hooks.py GROUP. GROUP is types, security or rest. The list goes to stdout, and the hooks
+    that the group runs go to stderr.
+    """
+
+    import sys
+
+    import yaml
+
+    NAMED = {
+        "types": ("mypy",),
+        "security": ("bandit-src", "bandit-tests", "docs-check"),
+    }
+    # The hooks that ci.yml skips in `make lint`: the OpenSpec job runs them as commands.
+    CI_SKIPPED = ("openspec-validate", "openspec-archived")
+
+
+    def main(group: str) -> int:
+        if group != "rest" and group not in NAMED:
+            print(f"unknown lint group {group}", file=sys.stderr)
+            return 2
+        with open(".pre-commit-config.yaml") as handle:
+            config = yaml.safe_load(handle)
+        hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+        every = list(dict.fromkeys(hook["id"] for hook in hooks))
+        manual = list(dict.fromkeys(hook["id"] for hook in hooks if "manual" in hook.get("stages", [])))
+        own = set(NAMED.get(group, ()))
+        missing = sorted(own - set(manual))
+        if missing:
+            print(f"the hooks {missing} are not in the stage manual of .pre-commit-config.yaml", file=sys.stderr)
+            return 2
+        if group == "rest":
+            skip = {hook for ids in NAMED.values() for hook in ids} | set(CI_SKIPPED)
+        else:
+            skip = set(every) - own
+        runs = [hook for hook in manual if hook not in skip]
+        print(f"HOOKS lint-{group} ({len(runs)} of {len(manual)} in the stage manual): {' '.join(runs)}", file=sys.stderr)
+        print(",".join(sorted(skip)))
+        return 0
+
+
+    sys.exit(main(sys.argv[1]))
+
+  # The end of the join pod: read the result of each group, print one table, and exit 1 unless every
+  # group passed. `summary.py ready` says whether the join may run.
+  summary.py: |
+    """Print the summary of a branch gate run, and exit 1 unless every group passed (#9756).
+
+    Usage: summary.py, or summary.py ready. `ready` exits 0 when prep and every test shard passed,
+    which is the condition of the coverage steps of the join, and prints why it does not otherwise.
+    """
+
+    import glob
+    import json
+    import os
+    import sys
+
+    RESULTS = os.environ.get("GATE_RESULTS", "/work/in/results")
+    # The checks that the gate does not run. GitHub runs the first four on a pull request, and the
+    # last one only exists there.
+    NOT_RUN = (
+        "NOT RUN by this gate: make test-bwrap, Semantic PR title, the security scan report, "
+        "the gitleaks range scan, and the GitHub-only rulesets. GitHub still runs them."
+    )
+    LINT = ("lint-types", "lint-security", "lint-rest")
+
+
+    def load() -> dict[str, dict]:
+        """The result file of each group that reported, by group name."""
+        results = {}
+        for path in sorted(glob.glob(f"{RESULTS}/*")):
+            with open(path) as handle:
+                result = json.load(handle)
+            results[result["group"]] = result
+        return results
+
+
+    def passed(results: dict[str, dict], group: str) -> bool:
+        """A group passes when it reported status 0 and did not skip."""
+        result = results.get(group)
+        return result is not None and result["rc"] == 0 and not result.get("skipped")
+
+
+    def shard_groups() -> list[str]:
+        return [f"shard-{k}" for k in range(1, int(os.environ["SHARDS"]) + 1)]
+
+
+    def blocker(results: dict[str, dict]) -> str:
+        """Why the join cannot run: the empty string when it can."""
+        if not passed(results, "prep"):
+            return "not run: prep did not pass"
+        if not all(passed(results, shard) for shard in shard_groups()):
+            return "not run: a test shard did not pass"
+        return ""
+
+
+    def missing(group: str, results: dict[str, dict]) -> str:
+        """Why a group has no result."""
+        if not passed(results, "prep"):
+            return "not run: prep did not pass"
+        return "no result: the pod ended before it reported (argo get shows its phase)"
+
+
+    def main() -> int:
+        results = load()
+        if sys.argv[1:] == ["ready"]:
+            reason = blocker(results)
+            print(reason)
+            return 1 if reason else 0
+        shards = shard_groups()
+        groups = ["prep", *shards, *LINT, "join"]
+        print(f"==== branch gate {os.environ['SHA']} (base {os.environ['BASE_REF']}, {len(shards)} test shards) ====")
+        print(f"{'GROUP':<14} {'RESULT':<7} {'SECONDS':>7}  DETAIL")
+        for group in groups:
+            result = results.get(group)
+            if result is None:
+                print(f"{group:<14} {'FAIL':<7} {'-':>7}  {missing(group, results)}")
+                continue
+            status = "NOT RUN" if result.get("skipped") else "pass" if result["rc"] == 0 else "FAIL"
+            print(f"{group:<14} {status:<7} {result['seconds']:>7.1f}  {result['detail']}")
+            steps = ", ".join(
+                f"{step['name']} {step['seconds']:.1f}s" + ("" if step["rc"] == 0 else " FAILED")
+                for step in result["steps"]
+            )
+            if steps:
+                print(f"{'':<14} {'':<7} {'':>7}  steps: {steps}")
+        for group in groups:
+            for step in results.get(group, {}).get("steps", []):
+                if step["rc"] != 0:
+                    print(f"---- {group}, step {step['name']} (status {step['rc']}): the last 40 lines of its log ----")
+                    print(step.get("tail", ""))
+        bad = [group for group in groups if not passed(results, group)]
+        print(NOT_RUN)
+        if bad:
+            print(f"GATE FAIL: {len(bad)} of {len(groups)} groups did not pass: {' '.join(bad)}")
+            return 1
+        print(f"GATE PASS: all {len(groups)} groups passed")
+        return 0
+
+
+    sys.exit(main())
