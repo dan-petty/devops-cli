@@ -16,12 +16,11 @@ from typer.testing import CliRunner
 from devops_cli.commands.roadmap_review import review_app
 from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.settings import RoadmapProjectReviewConfig
-from devops_cli.core.process import build_subprocess_env
 from devops_cli.roadmap.project_review.due import (
     DueReview,
     select_due_weeks,
 )
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessFake, popen_answering
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 K8S_DEVOPS = REPO_ROOT / "k8s" / "devops"
@@ -335,7 +334,7 @@ def test_execute_due_and_version_review_subprocess_and_error_paths(
 
 
 def test_the_due_review_child_gets_the_credentials_of_its_parent(
-    process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The child `devops roadmap review run` gets each credential that the pod of the
     `project-review` WorkflowTemplate gives its parent: the GitHub App key, the model key, the
@@ -352,6 +351,15 @@ def test_the_due_review_child_gets_the_credentials_of_its_parent(
     }
     for name, value in credentials.items():
         monkeypatch.setenv(name, value)
+    child_envs: list[dict[str, str]] = []
+
+    def review_child(args: Any, **call: Any) -> subprocess.CompletedProcess[str]:
+        child_envs.append(dict(call["env"]))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(
+        subprocess, "Popen", popen_answering(review_child, answers=lambda words: "review" in words)
+    )
     due = DueReview(
         repo=REPO,
         week_id="2026-W49",
@@ -361,10 +369,7 @@ def test_the_due_review_child_gets_the_credentials_of_its_parent(
 
     execute_due_review(due, timeout_seconds=480, clone_dir=tmp_path)
 
-    [call] = process_fake.calls
-    child_env = build_subprocess_env(
-        call.env, isolate_env=call.isolate_env, extra_allowed_keys=call.extra_allowed_env
-    )
+    [child_env] = child_envs
     assert {name: child_env.get(name) for name in credentials} == credentials
 
 

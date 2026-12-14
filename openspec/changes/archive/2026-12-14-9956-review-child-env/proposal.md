@@ -18,14 +18,15 @@ The `project-review` CronWorkflow has never succeeded: 0 succeeded and 83 failed
 ## Impact
 
 - The next `project-review` run after the release can read GitHub, call the model and write to the stores.
-- The child runs only devops-cli code: `-P` keeps the clone off `sys.path` (#9923). The pod sets `DEVOPS_CLI_CONFIG`, so the child reads no config file of the clone. Without that variable, the child walks up from the clone for a config file, with or without isolation. #9959 tracks that gap.
+- No module of the clone loads into the child, because `-P` keeps the clone off `sys.path` (#9923). The review ran the `openspec` program that the clone commits, next to these credentials. #9966 removes that path, so this change merges after #9966.
+- The pod sets `DEVOPS_CLI_CONFIG`, so the child reads no config file of the clone. Without that variable, the child walks up from the clone for a config file, with or without isolation. #9959 tracks that gap.
 - The change fits one pull request: one source line, one test and one spec delta.
 
 ## Feasibility
 
 - The log of the `run-due` step of Workflow `project-review-1797260820` (image `service:v0.347.1`) ends with the error above.
 - `k8s/devops/workflowtemplate-project-review.yaml` gives the step `DEVOPS_CLI_AI_API_KEY`, `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`, `DEVOPS_CLI_STORE_ACCESS_KEY_ID`, `DEVOPS_CLI_STORE_SECRET_ACCESS_KEY` and the Secret `devops-cli`, which holds the App key.
-- The new test failed on main: the child environment held none of the five credentials. It passes with the fix.
+- The new test doubles the child with `popen_answering`, so the real process runner builds the environment of the child. On main, that environment held none of the five credentials. With the fix, it holds all five.
 - Two other child devops processes that need the settings of the parent start with `isolate_env=False`: `_run_child` of `src/devops_cli/ai/mcp/dispatcher.py` and `src/devops_cli/github/onboard/service_rows.py:405`.
 
 ## Existing Tool Considered
