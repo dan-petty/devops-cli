@@ -53,11 +53,11 @@ def test_fastmcp_prompts_and_resources_registration() -> None:
         "resource://gh/issue/triage",
         "resource://gh/project/status",
         "resource://gh/views/status",
-        "resource://libraries/indexed",
     }
     assert expected_resources.issubset(resource_uris), (
         f"Missing FastMCP resources: {expected_resources - resource_uris}"
     )
+    assert "resource://libraries/indexed" not in resource_uris
 
 
 def test_fastmcp_prompts_rendering() -> None:

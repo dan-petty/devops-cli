@@ -203,17 +203,6 @@ The cache key of `investigate_rag_context` SHALL hold the task repository. So a 
 - **WHEN** Qdrant answers HTTP 400, 401, 403 or 500 with a body that says "Not found" and "404"
 - **THEN** `search_points` raises `QdrantClientError` that names the search of `devops_rag`, and the error is no `QdrantCollectionNotFoundError`
 
-### Requirement: The error of a missing collection names the cause and the fix
-The message of `QdrantCollectionNotFoundError` SHALL state that Qdrant answered 404 for the collection, and that the collection does not exist or the Qdrant address is wrong. Then it SHALL name the fix of each kind of index: `devops ai rag index` for the RAG index and `devops ai ingest index-libraries` for the library index. It SHALL name the setting `qdrant.url` for the address.
-
-#### Scenario: The message of the RAG index
-- **WHEN** `search_points("devops_rag", ...)` runs against `serving_qdrant()` that answers HTTP 404
-- **THEN** the message states the answer 404 for `devops_rag`, and says that the collection does not exist or the Qdrant address is wrong
-
-#### Scenario: The message of the library index
-- **WHEN** `search_points("devops_libraries", ...)` runs against `serving_qdrant()` that answers HTTP 404
-- **THEN** the message states the answer 404 for `devops_libraries`, and names `devops ai rag index`, `devops ai ingest index-libraries` and `qdrant.url`
-
 ### Requirement: A search that fails never reads as no hit
 A search of a collection with no point SHALL return an empty list. `SemanticRetriever.search` SHALL let a failure of Qdrant raise, and SHALL read no failure as no hit. A search that raises SHALL show as an error of the stage `search` on the RAG histogram.
 
@@ -284,17 +273,6 @@ The project brain SHALL report its docs source as not answered, so the search fa
 - **WHEN** the docs search of `search_brain` runs on a store with no `devops_rag`
 - **THEN** it returns no record and `answered` is false
 
-### Requirement: The library query and the research lookup report a missing index
-`devops ai ingest query-library` SHALL exit 1 for a store with no library index and name `devops ai ingest index-libraries`. The research lookup SHALL degrade on `QdrantClientError` and note that the research index is not available.
-
-#### Scenario: The library query
-- **WHEN** `devops ai ingest query-library "how to get data"` runs on a store with no `devops_libraries`
-- **THEN** it exits 1 and its output states the answer 404 for `devops_libraries` and names `devops ai ingest index-libraries`
-
-#### Scenario: The research lookup
-- **WHEN** a research lookup and a research grep run on a store with no `devops_research`
-- **THEN** both return a note that the research index is not available, and the store gets no collection
-
 ### Requirement: A search asks for k points
 `SemanticRetriever.search` SHALL give Qdrant a limit that equals the `k` of the search, with no more than `CONST_RAG_MAX_TOP_K` results. It SHALL give no score threshold in the hybrid and in the dense-only query. `doc_classes` SHALL be a server-side filter on `doc_class`.
 
@@ -357,3 +335,17 @@ The project brain SHALL report its docs source as not answered, so the search fa
 #### Scenario: Private task repository and public repository are allowed
 - **WHEN** `private/repo` is the task repository of the run, or `acme/widgets` has stored RAG visibility `public`
 - **THEN** `_shared_records` returns the stored Valkey entries for that repository
+
+### Requirement: Missing collection error names the cause and the fix
+The message of `QdrantCollectionNotFoundError` SHALL state that Qdrant answered 404 for the collection, and that the collection does not exist or the Qdrant address is wrong. It SHALL name `devops ai rag index` and the setting `qdrant.url`.
+
+#### Scenario: The message of the RAG index
+- **WHEN** `search_points("devops_rag", ...)` runs against `serving_qdrant()` that answers HTTP 404
+- **THEN** the message states the answer 404 for `devops_rag`, names `devops ai rag index` and `qdrant.url`, and says that the collection does not exist or the Qdrant address is wrong
+
+### Requirement: Research lookup reports a missing index
+The research lookup SHALL degrade on `QdrantClientError` and note that the research index is not available.
+
+#### Scenario: The research lookup
+- **WHEN** a research lookup and a research grep run on a store with no `devops_research`
+- **THEN** both return a note that the research index is not available, and the store gets no collection

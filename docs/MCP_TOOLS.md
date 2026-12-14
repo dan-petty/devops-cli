@@ -24,8 +24,6 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`ai_gateway_status`](#ai_gateway_status) | `true` | Probe LLM Gateway health, latency, and circuit breaker metrics. |
 | [`ai_harness_offload`](#ai_harness_offload) | `true` | Offload AST exploration, symbol cataloging, or file scouting to local sub-agent slot. |
 | [`ai_harness_status`](#ai_harness_status) | `true` | Display the harness slots as configured; nothing here checks a model is reachable. |
-| [`ai_ingest_library`](#ai_ingest_library) | `false` | Introspect an installed Python package and extract its public API contract. |
-| [`ai_ingest_query_library`](#ai_ingest_query_library) | `true` | Search library contracts and documentation via semantic search or exact symbol lookup. |
 | [`ai_pack_context`](#ai_pack_context) | `true` | Pack and prune source code context to fit token budget while preserving signatures. |
 | [`ai_prewarm`](#ai_prewarm) | `false` | Prewarm local models into GPU VRAM or evict idle models across cluster nodes. |
 | [`ai_quiesce`](#ai_quiesce) | `false` | Set the constellation quiesce flag with a reason; it stops nothing. |
@@ -401,36 +399,6 @@ Display the harness slots as configured; nothing here checks a model is reachabl
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `output_format` | `string (table, json)` | No | `table` | Output format type (json, table, yaml, yml). |
-
-### `ai_ingest_library`
-
-Introspect an installed Python package and extract its public API contract.
-
-**Annotations:** `readOnlyHint: false`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `package_name` | `string` | Yes | - | Introspect an installed Python package and extract its public API contract. |
-| `max_depth` | `integer` | No | `1` | Maximum module recursion depth for package introspection. |
-
-### `ai_ingest_query_library`
-
-Search library contracts and documentation via semantic search or exact symbol lookup.
-
-**Annotations:** `readOnlyHint: true`
-
-**Parameters:**
-
-| Parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `query` | `string` | Yes | - | Search library contracts and documentation via semantic search or exact symbol lookup. |
-| `package` | `string` | No | - | Filter by package distribution name. |
-| `exact` | `boolean` | No | `False` | Perform exact qualified symbol lookup instead of semantic vector search. |
-| `top_k` | `integer` | No | `5` | Maximum number of items to return or display. |
-| `contracts_dir` | `string` | No | - | Path to directory containing exported library contract JSON files (default: libraries/ under the data directory where review data is kept). |
-| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `ai_pack_context`
 

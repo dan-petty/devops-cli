@@ -25,7 +25,6 @@ PATH_CONFINEMENTS: Final[Mapping[str, frozenset[str]]] = {
     "ai_ast_parse": frozenset({"file_path"}),
     "ai_diagram": frozenset({"target_dir"}),
     "ai_harness_offload": frozenset({"repo"}),
-    "ai_ingest_query_library": frozenset({"contracts_dir"}),
     "ai_pack_context": frozenset({"target_path"}),
     "ai_rag_drift": frozenset({"path"}),
     "ai_rag_index": frozenset({"path"}),

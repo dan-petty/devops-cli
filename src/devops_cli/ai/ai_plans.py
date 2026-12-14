@@ -393,52 +393,6 @@ def plan_ai_analyze_pr(pr_number: int | str = 0) -> list[PlannedRequest]:
     ]
 
 
-def plan_ai_ingest_docs(source: str, max_pages: int = 10) -> list[PlannedRequest]:
-    """Plan documentation crawling and chunking requests."""
-    return [
-        PlannedRequest(
-            method="GET",
-            target=source,
-            repeat=f"up to {max_pages} pages",
-        )
-    ]
-
-
-def plan_ai_ingest_index_libraries(
-    contracts_dir: Path | str | None = None,
-) -> list[PlannedRequest]:
-    """Plan library API contracts indexing requests into Qdrant and Valkey."""
-    return [
-        PlannedRequest(
-            method="valkey",
-            target="SET devops:ai:library:<package>:<version>",
-            repeat="for each contract",
-        ),
-        PlannedRequest(
-            method="PUT",
-            target=_get_qdrant_target("/collections/devops-libraries/points"),
-            stdin='{"points": [{"id": "<uuid>", "vector": "<embeddings>", "payload": "<contract>"}]}',
-            repeat="for each contract",
-        ),
-    ]
-
-
-def plan_ai_ingest_query_library(query: str, package: str | None = None) -> list[PlannedRequest]:
-    """Plan library semantic or exact signature query requests."""
-    pkg_filter = f" for package '{package}'" if package else ""
-    return [
-        PlannedRequest(
-            method="valkey",
-            target=f"GET devops:ai:library:symbol:{query}",
-        ),
-        PlannedRequest(
-            method="POST",
-            target=_get_qdrant_target("/collections/devops-libraries/points/search"),
-            stdin=f'{{"vector": "<query-embedding>", "filter": "{pkg_filter.strip()}"}}',
-        ),
-    ]
-
-
 def plan_ai_rag_clear(
     force: bool = False,
     **kwargs: Any,
