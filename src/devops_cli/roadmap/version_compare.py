@@ -10,9 +10,6 @@ from statistics import median
 from typing import Final
 
 from pydantic import BaseModel, ConfigDict
-from scipy import stats
-from statsmodels.stats.multitest import multipletests
-from statsmodels.stats.proportion import test_proportions_2indep
 
 from devops_cli.config.constants import CONST_LOKI_PAGE_LIMIT
 from devops_cli.github.repo_ref import RepoRef
@@ -208,6 +205,8 @@ def _efficiency_resource_pvalue(
     for a_sample, b_sample in ((a_vals, b_vals), (a_loaded, b_loaded)):
         if median(a_sample) <= median(b_sample):
             continue
+        from scipy import stats
+
         res = stats.mannwhitneyu(a_sample, b_sample, alternative="greater")
         pval = float(res.pvalue)
         if pval < _ALPHA and (best_p is None or pval < best_p):
@@ -232,6 +231,8 @@ def compare_version(
     success_p: float | None = None
     success_sig = False
     if not too_few and b_ratio is not None and a_ratio is not None:
+        from statsmodels.stats.proportion import test_proportions_2indep
+
         s_b = sum(1 for a in b_non_infra if a.success)
         s_a = sum(1 for a in a_non_infra if a.success)
         _, raw_p = test_proportions_2indep(
@@ -264,6 +265,8 @@ def apply_benjamini_hochberg(p_values: Sequence[float], *, alpha: float = _ALPHA
     """Apply Benjamini-Hochberg FDR control and return per-comparison rejection flags."""
     if not p_values:
         return []
+    from statsmodels.stats.multitest import multipletests
+
     rejected, _, _, _ = multipletests(list(p_values), alpha=alpha, method="fdr_bh")
     return [bool(flag) for flag in rejected]
 

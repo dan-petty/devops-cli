@@ -214,6 +214,7 @@ select = [
     "E", "F", "I", "N", "W", "UP", "B", "RUF", "ASYNC",
     "C901", "PLR1702", "PGH004", "PGH003", "RUF100", "SIM115", "PT011", "PT015", "PT017", "PT018",
     "TID251",
+    "TID253",
     "PLE2502", "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
     "BLE001", "S110", "S112",
     "LOG", "G004", "PLE1205", "PLE1206", "TRY400",
@@ -245,6 +246,9 @@ raises-require-match-for = [
     "AttributeError",
     "RuntimeError",
 ]
+
+[tool.ruff.lint.flake8-tidy-imports]
+banned-module-level-imports = ["statsmodels", "scipy", "pandas"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "socket.inet_aton".msg = "Parse and format addresses with ipaddress.ip_address."

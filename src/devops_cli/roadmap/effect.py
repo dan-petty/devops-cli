@@ -9,10 +9,7 @@ from enum import StrEnum
 from typing import Any, Final
 
 import numpy as np
-import statsmodels.api as sm
 from pydantic import BaseModel, ConfigDict
-from scipy import stats
-from statsmodels.stats.rates import test_poisson_2indep
 
 from devops_cli.roadmap.job_grade import MIN_ATTEMPTS
 
@@ -79,6 +76,8 @@ def _bootstrap_bounds(
     stat_fn: Any = _change_in_means,
 ) -> tuple[float, float, float, float]:
     """Return 95% `(low, high)` and 90% `(low, high)` percentile bootstrap bounds."""
+    from scipy import stats
+
     b95 = stats.bootstrap(
         (before_arr, after_arr),
         stat_fn,
@@ -142,6 +141,8 @@ def evaluate_ratio_effect(
     after_arr = np.array([1.0 if ok else 0.0 for ok, _ in after], dtype=float)
     ci95_low, ci95_high, ci90_low, ci90_high = _bootstrap_bounds(before_arr, after_arr, seed=seed)
     half_width = (ci95_high - ci95_low) / 2.0
+    from scipy import stats
+
     if not bidirectional:
         perm = stats.permutation_test(
             (before_arr, after_arr),
@@ -213,6 +214,8 @@ def evaluate_guard_effect(
 
     before_arr = np.array([1.0 if ok else 0.0 for ok, _ in before], dtype=float)
     after_arr = np.array([1.0 if ok else 0.0 for ok, _ in after], dtype=float)
+    from scipy import stats
+
     boot = stats.bootstrap(
         (before_arr, after_arr),
         _difference_in_means,
@@ -258,6 +261,8 @@ def evaluate_rate_effect(
         and isinstance(control_before, int)
         and isinstance(control_after, int)
     ):
+        from statsmodels.stats.rates import test_poisson_2indep
+
         res = test_poisson_2indep(
             target_after,
             max(control_after, 1),
@@ -308,6 +313,8 @@ def evaluate_rate_effect(
             *list(exposure_after),
         ]
         offset = np.log(np.maximum(np.array(exp_vals, dtype=float), 1.0))
+    import statsmodels.api as sm
+
     model = sm.GLM(endog, exog, family=sm.families.Poisson(), offset=offset)
     fit = model.fit(scale="X2") if len(endog) > exog.shape[1] else model.fit()
     coef = float(fit.params[3])
@@ -380,6 +387,8 @@ def evaluate_efficiency_effect(
 
     b_units = np.array([t * len(before_totals) / b_succ for t in before_totals], dtype=float)
     a_units = np.array([t * len(after_totals) / a_succ for t in after_totals], dtype=float)
+    from scipy import stats
+
     perm = stats.permutation_test(
         (b_units, a_units),
         _change_in_means,
@@ -460,6 +469,8 @@ def evaluate_tool_error_effect(
     exog = np.array(
         [*([1.0, 0.0] for _ in before_calls), *([1.0, 1.0] for _ in after_calls)], dtype=float
     )
+    import statsmodels.api as sm
+
     model = sm.GLM(endog, exog, family=sm.families.Binomial())
     fit = model.fit(scale="X2")
     coef = float(fit.params[1])
