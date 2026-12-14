@@ -760,13 +760,17 @@ serverFiles:
               description: "A Workflow of WorkflowTemplate github-settings-drift ended in phase Failed in the last hour. List Workflows with `kubectl -n devops get workflows -l workflows.argoproj.io/workflow-template=github-settings-drift` and inspect its logs in Loki (k8s/README.md, Alerting)."
       # The commands of each devops process that fail in a loop (#8408). devops_cli_command_total
       # counts each command of a workstation (job devops-cli), of the Service and of its Jobs, by
-      # command group and status. The loop of `devops gh api rate_limit` (#8401) failed about 6000
+      # command group, status and caller. The status is ok, verdict for a command that reports a
+      # check result, usage for a usage error of Typer, error, or terminated for a command that
+      # SIGTERM ends. The loop of `devops gh api rate_limit` (#8401) failed about 6000
       # times each hour for 31 hours on 2026-12-03 and 2026-12-04, and a loop of 2026-11-22 about
       # 7000 times each hour for 8 hours. In each other hour of the 15 days to 2026-12-04, one
-      # group of one job failed at most 480 times. The rule does not read the ratio of failed
-      # commands, because a check that finds a problem exits 1: from 2026-11-28 to 2026-12-02,
-      # 32% to 44% of the runs of `pr` failed each day, and on 2026-12-02 the ratio of 8 groups
-      # was above 50% in a 15-minute window. A loop sends samples for the full hour, so the rule
+      # group of one job failed at most 480 times. The rule counts `status="error"` alone, so a
+      # verdict exit and a usage error stay out of it (#9220). The rule does not read the ratio of
+      # failed commands, because the verdicts of a group still vary a lot from one day to the
+      # next: from 2026-11-28 to 2026-12-02, 32% to 44% of the runs of `pr` exited with a code
+      # other than 0 each day, and on 2026-12-02 the ratio of 8 groups was above 50% in a
+      # 15-minute window. A loop sends samples for the full hour, so the rule
       # needs no part for a series that starts in the hour (#2505): 1000 is far above a first
       # count.
       - name: devops-cli-commands

@@ -1056,6 +1056,7 @@ devops gh pr monitor [OPTIONS] <number>
 | `--timeout`, `-t` | `integer` | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `--settle-timeout`, `-s` | `integer` | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `--require-reviews` / `--no-require-reviews` | `boolean` | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
+| `--allow-draft` | `boolean` | - | Report a draft pull request as ready; GitHub still refuses to merge one. |
 | `--format`, `-f` | `choice (table|json|yaml|markdown)` | `table` | Output format type (json, table, yaml, yml). |
 | `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |

@@ -1810,6 +1810,7 @@ closed without a merge; 3: the timeout passed first.
 | `timeout` | `integer` | No | `600` | Maximum time in seconds to wait for checks and reviews. |
 | `settle_timeout` | `integer` | No | `60` | Grace period in seconds to allow Copilot review sessions to initialize. |
 | `require_reviews` | `boolean` | No | `True` | Wait for active Copilot review sessions to conclude and check for unresolved threads. |
+| `allow_draft` | `boolean` | No | `False` | Report a draft pull request as ready; GitHub still refuses to merge one. |
 | `output_format` | `string (table, json, yaml, markdown)` | No | `table` | Output format type (json, table, yaml, yml). |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |

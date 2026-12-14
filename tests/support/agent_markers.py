@@ -8,6 +8,8 @@ inherits that tool's markers, so a test of a person's call removes every marker 
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.resources import files
 from typing import Any
 
@@ -42,17 +44,34 @@ def agent_marker_names() -> set[str]:
     return names
 
 
+@contextmanager
+def _fresh_caller_label() -> Iterator[None]:
+    """Clear the cached caller label of the command metrics, so that they read the environment
+    that the test sets (#9220)."""
+    from devops_cli.telemetry.instruments import caller_label
+
+    caller_label.cache_clear()
+    try:
+        yield
+    finally:
+        caller_label.cache_clear()
+
+
 @pytest.fixture
-def person_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+def person_caller(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A caller with no agent, CI or cluster marker: a person."""
     for name in agent_marker_names():
         monkeypatch.delenv(name, raising=False)
+    with _fresh_caller_label():
+        yield
 
 
 @pytest.fixture
-def agent_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+def agent_caller(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A caller that an agent tool marks: `AI_AGENT` names Claude Code, and no other marker is
     set."""
     for name in agent_marker_names():
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AI_AGENT", "claude-code_2.1.0_agent")
+    with _fresh_caller_label():
+        yield

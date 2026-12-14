@@ -5175,6 +5175,11 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "allow_draft": {
+          "default": false,
+          "description": "Report a draft pull request as ready; GitHub still refuses to merge one.",
+          "type": "boolean"
+        },
         "dry_run": {
           "default": false,
           "description": "Preview execution plan without mutating external state.",

@@ -973,6 +973,7 @@ def test_a_group_body_sends_the_subcommand_histogram_point(otlp: FakeCollector) 
     from typer.testing import CliRunner
 
     from devops_cli.core.cli import new_typer
+    from devops_cli.telemetry.instruments import caller_label
     from devops_cli.telemetry.tracer import get_tracer
 
     app = new_typer()
@@ -998,6 +999,7 @@ def test_a_group_body_sends_the_subcommand_histogram_point(otlp: FakeCollector) 
         "command": "grp",
         "sub_command": "grp",
         "status": "ok",
+        "caller": caller_label(),
     }
 
 
