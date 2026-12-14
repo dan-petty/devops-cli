@@ -6,7 +6,6 @@ import os
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +19,7 @@ from devops_cli.roadmap.project_review.due import (
     DueReview,
     select_due_weeks,
 )
+from tests.support.fakes.process import ProcessFake
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 K8S_DEVOPS = REPO_ROOT / "k8s" / "devops"
@@ -334,20 +334,13 @@ def test_execute_due_and_version_review_subprocess_and_error_paths(
 
 @pytest.mark.live("python")
 def test_the_due_review_child_starts_review_run_and_imports_nothing_from_its_clone(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    process_fake: ProcessFake, tmp_path: Path
 ) -> None:
     """The argv that `execute_due_review` gives its runner starts `devops roadmap review run` in
     the clone of the reviewed repository, and a module in that clone takes the place of no
     dependency (#9923)."""
     from devops_cli.roadmap.project_review.due import execute_due_review
 
-    calls: list[tuple[list[str], Any]] = []
-
-    def _record(argv: Any, **kwargs: Any) -> Any:
-        calls.append(([str(word) for word in argv], kwargs.get("cwd")))
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-    monkeypatch.setattr("devops_cli.roadmap.project_review.due.run_subprocess", _record)
     clone = tmp_path / "clone"
     clone.mkdir()
     (clone / "typer.py").write_text(
@@ -362,11 +355,11 @@ def test_the_due_review_child_starts_review_run_and_imports_nothing_from_its_clo
 
     execute_due_review(due, timeout_seconds=480, clone_dir=clone)
 
-    [(argv, cwd)] = calls
-    words = argv[: argv.index("run") + 1]
+    [call] = process_fake.calls
+    words = call.argv[: call.argv.index("run") + 1]
     child = subprocess.run(
         [*words, "--help"],
-        cwd=cwd,
+        cwd=call.cwd,
         env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src")},
         capture_output=True,
         text=True,
