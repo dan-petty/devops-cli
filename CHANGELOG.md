@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.351.0](https://github.com/dan-petty/devops-cli/compare/v0.350.0...v0.351.0) (2026-12-14)
+
+
+### Features
+
+* **store:** generate bucket-root index pages on publish and sync ([#9965](https://github.com/dan-petty/devops-cli/issues/9965)) ([d0fc195](https://github.com/dan-petty/devops-cli/commit/d0fc19557e50df81392055898095a7814bcd7aec)), closes [#9964](https://github.com/dan-petty/devops-cli/issues/9964)
+
+
+### Bug Fixes
+
+* **roadmap:** a project review runs the pinned openspec, not the clone's ([#9968](https://github.com/dan-petty/devops-cli/issues/9968)) ([181ef76](https://github.com/dan-petty/devops-cli/commit/181ef768ca96e438cd4d7f9e23dca523473b0884)), closes [#9966](https://github.com/dan-petty/devops-cli/issues/9966)
+
 ## [0.350.0](https://github.com/dan-petty/devops-cli/compare/v0.349.0...v0.350.0) (2026-12-14)
 
 
