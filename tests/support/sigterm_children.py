@@ -1,10 +1,10 @@
 """Fresh interpreters whose SIGTERM stop must end a child that ignores SIGTERM (#9816, #9818).
 
 Each program runs in a fresh interpreter with `PYTHONPATH` on the `src` of this tree, so a replay
-on the base runs the base source. The stop keeps its real grace. After its imports, each program
-arms a `faulthandler` watchdog: a handler that hangs ends the interpreter with exit 1 and the stack
-of each thread on standard error. So the test waits for the exit with no timeout of its own
-(docs/TESTING.md, "Waiting for another thread").
+on the base runs the base source. The stop keeps its real grace. Before the SIGTERM can come, each
+program arms a `faulthandler` watchdog: a handler that hangs ends the interpreter with exit 1 and
+the stack of each thread on standard error. So the test waits for the exit with no timeout of its
+own (docs/TESTING.md, "Waiting for another thread").
 
 The child is the hung child of `tests.support.hung_children`. It and its grandchild in a session of
 its own ignore SIGTERM, and the child records each SIGTERM in a log. The child reads one line of
@@ -13,16 +13,21 @@ line. The runner writes the input only after it records the child, so a test tha
 sees a recorded child.
 
 `STOP_PROGRAM` runs the child on the main thread under `install_sigterm_export()`. The test sends
-the SIGTERM. `TRAP_PROGRAM` runs the child on a worker thread. When the test writes a line to its
-standard input, it puts a `dict` subclass in place of one registry of the seam. The first `pop` of
-the main thread removes the entry, then sends SIGTERM, so the handler runs inside a write of the
-registry. The handler is `SigtermExport` (`export`) or the handler of `sigterm_raises` (`kill`).
+the SIGTERM. `REMOVAL_PROGRAM` runs the child on a worker thread. When the test writes a line to
+its standard input, the main thread runs a second child with `private_tmpdir`. That child moves a
+tree of `REMOVAL_LINKS` hard links into its private folder and then writes to a FIFO. A thread of
+the interpreter reads the FIFO, waits a random time below `REMOVAL_SIGTERM_SECONDS` and sends
+SIGTERM. The test does not choose the point of the main thread that the signal interrupts. Most
+signals come while the runner removes the tree, and some while the call ends before the removal.
+The handler is `SigtermExport` (`export`) or the handler of `sigterm_raises` (`kill`). The programs
+use only the public interface of devops-cli.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import random
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -58,50 +63,67 @@ run_subprocess(sys.argv[2:], input="go\\n", private_tmpdir=True, timeout=700)
 """
 """argv: the watchdog seconds, then the argv of the child."""
 
-TRAP_PROGRAM: Final[str] = """
+REMOVAL_LINKS: Final[int] = 60_000
+"""The hard links of the tree that the main thread removes. ext4 allows 65,000 links to one file.
+On a 16-CPU host with a load of 28, the runner removed this tree in 0.5 s to 0.9 s."""
+
+REMOVAL_SIGTERM_SECONDS: Final[float] = 0.3
+"""The upper end of the random time from the move of the tree to the SIGTERM. It is shorter than
+the removal of the tree, so the signal comes before the removal ends."""
+
+REMOVAL_PROGRAM: Final[str] = """
 import contextlib
 import faulthandler
+import os
 import signal
 import sys
 import threading
 
-from devops_cli.core import process
+from devops_cli.core.process import run_subprocess
 from devops_cli.roadmap.attempt_kill import AttemptKilled, sigterm_raises
 from devops_cli.telemetry.sigterm_export import install_sigterm_export
 
-hang, handler, registry, *child = sys.argv[1:]
-faulthandler.dump_traceback_later(float(hang), exit=True)
+MOVE = (
+    "import os, sys; "
+    "os.rename(sys.argv[1], os.path.join(os.environ['TMPDIR'], 'tree')); "
+    "os.write(os.open(sys.argv[2], os.O_RDWR), b'moved'); "
+    "os._exit(0)"
+)
 
-
-class SignalOnFirstPop(dict):
-    armed = True
-
-    def pop(self, *args):
-        value = super().pop(*args)
-        if SignalOnFirstPop.armed and threading.current_thread() is threading.main_thread():
-            SignalOnFirstPop.armed = False
-            signal.raise_signal(signal.SIGTERM)
-        return value
-
-
+hang, handler, tree, moved, delay, *child = sys.argv[1:]
 if handler == "export":
     install_sigterm_export()
 threading.Thread(
-    target=process.run_subprocess,
+    target=run_subprocess,
     args=(child,),
     kwargs={"input": "go\\n", "private_tmpdir": True, "timeout": 700},
     daemon=True,
 ).start()
+# A first call on the main thread does the work that only the first end of a call does. So the
+# call of the race ends soon after its child moved the tree.
+run_subprocess(["sh", "-c", ":"], private_tmpdir=True)
+# The interpreter keeps the FIFO open for reading and writing, so neither side waits for the other.
+fifo = os.open(moved, os.O_RDWR)
 sys.stdin.readline()
-setattr(process, registry, SignalOnFirstPop(getattr(process, registry)))
+faulthandler.dump_traceback_later(float(hang), exit=True)
+
+
+def send_sigterm():
+    os.read(fifo, 5)
+    threading.Event().wait(float(delay))
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+threading.Thread(target=send_sigterm, daemon=True).start()
 try:
     with sigterm_raises() if handler == "kill" else contextlib.nullcontext():
-        process.run_subprocess(["sh", "-c", ":"], private_tmpdir=True)
+        run_subprocess([sys.executable, "-c", MOVE, tree, moved], private_tmpdir=True)
+        threading.Event().wait()
 except AttemptKilled as killed:
     sys.exit(killed.exit_status)
 """
-"""argv: the watchdog seconds, `export` or `kill`, the name of the registry, then the argv of the
-child."""
+"""argv: the watchdog seconds, `export` or `kill`, the tree, the FIFO and the seconds from the
+move of the tree to the SIGTERM, then the argv of the child."""
 
 
 @dataclass(frozen=True)
@@ -197,8 +219,31 @@ def fresh_interpreter(tmp_path: Path, program: str, *args: str) -> Iterator[Fres
                 process.kill()
 
 
-def trapped_stop(tmp_path: Path, handler: str, registry: str) -> tuple[StopOutcome, str]:
-    """Run `TRAP_PROGRAM` with `handler` and `registry` until it exits, and read what it left."""
-    with fresh_interpreter(tmp_path, TRAP_PROGRAM, handler, registry) as interpreter:
+def _link_tree(tree: Path, source: Path) -> None:
+    """Make `tree` with `REMOVAL_LINKS` hard links to `source`. A hard link is the entry that is the
+    fastest to make, and its removal takes about as long as its link."""
+    tree.mkdir()
+    source.touch()
+    folder = os.open(tree, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in range(REMOVAL_LINKS):
+            os.link(source, str(name), dst_dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def stop_during_removal(tmp_path: Path, handler: str) -> tuple[StopOutcome, str]:
+    """Run `REMOVAL_PROGRAM` with `handler` until it exits, and read what it left, with the delay
+    of the SIGTERM and the standard error of the interpreter. The test links the tree while the
+    interpreter starts."""
+    tree = tmp_path / "tree"
+    moved = tmp_path / "moved"
+    os.mkfifo(moved)
+    delay = random.uniform(0.0, REMOVAL_SIGTERM_SECONDS)
+    with fresh_interpreter(
+        tmp_path, REMOVAL_PROGRAM, handler, str(tree), str(moved), str(delay)
+    ) as interpreter:
+        _link_tree(tree, tmp_path / "linked")
         interpreter.child_started()
-        return interpreter.outcome("go\n")
+        outcome, stderr = interpreter.outcome("go\n")
+    return outcome, f"SIGTERM {delay:.3f} s after the move of the tree\n{stderr}"

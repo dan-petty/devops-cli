@@ -4,17 +4,17 @@
 
 The registries of the recorded children and of the open private folders, and the stopping flag, SHALL have no lock. Each read SHALL be one `dict.copy()`, and each write one store, `pop` or `clear`. `_private_tmpdir` SHALL remove its folder before it drops its record. So `SigtermExport` and `_raise_killed` SHALL stop the recorded children and remove the open folders also when SIGTERM comes while the main thread writes a registry.
 
-#### Scenario: SigtermExport runs while the main thread removes a registry entry
+#### Scenario: SigtermExport runs while the main thread ends a call with a private folder
 
 - **WHEN** a test starts a fresh interpreter that calls `install_sigterm_export()`
 - **AND** a worker thread of the interpreter runs a `sh` child with `private_tmpdir=True`, and the child and its grandchild in another session ignore SIGTERM
-- **AND** the interpreter puts a `dict` subclass in place of `_LIVE_CHILDREN` or `_PRIVATE_TMPDIRS`, whose first `pop` on the main thread removes the entry and then calls `signal.raise_signal(signal.SIGTERM)`
-- **AND** the main thread then calls `run_subprocess(["sh", "-c", ":"], private_tmpdir=True)`
+- **AND** the main thread runs a child with `private_tmpdir=True` that moves a tree of 60,000 hard links into its private folder and then writes to a FIFO
+- **AND** a thread of the interpreter reads the FIFO, waits a random time below 0.3 s and sends SIGTERM to the interpreter, while the main thread ends the call and removes the folder
 - **THEN** the interpreter ends with `-SIGTERM`
 - **AND** the child and its grandchild have ended, and the child recorded one SIGTERM
 - **AND** the temporary folder of the test holds no entry with the prefix `CONST_CHILD_TMPDIR_PREFIX`
 
-#### Scenario: The attempt handler runs while the main thread removes a registry entry
+#### Scenario: The attempt handler runs while the main thread ends a call with a private folder
 
 - **WHEN** the same interpreter makes the main-thread call inside `sigterm_raises()` in place of `install_sigterm_export()`, and exits with the `exit_status` of the `AttemptKilled` that it catches
 - **THEN** the interpreter exits with 143

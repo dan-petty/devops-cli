@@ -60,7 +60,7 @@ from tests.support.sigterm_children import (
     STOP_PROGRAM,
     StopOutcome,
     fresh_interpreter,
-    trapped_stop,
+    stop_during_removal,
 )
 from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS, wait_until, wait_while_running
 
@@ -891,14 +891,14 @@ def test_a_child_that_ignores_sigterm_does_not_outlive_the_interpreter(
 
 @pytest.mark.live("python", "sh", "setsid", "sleep")
 @pytest.mark.real_sleep
-@pytest.mark.parametrize("registry", ["_LIVE_CHILDREN", "_PRIVATE_TMPDIRS"])
-def test_a_sigterm_while_the_main_thread_changes_the_child_registry_still_stops_the_children(
-    tmp_path: Path, registry: str
+def test_a_sigterm_while_the_main_thread_removes_a_private_folder_leaves_no_child_and_no_folder(
+    tmp_path: Path,
 ) -> None:
-    """SIGTERM comes while the main thread removes an entry of a registry of the seam. The handler
-    waits on no lock: it stops the child of a worker thread and removes each private folder
-    before SIGTERM ends the interpreter (#9818)."""
-    outcome, stderr = trapped_stop(tmp_path, "export", registry)
+    """SIGTERM comes at a random point while a call of the main thread ends, mostly while the
+    runner removes the private folder of the call. The handler stops the child of a worker thread
+    and removes each private folder, also the folder of the main thread, before SIGTERM ends the
+    interpreter (#9816, #9818)."""
+    outcome, message = stop_during_removal(tmp_path, "export")
 
     assert outcome == StopOutcome(
         returncode=-signal.SIGTERM,
@@ -906,19 +906,19 @@ def test_a_sigterm_while_the_main_thread_changes_the_child_registry_still_stops_
         signals=["term"],
         child_tmpdir_left=False,
         tmpdirs_left=[],
-    ), stderr
+    ), message
 
 
 @pytest.mark.live("python", "sh", "setsid", "sleep")
 @pytest.mark.real_sleep
-@pytest.mark.parametrize("registry", ["_LIVE_CHILDREN", "_PRIVATE_TMPDIRS"])
-def test_a_kill_while_the_main_thread_changes_the_child_registry_still_stops_the_children(
-    tmp_path: Path, registry: str
+def test_a_kill_while_the_main_thread_removes_a_private_folder_leaves_no_child_and_no_folder(
+    tmp_path: Path,
 ) -> None:
-    """SIGTERM comes inside `sigterm_raises` while the main thread removes an entry of a registry
-    of the seam. The handler waits on no lock: it stops the child of a worker thread and removes
-    each private folder, and `AttemptKilled` ends the command with 143 (#9818)."""
-    outcome, stderr = trapped_stop(tmp_path, "kill", registry)
+    """SIGTERM comes inside `sigterm_raises` at a random point while a call of the main thread
+    ends, mostly while the runner removes the private folder of the call. The handler stops the
+    child of a worker thread and removes each private folder, also the folder of the main thread,
+    and `AttemptKilled` ends the command with 143 (#9818)."""
+    outcome, message = stop_during_removal(tmp_path, "kill")
 
     assert outcome == StopOutcome(
         returncode=128 + signal.SIGTERM,
@@ -926,7 +926,7 @@ def test_a_kill_while_the_main_thread_changes_the_child_registry_still_stops_the
         signals=["term"],
         child_tmpdir_left=False,
         tmpdirs_left=[],
-    ), stderr
+    ), message
 
 
 def test_process_fake_records_the_private_tmpdir_option(process_fake: ProcessFake) -> None:
