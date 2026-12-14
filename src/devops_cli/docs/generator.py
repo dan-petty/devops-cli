@@ -1996,6 +1996,7 @@ class DocGenerator:
             check_documented_paths,
             check_documented_settings,
         )
+        from devops_cli.docs.schedule_rows import check_schedule_rows
         from devops_cli.docs.source_argv_collector import check_source_argv
         from devops_cli.docs.stale_issue import added_change_folder_paths, check_stale_issue_cues
 
@@ -2009,6 +2010,7 @@ class DocGenerator:
             errors.extend(check_documented_argv(self.root_dir))
         if should_check_paths:
             errors.extend(check_documented_paths(self.root_dir))
+            errors.extend(check_schedule_rows(self.root_dir))
             errors.extend(check_documented_env_vars(self.root_dir))
             errors.extend(check_documented_settings(self.root_dir))
             errors.extend(check_documented_flags(self.root_dir))

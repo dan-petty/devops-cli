@@ -65,11 +65,13 @@ Each active row of [the roadmap jobs page](roadmap/jobs.md) appears below with i
 | `fix-conflict` | `watch` returns `DueStep.FIX_CONFLICT` on a trusted same-repo PR (`due_jobs`) | `fix_conflict` | `rebased` | `fix_conflict` | `roadmap.fix_conflict.mode` | #5028 |
 | `watch`, `ready`, `release_comments`, `retitle` | Sweep schedule and `due_steps` / `_needs_retitle` (`due_jobs`) | `review`, `retitle` | `ready`, `draft`, `retitled` | `watch`, `sweep` | `roadmap.fix_checks.mode`, `roadmap.open.mode`, `roadmap.review.mode` | Built |
 | `metrics` and status pages | Schedule from `roadmap.metrics.interval_minutes` (13 minutes by default, 20 in the cluster) | `grade_check` | `checked` | `metrics` | `roadmap.metrics.interval_minutes`, `roadmap.grade_check.mode` | Built |
-| `brain-daily` | Schedule at 02:30 UTC daily | None yet (#9640 adds `brain_daily`) | None yet (#9640) | `brain` | `roadmap.brain.mode` | Built |
+| `brain-daily` | Schedule at 02:30 UTC daily (`CronWorkflow brain-daily`) | None yet (#9640 adds `brain_daily`) | None yet (#9640) | `brain` | `roadmap.brain.mode` | Built |
 | `brain-weekly` | A weekly schedule (planned) | None yet | None yet | `brain` | None yet | #4693 |
-| `resolve` | Schedule `15 */4 * * *` (UTC) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |
+| `resolve` | Schedule `15 */4 * * *` (UTC) (`CronWorkflow roadmap-resolve`) | `resolve` | `answered` | `resolve` | `roadmap.resolve.mode` | Built |
 | `split` | Schedule `30 */6 * * *` (UTC) | `split` | `split` | `split` | `roadmap.split.mode` | #4819 |
 | `sweep` | Schedule every 5 minutes and router triggers (`due_jobs`) | `sweep` | `checked` | `sweep` | Built-in Service sweep | #4574 |
+
+Each `Built` row whose due predicate names a clock time (`HH:MM UTC`) or a cron schedule also names the `CronWorkflow` or `CronJob` manifest in `k8s/devops/` that runs it, and `devops docs check` verifies that each named manifest exists (#9686).
 
 ## The transitions
 
