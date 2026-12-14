@@ -341,8 +341,8 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/valkey-roadmap-auth` | `sweep` | keyring `valkey_roadmap_sweep` | yes | adopt the live value; else generate `token_urlsafe(32)` | devops | `deployment/valkey-roadmap`, `deployment/roadmap-service` |
 | `devops/valkey-roadmap-auth` | `users.acl` | derived from keyring valkey_roadmap_brain, keyring valkey_roadmap_agent, keyring valkey_roadmap_metrics, keyring valkey_roadmap_router, keyring valkey_roadmap_sweep | yes | fail | devops | `deployment/valkey-roadmap`, `deployment/roadmap-service` |
 | `devops/mcp-server` | `DEVOPS_CLI_MCP_TOKEN` | keyring `mcp_token` | yes | adopt the live value; else generate `token_urlsafe(32)` | devops | `deployment/mcp-server` |
-| `devops/mcp-server` | `DEVOPS_CLI_ARGOCD_TOKEN` | keyring `argocd_mcp_token` | no | adopt the live value; else skip with a warning | devops | `deployment/mcp-server` |
-| `devops/mcp-server` | `DEVOPS_CLI_GRAFANA_TOKEN` | keyring `grafana_mcp_token` | no | adopt the live value; else skip with a warning | devops | `deployment/mcp-server` |
+| `devops/mcp-server` | `DEVOPS_CLI_ARGOCD_TOKEN` | keyring `argocd_mcp_token` | no | skip with a warning; never adopt the live value | devops | `deployment/mcp-server` |
+| `devops/mcp-server` | `DEVOPS_CLI_GRAFANA_TOKEN` | keyring `grafana_mcp_token` | no | skip with a warning; never adopt the live value | devops | `deployment/mcp-server` |
 | `devops/infra-ssh-key` | `id_ed25519` | keyring `infra_ssh_private_key` | no | adopt the live value; else skip with a warning | devops | none |
 | `devops/renovate` | `DEVOPS_CLI_RENOVATE_GITHUB_APP_ID` | setting renovate.github_app_id | no | skip with a warning | devops | none |
 | `devops/renovate` | `DEVOPS_CLI_RENOVATE_GITHUB_APP_INSTALLATION_ID` | setting renovate.github_app_installation_id | no | skip with a warning | devops | none |
@@ -363,44 +363,62 @@ Every Secret the stacks read comes from the workstation's OS keyring. `devops k8
 | `devops/openrouter-activity` | `DEVOPS_CLI_OPENROUTER_MANAGEMENT_KEY` | keyring `openrouter_management_key` | no | none: a person types the management key (`devops config set openrouter.management_key`); else skip with a warning (the key of the gateway cannot read the activity, #8342) | devops | none |
 
 - The keyring must be unlocked (`devops devcontainer unlock-keyring`); a locked or missing keyring stops the push before anything is read or written, and stops deploy-stack before it applies anything.
-- A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. Only values nobody types are generated, and each is stored in the keyring before it is pushed.
+- A value the keyring lacks but the cluster holds is adopted into the keyring, so a first push changes nothing live. A row can turn this off: the token keys of `devops/mcp-server` never adopt a live value (#9778). Only values nobody types are generated, and each is stored in the keyring before it is pushed.
 - Typed values are stored at a hidden prompt: `devops config set service.github_app.private_key --from-file <key.pem>` or `devops config set gitea.admin_password`.
 - A derived entry is built from other values of the same push, such as a connection string from a user and a password. The push resolves every other entry first, then fills each field of the entry's template with the value of its input, quoted with `urllib.parse.quote(..., safe="")`. It never adopts, generates or stores a derived value, and a live value that differs needs `--rotate`. `--plan` names the source as `derived from` and its inputs, and `--dry-run` shows a placeholder.
 - A row may name its Secret type, such as `kubernetes.io/basic-auth`. The default is `Opaque`. Kubernetes cannot change the type of an existing Secret, so a row names its type before its first push.
 - `DEVOPS_CLI_MCP_TOKEN` is the bearer token of the MCP server, which refuses to start without it (`mcp.token`, SECURITY.md, MCP Server on the Network). The server accepts one token, so one keyring value, `mcp_token`, feeds Secret `devops/mcp-server` (read by Deployment `mcp-server` with `secretKeyRef`) and the keys `DEVOPS_CLI_MCP_STAGE_TOKEN` and `DEVOPS_CLI_MCP_IMPLEMENT_TOKEN` of Secret `devops/devops-cli` (the settings `mcp.stage_token`, which the stage client sends, and `mcp.implement_token`). An agent runs `devops k8s push-secrets --only devops/mcp-server --only devops/devops-cli` to create or change them, after the `--plan` of [Cluster Secrets](#cluster-secrets); a change restarts `deployment/mcp-server` and `deployment/roadmap-service`. The stage job has no MCP client (#8039). A stage Job takes only the keys of `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS` (#6518), so it holds no MCP token. The implement job has no MCP client. Two NetworkPolicies let the clients reach the server (`mcp-server-ingress` and `mcp-server-clients`, TCP 8001 only, to the pods of the server only). Both select the clients by the label `app.kubernetes.io/name`: `roadmap-service`, and `devops-cli-job`, the label that `build_job` sets on every Job pod. A pod with the label of the CronJob template, `devops-cli-runner`, never runs, so no policy names it (#4355).
-- `DEVOPS_CLI_ARGOCD_TOKEN` of `devops/mcp-server` is the token of the Argo CD account `mcp-server`. dan-petty/homelab declares that account with API tokens only, and its role allows only `get` on applications. The key reads keyring `argocd_mcp_token` (`argocd.mcp_token`) and never `argocd.token`, the admin session of the person who runs the push (#9750). While the keyring and the live Secret have no value, the push skips the key and the Argo CD tools of the server get HTTP 401. An agent makes the token and stores it with the commands below, which print 0 characters of it:
-  - The commands first run the push with `--plan`. They stop and print the plan line when a key shows `would adopt`, `differs` or `invalid`, or when `DEVOPS_CLI_MCP_TOKEN` or `DEVOPS_CLI_GRAFANA_TOKEN` shows `would rotate`: a push from a checkout older than #9750 writes `argocd.token` to the key, and a later push would adopt that live value into the keyring.
+- `DEVOPS_CLI_ARGOCD_TOKEN` of `devops/mcp-server` is the token of the Argo CD account `mcp-server`. dan-petty/homelab declares that account with API tokens only, and its role allows only `get` on applications. The key reads keyring `argocd_mcp_token` (`argocd.mcp_token`) and never `argocd.token`, the admin session of the person who runs the push (#9750). While the keyring has no value, the push skips the key, and the Argo CD tools of the server get HTTP 401. The push never adopts the live value of the key (#9778): a push from a checkout older than #9750 wrote `argocd.token` there. So the next push leaves the key out of the apply, server-side apply removes the value that an earlier push wrote, and the push restarts the pod. An agent makes the token and stores it with the commands below, which print 0 characters of it:
+  - The commands run in a subshell, so `set -o pipefail` and their variables do not stay in the shell that runs them.
+  - The commands first run the push with `--plan` and print its line. They stop when a key shows `differs` or `invalid`, when `DEVOPS_CLI_MCP_TOKEN` or `DEVOPS_CLI_GRAFANA_TOKEN` shows `would rotate`, or when a token key shows `would adopt`, which only a `devops` older than #9778 shows.
+  - The last line names the step that stopped the commands. After a stop at the plan, `rotate=--rotate` does not help: fix the cause that the plan line names. After a stop at the last step, the line names the tokens of the account that stayed.
   - `argocd --core` reads the namespace of the kube context, so the commands add a context with namespace `argocd` in a temporary file that holds no credential. They use the context of setting `k8s.context`, as the push does.
   - The push restarts the pod, so the commands wait for the rollout before `devops k8s mcp-server-check`.
   - The token does not expire, and the account can make more tokens for itself. So each token gets an ID with the time it was made. After the check passes, the commands delete each other token of the account, and then make sure that the new token is the only one.
-  - To replace the token, or to run the commands again after they stopped, set `rotate=--rotate` on the line of that name: the plan and the push then replace the live value of `DEVOPS_CLI_ARGOCD_TOKEN`. After an exposure, a person runs the commands, because only a person rotates an exposed credential.
+  - To replace the token, or to run the commands again after they stopped at the push or the check, set `rotate=--rotate` on the line of that name: the plan and the push then replace the live value of `DEVOPS_CLI_ARGOCD_TOKEN`. After an exposure, a person runs the commands, because only a person rotates an exposed credential.
 
   ```sh
-  set -o pipefail
-  ctx=$(devops config get k8s.context)
-  overlay=$(mktemp)
-  argocd_core() { KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:$overlay" argocd --core --kube-context argocd-core "$@"; }
-  id="mcp-server-$(date -u +%Y%m%dT%H%M%SZ)"
-  rotate=""
-  plan=$(devops k8s push-secrets --only devops/mcp-server --plan ${rotate:+"$rotate"}) &&
-    ! printf '%s\n' "$plan" | grep -E 'would adopt|differs|invalid|DEVOPS_CLI_(MCP|GRAFANA)_TOKEN \([^)]*\) would rotate' &&
-    kubectl config view --minify --context "$ctx" -o json \
-    | jq '{apiVersion: "v1", kind: "Config", contexts: [{name: "argocd-core", context: (.contexts[0].context + {namespace: "argocd"})}]}' >"$overlay" &&
-    argocd_core account generate-token --account mcp-server --id "$id" \
-    | tr -d '\n' | devops config set argocd.mcp_token --from-file - &&
-    devops k8s push-secrets --only devops/mcp-server ${rotate:+"$rotate"} &&
-    kubectl --context "$ctx" -n devops rollout status deployment/mcp-server --timeout=10m &&
-    devops k8s mcp-server-check &&
-    argocd_core account get --account mcp-server -o json \
-    | jq -r --arg keep "$id" '.tokens[]? | select(.id != $keep) | .id' \
-    | while read -r old; do argocd_core account delete-token --account mcp-server "$old" </dev/null; done &&
-    argocd_core account get --account mcp-server -o json | jq -e --arg id "$id" '[.tokens[]?.id] == [$id]' >/dev/null
-  rc=$?
-  rm -f "$overlay"
-  if [ "$rc" -eq 0 ]; then echo "Token $id is the only token of account mcp-server."; else echo "The commands stopped with status $rc: read the output above, then run them again with rotate=--rotate." >&2; false; fi
+  (
+    set -o pipefail
+    ctx=$(devops config get k8s.context)
+    overlay=$(mktemp)
+    argocd_core() { KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}:$overlay" argocd --core --kube-context argocd-core "$@"; }
+    id="mcp-server-$(date -u +%Y%m%dT%H%M%SZ)"
+    rotate=""
+    step=plan
+    plan=$(devops k8s push-secrets --only devops/mcp-server --plan ${rotate:+"$rotate"})
+    rc=$?
+    printf '%s\n' "$plan"
+    [ "$rc" -eq 0 ] &&
+      ! printf '%s\n' "$plan" | grep -q -E 'differs|invalid|DEVOPS_CLI_(MCP|GRAFANA)_TOKEN \([^)]*\) would rotate|DEVOPS_CLI_(ARGOCD|GRAFANA)_TOKEN \([^)]*\) would adopt' &&
+      step=token &&
+      kubectl config view --minify --context "$ctx" -o json \
+      | jq '{apiVersion: "v1", kind: "Config", contexts: [{name: "argocd-core", context: (.contexts[0].context + {namespace: "argocd"})}]}' >"$overlay" &&
+      argocd_core account generate-token --account mcp-server --id "$id" \
+      | tr -d '\n' | devops config set argocd.mcp_token --from-file - &&
+      step=push &&
+      devops k8s push-secrets --only devops/mcp-server ${rotate:+"$rotate"} &&
+      kubectl --context "$ctx" -n devops rollout status deployment/mcp-server --timeout=10m &&
+      devops k8s mcp-server-check --context "$ctx" &&
+      step=cleanup &&
+      argocd_core account get --account mcp-server -o json \
+      | jq -r --arg keep "$id" '.tokens[]? | select(.id != $keep) | .id' \
+      | while IFS= read -r old; do argocd_core account delete-token --account mcp-server -- "$old" </dev/null; done &&
+      argocd_core account get --account mcp-server -o json | jq -e --arg id "$id" '[.tokens[]?.id] == [$id]' >/dev/null
+    rc=$?
+    case "$rc:$step" in
+      0:*) echo "Token $id is the only token of account mcp-server." ;;
+      *:plan) echo "The plan stopped the commands, and no token was made: fix the cause that the plan line above names." >&2 ;;
+      *:token) echo "No token was stored: read the output above, then run the commands again." >&2 ;;
+      *:push) echo "Token $id is stored, but the push or the check stopped: read the output above, then run the commands again with rotate=--rotate." >&2 ;;
+      *) echo "Token $id works, but these tokens of account mcp-server stayed: $(argocd_core account get --account mcp-server -o json | jq -r '[.tokens[]?.id] | join(" ")')" >&2 ;;
+    esac
+    rm -f "$overlay"
+    [ "$rc" -eq 0 ]
+  )
   ```
 
-- `DEVOPS_CLI_GRAFANA_TOKEN` of `devops/mcp-server` reads keyring `grafana_mcp_token` (`grafana.mcp_token`) and never `grafana.token`: devops-cli mints that token on the workstation for the Grafana service account `devops-cli` with role Admin, and each new mint revokes the older tokens of that account (#9750). While the keyring and the live Secret have no value, the push skips the key and the Grafana tools of the server read as the anonymous user. A push from a checkout older than #9750 writes `grafana.token` to the key, and the plan of the next push then shows `would adopt` for it: remove the key with `kubectl -n devops patch secret mcp-server --type=json -p '[{"op": "remove", "path": "/data/DEVOPS_CLI_GRAFANA_TOKEN"}]'` before that push. To give the server a token, make a token of a Grafana service account with role Viewer, store it with `devops config set grafana.mcp_token --from-file -`, and push `devops/mcp-server`.
+- `DEVOPS_CLI_GRAFANA_TOKEN` of `devops/mcp-server` reads keyring `grafana_mcp_token` (`grafana.mcp_token`) and never `grafana.token`: devops-cli mints that token on the workstation for the Grafana service account `devops-cli` with role Admin, and each new mint revokes the older tokens of that account (#9750). While the keyring has no value, the push skips the key, and the Grafana tools of the server read as the anonymous user. The push never adopts the live value of the key (#9778): a push from a checkout older than #9750 wrote `grafana.token` there, so the next push removes that value and restarts the pod. To give the server a token, make a token of a Grafana service account with role Viewer, store it with `devops config set grafana.mcp_token --from-file -`, and push `devops/mcp-server`.
 - `devops/valkey-roadmap-auth` holds the ACL users of `valkey-roadmap` ([valkey-roadmap](../docs/CLUSTER.md#valkey-roadmap)). The push generates the passwords of `brain`, `agent` and `metrics` (64 hex characters each) and of `router` and `sweep` (`token_urlsafe(32)` each, #4563), and builds the aclfile `users.acl` from them in the same push. Their keyring values, `valkey_roadmap_brain`, `valkey_roadmap_agent`, `valkey_roadmap_metrics`, `valkey_roadmap_router` and `valkey_roadmap_sweep`, are no managed credentials: no setting reads them. No agent sees a value: the push generates each one into the keyring and the Secret. A client pod reads the key of its user with `secretKeyRef`, as `DEVOPS_CLI_ROADMAP_STATE_PASSWORD`: Deployment `roadmap-service` reads key `router`, the `prepare` and `publish` containers of CronJobs `roadmap-stage` and `devops-cli-runner` read key `sweep`, WorkflowTemplate `roadmap-brain` reads key `brain`, and WorkflowTemplates `roadmap-resolve`, `roadmap-split`, `roadmap-docs`, `roadmap-usage-errors`, `grade-check` and `project-review` read key `agent`. A changed password restarts `deployment/valkey-roadmap` and `deployment/roadmap-service`.
 - `SEARXNG_SECRET` and `research/searxng-metrics-auth` are declared in `cluster-secrets.toml` of `dan-petty/homelab` for SearXNG in namespace `research` ([SearXNG](../docs/CLUSTER.md#searxng)). `SEARXNG_SECRET` reads keyring `searxng_secret_key`; `research/searxng-metrics-auth` reads keyring `searxng_metrics_password`, and the push generates the password when the keyring and the live Secret have none.
 - `devops/renovate` holds the GitHub App `dan-petty-renovate` that self-hosted Renovate acts as ([Renovate](../docs/CLUSTER.md#renovate)). Its keys are the variables of `renovate.github_app_id`, `renovate.github_app_installation_id` and `renovate.github_app_private_key`, so the init container `token` of CronJob `renovate` reads them with `envFrom`, and no other container reads the Secret. Store the values with `devops config set renovate.github_app_id <app-id>`, `devops config set renovate.github_app_installation_id <installation-id>` and `devops config set renovate.github_app_private_key --from-file <key.pem>`, then run `devops k8s push-secrets --only devops/renovate --plan` and `devops k8s push-secrets --only devops/renovate`. Each run reads the Secret at its start, so no workload restarts, and the `homelab` project of Argo CD ignores the pushed Secret as an orphan. Renovate is an optional feature: a push with no Renovate settings skips the three keys and writes no Secret, and the `token` container then names the settings that are not set and stops the run. Push it to one cluster only: two clusters that run Renovate as the same App push to the same branches.
