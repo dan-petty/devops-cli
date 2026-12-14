@@ -914,3 +914,173 @@ def ingest_cmd(
 
     results = run_ingest_pass(repo_filter=repo)
     _render_ingest_results(results, output_format=output_format, json_output=json_output)
+
+
+# =============================================================================
+# Command: devops rag eval
+# =============================================================================
+
+
+def _matches_eval_corpus(path: str) -> bool:
+    """Match the pinned corpus selection recorded in `tests/fixtures/kb_gold_set/evalset.json`."""
+    if "/" not in path and path.endswith(".md") and path != "CHANGELOG.md":
+        return True
+    if path.startswith(("docs/", "openspec/specs/", "src/devops_cli/")) and path.endswith(".md"):
+        return True
+    if path.startswith(("k8s/", "tf/")) and path.count("/") == 1 and path.endswith(".md"):
+        return True
+    py_prefixes = (
+        "src/devops_cli/config/",
+        "src/devops_cli/core/",
+        "src/devops_cli/commands/",
+        "src/devops_cli/github/",
+        "src/devops_cli/roadmap/",
+        "src/devops_cli/ai/rag/",
+    )
+    return path.startswith(py_prefixes) and path.endswith(".py")
+
+
+def _eval_corpus_paths(checkout: Path, commit: str, eval_set: Any) -> list[str]:
+    """Resolve repository-relative corpus paths at `commit`, falling back to eval relevant paths."""
+    proc = run_subprocess(
+        ["git", "ls-tree", "-r", "--name-only", commit],
+        cwd=checkout,
+        check=False,
+        quiet=True,
+    )
+    if proc.returncode == 0 and proc.stdout:
+        selected = [p for p in proc.stdout.splitlines() if _matches_eval_corpus(p)]
+        if selected:
+            return selected
+    relevant_paths: set[str] = set()
+    for item in eval_set.queries:
+        relevant_paths.update(item.relevant.keys())
+    return sorted(relevant_paths)
+
+
+@app.command("eval")
+@dry_run_class("request-plan")
+def eval_cmd(
+    arm: Annotated[
+        str,
+        typer.Option("--arm", help="Name of the retrieval arm recorded in the evaluation run"),
+    ] = "rerank",
+    eval_set: Annotated[
+        Path,
+        typer.Option(
+            "--eval-set",
+            help="Path to the pinned retrieval evaluation set JSON file",
+        ),
+    ] = Path("tests/fixtures/kb_gold_set/evalset.json"),
+    compare: Annotated[
+        Path | None,
+        typer.Option(
+            "--compare",
+            help="Baseline RetrievalRunFile JSON to compare this arm against (paired delta, CI, p-value)",
+        ),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Optional path to save the RetrievalRunFile JSON produced by this evaluation",
+        ),
+    ] = None,
+    repo_root: Annotated[
+        Path | None,
+        typer.Option(
+            "--repo-root",
+            help="Git checkout holding the pinned corpus commit (defaults to the current checkout)",
+        ),
+    ] = None,
+    top_k: Annotated[
+        int,
+        typer.Option("--top-k", "-k", help="Maximum hits kept per query (at most 10)"),
+    ] = 10,
+    hybrid: Annotated[
+        bool,
+        typer.Option(
+            "--hybrid/--no-hybrid",
+            help="Use Qdrant dense+BM25 hybrid fusion during evaluation",
+        ),
+    ] = True,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """Run the pinned retrieval eval set through the active RAG retriever and compare against a baseline (#4972)."""
+    from devops_cli.ai.benchmark.retrieval_eval import (
+        compare_retrieval_runs,
+        format_comparison_report,
+        format_eval_report,
+        load_eval_set,
+        load_run_file,
+        score_retrieval_run,
+    )
+    from devops_cli.ai.benchmark.retrieval_eval_runner import (
+        load_pinned_corpus_documents,
+        run_retrieval_eval,
+    )
+    from devops_cli.output import write_stdout
+
+    if dry_run or is_dry_run():
+        from devops_cli.dry_run import PlannedRequest, render_request_plan
+
+        settings = load_settings()
+        qdrant_url = (settings.qdrant.url or "<qdrant-url>").rstrip("/")
+        gw_url = (settings.ai.gateway_url or settings.ai.api_base_url or "<gateway-url>").rstrip(
+            "/"
+        )
+        planned = [
+            PlannedRequest(method="READ", target=str(eval_set)),
+            PlannedRequest(method="POST", target=f"{gw_url}/v1/embeddings"),
+            PlannedRequest(method="PUT", target=f"{qdrant_url}/collections/eval_retrieval_<id>"),
+            PlannedRequest(
+                method="POST",
+                target=f"{qdrant_url}/collections/eval_retrieval_<id>/points/query",
+            ),
+            PlannedRequest(method="POST", target=f"{gw_url}/v1/rerank"),
+            PlannedRequest(method="DELETE", target=f"{qdrant_url}/collections/eval_retrieval_<id>"),
+        ]
+        if compare is not None:
+            planned.append(PlannedRequest(method="READ", target=str(compare)))
+        render_request_plan(f"Plan for AI RAG eval (arm={arm})", planned)
+        return
+
+    loaded_eval = load_eval_set(eval_set)
+    checkout = repo_root or _checkout_root(Path.cwd()) or Path.cwd()
+    corpus_paths = _eval_corpus_paths(checkout, loaded_eval.corpus_commit, loaded_eval)
+    corpus_docs = load_pinned_corpus_documents(
+        checkout,
+        loaded_eval.corpus_commit,
+        corpus_paths,
+    )
+    if not corpus_docs:
+        print_error(
+            f"No corpus documents could be read at commit {loaded_eval.corpus_commit} from {checkout}.",
+            prefix=False,
+        )
+        raise typer.Exit(1)
+
+    from devops_cli.ai.rag.indexer import resolve_rag_components
+
+    qdrant, embedder, _ = resolve_rag_components()
+    run_file = run_retrieval_eval(
+        loaded_eval,
+        corpus_documents=corpus_docs,
+        qdrant=qdrant,
+        embedder=embedder,
+        arm=arm,
+        hybrid=hybrid,
+        top_k=top_k,
+        output_path=output,
+    )
+
+    score_report = score_retrieval_run(loaded_eval, run_file)
+    write_stdout(format_eval_report(score_report))
+    if compare is not None:
+        baseline = load_run_file(compare)
+        comparison = compare_retrieval_runs(loaded_eval, baseline, run_file)
+        write_stdout("\n" + format_comparison_report(comparison))

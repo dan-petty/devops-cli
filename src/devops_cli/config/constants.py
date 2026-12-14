@@ -3306,6 +3306,8 @@ CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
 CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
 CONST_RAG_RRF_K: Final[int] = 61
 CONST_RAG_MAX_TOP_K: Final[int] = 100
+# Maximum characters of each fused candidate sent to the gateway cross-encoder reranker (#4972).
+CONST_RAG_RERANK_MAX_DOC_CHARS: Final[int] = 2400
 
 # The most values that one facet request of the RAG collection returns. Qdrant stops at the limit
 # of the request, so a facet that returns this many values may hold more. It is far above the

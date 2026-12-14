@@ -523,6 +523,8 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `rag.top_k` | `int` | `5` | `DEVOPS_CLI_AI_RAG_TOP_K` | Number of results that a RAG retrieval returns (Bounds: > 0) |
 | `rag.chunk_size` | `int` | `2400` | - | Maximum size in tokens (count_chunk_tokens) of a RAG line-window chunk (Bounds: > 0) |
 | `rag.chunk_overlap` | `int` | `240` | - | Overlap size in tokens (count_chunk_tokens) between consecutive RAG line-window chunks (Bounds: >= 0) |
+| `rag.rerank_model` | `str` | `Alibaba-NLP/gte-reranker-modernbert-base` | `DEVOPS_CLI_AI_RAG_RERANK_MODEL` | Cross-encoder model name sent to the AI gateway /v1/rerank endpoint |
+| `rag.rerank_candidates` | `int` | `50` | `DEVOPS_CLI_AI_RAG_RERANK_CANDIDATES` | Maximum number of fused RAG candidates sent to the gateway cross-encoder reranker (Bounds: > 0) |
 | `cache.enabled` | `bool` | `True` | - | - |
 | `cache.ttl_seconds` | `int` | `604800` | - | - (Bounds: > 0) |
 | `cache.max_entries` | `int` | `1000` | - | - (Bounds: > 0) |
