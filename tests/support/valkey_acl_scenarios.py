@@ -27,6 +27,12 @@ from valkey.exceptions import ResponseError
 from devops_cli.k8s.cluster_secrets import ROADMAP_STATE_VALKEY_ACL_TEMPLATE
 from devops_cli.roadmap.record_lock import record_lock_key
 from devops_cli.roadmap.shared_state import SENTINEL_KEY, SharedState
+from devops_cli.roadmap.stores.item_read_model import (
+    ITEM_READ_MODEL_TTL_SECONDS,
+    item_key,
+    open_items_key,
+    temp_open_items_key,
+)
 from devops_cli.valkey.client import ValkeyClient
 from devops_cli.valkey.endpoint import parse_valkey_url
 
@@ -49,6 +55,10 @@ PAUSE_END = "2026-12-11T12:00:00Z"
 # Fixed token for deterministic record lock ACL recording (#4564).
 RECORD_LOCK_KEY = record_lock_key("example/app", 1)
 RECORD_LOCK_TOKEN = "fixed-record-lock-token"
+# Fixed keys for deterministic item read-model ACL recording (#4582).
+READ_MODEL_ITEM_KEY = item_key("example/app", 4582)
+READ_MODEL_ITEMS_KEY = open_items_key("example/app")
+READ_MODEL_TEMP_KEY = temp_open_items_key("example/app", token="fixed")
 # A script that reads its key, as the moving window scripts of `limits` do.
 SCRIPT = "return redis.call('LLEN', KEYS[1])"
 # How long a client waits for a reply of the server or of the replay.
@@ -247,6 +257,18 @@ def router_and_sweep_acquire_record_lock(client: valkey.Valkey) -> tuple[Any, ..
     return r_acq, r_own, r_ext, s_acq, s_own, s_ext, agent_refused
 
 
+def router_writes_item_read_model_and_renames_set(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router writes an item hash with TTL, atomically renames the temp set, and cleans up (#4582)."""
+    wrote_hash = client.hset(READ_MODEL_ITEM_KEY, mapping={"number": "4582", "state": "open"})
+    set_ttl = client.expire(READ_MODEL_ITEM_KEY, ITEM_READ_MODEL_TTL_SECONDS)
+    added = client.sadd(READ_MODEL_TEMP_KEY, "4582")
+    renamed = client.rename(READ_MODEL_TEMP_KEY, READ_MODEL_ITEMS_KEY)
+    members = sorted(str(m) for m in client.smembers(READ_MODEL_ITEMS_KEY))
+    title_state = client.hget(READ_MODEL_ITEM_KEY, "state")
+    cleaned = client.delete(READ_MODEL_ITEM_KEY, READ_MODEL_ITEMS_KEY)
+    return wrote_hash, set_ttl, added, renamed, members, title_state, cleaned
+
+
 @dataclass(frozen=True)
 class AclScenario:
     """A scenario: its name, the user that it connects as, and its calls."""
@@ -277,5 +299,10 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     ),
     AclScenario(
         "router_and_sweep_acquire_record_lock", "router", router_and_sweep_acquire_record_lock
+    ),
+    AclScenario(
+        "router_writes_item_read_model_and_renames_set",
+        "router",
+        router_writes_item_read_model_and_renames_set,
     ),
 )
