@@ -34,6 +34,7 @@ from devops_cli.config.constants import (
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_IMPLEMENT_LIMIT,
     DEFAULT_ROADMAP_REFINE_LIMIT,
+    RowMode,
 )
 from devops_cli.core import clock
 from devops_cli.core.process import token_permissions_scope
@@ -444,6 +445,18 @@ def _checkout_of(target: str, source: Path | None) -> Iterator[Path]:
         yield Path(folder)
 
 
+def _resolve_split_mode(*, plan_only: bool) -> RowMode:
+    """Return the active mode for `devops roadmap split` (#8629).
+
+    `--plan` wins over every setting value; otherwise `roadmap.split.mode` decides.
+    """
+    if plan_only:
+        return "plan"
+    from devops_cli.config.settings import load_settings
+
+    return load_settings().roadmap.split.mode
+
+
 @dry_run_class("request-plan")
 def split_cmd(
     repo: Annotated[str | None, typer.Option("--repo", "-R", help=HELP.roadmap.split_repo)] = None,
@@ -458,6 +471,10 @@ def split_cmd(
 ) -> None:
     """Split stalled roadmap items into smaller non-overlapping sub-issues (#4819)."""
     _one_mode(dry_run=dry_run, plan=plan_only)
+    mode = _resolve_split_mode(plan_only=plan_only)
+    if not (dry_run or is_dry_run()) and mode == "off":
+        print_info(MESSAGES.roadmap.split_mode_off)
+        return
     targets = _row_targets(repo, item=item)
     if not targets:
         write_stdout(MESSAGES.roadmap.split_no_repos + "\n")
@@ -470,6 +487,7 @@ def split_cmd(
             render_dry_run("split", target, planned.requests, planned.write_requests)
         return
     _skip_scheduled_run_if_paused(skip_if_paused)
+    effective_plan_only = mode == "plan"
     # The bounds of items and of USD count all the repositories of the run.
     remaining = CONST_ROADMAP_SPLIT_MAX_ITEMS_PER_RUN if limit is None else limit
     spent_usd = 0.0
@@ -482,7 +500,7 @@ def split_cmd(
                 source=source,
                 item_number=item,
                 limit=remaining,
-                plan_only=plan_only,
+                plan_only=effective_plan_only,
                 spent_usd=spent_usd,
             )
             remaining -= sum(1 for entry in result.entries if entry.action != "skipped")

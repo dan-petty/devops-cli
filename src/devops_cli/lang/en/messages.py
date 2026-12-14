@@ -3137,6 +3137,7 @@ class RoadmapMessages:
     # The rows over `service.repos` (#8884).
     resolve_no_repos: str = "No repository in service.repos: nothing to resolve."
     split_no_repos: str = "No repository in service.repos: nothing to split."
+    split_mode_off: str = "Split skipped: roadmap.split.mode is off."
     resolve_repo_heading: str = "Resolve for {repo}:"
     split_repo_heading: str = "Split for {repo}:"
     # Deferred parts (#2423, #8458): the first line of a new issue, the detail of an item that

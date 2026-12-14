@@ -1,5 +1,5 @@
 # Scheduled stalled-item splitter Workflow (#4821, #4819, ADR 0049, ADR 0022).
-# Runs in plan mode until the live check completes and a later change enables confirm mode.
+# Mode comes from `roadmap.split.mode` in ConfigMap devops-cli-config (#8629).
 # The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
 # valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
 # label valkey-client: "true" admits it to the store through valkey-ingress and
@@ -66,7 +66,7 @@ spec:
         image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
         imagePullPolicy: IfNotPresent
         command: [devops]
-        args: ["roadmap", "split", "--plan", "--limit", "2", "--skip-if-paused"]
+        args: ["roadmap", "split", "--limit", "2", "--skip-if-paused"]
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
