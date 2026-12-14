@@ -35,21 +35,15 @@
   - Verification: `$ uv run pytest -m record tests/security/test_scanner_record.py -k data_folder` passes and writes `tests/fixtures/scanner_runs/kubelinter_data_ignore_run.json`, whose `argv` holds `--ignore-paths` and whose `stdout` holds no `.data`.
   - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py` passes.
 
-## 5. The live proof of the build
+## 5. The recorded build count
 
-- [x] 5.1 Build the scratch tree of the live proof in the gitignored `.data/agent/scratch/9856/`, from the root of the checkout: a base of one Deployment named `base-app` and a kustomization that lists it, and a `root` of the fixture's `app` folder and a `.data/agent/wt1/app/kustomization.yaml` that names the base as a `file://` URL. The commands are:
-  - `$ mkdir -p .data/agent/scratch/9856/base .data/agent/scratch/9856/root/app .data/agent/scratch/9856/root/.data/agent/wt1/app .data/agent/scratch/9856/tmp`
-  - `$ cp tests/fixtures/kubelinter_data_ignore/root/app/kustomization.yaml tests/fixtures/kubelinter_data_ignore/root/app/deploy.yaml .data/agent/scratch/9856/root/app/`
-  - `$ sed 's/root-app/base-app/' tests/fixtures/kubelinter_data_ignore/root/app/deploy.yaml > .data/agent/scratch/9856/base/deploy.yaml`
-  - `$ printf 'resources:\n  - deploy.yaml\n' > .data/agent/scratch/9856/base/kustomization.yaml`
-  - `$ printf 'resources:\n  - file://%s/.data/agent/scratch/9856/base\n' "$PWD" > .data/agent/scratch/9856/root/.data/agent/wt1/app/kustomization.yaml`
-  - `$ git -C .data/agent/scratch/9856/base init -q -b main . && git -C .data/agent/scratch/9856/base add -A && git -C .data/agent/scratch/9856/base -c user.email=dev@example.com -c user.name=dev commit -qm base`
-  - Verification: `$ cd .data/agent/scratch/9856/root && TMPDIR=$PWD/../tmp kube-linter lint . --format json 2>/dev/null > ../control.json` leaves one `kustomize-*` folder in `.data/agent/scratch/9856/tmp` and a report of 12 objects, 6 of them of `base-app`, which exists only after the build of the data folder's kustomization. So the control builds the kustomization of the data folder.
-- [x] 5.2 Prove that the scan of a folder builds no kustomization under its data folder, and reports no object of it.
-  - `$ rm -rf .data/agent/scratch/9856/tmp && mkdir .data/agent/scratch/9856/tmp && cd .data/agent/scratch/9856/root && TMPDIR=$PWD/../tmp kube-linter lint . --format json --ignore-paths "$PWD/.data/**" 2>/dev/null > ../fixed.json`
-  - Verification: `$ test "$(jq '.Reports | length' .data/agent/scratch/9856/fixed.json)" = 6 && test "$(jq '[.Reports[] | select(.Object.K8sObject.Name == "base-app")] | length' .data/agent/scratch/9856/fixed.json)" = 0 && test "$(ls .data/agent/scratch/9856/tmp | grep -c '^kustomize-')" = 0` passes, so the option stops the build of the data folder.
-  - Verification: `$ test "$(uv run devops scan report .data/agent/scratch/9856/root --scanner kubelinter --format json 2>/dev/null | jq '[.findings[] | select(.symbol == "Deployment/base-app")] | length')" = 0` passes, so the scan starts no clone of the remote base.
-  - Verification: `$ rm -rf .data/agent/scratch/9856` leaves no scratch file of the proof.
+- [x] 5.1 Write the failing test `test_a_scan_builds_no_kustomization_under_the_data_folder` in `tests/security/test_kube_linter_scan_ignores_the_data_folder.py`: it reads `tests/fixtures/scanner_runs/kubelinter_data_ignore_builds.json`, runs `run_kubelinter_scan` on a folder of `tmp_path` with the fake tool executor, and asserts that the command of the scan, with `tmp_path` written as `{scratch}`, is the recorded command of the run `with_ignore_paths` (0 `kustomize-*` folders, 0 `base-app` reports) and not that of the run `without_ignore_paths` (1 folder, 6 `base-app` reports).
+  - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py -k builds` fails, because the record file is not there.
+- [x] 5.2 Add `record_kube_linter_build_counts` to `tests/support/scanner_recording.py` and the record test `test_record_the_kube_linter_builds_under_the_data_folder` to `tests/security/test_scanner_record.py`. The recorder builds a scratch tree with a scratch git repository (a Deployment `base-app`) as the `file://` remote base of a `.data/agent/wt1/app/kustomization.yaml`, runs `kube-linter` twice, each time with its own private `TMPDIR`, and writes the record file. Raise the count of record tests in `tests/security/test_scanner_recording_route.py` from 5 to 6 and add a test of the recorder with a stub tool.
+  - Verification: `$ uv run pytest -n 4 tests/security/test_scanner_recording_route.py` passes.
+- [x] 5.3 Record the runs of the tool.
+  - Verification: `$ uv run pytest -m record tests/security/test_scanner_record.py -k kube_linter_builds` passes and writes the record file, which holds `kustomize_folders` 0 and `base_app_reports` 0 for `with_ignore_paths`, and 1 and 6 for `without_ignore_paths`.
+  - Verification: `$ uv run pytest -n 4 tests/security/test_kube_linter_scan_ignores_the_data_folder.py` passes, and fails when `KubelinterScanner.build_command` passes no `ignore_paths`.
 
 ## Workflow follow-up
 

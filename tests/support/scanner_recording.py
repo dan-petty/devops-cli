@@ -8,6 +8,11 @@ The kube-linter run over the fixture that holds a `.data` folder is recorded on 
 `tests/fixtures/scanner_runs/kubelinter_data_ignore_run.json` (#9856):
 
     uv run pytest -m record tests/security/test_scanner_record.py -k data_folder
+
+The kube-linter builds under that folder are recorded into
+`tests/fixtures/scanner_runs/kubelinter_data_ignore_builds.json`:
+
+    uv run pytest -m record tests/security/test_scanner_record.py -k kube_linter_builds
 """
 
 from __future__ import annotations
@@ -404,6 +409,76 @@ def record_kube_linter_data_folder_run(
         "stderr": _sanitize(res.stderr, pairs),
     }
     path = fixtures_root / "scanner_runs" / "kubelinter_data_ignore_run.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def record_kube_linter_build_counts(
+    fixtures_root: Path,
+    *,
+    which_fn: Callable[..., str | None] = shutil.which,
+    run_fn: Callable[..., Any] = subprocess.run,
+) -> Path:
+    """Record how many kustomizations kube-linter builds under a `.data` folder, with and without
+    the ignore pattern of a scan (#9856).
+
+    A scratch tree holds the `app` folder of the fixture and a `.data/agent/wt1/app` kustomization
+    that names a scratch git repository as a `file://` remote base. kube-linter runs twice in a
+    private `TMPDIR`. Each run records the `kustomize-*` folders that it leaves there and the
+    reports of the `base-app` Deployment, which exists only after the build of the remote base.
+    """
+    fixture = (fixtures_root / "kubelinter_data_ignore").resolve()
+    real_which = partial(_program_without_stand_ins, which_fn=which_fn)
+    exe = real_which(BIN_KUBELINTER) or BIN_KUBELINTER
+    git = real_which("git") or "git"
+    with tempfile.TemporaryDirectory(prefix="kubelinter-builds-") as scratch_name:
+        scratch = Path(scratch_name).resolve()
+        base = scratch / "base"
+        root = scratch / "root"
+        base.mkdir()
+        shutil.copytree(fixture / "root" / "app", root / "app")
+        deploy = (fixture / "root" / "app" / "deploy.yaml").read_text(encoding="utf-8")
+        (base / "deploy.yaml").write_text(deploy.replace("root-app", "base-app"), encoding="utf-8")
+        (base / "kustomization.yaml").write_text("resources:\n  - deploy.yaml\n", encoding="utf-8")
+        worktree = root / ".data" / "agent" / "wt1" / "app"
+        worktree.mkdir(parents=True)
+        (worktree / "kustomization.yaml").write_text(
+            f"resources:\n  - file://{base}\n", encoding="utf-8"
+        )
+        identity = ["-c", "user.email=dev@example.com", "-c", "user.name=dev"]
+        for step in (
+            ["init", "-q", "-b", "main", "."],
+            ["add", "-A"],
+            [*identity, "commit", "-qm", "base"],
+        ):
+            run_fn([git, *step], cwd=base, capture_output=True, text=True, check=True)
+        pairs = ((str(scratch), "{scratch}"),)
+        pattern = ["--ignore-paths", f"{root}/.data/**"]
+        runs: dict[str, Any] = {}
+        for name, extra in (("with_ignore_paths", pattern), ("without_ignore_paths", [])):
+            private_tmp = scratch / f"tmp-{name}"
+            private_tmp.mkdir()
+            argv = [BIN_KUBELINTER, "lint", str(root), "--format", "json", *extra]
+            res = run_fn(
+                [exe, *argv[1:]],
+                cwd=root,
+                env={**os.environ, "TMPDIR": str(private_tmp)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            reports = json.loads(res.stdout or "{}").get("Reports") or []
+            runs[name] = {
+                "argv": [_sanitize(arg, pairs) for arg in argv],
+                "kustomize_folders": len(list(private_tmp.glob("kustomize-*"))),
+                "reports": len(reports),
+                "base_app_reports": sum(
+                    1 for report in reports if report["Object"]["K8sObject"]["Name"] == "base-app"
+                ),
+            }
+    record = {"version": _tool_version(BIN_KUBELINTER, run_fn=run_fn, which_fn=real_which), **runs}
+    path = fixtures_root / "scanner_runs" / "kubelinter_data_ignore_builds.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return path

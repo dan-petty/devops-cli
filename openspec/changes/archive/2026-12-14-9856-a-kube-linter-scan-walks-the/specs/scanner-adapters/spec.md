@@ -31,7 +31,7 @@ A kube-linter scan of a folder that holds a `.data` folder SHALL report no objec
 
 A kube-linter scan of a folder that holds a `.data` folder SHALL build no kustomization of that folder, so it starts no clone of a remote base there.
 
-#### Scenario: The live proof of the build of a data folder
+#### Scenario: The recorded builds of a data folder
 
-- **WHEN** an agent runs the live proof of this change: a scratch base that is a git repository with a `kustomization.yaml` and a Deployment named `base-app`, a scratch `root` with the `app` folder of the fixture and a `.data/agent/wt1/app/kustomization.yaml` that names the base as `file://<scratch base>`, then `TMPDIR=<scratch>/tmp kube-linter lint <scratch>/root --format json --ignore-paths '<scratch>/root/.data/**'` and `uv run devops scan report <scratch>/root --scanner kubelinter --format json`
-- **THEN** the `kube-linter` command leaves no `kustomize-*` folder in `<scratch>/tmp`, and the report holds no finding of `Deployment/base-app`, while the same command without `--ignore-paths` leaves one `kustomize-*` folder and a report that holds `Deployment/base-app`
+- **WHEN** a test reads `tests/fixtures/scanner_runs/kubelinter_data_ignore_builds.json`, which a `record` test wrote from real runs of kube-linter in a private `TMPDIR` over a scratch tree whose `.data/agent/wt1/app/kustomization.yaml` names a scratch git repository with a Deployment `base-app` as a `file://` remote base, and runs `run_kubelinter_scan` on a folder with the fake tool executor
+- **THEN** the command of the scan is the recorded command of the run with `--ignore-paths`, which left no `kustomize-*` folder and reported no `base-app` object, while the recorded run without that option left one `kustomize-*` folder and reported 6 `base-app` objects

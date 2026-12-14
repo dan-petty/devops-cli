@@ -83,3 +83,33 @@ def test_a_scan_of_the_fixture_reports_no_object_under_the_data_folder(
         ],
         [_ROOT_APP_FINDING] * 6,
     )
+
+
+def test_a_scan_builds_no_kustomization_under_the_data_folder(
+    scanner_fake: ScannerFake, tmp_path: Path
+) -> None:
+    """The command of a scan of a folder is the recorded command of the run that left no
+    `kustomize-*` folder in its private `TMPDIR` and reported no `base-app` object of the `file://`
+    remote base of a `.data` kustomization. The control run, the same command without the option,
+    left one folder and reported that object, so the record sees the build (#9856)."""
+    recorded = json.loads(
+        (FIXTURES / "scanner_runs" / "kubelinter_data_ignore_builds.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    root = (tmp_path / "root").resolve()
+    (root / ".data").mkdir(parents=True)
+    scanner_fake.script("kube-linter", ToolAnswer(stdout='{"Checks": [], "Reports": []}'))
+
+    run_kubelinter_scan(root)
+
+    command = [arg.replace(str(tmp_path), "{scratch}") for arg in scanner_fake.runs[0].argv]
+    scan = {key: value for key, value in recorded.items() if key != "version"}
+    assert {
+        name: (run["argv"] == command, run["kustomize_folders"], run["base_app_reports"])
+        for name, run in scan.items()
+    } == {
+        "with_ignore_paths": (True, 0, 0),
+        "without_ignore_paths": (False, 1, 6),
+    }
+    assert recorded["without_ignore_paths"]["argv"] == command[:-2]
