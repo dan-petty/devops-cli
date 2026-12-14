@@ -141,7 +141,13 @@ class FakeCluster:
             return f"namespace/{argv[3]}\n" if argv[3] in self.namespaces else ""
         if argv[2] == "secret":
             live = self.secrets.get((namespace, argv[3]))
-            return json.dumps(live) if live else ""
+            if not live:
+                return ""
+            if "--show-managed-fields" not in argv:
+                # As kubectl since Kubernetes 1.21: `-o json` leaves managedFields out (#9827).
+                meta = {k: v for k, v in live["metadata"].items() if k != "managedFields"}
+                live = {**live, "metadata": meta}
+            return json.dumps(live)
         return f"{argv[2]}\n" if (namespace, argv[2]) in self.workloads else ""
 
     def _server_side_apply(self, manifest: dict[str, Any]) -> None:

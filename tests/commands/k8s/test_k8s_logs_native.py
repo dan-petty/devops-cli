@@ -11,7 +11,7 @@ import pytest
 from tests.support.fakes.kubernetes import FakeCluster, api_exception
 from tests.support.fakes.process import ProcessFake
 
-_IN_CLUSTER_ADDRESS = {"KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"}
+_IN_CLUSTER_ADDRESS = frozenset({"KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT"})
 
 
 @pytest.mark.parametrize(
@@ -27,20 +27,17 @@ def test_in_a_pod_each_kubectl_read_gets_the_in_cluster_address(
     cli: Callable[..., Any],
     cluster: FakeCluster,
     process_fake: ProcessFake,
-    monkeypatch: pytest.MonkeyPatch,
     args: tuple[str, ...],
 ) -> None:
     """A pod has no kubeconfig, so kubectl finds the API server only through the two variables
     that Kubernetes sets in each container. Without them, kubectl tried `localhost:8080` and hid
     the cause of a refused read (#9740)."""
-    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "192.0.2.10")
-    monkeypatch.setenv("KUBERNETES_SERVICE_PORT", "443")
     cluster.core.fail("read_namespaced_pod_log", api_exception(403, "Forbidden"))
 
     cli("k8s", "logs", *args)
 
     kubectl = [call for call in process_fake.calls if call.argv[:2] == ("kubectl", "logs")]
-    assert [_IN_CLUSTER_ADDRESS <= call.extra_allowed_env for call in kubectl] == [True]
+    assert [call.extra_allowed_env for call in kubectl] == [_IN_CLUSTER_ADDRESS]
 
 
 def test_a_refused_native_read_leaves_the_defaults_to_kubectl(

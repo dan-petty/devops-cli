@@ -98,7 +98,7 @@ def _render(plan: PushPlan, options: PushOptions, *, preview: bool) -> None:
     for secret_plan in plan.secrets:
         print_info(secret_line(secret_plan, preview=preview), prefix=False, safe=True)
         for entry in secret_plan.entries:
-            if entry.state is EntryState.SKIPPED:
+            if entry.state in (EntryState.SKIPPED, EntryState.KEPT):
                 print_warning(entry.problem, prefix=False, safe=True)
         for command in secret_plan.restart_commands:
             print_info(

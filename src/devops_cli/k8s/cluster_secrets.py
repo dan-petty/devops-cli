@@ -275,8 +275,9 @@ class SecretEntry:
 
     A keyring value the keyring lacks is adopted from the live `adopt_from` key (the entry's
     own key when None), else made by `generator`; otherwise a required entry fails and an
-    optional one is skipped. A derived value is never adopted or generated. Every value must
-    start with `value_prefix`.
+    optional one is skipped. With `adopt` False, the push never takes a live value into the
+    keyring: when the keyring entry is empty, it keeps the live value. A derived value is never
+    adopted or generated. Every value must start with `value_prefix`.
     """
 
     key: str
@@ -285,6 +286,7 @@ class SecretEntry:
     generator: SecretGenerator | None = None
     adopt_from: SecretKeyRef | None = None
     value_prefix: str = ""
+    adopt: bool = True
 
 
 @dataclass(frozen=True)
@@ -675,10 +677,13 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # The bearer token of the MCP server, which refuses to start without it. The pod reads the
     # token at start, so a change restarts it. The server accepts one token, so the keys of the
     # stage and implement clients in Secret devops/devops-cli read the same keyring entry.
-    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750), never
-    # from `argocd.token` or `grafana.token`: those give the admin access of the person who runs
-    # the push, and each client of /planning/mcp acts with the tokens of the pod. Without
-    # `grafana.mcp_token` the pod reads Grafana as the anonymous user.
+    # The Argo CD and Grafana tokens come from credentials of the MCP server only (#9750). They
+    # never come from `argocd.token` or `grafana.token`, which give the admin access of the person
+    # who runs the push. Each client of /planning/mcp acts with the tokens of the pod. Without
+    # `grafana.mcp_token`, the pod reads Grafana as the anonymous user. The two token keys never
+    # adopt a live value, because a push older than #9750 wrote the admin tokens there. With an
+    # empty keyring entry, the push keeps the live value and stores no copy (#9778). The token
+    # commands of k8s/README.md replace an old admin token.
     ClusterSecret(
         namespace="devops",
         name="mcp-server",
@@ -693,11 +698,13 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 "DEVOPS_CLI_ARGOCD_TOKEN",
                 KeyringSource.for_credential("argocd.mcp_token"),
                 required=False,
+                adopt=False,
             ),
             SecretEntry(
                 "DEVOPS_CLI_GRAFANA_TOKEN",
                 KeyringSource.for_credential("grafana.mcp_token"),
                 required=False,
+                adopt=False,
             ),
         ),
         restarts=(Workload("deployment", "mcp-server"),),

@@ -4,7 +4,7 @@
 
 In the MCP server pod, the tool `k8s_logs` printed `dial tcp [::1]:8080: connect: connection refused` on 2026-12-13, while the real cause was HTTP 403: the ServiceAccount had no `get` on `pods/log` (#9732 added it). `devops k8s logs <pod>` first reads the logs through the native client. When that read fails, it runs `kubectl logs`. kubectl uses the ServiceAccount of a pod when there is no kubeconfig, but only when it gets `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`. `run_subprocess` gives a child only the allowed keys of the environment, and these two are not among them. So kubectl had no cluster, tried `localhost:8080`, and hid the cause.
 
-The issue proposed to report the native error and run no kubectl. Reviews O and P of PR #9785 showed that this breaks two cases on a workstation that exit 0 today: a pod with two containers and no `--container` (kubectl picks the default container; the native read gets 400), and a call with no `--namespace` (kubectl uses the namespace of the context; the native read uses `default`).
+The issue proposed to report the native error and run no kubectl. Reviews O and P of PR #9785 showed that this breaks two cases on a workstation that exit 0 today. For a pod with two containers and no `--container`, kubectl picks the default container, but the native read gets 400. For a call with no `--namespace`, kubectl uses the namespace of the context, but the native read uses `default`.
 
 ## What Changes
 
@@ -26,7 +26,9 @@ None.
 ## Impact
 
 - `src/devops_cli/config/constants.py`, `src/devops_cli/tf/env.py`, `src/devops_cli/commands/k8s/cluster_runtime.py`, `src/devops_cli/commands/k8s/cluster_context.py`, `src/devops_cli/k8s/logql.py`, ARCHITECTURE.md and a new test file `tests/commands/k8s/test_k8s_logs_native.py`.
-- In a pod, each `devops k8s` command that runs kubectl or helm now reaches the cluster of the pod when there is no kubeconfig. Outside a pod, the two keys are not set, and nothing changes.
+- In a pod with no kubeconfig, each kubectl or helm command that `_run_cmd` runs, and each kubectl read of `devops k8s logs`, now reaches the cluster of the pod. Other kubectl calls, such as those of `devops k8s` networking commands, do not get the keys.
+- In a pod that mounts a ServiceAccount token, the keys also make the namespace of the pod the default namespace of kubectl when the kubeconfig context names no namespace. Today only the MCP server pod mounts a token, and it has no kubeconfig.
+- Outside a pod, the two keys are not set, and nothing changes.
 - Neither key holds a credential: kubectl reads the token of the ServiceAccount from its file.
 
 ## Feasibility

@@ -375,7 +375,9 @@ class K8sCommandHelp:
     push_secrets: str = (
         "Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the "
         "reverse of sync-secrets). Adopts live values the keyring lacks, generates the ones "
-        "nobody types, and never replaces a live value without --rotate."
+        "nobody types, and never replaces a live value without --rotate. The Argo CD and Grafana "
+        "token keys of devops/mcp-server never adopt. A push from a keyring without their values "
+        "keeps the live values, stores no copy and shows `would keep` in --plan."
     )
     push_stack: str = (
         f"Push the Secrets of one stack: base, {', '.join(CONST_K8S_STACKS)}, or "
