@@ -1715,14 +1715,17 @@ def test_k8s_lint_of_the_tree_lints_the_build_of_each_application(
         lambda call: "remote.origin.url" in call.argv,
         ProcessAnswer(stdout="https://github.com/example/repo.git\n"),
     )
-    linted: list[tuple[list[str], tuple[str, ...]]] = []
+    linted: list[tuple[Path, tuple[list[str], tuple[str, ...]]]] = []
 
     def kube_linter(request: Any) -> ToolAnswer:
         folder = Path(request.arguments[1])
         linted.append(
             (
-                [f"{p.name}: {p.read_text('utf-8')}" for p in sorted(folder.iterdir())],
-                request.arguments[2:],
+                folder,
+                (
+                    [f"{p.name}: {p.read_text('utf-8')}" for p in sorted(folder.iterdir())],
+                    request.arguments[2:],
+                ),
             )
         )
         return ToolAnswer(exit_code=1, stdout=_KUBE_LINTER_FINDING)
@@ -1731,15 +1734,19 @@ def test_k8s_lint_of_the_tree_lints_the_build_of_each_application(
 
     res = runner.invoke(app, ["lint", "--k8s-dir", str(root / "k8s")])
 
+    [(folder, (files, arguments))] = linted
     config = ("--config", str(root / ".kube-linter.yaml")) if has_config else ()
-    assert (res.exit_code, linted) == (
+    assert (res.exit_code, files, arguments) == (
         1,
-        [
-            (
-                ["web-0.yaml: kind: Deployment\n"],
-                ("--format", "json", *config, "--fail-if-no-objects-found"),
-            )
-        ],
+        ["web-0.yaml: kind: Deployment\n"],
+        (
+            "--format",
+            "json",
+            "--ignore-paths",
+            f"{folder}/.data/**",
+            *config,
+            "--fail-if-no-objects-found",
+        ),
     )
 
 
