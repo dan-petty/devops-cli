@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.356.0](https://github.com/dan-petty/devops-cli/compare/v0.355.0...v0.356.0) (2026-12-14)
+
+
+### Features
+
+* **monitoring:** lint panel units and require axis titles ([#10027](https://github.com/dan-petty/devops-cli/issues/10027)) ([e007b2e](https://github.com/dan-petty/devops-cli/commit/e007b2eaed59a20edb355889cdb357c50fe1b320))
+* **roadmap:** time the steps of a lane round outside its rows ([#10026](https://github.com/dan-petty/devops-cli/issues/10026)) ([b98d6ea](https://github.com/dan-petty/devops-cli/commit/b98d6eaa9d6b213117745d52b1e88e52ab4b02cb))
+
 ## [0.355.0](https://github.com/dan-petty/devops-cli/compare/v0.354.0...v0.355.0) (2026-12-14)
 
 
