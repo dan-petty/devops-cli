@@ -592,3 +592,36 @@ def test_roadmap_docs_manifests_and_configmap_modes() -> None:
         "cronworkflow-roadmap-docs-audit.yaml",
     ):
         assert name in kustom["resources"]
+
+
+def test_outcome_fit_manifests_and_kustomization() -> None:
+    """`outcome-fit` CronWorkflow, WorkflowTemplate, and NetworkPolicy follow #9117."""
+    import yaml
+
+    from tests.support.paths import REPO_ROOT
+
+    k8s_dir = REPO_ROOT / "k8s" / "devops"
+    cw = yaml.safe_load((k8s_dir / "cronworkflow-outcome-fit.yaml").read_text("utf-8"))
+    wt = yaml.safe_load((k8s_dir / "workflowtemplate-outcome-fit.yaml").read_text("utf-8"))
+    np = yaml.safe_load((k8s_dir / "networkpolicy-outcome-fit.yaml").read_text("utf-8"))
+    kustom = yaml.safe_load((k8s_dir / "kustomization.yaml").read_text("utf-8"))
+
+    assert cw["spec"]["schedules"] == ["30 6 * * 1"]
+    assert cw["spec"]["concurrencyPolicy"] == "Forbid"
+    assert cw["spec"]["workflowSpec"]["workflowTemplateRef"]["name"] == "outcome-fit"
+    container = wt["spec"]["templates"][0]["container"]
+    assert container["args"] == [
+        "roadmap",
+        "step",
+        "outcome-fit",
+        "--all",
+        "--confirm",
+        "--skip-if-paused",
+    ]
+    assert np["spec"]["podSelector"]["matchLabels"]["app.kubernetes.io/component"] == "outcome-fit"
+    for name in (
+        "networkpolicy-outcome-fit.yaml",
+        "workflowtemplate-outcome-fit.yaml",
+        "cronworkflow-outcome-fit.yaml",
+    ):
+        assert name in kustom["resources"]

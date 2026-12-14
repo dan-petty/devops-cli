@@ -612,11 +612,10 @@ def _top_classes_by_job(
     }
 
 
-def fetch_grade_histories(
-    repo: str, loki_url: str, *, prometheus_url: str | None = None, now: datetime | None = None
-) -> tuple[WorkflowGradeHistory, ...]:
-    """Read 14 daily 7-day snapshots, top failure classes, current 7d efficiency from Loki, and
-    recorded 28-day baselines/limits from Prometheus (#5173, #5174)."""
+def fetch_daily_snapshots(
+    repo: str, loki_url: str, *, now: datetime | None = None
+) -> dict[str, tuple[DailyGradeSnapshot, ...]]:
+    """Read 14 daily 7-day grade snapshots per job from Loki result lines (#5173, #9117)."""
     at = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
     per_job_snaps: dict[str, list[DailyGradeSnapshot]] = {}
@@ -636,6 +635,17 @@ def fetch_grade_histories(
                     upper=interval[1] if interval is not None else measured.upper,
                 )
             )
+    return {job: tuple(snaps) for job, snaps in per_job_snaps.items()}
+
+
+def fetch_grade_histories(
+    repo: str, loki_url: str, *, prometheus_url: str | None = None, now: datetime | None = None
+) -> tuple[WorkflowGradeHistory, ...]:
+    """Read 14 daily 7-day snapshots, top failure classes, current 7d efficiency from Loki, and
+    recorded 28-day baselines/limits from Prometheus (#5173, #5174)."""
+    at = now or datetime.now(UTC)
+    repo_ref = RepoRef(repo)
+    per_job_snaps = fetch_daily_snapshots(repo, loki_url, now=at)
 
     classes_by_job = _top_classes_by_job(repo, repo_ref, loki_url, at)
     current_eff = _efficiency_per_success(repo_ref, repo, loki_url, at, GradeWindow.D7.value)
@@ -1012,6 +1022,7 @@ __all__ = [
     "classes_digest",
     "dry_run_grade_check",
     "evaluate_held_grade",
+    "fetch_daily_snapshots",
     "fetch_grade_histories",
     "format_grade_marker",
     "grade_issue_key",

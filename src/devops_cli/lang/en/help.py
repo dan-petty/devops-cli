@@ -1909,6 +1909,18 @@ class RoadmapCommandHelp:
         "Without it, the step prints its plan and writes nothing."
     )
     step_grade_check_dry_run: str = "Make no network request and write nothing."
+    step_outcome_fit: str = (
+        "Run the weekly Phase B outcome fit across jobs holding 80% for 3 daily checks (#9117)."
+    )
+    step_outcome_fit_all: str = "Run outcome-fit for each repository listed in service.repos."
+    step_outcome_fit_loki_url: str = (
+        "Override the Loki base URL used to query grade snapshots and decision records."
+    )
+    step_outcome_fit_confirm: str = (
+        "Open a draft pull request with updated cuts and soft caps. Without it, the step prints "
+        "the report and opens no pull request."
+    )
+    step_outcome_fit_dry_run: str = "Make no network request and write nothing."
     step_inherit: str = "Raise priority of open blockers across blocked-by chains (#5510)."
     step_inherit_confirm: str = "Apply inherited priority labels and record marks."
     step_inherit_dry_run: str = "Make no write or network request and print planned raises."

@@ -1,0 +1,118 @@
+# Weekly outcome-fit Workflow (#9117).
+# Runs `devops roadmap step outcome-fit --all --confirm --skip-if-paused`, reads Loki result lines
+# and decision records, checks the 3-day held grade per job, and opens one draft PR when a held
+# job updates cuts or soft caps.
+# The pod reads the maintenance pause `roadmap:pause` as the ACL user `agent` of
+# valkey-roadmap, so `--skip-if-paused` stops a run during a maintenance window (#8979). The
+# label valkey-client: "true" admits it to the store through valkey-ingress-roadmap and
+# valkey-roadmap-client-egress, and the retryStrategy runs a step that exits 75 again.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: outcome-fit
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: outcome-fit
+    app.kubernetes.io/component: outcome-fit
+    app.kubernetes.io/part-of: devops-cli-stack
+spec:
+  entrypoint: outcome-fit
+  synchronization:
+    mutexes:
+      - name: outcome-fit
+  serviceAccountName: devops-cli
+  executor:
+    serviceAccountName: argo-executor
+  activeDeadlineSeconds: 1800
+  ttlStrategy:
+    secondsAfterCompletion: 3600
+  podGC:
+    strategy: OnWorkflowSuccess
+  podMetadata:
+    labels:
+      app.kubernetes.io/name: devops-cli-job
+      app.kubernetes.io/component: outcome-fit
+      app.kubernetes.io/part-of: devops-cli-stack
+      valkey-client: "true"
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  templates:
+    - name: outcome-fit
+      metadata:
+        labels:
+          app.kubernetes.io/name: devops-cli-job
+          app.kubernetes.io/component: outcome-fit
+          app.kubernetes.io/part-of: devops-cli-stack
+          valkey-client: "true"
+      retryStrategy:
+        limit: "3"
+        expression: "asInt(lastRetry.exitCode) == 75"
+      container:
+        image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+        imagePullPolicy: IfNotPresent
+        command: [devops]
+        args: ["roadmap", "step", "outcome-fit", "--all", "--confirm", "--skip-if-paused"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        envFrom:
+          - secretRef:
+              name: devops-cli
+        env:
+          - name: DEVOPS_CLI_ROADMAP_STATE_USER
+            value: agent
+          - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: valkey-roadmap-auth
+                key: agent
+                optional: true
+          - name: DEVOPS_CLI_CONFIG
+            value: /config/devops-cli.yaml
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
+          - name: DEVOPS_CLI_CONFIG_OVERRIDE
+            value: /config/overrides.yaml
+          - name: DEVOPS_CLI_DATA_DIR
+            value: /home/devops/.data
+          - name: OTEL_SERVICE_NAME
+            value: devops-cli-outcome-fit
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: home
+            mountPath: /home/devops
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: devops-cli-config
+              - configMap:
+                  name: devops-cli-config-overrides
