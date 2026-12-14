@@ -8,7 +8,8 @@
     "source=${localEnv:HOME}${localEnv:USERPROFILE}/.ssh,target=/home/vscode/.ssh,type=bind,consistency=cached"
   ],
   "containerEnv": {
-    "UV_CACHE_DIR": "${containerWorkspaceFolder}/.data/cache/uv"
+    "UV_CACHE_DIR": "${containerWorkspaceFolder}/.data/uv-cache",
+    "UV_LINK_MODE": "hardlink"
   },
   "remoteEnv": {
     "PATH": "${containerWorkspaceFolder}/.venv/bin:${containerWorkspaceFolder}/node_modules/.bin:${containerEnv:PATH}"
