@@ -74,9 +74,12 @@ def _entry(
 
 
 @pytest.fixture
-def brain(roadmap_state_valkey: ValkeyCacheTier) -> BrainIndex:
+def brain(roadmap_state_valkey: ValkeyCacheTier) -> Any:
     """The brain index of `REPO` over the tier of the roadmap state that the fake installs."""
-    return BrainIndex(roadmap_state_valkey, RepoRef(REPO))
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    with repo_scope(REPO):
+        yield BrainIndex(roadmap_state_valkey, RepoRef(REPO))
 
 
 def test_search_brain_ranks_the_tool_entry_before_the_reference_entry(brain: BrainIndex) -> None:
@@ -180,10 +183,13 @@ def test_search_brain_keeps_the_entry_of_another_repository_out(
 ) -> None:
     """The store holds an entry under the key of `private/repo` and one under the key of
     `acme/widgets`. The search of `acme/widgets` gives its own entry only."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
     BrainIndex(roadmap_state_valkey, RepoRef(PRIVATE)).write(_entry(7), Related())
     BrainIndex(roadmap_state_valkey, RepoRef(REPO)).write(_entry(3), Related())
 
-    found = _service().search_brain("token budget", REPO)
+    with repo_scope(REPO):
+        found = _service().search_brain("token budget", REPO)
 
     assert [record.number for record in found.records] == [3]
 
@@ -489,3 +495,144 @@ def test_search_brain_digest_matches_command_pin_and_adr_and_falls_back_on_retri
         "Project brain", "dan-petty/devops-cli", retriever=_RaisingRetriever()
     )
     assert any(record.source == "checkout" for record in fallback.records)
+
+
+def test_shared_records_refuses_private_repo_without_calling_brain_index_for(
+    roadmap_state_valkey: ValkeyCacheTier,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A private repository outside the task scope returns None and never opens the Valkey index (#9678)."""
+    from devops_cli.ai.rag import scope
+
+    service = _service()
+    BrainIndex(roadmap_state_valkey, RepoRef(PRIVATE)).write(_entry(7), Related())
+    calls: list[str] = []
+    monkeypatch.setattr(scope, "can_read_repository", lambda _repo: False, raising=False)
+    monkeypatch.setattr(service, "brain_index_for", lambda repo: calls.append(repo) or None)
+
+    assert (service._shared_records(PRIVATE), calls) == (None, [])
+
+
+def test_shared_records_allows_private_task_repository(
+    roadmap_state_valkey: ValkeyCacheTier,
+    qdrant: Any,
+    embedder: Any,
+) -> None:
+    """A private repository that is the task repository of the run returns its shared index entries (#9678)."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    BrainIndex(roadmap_state_valkey, RepoRef(PRIVATE)).write(_entry(7), Related())
+    _hold_doc(
+        qdrant,
+        embedder,
+        "private note",
+        "docs/private.md",
+        "hand-written",
+        project_name=PRIVATE,
+        visibility="private",
+    )
+
+    with repo_scope(PRIVATE):
+        records = _service()._shared_records(PRIVATE)
+
+    assert records is not None
+    assert [record.number for record in records] == [7]
+
+
+def test_shared_records_allows_public_repository_from_another_task(
+    roadmap_state_valkey: ValkeyCacheTier,
+    qdrant: Any,
+    embedder: Any,
+) -> None:
+    """A public repository stays readable from another task repository (#9678)."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    BrainIndex(roadmap_state_valkey, RepoRef(REPO)).write(_entry(5), Related())
+    _hold_doc(
+        qdrant,
+        embedder,
+        "public note",
+        "docs/public.md",
+        "hand-written",
+        project_name=REPO,
+        visibility="public",
+    )
+
+    with repo_scope(PRIVATE):
+        records = _service()._shared_records(REPO)
+
+    assert records is not None
+    assert [record.number for record in records] == [5]
+
+
+def test_shared_records_fails_closed_when_visibility_lookup_raises_or_is_absent(
+    roadmap_state_valkey: ValkeyCacheTier,
+    qdrant: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed or absent visibility lookup reads as private and raises nothing (#9678)."""
+    from devops_cli.ai.rag import scope
+
+    service = _service()
+    BrainIndex(roadmap_state_valkey, RepoRef(PRIVATE)).write(_entry(7), Related())
+
+    # Absent visibility in Qdrant (no points for PRIVATE) and no task repository.
+    assert service._shared_records(PRIVATE) is None
+
+    # Qdrant client error fails closed.
+    qdrant.refusing = True
+    assert service._shared_records(PRIVATE) is None
+    qdrant.refusing = False
+
+    # Direct access-rule error fails closed without raising.
+    def _boom(_repo: str) -> bool:
+        raise RuntimeError("visibility lookup down")
+
+    monkeypatch.setattr(scope, "can_read_repository", _boom, raising=False)
+    assert service._shared_records(PRIVATE) is None
+
+
+def test_search_brain_keeps_local_result_when_shared_index_read_is_refused(
+    roadmap_state_valkey: ValkeyCacheTier,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the access rule later refuses the repository, search_brain serves the remembered local result (#9678)."""
+    from devops_cli.ai.rag import scope
+
+    service = _service()
+    BrainIndex(roadmap_state_valkey, RepoRef(REPO)).write(_entry(7), Related())
+    monkeypatch.setattr(scope, "can_read_repository", lambda _repo: True, raising=False)
+    first = service.search_brain("token budget", REPO)
+
+    monkeypatch.setattr(scope, "can_read_repository", lambda _repo: False, raising=False)
+    second = service.search_brain("token budget", REPO)
+
+    assert (first.tier, [record.number for record in first.records]) == ("shared", [7])
+    assert (second.tier, second.records) == ("local", first.records)
+
+
+def test_read_brain_entry_refuses_private_repository_outside_task(
+    roadmap_state_valkey: ValkeyCacheTier,
+    qdrant: Any,
+    embedder: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """read_brain_entry refuses a private repository outside the task scope and skips Valkey (#9678)."""
+    from devops_cli.telemetry.repo_context import repo_scope
+
+    service = _service()
+    BrainIndex(roadmap_state_valkey, RepoRef(PRIVATE)).write(_entry(7), Related())
+    _hold_doc(
+        qdrant,
+        embedder,
+        "private note",
+        "docs/private.md",
+        "hand-written",
+        project_name=PRIVATE,
+        visibility="private",
+    )
+    calls: list[str] = []
+    monkeypatch.setattr(service, "brain_index_for", lambda repo: calls.append(repo) or None)
+
+    with repo_scope(REPO):
+        assert (service.read_brain_entry("item:7", PRIVATE), calls) == (None, [])
