@@ -39,13 +39,15 @@ def test_rag_query_takes_its_top_k_from_the_settings(
 ) -> None:
     """`devops ai rag query` without `--top-k` uses `ai.rag.top_k`; the dry run shows the limit
     that a search would use."""
+    from devops_cli.config.constants import CONST_RAG_RRF_TIE_MARGIN
     from devops_cli.main import app as main_app
 
     monkeypatch.setenv("DEVOPS_CLI_AI_RAG_TOP_K", "9")
 
     result = CliRunner().invoke(main_app, ["--dry-run", "ai", "rag", "query", "deploy pods"])
 
-    assert (result.exit_code, '"limit": 9' in result.output) == (0, True)
+    expected = f'"limit": {9 + CONST_RAG_RRF_TIE_MARGIN}'
+    assert (result.exit_code, expected in result.output) == (0, True)
 
 
 def test_a_retriever_with_no_default_takes_its_top_k_from_the_settings(
