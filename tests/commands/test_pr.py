@@ -425,13 +425,19 @@ _APPROVAL = {
     "state": "APPROVED",
     "commit_id": _HEAD,
 }
+_SECOND_APPROVAL = {
+    "id": 2,
+    "user": {"login": "reviewer-two"},
+    "state": "APPROVED",
+    "commit_id": _HEAD,
+}
 
 
 @pytest.fixture
 def monitored(github: _GitHub, clock: ClockFake) -> _GitHub:
-    """PR #335 as the monitor reads it: approved at its head, with no Copilot event, on a clock
-    that a poll interval moves on at once."""
-    github.api.route("GET", _REVIEWS, github_json([_APPROVAL]))
+    """PR #335 as the monitor reads it: approved by two reviewers at its head (#9793), with no
+    Copilot event, on a clock that a poll interval moves on at once."""
+    github.api.route("GET", _REVIEWS, github_json([_APPROVAL, _SECOND_APPROVAL]))
     github.api.route("GET", _TIMELINE, github_json([]))
     return github
 
@@ -1143,6 +1149,7 @@ def _copilot_passes(github: _GitHub, *, second_body: str, then: list[object]) ->
         copilot_review(FIRST_REVIEW_ID),
         copilot_review(SECOND_REVIEW_ID, body=second_body, submitted_at="2026-10-07T15:35:57Z"),
         {**_APPROVAL, "id": 5444999999, "user": MAINTAINER},
+        _SECOND_APPROVAL,
     ]
     timeline = [*copilot_pass(FIRST_REVIEW_ID), *copilot_pass(SECOND_REVIEW_ID), *then]
     github.api.route("GET", _REVIEWS, github_json(reviews))

@@ -275,20 +275,26 @@ class TestCopilotAndReviewState:
         from devops_cli.github.pr_monitor import resolve_review_decision
 
         raw_reviews = [
-            {"user": {"login": "alice"}, "state": "CHANGES_REQUESTED"},
-            {"user": {"login": "bob"}, "state": "COMMENTED"},
-            {"user": {"login": "alice"}, "state": "APPROVED"},
+            {"user": {"login": "alice"}, "state": "CHANGES_REQUESTED", "commit_id": "sha_head"},
+            {"user": {"login": "bob"}, "state": "COMMENTED", "commit_id": "sha_head"},
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "sha_head"},
+            {"user": {"login": "carol"}, "state": "APPROVED", "commit_id": "sha_head"},
         ]
-        assert resolve_review_decision(raw_reviews) == "APPROVED"
+        assert resolve_review_decision(raw_reviews, head_sha="sha_head") == "APPROVED"
 
     def testresolve_review_decision_ignores_copilot_bot_reviews(self) -> None:
         from devops_cli.github.pr_monitor import resolve_review_decision
 
         raw_reviews = [
-            {"user": {"login": "copilot-pull-request-reviewer[bot]"}, "state": "CHANGES_REQUESTED"},
-            {"user": {"login": "alice"}, "state": "APPROVED"},
+            {
+                "user": {"login": "copilot-pull-request-reviewer[bot]"},
+                "state": "CHANGES_REQUESTED",
+                "commit_id": "sha_head",
+            },
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "sha_head"},
+            {"user": {"login": "bob"}, "state": "APPROVED", "commit_id": "sha_head"},
         ]
-        assert resolve_review_decision(raw_reviews) == "APPROVED"
+        assert resolve_review_decision(raw_reviews, head_sha="sha_head") == "APPROVED"
 
     def testis_copilot_changes_recommended_heading_only(self) -> None:
         """Verify heading extraction correctly flags changes recommended even if body mentions no changes."""
@@ -306,19 +312,41 @@ class TestCopilotAndReviewState:
         assert is_copilot_changes_recommended(no_changes_body) is False
 
     def testresolve_review_decision_stale_commit_id(self) -> None:
-        """Verify resolve_review_decision rejects approvals targeting stale commit_id."""
+        """Verify resolve_review_decision requires 2 clean reviews on head_sha and rejects stale ones (#9793)."""
         from devops_cli.github.pr_monitor import resolve_review_decision
 
-        raw_reviews = [
-            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "commit_sha_1"},
+        one_head_one_stale = [
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "commit_sha_2"},
+            {"user": {"login": "bob"}, "state": "APPROVED", "commit_id": "commit_sha_1"},
         ]
-        # When current revision is commit_sha_2, approval on commit_sha_1 is stale
-        decision = resolve_review_decision(raw_reviews, head_sha="commit_sha_2")
-        assert decision == "REVIEW_REQUIRED"
+        assert resolve_review_decision(one_head_one_stale, head_sha="commit_sha_2") == (
+            "REVIEW_REQUIRED"
+        )
 
-        # When current revision matches, approval is valid
-        decision_valid = resolve_review_decision(raw_reviews, head_sha="commit_sha_1")
-        assert decision_valid == "APPROVED"
+        two_on_head = [
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "commit_sha_2"},
+            {"user": {"login": "bob"}, "state": "APPROVED", "commit_id": "commit_sha_2"},
+        ]
+        assert resolve_review_decision(two_on_head, head_sha="commit_sha_2") == "APPROVED"
+
+    def testresolve_review_decision_same_reviewer_counts_once_and_empty_head_fails_closed(
+        self,
+    ) -> None:
+        """One reviewer approving twice counts once, and an empty head_sha fails closed (#9793)."""
+        from devops_cli.github.pr_monitor import resolve_review_decision
+
+        same_reviewer = [
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "sha_head"},
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "sha_head"},
+        ]
+        assert resolve_review_decision(same_reviewer, head_sha="sha_head") == "REVIEW_REQUIRED"
+
+        two_reviewers = [
+            {"user": {"login": "alice"}, "state": "APPROVED", "commit_id": "sha_head"},
+            {"user": {"login": "bob"}, "state": "APPROVED", "commit_id": "sha_head"},
+        ]
+        assert resolve_review_decision(two_reviewers, head_sha="") == "REVIEW_REQUIRED"
+        assert resolve_review_decision(two_reviewers, head_sha=None) == "REVIEW_REQUIRED"
 
 
 # ── Timeline and reviews through the GitHub session (#983) ───────────────────────────────────────
@@ -453,7 +481,14 @@ def test_a_review_by_a_user_whose_login_contains_copilot_is_not_copilots(
             "commit_id": "7316135",
             "body": "### Changes recommended\n\nRename this.",
             "submitted_at": "2026-10-18T10:00:00Z",
-        }
+        },
+        {
+            "user": {"login": "second-reviewer", "type": "User"},
+            "state": "APPROVED",
+            "commit_id": "7316135",
+            "body": "Looks good.",
+            "submitted_at": "2026-10-18T10:05:00Z",
+        },
     ]
     github_api.route("GET", _TIMELINE_168, github_json([]))
     status = detect_copilot_status("dan-petty", "devops-cli", 168, reviews)
@@ -461,6 +496,52 @@ def test_a_review_by_a_user_whose_login_contains_copilot_is_not_copilots(
         "idle",
         "APPROVED",
     )
+
+
+def test_get_pr_monitoring_status_blocks_with_only_one_clean_review(
+    github_api_and_gh: tuple[GitHubApiFake, ProcessFake],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`get_pr_monitoring_status` blocks when `fetch_raw_reviews` returns only 1 APPROVED review (#9793)."""
+    from devops_cli.github import pr_monitor
+    from devops_cli.github.merge_readiness import MergeReadiness
+
+    head = "a" * 40
+    _api, gh = github_api_and_gh
+    pr_payload = {
+        "number": 168,
+        "state": "open",
+        "draft": False,
+        "merged": False,
+        "mergeable": True,
+        "mergeable_state": "clean",
+        "head": {"ref": "feat/x", "sha": head},
+        "base": {"ref": "main", "sha": "b" * 40},
+    }
+    gh.answer(
+        lambda call: " ".join(call.argv).endswith("api repos/octo/repo/pulls/168"),
+        ProcessAnswer(stdout=json.dumps(pr_payload)),
+    )
+    monkeypatch.setattr(pr_monitor, "assess_merge_readiness", lambda *a, **kw: MergeReadiness())
+    monkeypatch.setattr(
+        pr_monitor,
+        "fetch_raw_reviews",
+        lambda *a, **kw: pr_monitor.RawReviewsList(
+            [{"user": {"login": "alice"}, "state": "APPROVED", "commit_id": head}],
+            error="",
+        ),
+    )
+    monkeypatch.setattr(
+        pr_monitor,
+        "detect_copilot_status",
+        lambda *a, **kw: pr_monitor.CopilotReviewStatus(state="idle"),
+    )
+
+    status = pr_monitor.get_pr_monitoring_status("octo", "repo", 168)
+
+    assert any(
+        b.startswith("PR #168 requires review approval before merging") for b in status.blockers
+    ), status.blockers
 
 
 # ── #1283's first two Copilot passes, as GitHub recorded them (#1345) ─────────────────────────────
