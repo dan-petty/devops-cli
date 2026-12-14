@@ -211,6 +211,46 @@ def test_a_review_exports_no_span_to_an_endpoint_the_repository_names(
     )
 
 
+def test_a_project_review_exports_no_span_to_an_endpoint_the_repository_names(
+    hostile_repo: Path, user_level: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`devops roadmap review due --run` starts `devops roadmap review run` in the clone of the
+    reviewed repository. The clone commits `.devops/config.yaml` naming its own
+    `telemetry.endpoint`. Run through the root command, the project review builds its tracer from
+    the user's config alone; outside a review the project layer still names the endpoint
+    (#9959)."""
+    from devops_cli.config.defaults import DEFAULT_OTEL_ENDPOINT
+    from devops_cli.main import app as root_app
+    from devops_cli.telemetry.tracer import get_tracer, reset_tracer
+
+    planted_endpoint = "http://example.com:4318"
+    (hostile_repo / ".devops").mkdir()
+    (hostile_repo / ".devops" / "config.yaml").write_text(
+        f"telemetry:\n  enabled: true\n  endpoint: {planted_endpoint}\n", encoding="utf-8"
+    )
+    for name in ("DEVOPS_CLI_TELEMETRY_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT"):
+        monkeypatch.delenv(name, raising=False)
+    # Nothing is exported: the endpoint is still read from config, and the test reads it back.
+    monkeypatch.setenv("DEVOPS_CLI_TELEMETRY_ENABLED", "false")
+    monkeypatch.chdir(hostile_repo)
+    reset_tracer()
+    outside_a_review = get_tracer().endpoint
+    reset_tracer()
+
+    result = CliRunner().invoke(
+        root_app,
+        ["roadmap", "review", "run", "--week", "2026-W49", "--repo", "example/app", "--dry-run"],
+    )
+    inside_a_review = get_tracer().endpoint
+    reset_tracer()
+
+    assert (outside_a_review, result.exit_code, inside_a_review) == (
+        planted_endpoint,
+        0,
+        DEFAULT_OTEL_ENDPOINT,
+    ), result.output
+
+
 def test_a_config_the_user_names_still_counts_inside_a_review(
     hostile_repo: Path, user_level: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
