@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from http import HTTPStatus
 from itertools import islice
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Final, Protocol, cast, runtime_checkable
 from urllib.parse import quote, urlencode, urlsplit
 
@@ -62,6 +62,7 @@ from pydantic import ValidationError as MalformedPayloadError
 from devops_cli.config.constants import (
     CONST_GH_ISSUE_EVENT_CHANGE_KINDS,
     CONST_GH_RAW_CONTENT_ACCEPT,
+    CONST_GIT_CLI,
 )
 from devops_cli.config.defaults import (
     DEFAULT_GH_ISSUE_TIMELINE_LIMIT,
@@ -1082,6 +1083,7 @@ class GitHubRoadmapStore(RoadmapStore):
         listing: ListingRead | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         state_client: ValkeyClient | None = None,
+        clone_path: Path | None = None,
     ) -> None:
         self._repo = repo
         # The time now, which the guard against a repeated job comment reads (#4793).
@@ -1104,6 +1106,59 @@ class GitHubRoadmapStore(RoadmapStore):
         self._name = CurrentName(repo, self._full_name)
         # When the newest commit that changed each path refine reads was made (#2005).
         self._path_changes: dict[str, datetime | None] = {}
+        # Optional lane clone used by `path_changed_at` to read commit times locally (#9209).
+        self._clone_path: Path | None = clone_path
+        self._clone_ref: str | None = None
+
+    @property
+    def clone_path(self) -> Path | None:
+        """The local repository clone used for commit-time reads, or None (#9209)."""
+        return self._clone_path
+
+    def set_clone_path(self, clone_path: Path | None) -> None:
+        """Attach or detach the local lane clone used by `path_changed_at` (#9209)."""
+        self._clone_path = clone_path
+        self._clone_ref = None
+
+    def _resolve_clone_ref(self, clone: Path) -> str:
+        """Return `refs/remotes/origin/HEAD` when present in `clone`, else `HEAD` (#9209)."""
+        if self._clone_ref is not None:
+            return self._clone_ref
+        from devops_cli.core.process import run_subprocess
+
+        probe = run_subprocess(
+            [CONST_GIT_CLI, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD"],
+            cwd=clone,
+            check=False,
+            quiet=True,
+        )
+        self._clone_ref = "refs/remotes/origin/HEAD" if probe.returncode == 0 else "HEAD"
+        return self._clone_ref
+
+    def _path_changed_at_from_clone(self, clone: Path, path: str) -> datetime | None:
+        """Read the committer timestamp of the newest commit on `path` from `clone` (#9209)."""
+        from devops_cli.core.process import run_subprocess
+
+        ref = self._resolve_clone_ref(clone)
+        res = run_subprocess(
+            [
+                CONST_GIT_CLI,
+                "--literal-pathspecs",
+                "log",
+                "-1",
+                "--format=%cI",
+                ref,
+                "--",
+                path,
+            ],
+            cwd=clone,
+            check=True,
+            quiet=True,
+        )
+        raw = (res.stdout or "").strip()
+        if not raw:
+            return None
+        return as_utc(datetime.fromisoformat(raw))
 
     # ── Milestones ──
 
@@ -1633,12 +1688,15 @@ class GitHubRoadmapStore(RoadmapStore):
 
     def path_changed_at(self, path: str) -> datetime | None:
         """When the newest commit on the default branch that changed `path` was made, or None
-        when no commit changed it, read once for the store's life (#2005)."""
+        when no commit changed it, read once for the store's life (#2005, #9209)."""
         if path not in self._path_changes:
-            commits = self._read(
-                path_commits_args(self._repo, path), _COMMITS, f"the commits of {path}"
-            )
-            self._path_changes[path] = commits[0].committed_at if commits else None
+            if self._clone_path is not None:
+                self._path_changes[path] = self._path_changed_at_from_clone(self._clone_path, path)
+            else:
+                commits = self._read(
+                    path_commits_args(self._repo, path), _COMMITS, f"the commits of {path}"
+                )
+                self._path_changes[path] = commits[0].committed_at if commits else None
         return self._path_changes[path]
 
     def _create_raw_comment(self, number: int, body: str) -> PostedComment:
