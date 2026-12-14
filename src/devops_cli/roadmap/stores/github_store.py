@@ -1303,8 +1303,13 @@ class GitHubRoadmapStore(RoadmapStore):
         return select_items(self._read_issues("milestone=none&state=open"))
 
     def open_items(self) -> list[Item]:
-        """The open Items, from the listing of open issues: one page for each 100 open issues
-        and pull requests, and no read of the closed ones."""
+        """The open Items: selected from the held incremental listing when the store uses one
+        (#9199), else from the `state=open` listing: one page for each 100 open issues and pull
+        requests, and no read of the closed ones."""
+        if self._incremental is not None:
+            return select_items(
+                issue for issue in self._every_issue() if issue.state is GitHubState.OPEN
+            )
         return select_items(self._read_issues("state=open"))
 
     def open_pulls(self) -> list[OpenPull]:

@@ -147,7 +147,7 @@ from devops_cli.models.webhooks import WebhookRelease
 # `alternatives_submit` imports `alternatives` (and `pydantic_ai`): import at module level (#2535).
 from devops_cli.roadmap.alternatives_submit import run_alternatives_round
 from devops_cli.roadmap.clone_git import default_branch
-from devops_cli.roadmap.failure import FailureClass, failure_class_of, retry_after
+from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of, retry_after
 from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox
@@ -177,6 +177,7 @@ from devops_cli.roadmap.service_stop import service_stopping, stop_before
 from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
 from devops_cli.roadmap.status_sync import StatusFacts, write_status
+from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
 from devops_cli.roadmap.steps.retitle import run_retitle_step
@@ -206,6 +207,7 @@ from devops_cli.telemetry.instruments import (
     emit,
 )
 from devops_cli.telemetry.metrics import GLOBAL_METRICS
+from devops_cli.telemetry.tracer import trace_span
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import RoadmapConfig, RowIntervalConfig
@@ -2380,6 +2382,20 @@ def _format_error_line(exc: BaseException) -> str:
 
 
 @contextlib.contextmanager
+def _round_step(repo: str, lane: str | None, step: StepName) -> Iterator[None]:
+    """Open a child span `service.step <step>` and emit `devops_cli_roadmap_step_seconds` under
+    row `round` and `lane` for a step that runs outside the rows of a lane round (#9199)."""
+    attrs: dict[str, Any] = {"service.repo": repo, "service.step": step.value}
+    if lane is not None:
+        attrs["service.lane"] = lane
+    with (
+        observe_step(repo, ROUND_ROW, step, lane=lane),
+        trace_span(f"service.step {step.value}", attrs),
+    ):
+        yield
+
+
+@contextlib.contextmanager
 def _row_span(repo: str, row_name: str) -> Iterator[None]:
     """Run one due row in a `service.row <name>` span, the root of a trace of its own that links
     to the span of its round (#5415, #9266). A stop of the Service ends the span with no error
@@ -2481,7 +2497,7 @@ def _execute_due_rows(
 
         started: float | None = None
         try:
-            with _row_span(repo, row.name):
+            with _row_span(repo, row.name), step_scope(row=row.name):
                 if row.needs_clone and clone_path is None:
                     clone_path = ensure_checkout(repo, base_data, remote_url, clone_dirname)
 
@@ -2602,40 +2618,48 @@ def run_due_jobs(
 
     poll = batch.first_at if isinstance(batch, TriggerBatch) else current_time
     subjects = tuple(sorted(batch.subjects)) if isinstance(batch, TriggerBatch) else ()
-    changes = _fetch_filtered_changes(
-        rows, schedule, store, current_time, repo=repo, poll=poll, cache=polls
-    )
-    polled = replace(quiet, changes=changes, newest_issue=cache(store.newest_issue_number))
-    initially_due = {row.name: polled.is_due(row) for row in rows}
-    if not any(initially_due.values()):
-        return ()
+    with step_scope(row=ROUND_ROW, lane=lane):
+        with _round_step(repo, lane, StepName.CHANGES):
+            changes = _fetch_filtered_changes(
+                rows, schedule, store, current_time, repo=repo, poll=poll, cache=polls
+            )
 
-    if dry_run:
-        return _simulate_dry_run(rows, initially_due)
+        def _read_newest_issue() -> int | None:
+            with _round_step(repo, lane, StepName.NEWEST_ISSUE):
+                return store.newest_issue_number()
 
-    ledger = failures or FailureLedger()
-    comment_stamps = _person_comment_stamps(
-        rows, initially_due, schedule, ledger, active_batch, repo, store
-    )
-    return _execute_due_rows(
-        rows,
-        initially_due,
-        store,
-        repo,
-        base_data,
-        remote_url,
-        changes,
-        active_batch,
-        schedule_path,
-        current_time,
-        clone_dirname,
-        ledger,
-        lane,
-        comment_stamps,
-        cadences,
-        subjects=subjects,
-        after_row=after_row or _ignore_row,
-    )
+        polled = replace(quiet, changes=changes, newest_issue=cache(_read_newest_issue))
+        initially_due = {row.name: polled.is_due(row) for row in rows}
+        if not any(initially_due.values()):
+            return ()
+
+        if dry_run:
+            return _simulate_dry_run(rows, initially_due)
+
+        ledger = failures or FailureLedger()
+        with _round_step(repo, lane, StepName.COMMENT_STAMPS):
+            comment_stamps = _person_comment_stamps(
+                rows, initially_due, schedule, ledger, active_batch, repo, store
+            )
+        return _execute_due_rows(
+            rows,
+            initially_due,
+            store,
+            repo,
+            base_data,
+            remote_url,
+            changes,
+            active_batch,
+            schedule_path,
+            current_time,
+            clone_dirname,
+            ledger,
+            lane,
+            comment_stamps,
+            cadences,
+            subjects=subjects,
+            after_row=after_row or _ignore_row,
+        )
 
 
 def repository_is_idle(store: RoadmapStore) -> bool:
@@ -2706,7 +2730,11 @@ def service_job(
         after_row=_waking_after(repo, wake),
     )
     if idle is not None:
-        with request_scope(row=CONST_GITHUB_REQUEST_ROW_IDLE_CHECK):
+        with (
+            step_scope(row=ROUND_ROW, lane=lane),
+            _round_step(repo, lane, StepName.IDLE_CHECK),
+            request_scope(row=CONST_GITHUB_REQUEST_ROW_IDLE_CHECK),
+        ):
             idle(repo, repository_is_idle(store))
 
 

@@ -130,6 +130,11 @@ class StepName(StrEnum):
     NEIGHBOUR = "neighbour"
     MODEL = "model"
     WRITE = "write"
+    CHANGES = "changes"
+    NEWEST_ISSUE = "newest_issue"
+    COMMENT_STAMPS = "comment_stamps"
+    IDLE_CHECK = "idle_check"
+    LISTING = "listing"
 
 
 class FailureAction(StrEnum):
