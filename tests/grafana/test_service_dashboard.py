@@ -464,6 +464,36 @@ def test_a_spec_with_a_repository_joins_the_structure_of_its_folder() -> None:
     }
 
 
+def test_stat_tiles_state_their_empty_case() -> None:
+    """Generated counter stat tiles state their empty case and pass lint with zero warnings (#9527)."""
+    from devops_cli.grafana.linter import lint_dashboard, load_dashboard
+    from devops_cli.prometheus.promql import has_identifier, selectors
+
+    built = service_dashboard(_spec(repo="shop"))
+    report = lint_dashboard(load_dashboard(built))
+    assert report.warnings == []
+
+    tiles = {
+        panel["title"]: panel for panel in _panels(built["panels"]) if panel.get("type") == "stat"
+    }
+    for title, panel in tiles.items():
+        exprs = [t.get("expr", "") for t in panel.get("targets", []) if t.get("expr")]
+        reads_counter = any(
+            (has_identifier(e, "increase") or has_identifier(e, "rate"))
+            and any(sel.metric and sel.metric.endswith("_total") for sel in selectors(e))
+            for e in exprs
+        )
+        no_value = panel.get("fieldConfig", {}).get("defaults", {}).get("noValue")
+        if reads_counter:
+            assert no_value, f"Expected noValue on counter tile {title!r}"
+
+    assert (
+        tiles["Headroom: CPU under the limit"]["fieldConfig"]["defaults"]["noValue"]
+        == "No CPU usage in range"
+    )
+    assert "noValue" not in tiles["Headroom: memory under the limit"]["fieldConfig"]["defaults"]
+
+
 @pytest.mark.parametrize("repo", ["", "Shop", "a b", "-x"])
 def test_a_repository_that_is_no_tag_name_is_refused(repo: str) -> None:
     with pytest.raises(ValidationError, match="repo"):

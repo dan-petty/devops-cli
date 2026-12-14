@@ -500,7 +500,8 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -569,7 +570,8 @@
           "custom": {
             "align": "auto"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -834,7 +836,8 @@
           "custom": {
             "align": "auto"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": [
           {
@@ -1488,7 +1491,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -1543,7 +1547,8 @@
           "custom": {
             "align": "auto"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No events in range"
         },
         "overrides": [
           {

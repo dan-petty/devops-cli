@@ -1,0 +1,62 @@
+{
+  "uid": "counter-table-without-no-value",
+  "title": "Counter table without noValue",
+  "description": "Fixture dashboard with a counter table panel that omits noValue.",
+  "tags": [
+    "dan-petty/devops-cli",
+    "telemetry"
+  ],
+  "timezone": "utc",
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "links": [
+    {
+      "title": "dan-petty/devops-cli dashboards",
+      "type": "dashboards",
+      "tags": [
+        "dan-petty/devops-cli"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Commands in the range",
+      "description": "Table of CLI commands recorded in the selected range.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(devops_cli_command_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -64,7 +64,8 @@
               }
             ]
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -126,7 +127,8 @@
               }
             ]
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -176,7 +178,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -226,7 +229,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -276,7 +280,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -324,7 +329,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -384,7 +390,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -444,7 +451,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "currencyUSD"
+          "unit": "currencyUSD",
+          "noValue": "0"
         }
       },
       "gridPos": {
@@ -1623,7 +1631,8 @@
               }
             ]
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No gateway spend in range"
         }
       },
       "gridPos": {
