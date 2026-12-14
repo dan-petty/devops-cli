@@ -412,6 +412,30 @@ devops pr check-readiness [OPTIONS] <number>
 
 ---
 
+## `devops pr merge-check`
+
+**Read-only merge gate: verify open/draft, clean merge state, required checks, threads,
+readiness, active cluster Jobs, and title length; exit 0 only when every criterion passes.**
+
+```bash
+devops pr merge-check [OPTIONS] <number>
+```
+
+**Arguments:**
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `<number>` | `integer` | No | PR number to check (defaults to current branch PR) |
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Target repository in OWNER/REPO format. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops pr update-branch`
 
 **Merge the base branch into a pull request only when a required check failed on its head.**
