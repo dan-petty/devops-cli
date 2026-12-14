@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.346.0](https://github.com/dan-petty/devops-cli/compare/v0.345.1...v0.346.0) (2026-12-14)
+
+
+### Features
+
+* **roadmap:** run each alternatives check in its own pod ([#9917](https://github.com/dan-petty/devops-cli/issues/9917)) ([8be42ac](https://github.com/dan-petty/devops-cli/commit/8be42ac2aba6f9b685230ca1abffe1eb171ac711))
+
+
+### Bug Fixes
+
+* **k8s:** stop the push of the ESO-owned roadmap Service key ([#9919](https://github.com/dan-petty/devops-cli/issues/9919)) ([718615a](https://github.com/dan-petty/devops-cli/commit/718615a8f5673d9986de739677342cdd4eccb6a1))
+
+
+### Code Refactoring
+
+* **adr:** record the retrieval stack in ADR 0073 ([#9918](https://github.com/dan-petty/devops-cli/issues/9918)) ([26145a1](https://github.com/dan-petty/devops-cli/commit/26145a1cc1f404224fa296c314658e3c117322ce))
+
 ## [0.345.1](https://github.com/dan-petty/devops-cli/compare/v0.345.0...v0.345.1) (2026-12-14)
 
 
