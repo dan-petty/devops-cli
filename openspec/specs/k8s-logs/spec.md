@@ -318,5 +318,5 @@ Each kubectl child of `devops k8s logs` and of the runner of the `devops k8s` co
 - **THEN** the command runs `kubectl logs web-0 --tail=50` with no `--container` and exits 0.
 
 #### Scenario: The MCP tool names the cause
-- **WHEN** after the release, an agent sends a JSON-RPC `tools/call` request for `k8s_logs` to `/planning/mcp` with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`, one time for pod `no-such-pod` in namespace `devops`, and one time for the first pod with label `k8s-app=kube-dns` in namespace `kube-system`
+- **WHEN** after the release, an agent sends 2 JSON-RPC `tools/call` requests for `k8s_logs` to `/planning/mcp`, with curl through `kubectl -n devops port-forward svc/mcp-server 18001:8001`. The first names pod `no-such-pod` in namespace `devops`. The second names the first pod with label `k8s-app=kube-dns` in namespace `kube-system`
 - **THEN** the first text holds `NotFound`, the second holds `Forbidden`, and neither holds `localhost:8080`. kubectl reads the pod object before its logs, and the ServiceAccount can read pods in each namespace but logs only in `devops`.

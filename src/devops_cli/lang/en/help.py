@@ -377,7 +377,7 @@ class K8sCommandHelp:
         "reverse of sync-secrets). Adopts live values the keyring lacks, generates the ones "
         "nobody types, and never replaces a live value without --rotate. The Argo CD and Grafana "
         "token keys of devops/mcp-server never adopt: a push from a keyring without their values "
-        "removes the live values that an earlier push wrote, and --plan shows `would remove`."
+        "keeps the live values and stores no copy, and --plan shows `would keep`."
     )
     push_stack: str = (
         f"Push the Secrets of one stack: base, {', '.join(CONST_K8S_STACKS)}, or "

@@ -69,7 +69,7 @@ class EntryState(StrEnum):
     GENERATED = "generated"
     ROTATED = "rotated"
     SKIPPED = "skipped"
-    REMOVED = "removed"
+    KEPT = "kept"
     DIFFERS = "differs"
     MISSING = "missing"
     INVALID = "invalid"
@@ -82,7 +82,7 @@ _PLAN_LABELS: dict[EntryState, str] = {
     EntryState.GENERATED: "would generate",
     EntryState.ROTATED: "would rotate",
     EntryState.SKIPPED: "would skip",
-    EntryState.REMOVED: "would remove",
+    EntryState.KEPT: "would keep",
 }
 
 
@@ -136,11 +136,6 @@ class LiveSecret:
             owned_keys=_data_keys_of(managed, mine=True),
             foreign_keys=_data_keys_of(managed, mine=False),
         )
-
-    def removes(self, key: str) -> bool:
-        """Whether a push that leaves `key` out removes its live value: server-side apply removes
-        a field that the push owns alone."""
-        return key in self.data and key in self.owned_keys and key not in self.foreign_keys
 
 
 @dataclass
@@ -251,8 +246,10 @@ def _is_text(value: str) -> bool:
 
 
 def _encode(value: str) -> str:
-    """Encode a value for a Secret's `data` with the standard library."""
-    return base64.b64encode(value.encode("utf-8")).decode("ascii")
+    """Encode a value for a Secret's `data` with the standard library. `surrogateescape` turns a
+    live value that `_decode` read back into its own bytes, so a kept value is applied
+    unchanged."""
+    return base64.b64encode(value.encode("utf-8", errors="surrogateescape")).decode("ascii")
 
 
 def _data_keys_of(managed_fields: Iterable[dict[str, Any]], *, mine: bool) -> frozenset[str]:
@@ -390,31 +387,13 @@ def _store_hint(source: PlainSource) -> str:
     return ""
 
 
-def _live_fate(entry: SecretEntry, live: LiveSecret | None) -> str:
-    """What the push does to the live value of a key that never adopts and that it skips: it
-    removes a key that it owns alone, as `SecretPlan.changed` counts, and keeps any other."""
-    if live is None or entry.key not in live.data:
-        return ""
-    if live.removes(entry.key):
-        return ", and the push does not adopt the live value, so it removes that value"
-    return (
-        ", and the push does not adopt the live value; the value stays, because another field "
-        "manager owns the key"
-    )
-
-
-def _missing_hint(
-    secret: ClusterSecret, entry: SecretEntry, reason: str, live: LiveSecret | None = None
-) -> str:
+def _missing_hint(secret: ClusterSecret, entry: SecretEntry, reason: str) -> str:
     """Why a value is missing, naming where it would come from."""
     source = entry.source
     if reason:
         return f"{secret.ref} {entry.key}: {reason}"
     if isinstance(source, KeyringSource) and not entry.adopt:
-        return (
-            f"{secret.ref} {entry.key}: keyring {source.key} is empty"
-            f"{_live_fate(entry, live)}{_store_hint(source)}"
-        )
+        return f"{secret.ref} {entry.key}: keyring {source.key} is empty{_store_hint(source)}"
     if isinstance(source, KeyringSource):
         adopt = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
         return (
@@ -426,16 +405,21 @@ def _missing_hint(
     return f"{secret.ref} {entry.key}: {source.label} has no value"
 
 
-def _absent(entry: SecretEntry, problem: str, live: LiveSecret | None) -> EntryPlan:
-    """A value no source holds: a required entry fails, and an optional one is left out of the
-    apply. Leaving it out removes a live value that the push owns alone (#9778)."""
-    if entry.required:
-        state = EntryState.MISSING
-    elif live is not None and live.removes(entry.key):
-        state = EntryState.REMOVED
-    else:
-        state = EntryState.SKIPPED
+def _absent(entry: SecretEntry, problem: str) -> EntryPlan:
+    """A value no source holds: a required entry fails, an optional one is skipped."""
+    state = EntryState.MISSING if entry.required else EntryState.SKIPPED
     return EntryPlan(entry, state, problem=problem)
+
+
+def _kept(secret: ClusterSecret, entry: SecretEntry, source: KeyringSource, live: str) -> EntryPlan:
+    """The live value of a key that never adopts, when its keyring entry is empty. The push
+    applies the value unchanged and stores no copy. A key left out of the apply would lose a
+    value that the push wrote earlier, because server-side apply removes it (#9778, #9827)."""
+    problem = (
+        f"{secret.ref} {entry.key}: keyring {source.key} is empty, so the push keeps the live "
+        f"value and stores no copy{_store_hint(source)}"
+    )
+    return EntryPlan(entry, EntryState.KEPT, live, problem=problem)
 
 
 def _compare(
@@ -465,7 +449,7 @@ def _plan_derived(
     secret: ClusterSecret,
     entry: SecretEntry,
     source: DerivedLikeSource,
-    live: LiveSecret | None,
+    live_value: str | None,
     sources: _Sources,
     rotate: bool,
 ) -> EntryPlan:
@@ -476,10 +460,8 @@ def _plan_derived(
         value, reason = sources.read(input_source)
         if value is None:
             why = reason or f"derived from {input_source.label}, which has no value"
-            problem = f"{secret.ref} {entry.key}: {why}{_store_hint(input_source)}"
-            return _absent(entry, problem, live)
+            return _absent(entry, f"{secret.ref} {entry.key}: {why}{_store_hint(input_source)}")
         values[name] = value
-    live_value = live.data.get(entry.key) if live else None
     return _compare(secret, entry, source.build(values), live_value, rotate, origin=source.label)
 
 
@@ -491,17 +473,19 @@ def _plan_entry(
     lives: _LiveSecrets,
     rotate: bool,
 ) -> EntryPlan:
-    """Resolve one key: the source's value, else adopt the live one (when the entry allows it),
-    else generate, else fail. A derived key is built from its inputs."""
+    """Resolve one key: the source's value, else adopt the live one (or keep it, when the entry
+    never adopts), else generate, else fail. A derived key is built from its inputs."""
     source = entry.source
     live_value = live.data.get(entry.key) if live else None
     if isinstance(source, (DerivedSource, QdrantJwtSource)):
-        return _plan_derived(secret, entry, source, live, sources, rotate)
+        return _plan_derived(secret, entry, source, live_value, sources, rotate)
     value, reason = sources.read(source)
     if value is not None:
         return _compare(secret, entry, value, live_value, rotate, origin=source.label)
     if not isinstance(source, KeyringSource):
-        return _absent(entry, _missing_hint(secret, entry, reason), live)
+        return _absent(entry, _missing_hint(secret, entry, reason))
+    if not entry.adopt and live_value is not None:
+        return _kept(secret, entry, source, live_value)
     adopt_ref = entry.adopt_from or SecretKeyRef(secret.namespace, secret.name, entry.key)
     adopted = lives.value(adopt_ref) if entry.adopt else None
     state, origin = EntryState.ADOPTED, f"live {adopt_ref}"
@@ -511,7 +495,7 @@ def _plan_entry(
     if adopted is None and entry.generator is not None:
         adopted, state, origin = entry.generator.generate(), EntryState.GENERATED, "generated"
     if adopted is None:
-        return _absent(entry, _missing_hint(secret, entry, reason, live), live)
+        return _absent(entry, _missing_hint(secret, entry, reason))
     planned = _compare(secret, entry, adopted, live_value, rotate, origin=origin)
     if planned.state in BLOCKING_STATES:
         return planned
@@ -569,7 +553,7 @@ def plan_push(selected: Sequence[ClusterSecret], options: PushOptions) -> PushPl
 def describe_problems(plan: PushPlan) -> str:
     """One message naming every missing source and every differing live value. A differing key
     that adopts gets the action that the caller of the push gave; a key that never adopts gets
-    only the replace, because a delete of its keyring entry removes the live value."""
+    its own, because a delete of its keyring entry keeps the live value and adopts nothing."""
     problems = plan.problems()
     differs = [entry for entry in problems if entry.state is EntryState.DIFFERS]
     adopting = [entry.problem for entry in differs if entry.entry.adopt]
@@ -599,14 +583,14 @@ def describe_problems(plan: PushPlan) -> str:
 
 
 def _no_adopt_hint(refs: Sequence[str]) -> str:
-    """What a person does about a differing live value of a key that never adopts. A delete of
-    the keyring entry makes the next push remove the live value, and the keyring value can be a
-    revoked token, so the replace names its Secrets and its condition (#9778)."""
+    """What a person does about a differing live value of a key that never adopts. The keyring
+    value can be a revoked token, so the replace names its Secrets and its condition, and a
+    delete of the keyring entry keeps the live value with no keyring copy (#9778)."""
     only = " ".join(f"--only {ref}" for ref in refs)
     return (
         f"When the keyring values work, replace the live values with `devops k8s push-secrets "
-        f"{only} --rotate`. Do not delete their keyring entries: the push does not adopt these "
-        "live values, so it then removes them."
+        f"{only} --rotate`. Otherwise, delete their keyring entries: the push then keeps the "
+        "live values and stores no copy."
     )
 
 

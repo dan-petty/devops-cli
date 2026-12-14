@@ -292,7 +292,7 @@ devops k8s sync-secrets [OPTIONS]
 
 ## `devops k8s push-secrets`
 
-**Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the reverse of sync-secrets). Adopts live values the keyring lacks, generates the ones nobody types, and never replaces a live value without --rotate. The Argo CD and Grafana token keys of devops/mcp-server never adopt: a push from a keyring without their values removes the live values that an earlier push wrote, and --plan shows `would remove`.**
+**Write the cluster's Secrets from the OS keyring (workstation keyring → cluster, the reverse of sync-secrets). Adopts live values the keyring lacks, generates the ones nobody types, and never replaces a live value without --rotate. The Argo CD and Grafana token keys of devops/mcp-server never adopt: a push from a keyring without their values keeps the live values and stores no copy, and --plan shows `would keep`.**
 
 ```bash
 devops k8s push-secrets [OPTIONS]

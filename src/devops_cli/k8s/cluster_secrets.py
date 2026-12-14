@@ -276,8 +276,8 @@ class SecretEntry:
     A keyring value the keyring lacks is adopted from the live `adopt_from` key (the entry's
     own key when None), else made by `generator`; otherwise a required entry fails and an
     optional one is skipped. With `adopt` False, the push never takes a live value into the
-    keyring. A derived value is never adopted or generated. Every value must start with
-    `value_prefix`.
+    keyring: when the keyring entry is empty, it keeps the live value. A derived value is never
+    adopted or generated. Every value must start with `value_prefix`.
     """
 
     key: str
@@ -681,8 +681,9 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
     # never come from `argocd.token` or `grafana.token`, which give the admin access of the person
     # who runs the push. Each client of /planning/mcp acts with the tokens of the pod. Without
     # `grafana.mcp_token`, the pod reads Grafana as the anonymous user. The two token keys never
-    # adopt a live value, because a push older than #9750 wrote the admin tokens there. The next
-    # push leaves an empty key out of the apply, so server-side apply removes it (#9778).
+    # adopt a live value, because a push older than #9750 wrote the admin tokens there. With an
+    # empty keyring entry, the push keeps the live value and stores no copy (#9778). The token
+    # commands of k8s/README.md replace an old admin token.
     ClusterSecret(
         namespace="devops",
         name="mcp-server",
