@@ -41,6 +41,7 @@ from devops_cli.config.constants import (
 from devops_cli.dry_run import PlannedRequest
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.git.branch_form import parse_branch
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.job_result import RoadmapJob
 
@@ -148,8 +149,10 @@ _FAILURES: Final[Mapping[RoadmapJob, Verdict]] = {
 
 # GitHub gives 100 nodes of a connection at most.
 _PAGE_SIZE: Final = 100
+
 _SEARCH_QUERY: Final = f"""
 query($search: String!, $cursor: String) {{
+  {GRAPHQL_RATE_LIMIT_SELECTION}
   search(query: $search, type: ISSUE, first: {_PAGE_SIZE}, after: $cursor) {{
     issueCount
     pageInfo {{ hasNextPage endCursor }}

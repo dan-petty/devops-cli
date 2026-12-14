@@ -292,24 +292,35 @@ class RequestWindows:
     def admit(self, *, content: bool = False) -> None:
         """Take the place of one request, or wait until the windows have room. `content` counts
         the request in the windows of the requests that make content too."""
-        while True:
-            if self._cut.is_set():
-                raise ServiceStoppingError(MESSAGES.serve.budget_cut)
-            wait = self._take(content)
-            if wait is None:
-                return
-            if self._closed.is_set():
-                raise ServiceStoppingError(
-                    MESSAGES.serve.shared_windows_closed.format(installation=self.installation)
+        from devops_cli.github.request_scope import request_labels
+        from devops_cli.telemetry.instruments import SERVICE_BUDGET_WAIT_SECONDS, emit
+
+        start = time.perf_counter()
+        try:
+            while True:
+                if self._cut.is_set():
+                    raise ServiceStoppingError(MESSAGES.serve.budget_cut)
+                wait = self._take(content)
+                if wait is None:
+                    return
+                if self._closed.is_set():
+                    raise ServiceStoppingError(
+                        MESSAGES.serve.shared_windows_closed.format(installation=self.installation)
+                    )
+                seconds = min(
+                    max(wait, CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS),
+                    CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
                 )
-            seconds = min(
-                max(wait, CONST_ROADMAP_WINDOW_WAIT_FLOOR_SECONDS),
-                CONST_ROADMAP_WINDOW_WAIT_SLICE_SECONDS,
+                if self._sleep is None:
+                    self._closed.wait(seconds)
+                else:
+                    self._sleep(seconds)
+        finally:
+            emit(
+                SERVICE_BUDGET_WAIT_SECONDS,
+                max(0.0, time.perf_counter() - start),
+                {"row": request_labels()["row"]},
             )
-            if self._sleep is None:
-                self._closed.wait(seconds)
-            else:
-                self._sleep(seconds)
 
     def spent(self, *, content: bool = False) -> int:
         """The requests in the hourly window of all requests, or with `content`, in the hourly

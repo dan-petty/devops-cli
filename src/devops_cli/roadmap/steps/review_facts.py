@@ -34,6 +34,7 @@ from devops_cli.config.constants import (
 )
 from devops_cli.exceptions.git import GitHubUnreadError
 from devops_cli.github.check_verdict import CheckVerdictSummary, read_check_runs
+from devops_cli.github.rate_limiter import GRAPHQL_RATE_LIMIT_SELECTION
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
@@ -65,8 +66,10 @@ _CRITERIA_FILES: Final[int] = 40
 # The commits of the base branch that the read of the related work walks back to the merge base.
 _HISTORY_DEPTH: Final[int] = 50
 _PAGE: Final[int] = 100
+
 _GRAPH_QUERY: Final[str] = f"""
 query($owner: String!, $name: String!, $number: Int!, $base: String!) {{
+  {GRAPHQL_RATE_LIMIT_SELECTION}
   repository(owner: $owner, name: $name) {{
     pullRequest(number: $number) {{
       reviewThreads(first: {_PAGE}) {{ nodes {{ isResolved isOutdated path line }} }}
