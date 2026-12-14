@@ -14,12 +14,13 @@ from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from devops_cli.commands.roadmap_review import review_app
+from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
 from devops_cli.config.settings import RoadmapProjectReviewConfig
 from devops_cli.roadmap.project_review.due import (
     DueReview,
     select_due_weeks,
 )
-from tests.support.fakes.process import ProcessFake
+from tests.support.fakes.process import ProcessFake, popen_answering
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 K8S_DEVOPS = REPO_ROOT / "k8s" / "devops"
@@ -330,6 +331,46 @@ def test_execute_due_and_version_review_subprocess_and_error_paths(
     due_plan = planned_due_reviews([REPO], run=True)
     assert len(win_plan) == 2
     assert len(due_plan) == 2
+
+
+def test_the_due_review_child_gets_the_credentials_of_its_parent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The child `devops roadmap review run` gets each credential that the pod of the
+    `project-review` WorkflowTemplate gives its parent: the GitHub App key, the model key, the
+    state store password and the object store keys. Without the App key, the child asks gh for a
+    token, and the pod has no gh login (#9956)."""
+    from devops_cli.roadmap.project_review.due import execute_due_review
+
+    credentials = {
+        CONST_GITHUB_APP_PRIVATE_KEY_ENV: "example-app-key",
+        "DEVOPS_CLI_AI_API_KEY": "example-model-key",
+        "DEVOPS_CLI_ROADMAP_STATE_PASSWORD": "example-state-password",
+        "DEVOPS_CLI_STORE_ACCESS_KEY_ID": "example-store-id",
+        "DEVOPS_CLI_STORE_SECRET_ACCESS_KEY": "example-store-key",
+    }
+    for name, value in credentials.items():
+        monkeypatch.setenv(name, value)
+    child_envs: list[dict[str, str]] = []
+
+    def review_child(args: Any, **call: Any) -> subprocess.CompletedProcess[str]:
+        child_envs.append(dict(call["env"]))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(
+        subprocess, "Popen", popen_answering(review_child, answers=lambda words: "review" in words)
+    )
+    due = DueReview(
+        repo=REPO,
+        week_id="2026-W49",
+        start=datetime(2026, 11, 30, tzinfo=UTC),
+        end=datetime(2026, 12, 7, tzinfo=UTC),
+    )
+
+    execute_due_review(due, timeout_seconds=480, clone_dir=tmp_path)
+
+    [child_env] = child_envs
+    assert {name: child_env.get(name) for name in credentials} == credentials
 
 
 @pytest.mark.live("python")

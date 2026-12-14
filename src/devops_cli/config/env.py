@@ -181,11 +181,6 @@ CREDENTIALS: tuple[Credential, ...] = (
         in_file=True,
     ),
     Credential(
-        "roadmap_service.llm_key",
-        "LiteLLM virtual key of the roadmap Service, which `devops k8s push-secrets` writes to "
-        "Secret devops/roadmap-service-llm-key (stored in OS keyring)",
-    ),
-    Credential(
         "gemini.api_key",
         "Google Gemini API key that `devops k8s push-secrets` writes to the LLM gateway Secret "
         "(stored in OS keyring)",
@@ -375,7 +370,8 @@ def get_all_env_var_specs() -> list[EnvVarSpec]:
             None,
             False,
             "Absolute path to project configuration file; outside devops-cli's own "
-            "repository, the only one a `devops review` command reads",
+            "repository, the only one a review command reads (`devops review`, `devops ai review`, "
+            "`devops roadmap review`)",
         ),
         EnvVarSpec(
             CONST_CONFIG_OVERRIDE_ENV,

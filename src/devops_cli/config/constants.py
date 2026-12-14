@@ -386,6 +386,7 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("gh", "secret", "list"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("gh", "status"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("grafana", "dashboards", "list"), 30.0, True, False),
+    (("grafana", "search"), 30.0, True, False),
     (("k8s", "audit"), 60.0, True, False),
     (("k8s", "bootstrap"), 360.0, False, False),
     (("k8s", "chaos"), 300.0, False, False),
@@ -419,6 +420,7 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("pr", "threads", "reply"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("pr", "threads", "resolve"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("pr", "update-branch"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
+    (("pr", "view"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
     (("prometheus", "query"), 30.0, True, False),
     (("research", "advisories"), 120.0, True, True),
     (("research", "inventory"), 30.0, True, True),
@@ -680,11 +682,12 @@ CONST_CLI_ROOT_LEVEL_COMMANDS: Final[frozenset[str]] = frozenset({"format", "lin
 # The logger of the one record of a failed command (#8408). `main` writes the record, and the log
 # bridge of telemetry exports its INFO records, as it does the result line of a roadmap job.
 CONST_COMMAND_RESULT_LOGGER: Final[str] = "devops_cli.command_result"
-# The command words that run a `devops review` command, which reads a tree devops-cli does not
-# own: the root command enters that rule before it opens the command's span and so builds the
-# process's tracer, whose endpoint a project config could otherwise name (#972).
+# The command words that run a review, which reads a tree devops-cli does not own: `devops review`,
+# `devops ai review` and `devops roadmap review`, whose `run` reads the clone of the reviewed
+# repository (#9959). The root command enters that rule before it opens the command's span and so
+# builds the process's tracer, whose endpoint a project config could otherwise name (#972).
 CONST_REVIEW_COMMAND_WORDS: Final[frozenset[tuple[str, ...]]] = frozenset(
-    {("review",), ("ai", "review")}
+    {("review",), ("ai", "review"), ("roadmap", "review")}
 )
 # The word a devops-cli command line starts with, and the module behind it: the `devops`
 # script calls `devops_cli.entry:main`. `telemetry profile` runs only a command line starting

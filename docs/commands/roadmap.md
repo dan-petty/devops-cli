@@ -662,6 +662,22 @@ devops roadmap eval resolve [OPTIONS]
 | `--write-cuts` | `boolean` | - | Fit and write question_class_cuts.json from the gold set. |
 | `--dry-run` | `boolean` | - | Make no request and write no file: report gold-set counts only. |
 
+### `devops roadmap eval alternatives`
+
+**Run the alternatives check evaluation set with pydantic-evals and report pass or fail for each case.**
+
+```bash
+devops roadmap eval alternatives [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--source` | `path` | - | Checkout root providing pyproject.toml dependencies and docs/adr/ records. |
+| `--cases-dir` | `path` | - | Directory holding alternatives eval YAML case files (defaults to packaged eval set). |
+| `--dry-run` | `boolean` | - | Make no model or web request: list the cases and their expected verdict and tool only. |
+
 ---
 
 ## `devops roadmap review`

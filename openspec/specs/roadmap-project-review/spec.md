@@ -263,6 +263,13 @@ The `openspec` reader SHALL copy the files of each change that the window archiv
 - **WHEN** `openspec show` exits 1 for the archived change of the fixture repository with the message "Change must have a Why section"
 - **THEN** the reader lists the change with that message, gives no delta for it, and still gives the totals 1 at the base and 2 at the head
 
+### Requirement: The OpenSpec reader runs the pinned openspec
+The `openspec` reader SHALL run the `openspec` on PATH, which the image pins. It SHALL run no `openspec` that the checkout of the reviewed repository holds.
+
+#### Scenario: The checkout commits its own openspec
+- **WHEN** the fixture repository commits an executable `node_modules/.bin/openspec`
+- **THEN** each `openspec` run of the reader starts the program `openspec` on PATH
+
 ### Requirement: The OpenSpec reader reads the archived files line by line
 The `openspec` reader SHALL read the text of the archived files with one `git grep` of their lines, so that no byte count must match the text that the git seam gives.
 

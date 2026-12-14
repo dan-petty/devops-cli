@@ -3360,6 +3360,25 @@
       "type": "object"
     }
   },
+  "grafana_search": {
+    "description": "Search Grafana dashboards and folders by query string.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "query": {
+          "default": "",
+          "description": "Search query.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
   "hydrate_tool_domain": {
     "description": "Advertise the tools for one domain, which are withheld from the listing by default.\n\nCall this before you list or call a tool of a domain: a tool of a domain that the session did\nnot hydrate is unknown to it. Available lazy domains include `argo`,\n`benchmark`, `brain`, `branches`, `docker`, `docs`, `gh`, `grafana`, `k8s`, `pr`,\n`prometheus`, `rag`, `repos`, `research`, `roadmap`, `sandbox`, `scan`, `security`, `ssh`,\n`telemetry`, `tf`, `tls`, `valkey`, `vault` and `verify`.\nPass the domain name alone, for example `k8s`.",
     "input_schema": {
@@ -5182,6 +5201,69 @@
         },
         "number": {
           "description": "Number of the pull request to update.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Target repository in OWNER/REPO format."
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "type": "object"
+    }
+  },
+  "pr_view": {
+    "description": "View details of a pull request.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "comments": {
+          "default": false,
+          "description": "View pull request comments.",
+          "type": "boolean"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "jq_expr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter JSON output using a jq expression."
+        },
+        "json_fields": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output JSON with the specified fields (comma-separated)."
+        },
+        "number": {
+          "description": "Pull request number.",
           "minimum": 1,
           "type": "integer"
         },

@@ -1,0 +1,18 @@
+name: 8002-cpu-quota
+item_number: 8002
+title: "fix(k8s): the catalog check times out in a 1 CPU container"
+body: |
+  ### Problem Description
+
+  `devops k8s catalog --check` renders Argo CD applications in a pool of 8 threads,
+  even inside a container with a limit of 1 CPU. `os.process_cpu_count()` does not
+  read a Linux cgroup CPU quota, so the worker count exceeds the container's CPU
+  limit and parallel kustomize renders time out at 27 s.
+
+  ### Expected Behavior
+
+  Compute the available CPU count respecting Linux cgroup v1/v2 CPU quotas so the
+  worker pool scales to the CPUs the container can actually use.
+expected:
+  verdict: in-use
+  tool: loky

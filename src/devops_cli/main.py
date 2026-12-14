@@ -121,9 +121,9 @@ app = new_typer(
 
 
 def _runs_a_review(command_name: str, args: list[str]) -> bool:
-    """Whether the command line runs a `devops review` command, under `devops review` or
-    `devops ai review`. `devops ai` takes no option with a value, so its first word that is not an
-    option names its subcommand."""
+    """Whether the command line runs a review: a command under `devops review`, `devops ai review`
+    or `devops roadmap review`. `devops ai` and `devops roadmap` take no option with a value, so
+    the first word that is not an option names the subcommand."""
     subcommand = next((arg for arg in args if not arg.startswith("-")), "")
     return not CONST_REVIEW_COMMAND_WORDS.isdisjoint({(command_name,), (command_name, subcommand)})
 
