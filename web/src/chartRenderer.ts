@@ -90,6 +90,34 @@ export function formatChartValue(value: number | null | undefined, unit?: string
   return unit ? `${Number(value).toLocaleString()} ${unit}` : Number(value).toLocaleString();
 }
 
+function drawPillLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  stroke: string,
+  surface: string,
+): void {
+  const padX = 5;
+  const height = 16;
+  const textW = ctx.measureText(text).width;
+  const boxW = textW + padX * 2;
+  ctx.save();
+  ctx.fillStyle = surface;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const radius = 4;
+  ctx.roundRect(x, y, boxW, height, radius);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = stroke;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + padX, y + height / 2 + 0.5);
+  ctx.restore();
+}
+
 function referenceLinesPlugin(palette: ChartPalette) {
   return {
     id: "devopsReferenceLines",
@@ -97,42 +125,74 @@ function referenceLinesPlugin(palette: ChartPalette) {
       const refs: ChartReferenceLineSpec[] =
         chart.options?.plugins?.devopsReferenceLines?.lines || [];
       if (!refs.length) return;
-      const { ctx, chartArea, scales } = chart;
+      const { ctx, chartArea, scales, width } = chart;
       if (!chartArea) return;
       ctx.save();
       ctx.font = `600 11px ${palette.sans}`;
-      for (const ref of refs) {
-        const axisKey = ref.axis === "x" ? "x" : "y";
-        const scale = scales[axisKey];
-        if (!scale) continue;
-        const px = scale.getPixelForValue(ref.value);
-        if (!Number.isFinite(px)) continue;
+
+      // Track horizontal pill extents per top-gutter lane so vertical threshold labels never overlap.
+      const laneRightEdges: number[] = [];
+
+      const xRefs = refs
+        .filter((r) => r.axis === "x")
+        .map((r) => ({ ref: r, px: scales.x?.getPixelForValue(r.value) }))
+        .filter((entry) => Number.isFinite(entry.px))
+        .sort((a, b) => a.px - b.px);
+
+      for (const { ref, px } of xRefs) {
+        if (px < chartArea.left - 1 || px > chartArea.right + 1) continue;
         const stroke = pickColor(palette, ref.color || "muted", 0);
         ctx.strokeStyle = stroke;
-        ctx.fillStyle = stroke;
         ctx.lineWidth = 1.5;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        if (axisKey === "y") {
-          if (px < chartArea.top || px > chartArea.bottom) continue;
-          ctx.moveTo(chartArea.left, px);
-          ctx.lineTo(chartArea.right, px);
-        } else {
-          if (px < chartArea.left || px > chartArea.right) continue;
-          ctx.moveTo(px, chartArea.top);
-          ctx.lineTo(px, chartArea.bottom);
+        ctx.moveTo(px, chartArea.top);
+        ctx.lineTo(px, chartArea.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (ref.label) {
+          const boxW = ctx.measureText(ref.label).width + 10;
+          const desiredX = Math.max(chartArea.left, Math.min(width - boxW - 4, px - boxW / 2));
+          let lane = 0;
+          while (lane < laneRightEdges.length && desiredX < laneRightEdges[lane] + 6) {
+            lane += 1;
+          }
+          const pillY = Math.max(2, chartArea.top - 22 - lane * 20);
+          laneRightEdges[lane] = desiredX + boxW;
+
+          // Draw a short vertical tick connecting the pill to the dashed line.
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, pillY + 16);
+          ctx.lineTo(px, chartArea.top);
+          ctx.stroke();
+
+          drawPillLabel(ctx, ref.label, desiredX, pillY, stroke, palette.surface);
         }
+      }
+
+      for (const ref of refs) {
+        if (ref.axis === "x") continue;
+        const scale = scales.y;
+        if (!scale) continue;
+        const px = scale.getPixelForValue(ref.value);
+        if (!Number.isFinite(px) || px < chartArea.top || px > chartArea.bottom) continue;
+        const stroke = pickColor(palette, ref.color || "muted", 0);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(chartArea.left, px);
+        ctx.lineTo(chartArea.right, px);
         ctx.stroke();
         ctx.setLineDash([]);
         if (ref.label) {
-          ctx.textBaseline = "bottom";
-          if (axisKey === "y") {
-            ctx.textAlign = "right";
-            ctx.fillText(ref.label, chartArea.right - 4, Math.max(chartArea.top + 12, px - 3));
-          } else {
-            ctx.textAlign = "left";
-            ctx.fillText(ref.label, px + 4, chartArea.top + 12);
-          }
+          const boxW = ctx.measureText(ref.label).width + 10;
+          const pillX = Math.max(chartArea.left + 4, chartArea.right - boxW - 4);
+          const pillY = Math.max(chartArea.top + 2, px - 19);
+          drawPillLabel(ctx, ref.label, pillX, pillY, stroke, palette.surface);
         }
       }
       ctx.restore();
@@ -229,6 +289,9 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
         },
       };
 
+  const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
+  const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 6;
+
   return new ChartCtor(canvas.getContext("2d"), {
     type: chartType,
     data: { labels: spec.labels || [], datasets },
@@ -237,6 +300,7 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
+      layout: { padding: { top: topPad, right: 8 } },
       indexAxis: isHorizontal ? "y" : "x",
       interaction: { mode: "index", intersect: false },
       plugins: {

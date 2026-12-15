@@ -110,6 +110,7 @@ export function resolveChartPalette(): ChartPalette {
       ok: get("--color-success", "#10b981"),
       warn: get("--color-warning", "#f59e0b"),
       fail: get("--color-danger", "#ef4444"),
+      error: get("--color-danger", "#ef4444"),
       info: get("--color-info", "#0ea5e9"),
       neutral: get("--text-color-muted", "#6b7280"),
       muted: get("--text-color-muted", "#6b7280"),
