@@ -22,7 +22,7 @@ from devops_cli.core.repo import find_repo_root, get_repo_origin_name
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_request_plan
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import print_warning, write_stdout
+from devops_cli.output import write_stdout
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import write_review
 from devops_cli.roadmap.project_review.dispatch import planned_sections
@@ -121,9 +121,7 @@ def run_cmd(
         write_stdout(render_review(data, written) + "\n")
     if publish:
         report = publish_review(written.parent, replace=replace)
-        if report.tracker_issue is None:
-            print_warning(MESSAGES.roadmap.review_no_tracker_issue.format(repo=report.repo))
-        elif not json_output:
+        if not json_output:
             write_stdout(
                 MESSAGES.roadmap.review_published.format(
                     window_id=report.window_id, url=report.report_url
@@ -151,15 +149,13 @@ def publish_cmd(
     replace: Annotated[bool, typer.Option("--replace", help=HELP.roadmap.review_replace)] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.roadmap.review_dry_run)] = False,
 ) -> None:
-    """Rebuild and publish a saved review folder to the content store and tracker issue."""
+    """Rebuild and publish a saved review folder to the content store."""
     effective_dry_run = dry_run or is_dry_run()
     report = publish_review(directory, replace=replace, dry_run=effective_dry_run)
     if effective_dry_run:
         for key in report.uploaded_keys:
             write_stdout(f"{key}\n")
         return
-    if report.tracker_issue is None:
-        print_warning(MESSAGES.roadmap.review_no_tracker_issue.format(repo=report.repo))
     write_stdout(
         MESSAGES.roadmap.review_published.format(window_id=report.window_id, url=report.report_url)
         + "\n"

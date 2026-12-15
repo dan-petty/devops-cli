@@ -175,8 +175,6 @@ def test_a_mode_that_is_not_off_shadow_rule_or_on_is_refused() -> None:
 def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
     fitted = {
         "alternatives.reply_fixable",
-        "brain.entry_quality",
-        "brain.merge_same_need",
         "brain.reference_relevance",
         "docs.prose_claim",
         "premise.verdict",
@@ -195,8 +193,6 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
             assert not point.requires_fit_bar or not point.cuts.is_file()
     assert REGISTRY.names == (
         "alternatives.reply_fixable",
-        "brain.entry_quality",
-        "brain.merge_same_need",
         "brain.reference_relevance",
         "docs.prose_claim",
         "fix_conflict.soft_cap_rounds",
@@ -206,7 +202,7 @@ def test_the_registry_holds_each_point_with_its_fitted_cuts() -> None:
         "refine.max_tries",
         "resolve.question_class",
     )
-    assert REGISTRY.series_count == 112
+    assert REGISTRY.series_count == 96
 
 
 def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mode_on(
@@ -221,6 +217,38 @@ def test_the_reference_relevance_runs_in_shadow_and_its_start_cuts_refuse_the_mo
     config(roadmap={"decisions": {"brain.reference_relevance": "on"}})
     with pytest.raises(ConfigurationError, match=r"brain\.reference_relevance"):
         load_settings()
+
+
+def test_removed_brain_decision_points_are_absent_from_registry_and_package() -> None:
+    """#9689: `brain.merge_same_need` and `brain.entry_quality` are gone along with their modules, cuts, defaults, and constants."""
+    import importlib
+    from pathlib import Path
+
+    from devops_cli.config import constants, defaults
+    from devops_cli.roadmap import decision_table
+
+    assert "brain.merge_same_need" not in REGISTRY.names
+    assert "brain.entry_quality" not in REGISTRY.names
+    assert "brain.merge_same_need" not in decision_table.POINT_CUTS
+    assert "brain.entry_quality" not in decision_table.POINT_CUTS
+    for module_name in ("devops_cli.roadmap.brain_merge", "devops_cli.roadmap.brain_quality"):
+        with pytest.raises(ModuleNotFoundError, match=module_name):
+            importlib.import_module(module_name)
+    roadmap_dir = Path(decision_table.__file__).parent
+    assert not (roadmap_dir / "brain_merge_same_need_cuts.json").exists()
+    assert not (roadmap_dir / "brain_entry_quality_cuts.json").exists()
+    for name in (
+        "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV",
+        "DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV",
+        "DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_CAP_USD",
+        "DEFAULT_ROADMAP_BRAIN_EVALUATE_CAP_USD",
+    ):
+        assert not hasattr(defaults, name)
+    for name in (
+        "CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS",
+        "CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS",
+    ):
+        assert not hasattr(constants, name)
 
 
 def test_a_point_runs_only_in_shadow_or_on_and_with_a_decision_model(jev: JevFake) -> None:

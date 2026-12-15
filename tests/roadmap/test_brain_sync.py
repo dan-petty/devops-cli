@@ -57,7 +57,6 @@ NOW = datetime(2026, 11, 26, 12, 0, tzinfo=UTC)
 CHECKED_AT = datetime(2026, 11, 20, 8, 0, tzinfo=UTC)
 TOOL_URL = "https://github.com/acme/widget-kit"
 TOOL_ID = "github.com/acme/widget-kit"
-EVENTS_KEY = "roadmap:v1:brain-events:acme/widgets"
 
 
 def _item_key(number: int, repo: str = REPO) -> str:
@@ -180,13 +179,11 @@ def test_a_sync_after_an_outage_copies_the_three_issues_that_changed_in_it(
 
     assert (
         result.copied,
-        reader.xlen(EVENTS_KEY),
         reader.hget(_item_key(1), "checked_at"),
         reader.hget(_item_key(2), "state"),
         BrainIndex(tier, RepoRef(REPO)).watermark(),
     ) == (
         3,
-        7,
         rechecked.isoformat(),
         "closed",
         Watermark(changed=NOW - timedelta(hours=1), number=3, synced_at=NOW),
@@ -204,11 +201,10 @@ def test_a_sync_copies_at_most_its_bound_and_the_next_one_goes_on_from_the_water
     after_first = sorted(reader.scan_iter("roadmap:v1:brain-item:*"))
     second = sync_brain_index(REPO, issues, tier=tier, limit=2, now=NOW)
 
-    assert (first.copied, after_first, second.copied, second.entries, reader.xlen(EVENTS_KEY)) == (
+    assert (first.copied, after_first, second.copied, second.entries) == (
         2,
         [_item_key(1), _item_key(2)],
         1,
-        3,
         3,
     )
 
@@ -336,10 +332,9 @@ def test_an_issue_with_no_updated_at_is_copied_by_the_first_sync_only(
     first = sync_brain_index(REPO, issues, tier=tier, now=NOW)
     second = sync_brain_index(REPO, issues, tier=tier, now=NOW)
 
-    assert (first, second.copied, reader.xlen(EVENTS_KEY)) == (
+    assert (first, second.copied) == (
         BrainSync(copied=2, entries=2),
         0,
-        2,
     )
 
 
@@ -442,11 +437,10 @@ def test_a_store_that_goes_away_in_a_sync_keeps_the_place_of_the_last_copy(
     finally:
         client.close()
 
-    assert (refused, watermark, resumed, reader.xlen(EVENTS_KEY)) == (
+    assert (refused, watermark, resumed) == (
         BrainSync(copied=1, fallback=True),
         Watermark(changed=NOW + timedelta(minutes=1), number=1),
         BrainSync(copied=1, entries=2),
-        2,
     )
     assert _summed(otlp, "devops_cli_brain_reads_total") == {("fallback", "brain_index"): 1.0}
 
@@ -655,33 +649,47 @@ def test_newer_check_on_same_tool_reorders_unchanged_neighbour_near_list(
 
 
 def test_two_changed_items_write_shared_unchanged_neighbour_at_most_once(
-    tier: Any, reader: FakeValkey
+    valkey_server: FakeServer, reader: FakeValkey
 ) -> None:
     """Two changed items in tool A sharing unchanged neighbour 7 rewrite item 7 once (#7506)."""
-    t0 = NOW - timedelta(hours=5)
-    initial = [
-        _issue(3, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=1)),
-        _issue(5, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=2)),
-        _issue(9, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=3)),
-        _issue(7, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=4)),
-    ]
-    sync_brain_index(REPO, initial, tier=tier, now=t0)
-    before_events = reader.xlen(EVENTS_KEY)
+    from devops_cli.valkey.cache import ValkeyCacheTier
 
-    t1 = NOW - timedelta(hours=2)
-    t2 = NOW - timedelta(hours=1)
-    updated = [
-        _issue(3, updated_at=t1, checked_at=CHECKED_AT + timedelta(days=6)),
-        _issue(5, updated_at=t2, checked_at=CHECKED_AT + timedelta(days=5)),
-        initial[2],
-        initial[3],
-    ]
-    sync_brain_index(REPO, updated, tier=tier, now=NOW)
+    written_keys: list[str] = []
 
-    new_events = reader.xrange(EVENTS_KEY)[before_events:]
-    written_items = [fields["item"] for _, fields in new_events]
-    assert written_items.count("7") == 1
-    assert written_items.count("9") == 1
+    class _RecordingTier(ValkeyCacheTier):
+        def watch_and_write(self, key: str, field: str, decide: Any) -> bool | None:
+            result = super().watch_and_write(key, field, decide)
+            if result and key.startswith(f"roadmap:v1:brain-item:{REPO}:"):
+                written_keys.append(key.rsplit(":", 1)[-1])
+            return result
+
+    client = valkey_client_on(valkey_server)
+    tier = _RecordingTier(client)
+    try:
+        t0 = NOW - timedelta(hours=5)
+        initial = [
+            _issue(3, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=1)),
+            _issue(5, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=2)),
+            _issue(9, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=3)),
+            _issue(7, updated_at=t0, checked_at=CHECKED_AT + timedelta(days=4)),
+        ]
+        sync_brain_index(REPO, initial, tier=tier, now=t0)
+        written_keys.clear()
+
+        t1 = NOW - timedelta(hours=2)
+        t2 = NOW - timedelta(hours=1)
+        updated = [
+            _issue(3, updated_at=t1, checked_at=CHECKED_AT + timedelta(days=6)),
+            _issue(5, updated_at=t2, checked_at=CHECKED_AT + timedelta(days=5)),
+            initial[2],
+            initial[3],
+        ]
+        sync_brain_index(REPO, updated, tier=tier, now=NOW)
+    finally:
+        client.close()
+
+    assert written_keys.count("7") == 1
+    assert written_keys.count("9") == 1
     assert reader.hget(_item_key(7), "near") == "3 5 9"
 
 

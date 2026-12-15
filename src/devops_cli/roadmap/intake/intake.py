@@ -215,7 +215,6 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     encode_job_record,
     field_label,
-    is_brain_tracker_issue,
     is_onboarding_issue,
     item_of,
     roadmap_issues,
@@ -865,16 +864,12 @@ def _new_subject(run: _Run, new: NewCandidate) -> Subject:
 
 
 def _is_candidate(issue: IssueRecord, run: _Run) -> bool:
-    """Whether `issue` is a candidate: open, no item, and not a brain tracker (#4687)."""
-    return (
-        issue.state is GitHubState.OPEN
-        and issue.number not in run.items
-        and not is_brain_tracker_issue(issue)
-    )
+    """Whether `issue` is a candidate: open and not yet a roadmap item."""
+    return issue.state is GitHubState.OPEN and issue.number not in run.items
 
 
 def select_candidates(store: IntakeReads) -> list[Candidate]:
-    """Return open unplaced intake candidates of `store`, skipping brain trackers."""
+    """Return open unplaced intake candidates of `store`."""
     return list(_store_select_candidates(store.issues()))
 
 

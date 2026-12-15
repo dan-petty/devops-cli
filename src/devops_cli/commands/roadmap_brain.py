@@ -140,7 +140,7 @@ def brain_daily_cmd(
     ] = TableJsonFormat.TABLE,
     skip_if_paused: SkipIfPausedOption = False,
 ) -> None:
-    """Run repair, signals, consolidate, and evaluate in sequence."""
+    """Run repair, consolidate, and evaluate in sequence."""
     _execute_brain_task("daily", repo, confirm, dry_run, format_, skip_if_paused)
 
 

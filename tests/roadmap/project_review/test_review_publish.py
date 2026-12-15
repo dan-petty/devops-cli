@@ -12,11 +12,6 @@ from typing import Any
 
 import pytest
 
-from devops_cli.config.constants import (
-    CONST_GITHUB_COMMENT_MAX_CHARS,
-    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
-    CONST_ROADMAP_EPIC_LABEL,
-)
 from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import (
     ConfigurationError,
@@ -126,77 +121,31 @@ def _setup_store_config(
     config({"store": store_cfg})
 
 
-def _handle_comment_request(
-    req: Any, repo: str, tracker_number: int, stored_comments: list[dict[str, Any]]
-) -> Any:
-    path = req.url.path
-    if req.method == "GET" and path == f"/repos/{repo}/issues/{tracker_number}/comments":
-        return github_json(stored_comments)
-    if req.method == "POST" and path == f"/repos/{repo}/issues/{tracker_number}/comments":
-        body = json.loads(req.content.decode("utf-8"))["body"]
-        entry = {"id": 900 + len(stored_comments) + 1, "body": body, "user": {"login": "bot"}}
-        stored_comments.append(entry)
-        return github_json(entry, status=201)
-    if req.method == "PATCH" and path.startswith(f"/repos/{repo}/issues/comments/"):
-        comment_id = int(path.rsplit("/", 1)[-1])
-        body = json.loads(req.content.decode("utf-8"))["body"]
-        for entry in stored_comments:
-            if entry["id"] == comment_id:
-                entry["body"] = body
-                return github_json(entry)
-        return github_json({"message": "Not Found"}, status=404)
-    return None
-
-
-def _route_repo_and_tracker(
+def _route_repo(
     api: GitHubApiFake,
     repo: str,
     *,
     private: bool = False,
-    tracker_number: int | None = 42,
-    comments: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    stored_comments: list[dict[str, Any]] = list(comments or [])
-    issues = (
-        [
-            {
-                "number": tracker_number,
-                "title": "chore(roadmap): track project brain upkeep",
-                "state": "open",
-                "body": f"Tracker body\n\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-                "labels": [{"name": CONST_ROADMAP_EPIC_LABEL}],
-                "comments": len(stored_comments),
-            }
-        ]
-        if tracker_number is not None
-        else []
-    )
-
+) -> None:
     def _serve(req: Any) -> Any:
-        path = req.url.path
-        if req.method == "GET" and path == f"/repos/{repo}":
+        if req.method == "GET" and req.url.path == f"/repos/{repo}":
             return github_json({"private": private})
-        if req.method == "GET" and path == f"/repos/{repo}/issues":
-            return github_json(issues)
-        if tracker_number is None:
-            return None
-        return _handle_comment_request(req, repo, tracker_number, stored_comments)
+        return None
 
     api.serve(_serve)
-    return stored_comments
 
 
-def test_publish_command_rebuilds_uploads_objects_with_utf8_and_comments(
+def test_publish_command_rebuilds_and_uploads_objects_with_utf8(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     github_api: GitHubApiFake,
     store_client: InMemoryStoreClient,
     tmp_path: Path,
 ) -> None:
-    """`devops roadmap review publish <dir>` rebuilds offline, uploads objects, and comments."""
+    """`devops roadmap review publish <dir>` rebuilds offline and uploads objects to the content store."""
     pytest.importorskip("vl_convert")
     _setup_store_config(config)
-    comments = _route_repo_and_tracker(github_api, REPO, private=False)
+    _route_repo(github_api, REPO, private=False)
     folder = tmp_path / "week"
     write_review(_sample_data(candidates=[101, 102]), folder)
 
@@ -222,25 +171,20 @@ def test_publish_command_rebuilds_uploads_objects_with_utf8_and_comments(
         bucket == "reports" and key.startswith(f"project-review/{REPO}/2026-W47/charts/")
         for bucket, key in store_client.objects
     )
-    assert len(comments) == 1
-    assert "<!-- devops-project-review window=2026-W47 -->" in comments[0]["body"]
-    assert f"{WEB_BASE}/project-review/{REPO}/2026-W47/index.html" in comments[0]["body"]
-    assert not any(
-        req.method == "POST" and req.url.path == f"/repos/{REPO}/issues" for req in github_api.sent
-    )
+    assert not any(req.method == "POST" for req in github_api.sent)
 
 
-def test_second_publish_of_unchanged_window_uploads_zero_window_objects_and_edits_comment(
+def test_second_publish_of_unchanged_window_uploads_zero_window_objects(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     github_api: GitHubApiFake,
     store_client: InMemoryStoreClient,
     tmp_path: Path,
 ) -> None:
-    """Rerunning unchanged publish writes 0 window objects and edits the existing tracker comment."""
+    """Rerunning unchanged publish writes 0 window objects."""
     pytest.importorskip("vl_convert")
     _setup_store_config(config)
-    comments = _route_repo_and_tracker(github_api, REPO)
+    _route_repo(github_api, REPO)
     folder = tmp_path / "week"
     write_review(_sample_data(), folder)
 
@@ -254,7 +198,6 @@ def test_second_publish_of_unchanged_window_uploads_zero_window_objects_and_edit
         c for c in store_client.calls if c.operation == "PutObject" and "/2026-W47/" in c.key
     ]
     assert window_writes == []
-    assert len(comments) == 1
 
 
 def test_changed_window_refused_without_replace_and_updated_with_replace(
@@ -267,7 +210,7 @@ def test_changed_window_refused_without_replace_and_updated_with_replace(
     """Changed window without `--replace` fails before any upload; `--replace` leaves other windows untouched."""
     pytest.importorskip("vl_convert")
     _setup_store_config(config)
-    _route_repo_and_tracker(github_api, REPO)
+    _route_repo(github_api, REPO)
 
     w1 = tmp_path / "w1"
     w2 = tmp_path / "w2"
@@ -310,7 +253,7 @@ def test_private_repo_and_version_window_routes_and_prefixes(
     """Private repo uses `reports-private` + `/private/` URL, and `VERSION` splits page/chart under `version/`."""
     pytest.importorskip("vl_convert")
     _setup_store_config(config)
-    comments = _route_repo_and_tracker(github_api, PRIVATE_REPO, private=True)
+    _route_repo(github_api, PRIVATE_REPO, private=True)
     folder = tmp_path / "ver"
     write_review(
         _sample_data(repo=PRIVATE_REPO, kind=WindowKind.VERSION, window_id="v0.1.0..v0.2.0"),
@@ -330,43 +273,22 @@ def test_private_repo_and_version_window_routes_and_prefixes(
     ) in store_client.objects
     assert (
         f"{WEB_BASE}/private/project-review/version/{PRIVATE_REPO}/v0.1.0..v0.2.0/index.html"
-        in comments[0]["body"]
+        in result.output
     )
     assert not any(req.url.path.startswith(f"/repos/{REPO}/") for req in github_api.sent)
 
 
-def test_no_tracker_issue_warns_and_exits_zero(
+def test_store_outage_keeps_folder_and_recovers(
     cli: Callable[..., Any],
     config: Callable[..., Path],
     github_api: GitHubApiFake,
     store_client: InMemoryStoreClient,
     tmp_path: Path,
 ) -> None:
-    """Repository without a brain tracker issue warns and exits 0."""
+    """Store outage stops at first pending object, keeps folder, and recovers on retry."""
     pytest.importorskip("vl_convert")
     _setup_store_config(config)
-    _route_repo_and_tracker(github_api, REPO, tracker_number=None)
-    folder = tmp_path / "week"
-    write_review(_sample_data(), folder)
-
-    result = cli("roadmap", "review", "publish", str(folder))
-
-    assert result.exit_code == 0, result.output
-    assert "tracker" in result.output.lower()
-    assert not any(req.method == "POST" for req in github_api.sent)
-
-
-def test_store_outage_posts_pending_note_keeps_folder_and_recovers(
-    cli: Callable[..., Any],
-    config: Callable[..., Path],
-    github_api: GitHubApiFake,
-    store_client: InMemoryStoreClient,
-    tmp_path: Path,
-) -> None:
-    """Store outage stops at first pending object, comments `report not published`, keeps folder, and recovers on retry."""
-    pytest.importorskip("vl_convert")
-    _setup_store_config(config)
-    comments = _route_repo_and_tracker(github_api, REPO)
+    _route_repo(github_api, REPO)
     folder = tmp_path / "week"
     write_review(_sample_data(), folder)
 
@@ -374,52 +296,11 @@ def test_store_outage_posts_pending_note_keeps_folder_and_recovers(
     failed = cli("roadmap", "review", "publish", str(folder))
     assert failed.exit_code != 0
     assert folder.is_dir()
-    assert len(comments) == 1
-    assert "report not published" in comments[0]["body"].lower()
 
     store_client.failing_operations.clear()
     recovered = cli("roadmap", "review", "publish", str(folder))
     assert recovered.exit_code == 0, recovered.output
-    assert len(comments) == 1
-    assert f"{WEB_BASE}/project-review/{REPO}/2026-W47/index.html" in comments[0]["body"]
-
-
-def test_long_summary_truncates_comment_to_github_limit_preserving_link(
-    config: Callable[..., Path],
-    github_api: GitHubApiFake,
-    store_client: InMemoryStoreClient,
-    tmp_path: Path,
-) -> None:
-    """Comments longer than `CONST_GITHUB_COMMENT_MAX_CHARS` keep the marker and link within limit."""
-    pytest.importorskip("vl_convert")
-    _setup_store_config(config)
-    comments = _route_repo_and_tracker(github_api, REPO)
-    base = _sample_data()
-    long_facts = [
-        Fact(
-            id=f"metric.row_{idx}",
-            section="activity",
-            value="x" * 100,
-            unit="items",
-            n=idx,
-            source="listing",
-            query=f"query-{idx}",
-            definition=f"Fact {idx}",
-            read_at=base.window.end,
-            status=FactStatus.OK,
-        )
-        for idx in range(700)
-    ]
-    folder = tmp_path / "long"
-    write_review(base.model_copy(update={"facts": long_facts}), folder)
-
-    publish_review(folder)
-
-    assert len(comments) == 1
-    body = comments[0]["body"]
-    assert len(body) <= CONST_GITHUB_COMMENT_MAX_CHARS
-    assert "<!-- devops-project-review window=2026-W47 -->" in body
-    assert f"{WEB_BASE}/project-review/{REPO}/2026-W47/index.html" in body
+    assert f"{WEB_BASE}/project-review/{REPO}/2026-W47/index.html" in recovered.output
 
 
 def test_dry_run_and_missing_web_base_url_make_zero_requests(
@@ -483,7 +364,7 @@ def test_hung_s3_endpoint_times_out_before_job_deadline(
                 "roadmap": {"project_review": {"job_deadline_seconds": 30.0}},
             }
         )
-        _route_repo_and_tracker(github_api, REPO)
+        _route_repo(github_api, REPO)
         folder = tmp_path / "hung"
         write_review(_sample_data(), folder)
         settings = load_settings()
@@ -498,3 +379,32 @@ def test_hung_s3_endpoint_times_out_before_job_deadline(
         for conn in accepted:
             conn.close()
         sock.close()
+
+
+def test_publish_review_sends_no_tracker_comment_and_has_no_tracker_issue_field(
+    config: Callable[..., Path],
+    github_api: GitHubApiFake,
+    store_client: InMemoryStoreClient,
+    tmp_path: Path,
+) -> None:
+    """#9689: `publish_review` sends zero issue comment requests, drops `tracker_issue`, and help names content store only."""
+    from devops_cli.lang import HELP, MESSAGES
+
+    _setup_store_config(config)
+    _route_repo(github_api, REPO, private=False)
+    folder = tmp_path / "week"
+    base = _sample_data()
+    write_review(base.model_copy(update={"facts": [base.facts[0]]}), folder)
+
+    report = publish_review(folder)
+
+    assert not hasattr(report, "tracker_issue")
+    assert not any(
+        req.url.path.startswith(f"/repos/{REPO}/issues/") and req.url.path.endswith("/comments")
+        for req in github_api.sent
+    )
+    assert not hasattr(MESSAGES.roadmap, "review_no_tracker_issue")
+    assert "content store" in HELP.roadmap.review_run_publish.lower()
+    assert "tracker issue" not in HELP.roadmap.review_run_publish.lower()
+    assert "content store" in HELP.roadmap.review_publish.lower()
+    assert "tracker issue" not in HELP.roadmap.review_publish.lower()

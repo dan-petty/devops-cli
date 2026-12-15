@@ -1324,14 +1324,6 @@ serverFiles:
             annotations:
               summary: "Brain sync lag for {{ $labels.repo }} exceeded 6 hours"
               description: "The {{ $labels.store }} sync lag for {{ $labels.repo }} stayed above 6 hours for 30 minutes. Inspect alternatives brain-sync logs and valkey-roadmap connectivity (k8s/README.md, Alerting)."
-          - alert: BrainUndurable
-            expr: max by (repo) (devops_cli_brain_undurable_entries{job="roadmap-brain"}) > 0
-            for: 10m
-            labels:
-              severity: warning
-            annotations:
-              summary: "Repository {{ $labels.repo }} has undurable brain insights"
-              description: "Project brain repair observed insights present in tracker comments for {{ $labels.repo }} that are absent from Valkey. Verify valkey-roadmap persistence and rerun brain repair (k8s/README.md, Alerting)."
       # Shared coordination store valkey-roadmap (#4563): fires when the Valkey exporter reports
       # redis_up == 0 for 5 minutes or when the roadmap Service observes roadmap:v1:sentinel
       # missing (coordination keys fail closed with exit 75).

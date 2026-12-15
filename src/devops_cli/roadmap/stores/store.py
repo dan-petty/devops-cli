@@ -55,7 +55,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 from pydantic import ValidationError as MalformedRecordError
 
 from devops_cli.config.constants import (
-    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
     CONST_ROADMAP_EPIC_LABEL,
     CONST_ROADMAP_ONBOARD_ISSUE_MARKER,
     CONST_ROADMAP_OWNER_VALUES,
@@ -1556,14 +1555,6 @@ def select_items(issues: Iterable[IssueRecord]) -> list[Item]:
     return sorted((item for item in items if item.priority is not None), key=lambda i: i.number)
 
 
-def is_brain_tracker_issue(issue: IssueRecord | Item) -> bool:
-    """Whether `issue` is the per-repository project brain tracker (`type/epic` + marker) (#4687)."""
-    return (
-        CONST_ROADMAP_EPIC_LABEL in issue.labels
-        and CONST_ROADMAP_BRAIN_TRACKER_MARKER in issue.body
-    )
-
-
 def is_onboarding_issue(issue: IssueRecord | Item) -> bool:
     """Whether `issue` is the onboarding issue of the Service (#8469): the `onboard` row writes
     `CONST_ROADMAP_ONBOARD_ISSUE_MARKER` as the first line of its body, so the body starts with the
@@ -1585,9 +1576,7 @@ def select_candidates(issues: Iterable[IssueRecord]) -> list[Candidate]:
         (
             Candidate.model_validate(issue.model_dump(include=set(Candidate.model_fields)))
             for issue in roadmap_issues(issues)
-            if issue.state is GitHubState.OPEN
-            and item_of(issue).priority is None
-            and not is_brain_tracker_issue(issue)
+            if issue.state is GitHubState.OPEN and item_of(issue).priority is None
         ),
         key=lambda candidate: candidate.number,
     )
@@ -2037,7 +2026,6 @@ __all__ = [
     "get_roadmap_store",
     "has_installed_roadmap_store",
     "install_roadmap_store",
-    "is_brain_tracker_issue",
     "is_onboarding_issue",
     "item_of",
     "milestone_edits",

@@ -5867,9 +5867,6 @@ class RoadmapMessages:
     review_publish_pending: str = (
         "Content store unreachable while publishing {key}; local review kept at {folder}."
     )
-    review_no_tracker_issue: str = (
-        "No brain tracker issue found in {repo}; skipped posting the project review comment."
-    )
     review_due_none: str = "No due weekly project reviews."
     review_due_plan_heading: str = "Planned requests for devops roadmap review due:"
     review_due_clone_failed: str = "Could not clone {repo} for project review: {reason}"

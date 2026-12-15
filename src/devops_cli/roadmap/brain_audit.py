@@ -13,10 +13,7 @@ from typing import Any, Final
 
 from valkey.exceptions import ValkeyError
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES,
-    CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
-)
+from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_index import SCHEMA
 from devops_cli.telemetry.instruments import (
@@ -24,14 +21,12 @@ from devops_cli.telemetry.instruments import (
     BRAIN_KEYS_REMOVED_TOTAL,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
-    BRAIN_UNDURABLE_ENTRIES,
     emit,
     prime_counter,
 )
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
-_EVENTS_KIND: Final[str] = "brain-events"
 _RUN_KIND: Final[str] = "brain-run"
 _SCAN_COUNT: Final[int] = 500
 
@@ -65,9 +60,6 @@ _TASKS_OF_COMMAND: Final[dict[str, tuple[str, ...]]] = {
 """The task labels that a command writes to the last success gauge, because `daily` runs the other
 three tasks in order."""
 
-_REPAIR_SCAN_TASKS: Final[frozenset[str]] = frozenset({"repair", "daily"})
-"""The commands that run the repair scan, which is the only writer of the undurable gauge."""
-
 
 @dataclass(frozen=True)
 class BrainRunResult:
@@ -79,8 +71,6 @@ class BrainRunResult:
     exit_code: int = 0
     deleted_off_repo: int = 0
     deleted_orphans: int = 0
-    undurable_entries: int = 0
-    tracker_created: bool = False
     merged_tools: int = 0
     merged_refs: int = 0
     merged_insights: int = 0
@@ -169,21 +159,15 @@ def watched_write_hash(
     key: str,
     fields: Mapping[str, str],
     *,
-    events_key: str,
-    event_fields: Mapping[str, str],
     ttl_seconds: int = CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
 ) -> bool:
-    """Write `fields` onto `key` and append `event_fields` to `events_key` in one WATCH/MULTI/EXEC."""
+    """Write `fields` onto `key` and set its TTL in one WATCH/MULTI/EXEC."""
 
     def decide(_current: bytes | None) -> list[tuple[Any, ...]]:
-        bound = ("MAXLEN", "~", CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES, "*")
-        cmds: list[tuple[Any, ...]] = [
+        return [
             ("HSET", key, *chain.from_iterable(fields.items())),
             ("EXPIRE", key, ttl_seconds),
-            ("XADD", events_key, *bound, *chain.from_iterable(event_fields.items())),
-            ("EXPIRE", events_key, ttl_seconds),
         ]
-        return cmds
 
     return bool(tier.watch_and_write(key, "schema", decide))
 
@@ -214,23 +198,12 @@ def audit_change(
     entry_id: str,
     changed_at: datetime | None = None,
 ) -> None:
-    """Emit one ids-only JSON audit log line, XADD `brain-events`, and increment change counter."""
+    """Emit one ids-only JSON audit log line and increment the change counter."""
+    _ = (tier, repo_ref)
     moment = (changed_at or datetime.now(UTC)).isoformat()
     payload = {"task": task, "kind": kind, "id": entry_id, "at": moment}
     logger.info(json.dumps(payload, sort_keys=True))
     emit(BRAIN_ENTRIES_CHANGED_TOTAL, 1, {"task": task, "kind": kind})
-    if tier is None or not hasattr(tier, "watch_and_write"):
-        return
-    events_key = repo_ref.valkey_key(_EVENTS_KIND)
-    bound = ("MAXLEN", "~", CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES, "*")
-    tier.watch_and_write(
-        events_key,
-        "schema",
-        lambda _v: [
-            ("XADD", events_key, *bound, *chain.from_iterable(payload.items())),
-            ("EXPIRE", events_key, CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS),
-        ],
-    )
 
 
 def write_run_record(
@@ -263,13 +236,7 @@ def write_run_record(
     }
     if unjudged is not None:
         fields["unjudged"] = str(unjudged)
-    watched_write_hash(
-        tier,
-        run_key,
-        fields,
-        events_key=repo_ref.valkey_key(_EVENTS_KIND),
-        event_fields={"task": task, "result": result, "mode": mode, "at": at},
-    )
+    watched_write_hash(tier, run_key, fields)
 
 
 def record_task_metrics(task: str, result: str, *, now: datetime | None = None) -> None:
@@ -285,19 +252,17 @@ def prime_brain_task_series(
 ) -> None:
     """Create the series of the brain task metrics before the first task runs (#9153).
 
-    Each (task, result) pair of `TASK_RESULT_PAIRS` starts its run counter at 0, the last success
-    gauge holds the process start time for each task that the command runs, and a command that
-    runs the repair scan sets the undurable gauge to 0 for `repo`. The gauge values go out with
-    the flush of `prime_counter`. With `start_gauges` false, the command starts the counters only:
-    a start that cannot reach Valkey must not reset the last success gauge, so that
-    `BrainTaskLate` keeps the time since the last success.
+    Each (task, result) pair of `TASK_RESULT_PAIRS` starts its run counter at 0, and the last
+    success gauge holds the process start time for each task that the command runs. The gauge
+    values go out with the flush of `prime_counter`. With `start_gauges` false, the command starts
+    the counters only: a start that cannot reach Valkey must not reset the last success gauge, so
+    that `BrainTaskLate` keeps the time since the last success.
     """
+    _ = repo
     if start_gauges:
         start = (now or datetime.now(UTC)).timestamp()
         for run_task in _TASKS_OF_COMMAND[task]:
             emit(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS, start, {"task": run_task})
-        if task in _REPAIR_SCAN_TASKS:
-            emit(BRAIN_UNDURABLE_ENTRIES, 0, {"repo": RepoRef(repo).key})
     prime_counter(BRAIN_TASK_RUNS_TOTAL, ({"task": t, "result": r} for t, r in TASK_RESULT_PAIRS))
 
 

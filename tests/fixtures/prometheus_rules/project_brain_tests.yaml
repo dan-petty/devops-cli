@@ -124,24 +124,3 @@ tests:
       - eval_time: 65m
         alertname: BrainSyncLagHigh
         exp_alerts: []
-
-  - name: BrainUndurable fires when undurable entries remain nonzero for 10m across pod restart
-    interval: 5m
-    input_series:
-      - series: 'devops_cli_brain_undurable_entries{job="roadmap-brain", pod="rb-1", repo="dan-petty/devops-cli"}'
-        values: '2 2 _ _ _ _'
-      - series: 'devops_cli_brain_undurable_entries{job="roadmap-brain", pod="rb-2", repo="dan-petty/devops-cli"}'
-        values: '_ _ 2 2 0 0'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: BrainUndurable
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              repo: dan-petty/devops-cli
-            exp_annotations:
-              summary: "Repository dan-petty/devops-cli has undurable brain insights"
-              description: "Project brain repair observed insights present in tracker comments for dan-petty/devops-cli that are absent from Valkey. Verify valkey-roadmap persistence and rerun brain repair (k8s/README.md, Alerting)."
-      - eval_time: 25m
-        alertname: BrainUndurable
-        exp_alerts: []

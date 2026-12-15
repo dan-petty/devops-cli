@@ -9,17 +9,15 @@ repository, and the ACL pattern `roadmap:v1:brain-*` of the user `brain` matches
 | `roadmap:v1:brain-item:<owner>/<name>:<n>` | hash | the check of item `<n>` | TTL 45 days |
 | `roadmap:v1:brain-tool:<owner>/<name>:<h16>` | hash | a tool and the items that name it | TTL 45 days |
 | `roadmap:v1:brain-ref:<owner>/<name>:<h16>` | hash | a reference repository and its items | TTL 45 days |
-| `roadmap:v1:brain-events:<owner>/<name>` | stream | one entry for each write, about 10,000 | TTL 45 days |
 | `roadmap:v1:brain-sync:<owner>/<name>` | hash | the watermark of the sync | one owner, the sync |
 
 `<h16>` is 16 hex characters of the hash of the canonical id of the tool, or of the URL of the
-reference repository. Each write of a hash or of the stream sets its TTL again, so an entry that
-no sync writes for 45 days goes. The stream is an audit trail only, and no job reads it as a
-trigger.
+reference repository. Each write of a hash sets its TTL again, so an entry that no sync writes
+for 45 days goes.
 
-**One item, one transaction.** `write` sends the item hash, the tool hash, each reference hash and
-the stream entry in one WATCH/MULTI/EXEC through `watch_and_write` of the tier, so an entry is
-whole, old or new. Each hash is written whole, so no field of an older check stays.
+**One item, one transaction.** `write` sends the item hash, the tool hash and each reference hash
+in one WATCH/MULTI/EXEC through `watch_and_write` of the tier, so an entry is whole, old or new.
+Each hash is written whole, so no field of an older check stays.
 
 **The newer check wins.** The transaction watches the item key and reads the `checked_at` of the
 entry that the index holds. When that time is newer than the one of the block, `write` sends no
@@ -46,10 +44,7 @@ from enum import StrEnum
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Final
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES,
-    CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
-)
+from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
 from devops_cli.roadmap.stores.store import GitHubState, Verdict, as_utc
 
@@ -63,7 +58,6 @@ SCHEMA: Final[str] = "1"
 _KIND_ITEM: Final[str] = "brain-item"
 _KIND_TOOL: Final[str] = "brain-tool"
 _KIND_REFERENCE: Final[str] = "brain-ref"
-_KIND_EVENTS: Final[str] = "brain-events"
 _KIND_SYNC: Final[str] = "brain-sync"
 _CHECKED_AT: Final[str] = "checked_at"
 # The kind of an entry in its id in `alternatives.brain_used` (#4682).
@@ -432,19 +426,7 @@ class BrainIndex:
             hashes.append(
                 (self._repo.valkey_key(_KIND_REFERENCE, reference_key_id(url)), reference)
             )
-        event = {
-            "item": str(entry.number),
-            "verdict": entry.verdict.value,
-            "tool_id": entry.tool_id,
-            _CHECKED_AT: checked_at,
-        }
-        events_key = self._repo.valkey_key(_KIND_EVENTS)
-        bound = ("MAXLEN", "~", CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES, "*")
-        return [
-            *chain.from_iterable(_hash_write(key, fields) for key, fields in hashes),
-            ("XADD", events_key, *bound, *chain.from_iterable(event.items())),
-            ("EXPIRE", events_key, CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS),
-        ]
+        return list(chain.from_iterable(_hash_write(key, fields) for key, fields in hashes))
 
 
 def _hash_write(key: str, fields: Mapping[str, str]) -> list[Command]:

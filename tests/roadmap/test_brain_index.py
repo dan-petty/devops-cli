@@ -1,7 +1,7 @@
 """The keys of the brain index of one repository in `valkey-roadmap` (#4676).
 
 The index holds one hash for the item of a check, one for its tool and one for each reference,
-each with a TTL of 45 days, the audit stream `brain-events` and the watermark of the sync. The
+each with a TTL of 45 days and the watermark of the sync. The
 keys of one item and its stream entry go in one MULTI/EXEC, the entry of the newer check stays,
 and each read fails soft. The store is the in-memory Valkey: a second client reads what the index
 wrote, and the client of the index records each MULTI/EXEC block that it sends.
@@ -48,7 +48,6 @@ ITEM_KEY = "roadmap:v1:brain-item:acme/widgets:7"
 TOOL_KEY = f"roadmap:v1:brain-tool:acme/widgets:{tool_key_id(TOOL_ID)}"
 FRAMES_KEY = f"roadmap:v1:brain-ref:acme/widgets:{reference_key_id(FRAMES)}"
 PANELS_KEY = f"roadmap:v1:brain-ref:acme/widgets:{reference_key_id(PANELS)}"
-EVENTS_KEY = "roadmap:v1:brain-events:acme/widgets"
 SYNC_KEY = "roadmap:v1:brain-sync:acme/widgets"
 
 
@@ -157,11 +156,10 @@ def test_the_item_hash_holds_each_field_of_the_check_and_expires_in_45_days(
     )
 
 
-def test_the_keys_of_one_item_and_its_event_go_in_one_transaction(
+def test_the_keys_of_one_item_go_in_one_transaction(
     index: BrainIndex, reader: FakeValkey, transactions: list[list[list[str]]]
 ) -> None:
-    """One MULTI/EXEC holds the item hash, the tool hash, each reference hash and one entry of
-    `brain-events` with MAXLEN 10000. The stream holds that one entry."""
+    """One MULTI/EXEC holds the item hash, the tool hash, and each reference hash."""
     index.write(_entry(), RELATED)
 
     checked_at = "2026-11-26T05:10:18+00:00"
@@ -176,7 +174,6 @@ def test_the_keys_of_one_item_and_its_event_go_in_one_transaction(
         *("schema", "1", "id", TOOL_ID, "url", TOOL_URL, "name", "Widget Kit"),
         *("checked_at", checked_at, "items", "3 7 9"),
     ]
-    event = ["item", "7", "verdict", "covers", "tool_id", TOOL_ID, "checked_at", checked_at]
     assert transactions == [
         [
             ["MULTI"],
@@ -190,27 +187,24 @@ def test_the_keys_of_one_item_and_its_event_go_in_one_transaction(
             ["HSET", PANELS_KEY, "schema", "1", "url", PANELS, "checked_at", checked_at]
             + ["items", "3 7"],
             ["EXPIRE", PANELS_KEY, str(TTL)],
-            ["XADD", EVENTS_KEY, "MAXLEN", "~", "10000", "*", *event],
-            ["EXPIRE", EVENTS_KEY, str(TTL)],
             ["EXEC"],
         ]
     ]
-    assert [fields for _, fields in reader.xrange(EVENTS_KEY)] == [
-        dict(zip(*[iter(event)] * 2, strict=True))
-    ]
+    assert not any(cmd[0] == "XADD" for tx in transactions for cmd in tx)
+    assert reader.keys("roadmap:v1:brain-events:*") == []
 
 
-def test_a_check_with_no_tool_and_no_reference_writes_its_item_and_its_event_only(
+def test_a_check_with_no_tool_and_no_reference_writes_its_item_only(
     index: BrainIndex, reader: FakeValkey
 ) -> None:
-    """A verdict `none` names no tool: the index gets the item hash and the stream, and no tool
+    """A verdict `none` names no tool: the index gets the item hash only, and no tool
     or reference hash."""
     entry = _entry(verdict=Verdict.NONE, tool_id="", tool_url="", tool_name="", refs=(), uses=())
 
     index.write(entry, Related())
 
     assert (sorted(reader.keys("*")), reader.hget(ITEM_KEY, "verdict")) == (
-        [EVENTS_KEY, ITEM_KEY],
+        [ITEM_KEY],
         "none",
     )
 
@@ -245,15 +239,14 @@ def test_a_late_write_of_an_older_block_keeps_the_newer_entry(
         written,
         reader.hmget(ITEM_KEY, "checked_at", "body_hash"),
         len(transactions),
-        reader.xlen(EVENTS_KEY),
-    ) == (Written.KEPT, [newer.isoformat(), "c" * 64], 1, 1)
+    ) == (Written.KEPT, [newer.isoformat(), "c" * 64], 1)
 
 
 def test_each_key_has_a_ttl_of_45_days_and_the_watermark_has_none_and_one_writer(
     index: BrainIndex, reader: FakeValkey, transactions: list[list[list[str]]]
 ) -> None:
     """A scan of the store after the write of one item and of the watermark: the item, tool and
-    reference hashes and the stream expire in 45 days, and the watermark key has no TTL. No
+    reference hashes expire in 45 days, and the watermark key has no TTL. No
     transaction of an item names the watermark key: only the write of the watermark does. Each
     key starts with `roadmap:v1:brain-`, the key pattern of the ACL users `brain` and `agent`."""
     index.write(_entry(), RELATED)
@@ -267,7 +260,6 @@ def test_each_key_has_a_ttl_of_45_days_and_the_watermark_has_none_and_one_writer
             TOOL_KEY: TTL,
             FRAMES_KEY: TTL,
             PANELS_KEY: TTL,
-            EVENTS_KEY: TTL,
             SYNC_KEY: -1,
         },
         False,

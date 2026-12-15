@@ -951,12 +951,6 @@ BRAIN_KEYS_REMOVED_TOTAL = Instrument(
     "1",
     "Stale or orphan brain keys removed by repair (#4687), by reason",
 )
-BRAIN_UNDURABLE_ENTRIES = Instrument(
-    "devops_cli_brain_undurable_entries",
-    InstrumentKind.GAUGE,
-    "1",
-    "Missing insights observed in tracker comments but absent from Valkey (#4687), by repo",
-)
 EMBEDDING_CACHE_SIZE = Instrument(
     "devops_cli_embedding_cache_size",
     InstrumentKind.GAUGE,
@@ -1270,7 +1264,6 @@ INSTRUMENTS: tuple[Instrument, ...] = (
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_ENTRIES_CHANGED_TOTAL,
     BRAIN_KEYS_REMOVED_TOTAL,
-    BRAIN_UNDURABLE_ENTRIES,
     EMBEDDING_CACHE_SIZE,
     RAG_EMBEDDING_BATCH_SIZE,
     RAG_EMBEDDING_BATCH_RESIZES_TOTAL,
@@ -1427,7 +1420,6 @@ __all__ = [
     "BRAIN_SYNC_LAG",
     "BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS",
     "BRAIN_TASK_RUNS_TOTAL",
-    "BRAIN_UNDURABLE_ENTRIES",
     "BRAIN_WRITES_TOTAL",
     "COMMAND_DURATION",
     "COMMAND_TOTAL",

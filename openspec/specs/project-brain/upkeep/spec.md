@@ -62,13 +62,6 @@ The `daily` task SHALL run `repair`, `signals`, `consolidate`, and `evaluate` in
 - **WHEN** `repair` runs across blocks, orphan keys, and missing insights
 - **THEN** bounds hold and insights absent from Valkey are counted without rebuilding from comments
 
-### Requirement: Selections skip the tracker issue
-Each roadmap selection (`intake`, `refine`, `alternatives`, and `stage`) SHALL skip an issue carrying `type/epic` and the brain tracker marker.
-
-#### Scenario: One tracker issue and one item
-- **WHEN** selection runs over a store holding both a tracker issue and a normal item
-- **THEN** each selection returns the normal item only
-
 ### Requirement: Consolidate rules and bounds
 `consolidate` SHALL apply deterministic merges (`tool_id`, `(repo, path)`, Jaccard >= `0.5`), change at most `200` entries, judge at most `10` unjudged shortlists, ask at most `20` shadow `brain.merge_same_need` questions, and write no due mark.
 
@@ -84,11 +77,11 @@ Each roadmap selection (`intake`, `refine`, `alternatives`, and `stage`) SHALL s
 - **THEN** 300 entries are scored, stale unused entries are marked `stale`, and zero generative calls occur
 
 ### Requirement: Transactions, audit trail, and instruments
-Upkeep tasks SHALL apply changes atomically via `WATCH/MULTI/EXEC`, stop cleanly between transactions on `SIGTERM` (`result=stopped`, exit `0`), exit `75` on Valkey connection failure, emit IDs-only JSON logs and `brain-events` `XADD` entries with zero hidden comment blocks, and update all five `devops_cli_brain_*` instruments.
+Upkeep tasks SHALL apply changes via `WATCH/MULTI/EXEC`, stop cleanly on `SIGTERM` (`result=stopped`, exit `0`), exit `75` on Valkey errors, emit IDs-only JSON logs with no `brain-events` stream and no hidden comment blocks, and update the four active `devops_cli_brain_*` upkeep instruments with no undurable gauge.
 
 #### Scenario: Safe stop and audit telemetry
-- **WHEN** a Valkey connection error or `SIGTERM` occurs during upkeep
-- **THEN** connection errors exit `75` with zero GitHub calls and `SIGTERM` records `result=stopped` exiting `0`
+- **WHEN** a Valkey connection error or `SIGTERM` occurs during upkeep, or a change is audited
+- **THEN** connection errors exit `75` with zero GitHub calls, `SIGTERM` records `result=stopped` exiting `0`, audit logs emit IDs-only JSON with zero `XADD` commands, and no `devops_cli_brain_undurable_entries` series is emitted
 
 ### Requirement: Daily Workflow manifests
 `k8s/devops/workflowtemplate-roadmap-brain.yaml` and `k8s/devops/cronworkflow-brain-daily.yaml` SHALL define `roadmap-brain` (`row=brain`, Service image, mutex `brain`, retry on exit `75`, deadline `3000` s) and `brain-daily` (`30 2 * * *` UTC, `Forbid`, `3600` s deadline).

@@ -4,7 +4,7 @@ An add or an update writes a pending proposal with its author, its time, its sou
 repository scope, and it refuses a title or a body that holds a secret. The accept step of the
 brain upkeep decides each pending proposal: a proposal with no source link, or with a secret, is
 refused, and one with a source link is accepted with a durable insight. Each decision writes the
-state on the proposal hash and one `brain-events` entry with the reason. The store is the
+state and the reason on the proposal hash. The store is the
 in-memory Valkey, which a second client reads.
 """
 
@@ -65,14 +65,6 @@ def _key(kind: str, ident: str) -> str:
     return RepoRef(REPO).valkey_key(kind, ident)
 
 
-def _events(reader: FakeValkey) -> list[dict[str, str]]:
-    """Each entry of the audit stream of `REPO`, the oldest first."""
-    return [
-        {name: value for name, value in fields.items()}
-        for _, fields in reader.xrange(RepoRef(REPO).valkey_key("brain-events"))
-    ]
-
-
 @pytest.fixture
 def reader(valkey_server: FakeServer) -> FakeValkey:
     """A second client of the store, which reads what the proposals wrote."""
@@ -81,7 +73,7 @@ def reader(valkey_server: FakeServer) -> FakeValkey:
 
 def test_accept_proposals_refuses_an_unsourced_proposal(reader: FakeValkey) -> None:
     """A pending proposal with no source link is refused: the accept step writes the state and the
-    reason to the proposal and one `brain-events` entry with the reason, and writes no insight."""
+    reason to the proposal and writes no insight."""
     module = _proposals()
     stored = module.propose_entry(REPO, _proposal(sources=()))
     key = _key("brain-proposal", stored.proposal.id)
@@ -92,13 +84,12 @@ def test_accept_proposals_refuses_an_unsourced_proposal(reader: FakeValkey) -> N
         (module.ProposalState.REFUSED, NO_SOURCE)
     ]
     assert (reader.hget(key, "state"), reader.hget(key, "reason")) == ("refused", NO_SOURCE)
-    assert [entry["reason"] for entry in _events(reader)] == [NO_SOURCE]
     assert reader.keys("roadmap:v1:brain-insight:acme/widgets:*") == []
 
 
 def test_accept_proposals_accepts_a_sourced_proposal(reader: FakeValkey) -> None:
     """A pending proposal with one source link is accepted: the state and the reason go to the
-    proposal and to `brain-events`, and a durable insight holds the text and the source link."""
+    proposal, and a durable insight holds the text and the source link."""
     module = _proposals()
     stored = module.propose_entry(REPO, _proposal())
     key = _key("brain-proposal", stored.proposal.id)
@@ -110,7 +101,6 @@ def test_accept_proposals_accepts_a_sourced_proposal(reader: FakeValkey) -> None
         (module.ProposalState.ACCEPTED, SOURCED)
     ]
     assert (reader.hget(key, "state"), reader.hget(key, "reason")) == ("accepted", SOURCED)
-    assert [entry["reason"] for entry in _events(reader)] == [SOURCED]
     assert (reader.hget(insight, "title"), reader.hget(insight, "body")) == (TITLE, BODY)
     assert reader.hget(insight, "sources") == SOURCE
 
@@ -160,8 +150,7 @@ def test_pending_proposals_gives_only_the_proposals_of_the_repository() -> None:
 
 
 def test_accept_proposals_decides_a_proposal_once(reader: FakeValkey) -> None:
-    """The first accept step decides the proposal, and the second finds none and keeps the state
-    and the one entry of the audit stream."""
+    """The first accept step decides the proposal, and the second finds none and keeps the state."""
     module = _proposals()
     stored = module.propose_entry(REPO, _proposal())
     key = _key("brain-proposal", stored.proposal.id)
@@ -174,7 +163,6 @@ def test_accept_proposals_decides_a_proposal_once(reader: FakeValkey) -> None:
         (),
         "accepted",
     )
-    assert len(_events(reader)) == 1
 
 
 def test_a_store_that_does_not_answer_gives_no_proposal_and_no_decision(

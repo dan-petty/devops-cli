@@ -100,64 +100,6 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Number of insights found in tracker comments that are missing from Valkey by repository.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "text",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short",
-          "noValue": "No data in the selected range."
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 6,
-        "y": 1
-      },
-      "id": 3,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false
-        }
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "max by (repo) (devops_cli_brain_undurable_entries{job=\"roadmap-brain\", repo=~\"$repo\"})",
-          "instant": true,
-          "legendFormat": "{{repo}}",
-          "range": false,
-          "refId": "A"
-        }
-      ],
-      "title": "Undurable entries",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
       "description": "Elapsed seconds since the previous completed brain-sync of each repository.",
       "fieldConfig": {
         "defaults": {
@@ -1315,7 +1257,7 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values({__name__=~\"devops_cli_brain_entries|devops_cli_brain_sync_lag_seconds|devops_cli_brain_undurable_entries\"}, repo)",
+        "definition": "label_values({__name__=~\"devops_cli_brain_entries|devops_cli_brain_sync_lag_seconds\"}, repo)",
         "hide": 0,
         "includeAll": true,
         "label": "Repository",
@@ -1324,7 +1266,7 @@
         "options": [],
         "query": {
           "qryType": 1,
-          "query": "label_values({__name__=~\"devops_cli_brain_entries|devops_cli_brain_sync_lag_seconds|devops_cli_brain_undurable_entries\"}, repo)",
+          "query": "label_values({__name__=~\"devops_cli_brain_entries|devops_cli_brain_sync_lag_seconds\"}, repo)",
           "refId": "Var-repo"
         },
         "refresh": 2,

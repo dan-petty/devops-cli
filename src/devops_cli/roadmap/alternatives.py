@@ -242,7 +242,6 @@ from devops_cli.roadmap.stores.store import (
     RoadmapStore,
     Verdict,
     family_prefix,
-    is_brain_tracker_issue,
 )
 from devops_cli.roadmap.trust import is_trusted, trusted_replies
 from devops_cli.telemetry.instruments import (
@@ -939,7 +938,6 @@ def _is_eligible(item: Item) -> bool:
         and claimed_by(item) is None
         and is_trusted(item)
         and not item.is_tracker
-        and not is_brain_tracker_issue(item)
     )
 
 
