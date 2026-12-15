@@ -34,11 +34,15 @@ class SigintHold:
 
     @classmethod
     def start(cls) -> SigintHold:
-        """Hold SIGINT, in the main thread when a handler can be put back."""
+        """Hold SIGINT, in the main thread when a handler can be put back.
+
+        When the process already ignores SIGINT (`SIG_IGN`), installing a Python handler would
+        cause children started during the hold to reset SIGINT to `SIG_DFL` on exec, so return a
+        no-op hold and preserve `SIG_IGN` (#10004)."""
         if threading.current_thread() is not threading.main_thread():
             return cls()
         previous = signal.getsignal(signal.SIGINT)
-        if previous is None:
+        if previous is None or previous == signal.SIG_IGN:
             return cls()
         hold = cls(previous)
         signal.signal(signal.SIGINT, hold._note)
