@@ -519,3 +519,12 @@ def test_ensure_scan_worktree_checks_out_head_with_relative_paths_and_keeps_clon
     assert git_pointer.startswith("gitdir: ..")
     assert _git(clone_path, "rev-parse", "HEAD") == main_tip
     assert _git(clone_path, "branch", "--show-current") == "main"
+
+    # Re-running over an existing worktree directory cleans and recreates it cleanly.
+    worktree_again = ensure_scan_worktree(clone_path, pr_tip, remote_ref="refs/heads/feat/42-demo")
+    assert worktree_again == worktree
+    assert (worktree_again / "f.txt").read_text(encoding="utf-8") == "pr change\n"
+
+    # Fetching a non-existent ref raises GitOperationError.
+    with pytest.raises(GitOperationError, match="fetch"):
+        ensure_scan_worktree(clone_path, "0" * 40, remote_ref="refs/heads/does-not-exist")
