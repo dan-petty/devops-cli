@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.2](https://github.com/dan-petty/devops-cli/compare/v0.370.1...v0.370.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **monitoring:** fix Project Brain task-age stat and audit log filter ([#10202](https://github.com/dan-petty/devops-cli/issues/10202)) ([af1aa98](https://github.com/dan-petty/devops-cli/commit/af1aa986f94fd360e98b718dd6b8877d6094098a))
+* **monitoring:** keep the stage Job out of the budget ratio ([43ee463](https://github.com/dan-petty/devops-cli/commit/43ee463d54adb75962933e64bbd5dac0637d9464))
+* **monitoring:** keep the stage Job out of the budget ratio ([#10205](https://github.com/dan-petty/devops-cli/issues/10205)) ([43ee463](https://github.com/dan-petty/devops-cli/commit/43ee463d54adb75962933e64bbd5dac0637d9464))
+
 ## [0.370.1](https://github.com/dan-petty/devops-cli/compare/v0.370.0...v0.370.1) (2026-12-15)
 
 
