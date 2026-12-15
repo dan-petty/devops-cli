@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.363.0](https://github.com/dan-petty/devops-cli/compare/v0.362.0...v0.363.0) (2026-12-15)
+
+
+### Features
+
+* **docs:** publish devops-cli Pages via github-workflows ([#10117](https://github.com/dan-petty/devops-cli/issues/10117)) ([b9b6094](https://github.com/dan-petty/devops-cli/commit/b9b60946748367418bc9bac4676aa3e6d4e161ba))
+* **ui:** refine shared web UI to modern minimalist executive style ([#10107](https://github.com/dan-petty/devops-cli/issues/10107)) ([00b9835](https://github.com/dan-petty/devops-cli/commit/00b9835950b7b6945933227ba46c3b2f913a8e2a))
+
+
+### Bug Fixes
+
+* **roadmap:** slice long regex Loki metric queries to prevent 502s ([#10105](https://github.com/dan-petty/devops-cli/issues/10105)) ([a646733](https://github.com/dan-petty/devops-cli/commit/a646733e1d0b9dca77e7bdaaf84fa62e4c71e911))
+
 ## [0.362.0](https://github.com/dan-petty/devops-cli/compare/v0.361.1...v0.362.0) (2026-12-15)
 
 
