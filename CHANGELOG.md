@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.3](https://github.com/dan-petty/devops-cli/compare/v0.370.2...v0.370.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **research:** use kubernetes.io URL for Kubernetes CVE feed ([#10211](https://github.com/dan-petty/devops-cli/issues/10211)) ([3df5a43](https://github.com/dan-petty/devops-cli/commit/3df5a4337254b7784c50eb920ee11fe7f2a81d6e))
+
 ## [0.370.2](https://github.com/dan-petty/devops-cli/compare/v0.370.1...v0.370.2) (2026-12-15)
 
 
