@@ -172,3 +172,10 @@ With no `--in-cluster`, the command SHALL probe the perimeter from a pod of name
 #### Scenario: agent reads the pause and writes no part of it
 - **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords, and sends `GET roadmap:pause` and `PTTL roadmap:pause` as `agent`, then `SET roadmap:pause x` as `agent`
 - **THEN** the server answers the value and the TTL, and refuses the `SET` with `NOPERM`
+
+### Requirement: The user sweep reads the maintenance pause without write permission
+`ROADMAP_STATE_VALKEY_ACL_TEMPLATE` SHALL include `%R~roadmap:pause` on the `user sweep` line so scheduled sweep jobs passing `--skip-if-paused` (such as `roadmap-resolve`) read `roadmap:pause` while writes to `roadmap:pause` are refused with `NOPERM`.
+
+#### Scenario: sweep reads the pause and writes no part of it
+- **WHEN** a test replays the recorded replies of a real `valkey-server` that loads `ROADMAP_STATE_VALKEY_ACL_TEMPLATE` with test passwords and runs `read_pause_for_scheduled_run` and `SET roadmap:pause x` as `sweep`
+- **THEN** `read_pause_for_scheduled_run` returns the pause end time (and `None` when absent) and `SET` fails with `NoPermissionError`

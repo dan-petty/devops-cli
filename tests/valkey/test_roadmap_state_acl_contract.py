@@ -48,6 +48,13 @@ EXPECTED: dict[str, tuple[Any, ...]] = {
         1,
         None,
     ),
+    "sweep_reads_the_pause": (
+        True,
+        "2026-12-11T12:00:00+00:00",
+        "NoPermissionError",
+        1,
+        None,
+    ),
     "metrics_reads_appendonly": ({"appendonly": "no"}, "NoPermissionError"),
     "router_writes_and_sweep_requires_the_sentinel": (True, None, 1),
     "check_writes_the_sentinel_as_router": ("written on a new store", True, 1, 1),
@@ -154,6 +161,16 @@ def test_agent_reads_the_pause_and_may_not_write_it() -> None:
     scheduled run gives the end time of the pause, and a store with no key gives no pause."""
     assert _replay(_scenario("agent_reads_the_pause")) == (
         EXPECTED["agent_reads_the_pause"],
+        [],
+        0,
+    )
+
+
+def test_sweep_reads_the_pause_and_may_not_write_it() -> None:
+    """The premise of #10142: sweep holds `%R~roadmap:pause`, so `roadmap-resolve --skip-if-paused`
+    reads the pause key without NOPERM while still being refused writes."""
+    assert _replay(_scenario("sweep_reads_the_pause")) == (
+        EXPECTED["sweep_reads_the_pause"],
         [],
         0,
     )
