@@ -3191,14 +3191,16 @@ class RoadmapMessages:
         "Reason: {reason}\n\n"
         "Evidence: {evidence}"
     )
-    refine_agent_command_comment: str = (
+    refine_agent_commands_comment: str = (
         "{marker}\n"
-        "Next step: an agent runs `{command}` to complete this item.\n\n"
+        "Next step: an agent runs these commands, in order:\n\n"
+        "{commands}\n\n"
         "Reason: {reason}\n\n"
         "Evidence: {evidence}"
     )
     refine_cannot_build_wait: str = (
-        "This item cannot be built as written. A body edit makes refine try again."
+        "This item cannot be built as written. A body edit, or a reply by the owner, "
+        "a member or a collaborator, makes refine try again."
     )
     # The wait of an item that the stage job returned to New twice on the same body (#3483).
     refine_stage_returned_twice: str = (
@@ -4587,7 +4589,7 @@ class RoadmapMessages:
             "queue": "The stage job waits for deliveries",
             "stale_change": "Active change folders whose issue is not an open item",
             "digest": "Image digests that Argo CD has not rolled",
-            "agent": "Agent live proofs and one-command items",
+            "agent": "Agent live proofs and command lists",
             "person": "Pull requests of people and agents",
             "owner": "Open owner questions",
         }
@@ -4599,6 +4601,7 @@ class RoadmapMessages:
     inbox_old: str = "(over {days} days)"
     inbox_no_number: str = "-"
     inbox_no_age: str = "-"
+    inbox_agent_command_join: str = ", then "
     inbox_subjects: dict[str, str] = field(
         default_factory=lambda: {
             "pull": "{title}",
@@ -4639,7 +4642,7 @@ class RoadmapMessages:
                 "The image digests of the Application {application} are not read: the read "
                 "needs the cluster ({error})"
             ),
-            "agent": "{title}: run `{command}` before {latest_start}",
+            "agent": "{title}: run {command} before {latest_start}",
         }
     )
     inbox_clears: dict[str, str] = field(
@@ -4701,7 +4704,7 @@ class RoadmapMessages:
             ),
             "digest": "devops argo cd applications get {application}",
             "agent": (
-                "Run `{command}`, then post one comment on #{number} (--repo {repo}) holding "
+                "Run {command}, then post one comment on #{number} (--repo {repo}) holding "
                 "`{marker}` with the result."
             ),
             "claim": "devops roadmap release {number} --repo {repo} --confirm",

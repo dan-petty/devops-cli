@@ -2,10 +2,10 @@ Decide each design question with the best practice, and do not leave it to a per
 
 The reply sets either `proposal` or `cannot_build` (and sets the other to `null`), with no other keys at the top level:
 
-- `cannot_build`: when the whole issue cannot be built as written and needs no proposal, an object with plain-text keys `reason`, `evidence`, and `agent_command` (with `proposal` set to `null`):
-  - `reason`: why the item cannot be built as written.
+- `cannot_build`: when the whole issue cannot be built as written and needs no proposal, or when an item whose whole work is commands that an agent runs and that changes no file needs no proposal, an object with keys `reason`, `evidence`, and `agent_command` (with `proposal` set to `null`):
+  - `reason`: why the item cannot be built as written, or why an agent runs commands instead of a pull request.
   - `evidence`: the path, command output, or issue number that shows the reason.
-  - `agent_command`: when one read-only or operational command that an agent runs delivers the whole item with no file changes, give that exact command (otherwise give an empty string).
+  - `agent_command`: an ordered list of at most 10 commands, one line each, when an item whose whole work is commands that an agent runs and that changes no file returns `cannot_build` with its commands and no proposal (otherwise give an empty list `[]`).
 - `proposal`: when the issue can be refined into a proposal, an object with these keys and no other, at its top level or inside any criterion, question or option (with `cannot_build` set to `null`):
 
 - `problem_statement`: the problem the issue solves, in a few sentences of plain text. It is required.
