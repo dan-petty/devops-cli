@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 from tests.support.paths import REPO_ROOT
@@ -82,3 +83,82 @@ def test_a_feature_without_a_resolved_digest_is_a_violation(tmp_path: Path) -> N
         encoding="utf-8",
     )
     assert _unresolved_feature_violations(path, config) == []
+
+
+def _wheel_force_include_sources(pyproject: Path) -> list[str]:
+    """Return every source path listed in `[tool.hatch.build.targets.wheel.force-include]`."""
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    force_include = (
+        data.get("tool", {})
+        .get("hatch", {})
+        .get("build", {})
+        .get("targets", {})
+        .get("wheel", {})
+        .get("force-include", {})
+    )
+    return sorted(force_include) if isinstance(force_include, dict) else []
+
+
+def _missing_wheel_force_includes(dockerfile: Path, sources: list[str]) -> list[str]:
+    """Return one message for each `force-include` file omitted from a stage that copies both
+    `pyproject.toml` and `src/` to build the wheel."""
+    stages: list[tuple[str, set[str]]] = []
+    for raw in dockerfile.read_text(encoding="utf-8").splitlines():
+        tokens = raw.strip().split()
+        if not tokens:
+            continue
+        cmd = tokens[0].upper()
+        if cmd == "FROM":
+            name = tokens[3] if len(tokens) >= 4 and tokens[2].upper() == "AS" else "<unnamed>"
+            stages.append((name, set()))
+        elif cmd == "COPY" and stages:
+            copy_sources = [tok for tok in tokens[1:-1] if not tok.startswith("--")]
+            stages[-1][1].update(tok.rstrip("/") for tok in copy_sources)
+    label = _config_label(dockerfile)
+    return [
+        f"{label} stage {stage} omits wheel force-include {src}"
+        for stage, copied in stages
+        if "pyproject.toml" in copied and "src" in copied
+        for src in sources
+        if src not in copied
+    ]
+
+
+def test_every_package_builder_dockerfile_copies_all_wheel_force_includes() -> None:
+    """Every Dockerfile stage that builds the wheel copies every `force-include` file from
+    `pyproject.toml`, and `.dockerignore` allows it (#10197)."""
+    sources = _wheel_force_include_sources(REPO_ROOT / "pyproject.toml")
+    assert sources
+    dockerignore_lines = set((REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines())
+    missing_allow = [src for src in sources if f"!{src}" not in dockerignore_lines]
+    assert missing_allow == []
+
+    violations = [
+        message
+        for dockerfile in (REPO_ROOT / "Dockerfile", DEVCONTAINER / "Dockerfile")
+        for message in _missing_wheel_force_includes(dockerfile, sources)
+    ]
+    assert violations == []
+
+
+def test_missing_wheel_force_include_is_reported(tmp_path: Path) -> None:
+    """The Dockerfile check names each `force-include` file omitted from a package-building stage
+    while ignoring lock-only stages that do not copy `src/` (#10197)."""
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text(
+        "FROM base AS lock\n"
+        "COPY pyproject.toml uv.lock ./\n"
+        "FROM venv AS builder\n"
+        "COPY pyproject.toml README.md /tmp/pkg/\n"
+        "COPY src/ /tmp/pkg/src/\n"
+    )
+
+    assert _missing_wheel_force_includes(dockerfile, [".gitleaks.toml"]) == [
+        f"{dockerfile} stage builder omits wheel force-include .gitleaks.toml"
+    ]
+    dockerfile.write_text(
+        "FROM venv AS builder\n"
+        "COPY pyproject.toml README.md .gitleaks.toml /tmp/pkg/\n"
+        "COPY src/ /tmp/pkg/src/\n"
+    )
+    assert _missing_wheel_force_includes(dockerfile, [".gitleaks.toml"]) == []
