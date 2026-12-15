@@ -1123,6 +1123,11 @@ def _run_post_start_lifecycle(workspace_dir: Path, *, dry_run: bool = False) -> 
         else:
             actions.append("Installed pre-commit Git hooks (uv run pre-commit install)")
 
+    # 6b. Private gitleaks-domain hook config (.data/gitleaks/domain.toml) (#10002)
+    from devops_cli.security.gitleaks import sync_gitleaks_domain_config
+
+    actions.append(sync_gitleaks_domain_config(workspace_dir, dry_run=dry_run))
+
     # 7. D-Bus session bus, on which gnome-keyring is activated for gh, git and Python keyring,
     # and any gh token that fell back to plain text while the keyring was unavailable
     actions.extend(_start_session_bus(dry_run=dry_run))
