@@ -73,7 +73,7 @@ The command groups of `devops` and their commands. The page of each group in `co
 |  | `devops branches sync [OPTIONS]` | Fetch and pull tracking branches across all repos. |
 |  | `devops branches jira [OPTIONS] <ticket_id>` | Create a feature branch for a Jira ticket: feature/PROJ-123[-slug]. |
 |  | `devops branches list [OPTIONS]` | List branches across all repos. |
-|  | `devops branches clean [OPTIONS]` | Delete local branches merged into main/master. |
+|  | `devops branches clean [OPTIONS]` | Delete local branches merged or squash-merged into main/master when upstream is gone. |
 | [**devcontainer**](commands/devcontainer.md) | `devops devcontainer init [OPTIONS] <repo_path>` | Scaffold .devcontainer/ using the published DevOps CLI devcontainer image. |
 |  | `devops devcontainer update [OPTIONS] <repo_path>` | Update the Python image version in an existing devcontainer.json. |
 |  | `devops devcontainer validate [OPTIONS]` | Validate .devcontainer/devcontainer.json manifest syntax and configuration schema. |

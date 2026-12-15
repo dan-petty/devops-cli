@@ -89,6 +89,17 @@ def test_branches_commands(tmp_path: Path, git_fake: GitFake) -> None:
             "git",
             "-C",
             str(repo_dir),
+            "for-each-ref",
+            "--format=%(refname:short)\t%(objectname)\t%(upstream:track)\t%(HEAD)",
+            "refs/heads",
+        ],
+        ProcessAnswer(stdout=""),
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(repo_dir),
             "branch",
             "--merged",
             "main",
