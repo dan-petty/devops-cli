@@ -5320,7 +5320,7 @@
     }
   },
   "repos_sync": {
-    "description": "Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.\n\nGitHub owns the default branch. devops repos sync carries the default branch from origin\nto Gitea without force. Pass --no-gitea to skip pushing to Gitea.",
+    "description": "Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.\n\nGitHub owns the default branch. devops repos sync carries the default branch from origin\nto Gitea without force. Pass --no-gitea to skip pushing to Gitea. When a clone's checked-out\nbranch tracks a remote branch that is gone, the sync skips the pull, reports the clone and\nbranch as on a branch whose remote is gone, and leaves the checkout and local branch intact.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

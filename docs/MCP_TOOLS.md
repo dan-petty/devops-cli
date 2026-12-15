@@ -109,7 +109,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_view`](#pr_view) | `true` | View details of a pull request. |
 | [`prometheus_query`](#prometheus_query) | `true` | Execute an instant PromQL query. |
 | [`repos_list`](#repos_list) | `true` | List all cloned repositories. |
-| [`repos_sync`](#repos_sync) | `false` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.  GitHub owns the default branch. devops repos sync carries the default branch from origin to Gitea without force. Pass --no-gitea to skip pushing to Gitea. |
+| [`repos_sync`](#repos_sync) | `false` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.  GitHub owns the default branch. devops repos sync carries the default branch from origin to Gitea without force. Pass --no-gitea to skip pushing to Gitea. When a clone's checked-out branch tracks a remote branch that is gone, the sync skips the pull, reports the clone and branch as on a branch whose remote is gone, and leaves the checkout and local branch intact. |
 | [`research_advisories`](#research_advisories) | `true` | List the advisories that affect the pins of the project. It asks OSV about the Python and Node packages, and GitHub about the Actions and about the components that .devops/research-watch.toml maps to a repository. It flags a CVE of the CISA KEV list as exploited, and counts the components that no source matches. |
 | [`research_inventory`](#research_inventory) | `true` | List every pin of the project as a typed component: Python packages, tools, container images, GitHub Actions, Helm charts and Terraform providers. It reads files only unless render is set. |
 | [`review_branch`](#review_branch) | `true` | Review a git branch diff. |
@@ -1852,7 +1852,9 @@ List all cloned repositories.
 Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.
 
 GitHub owns the default branch. devops repos sync carries the default branch from origin
-to Gitea without force. Pass --no-gitea to skip pushing to Gitea.
+to Gitea without force. Pass --no-gitea to skip pushing to Gitea. When a clone's checked-out
+branch tracks a remote branch that is gone, the sync skips the pull, reports the clone and
+branch as on a branch whose remote is gone, and leaves the checkout and local branch intact.
 
 **Annotations:** `readOnlyHint: false`
 

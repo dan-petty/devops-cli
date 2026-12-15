@@ -44,6 +44,7 @@ from devops_cli.git.operations import (
     clone_repo,
     current_branch,
     fetch_all_remotes,
+    gone_upstream_branch,
     iter_workspace_repos,
     parse_clone_destination,
     pull_tracking,
@@ -343,6 +344,24 @@ def list_repos(
 # =============================================================================
 
 
+def _pull_synced_repo(repo_dir: Path, label: str, *, pull: bool, failed: bool) -> bool:
+    try:
+        gone_branch = gone_upstream_branch(repo_dir) if pull else None
+        if gone_branch is not None:
+            print_warning(
+                f"{label} ({gone_branch}): on a branch whose remote is gone; skipping pull."
+            )
+            return failed
+        if pull:
+            pull_tracking(repo_dir)
+        if not failed:
+            print_success(f"{label}")
+    except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
+        print_error(f"{label}: {exc}")
+        return True
+    return failed
+
+
 def _sync_single_repo(
     repo_dir: Path,
     label: str,
@@ -366,14 +385,7 @@ def _sync_single_repo(
     origin_failed = "origin" in fetch_errors
 
     if not origin_failed:
-        try:
-            if pull:
-                pull_tracking(repo_dir)
-            if not failed:
-                print_success(f"{label}")
-        except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
-            failed = True
-            print_error(f"{label}: {exc}")
+        failed = _pull_synced_repo(repo_dir, label, pull=pull, failed=failed)
 
     if not no_gitea and settings.gitea.url and not origin_failed:
         from devops_cli.gitea.remotes import sync_repo_to_gitea
@@ -403,7 +415,9 @@ def update(
     """Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.
 
     GitHub owns the default branch. devops repos sync carries the default branch from origin
-    to Gitea without force. Pass --no-gitea to skip pushing to Gitea.
+    to Gitea without force. Pass --no-gitea to skip pushing to Gitea. When a clone's checked-out
+    branch tracks a remote branch that is gone, the sync skips the pull, reports the clone and
+    branch as on a branch whose remote is gone, and leaves the checkout and local branch intact.
     """
     settings = load_settings()
     root = (base_dir or settings.repos.base_dir).resolve()

@@ -80,6 +80,17 @@ def _new_synced_clone(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
     )
     git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
+    )
+    git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
         ProcessAnswer(stdout="origin\n"),
     )
@@ -110,6 +121,17 @@ def test_repos_sync_fetches_both_remotes_and_pushes_default_branch(
     git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
     git_fake.answer(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
     )
     git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
@@ -181,6 +203,17 @@ def test_repos_sync_no_gitea_flag_skips_push(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
     )
     git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
+    )
+    git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
         ProcessAnswer(stdout="origin\n"),
     )
@@ -215,6 +248,17 @@ def test_repos_sync_matches_branch_patterns_and_ignores_iteration_branches(
     git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
     git_fake.answer(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
     )
     git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
@@ -297,6 +341,17 @@ def test_repos_sync_reports_rejected_branch_with_inspect_command(
     git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
     git_fake.answer(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
     )
     git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
@@ -786,6 +841,17 @@ def test_repos_sync_skips_gitea_push_when_clone_has_no_origin(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
     )
     git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
+    )
+    git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
         ProcessAnswer(returncode=1),
     )
@@ -822,6 +888,17 @@ def test_repos_sync_survives_dead_secondary_remote_and_pushes_to_gitea(
     git_fake.answer(["git", "-C", str(clone_dir), "fetch", "--prune", "gitea"], ProcessAnswer())
     git_fake.answer(
         ["git", "-C", str(clone_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(clone_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(stdout="\n"),
     )
     git_fake.answer(
         ["git", "-C", str(clone_dir), "config", "--get", "branch.main.remote"],
