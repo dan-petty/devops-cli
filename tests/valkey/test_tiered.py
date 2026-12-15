@@ -312,3 +312,77 @@ def test_unset_valkey_url_serves_local_tier_without_error_metrics(
         {("fact", "memory"): 1.0},
         {("fact", "skipped"): 1.0},
     )
+
+
+def test_disabled_or_unconfigured_tier_miss_counts_source_not_fallback(
+    isolate_devops_cli_config: Any,
+    otlp: FakeCollector,
+    unexpected_loopback_connects: list[str],
+) -> None:
+    """When Valkey is unset or disabled, a cold miss counts `source` rather than `fallback`."""
+    from devops_cli.config.settings import reset_settings_cache
+    from devops_cli.valkey.cache import install_shared_cache_tier
+
+    text = "\n".join(
+        line
+        for line in isolate_devops_cli_config.read_text(encoding="utf-8").splitlines()
+        if not line.startswith("valkey:") and not line.startswith("  url: valkey://")
+    )
+    isolate_devops_cli_config.write_text(text + "\n", encoding="utf-8")
+    reset_settings_cache()
+
+    facts = _facts()
+    try:
+        with pytest.raises(KeyError, match="missing-unconfigured"):
+            _ = facts["missing-unconfigured"]
+        install_shared_cache_tier(None)
+        with pytest.raises(KeyError, match="missing-disabled"):
+            _ = facts["missing-disabled"]
+        dials = list(unexpected_loopback_connects)
+    finally:
+        unexpected_loopback_connects.clear()
+
+    assert (dials, _errors(otlp), _reads(otlp)) == (
+        [],
+        {},
+        {("fact", "source"): 2.0},
+    )
+
+
+def test_failed_tier_build_miss_still_counts_fallback(
+    isolate_devops_cli_config: Any,
+    otlp: FakeCollector,
+) -> None:
+    """When `valkey.url` is configured but invalid, a cold miss still counts `fallback`."""
+    from devops_cli.config.settings import reset_settings_cache
+
+    isolate_devops_cli_config.write_text(
+        "valkey:\n  url: http://invalid.example.com\n", encoding="utf-8"
+    )
+    reset_settings_cache()
+
+    facts = _facts()
+    with pytest.raises(KeyError, match="missing-broken"):
+        _ = facts["missing-broken"]
+
+    assert _reads(otlp) == {("fact", "fallback"): 1.0}
+
+
+def test_agent_phase_guard_disables_shared_valkey_tier(
+    shared_valkey: ValkeyCacheTier,
+    valkey_server: FakeServer,
+    otlp: FakeCollector,
+) -> None:
+    """ADR-0061 agent phases hold no Valkey credentials and turn off the shared cache tier (#10058)."""
+    from devops_cli.roadmap.phases.guard import require_agent_no_github_credentials
+    from devops_cli.valkey.cache import shared_cache_tier
+
+    valkey_server.connected = False
+    require_agent_no_github_credentials()
+    assert shared_cache_tier() is None
+
+    facts = _facts()
+    with pytest.raises(KeyError, match="agent-fact"):
+        _ = facts["agent-fact"]
+
+    assert (_errors(otlp), _reads(otlp)) == ({}, {("fact", "source"): 1.0})

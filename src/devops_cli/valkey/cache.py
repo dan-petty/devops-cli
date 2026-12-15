@@ -357,6 +357,7 @@ class _ProcessTier:
         self._lock = threading.Lock()
         self._tier: ValkeyCacheTier | None = None
         self._built = False
+        self._failed = False
 
     def get(self) -> ValkeyCacheTier | None:
         """The tier, built on the first call."""
@@ -364,23 +365,32 @@ class _ProcessTier:
             if not self._built:
                 try:
                     self._tier = self._build(load_settings())
+                    self._failed = False
                 except DevOpsCLIError as exc:
                     logger.warning("%s is off in this process: %s", self._name, exc)
                     self._tier = None
+                    self._failed = True
                 self._built = True
             return self._tier
+
+    def is_failed(self) -> bool:
+        """True when the tier build failed with an error, False when unconfigured or disabled."""
+        with self._lock:
+            return self._failed
 
     def install(self, tier: ValkeyCacheTier | None) -> None:
         """Make `tier` the tier of the process, or turn the tier off with None."""
         with self._lock:
             self._tier = tier
             self._built = True
+            self._failed = False
 
     def reset(self) -> None:
         """Drop the tier, so the next `get` builds it again."""
         with self._lock:
             self._tier = None
             self._built = False
+            self._failed = False
 
 
 _SHARED_TIER = _ProcessTier("The Valkey cache", _configured_cache_tier)
@@ -395,6 +405,11 @@ def shared_cache_tier() -> ValkeyCacheTier | None:
     None until `reset_shared_cache_tier`.
     """
     return _SHARED_TIER.get()
+
+
+def shared_cache_tier_failed() -> bool:
+    """True when `shared_cache_tier` failed to build its tier with an error (#10058)."""
+    return _SHARED_TIER.is_failed()
 
 
 def install_shared_cache_tier(tier: ValkeyCacheTier | None) -> None:
