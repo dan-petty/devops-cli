@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.366.0](https://github.com/dan-petty/devops-cli/compare/v0.365.0...v0.366.0) (2026-12-15)
+
+
+### Features
+
+* **workspace:** prune merged branches, scratch, and root files ([#10180](https://github.com/dan-petty/devops-cli/issues/10180)) ([183c402](https://github.com/dan-petty/devops-cli/commit/183c4021213f84ea015a5c5e4b946ec90a013cfe))
+
 ## [0.365.0](https://github.com/dan-petty/devops-cli/compare/v0.364.0...v0.365.0) (2026-12-15)
 
 
