@@ -1,0 +1,112 @@
+"""Tests for single monotonic deadline enforcement in `OTelTelemetryClient.flush` (#9992)."""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import Future
+from typing import Any
+
+import pytest
+
+from devops_cli.telemetry.tracer import OTelTelemetryClient
+from tests.support.waits import THREAD_HANDOFF_BOUND_SECONDS
+
+
+def test_flush_bounds_lock_wait_to_timeout() -> None:
+    """When another thread holds `_flush_lock` past `timeout`, `flush(timeout)` returns at its
+    deadline without blocking unbounded on lock acquisition (#9992)."""
+    client = OTelTelemetryClient(enabled=False)
+    done = threading.Event()
+    client._flush_lock.acquire()
+    worker = threading.Thread(
+        target=lambda: (client.flush(timeout=0.05), done.set()),
+        daemon=True,
+    )
+    try:
+        worker.start()
+        returned_while_locked = done.wait(THREAD_HANDOFF_BOUND_SECONDS)
+    finally:
+        client._flush_lock.release()
+        worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert returned_while_locked
+
+
+def test_flush_bounds_sdk_force_flush_that_ignores_timeout_millis() -> None:
+    """Even when a provider's `force_flush(timeout_millis)` ignores its timeout argument
+    (opentelemetry-python#4568), `flush(timeout)` returns within the shared deadline and
+    skips subsequent waits after the deadline expires (#9992)."""
+    release = threading.Event()
+    done = threading.Event()
+    received_ms: list[int] = []
+
+    class _HangingProvider:
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            received_ms.append(timeout_millis)
+            release.wait(THREAD_HANDOFF_BOUND_SECONDS * 2)
+            return False
+
+    client = OTelTelemetryClient(enabled=False)
+    client._tracer_provider = _HangingProvider()
+    client._logger_provider = _HangingProvider()
+
+    worker = threading.Thread(
+        target=lambda: (client.flush(timeout=0.05), done.set()),
+        daemon=True,
+    )
+    try:
+        worker.start()
+        returned_before_release = done.wait(THREAD_HANDOFF_BOUND_SECONDS)
+    finally:
+        release.set()
+        worker.join(THREAD_HANDOFF_BOUND_SECONDS)
+
+    assert returned_before_release
+    assert len(received_ms) == 1
+    assert received_ms[0] <= 50
+
+
+def test_flush_shares_single_deadline_across_providers_and_futures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`flush(timeout)` subtracts elapsed time before each sequential wait (`force_flush` and
+    `wait_futures`) rather than giving the full `timeout` to each step (#9992)."""
+    recorded: dict[str, Any] = {}
+    release = threading.Event()
+
+    class _SlowProvider:
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            recorded["tracer_ms"] = timeout_millis
+            release.wait(0.06)
+            return True
+
+    def _fake_wait(futures: Any, *, timeout: float | None = None) -> tuple[set[Any], set[Any]]:
+        recorded["futures_timeout"] = timeout
+        return set(), set(futures)
+
+    monkeypatch.setattr("devops_cli.telemetry.tracer.wait_futures", _fake_wait)
+    client = OTelTelemetryClient(enabled=False)
+    client._tracer_provider = _SlowProvider()
+    pending: Future[None] = Future()
+    client._pending.add(pending)
+
+    client.flush(timeout=0.20)
+
+    assert "tracer_ms" in recorded
+    assert "futures_timeout" in recorded
+    assert recorded["futures_timeout"] < 0.16
+
+
+def test_flush_propagates_provider_error_before_deadline() -> None:
+    """An exception raised by `force_flush` before the deadline propagates rather than being
+    swallowed inside the daemon worker thread (#9992)."""
+
+    class _FailingProvider:
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            raise RuntimeError("boom-provider")
+
+    client = OTelTelemetryClient(enabled=False)
+    client._tracer_provider = _FailingProvider()
+
+    with pytest.raises(RuntimeError, match="boom-provider"):
+        client.flush(timeout=1.0)

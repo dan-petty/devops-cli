@@ -1568,23 +1568,78 @@ class OTelTelemetryClient:
             self._meter = None
             self._sdk_instruments.clear()
 
+    @staticmethod
+    def _run_within_deadline(work: Callable[[], Any], deadline: float) -> bool:
+        """Run `work` on a daemon thread, waiting at most until monotonic `deadline` (#9992).
+
+        Bounds SDK `force_flush` calls even when `opentelemetry-sdk` ignores `timeout_millis`
+        (open-telemetry/opentelemetry-python#4568). Re-raises an error if `work` finishes before
+        `deadline`; logs and discards a late error after the caller moves on.
+        """
+        left = deadline - time.monotonic()
+        if left <= 0.0:
+            return False
+        error: list[BaseException] = []
+        abandoned = threading.Event()
+
+        def _target() -> None:
+            try:
+                work()
+            except Exception as exc:  # noqa: BLE001
+                if abandoned.is_set():
+                    logger.debug("Telemetry flush worker failed after deadline: %s", exc)
+                else:
+                    error.append(exc)
+
+        worker = threading.Thread(target=_target, name="devops-otel-flush-wait", daemon=True)
+        worker.start()
+        worker.join(left)
+        if worker.is_alive():
+            abandoned.set()
+            return False
+        if error:
+            raise error[0]
+        return True
+
+    def _flush_with_deadline(self, deadline: float) -> None:
+        """Drain SDK metrics, library spans, providers, and pending futures within `deadline`."""
+        self._flush_sdk_metrics()
+        if (left := deadline - time.monotonic()) <= 0.0:
+            return
+        if not self._run_within_deadline(lambda: _flush_library_spans(left), deadline):
+            return
+        for provider in (self._tracer_provider, self._logger_provider):
+            if provider is None:
+                continue
+            if (left := deadline - time.monotonic()) <= 0.0:
+                return
+            timeout_ms = max(1, int(left * 1000))
+            if not self._run_within_deadline(
+                functools.partial(provider.force_flush, timeout_ms), deadline
+            ):
+                return
+        if (left := deadline - time.monotonic()) <= 0.0:
+            return
+        pending = [f for f in list(self._pending) if not f.done()]
+        if pending:
+            wait_futures(pending, timeout=left)
+
     def flush(self, timeout: float = DEFAULT_OTEL_DRAIN_TIMEOUT_SECONDS) -> None:
-        """Export buffered SDK spans, metrics, and logs, waiting up to ``timeout`` seconds.
+        """Export buffered SDK spans, metrics, and logs within a single monotonic deadline of
+        ``timeout`` seconds across lock acquisition, SDK flushes, and pending futures (#9992).
 
         A client that `shutdown` closed exports nothing: `shutdown` flushes before it closes.
         """
         if self._closed:
             return
-        with self._flush_lock:
-            self._flush_sdk_metrics()
-            _flush_library_spans(timeout)
-            if self._tracer_provider is not None:
-                self._tracer_provider.force_flush(int(timeout * 1000))
-            if self._logger_provider is not None:
-                self._logger_provider.force_flush(int(timeout * 1000))
-            pending = [f for f in list(self._pending) if not f.done()]
-            if pending:
-                wait_futures(pending, timeout=timeout)
+        deadline = time.monotonic() + max(0.0, timeout)
+        remaining = max(0.0, deadline - time.monotonic())
+        if not self._flush_lock.acquire(timeout=remaining):
+            return
+        try:
+            self._flush_with_deadline(deadline)
+        finally:
+            self._flush_lock.release()
 
     def shutdown(self, timeout_millis: int = DEFAULT_OTEL_SHUTDOWN_TIMEOUT_MS) -> None:
         """Cleanly close the SDK providers, executor, and exporter with a bounded drain timeout.
