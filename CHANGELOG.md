@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.361.0](https://github.com/dan-petty/devops-cli/compare/v0.360.2...v0.361.0) (2026-12-15)
+
+
+### Features
+
+* **web-ui:** standardize on Vue, Hummingbird, and OpenUI ([#10092](https://github.com/dan-petty/devops-cli/issues/10092)) ([5b8df71](https://github.com/dan-petty/devops-cli/commit/5b8df712bcb7deec6af04a8c4bf39463e16633e0)), closes [#10090](https://github.com/dan-petty/devops-cli/issues/10090)
+
 ## [0.360.2](https://github.com/dan-petty/devops-cli/compare/v0.360.1...v0.360.2) (2026-12-14)
 
 
