@@ -1954,7 +1954,9 @@ def test_a_covering_tool_makes_one_comment_one_block_and_the_record(
         {
             k.value: v
             for k, v in after.job_record.items()
-            if k.value.startswith("alternatives.") and not k.value.startswith("alternatives.job")
+            if k.value.startswith("alternatives.")
+            and not k.value.startswith("alternatives.job")
+            and k.value != "alternatives.attempts"
         },
     ) == (
         1,

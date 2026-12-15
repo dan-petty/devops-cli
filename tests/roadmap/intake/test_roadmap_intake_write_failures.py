@@ -80,12 +80,14 @@ def test_a_run_that_stops_after_the_batched_write_is_finished_by_the_next_run(
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
             ("comment", None),
             ("set_field", "Priority"),
             ("set_mark", "intake.job_result"),
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
         ],
     )
 

@@ -413,3 +413,32 @@ def test_log_job_line_inside_job_lines_to_stderr_writes_json_with_level_and_time
         "devops_cli.roadmap.job_result",
         "Skipped item #1",
     )
+
+
+def test_first_pass_uses_row_attempt_keys_and_drops_dead_extensions_limit() -> None:
+    """`FIRST_PASS` judges `FIX_CHECKS` by `fix_checks_attempt`, `FIX_CONFLICT` by
+    `fix_conflict_attempt`, and removes dead `extensions` from `IMPLEMENT` (#7077)."""
+    from devops_cli.roadmap.job_result import (
+        FIRST_PASS,
+        is_first_pass,
+        render_job_results_block,
+    )
+
+    assert all(limit.count != "extensions" for limit in FIRST_PASS[RoadmapJob.IMPLEMENT])
+    assert [limit.count for limit in FIRST_PASS[RoadmapJob.FIX_CHECKS]] == ["fix_checks_attempt"]
+    assert [limit.count for limit in FIRST_PASS[RoadmapJob.FIX_CONFLICT]] == [
+        "fix_conflict_attempt"
+    ]
+    assert is_first_pass(RoadmapJob.FIX_CHECKS, "repaired", {"attempt": 3, "fix_checks_attempt": 1})
+    assert not is_first_pass(
+        RoadmapJob.FIX_CHECKS, "repaired", {"attempt": 1, "fix_checks_attempt": 2}
+    )
+    assert is_first_pass(
+        RoadmapJob.FIX_CONFLICT, "resolved", {"attempt": 3, "fix_conflict_attempt": 1}
+    )
+    assert not is_first_pass(
+        RoadmapJob.FIX_CONFLICT, "resolved", {"attempt": 1, "fix_conflict_attempt": 2}
+    )
+    block = render_job_results_block()
+    assert "fix_checks_attempt" in block
+    assert "fix_conflict_attempt" in block

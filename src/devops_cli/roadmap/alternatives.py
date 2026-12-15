@@ -2277,11 +2277,15 @@ class AlternativesWriter:
         none, and adds 1 to `devops_cli_brain_references_total` with the result `linked` for each
         link. Any other check leaves the key as it is (#4672). The same write records the brain
         entries that the digest of the check used (`_brain_used_mark`, #4682)."""
-        from devops_cli.roadmap.checkout import CheckoutJob, check_out, write_check_in_end
+        from devops_cli.roadmap.checkout import (
+            CheckoutJob,
+            check_out_with_attempt,
+            write_check_in_end,
+        )
 
         number = outcome.item.number
         if isinstance(outcome, CheckFailure):
-            unit = check_out(
+            unit, attempt = check_out_with_attempt(
                 self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
             )
             failure_marks: dict[str, str | None] = {
@@ -2297,11 +2301,11 @@ class AlternativesWriter:
                 result="failed",
                 marks=failure_marks,
             )
-            self._log(outcome)
+            self._log(outcome, attempt=attempt)
             return
         if not _unchanged_since_read(self._store, outcome):
             return
-        unit = check_out(
+        unit, attempt = check_out_with_attempt(
             self._store, number, CheckoutJob.ALTERNATIVES, repo=self._repo, item=outcome.item
         )
         posts = _posts_comment(outcome)
@@ -2368,14 +2372,16 @@ class AlternativesWriter:
             {"verdict": outcome.verdict.value},
         )
         self.written += 1
-        self._log(outcome)
+        self._log(outcome, attempt=attempt)
 
-    def _log(self, outcome: Check | CheckFailure) -> None:
+    def _log(self, outcome: Check | CheckFailure, *, attempt: int | None = None) -> None:
         """Log the result line of one item: the verdict of a check, or `refused` for a reply that
         the job refused and `failed` for another failure, with the code of the error as the
         reason. The reason of a check is its skip class, or `none`. `searches` counts the searches
         that a provider answered and `returns` the replies sent back to the model, for a failure
         too (#6346). `references` counts the links that the reference step verified (#4672)."""
+        from devops_cli.roadmap.checkout import attempt_count
+
         names: dict[str, str] = {}
         if isinstance(outcome, CheckFailure):
             refused = (
@@ -2404,13 +2410,19 @@ class AlternativesWriter:
         if isinstance(outcome, Check) and outcome.adr_conflict is not None:
             names["adr_conflict"] = f"{outcome.adr_conflict.adr:04d}"
         tool_map = {run_idx: dict(pairs) for run_idx, pairs in outcome.tool_calls} or None
+        counts = {
+            **attempt_count(attempt),
+            "searches": searches,
+            "returns": returns,
+            "references": references,
+        }
         log_job_result(
             RoadmapJob.ALTERNATIVES,
             self._repo,
             outcome.item.number,
             result,
             failure=failure,
-            counts={"searches": searches, "returns": returns, "references": references},
+            counts=counts,
             names=names,
             tool_counts_by_run=tool_map,
         )

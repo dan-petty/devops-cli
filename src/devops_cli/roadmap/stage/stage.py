@@ -802,6 +802,7 @@ class StageAttempt:
     model_calls: int | None = None
     tokens: int = 0
     seconds: int = 0
+    attempt: int | None = None
     effort: str | None = None
     engine: str | None = None
     # The usage that the spend ledger tallied for the agent run, with the names of the result line
@@ -820,6 +821,9 @@ class StageAttempt:
     def counts(self) -> dict[str, int]:
         """The counts of the result line, in its order, with no `plan_calls` or `model_calls` when
         it is None."""
+        attempt_entry = (
+            {"attempt": self.attempt} if self.attempt is not None and self.attempt > 0 else {}
+        )
         plan_calls = {} if self.plan_calls is None else {"plan_calls": self.plan_calls}
         model_calls = {} if self.model_calls is None else {"model_calls": self.model_calls}
         usage = {
@@ -828,6 +832,7 @@ class StageAttempt:
             if (value := getattr(self, key)) is not None
         }
         return {
+            **attempt_entry,
             **plan_calls,
             **model_calls,
             "tokens": self.tokens,
@@ -2214,11 +2219,16 @@ def emit_stage_results(
 
 
 def log_stage_attempts(
-    plan: StagePlan, applied: StageApplied, repo: str = "", unit: str | None = None
+    plan: StagePlan,
+    applied: StageApplied,
+    repo: str = "",
+    unit: str | None = None,
+    *,
+    attempt: int | None = None,
 ) -> None:
     """Log the result line of each item that the run tried, all but the skipped ones (#4845). With
     `unit`, each line names the Job that ran the attempts (#6260)."""
-    _log_attempts(plan, applied, stage_results(plan, applied), repo, unit)
+    _log_attempts(plan, applied, stage_results(plan, applied), repo, unit, attempt=attempt)
 
 
 def _log_attempts(
@@ -2227,12 +2237,14 @@ def _log_attempts(
     results: Mapping[int, StageResult],
     repo: str,
     unit: str | None = None,
+    *,
+    attempt: int | None = None,
 ) -> None:
     """Log the result line of each item that the round tried, by item number. The class
     is the class of the failure of the item; an item staged with an open finding has a defect of
     its plan (#3264)."""
     classes = {failure.number: failure.failure_class for failure in (*plan.failed, *applied.failed)}
-    attempts = {attempt.number: attempt for attempt in plan.attempts}
+    attempts = {entry.number: entry for entry in plan.attempts}
     pulls = dict(applied.pulls)
     efforts = _plan_efforts(plan, applied)
     for number, result in sorted(results.items()):
@@ -2241,8 +2253,10 @@ def _log_attempts(
         failure = classes.get(number)
         if failure is None and result is StageResult.FAILED:
             failure = FailureClass.PLAN_DEFECT
-        attempt = attempts.get(number, StageAttempt(number))
-        counts = dict(attempt.counts())
+        attempt_obj = attempts.get(number, StageAttempt(number))
+        counts = dict(attempt_obj.counts())
+        if attempt is not None and attempt > 0 and "attempt" not in counts:
+            counts = {"attempt": attempt, **counts}
         if result is StageResult.STAGED and number in pulls:
             counts["plan"] = pulls[number]
         log_job_result(
@@ -2252,17 +2266,18 @@ def _log_attempts(
             result.value,
             failure=failure,
             counts=counts,
-            names=attempt.names() or None,
-            effort=attempt.effort if attempt.effort is not None else efforts.get(number),
-            engine=attempt.engine,
+            names=attempt_obj.names() or None,
+            effort=attempt_obj.effort if attempt_obj.effort is not None else efforts.get(number),
+            engine=attempt_obj.engine,
             unit=unit,
         )
         _maybe_evaluate_stage_attempt(
             repo=repo,
             number=number,
             success=result is StageResult.STAGED,
-            attempt_data=attempt,
+            attempt_data=attempt_obj,
             context_tokens=counts.get("context_before"),
+            attempt=counts.get("attempt"),
         )
 
 
@@ -2273,6 +2288,7 @@ def _maybe_evaluate_stage_attempt(
     success: bool,
     attempt_data: StageAttempt,
     context_tokens: int | None,
+    attempt: int | None = None,
 ) -> None:
     """Run optional post-attempt evaluation for a stage attempt when configured (#5525)."""
     from devops_cli.config.defaults import EvaluateMode
@@ -2300,7 +2316,7 @@ def _maybe_evaluate_stage_attempt(
         job=RoadmapJob.STAGE,
         repo=repo,
         item=number,
-        attempt=1,
+        attempt=attempt or 1,
         success=success,
         mode=stage_cfg.evaluate,
         sample_share=stage_cfg.evaluate_sample,

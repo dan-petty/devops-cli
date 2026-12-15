@@ -81,6 +81,7 @@ from devops_cli.core.process import acts_as_github_app
 from devops_cli.exceptions import DevOpsCLIError, RoadmapStageError
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.attempt_kill import AttemptKill
+from devops_cli.roadmap.checkout import CheckoutJob, attempt_count, current_attempt
 from devops_cli.roadmap.claim import service_release
 from devops_cli.roadmap.failure import (
     ACTION_BY_CLASS,
@@ -89,7 +90,7 @@ from devops_cli.roadmap.failure import (
     StepName,
     failure_class_of,
 )
-from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result
+from devops_cli.roadmap.job_result import SUCCESS_RESULTS, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.return_item import apply_return, plan_return
 from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.shared_state import RequestWindows
@@ -154,11 +155,12 @@ class JobCheckIn(BaseModel):
 
 @dataclass(frozen=True)
 class CheckedIn:
-    """What a check-in wrote: the result of the Job, and the class of the failure that its end
-    counts as, or None for an end that is no failure."""
+    """What a check-in wrote: the result of the Job, the class of the failure that its end
+    counts as (or None for an end that is no failure), and the checked-out attempt count."""
 
     result: str
     failure: FailureClass | None = None
+    attempt: int | None = None
 
 
 @dataclass(frozen=True)
@@ -243,6 +245,7 @@ def check_in(
     item = store.item(number, fresh=True)
     if item is None or item.job_record.get(StageRecordKey.JOB) != job:
         return None
+    attempt_n = current_attempt(item, CheckoutJob.STAGE)
     if item.job_record.get(StageRecordKey.PR) and (
         failure is not None
         or result in {StageJobEnd.EVICTED.value, "gone", "evicted", "oom", "failed", "deadline"}
@@ -256,8 +259,10 @@ def check_in(
         **(marks or {}),
     }
     if failure is None:
+        if result in SUCCESS_RESULTS[RoadmapJob.STAGE] or result == StageJobEnd.SUCCEEDED.value:
+            written[StageRecordKey.ATTEMPTS] = "0"
         service_release(store, number, written)
-        return CheckedIn(result)
+        return CheckedIn(result, attempt=attempt_n)
     written |= {
         StageRecordKey.FAILED_AT: now.isoformat(),
         StageRecordKey.FAILED_ERROR: result,
@@ -292,12 +297,13 @@ def check_in(
             number,
             StageResult.FAILED.value,
             failure=failure,
+            counts=attempt_count(attempt_n) or None,
             effort=item_effort(item),
             engine=resolved_engine,
             unit=job,
         )
-        _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts)
-    return CheckedIn(result, failure)
+        _maybe_evaluate_stage_failure(repo=repo, item=number, facts=facts, attempt=attempt_n)
+    return CheckedIn(result, failure, attempt=attempt_n)
 
 
 def _return_for_split(
@@ -419,7 +425,12 @@ def stage_error_end(
     """Handle a project error during planning: log its result line and return an evicted run if
     the class is retryable, else re-raise."""
     failure = failure_class_of(exc)
-    if not known or known_job(store, item, job):
+    held = store.item(item, fresh=True) if known else None
+    still_known = (
+        held is not None and job is not None and held.job_record.get(StageRecordKey.JOB) == job
+    )
+    if not known or still_known:
+        attempt_n = current_attempt(held, CheckoutJob.STAGE) if still_known else None
         stage_cfg = load_settings().roadmap.stage
         log_job_result(
             RoadmapJob.STAGE,
@@ -427,7 +438,8 @@ def stage_error_end(
             item,
             StageResult.FAILED.value,
             failure=failure,
-            effort=item_effort(store.item(item)),
+            counts=attempt_count(attempt_n) or None,
+            effort=item_effort(held if held is not None else store.item(item)),
             engine=select_stage_engine(
                 item,
                 job,
@@ -436,13 +448,19 @@ def stage_error_end(
             ).value,
             unit=job,
         )
-        _maybe_evaluate_stage_failure(repo=repo, item=item)
+        _maybe_evaluate_stage_failure(repo=repo, item=item, attempt=attempt_n)
     if _retries(failure):
         return StageJobRun(StageJobExit.EVICTED, StageResult.FAILED.value, windows)
     raise
 
 
-def _maybe_evaluate_stage_failure(*, repo: str, item: int, facts: RunFacts | None = None) -> None:
+def _maybe_evaluate_stage_failure(
+    *,
+    repo: str,
+    item: int,
+    facts: RunFacts | None = None,
+    attempt: int | None = None,
+) -> None:
     """Run optional post-attempt evaluation when a stage job logs a direct failure (#5525)."""
     from devops_cli.config.defaults import EvaluateMode
     from devops_cli.config.settings import load_settings
@@ -455,7 +473,7 @@ def _maybe_evaluate_stage_failure(*, repo: str, item: int, facts: RunFacts | Non
         job=RoadmapJob.STAGE,
         repo=repo,
         item=item,
-        attempt=1,
+        attempt=attempt or 1,
         success=False,
         mode=stage_cfg.evaluate,
         sample_share=stage_cfg.evaluate_sample,
@@ -483,13 +501,19 @@ def finish_stage_job(
     result = stage_results(plan, applied).get(item, StageResult.SKIPPED)
     failure_class = _attempt_failure(plan, applied, item)
     if _retries(failure_class):
-        if not known or known_job(store, item, job):
-            log_stage_attempts(plan, applied, repo=repo, unit=job)
+        held = store.item(item, fresh=True) if known else None
+        still_known = (
+            held is not None and job is not None and held.job_record.get(StageRecordKey.JOB) == job
+        )
+        if not known or still_known:
+            attempt_n = current_attempt(held, CheckoutJob.STAGE) if still_known else None
+            log_stage_attempts(plan, applied, repo=repo, unit=job, attempt=attempt_n)
         return StageJobRun(StageJobExit.EVICTED, result.value, windows, plan=plan, applied=applied)
     at = now or datetime.now(UTC)
     written = check_in(store, item, repo=repo, job=job, result=result.value, now=at)
     if written is not None or not known:
-        log_stage_attempts(plan, applied, repo=repo, unit=job)
+        attempt_n = written.attempt if written is not None else None
+        log_stage_attempts(plan, applied, repo=repo, unit=job, attempt=attempt_n)
     exit_code = StageJobExit.FAILURE if result in _FAILED else StageJobExit.RESULT
     return StageJobRun(exit_code, result.value, windows, plan=plan, applied=applied)
 

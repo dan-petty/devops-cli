@@ -49,16 +49,17 @@ def test_each_candidate_logs_one_line_with_its_result_and_the_class_of_a_failed_
             "class": failure,
             "infra": infra,
             "first_pass": first_pass,
+            **extra,
             "fallbacks": "0",
             "tokens": "0",
             "pipeline": "1",
             "unit": "-",
         }
-        for number, result, success, failure, infra, first_pass in (
-            (placed, "placed", "true", "none", "false", "true"),
-            (duplicate, "duplicate", "true", "none", "false", "true"),
-            (skipped, "skipped", "false", "none", "false", "false"),
-            (failing, "failed", "false", "ci_infra", "true", "false"),
+        for number, result, success, failure, infra, first_pass, extra in (
+            (placed, "placed", "true", "none", "false", "true", {"attempt": "1"}),
+            (duplicate, "duplicate", "true", "none", "false", "true", {"attempt": "1"}),
+            (skipped, "skipped", "false", "none", "false", "false", {}),
+            (failing, "failed", "false", "ci_infra", "true", "false", {"attempt": "1"}),
         )
     ]
 

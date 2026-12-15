@@ -115,6 +115,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobState, PodEnd
 from devops_cli.lang import ERRORS, MESSAGES
+from devops_cli.roadmap.checkout import CheckoutJob, attempt_count, current_attempt, next_attempt
 from devops_cli.roadmap.claim import claimed_by, service_claim, service_release
 from devops_cli.roadmap.error_budget import (
     ERROR_BUDGET_READ_ERRORS,
@@ -144,7 +145,13 @@ from devops_cli.roadmap.job_launcher import (
     model_slots,
     refusal_noted,
 )
-from devops_cli.roadmap.job_result import RoadmapJob, item_effort, log_job_result, stop_names
+from devops_cli.roadmap.job_result import (
+    SUCCESS_RESULTS,
+    RoadmapJob,
+    item_effort,
+    log_job_result,
+    stop_names,
+)
 from devops_cli.roadmap.plan_read import tasks_at, tree_files
 from devops_cli.roadmap.planned import PlannedChanges, read_planned_changes
 from devops_cli.roadmap.round_log import log_implement_attempt
@@ -455,18 +462,14 @@ def _report(
                 },
             ),
         )
+    attempt_n = current_attempt(item, CheckoutJob.IMPLEMENT)
     spend = _spend_tokens(item)
     counted = _counted_tokens(item)
     # The spend is the sum of all Jobs, so only the part after the count is new. A spend below the
     # count means the record started again: the whole spend is new (#4200).
     new_tokens = spend - counted if spend >= counted else spend
     result = _attempt_result(item)
-    marks: dict[ImplementRecordKey, str | None] = {ImplementRecordKey.JOB_STATE: state}
-    if spend > 0:
-        marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)
-    left_out = _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value
-    if not left_out and _record(item, ImplementRecordKey.SKIPS) is not None:
-        marks[ImplementRecordKey.SKIPS] = None
+    marks = _release_marks(item, state, result, spend)
     service_release(store, item.number, marks)
     if stops and failure is not None:
         item = _fresh(store, item.number, repo=repo)
@@ -485,6 +488,11 @@ def _report(
         else:
             failure = _failure_of(item, log, pod=pod, stops=False, stalled=stalled, failed=failed)
             result = _attempt_result(item)
+            if (
+                result in SUCCESS_RESULTS[RoadmapJob.IMPLEMENT]
+                and ImplementRecordKey.ATTEMPTS not in marks
+            ):
+                store.set_marks(item, {ImplementRecordKey.ATTEMPTS: "0"})
     _emit_implement_metrics(repo, item, _outcome(state, failure), failure, new_tokens)
     log_implement_attempt(
         repo,
@@ -495,7 +503,37 @@ def _report(
         tokens=new_tokens,
         digest=digest,
     )
+    _report_result_line(repo, item, name, ended, result, failure, new_tokens, attempt_n)
+
+
+def _release_marks(
+    item: Item, state: str, result: str, spend: int
+) -> dict[ImplementRecordKey, str | None]:
+    """Build the marks written by `service_release` at the end of an implement Job."""
+    marks: dict[ImplementRecordKey, str | None] = {ImplementRecordKey.JOB_STATE: state}
+    if result in SUCCESS_RESULTS[RoadmapJob.IMPLEMENT]:
+        marks[ImplementRecordKey.ATTEMPTS] = "0"
+    if spend > 0:
+        marks[ImplementRecordKey.SPEND_COUNTED] = str(spend)
+    left_out = _record(item, ImplementRecordKey.RESULT) == ImplementResult.SKIPPED.value
+    if not left_out and _record(item, ImplementRecordKey.SKIPS) is not None:
+        marks[ImplementRecordKey.SKIPS] = None
+    return marks
+
+
+def _report_result_line(
+    repo: str,
+    item: Item,
+    name: str,
+    ended: ClusterJob | None,
+    result: str,
+    failure: FailureClass | None,
+    new_tokens: int,
+    attempt_n: int | None,
+) -> None:
+    """Log the `roadmap job result:` line for a reported implement Job."""
     counts = {
+        **attempt_count(attempt_n),
         "repair_rounds": _repair_rounds(item),
         "tokens": new_tokens,
         "seconds": _seconds(ended),
@@ -679,8 +717,11 @@ def _create(
     ref = RepoRef(repo)
     number = target.item.number
     name = runner_job_name(ref, number)
+    prior_attempts = target.item.job_record.get(ImplementRecordKey.ATTEMPTS)
+    attempt = next_attempt(target.item, CheckoutJob.IMPLEMENT)
     marks: dict[ImplementRecordKey, str | None] = {
         ImplementRecordKey.JOB: name,
+        ImplementRecordKey.ATTEMPTS: str(attempt),
         ImplementRecordKey.JOB_DIGEST: None,
         ImplementRecordKey.JOB_STATE: None,
         ImplementRecordKey.RESULT: None,
@@ -690,7 +731,11 @@ def _create(
     if not service_claim(store, number, marks):
         return None
     if is_service_poll_paused():
-        service_release(store, number, {ImplementRecordKey.JOB: None})
+        service_release(
+            store,
+            number,
+            {ImplementRecordKey.JOB: None, ImplementRecordKey.ATTEMPTS: prior_attempts},
+        )
         raise ClusterJobError(
             "Service maintenance pause is active; refusing to create a new implement Workflow."
         )
@@ -706,7 +751,11 @@ def _create(
         with refusal_noted(ServiceRow.IMPLEMENT, ref):
             jobs.create_workflow(workflow)
     except ClusterJobError:
-        service_release(store, number, {ImplementRecordKey.JOB: None})
+        service_release(
+            store,
+            number,
+            {ImplementRecordKey.JOB: None, ImplementRecordKey.ATTEMPTS: prior_attempts},
+        )
         raise
     return name
 

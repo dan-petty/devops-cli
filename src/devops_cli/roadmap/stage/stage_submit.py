@@ -92,6 +92,7 @@ from devops_cli.k8s.cluster_job import (
 )
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapshot, JobState
 from devops_cli.lang import MESSAGES
+from devops_cli.roadmap.checkout import CheckoutJob, attempt_count, next_attempt
 from devops_cli.roadmap.claim import service_claim, service_release
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
 from devops_cli.roadmap.job_launcher import is_service_poll_paused, model_slots, refusal_noted
@@ -327,10 +328,12 @@ def _submit(
     item = target.item
     ref = RepoRef(repo)
     deadline = stage_deadline_at(now)
+    attempt = next_attempt(item, CheckoutJob.STAGE)
     marks = {
         StageRecordKey.JOB: name,
         StageRecordKey.JOB_AT: now.astimezone(UTC).isoformat(),
         StageRecordKey.JOB_DEADLINE: deadline.isoformat(),
+        StageRecordKey.ATTEMPTS: str(attempt),
     }
     if is_service_poll_paused():
         return None
@@ -360,6 +363,7 @@ def _submit(
             item.number,
             StageResult.FAILED.value,
             failure=FailureClass.REFUSED_TOOL,
+            counts=attempt_count(attempt),
             effort=item_effort(item),
             unit=name,
         )

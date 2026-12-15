@@ -46,6 +46,7 @@ READERS: Final[dict[str, tuple[str, ...]]] = {
     "implement.job_at": ("text", DOCUMENT, "Shared item check-out"),
     "implement.job_deadline": ("text", DOCUMENT, "Shared item check-out"),
     "implement.job_result": ("text", DOCUMENT, "Shared item check-out"),
+    "implement.attempts": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.job_state": ("code", f"{ROADMAP}/status_sync.py"),
     "implement.job_digest": ("code", f"{ROADMAP}/implement/implement_submit.py"),
     "implement.continuations": ("code", f"{ROADMAP}/stop_clear.py"),

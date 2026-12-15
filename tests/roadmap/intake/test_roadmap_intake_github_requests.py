@@ -134,7 +134,11 @@ def test_a_candidate_with_status_and_value_labels_gets_only_effort_and_priority(
     assert (
         [patch["labels"][-1] for patch in _patches(github, start) if "labels" in patch],
         github.labels(1),
-        {k: v for k, v in _record(github, 1).items() if not k.startswith("intake.job")},
+        {
+            k: v
+            for k, v in _record(github, 1).items()
+            if not k.startswith("intake.job") and k != "intake.attempts"
+        },
         split_record(github.body(1))[0],
     ) == (
         ["effort/low", "priority/p2-medium"],
@@ -181,7 +185,11 @@ def test_a_value_a_person_sets_between_the_plan_and_its_write_stays_and_the_next
         first.failed,
         second.placed,
         github.labels(1),
-        {k: v for k, v in _record(github, 1).items() if not k.startswith("intake.job")},
+        {
+            k: v
+            for k, v in _record(github, 1).items()
+            if not k.startswith("intake.job") and k != "intake.attempts"
+        },
         github.comments.get(1, []),
     ) == (
         (),

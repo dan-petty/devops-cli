@@ -23,6 +23,7 @@ def test_an_item_with_no_related_item_and_the_usual_fields_gets_no_reason_commen
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
             ("label_issue", None),
             ("label_issue", None),
             ("set_fields", "Status"),
@@ -33,6 +34,7 @@ def test_an_item_with_no_related_item_and_the_usual_fields_gets_no_reason_commen
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
         ],
     )
 

@@ -221,6 +221,7 @@ class RefineRecordKey(StrEnum):
     JOB_AT = "refine.job_at"
     JOB_DEADLINE = "refine.job_deadline"
     JOB_RESULT = "refine.job_result"
+    ATTEMPTS = "refine.attempts"
 
 
 class JudgeVerdict(StrEnum):
@@ -275,6 +276,7 @@ class AlternativesRecordKey(StrEnum):
     JOB_AT = "alternatives.job_at"
     JOB_DEADLINE = "alternatives.job_deadline"
     JOB_RESULT = "alternatives.job_result"
+    ATTEMPTS = "alternatives.attempts"
 
 
 class StageRecordKey(StrEnum):
@@ -331,6 +333,7 @@ class StageRecordKey(StrEnum):
     JOB_AT = "stage.job_at"
     JOB_DEADLINE = "stage.job_deadline"
     JOB_RESULT = "stage.job_result"
+    ATTEMPTS = "stage.attempts"
     EVICTIONS = "stage.evictions"
     SIZE = "stage.size"
 
@@ -342,6 +345,7 @@ STAGE_JOB_KEYS: Final[frozenset[StageRecordKey]] = frozenset(
         StageRecordKey.JOB_AT,
         StageRecordKey.JOB_DEADLINE,
         StageRecordKey.JOB_RESULT,
+        StageRecordKey.ATTEMPTS,
     }
 )
 # The keys of the plan of an item: a rejection of its plan clears them, and keeps the keys of the
@@ -498,6 +502,7 @@ class ImplementRecordKey(StrEnum):
     JOB_AT = "implement.job_at"
     JOB_DEADLINE = "implement.job_deadline"
     JOB_RESULT = "implement.job_result"
+    ATTEMPTS = "implement.attempts"
     JOB_STATE = "implement.job_state"
     JOB_DIGEST = "implement.job_digest"
     CONTINUATIONS = "implement.continuations"
@@ -533,6 +538,7 @@ class IntakeRecordKey(StrEnum):
     JOB_AT = "intake.job_at"
     JOB_DEADLINE = "intake.job_deadline"
     JOB_RESULT = "intake.job_result"
+    ATTEMPTS = "intake.attempts"
 
 
 class ConsolidateRecordKey(StrEnum):

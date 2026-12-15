@@ -212,10 +212,7 @@ class CountLimit:
 FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyType(
     {
         RoadmapJob.STAGE: (CountLimit("plan_calls", 1),),
-        RoadmapJob.IMPLEMENT: (
-            CountLimit("repair_rounds", 0),
-            CountLimit("extensions", 0),
-        ),
+        RoadmapJob.IMPLEMENT: (CountLimit("repair_rounds", 0),),
         RoadmapJob.REFINE: (CountLimit("tries", 1),),
         RoadmapJob.REFINE_JUDGE: (
             CountLimit("round", 1),
@@ -223,8 +220,8 @@ FIRST_PASS: Final[Mapping[RoadmapJob, tuple[CountLimit, ...]]] = MappingProxyTyp
         ),
         RoadmapJob.ALTERNATIVES: (CountLimit("returns", 0),),
         RoadmapJob.INTAKE: (CountLimit("fallbacks", 0),),
-        RoadmapJob.FIX_CHECKS: (CountLimit("attempt", 1),),
-        RoadmapJob.FIX_CONFLICT: (CountLimit("attempt", 1),),
+        RoadmapJob.FIX_CHECKS: (CountLimit("fix_checks_attempt", 1),),
+        RoadmapJob.FIX_CONFLICT: (CountLimit("fix_conflict_attempt", 1),),
         RoadmapJob.JEV: (CountLimit("retries", 0),),
         RoadmapJob.CODE_REVIEW: (CountLimit("chunk_retries", 0), CountLimit("fallbacks", 0)),
         RoadmapJob.INFRA_APPLY: (CountLimit("retries", 0),),
@@ -698,7 +695,8 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         source="Each item tried by a stage Job or round; check-in writer or recovered failed end.",
         results="`staged`, `needs_split`, `failed`, `degenerate`",
         counts_and_names=(
-            "`plan_calls`, `model_calls`, `tokens`, `seconds`, `plan` (pull number on `staged`). "
+            "`attempt` (when checked out), `plan_calls`, `model_calls`, `tokens`, `seconds`, "
+            "`plan` (pull number on `staged`). "
             "`model_calls` is the count of the model requests of the agent run, and an attempt "
             "with no such count leaves it out (#8205). A request that fails before any output is "
             "not counted, as the spend ledger does not count it. The agent run of the three-container Job "
@@ -715,7 +713,8 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         source="Each runner Job reported by the implement row (or `watch` stop on stale drafts).",
         results="`drafted`, `yielded`, `stopped`",
         counts_and_names=(
-            "`repair_rounds`, `extensions`, `tokens`, `seconds`, `pull` (`row=watch` on stop). "
+            "`attempt` (when checked out), `repair_rounds`, `tokens`, `seconds`, `pull` "
+            "(`row=watch` on stop). "
             "A `stopped` line names `step` (the key of the step, such as `pull_request`) and "
             "`error` (the class name of the error), or `none` for a stop that the runner did not "
             "record (#9275). When the runner counted the cost of the run, the line also holds "
@@ -727,7 +726,7 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.REFINE,
         source="Each item processed by a refine round (first key refusal logs `error` and stops).",
         results="Next step of the item or `error`",
-        counts_and_names="`tries`; `failed_<n>` for failed form/gate checks on job failure",
+        counts_and_names="`attempt` (when checked out), `tries`; `failed_<n>` for failed form/gate checks on job failure",
     ),
     JobResultContract(
         job=RoadmapJob.REFINE_JUDGE,
@@ -743,20 +742,20 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.ALTERNATIVES,
         source="Each written check or failed alternatives check.",
         results="Verdict, `refused`, or `failed`",
-        counts_and_names="`searches`, `returns`, `reason`",
+        counts_and_names="`attempt` (when checked out), `searches`, `returns`, `reason`",
     ),
     JobResultContract(
         job=RoadmapJob.INTAKE,
         source="Each candidate written by an intake round.",
         results="`placed`, `duplicate`, `skipped`, `failed`",
-        counts_and_names="`fallbacks`",
+        counts_and_names="`attempt` (when checked out), `fallbacks`",
     ),
     JobResultContract(
         job=RoadmapJob.FIX_CHECKS,
         source="Each finished fix-checks Job reported by the watch row.",
         results="`repaired`, `rebased`, `ready`, `stopped`, `skipped`, `wait`, `failed`, `none`, `error`, `deadline`",
         counts_and_names=(
-            "`attempt`, `seconds`, `end` (the reason of the condition of the Job, or its state). "
+            "`attempt`, `fix_checks_attempt`, `seconds`, `end` (the reason of the condition of the Job, or its state). "
             "The class of a failure is the key `class` of the result line of the step: "
             "`provider` for an agent run that a model call error ended, `limit_reached` for an "
             "agent run that used its limit, `conflict` for a rebase that stopped on a conflict "
@@ -770,7 +769,7 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         job=RoadmapJob.FIX_CONFLICT,
         source="Each finished fix-conflict Job reported by the watch row.",
         results="`resolved`, `no_conflict`, `refused`, `stopped`, `failed`, `none`, `error`, `deadline`",
-        counts_and_names="`attempt`, `seconds`, `end`",
+        counts_and_names="`attempt`, `fix_conflict_attempt`, `seconds`, `end`",
     ),
     JobResultContract(
         job=RoadmapJob.RETITLE,
