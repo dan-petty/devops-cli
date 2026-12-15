@@ -190,6 +190,10 @@ class ConfigErrorMessages:
     not_yaml_save: str = "Cannot save the settings"
     not_yaml_location: str = " at line {line}, column {column}"
     not_mapping: str = "Cannot load the settings: {path} does not hold a mapping of keys to values."
+    override_row_mode: str = (
+        "The override file {path} cannot set the row mode {key}: the merge of a person in "
+        "the product base sets a row mode (ADR 0048)."
+    )
     file_value_error: str = "Config file {path} cannot set {key}: {location}: {reason}"
 
 

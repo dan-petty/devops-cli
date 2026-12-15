@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
+import yaml
+from pydantic import BaseModel
 
 from devops_cli.config.constants import CONST_CONFIG_PATH
-from devops_cli.config.defaults import DEFAULT_RAG_EMBEDDING_MODEL
+from devops_cli.config.defaults import DEFAULT_RAG_EMBEDDING_MODEL, RowMode
 from devops_cli.config.settings import Settings, load_settings, reset_settings_cache
 from devops_cli.exceptions import ConfigurationError
 from devops_cli.security.secrets import VaultProvider, build_default_resolver, build_secret_registry
@@ -205,6 +208,94 @@ def test_an_override_file_merges_over_project_and_global_and_preserves_nested_de
         loaded.roadmap.implement.request_timeout_seconds,
         loaded.roadmap.implement.repair_rounds,
     ) == ("override-model", 1200.0, 5)
+
+
+def _nested_mapping(key: str, value: Any) -> dict[str, Any]:
+    parts = key.split(".")
+    node: dict[str, Any] = {parts[-1]: value}
+    for part in reversed(parts[:-1]):
+        node = {part: node}
+    return node
+
+
+def _settings_row_mode_keys() -> tuple[str, ...]:
+    row_mode_args = typing.get_args(RowMode)
+    keys: list[str] = []
+
+    def _walk(model: type[BaseModel], prefix: str = "") -> None:
+        for name, field_info in model.model_fields.items():
+            dotted = f"{prefix}.{name}" if prefix else name
+            annotation = field_info.annotation
+            if (
+                typing.get_origin(annotation) is Literal
+                and typing.get_args(annotation) == row_mode_args
+            ):
+                keys.append(dotted)
+            elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
+                _walk(annotation, dotted)
+
+    _walk(Settings)
+    return tuple(sorted(keys))
+
+
+def test_an_override_file_that_sets_a_row_mode_stops_the_load_and_names_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    tmp_path: Path,
+) -> None:
+    """`DEVOPS_CLI_CONFIG_OVERRIDE` cannot set a row mode and names both key and file (#9684)."""
+    config()
+    override = tmp_path / "overrides.yaml"
+    override.write_text(yaml.safe_dump({"roadmap": {"brain": {"mode": "on"}}}), encoding="utf-8")
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", str(override))
+    reset_settings_cache()
+
+    with pytest.raises(ConfigurationError) as refused:
+        load_settings()
+
+    assert refused.value.key == "roadmap.brain.mode"
+    assert str(override) in str(refused.value)
+
+
+def test_the_settings_row_mode_keys_hold_the_known_keys() -> None:
+    """The dynamic `RowMode` walker finds known row mode settings without hardcoding a count."""
+    keys = _settings_row_mode_keys()
+    assert "roadmap.brain.mode" in keys
+    assert "roadmap.alternatives.references" in keys
+    assert "roadmap.fix_conflict.tier1_mode" in keys
+
+
+@pytest.mark.parametrize("key", _settings_row_mode_keys())
+def test_an_override_file_that_sets_each_row_mode_stops_the_load(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+    tmp_path: Path,
+    key: str,
+) -> None:
+    """Every `RowMode` key in `Settings` is refused when present in the override file (#9684)."""
+    config()
+    override = tmp_path / "overrides.yaml"
+    override.write_text(yaml.safe_dump(_nested_mapping(key, "on")), encoding="utf-8")
+    monkeypatch.setenv("DEVOPS_CLI_CONFIG_OVERRIDE", str(override))
+    reset_settings_cache()
+
+    with pytest.raises(ConfigurationError) as refused:
+        load_settings()
+
+    assert refused.value.key == key
+    assert str(override) in str(refused.value)
+
+
+def test_a_project_file_keeps_a_row_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    config: Callable[..., Path],
+) -> None:
+    """Row mode keys stay accepted in the project config file (#9684)."""
+    monkeypatch.delenv("DEVOPS_CLI_ROADMAP_BRAIN_MODE", raising=False)
+    config(roadmap={"brain": {"mode": "on"}})
+    reset_settings_cache()
+
+    assert load_settings().roadmap.brain.mode == "on"
 
 
 def test_an_override_owner_map_adds_its_one_owner_to_an_empty_base_map(

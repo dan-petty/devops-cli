@@ -3563,12 +3563,40 @@ def _config_layers() -> ConfigLayers:
     return layers
 
 
+def _row_mode_keys(model: type[BaseModel], prefix: str = "") -> Iterator[str]:
+    """Yield dotted setting keys of every `RowMode` field reachable from `model` (#9684)."""
+    row_mode_args = typing.get_args(RowMode)
+    for name, field_info in model.model_fields.items():
+        dotted = f"{prefix}.{name}" if prefix else name
+        annotation = field_info.annotation
+        if (
+            typing.get_origin(annotation) is Literal
+            and typing.get_args(annotation) == row_mode_args
+        ):
+            yield dotted
+        elif isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            yield from _row_mode_keys(annotation, dotted)
+
+
+def _refuse_row_mode_in_override(layers: ConfigLayers) -> None:
+    """Refuse any `RowMode` setting declared in `DEVOPS_CLI_CONFIG_OVERRIDE` (ADR 0048, #9684)."""
+    if not layers.override:
+        return
+    for key in _row_mode_keys(Settings):
+        if _holds(layers.override, tuple(key.split("."))):
+            raise ConfigurationError(
+                ERRORS.config.override_row_mode.format(path=layers.override_path, key=key),
+                key=key,
+            )
+
+
 def setting_sources(layers: ConfigLayers) -> tuple[PydanticBaseSettingsSource, ...]:
     """The order in which every setting resolves, the first source that holds it winning: its
     variable, the override file, the project config file, then the global config file. A setting
     that no source holds keeps the default of its field. A credential resolves in its own chain,
     which `security.secrets.build_default_resolver` declares: the keyring, Vault, its variable,
     then the config file."""
+    _refuse_row_mode_in_override(layers)
     return (
         SettingVariables(Settings),
         MappingSource(Settings, layers.override),
