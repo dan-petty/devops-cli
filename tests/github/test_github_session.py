@@ -736,6 +736,22 @@ def test_a_listing_of_exactly_the_page_cap_reads_every_page(
     assert (items, len(github_api.sent)) == ([{"id": 1}, {"id": 2}], 2)
 
 
+def test_default_page_cap_covers_repositories_above_ten_thousand_items(
+    github_api: GitHubApiFake,
+) -> None:
+    """Default `paginate()` completes a 105-page listing (>10,000 items) without hitting the page
+    cap (#10165)."""
+    total_pages = 105
+    urls = [_ISSUES, *(f"{_ISSUES}&page={n}" for n in range(2, total_pages + 1))]
+    for idx, url in enumerate(urls):
+        nxt = urls[idx + 1] if idx + 1 < len(urls) else None
+        github_api.route("GET", url, _page([{"id": idx + 1}], None, next_url=nxt))
+
+    items = list(get_github_session().paginate(_ISSUES))
+
+    assert (len(items), len(github_api.sent)) == (total_pages, total_pages)
+
+
 @pytest.mark.parametrize("iterable_key", [None, "workflow_runs"])
 def test_linked_pages_yield_each_page_as_github_sent_it(
     github_api: GitHubApiFake, iterable_key: str | None
