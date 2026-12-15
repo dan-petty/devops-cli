@@ -134,7 +134,7 @@ DEFAULT_AI_IMPLEMENT_CONTEXT_WINDOW: int = 128000
 # starts on DeepSeek through the gateway (owner rule of 2026-11-16) until its grade holds 80%. The
 # window is the smallest that an fp8 provider of that gateway group offers. The ConfigMap of a
 # release before this task cannot hold the key, so the code holds the model.
-DEFAULT_AI_REVIEW_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1017"
+DEFAULT_AI_REVIEW_MODEL: str = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_AI_REVIEW_CONTEXT_WINDOW: int = 256000
 DEFAULT_OLLAMA_MAX_PARALLEL: int = 2
 DEFAULT_OLLAMA_SLOT_TIMEOUT_SECONDS: float = 900.0

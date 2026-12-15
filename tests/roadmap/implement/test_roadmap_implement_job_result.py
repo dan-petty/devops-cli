@@ -320,8 +320,8 @@ def test_implement_job_result_logs_model_route_and_input_token_percentiles(
     tools_payload = ToolStats(
         calls=5,
         errors=0,
-        model="deepseek-v4.1-flash-1017",
-        route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+        model="deepseek-v4.1-flash-1214",
+        route="openrouter/deepseek/deepseek-v4.1-flash-1214",
         models=2,
         input_tokens_p50=3000,
         input_tokens_max=8000,
@@ -354,8 +354,8 @@ def test_implement_job_result_logs_model_route_and_input_token_percentiles(
         line["input_tokens_max"],
         line["cost_usd_micros"],
     ) == (
-        "deepseek-v4.1-flash-1017",
-        "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
+        "openrouter/deepseek/deepseek-v4.1-flash-1214",
         "2",
         "3000",
         "8000",

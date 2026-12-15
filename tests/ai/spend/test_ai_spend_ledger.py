@@ -192,7 +192,7 @@ def test_track_request_spend_request_type_labels_the_three_counters(
     monkeypatch.setattr("devops_cli.telemetry.instruments.emit", record)
     track_request_spend(
         provider="gateway",
-        model="deepseek-v4.1-flash-1017",
+        model="deepseek-v4.1-flash-1214",
         server="example.com:4000",
         prompt_tokens=10,
         completion_tokens=5,
@@ -224,7 +224,7 @@ def test_track_request_spend_gives_the_job_result_prompt_and_completion_tokens(
 
     track_request_spend(
         provider="gateway",
-        model="deepseek-v4.1-flash-1017",
+        model="deepseek-v4.1-flash-1214",
         server="example.com:4000",
         prompt_tokens=5,
         completion_tokens=10,
@@ -1508,7 +1508,7 @@ def test_spend_ledger_period_report_validation_and_defaults(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     ("served_by", "served_model", "expected_backend"),
     [
-        (None, "openrouter/deepseek/deepseek-v4.1-flash-1017:floor", "openrouter"),
+        (None, "openrouter/deepseek/deepseek-v4.1-flash-1214:floor", "openrouter"),
         (None, "anthropic/claude-sonnet-5-5", "anthropic"),
         (
             "http://ollama-48gib-fast.ollama.svc.cluster.local:11434",
@@ -1538,7 +1538,7 @@ def test_hosted_gateway_call_sets_provider_backend_on_metric_and_ledger(
 
     rec = track_request_spend(
         provider="gateway",
-        model="deepseek-v4.1-flash-1017",
+        model="deepseek-v4.1-flash-1214",
         server="llm.example.com",
         served_by=served_by,
         served_model=served_model,
@@ -1571,9 +1571,9 @@ def test_spend_ledger_record_request_populates_backend_and_migrates_legacy_db(
     rec = ledger.record_request(
         provider="gateway",
         server="gateway.example.com:4000",
-        model="deepseek-v4.1-flash-1017",
+        model="deepseek-v4.1-flash-1214",
         served_by=None,
-        served_model="openrouter/deepseek/deepseek-v4.1-flash-1017:floor",
+        served_model="openrouter/deepseek/deepseek-v4.1-flash-1214:floor",
         prompt_tokens=100,
         completion_tokens=50,
         cost_usd=0.01,

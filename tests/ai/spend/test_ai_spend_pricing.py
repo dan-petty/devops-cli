@@ -825,12 +825,12 @@ def test_a_gateway_reply_that_names_a_deployment_model_and_no_backend_is_hosted(
     [
         pytest.param("llm.example.com:4000", "devops-coder", None, True, id="local-group"),
         pytest.param("llm.example.com:4000", "ollama:qwen3-coder:30b", None, True, id="ollama"),
-        pytest.param("localhost:4000", "deepseek-v4.1-flash-1017", None, False, id="hosted-group"),
+        pytest.param("localhost:4000", "deepseek-v4.1-flash-1214", None, False, id="hosted-group"),
         pytest.param("localhost:4000", "openai/gpt-4o", None, False, id="deployment-model"),
         pytest.param("llm.example.com:4000", None, "devops-coder", True, id="asked-local-group"),
         pytest.param(
             "llm.example.com:4000",
-            "deepseek-v4.1-flash-1017",
+            "deepseek-v4.1-flash-1214",
             "devops-coder",
             False,
             id="local-group-falls-back-to-hosted",
@@ -838,7 +838,7 @@ def test_a_gateway_reply_that_names_a_deployment_model_and_no_backend_is_hosted(
         pytest.param(
             "llm.example.com:4000",
             "devops-coder",
-            "deepseek-v4.1-flash-1017",
+            "deepseek-v4.1-flash-1214",
             True,
             id="hosted-group-falls-back-to-local",
         ),
@@ -949,7 +949,7 @@ def test_gateway_proxy_endpoint_in_served_by_is_not_treated_as_local_backend() -
             server=gw_server,
             provider="gateway",
             served_by=gw_cluster_url,
-            model="deepseek-v4.1-flash-1017",
+            model="deepseek-v4.1-flash-1214",
         )
         is False
     )
@@ -1026,8 +1026,8 @@ def test_gateway_server_detection_branches(config: Callable[..., Path]) -> None:
     # is_local when provider is None but server or served_by is a gateway
     gw_server = "llm-gateway.llm.svc.cluster.local:4000"
     gw_url = "http://llm-gateway.llm.svc.cluster.local:4000/v1"
-    assert is_local(server=gw_server, provider=None, model="deepseek-v4.1-flash-1017") is False
-    assert is_local(served_by=gw_url, provider=None, model="deepseek-v4.1-flash-1017") is False
+    assert is_local(server=gw_server, provider=None, model="deepseek-v4.1-flash-1214") is False
+    assert is_local(served_by=gw_url, provider=None, model="deepseek-v4.1-flash-1214") is False
     assert is_local(server=gw_server, provider=None, model="local/devops-chat") is True
     assert is_local(served_by="http://ollama-fast.ollama.svc.cluster.local:11434") is True
 

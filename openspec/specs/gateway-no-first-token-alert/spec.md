@@ -22,4 +22,4 @@ Defines Prometheus alerting rules and promtool unit tests for stalled or slow ti
 #### Scenario: Promtool cases verify incident stalls and healthy hour
 
 - **WHEN** evaluating `tests/fixtures/prometheus_rules/llm_gateway_tests.yaml` with `promtool test rules`
-- **THEN** incident cases fire `LlmGatewayNoFirstToken` and `LlmGatewayFirstTokenSlow` for `deepseek-v4.1-flash-1017` (`severity: warning`) while under-threshold and healthy cases fire nothing
+- **THEN** incident cases fire `LlmGatewayNoFirstToken` and `LlmGatewayFirstTokenSlow` for `deepseek-v4.1-flash-1214` (`severity: warning`) while under-threshold and healthy cases fire nothing

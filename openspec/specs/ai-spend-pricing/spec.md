@@ -156,8 +156,8 @@ A reply of the `gateway` provider that names a deployment model in the `x-litell
 `record_run_spend` SHALL store the model name of the replies of a run in `served_model` of the spend record, and SHALL add 1 per reply to `devops_cli_ai_model_answers_total` with the labels `asked`, `answered`, `served`, `fallback` and `row`. `fallback` SHALL be `true` when the answered model is neither the asked model nor the asked model under a provider prefix, and `false` otherwise. `served` is the deployment of "Answer counter keeps the group". A reply with no model name SHALL add no count.
 
 #### Scenario: Another model answers
-- **WHEN** a run of `claude-sonnet-5-5` ends with a reply that names `deepseek-v4.1-flash-1017`
-- **THEN** the record has `model` `claude-sonnet-5-5` and `served_model` `deepseek-v4.1-flash-1017`, and the count has `fallback` `true`
+- **WHEN** a run of `claude-sonnet-5-5` ends with a reply that names `deepseek-v4.1-flash-1214`
+- **THEN** the record has `model` `claude-sonnet-5-5` and `served_model` `deepseek-v4.1-flash-1214`, and the count has `fallback` `true`
 
 #### Scenario: The asked model answers under a provider prefix
 - **WHEN** a run of `qwen3-coder:30b` ends with a reply that names `ollama_chat/qwen3-coder:30b`
@@ -199,8 +199,8 @@ When a call through the gateway names no backend and no deployment model, and th
 - **THEN** the record is local, has no deployment model and a cost of $0
 
 #### Scenario: A reply that names another model
-- **WHEN** an agent run on `claude-sonnet-5-5` gets a reply that names `deepseek-v4.1-flash-1017`
-- **THEN** the record has the deployment model `deepseek-v4.1-flash-1017` and the pricing source `builtin:hosted_group_prices`
+- **WHEN** an agent run on `claude-sonnet-5-5` gets a reply that names `deepseek-v4.1-flash-1214`
+- **THEN** the record has the deployment model `deepseek-v4.1-flash-1214` and the pricing source `builtin:hosted_group_prices`
 
 ### Requirement: The setting ai.price_overrides prices a model
 The AI configuration SHALL hold the setting `ai.price_overrides`, a map of model name to a prompt price and a completion price in USD per million tokens, each a finite number of 0 or more. The default SHALL be an empty map. The pricing registry SHALL price a model from this setting when `pricing_overrides.json` in the data directory holds no price for it.
@@ -265,18 +265,18 @@ The warning that names a hosted model that neither genai-prices, a built-in pric
 The pricing registry SHALL price every group of `CONST_AI_GATEWAY_HOSTED_MODELS` with no setting and no price file. For a group that genai-prices does not price, the registry SHALL take the built-in price of the group, under its route name and its deployment model.
 
 #### Scenario: Each hosted group by both names
-- **WHEN** a reply of each hosted group names the route name, or the deployment model such as `openrouter/deepseek/deepseek-v4.1-flash-1017`, and no backend, and no setting and no file price the model
+- **WHEN** a reply of each hosted group names the route name, or the deployment model such as `openrouter/deepseek/deepseek-v4.1-flash-1214`, and no backend, and no setting and no file price the model
 - **THEN** no call has the pricing source `unknown`
 
 #### Scenario: An agent run on the DeepSeek group
-- **WHEN** an agent run on `deepseek-v4.1-flash-1017` gets a reply that names `deepseek-v4.1-flash-1017` and uses 1,000,000 prompt tokens, 900,000 of them cached, and 100,000 completion tokens
-- **THEN** the record has the pricing source `builtin:hosted_group_prices` and a cost of 0.033477 USD, and `devops_cli_ai_spend_usd_total` adds 0.033477 with the `model` label `deepseek-v4.1-flash-1017`
+- **WHEN** an agent run on `deepseek-v4.1-flash-1214` gets a reply that names `deepseek-v4.1-flash-1214` and uses 1,000,000 prompt tokens, 900,000 of them cached, and 100,000 completion tokens
+- **THEN** the record has the pricing source `builtin:hosted_group_prices` and a cost of 0.033477 USD, and `devops_cli_ai_spend_usd_total` adds 0.033477 with the `model` label `deepseek-v4.1-flash-1214`
 
 ### Requirement: A price override wins over the built-in price of a group
 `pricing_overrides.json` SHALL win over `ai.price_overrides`, and both SHALL win over the built-in price of a hosted group.
 
 #### Scenario: A setting for the group
-- **WHEN** `ai.price_overrides` holds 1.00 USD prompt for `deepseek-v4.1-flash-1017`
+- **WHEN** `ai.price_overrides` holds 1.00 USD prompt for `deepseek-v4.1-flash-1214`
 - **THEN** a call of 1,000,000 prompt tokens costs 1.00 USD with the source `settings:ai.price_overrides`
 
 ### Requirement: Every model of the Service template is priced or local
@@ -364,7 +364,7 @@ The backend breakdown of the lifetime spend report SHALL give `mean_duration_sec
 - **THEN** it returns true
 
 #### Scenario: A reply that names a hosted group
-- **WHEN** `is_local` runs for a gateway call to `localhost:4000` whose reply names `deepseek-v4.1-flash-1017` and no backend
+- **WHEN** `is_local` runs for a gateway call to `localhost:4000` whose reply names `deepseek-v4.1-flash-1214` and no backend
 - **THEN** it returns false
 
 #### Scenario: A reply that names another deployment model
@@ -383,11 +383,11 @@ The backend breakdown of the lifetime spend report SHALL give `mean_duration_sec
 - **THEN** the record has the deployment model `devops-coder`, the pricing source `local` and a cost of $0, the tokens carry `local` `true`, and no warning names `devops-coder`
 
 #### Scenario: A local group falls back to a hosted group
-- **WHEN** an agent run on `devops-coder` through the cluster gateway gets a reply that names `deepseek-v4.1-flash-1017`
-- **THEN** the record has the deployment model `deepseek-v4.1-flash-1017` and the pricing source `builtin:hosted_group_prices`
+- **WHEN** an agent run on `devops-coder` through the cluster gateway gets a reply that names `deepseek-v4.1-flash-1214`
+- **THEN** the record has the deployment model `deepseek-v4.1-flash-1214` and the pricing source `builtin:hosted_group_prices`
 
 #### Scenario: A hosted group falls back to a local group
-- **WHEN** an agent run on `deepseek-v4.1-flash-1017` through the cluster gateway gets a reply that names `devops-coder`
+- **WHEN** an agent run on `deepseek-v4.1-flash-1214` through the cluster gateway gets a reply that names `devops-coder`
 - **THEN** the record has the pricing source `local` and a cost of $0
 
 ### Requirement: Each spend-ledger row records its cache read and cache write tokens
@@ -570,7 +570,7 @@ Both `spend_capability` and `record_run_spend` SHALL price a gateway agent call 
 `LLMClient` SHALL keep pricing a chat gateway call at the deployment model named in `x-litellm-model-name`.
 
 #### Scenario: A chat call answered by the order-1 deployment
-- **WHEN** a chat call through a gateway stub receives `x-litellm-model-name` set to `openrouter/deepseek/deepseek-v4.1-flash-1017` and 1,000,000 input tokens
+- **WHEN** a chat call through a gateway stub receives `x-litellm-model-name` set to `openrouter/deepseek/deepseek-v4.1-flash-1214` and 1,000,000 input tokens
 - **THEN** the ledger row records that deployment model and 0.0784 USD
 
 ### Requirement: Answer counter keeps the group
@@ -582,30 +582,30 @@ the gateway names in `x-litellm-model-name`, else the reply group. `asked`, `ans
 
 #### Scenario: Answer counter ignores deployment header for group routing
 
-- **WHEN** an agent runs on a gateway stub whose reply body names `deepseek-v4.1-flash-1017` and whose header names `openrouter/deepseek/deepseek-v4.1-flash`
-- **THEN** `devops_cli_ai_model_answers_total` records `asked="deepseek-v4.1-flash-1017"`, `answered="deepseek-v4.1-flash-1017"`, and `fallback="false"`
+- **WHEN** an agent runs on a gateway stub whose reply body names `deepseek-v4.1-flash-1214` and whose header names `openrouter/deepseek/deepseek-v4.1-flash`
+- **THEN** `devops_cli_ai_model_answers_total` records `asked="deepseek-v4.1-flash-1214"`, `answered="deepseek-v4.1-flash-1214"`, and `fallback="false"`
 
 #### Scenario: The per-request hook names the deployment that answered
 
-- **WHEN** the spend hook of `build_agent` counts the reply of a request whose gateway named `openrouter/deepseek/deepseek-v4.1-flash` in `x-litellm-model-name` and whose body named `deepseek-v4.1-flash-1017`
+- **WHEN** the spend hook of `build_agent` counts the reply of a request whose gateway named `openrouter/deepseek/deepseek-v4.1-flash` in `x-litellm-model-name` and whose body named `deepseek-v4.1-flash-1214`
 - **THEN** the count holds `served="openrouter/deepseek/deepseek-v4.1-flash"`, the group in `asked` and `answered`, and `fallback="false"`
 
 #### Scenario: A run names the deployment that the gateway named last
 
-- **WHEN** the test `test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_group` runs `record_run_spend` on a model whose gateway named `openrouter/deepseek/deepseek-v4.1-flash` and whose reply body named `deepseek-v4.1-flash-1017`
+- **WHEN** the test `test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_group` runs `record_run_spend` on a model whose gateway named `openrouter/deepseek/deepseek-v4.1-flash` and whose reply body named `deepseek-v4.1-flash-1214`
 - **THEN** the test finds `served="openrouter/deepseek/deepseek-v4.1-flash"` and still finds `fallback="false"` for the answer count of the run
 
 #### Scenario: A reply with no deployment header names its group
 
-- **WHEN** the spend hook of `build_agent` and `record_run_spend` count a reply of `deepseek-v4.1-flash-1017` whose gateway named no deployment
-- **THEN** each count holds `served="deepseek-v4.1-flash-1017"`
+- **WHEN** the spend hook of `build_agent` and `record_run_spend` count a reply of `deepseek-v4.1-flash-1214` whose gateway named no deployment
+- **THEN** each count holds `served="deepseek-v4.1-flash-1214"`
 
 ### Requirement: A reply with no deployment header falls back to the group
 When a gateway reply omits `x-litellm-model-name`, the client spend ledger MUST fall back to the reply body's model group and its group price.
 
 #### Scenario: An agent reply with no deployment header
-- **WHEN** an agent runs on a gateway stub whose reply omits `x-litellm-model-name` and sets body model `deepseek-v4.1-flash-1017` with 1,000,000 input tokens
-- **THEN** the ledger row records `served_model` as `deepseek-v4.1-flash-1017` and 0.0784 USD
+- **WHEN** an agent runs on a gateway stub whose reply omits `x-litellm-model-name` and sets body model `deepseek-v4.1-flash-1214` with 1,000,000 input tokens
+- **THEN** the ledger row records `served_model` as `deepseek-v4.1-flash-1214` and 0.0784 USD
 
 ### Requirement: Local savings by backend show each in-cluster service
 Local savings by backend server: USD per hour SHALL show one series for each Kubernetes service of an in-cluster Ollama or TEI backend, with the legend `{{backend}}`. The query SHALL join the tokens on `model_id` to the service name in the `api_base` of `litellm_deployment_total_requests_total`, and a deployment with no `api_base` SHALL take the name of its `model_id`. No series SHALL name only the gateway.
@@ -622,14 +622,14 @@ Local savings by backend server: USD per hour SHALL show one series for each Kub
 `track_request_spend` SHALL set the `backend` label of `devops_cli_ai_requests_total` to the LiteLLM provider of `served_model` when `served_by` names no backend.
 
 #### Scenario: OpenRouter deployment with no API base
-- **WHEN** A test calls `track_request_spend` with `served_by=None` and `served_model="openrouter/deepseek/deepseek-v4.1-flash-1017:floor"`
+- **WHEN** A test calls `track_request_spend` with `served_by=None` and `served_model="openrouter/deepseek/deepseek-v4.1-flash-1214:floor"`
 - **THEN** the `backend` label of `devops_cli_ai_requests_total` is `openrouter`
 
 ### Requirement: The ledger row and the metric share one backend
 `track_request_spend` and `SpendLedger.record_request` MUST take the backend of the ledger row and of the metric label from `backend_label`, so the two values are equal.
 
 #### Scenario: Ledger row of a hosted call
-- **WHEN** A test calls `track_request_spend` with `served_by=None` and `served_model="openrouter/deepseek/deepseek-v4.1-flash-1017:floor"`
+- **WHEN** A test calls `track_request_spend` with `served_by=None` and `served_model="openrouter/deepseek/deepseek-v4.1-flash-1214:floor"`
 - **THEN** the ledger row `backend` is `openrouter` and equals the metric `backend` label
 
 ### Requirement: Each hosted provider prefix names that provider
@@ -696,7 +696,7 @@ The dry-run plan of `devops ai cost update-pricing` with no source SHALL name th
 - **THEN** the three group prices record an upper bound, and the price of `ai.price_overrides` records an exact rate
 
 #### Scenario: A price of a named endpoint keeps an exact rate
-- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `deepseek-v4.1-flash-1017`
+- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `deepseek-v4.1-flash-1214`
 - **THEN** the price records an exact rate, because its comment records the rates of the endpoint that the gateway used
 
 ### Requirement: The AI counters name the request type

@@ -1117,8 +1117,8 @@ def _seed_by_model_logs(loki: LokiFake, caplog: pytest.LogCaptureFixture) -> Non
                     "cost_usd_micros": 2000,
                 },
                 names={
-                    "model": "deepseek-v4.1-flash-1017",
-                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+                    "model": "deepseek-v4.1-flash-1214",
+                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1214",
                 },
             )
         for idx, tok in enumerate((2000, 2000, 4000, 6000, 8000)):
@@ -1149,8 +1149,8 @@ def _seed_by_model_logs(loki: LokiFake, caplog: pytest.LogCaptureFixture) -> Non
                     "cost_usd_micros": 5000,
                 },
                 names={
-                    "model": "deepseek-v4.1-flash-1017",
-                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1017",
+                    "model": "deepseek-v4.1-flash-1214",
+                    "route": "openrouter/deepseek/deepseek-v4.1-flash-1214",
                 },
             )
         for idx in range(18):
@@ -1160,7 +1160,7 @@ def _seed_by_model_logs(loki: LokiFake, caplog: pytest.LogCaptureFixture) -> Non
                 f"roadmap job result: job=stage repo=example/app item=#{350 + idx} result=failed "
                 f"success=false class={cls.value} infra=false first_pass=false plan_calls=1 "
                 "input_tokens_max=40000 seconds=20 cost_usd_micros=5000 "
-                "model=deepseek-v4.1-flash-1017 route=openrouter/deepseek/deepseek-v4.1-flash-1017 "
+                "model=deepseek-v4.1-flash-1214 route=openrouter/deepseek/deepseek-v4.1-flash-1214 "
                 "pipeline=1 unit=- version=0.279.8",
             )
         for idx in range(22):
@@ -1253,7 +1253,7 @@ def test_by_model_report_joins_models_tokens_cost_and_recommendations(
     by_key = {(m.job, m.model, m.route): m for m in report.models}
 
     intake_ds = by_key[
-        ("intake", "deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017")
+        ("intake", "deepseek-v4.1-flash-1214", "openrouter/deepseek/deepseek-v4.1-flash-1214")
     ]
     assert intake_ds.hosted is True
     assert intake_ds.context_window == 32768
@@ -1271,7 +1271,7 @@ def test_by_model_report_joins_models_tokens_cost_and_recommendations(
     assert intake_local.recommendation is None
 
     stage_ds = by_key[
-        ("stage", "deepseek-v4.1-flash-1017", "openrouter/deepseek/deepseek-v4.1-flash-1017")
+        ("stage", "deepseek-v4.1-flash-1214", "openrouter/deepseek/deepseek-v4.1-flash-1214")
     ]
     assert stage_ds.recommendation is not None
     assert stage_ds.recommendation.label == "frontier candidate"

@@ -310,8 +310,8 @@ def test_attempt_context_counts_models_and_input_token_percentiles(
         record_attempt_ai(
             1050,
             0.01,
-            model="deepseek-v4.1-flash-1017",
-            route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+            model="deepseek-v4.1-flash-1214",
+            route="openrouter/deepseek/deepseek-v4.1-flash-1214",
             input_tokens=1000,
         )
         record_attempt_ai(
@@ -324,8 +324,8 @@ def test_attempt_context_counts_models_and_input_token_percentiles(
         record_attempt_ai(
             8200,
             0.02,
-            model="deepseek-v4.1-flash-1017",
-            route="openrouter/deepseek/deepseek-v4.1-flash-1017",
+            model="deepseek-v4.1-flash-1214",
+            route="openrouter/deepseek/deepseek-v4.1-flash-1214",
             input_tokens=8000,
         )
         log_job_result(
@@ -340,8 +340,8 @@ def test_attempt_context_counts_models_and_input_token_percentiles(
         line["input_tokens_p50"],
         line["input_tokens_max"],
     ) == (
-        "deepseek-v4.1-flash-1017",
-        "openrouter/deepseek/deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
+        "openrouter/deepseek/deepseek-v4.1-flash-1214",
         "2",
         "3000",
         "8000",

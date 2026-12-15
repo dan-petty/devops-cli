@@ -140,7 +140,7 @@ The CLI SHALL set `max_tokens` on every request to a Claude group of the gateway
 - **THEN** the request body holds an output token limit above 4096
 
 #### Scenario: A request to another model
-- **WHEN** an agent sends a request to `devops-chat` or to `deepseek-v4.1-flash-1017` through the gateway
+- **WHEN** an agent sends a request to `devops-chat` or to `deepseek-v4.1-flash-1214` through the gateway
 - **THEN** the request body holds the task limit of the task when it sets one, and no output token limit when the task sets none
 
 #### Scenario: A task that sets its own output limit
@@ -155,7 +155,7 @@ The CLI SHALL set `parallel_tool_calls` to false on every request with tools to 
 - **THEN** the request body holds `parallel_tool_calls` with the value false
 
 #### Scenario: A request to another model
-- **WHEN** an agent sends a request to `devops-chat` or to `deepseek-v4.1-flash-1017` through the gateway
+- **WHEN** an agent sends a request to `devops-chat` or to `deepseek-v4.1-flash-1214` through the gateway
 - **THEN** the request body holds no `parallel_tool_calls`
 
 ### Requirement: A gateway attempt ends before the deadline of the call

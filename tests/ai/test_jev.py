@@ -179,7 +179,7 @@ class TestJevRouting:
                             "choice": "devops-coder",
                             "probabilities": {
                                 "devops-coder": 0.88,
-                                "deepseek-v4.1-flash-1017": 0.09,
+                                "deepseek-v4.1-flash-1214": 0.09,
                                 "claude-sonnet-5-5": 0.03,
                             },
                             "confidence": 0.91,
@@ -214,7 +214,7 @@ class TestJevRouting:
                             "choice": "devops-coder",
                             "probabilities": {
                                 "devops-coder": 0.75,
-                                "deepseek-v4.1-flash-1017": 0.15,
+                                "deepseek-v4.1-flash-1214": 0.15,
                                 "claude-sonnet-5-5": 0.10,
                             },
                             "confidence": 0.80,

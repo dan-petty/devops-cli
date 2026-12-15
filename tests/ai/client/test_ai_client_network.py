@@ -395,7 +395,7 @@ def test_dispatch_calls_hold_the_model_call_slot(web: WebFake) -> None:
     assert (peak, len(sent)) == (1, 2)
 
 
-_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1017"
+_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1214"
 
 
 def test_the_model_call_slot_admits_only_its_limit() -> None:

@@ -98,7 +98,7 @@ def test_a_setting_for_a_hosted_group_wins_over_the_built_in_price(tmp_path: Pat
     settings = Settings(
         ai=AIConfig(
             price_overrides={
-                "deepseek-v4.1-flash-1017": AIPriceOverride(
+                "deepseek-v4.1-flash-1214": AIPriceOverride(
                     prompt_usd_per_million=1.0, completion_usd_per_million=1.0
                 )
             }
@@ -107,10 +107,10 @@ def test_a_setting_for_a_hosted_group_wins_over_the_built_in_price(tmp_path: Pat
     registry = PricingRegistry(data_dir=tmp_path, settings=settings)
 
     cost = registry.calculate_request_cost(
-        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
         1_000_000,
         0,
-        served_model="deepseek-v4.1-flash-1017",
+        served_model="deepseek-v4.1-flash-1214",
         **_GATEWAY_CALL,
     )
 
@@ -174,7 +174,7 @@ def test_auto_code_trial_group_has_no_fixed_price(tmp_path: Path) -> None:
         ("deepseek-v4.1-flash", True),
         ("deepseek/deepseek-v4.1-flash", True),
         ("openrouter/deepseek/deepseek-v4.1-flash", True),
-        ("deepseek-v4.1-flash-1017", False),
+        ("deepseek-v4.1-flash-1214", False),
     ],
 )
 def test_the_undated_flash_group_price_records_an_upper_bound(

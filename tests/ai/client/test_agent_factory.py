@@ -122,7 +122,7 @@ def test_a_request_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_
     cache, as the run of an implement step does (#4403). Of 1,000,000 prompt tokens, 900,000 come
     from the cache: 0.1 x 0.0784 + 0.9 x 0.002352 + 0.1 x 0.2352 USD for 100,000 completion
     tokens (#4475)."""
-    deepseek = "deepseek-v4.1-flash-1017"
+    deepseek = "deepseek-v4.1-flash-1214"
     config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
 
     def reply(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -331,14 +331,14 @@ def test_build_agent_with_gateway_url_as_served_by_does_not_classify_as_local_sp
 
     _clock(monkeypatch, 0.0, 0.5)
     build_agent(
-        GatewayModel(reply, model_name="deepseek-v4.1-flash-1017"),
+        GatewayModel(reply, model_name="deepseek-v4.1-flash-1214"),
         request_type="chat_test",
         name="test_agent",
     ).run_sync("Hi")
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         row = conn.execute(
-            "SELECT model, pricing_source, cost_usd, served_by FROM ai_spend_records WHERE model = 'deepseek-v4.1-flash-1017'"
+            "SELECT model, pricing_source, cost_usd, served_by FROM ai_spend_records WHERE model = 'deepseek-v4.1-flash-1214'"
         ).fetchone()
 
     assert row is not None
@@ -357,7 +357,7 @@ def test_build_agent_with_gateway_url_as_served_by_does_not_classify_as_local_sp
             0.3,
             id="order-2-header",
         ),
-        pytest.param(None, "deepseek-v4.1-flash-1017", 0.0784, id="no-header-fallback"),
+        pytest.param(None, "deepseek-v4.1-flash-1214", 0.0784, id="no-header-fallback"),
     ],
 )
 def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(
@@ -380,7 +380,7 @@ def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(
     from devops_cli.config.settings import Settings
     from tests.support.llm_stream_fakes import SSE, completion_chunks
 
-    group = "deepseek-v4.1-flash-1017"
+    group = "deepseek-v4.1-flash-1214"
     settings = Settings()
     settings.k8s.domain = "example.com"
     settings.ai.provider = "gateway"

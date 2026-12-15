@@ -321,7 +321,7 @@ def test_eval_grades_by_model_cli_prints_models_json(
             f"roadmap job result: job=intake repo=example/app item=#{idx + 1} result=placed "
             "success=true class=none infra=false first_pass=true fallbacks=0 "
             "input_tokens_p50=3200 input_tokens_max=3200 seconds=4 cost_usd_micros=2000 "
-            "model=deepseek-v4.1-flash-1017 route=openrouter/deepseek/deepseek-v4.1-flash-1017 "
+            "model=deepseek-v4.1-flash-1214 route=openrouter/deepseek/deepseek-v4.1-flash-1214 "
             "pipeline=1 unit=- version=0.279.8",
         )
     loki.serve(web)
@@ -333,7 +333,7 @@ def test_eval_grades_by_model_cli_prints_models_json(
     assert len(payload["models"]) == 1
     row = payload["models"][0]
     assert row["job"] == "intake"
-    assert row["model"] == "deepseek-v4.1-flash-1017"
+    assert row["model"] == "deepseek-v4.1-flash-1214"
     assert row["recommendation"]["label"] == "local candidate"
     assert row["recommendation"]["attempts"] == 37
     assert row["recommendation"]["context_window"] == 32768

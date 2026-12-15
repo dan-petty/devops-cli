@@ -22,7 +22,7 @@ ENV = {
 
 
 FLASH = "deepseek/deepseek-v4.1-flash"
-DATED = "deepseek/deepseek-v4.1-flash-1017"
+DATED = "deepseek/deepseek-v4.1-flash-1214"
 
 
 def _prometheus_by_model(spend: dict[str, str]) -> dict[str, Any]:
@@ -53,7 +53,7 @@ def _activity_payload() -> dict[str, Any]:
             },
             {
                 "date": "2026-11-17",
-                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
                 "provider_name": "DeepInfra",
                 "prompt_tokens": 10_000_000,
                 "cached_tokens": 0,
@@ -407,7 +407,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     dns.add("openrouter.ai", PUBLIC_ADDRESS)
 
-    # Configured cost for deepseek/deepseek-v4.1-flash-1017:
+    # Configured cost for deepseek/deepseek-v4.1-flash-1214:
     # non-cached prompt = 1M @ 0.0784 -> 0.0784
     # cached = 1M @ 0.002352 -> 0.002352
     # completion = 1M @ 0.2352 -> 0.2352
@@ -416,7 +416,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
         "data": [
             {
                 "date": "2026-11-18",
-                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
                 "provider_name": "DeepInfra",
                 "prompt_tokens": 1_500_000,
                 "cached_tokens": 1_000_000,
@@ -425,7 +425,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
             },
             {
                 "date": "2026-11-18",
-                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
                 "provider_name": "Fireworks",
                 "prompt_tokens": 500_000,
                 "cached_tokens": 0,
@@ -468,7 +468,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     assert ok_json.exit_code == 0, ok_json.output
     payload = json.loads(ok_json.output)
     by_model = {row["model"]: row for row in payload["models"]}
-    flash_row = by_model["deepseek/deepseek-v4.1-flash-1017"]
+    flash_row = by_model["deepseek/deepseek-v4.1-flash-1214"]
     assert flash_row["unpriced"] is False
     assert flash_row["configured_usd"] == pytest.approx(0.315952)
     assert flash_row["usage_usd"] == pytest.approx(0.32)
@@ -485,7 +485,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     )
     ok_text = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", env=ENV)
     assert ok_text.exit_code == 0, ok_text.output
-    assert "deepseek/deepseek-v4.1-flash-1017" in ok_text.output
+    assert "deepseek/deepseek-v4.1-flash-1214" in ok_text.output
     assert "unpriced" in ok_text.output
 
     # Now push usage outside band (> max($0.01, 5% of usage)), keeping gateway total equal so only per-model triggers:
@@ -493,7 +493,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
         "data": [
             {
                 "date": "2026-11-18",
-                "model": "deepseek/deepseek-v4.1-flash-1017",
+                "model": "deepseek/deepseek-v4.1-flash-1214",
                 "provider_name": "DeepInfra",
                 "prompt_tokens": 2_000_000,
                 "cached_tokens": 1_000_000,
@@ -517,7 +517,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     )
     bad_text = cli("ai", "spend", "reconcile-openrouter", "--day", "2026-11-18", env=ENV)
     assert bad_text.exit_code == 1
-    assert "deepseek/deepseek-v4.1-flash-1017" in bad_text.output
+    assert "deepseek/deepseek-v4.1-flash-1214" in bad_text.output
 
 
 # The two Activity rows of 2026-12-08 that the Job `openrouter-reconcile-check-4422` read (#9244).
@@ -532,7 +532,7 @@ _FLASH_ROW_2026_12_08: dict[str, Any] = {
 }
 _DATED_ROW_2026_12_08: dict[str, Any] = {
     "date": "2026-12-08",
-    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
     "provider_name": "DeepInfra",
     "prompt_tokens": 449_207_078,
     "cached_tokens": 430_794_624,
@@ -636,7 +636,7 @@ def test_an_exact_price_above_the_billed_cost_fails_the_model(
 ) -> None:
     """The dated group records the rates of one endpoint. Its tokens of the 2026-12-08 flash row
     cost 0.047308 USD against a billed 0.02 USD, so the two-sided band fails it (#9244)."""
-    row = {**_FLASH_ROW_2026_12_08, "model": "deepseek/deepseek-v4.1-flash-1017", "usage": 0.02}
+    row = {**_FLASH_ROW_2026_12_08, "model": "deepseek/deepseek-v4.1-flash-1214", "usage": 0.02}
 
     exit_code, payload = _reconcile_day(cli, web, dns, gateway={DATED: "0.02"}, rows=[row])
 

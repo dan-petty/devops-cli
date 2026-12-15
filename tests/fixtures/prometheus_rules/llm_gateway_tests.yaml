@@ -12,9 +12,9 @@ tests:
   - name: Partial first-token stall matching the 2026-11-16 incident fires LlmGatewayNoFirstToken
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1017", status_code="200"}'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1214", status_code="200"}'
         values: '0+4x35'
-      - series: 'litellm_llm_api_time_to_first_token_metric_count{job="llm-gateway", model="deepseek-v4.1-flash-1017"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_count{job="llm-gateway", model="deepseek-v4.1-flash-1214"}'
         values: '0+3x35'
     alert_rule_test:
       - eval_time: 30m
@@ -22,15 +22,15 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              model: deepseek-v4.1-flash-1017
+              model: deepseek-v4.1-flash-1214
             exp_annotations:
-              summary: "Model group deepseek-v4.1-flash-1017 had 3 or more calls with no first token in 30m"
-              description: "Hosted model group deepseek-v4.1-flash-1017 received 3 or more 2xx calls in 30 minutes that recorded no time-to-first-token sample. Check `kubectl -n llm logs deployment/llm-gateway` and upstream provider health (k8s/README.md, Alerting)."
+              summary: "Model group deepseek-v4.1-flash-1214 had 3 or more calls with no first token in 30m"
+              description: "Hosted model group deepseek-v4.1-flash-1214 received 3 or more 2xx calls in 30 minutes that recorded no time-to-first-token sample. Check `kubectl -n llm logs deployment/llm-gateway` and upstream provider health (k8s/README.md, Alerting)."
 
   - name: Full stall with zero TTFT series triggers the unless arm of LlmGatewayNoFirstToken
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1017", status_code="200"}'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1214", status_code="200"}'
         values: '0+1x35'
     alert_rule_test:
       - eval_time: 30m
@@ -38,21 +38,21 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              model: deepseek-v4.1-flash-1017
+              model: deepseek-v4.1-flash-1214
             exp_annotations:
-              summary: "Model group deepseek-v4.1-flash-1017 had 3 or more calls with no first token in 30m"
-              description: "Hosted model group deepseek-v4.1-flash-1017 received 3 or more 2xx calls in 30 minutes that recorded no time-to-first-token sample. Check `kubectl -n llm logs deployment/llm-gateway` and upstream provider health (k8s/README.md, Alerting)."
+              summary: "Model group deepseek-v4.1-flash-1214 had 3 or more calls with no first token in 30m"
+              description: "Hosted model group deepseek-v4.1-flash-1214 received 3 or more 2xx calls in 30 minutes that recorded no time-to-first-token sample. Check `kubectl -n llm logs deployment/llm-gateway` and upstream provider health (k8s/README.md, Alerting)."
 
   - name: Slow median time to first token above 30s for 15m fires LlmGatewayFirstTokenSlow
     interval: 1m
     input_series:
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="2.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="2.0"}'
         values: '0x30'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="30.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="30.0"}'
         values: '0x30'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="180.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="180.0"}'
         values: '0+2x30'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="+Inf"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="+Inf"}'
         values: '0+2x30'
     alert_rule_test:
       - eval_time: 10m
@@ -63,15 +63,15 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              model: deepseek-v4.1-flash-1017
+              model: deepseek-v4.1-flash-1214
             exp_annotations:
-              summary: "Model group deepseek-v4.1-flash-1017 median time to first token exceeded 30s for 15m"
-              description: "Median time to first token for hosted model group deepseek-v4.1-flash-1017 stayed above 30s for 15 minutes. Read the latency panels of the LLM stack dashboard and check upstream provider health (k8s/README.md, Alerting)."
+              summary: "Model group deepseek-v4.1-flash-1214 median time to first token exceeded 30s for 15m"
+              description: "Median time to first token for hosted model group deepseek-v4.1-flash-1214 stayed above 30s for 15 minutes. Read the latency panels of the LLM stack dashboard and check upstream provider health (k8s/README.md, Alerting)."
 
   - name: Fewer than 3 calls without first token stay quiet
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1017", status_code="200"}'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1214", status_code="200"}'
         values: '0x28 1 2'
     alert_rule_test:
       - eval_time: 30m
@@ -81,17 +81,17 @@ tests:
   - name: Healthy hour with 2s median TTFT and matching sample counts stays quiet
     interval: 1m
     input_series:
-      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1017", status_code="200"}'
+      - series: 'litellm_proxy_total_requests_metric_total{job="llm-gateway", model="deepseek-v4.1-flash-1214", status_code="200"}'
         values: '0+2x60'
-      - series: 'litellm_llm_api_time_to_first_token_metric_count{job="llm-gateway", model="deepseek-v4.1-flash-1017"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_count{job="llm-gateway", model="deepseek-v4.1-flash-1214"}'
         values: '0+2x60'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="2.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="2.0"}'
         values: '0+2x60'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="30.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="30.0"}'
         values: '0+2x60'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="180.0"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="180.0"}'
         values: '0+2x60'
-      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1017", le="+Inf"}'
+      - series: 'litellm_llm_api_time_to_first_token_metric_bucket{job="llm-gateway", model="deepseek-v4.1-flash-1214", le="+Inf"}'
         values: '0+2x60'
     alert_rule_test:
       - eval_time: 60m
