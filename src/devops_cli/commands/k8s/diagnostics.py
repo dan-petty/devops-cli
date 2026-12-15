@@ -129,6 +129,77 @@ def pods_cmd(
         print(_build_pods_table(namespace, label, all_namespaces))
 
 
+# =============================================================================
+# Command: devops k8s events
+# =============================================================================
+
+
+def _format_event_row(event: Any) -> list[str]:
+    from devops_cli.output import format_timestamp_age
+    from devops_cli.security.sanitizer import mask_secrets
+
+    etype = str(getattr(event, "type", "") or "Normal")
+    reason = str(getattr(event, "reason", "") or "—")
+    involved = getattr(event, "involved_object", None)
+    kind = str(getattr(involved, "kind", "") or "")
+    name = str(getattr(involved, "name", "") or "")
+    obj = f"{kind}/{name}" if kind and name else (name or kind or "—")
+    count = str(getattr(event, "count", None) or 1)
+    metadata = getattr(event, "metadata", None)
+    ts = (
+        getattr(event, "last_timestamp", None)
+        or getattr(event, "event_time", None)
+        or getattr(metadata, "creation_timestamp", None)
+    )
+    age = (
+        format_timestamp_age(ts.isoformat() if hasattr(ts, "isoformat") else str(ts)) if ts else "—"
+    )
+    message = mask_secrets(str(getattr(event, "message", "") or ""))
+    styled_type = f"[status.warn]{etype}[/status.warn]" if etype == "Warning" else etype
+    return [styled_type, reason, obj, count, age, message]
+
+
+def _build_events_table(namespace: str | None) -> TablePayload:
+    """Build a TablePayload of Kubernetes events for one namespace."""
+    from devops_cli.k8s.service import KubernetesService
+    from devops_cli.security.sanitizer import mask_secrets
+
+    ns = namespace or DEFAULT_K8S_NAMESPACE
+    columns = ("Type", "Reason", "Object", "Count", "Age", "Message")
+    try:
+        events = KubernetesService.get_instance().list_events(namespace=ns)
+        rows = [_format_event_row(event) for event in events]
+    except Exception as exc:  # noqa: BLE001
+        safe_err = mask_secrets(str(exc))
+        rows = [["—", "Error", "—", "—", "—", f"[status.error]{safe_err}[/status.error]"]]
+    return TablePayload(title=f"Kubernetes Events ({ns})", columns=columns, rows=rows)
+
+
+@dry_run_class("request-plan")
+def events_cmd(
+    namespace: Annotated[
+        str | None,
+        typer.Option("--namespace", "-n", help=HELP.options.namespace),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """List Kubernetes events for one namespace."""
+    if dry_run or is_dry_run():
+        from devops_cli.dry_run.requests import render_request_plan
+        from devops_cli.k8s.cluster_plans import plan_k8s_events
+
+        requests = plan_k8s_events(namespace=namespace)
+        render_request_plan("devops k8s events", requests)
+        return
+
+    from devops_cli.output import print
+
+    print(_build_events_table(namespace))
+
+
 @dry_run_class("request-plan")
 def stream_logs_cmd(
     pod_query: Annotated[

@@ -3381,6 +3381,60 @@ def test_build_pods_table_masks_credentials_in_exceptions(cluster: FakeCluster) 
     assert "secret_token_xyz123" not in rendered
 
 
+def test_k8s_events_returns_two_events_for_requested_namespace_and_excludes_others(
+    cluster: FakeCluster,
+) -> None:
+    """#9903: `devops k8s events --namespace <name>` prints two events for that namespace and none
+    from another namespace."""
+    from types import SimpleNamespace
+
+    def _event(
+        ns: str, kind: str, name: str, reason: str, message: str, etype: str = "Normal"
+    ) -> Any:
+        return SimpleNamespace(
+            type=etype,
+            reason=reason,
+            message=message,
+            count=1,
+            last_timestamp="2026-12-15T12:00:00Z",
+            event_time=None,
+            involved_object=SimpleNamespace(kind=kind, name=name, namespace=ns),
+            metadata=SimpleNamespace(namespace=ns, creation_timestamp="2026-12-15T12:00:00Z"),
+        )
+
+    all_events = [
+        _event("devops", "Pod", "roadmap-service-1", "Scheduled", "Assigned to worker"),
+        _event("devops", "Pod", "roadmap-service-1", "Started", "Container started"),
+        _event(
+            "other", "Pod", "foreign-pod-1", "BackOff", "Foreign namespace event", etype="Warning"
+        ),
+    ]
+
+    cluster.core.answers["list_namespaced_event"] = all_events
+
+    result = runner.invoke(app, ["events", "--namespace", "devops"])
+
+    assert result.exit_code == 0, result.output
+    assert "Scheduled" in result.output
+    assert "Started" in result.output
+    assert "Assigned to worker" in result.output
+    assert "Container started" in result.output
+    assert "Foreign namespace event" not in result.output
+    assert "foreign-pod-1" not in result.output
+    calls = [c for c in cluster.core.calls if c[0] == "list_namespaced_event"]
+    assert len(calls) == 1
+    assert calls[0][1]["namespace"] == "devops"
+
+
+def test_k8s_events_dry_run_plans_request_without_calling_api(cluster: FakeCluster) -> None:
+    """#9903: `devops k8s events --namespace devops --dry-run` prints the planned API call."""
+    result = runner.invoke(app, ["events", "--namespace", "devops", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert "list_namespaced_event" in result.output
+    assert cluster.core.calls == []
+
+
 def test_k8s_pods_colours_a_status_by_health_not_by_phase(cluster: FakeCluster) -> None:
     """A crashlooping pod in phase Running was printed green."""
     from devops_cli.commands.k8s.diagnostics import _build_pods_table

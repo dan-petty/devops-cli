@@ -99,6 +99,18 @@ def plan_k8s_pods(
     ]
 
 
+def plan_k8s_events(
+    namespace: str | None = None,
+) -> list[PlannedRequest]:
+    """Plan namespace event listing via Kubernetes API."""
+    return [
+        PlannedRequest(
+            method="kubernetes.client.CoreV1Api",
+            target=f"list_namespaced_event(namespace={namespace or 'default'})",
+        )
+    ]
+
+
 def plan_k8s_logs(
     pod: str,
     container: str | None = None,

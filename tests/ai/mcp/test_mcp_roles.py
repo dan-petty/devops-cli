@@ -96,7 +96,7 @@ def _fake_tool(name: str, *, read_only: bool | None) -> Any:
 
 def test_two_connections_with_different_roles_see_different_tool_lists() -> None:
     planning, implementation, review = (_names(role) for role in JOB_ROLES)
-    assert (len(planning), len(implementation), len(review)) == (28, 16, 17)
+    assert (len(planning), len(implementation), len(review)) == (29, 16, 17)
     assert (review < implementation, review < planning, implementation - planning) == (
         False,
         True,
@@ -207,7 +207,7 @@ def test_each_job_role_table_equals_the_registry_names() -> None:
         len(_JOB_ROLE_TOOLS[ROLE_PLANNING]),
         len(_JOB_ROLE_TOOLS[ROLE_IMPLEMENTATION]),
         len(_JOB_ROLE_TOOLS[ROLE_REVIEW]),
-    ) == (28, 16, 17)
+    ) == (29, 16, 17)
     assert check_tables(_JOB_ROLE_TOOLS) == []
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."
@@ -299,13 +299,22 @@ def test_a_role_call_of_k8s_logs_reads_the_named_pod(mcp_dispatcher: DispatcherF
     )
 
 
+def test_a_role_call_of_k8s_events_reads_the_namespace(mcp_dispatcher: DispatcherFake) -> None:
+    """#9903: planning-role `k8s_events` records one `k8s events` sub-command with `--namespace`."""
+    is_error, _ = _call(ROLE_PLANNING, "k8s_events", {"namespace": "devops"})
+    assert (is_error, mcp_dispatcher.last.sub_args) == (
+        False,
+        ("k8s", "events", "--namespace", "devops"),
+    )
+
+
 def test_the_planning_tool_list_costs_at_most_two_thirds_of_the_stdio_form_of_its_tools() -> None:
     """Before #9767, `/planning/mcp` served the stdio form of its tools and of the 5 tools that
     the pod cannot serve. The list of the role server must cost a third less."""
     before = set(tool_names(ROLE_PLANNING)) | _TOOLS_THE_POD_CANNOT_SERVE
     stdio = [tool.to_mcp_tool() for tool in _catalogue() if tool.name in before]
     assert (len(stdio), _list_cost(_listed(ROLE_PLANNING)) * 3 <= _list_cost(stdio) * 2) == (
-        33,
+        34,
         True,
     )
 

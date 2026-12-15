@@ -356,6 +356,22 @@ class KubernetesService:
         except Exception as exc:
             raise KubernetesContextError(f"Failed to query pods: {mask_secrets(str(exc))}") from exc
 
+    def list_events(
+        self,
+        namespace: str | None = None,
+        context: str | None = None,
+    ) -> list[Any]:
+        """Fetch Kubernetes events for one namespace using the in-process API client."""
+        core = self.core_api(context)
+        ns = namespace or "default"
+        try:
+            event_list = core.list_namespaced_event(namespace=ns)
+            return list(event_list.items)
+        except Exception as exc:
+            raise KubernetesContextError(
+                f"Failed to query events: {mask_secrets(str(exc))}"
+            ) from exc
+
     def watch_pods(
         self,
         namespace: str | None = None,
