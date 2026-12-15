@@ -149,14 +149,6 @@ Valkey caching endpoint, authentication, TLS, and service addressing settings.
 | `timeout` | `float` | `2.0` | `DEVOPS_CLI_VALKEY_TIMEOUT` | Valkey network socket connection/read timeout in seconds; the shared cache of embeddings, threat intel and library symbols waits at most 0.25 s for a connection (default: 2.0) (Bounds: > 0) |
 | `threat_intel_ttl` | `int` | `86400` | - | - (Bounds: > 0) |
 
-## Shared Run Index (`runs`)
-
-PostgreSQL connection settings for the shared AI run index.
-
-| Option | Type | Default | Environment Variable | Description |
-|---|---|---|---|---|
-| `index_url` | `Union` | - | `DEVOPS_CLI_RUNS_INDEX_URL` | Valkey holding the run index shared by workstations (set by `devops ai runs connect`) |
-
 ## Loki Configuration (`loki`)
 
 Grafana Loki log query endpoint and service addressing settings.

@@ -1,10 +1,8 @@
-"""The evaluation run store: every benchmark and evaluation run, kept and shared (#554).
+"""The evaluation run store: every benchmark and evaluation run, kept locally (#554, #8999).
 
 Benchmarks and evaluations are repeated over the life of the tool, so each run is kept as one
 record: the mechanism that ran, its subject, its setup and what it measured. The data directory
-is the source of truth, one JSON file per run under `<runs dir>/<mechanism>/`. Each record is
-mirrored to Valkey, an index every workstation shares. `devops ai runs reindex` rebuilds the index
-from the files, and every mechanism works without Valkey.
+is the source of truth, one JSON file per run under `<runs dir>/<mechanism>/`.
 """
 
 from __future__ import annotations
@@ -18,25 +16,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, computed_field
 
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
-    CONST_CACHE_NAMESPACE_ROOT,
     CONST_RUNS_DIR_NAME,
 )
-from devops_cli.config.defaults import DEFAULT_RUNS_INDEX_TIMEOUT_SECONDS
-from devops_cli.exceptions import ConfigurationError, DevOpsCLIError
-from devops_cli.exceptions.valkey import ValkeyError
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import AIConfig
-    from devops_cli.valkey.client import ValkeyClient
 
-INDEX_PREFIX = f"{CONST_CACHE_NAMESPACE_ROOT}:runs"
 # The figures a `devops review score` run records that a later run may not let fall, each with
 # the `RegressionTolerances` field that bounds its drop (#1138).
 _SCORE_DROP_METRICS = {
@@ -251,146 +242,23 @@ def load_runs(mechanism: Mechanism | None = None, root: Path | None = None) -> l
     return sorted(records, key=lambda r: (r.created_at, r.run_id))
 
 
-class RunIndexNotConfiguredError(DevOpsCLIError):
-    """No shared run index is configured."""
-
-
-class RunIndex:
-    """The shared index in Valkey: each record, and its run ids by mechanism and by subject."""
-
-    def __init__(self, client: ValkeyClient) -> None:
-        self._client = client
-
-    @classmethod
-    def connect(cls, url: str, password: str | None) -> RunIndex:
-        """The index in the Valkey at `url`, such as `valkey://host:port/0`.
-
-        A URL that is not valid raises `ConfigurationError` naming `runs.index_url`.
-        """
-        from devops_cli.valkey.client import ValkeyClient
-        from devops_cli.valkey.endpoint import parse_valkey_url
-
-        endpoint = parse_valkey_url(
-            url, setting="runs.index_url", written_by="`devops ai runs connect`"
-        )
-        return cls(
-            ValkeyClient(endpoint, password=password, timeout=DEFAULT_RUNS_INDEX_TIMEOUT_SECONDS)
-        )
-
-    @classmethod
-    def from_settings(cls) -> RunIndex:
-        """The index at `runs.index_url`.
-
-        No URL, or a URL that is not valid, raises `RunIndexNotConfiguredError`, so the caller keeps
-        runs on this workstation only and reports why.
-        """
-        from devops_cli.config.settings import get_runs_index_password, load_settings
-
-        settings = load_settings()
-        if not settings.runs.index_url:
-            raise RunIndexNotConfiguredError(
-                "no run index is configured; `devops ai runs connect` sets one up"
-            )
-        try:
-            return cls.connect(settings.runs.index_url, get_runs_index_password(settings))
-        except ConfigurationError as exc:
-            raise RunIndexNotConfiguredError(exc.message) from exc
-
-    @property
-    def location(self) -> str:
-        """Where the index is, for messages."""
-        return f"{self._client.host}:{self._client.port}"
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        self._client.close()
-
-    @staticmethod
-    def _commands(record: RunRecord) -> list[list[Any]]:
-        mechanism, score = record.mechanism.value, record.created_at.timestamp()
-        return [
-            ["SET", f"{INDEX_PREFIX}:record:{mechanism}:{record.run_id}", record.model_dump_json()],
-            ["ZADD", f"{INDEX_PREFIX}:mechanism:{mechanism}", score, record.run_id],
-            [
-                "ZADD",
-                f"{INDEX_PREFIX}:subject:{mechanism}:{record.subject_key}",
-                score,
-                record.run_id,
-            ],
-        ]
-
-    def ping(self) -> bool:
-        """Whether the index answers."""
-        return self._client.ping()
-
-    def put(self, *records: RunRecord) -> int:
-        """Add or replace records in the index, in one round trip; the number added."""
-        self._client.pipeline([command for r in records for command in self._commands(r)])
-        return len(records)
-
-    def get(self, mechanism: Mechanism, run_id: str) -> RunRecord | None:
-        """An indexed record, or None."""
-        raw = self._client.get(f"{INDEX_PREFIX}:record:{mechanism.value}:{run_id}")
-        return RunRecord.model_validate_json(raw) if raw else None
-
-    def get_by_id(self, run_id: str) -> RunRecord | None:
-        """Find a record across all mechanisms in the index."""
-        for m in Mechanism:
-            record = self.get(m, run_id)
-            if record is not None:
-                return record
-        return None
-
-    def set_baseline(self, mechanism: Mechanism, subject_key: str, run_id: str) -> None:
-        """Record the baseline run ID for a subject in Valkey."""
-        self._client.set(f"{INDEX_PREFIX}:baseline:{mechanism.value}:{subject_key}", run_id)
-
-    def get_baseline(self, mechanism: Mechanism, subject_key: str) -> str | None:
-        """Get the baseline run ID for a subject in Valkey."""
-        raw = self._client.get(f"{INDEX_PREFIX}:baseline:{mechanism.value}:{subject_key}")
-        return raw.strip() if raw else None
-
-
 @dataclass(frozen=True)
 class SavedRun:
-    """A record kept in the data directory, and whether it reached the shared index."""
+    """A record kept in the local run store."""
 
     record: RunRecord
     path: Path
     shared: bool
-    # Where the index is when shared; why not when it is not.
+    # Why the record is local only.
     detail: str
 
 
-def share_runs(*records: RunRecord) -> tuple[bool, str]:
-    """Mirror records to the shared index, reporting rather than raising when it is unreachable."""
-    from devops_cli.security.sanitizer import mask_secrets
-
-    try:
-        with RunIndex.from_settings() as index:
-            index.put(*records)
-            return True, index.location
-    except RunIndexNotConfiguredError as exc:
-        return False, exc.message
-    except ValkeyError as exc:
-        return False, (
-            f"the run index is unreachable ({mask_secrets(exc.message)}); "
-            "`devops ai runs reindex` shares it later"
-        )
-
-
 def keep_runs(records: list[RunRecord]) -> list[SavedRun]:
-    """Save records to the data directory, then share them all in one round trip."""
+    """Save records to the local data directory."""
     paths = [save_run(record) for record in records]
-    shared, detail = share_runs(*records) if records else (False, "no runs")
-    return [SavedRun(r, path, shared, detail) for r, path in zip(records, paths, strict=True)]
+    return [
+        SavedRun(r, path, False, "local run store") for r, path in zip(records, paths, strict=True)
+    ]
 
 
 def record_run(
@@ -400,7 +268,7 @@ def record_run(
     subject: dict[str, Any],
     results: dict[str, Any],
 ) -> SavedRun:
-    """Keep a finished run in the data directory and share it through the index."""
+    """Keep a finished run in the local data directory."""
     return keep_runs([new_run(mechanism, setup=setup, subject=subject, results=results)])[0]
 
 
@@ -418,7 +286,7 @@ class AmbiguousRunIdError(ValueError):
 def get_run(
     run_id: str, mechanism: Mechanism | None = None, root: Path | None = None
 ) -> RunRecord | None:
-    """Find a run by exact ID or prefix, searching local files then the shared index."""
+    """Find a run by exact ID or prefix in the local run store."""
     if not run_id or not re.fullmatch(r"^[a-zA-Z0-9_\-\.]+$", run_id) or ".." in run_id:
         return None
     base = root or runs_dir()
@@ -440,14 +308,6 @@ def get_run(
             return RunRecord.model_validate_json(chosen.read_text(encoding="utf-8"))
         except OSError, ValueError:
             pass
-
-    try:
-        with RunIndex.from_settings() as index:
-            if mechanism:
-                return index.get(mechanism, run_id)
-            return index.get_by_id(run_id)
-    except RunIndexNotConfiguredError, ValkeyError:
-        pass
 
     return None
 
@@ -482,12 +342,6 @@ def set_baseline(record: RunRecord, root: Path | None = None) -> BaselineRecord:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json_file(path, b_record.model_dump(mode="json"))
 
-    try:
-        with RunIndex.from_settings() as index:
-            index.set_baseline(record.mechanism, record.subject_key, record.run_id)
-    except RunIndexNotConfiguredError, ValkeyError:
-        pass
-
     return b_record
 
 
@@ -504,14 +358,6 @@ def get_baseline(
                 return run
         except OSError, ValueError:
             pass
-
-    try:
-        with RunIndex.from_settings() as index:
-            run_id = index.get_baseline(mechanism, subject_key)
-            if run_id:
-                return get_run(run_id, mechanism=mechanism, root=root)
-    except RunIndexNotConfiguredError, ValkeyError:
-        pass
 
     return None
 
@@ -969,7 +815,6 @@ def announce_run(saved: SavedRun, *, to_stderr: bool = False) -> None:
 
 
 __all__ = [
-    "INDEX_PREFIX",
     "AmbiguousRunIdError",
     "BaselineRecord",
     "Mechanism",
@@ -978,8 +823,6 @@ __all__ = [
     "RegressionReport",
     "RegressionTolerances",
     "RunComparison",
-    "RunIndex",
-    "RunIndexNotConfiguredError",
     "RunRecord",
     "SavedRun",
     "announce_run",
@@ -1004,7 +847,6 @@ __all__ = [
     "runs_dir",
     "save_run",
     "set_baseline",
-    "share_runs",
     "source_commit",
     "unpinned_groups",
 ]

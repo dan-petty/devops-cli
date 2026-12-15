@@ -97,15 +97,8 @@ class AICommandHelp:
     )
     tokens: str = "Calculate token counts and context budget consumption."
     cost: str = "Estimate LLM inference cost for token quantities."
-    runs: str = (
-        "Benchmark and evaluation runs, kept in the data directory and shared through Valkey."
-    )
-    runs_reindex: str = (
-        "Rebuild the shared run index in Valkey from the run records in the data directory."
-    )
-    runs_connect: str = (
-        "Find the cluster's run index, check it answers, share runs through it, and index them."
-    )
+    runs: str = "Benchmark and evaluation runs in the local run store."
+    runs_connect: str = "Stop: the shared run index is removed; use the local run store."
     runs_list: str = "List recorded benchmark and evaluation runs."
     runs_show: str = "Show details of a recorded run."
     runs_compare: str = "Compare two runs or a run against its subject's baseline."

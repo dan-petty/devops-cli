@@ -1,11 +1,10 @@
-"""`devops ai runs`: benchmark and evaluation runs, kept in the data directory and shared (#554)."""
+"""`devops ai runs`: benchmark and evaluation runs in the local run store (#554, #8999)."""
 
 from __future__ import annotations
 
 import json
 from typing import Annotated, Any
 
-import httpx2
 import typer
 
 from devops_cli.ai.run_store import (
@@ -16,8 +15,6 @@ from devops_cli.ai.run_store import (
     RegressionReport,
     RegressionTolerances,
     RunComparison,
-    RunIndex,
-    RunIndexNotConfiguredError,
     RunRecord,
     SavedRun,
     check_regression,
@@ -30,22 +27,9 @@ from devops_cli.ai.run_store import (
     runs_dir,
     set_baseline,
 )
-from devops_cli.config.constants import (
-    CONST_OUTPUT_FORMAT_TABLE,
-    CONST_RUNS_INDEX_AUTH_OBJECT,
-    CONST_RUNS_INDEX_NAMESPACE,
-    CONST_RUNS_INDEX_SERVICE,
-)
-from devops_cli.config.defaults import DEFAULT_VALKEY_PORT
+from devops_cli.config.constants import CONST_OUTPUT_FORMAT_TABLE
 from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run
-from devops_cli.exceptions.valkey import ValkeyError
-from devops_cli.k8s.node_port import (
-    NodePortSpec,
-    ServiceNotReachableError,
-    node_port_address,
-    secret_value,
-)
 from devops_cli.lang.en.help import HELP
 from devops_cli.output import (
     escape_text,
@@ -57,7 +41,6 @@ from devops_cli.output import (
     print_warning,
 )
 from devops_cli.output.serialization import SerializationFormat, emit_serialized, normalize_format
-from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.telemetry import trace_span
 
 app = new_typer(
@@ -80,113 +63,16 @@ def announce_run(saved: SavedRun, *, to_stderr: bool = False) -> None:
     _announce_run(saved, to_stderr=to_stderr)
 
 
-@app.command("reindex")
-@dry_run_class("request-plan")
-@trace_span("ai.runs.reindex")
-def reindex_cmd(
-    mechanism: Annotated[
-        Mechanism | None,
-        typer.Option("--mechanism", "-m", help="Only index runs of this mechanism."),
-    ] = None,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Rebuild the shared run index in Valkey from the run records in the data directory."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_reindex
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_reindex(mechanism=mechanism)
-        render_request_plan("Plan for AI runs reindex", plan)
-        return
-
-    records = load_runs(mechanism)
-    if not records:
-        print_info(f"No runs recorded in {escape_text(str(runs_dir()))}.")
-        return
-    try:
-        with RunIndex.from_settings() as index:
-            count = index.put(*records)
-            location = index.location
-    except RunIndexNotConfiguredError as exc:
-        print_error(exc.message)
-        raise typer.Exit(code=1) from exc
-    except ValkeyError as exc:
-        print_error(f"The run index is unreachable: {mask_secrets(exc.message)}")
-        raise typer.Exit(code=1) from exc
-    print_success(f"Indexed {count} run(s) from {escape_text(str(runs_dir()))} at {location}.")
-
-
-RUNS_INDEX = NodePortSpec(
-    what="run index",
-    port=DEFAULT_VALKEY_PORT,
-    port_name="valkey",
-    port_label="Valkey",
-    manifest="llm/valkey-runs.yaml of the environment tree",
-)
-
-
 @app.command("connect")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.connect")
-def connect_cmd(
-    context: Annotated[
-        str | None, typer.Option("--context", help="Kubernetes context (default: current).")
-    ] = None,
-    namespace: Annotated[
-        str, typer.Option("--namespace", "-n", help="Namespace of the run index.")
-    ] = CONST_RUNS_INDEX_NAMESPACE,
-    service: Annotated[
-        str, typer.Option("--service", help="Service of the run index's Valkey.")
-    ] = CONST_RUNS_INDEX_SERVICE,
-    secret_name: Annotated[
-        str,
-        typer.Option("--secret-name", help="Name of the Secret holding the Valkey password."),
-    ] = CONST_RUNS_INDEX_AUTH_OBJECT,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
-) -> None:
-    """Find the cluster's run index, check it answers, share runs through it, and index them."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_connect
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_connect(
-            context=context,
-            namespace=namespace,
-            service=service,
-            secret_name=secret_name,
-        )
-        render_request_plan("Plan for AI runs connect", plan)
-        return
-
-    from devops_cli.config.settings import dotted_set, load_settings, save_settings
-
-    try:
-        host, port = node_port_address(context, namespace, service, RUNS_INDEX)
-        password = secret_value(context, namespace, secret_name, "password")
-    except ServiceNotReachableError as exc:
-        print_error(f"Cannot find the run index: {exc.message}", prefix=False)
-        raise typer.Exit(code=1) from exc
-    url = str(httpx2.URL(scheme="valkey", host=host, port=port))
-    records = load_runs()
-    try:
-        with RunIndex.connect(url, password) as index:
-            count = index.put(*records) if records else 0
-    except ValkeyError as exc:
-        print_error(f"The run index at {host}:{port} does not answer: {mask_secrets(exc.message)}")
-        raise typer.Exit(code=1) from exc
-    settings = load_settings()
-    dotted_set(settings, "runs.index_password", password)
-    settings.runs.index_url = url
-    save_settings(settings)
-    print_success(
-        f"Runs are shared through the run index at {host}:{port}; indexed {count} run(s)."
+def connect_cmd() -> None:
+    """Stop: the shared run index is removed; use the local run store."""
+    print_error(
+        f"The shared run index was removed; runs are kept in the local run store at "
+        f"{escape_text(str(runs_dir()))}."
     )
+    raise typer.Exit(code=1)
 
 
 def _render_runs_table(records: list[RunRecord]) -> None:
@@ -483,7 +369,7 @@ def _fetch_run_or_exit(
 
 
 @app.command("show")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.show")
 def show_cmd(
     run_id: Annotated[str, typer.Argument(help="Run ID or prefix to show.")],
@@ -491,27 +377,8 @@ def show_cmd(
         SerializationFormat,
         typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
     ] = SerializationFormat.TABLE,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
 ) -> None:
     """Show details of a recorded run."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_show
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_show(run_id=run_id)
-        resolved = normalize_format(output_format)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            emit_serialized(
-                {"dry_run": True, "run_id": run_id, "requests": [r.__dict__ for r in plan]},
-                resolved,
-            )
-            return
-        render_request_plan(f"Plan for AI runs show '{run_id}'", plan)
-        return
-
     record = _fetch_run_or_exit(run_id)
 
     resolved = normalize_format(output_format)
@@ -523,7 +390,7 @@ def show_cmd(
 
 
 @app.command("compare")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.compare")
 def compare_cmd(
     run_a: Annotated[
@@ -538,32 +405,8 @@ def compare_cmd(
         SerializationFormat,
         typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
     ] = SerializationFormat.TABLE,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
 ) -> None:
     """Compare two runs or a run against its subject's baseline."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_compare
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_compare(run_a=run_a, run_b=run_b)
-        resolved = normalize_format(output_format)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            emit_serialized(
-                {
-                    "dry_run": True,
-                    "run_a": run_a,
-                    "run_b": run_b,
-                    "requests": [r.__dict__ for r in plan],
-                },
-                resolved,
-            )
-            return
-        render_request_plan(f"Plan for AI runs compare '{run_a}'", plan)
-        return
-
     rec_a = _fetch_run_or_exit(run_a)
     if run_b is not None:
         rec_b = _fetch_run_or_exit(run_b)
@@ -592,7 +435,7 @@ app.add_typer(baseline_app, name="baseline")
 
 
 @baseline_app.command("set")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.baseline.set")
 def baseline_set_cmd(
     run_id: Annotated[str, typer.Argument(help="Run ID to designate as baseline.")],
@@ -603,11 +446,7 @@ def baseline_set_cmd(
 ) -> None:
     """Set a run as the baseline for its subject."""
     if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_baseline_set
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_baseline_set(run_id=run_id)
-        render_request_plan(f"Plan for AI runs baseline set '{run_id}'", plan)
+        print_info(f"Would designate run {escape_text(run_id)} as local baseline.")
         return
 
     record = _fetch_run_or_exit(run_id)
@@ -640,7 +479,7 @@ def baseline_list_cmd(
 
 
 @baseline_app.command("show")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.baseline.show")
 def baseline_show_cmd(
     subject_or_run: Annotated[
@@ -655,31 +494,8 @@ def baseline_show_cmd(
         SerializationFormat,
         typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
     ] = SerializationFormat.TABLE,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
 ) -> None:
     """Show the baseline for a subject or run."""
-    if dry_run or is_dry_run():
-        from devops_cli.ai.ai_plans import plan_ai_runs_baseline_show
-        from devops_cli.dry_run import render_request_plan
-
-        plan = plan_ai_runs_baseline_show(subject_or_run=subject_or_run, mechanism=mechanism)
-        resolved = normalize_format(output_format)
-        if resolved != CONST_OUTPUT_FORMAT_TABLE:
-            emit_serialized(
-                {
-                    "dry_run": True,
-                    "subject_or_run": subject_or_run,
-                    "requests": [r.__dict__ for r in plan],
-                },
-                resolved,
-            )
-            return
-        render_request_plan(f"Plan for AI runs baseline show '{subject_or_run}'", plan)
-        return
-
     try:
         baseline_run = find_baseline_run(subject_or_run, mechanism)
     except AmbiguousRunIdError as err:
@@ -697,28 +513,8 @@ def baseline_show_cmd(
     _render_run_details(baseline_run)
 
 
-def _dry_run_check(run_id: str, baseline_id: str | None, output_format: str) -> None:
-    from devops_cli.ai.ai_plans import plan_ai_runs_check
-    from devops_cli.dry_run import render_request_plan
-
-    plan = plan_ai_runs_check(run_id=run_id, baseline_id=baseline_id)
-    resolved = normalize_format(output_format)
-    if resolved != CONST_OUTPUT_FORMAT_TABLE:
-        emit_serialized(
-            {
-                "dry_run": True,
-                "run_id": run_id,
-                "baseline_id": baseline_id,
-                "requests": [r.__dict__ for r in plan],
-            },
-            resolved,
-        )
-        return
-    render_request_plan(f"Plan for AI runs check '{run_id}'", plan)
-
-
 @app.command("check")
-@dry_run_class("request-plan")
+@dry_run_class("no-external-request")
 @trace_span("ai.runs.check")
 def check_cmd(
     run_id: Annotated[str, typer.Argument(help="Run ID to check against baseline.")],
@@ -779,16 +575,8 @@ def check_cmd(
         SerializationFormat,
         typer.Option("--format", "-f", help="Output format: table or json.", case_sensitive=False),
     ] = SerializationFormat.TABLE,
-    dry_run: Annotated[
-        bool,
-        typer.Option("--dry-run", help=HELP.options.dry_run),
-    ] = False,
 ) -> None:
     """Check a run against baseline for regressions past tolerances."""
-    if dry_run or is_dry_run():
-        _dry_run_check(run_id, baseline_id, output_format)
-        return
-
     record = _fetch_run_or_exit(run_id)
 
     base_record: RunRecord | None

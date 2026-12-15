@@ -24,7 +24,7 @@ The module `src/devops_cli/k8s/cluster_secrets.py` MUST contain no environment S
 
 #### Scenario: No moved stack rows remain
 - **WHEN** the test `tests/k8s/test_cluster_secret_source.py` runs `git grep -n -E 'stack=(BASE_STACK|"(chat|gitea|infra)")' src/`
-- **THEN** the command finds no match, and `git grep -n 'name="valkey-' src/devops_cli/k8s/cluster_secrets.py` finds only `valkey-devops-auth` and `valkey-runs-auth`.
+- **THEN** the command finds no match, and `git grep -n 'name="valkey-' src/devops_cli/k8s/cluster_secrets.py` finds only `valkey-devops-auth` and `valkey-roadmap-auth`.
 
 ### Requirement: Push-secrets reads the environment file of the tree
 The cluster Secret table SHALL be the rows of `cluster-secrets.toml` of the environment tree, then the product rows. A command that needs the table of a tree with no such file SHALL stop with a `ConfigurationError` that names the file, `--k8s-dir` and `infra.repos`, and MUST NOT read another file in its place.
