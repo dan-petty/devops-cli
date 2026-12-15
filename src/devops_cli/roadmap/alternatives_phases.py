@@ -399,20 +399,27 @@ class SerializedItem(_PhaseModel):
 
 
 class SerializedInventory(_PhaseModel):
-    """Serializable `Inventory` snapshot written to `state/state.json`."""
+    """Serializable `Inventory` snapshot written to `state/state.json`.
+
+    Stores extracted installed packages and deployed repository slugs rather than raw deployed
+    file text so `state/state.json` stays under `CONST_ROADMAP_PHASE_JSON_MAX_BYTES` (#10060).
+    """
 
     packages: tuple[str, ...] = ()
     deployed: str = ""
     suffixes: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
+    installed: tuple[str, ...] = ()
+    slugs: tuple[str, ...] = ()
 
     @classmethod
     def from_inventory(cls, inventory: Inventory) -> SerializedInventory:
         return cls(
             packages=tuple(sorted(inventory.packages)),
-            deployed=inventory.deployed,
             suffixes=tuple(sorted(inventory.suffixes)),
             tools=tuple(sorted(inventory.tools)),
+            installed=tuple(sorted(inventory.installed_packages)),
+            slugs=tuple(sorted(inventory.deployed_slugs)),
         )
 
     def to_inventory(self) -> Inventory:
@@ -421,6 +428,8 @@ class SerializedInventory(_PhaseModel):
             deployed=self.deployed,
             suffixes=frozenset(self.suffixes),
             tools=frozenset(self.tools),
+            installed=frozenset(self.installed),
+            slugs=frozenset(self.slugs),
         )
 
 

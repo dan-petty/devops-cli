@@ -764,3 +764,212 @@ def test_summaries_healthy_and_fallback_branches() -> None:
     assert any("at risk" in h["text"] for h in at_risk_highlights)
     assert any("balanced" in h["text"] for h in at_risk_highlights)
     assert any("memory limit" in h["text"] for h in at_risk_highlights)
+
+
+def test_section_12_and_readiness_tables_render_as_charts_with_collapsible_tables() -> None:
+    """Section 12 subsections and Section 1 readiness render Chart.js graphics above collapsible
+    drill-down tables (#10135)."""
+    from devops_cli.roadmap.project_review.data import RepoReadiness, SelfImprovementReview
+
+    now = datetime(2026, 12, 14, 0, 0, tzinfo=UTC)
+    window = ReviewWindow(
+        id="2026-W50",
+        kind="week",
+        start=datetime(2026, 12, 7, 0, 0, tzinfo=UTC),
+        end=now,
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        previous_id="2026-W49",
+    )
+    si = SelfImprovementReview(
+        grades=[
+            {
+                "job": "stage",
+                "repo": "example/repo",
+                "grade": 90,
+                "grade_label": "90",
+                "attempts": 50,
+                "successes": 48,
+                "ratio": 0.96,
+                "ci_low": 0.86,
+                "ci_high": 0.99,
+                "verdict": "90",
+                "infra_share": 0.02,
+            },
+            {
+                "job": "refine",
+                "repo": "example/repo",
+                "grade": 60,
+                "grade_label": "60",
+                "attempts": 40,
+                "successes": 26,
+                "ratio": 0.65,
+                "ci_low": 0.5,
+                "ci_high": 0.78,
+                "verdict": "60",
+                "infra_share": 0.0,
+            },
+            {
+                "job": "refine_judge",
+                "repo": "example/repo",
+                "grade": 50,
+                "grade_label": "<60",
+                "attempts": 30,
+                "successes": 15,
+                "ratio": 0.5,
+                "ci_low": 0.33,
+                "ci_high": 0.67,
+                "verdict": "<60",
+                "infra_share": 0.0,
+            },
+            {
+                "job": "intake",
+                "repo": "example/repo",
+                "grade": None,
+                "grade_label": "too few",
+                "attempts": 5,
+                "successes": 5,
+                "ratio": 1.0,
+                "ci_low": 0.57,
+                "ci_high": 1.0,
+                "verdict": "too few",
+                "infra_share": 0.0,
+            },
+            {
+                "job": "idle_job",
+                "repo": "example/repo",
+                "grade": None,
+                "grade_label": "too few",
+                "attempts": 0,
+                "successes": 0,
+                "ratio": None,
+                "ci_low": None,
+                "ci_high": None,
+                "verdict": "too few",
+                "infra_share": 0.0,
+            },
+        ],
+        failure_modes=[
+            {"job": "refine", "failure_class": "parser", "count": 10},
+            {"job": "refine", "failure_class": "none", "count": 4},
+            {"job": "stage", "failure_class": "plan_defect", "count": 2},
+        ],
+        usage_ranked=[
+            {"tool": "read_file", "calls": 120, "errors": 6},
+            {"tool": "run_command", "calls": 45, "errors": 3},
+        ],
+        efficiency_rows=[
+            {"job": "stage", "tokens_per_success": 4_500_000.0, "seconds_per_success": 900.0},
+            {"job": "refine", "tokens_per_success": 800_000.0, "seconds_per_success": 180.0},
+            {"job": "docs_audit", "tokens_per_success": None, "seconds_per_success": None},
+        ],
+        config_changes=[
+            {
+                "sha": "abc123456789",
+                "merged_at": "2026-12-13T10:00:00+00:00",
+                "paths": ["docs/adr/0075-ui.md", "src/devops_cli/roadmap/stage.py"],
+                "closing_items": [100],
+            },
+            {
+                "sha": "def987654321",
+                "merged_at": "2026-12-12T10:00:00+00:00",
+                "paths": ["docs/adr/0076-review.md"],
+                "closing_items": [],
+            },
+        ],
+        owner_decisions=[
+            {
+                "kind": "devops-study",
+                "ref": "#9819",
+                "title": "Triage latency",
+                "detail": "Remove redundant wait",
+            },
+            {
+                "kind": "architecture",
+                "ref": "#9900",
+                "title": "Store layout",
+                "detail": "Keep immutable keys",
+            },
+        ],
+        config_limits=[
+            {
+                "setting": "roadmap.stage.max_items",
+                "live": 10,
+                "default": 5,
+                "factor": 2.0,
+                "bound": ">= 1",
+            },
+            {
+                "setting": "roadmap.stage.timeout",
+                "live": 300,
+                "default": 300,
+                "factor": 1.0,
+                "bound": "> 0",
+            },
+            {
+                "setting": "roadmap.refine.workers",
+                "live": 4,
+                "default": 4,
+                "factor": 1.0,
+                "bound": ">= 1",
+            },
+        ],
+    )
+    data = ReviewData(
+        repo="example/repo",
+        window=window,
+        facts=[],
+        readiness=[
+            RepoReadiness(
+                repo="example/repo",
+                facts=[
+                    Fact(
+                        id="OWN-1",
+                        section="readiness",
+                        value={"state": "met", "scope": "Repo", "level": "Required"},
+                        unit="readiness",
+                        n=1,
+                        source="github",
+                        query="q",
+                        definition="d",
+                        read_at=now,
+                        status=FactStatus.OK,
+                    ),
+                    Fact(
+                        id="OWN-2",
+                        section="readiness",
+                        value={"state": "not met", "scope": "Repo", "level": "Required"},
+                        unit="readiness",
+                        n=1,
+                        source="github",
+                        query="q",
+                        definition="d",
+                        read_at=now,
+                        status=FactStatus.OK,
+                    ),
+                ],
+            )
+        ],
+        self_improvement=si,
+        collection=Collection(reads={}, seconds=0.1),
+    )
+
+    html_text = render_review_page(data)
+    for chart_id in (
+        "chart-sre-readiness",
+        "chart-si-job-outcomes",
+        "chart-si-grade-mix",
+        "chart-si-failure-modes",
+        "chart-si-tool-friction",
+        "chart-si-efficiency-tokens",
+        "chart-si-efficiency-seconds",
+        "chart-si-config-changes",
+        "chart-si-owner-decisions",
+        "chart-si-config-limits",
+        "chart-si-config-drift",
+    ):
+        assert f'data-chart-id="{chart_id}"' in html_text, f"Missing chart {chart_id}"
+    assert "Table view (3 rows)" in html_text
+    assert "Table view (2 rows)" in html_text
+    assert "Table view (5 rows)" in html_text
+    assert "1 overridden, 2 at default" in html_text

@@ -70,7 +70,6 @@ PUSH_COMMAND = typer.main.get_command(_push_app)
 GATEWAY_KEY = "sk-keyring-gateway-value-0001"
 QDRANT_KEY = "qdrant-keyring-value-0001"
 QDRANT_READ_ONLY_KEY = "qdrant-read-only-keyring-value-0001"
-RUNS_PASSWORD = "runs-keyring-value-0001"
 CACHE_PASSWORD = "cache-keyring-value-0001"
 DEVOPS_CACHE_PASSWORD = "devops-cache-keyring-value-0001"
 DEVOPS_CACHE_SWEEP_PASSWORD = "devops-cache-sweep-value-0001"
@@ -93,7 +92,6 @@ FULL_KEYRING = {
     LLM_GATEWAY_MASTER_KEY: GATEWAY_KEY,
     "qdrant_api_key": QDRANT_KEY,
     "qdrant_read_only_api_key": QDRANT_READ_ONLY_KEY,
-    "runs_index_password": RUNS_PASSWORD,
     "valkey_password": CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_AUTH_KEY: DEVOPS_CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_SWEEP_KEY: DEVOPS_CACHE_SWEEP_PASSWORD,
@@ -308,7 +306,6 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
         {
             "llm/llm-gateway-secrets": ["master-key"],
             "llm/qdrant-api-key": ["api-key", "read-only-api-key"],
-            "llm/valkey-runs-auth": ["password"],
             "llm/valkey-auth": ["VALKEY_PASSWORD"],
             "llm/valkey-devops-auth": [
                 "agent",
@@ -765,7 +762,6 @@ def test_a_generated_value_is_stored_in_the_keyring_before_the_apply(
             LLM_GATEWAY_MASTER_KEY,
             "qdrant_api_key",
             "qdrant_read_only_api_key",
-            "runs_index_password",
             DEVOPS_CACHE_VALKEY_AGENT_KEY,
             DEVOPS_CACHE_VALKEY_BRAIN_KEY,
             DEVOPS_CACHE_VALKEY_METRICS_KEY,
@@ -1218,8 +1214,8 @@ def test_the_leaked_last_applied_annotation_is_removed_once(
 ) -> None:
     leaked = {"kubectl.kubernetes.io/last-applied-configuration": "{}"}
     cluster.add_secret("llm", "qdrant-api-key", {"api-key": QDRANT_KEY}, annotations=leaked)
-    cluster.add_secret("llm", "valkey-runs-auth", {"password": RUNS_PASSWORD})
-    result = _push("--only", "llm/qdrant-api-key", "--only", "llm/valkey-runs-auth")
+    cluster.add_secret("llm", "valkey-auth", {"VALKEY_PASSWORD": CACHE_PASSWORD})
+    result = _push("--only", "llm/qdrant-api-key", "--only", "llm/valkey-auth")
     assert (result.exit_code, cluster.commands("kubectl", "annotate")) == (
         0,
         [

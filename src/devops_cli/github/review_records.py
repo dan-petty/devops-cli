@@ -46,6 +46,7 @@ class ReviewRecord(BaseModel):
     author: str = ""
     comment_id: int | None = None
     created_at: datetime | None = None
+    updated_at: datetime | None = None
     stale: bool = False
 
 
@@ -107,6 +108,7 @@ def parse_review_record(
     author: str = "",
     comment_id: int | None = None,
     created_at: datetime | None = None,
+    updated_at: datetime | None = None,
     stale: bool = False,
 ) -> ReviewRecord | None:
     """Parse one `CommentJob.PR_REVIEW_RECORD` comment body, or return None."""
@@ -144,6 +146,7 @@ def parse_review_record(
             author=author,
             comment_id=comment_id,
             created_at=created_at,
+            updated_at=updated_at,
             stale=stale,
         )
     return None
@@ -192,11 +195,11 @@ def read_pr_review_records(
     number: int,
     *,
     client: GitHubClient | None = None,
+    head: str | None = None,
 ) -> ReviewRecordsSummary:
     """Read review records on pull request `number`, separating current-head from stale (#9735)."""
     gh_client = client if client is not None else get_github_session().client
-    pull = gh_client.get_pull(repo, number)
-    current_head = pull.head.sha
+    current_head = head if head is not None else gh_client.get_pull(repo, number).head.sha
     comments = gh_client.list_issue_comments(repo, number)
 
     current: list[ReviewRecord] = []
@@ -207,6 +210,7 @@ def read_pr_review_records(
             author=comment.author,
             comment_id=comment.id,
             created_at=comment.created_at,
+            updated_at=comment.updated_at,
         )
         if parsed is None:
             continue

@@ -448,6 +448,18 @@ The watch row SHALL NOT post or edit merge conflict comments on open pull reques
 - **WHEN** `watch.json` on disk holds an entry with `commented_head`
 - **THEN** `WatchLedger.read` loads the ledger cleanly and ignores the legacy key
 
+### Requirement: Watch row collects closed pull requests with a review.discard mark
+
+When a roadmap item holds a `review.discard` mark `<pull>:<head>` and GitHub reports pull request `<pull>` as closed, unmerged, and at head `<head>`, the watch row SHALL include `<pull>` in `WatchRoundResult.review_due` and record its `ReviewDue` entry so `run_review_round` launches at most one review Job `review-<pull>-<head>` for that pull number and head without creating duplicate Jobs on repeated rounds.
+
+#### Scenario: Watch round collects a closed discarded pull request
+- **WHEN** a watch round runs with zero open pull requests and an item holding `review.discard` for closed, unmerged pull request `<pull>` at `<head>`
+- **THEN** `WatchRoundResult.review_due` includes `<pull>`
+
+#### Scenario: Review launcher creates one Job and skips duplicates across rounds
+- **WHEN** `watch_round` or `run_review_round` runs twice for the same closed pull request `<pull>` and head `<head>`
+- **THEN** exactly one review Job `review-<pull>-<head>` is created
+
 ### Requirement: Review row in the jobs table
 
 The jobs table in `docs/roadmap/jobs.md` SHALL include a `review` row naming its Job pattern (`review-<pull>-<head>` from CronJob `devops-cli-runner`), due trigger (`WatchRoundResult.review_due`), mode setting (`roadmap.review.mode`), and detail reference (`src/devops_cli/roadmap/review_row.py`, `docs/ROADMAP_WORKFLOW.md`).

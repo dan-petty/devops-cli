@@ -2759,3 +2759,114 @@ def test_watch_row_syncs_closed_unmerged_delivery_pr_status(
         store.item(open_pr_num).status,  # type: ignore[union-attr]
         store.item(manual_num).status,  # type: ignore[union-attr]
     ) == ("Ready", "Planned", status, status, status)
+
+
+def test_watch_round_collects_closed_pr_with_review_discard_mark(
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """A closed, unmerged pull request whose item holds `review.discard` for its head appears in
+    `WatchRoundResult.review_due` (#9129)."""
+    from devops_cli.roadmap.stores.store import ReviewRecordKey
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    issue_num = store.seed_issue(
+        "Discarded PR issue",
+        fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "In Progress"},
+    )
+    pr_num = 888
+    store.set_marks(
+        store.item(issue_num),  # type: ignore[arg-type]
+        {ReviewRecordKey.DISCARD: f"{pr_num}:{HEAD_PASS}"},
+    )
+    github_api.route(
+        "POST",
+        "/graphql",
+        github_json(
+            {
+                "data": {
+                    "repository": {
+                        "defaultBranchRef": {"name": "main"},
+                        "pullRequests": {"nodes": []},
+                    }
+                }
+            }
+        ),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{pr_num}",
+        github_json(
+            {
+                "number": pr_num,
+                "state": "closed",
+                "merged": False,
+                "draft": False,
+                "body": f"Closes #{issue_num}",
+                "head": {"sha": HEAD_PASS, "ref": f"feat/{issue_num}-discarded"},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+
+    result = watch_round(
+        store,
+        repo=REPO,
+        ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+        now=NOW,
+    )
+
+    assert pr_num in result.review_due
+
+
+def test_watch_round_skips_invalid_unmatched_or_unreadable_discard_marks(
+    github_api: GitHubApiFake,
+    tmp_path: Path,
+) -> None:
+    """`_collect_closed_discard_reviews` ignores malformed discard marks, PRs outside a scoped
+    pull_numbers filter, unreadable PRs (404), and merged/open/mismatched-head PRs (#9129)."""
+    from devops_cli.roadmap.stores.store import ReviewRecordKey
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    bad = store.seed_issue("Bad mark", fields={ItemField.PRIORITY: "P2-Medium"})
+    store.set_marks(store.item(bad), {ReviewRecordKey.DISCARD: "not-a-pr-spec"})  # type: ignore[arg-type]
+
+    unscoped = store.seed_issue("Outside scope", fields={ItemField.PRIORITY: "P2-Medium"})
+    store.set_marks(store.item(unscoped), {ReviewRecordKey.DISCARD: f"701:{HEAD_PASS}"})  # type: ignore[arg-type]
+
+    missing = store.seed_issue("Missing PR", fields={ItemField.PRIORITY: "P2-Medium"})
+    store.set_marks(store.item(missing), {ReviewRecordKey.DISCARD: f"702:{HEAD_PASS}"})  # type: ignore[arg-type]
+
+    merged = store.seed_issue("Merged PR", fields={ItemField.PRIORITY: "P2-Medium"})
+    store.set_marks(store.item(merged), {ReviewRecordKey.DISCARD: f"703:{HEAD_PASS}"})  # type: ignore[arg-type]
+
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/702",
+        github_json({"message": "Not Found"}, status=404),
+    )
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/703",
+        github_json(
+            {
+                "number": 703,
+                "state": "closed",
+                "merged": True,
+                "draft": False,
+                "body": f"Closes #{merged}",
+                "head": {"sha": HEAD_PASS, "ref": "feat/merged"},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+
+    result = watch_round(
+        store,
+        repo=REPO,
+        ledger_path=tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME,
+        now=NOW,
+        pull_numbers=(702, 703),
+    )
+
+    assert result.review_due == ()

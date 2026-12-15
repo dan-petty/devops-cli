@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -15,6 +16,7 @@ from devops_cli.config.defaults import (
     DEFAULT_SECURITY_SCANNER_TIMEOUT_SECONDS,
 )
 from devops_cli.core.repo import find_repo_root, is_ignored_by_git
+from devops_cli.exceptions import ConfigurationError
 from devops_cli.security.base import (
     BaseSecurityScanner,
     MaterializedTargets,
@@ -254,6 +256,51 @@ class GitleaksScanner(BaseSecurityScanner):
                 confidence_score=None,
             )
         ]
+
+
+def render_gitleaks_domain_config(domains: Sequence[str]) -> str:
+    """Render a standalone Gitleaks TOML config with one rule matching `domains` (#8538, #10002).
+
+    Extends no file and defines no allowlist so `tests/` and archived specs are scanned as well.
+    """
+    unique = list(dict.fromkeys(d.strip().rstrip(".") for d in domains if d and d.strip()))
+    if not unique:
+        msg = "At least one non-empty domain is required to render gitleaks domain config"
+        raise ConfigurationError(msg)
+    escaped = [re.escape(domain) for domain in unique]
+    pattern_body = escaped[0] if len(escaped) == 1 else f"(?:{'|'.join(escaped)})"
+    regex = f"(?i)(?:^|[^a-z0-9-]){pattern_body}(?:[^a-z0-9-]|$)"
+    return (
+        'title = "Configured domain check"\n'
+        "\n"
+        "[[rules]]\n"
+        'id = "configured-domain"\n'
+        'description = "Configured domain"\n'
+        f"regex = '''{regex}'''\n"
+    )
+
+
+def sync_gitleaks_domain_config(workspace_dir: Path, *, dry_run: bool = False) -> str:
+    """Write `.data/gitleaks/domain.toml` from configured user domains, or report that the
+    `gitleaks-domain` hook check is off (#10002)."""
+    from devops_cli.config.settings import load_settings
+    from devops_cli.core.dns_names import configured_domains
+    from devops_cli.output import write_text_file
+
+    settings = load_settings()
+    domains = list(configured_domains(settings).values())
+    if settings.domain and settings.domain.strip():
+        domains.append(settings.domain.strip().rstrip("."))
+    unique_domains = list(dict.fromkeys(domains))
+    config_path = workspace_dir / ".data" / "gitleaks" / "domain.toml"
+    if not unique_domains:
+        return (
+            "Warning: No domain is configured (k8s.domain, cloudflare.domain, or domain); "
+            "the gitleaks-domain hook check is off."
+        )
+    if not dry_run:
+        write_text_file(config_path, render_gitleaks_domain_config(unique_domains), mode=0o600)
+    return f"Wrote gitleaks-domain hook config at {config_path}"
 
 
 def run_gitleaks_scan(

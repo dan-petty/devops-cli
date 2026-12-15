@@ -988,6 +988,34 @@ def build_sre_context(
         )
 
     readiness_rows = _readiness_summary(data.readiness)
+    readiness_chart: dict[str, Any] | None = None
+    if readiness_rows:
+        readiness_chart = {
+            "id": "chart-sre-readiness",
+            "kind": "stacked-horizontal",
+            "title": "Production readiness checks by repository",
+            "caption": "Counts of met, not met, and not readable readiness checks per repository.",
+            "unit": "checks",
+            "valueTitle": "Checks",
+            "labels": [str(row["repo"]) for row in readiness_rows],
+            "datasets": [
+                {
+                    "label": "Met",
+                    "data": [row["met"] for row in readiness_rows],
+                    "color": "ok",
+                },
+                {
+                    "label": "Not met",
+                    "data": [row["not_met"] for row in readiness_rows],
+                    "color": "fail",
+                },
+                {
+                    "label": "Not readable",
+                    "data": [row["not_readable"] for row in readiness_rows],
+                    "color": "neutral",
+                },
+            ],
+        }
     incident = sre.incident if sre is not None else None
     incident_timeline_tallies: list[dict[str, Any]] = []
     incident_highlights: list[dict[str, str]] = []
@@ -1062,6 +1090,7 @@ def build_sre_context(
             "incident_timeline_total": incident_timeline_total,
             "incident_highlights": incident_highlights,
             "readiness_rows": readiness_rows,
+            "readiness_chart": readiness_chart,
             "prior_count": len(history.prior_windows) if history else 0,
         },
         charts,

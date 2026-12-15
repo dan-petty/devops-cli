@@ -312,6 +312,23 @@ def _tracking_remote(repo_dir: Path, branch: str) -> str:
     return "" if remote == "." else remote
 
 
+def gone_upstream_branch(repo_dir: Path) -> str | None:
+    """Return the checked-out branch name when its tracked remote branch is `[gone]`, else None (#9985)."""
+    branch = current_branch(repo_dir)
+    if not branch:
+        return None
+    proc = _git(
+        repo_dir,
+        "for-each-ref",
+        "--format=%(upstream:track)",
+        f"refs/heads/{branch}",
+        read=True,
+    )
+    if proc.returncode != 0:
+        return None
+    return branch if proc.stdout.strip() == "[gone]" else None
+
+
 def pull_command(repo_dir: Path) -> tuple[str, list[str]] | None:
     """The remote and the git arguments of the pull that `pull_tracking` runs; `None` when the
     current branch tracks no remote. It reads only the local repository, which a dry run also

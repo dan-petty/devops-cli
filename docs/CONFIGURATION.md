@@ -149,14 +149,6 @@ Valkey caching endpoint, authentication, TLS, and service addressing settings.
 | `timeout` | `float` | `2.0` | `DEVOPS_CLI_VALKEY_TIMEOUT` | Valkey network socket connection/read timeout in seconds; the shared cache of embeddings, threat intel and library symbols waits at most 0.25 s for a connection (default: 2.0) (Bounds: > 0) |
 | `threat_intel_ttl` | `int` | `86400` | - | - (Bounds: > 0) |
 
-## Shared Run Index (`runs`)
-
-PostgreSQL connection settings for the shared AI run index.
-
-| Option | Type | Default | Environment Variable | Description |
-|---|---|---|---|---|
-| `index_url` | `Union` | - | `DEVOPS_CLI_RUNS_INDEX_URL` | Valkey holding the run index shared by workstations (set by `devops ai runs connect`) |
-
 ## Loki Configuration (`loki`)
 
 Grafana Loki log query endpoint and service addressing settings.
@@ -615,6 +607,8 @@ roadmap configuration settings.
 | `brain.digest` | `Literal` | `on` | `DEVOPS_CLI_ROADMAP_BRAIN_DIGEST` | Whether the alternatives check reads the brain digest of an item before its model call (#4682, ADR 0071 item 1). `on` reads the near items of the entry of the item in the brain index of the Valkey of `roadmap.state.url`, with the date of each check, its verdict, its tool and the ADRs in force that reject the tool, at most 2,000 tokens, and adds them to the one request of the model as `brain`. A store that is not configured or does not answer, and an item with no entry, give an empty digest, and the check runs as before. `off` makes no read of the brain index |
 | `brain.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_BRAIN_MODE` | Mode of the scheduled `brain-daily` workflow (`off`, `plan`, or `on`); starts in `plan` until the cluster drill passes |
 | `brain.daily_cap_usd` | `float` | `0.1` | `DEVOPS_CLI_ROADMAP_BRAIN_DAILY_CAP_USD` | Hard daily USD spend ceiling across all model calls in `devops roadmap brain daily` (Bounds: > 0, <= 0.1) |
+| `brain.private_rules_path` | `Union` | - | `DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH` | Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, missing, or empty, public promotion is blocked (`public_allowed=False`) |
+| `brain.url_hosts` | `list` | `[]` | `DEVOPS_CLI_ROADMAP_BRAIN_URL_HOSTS` | Hostnames that a URL in a brain entry may cite without triggering the `action` mark or job refusal in the brain privacy gate (#9687). Empty by default |
 | `error_budget.mode` | `Literal` | `plan` | `DEVOPS_CLI_ROADMAP_ERROR_BUDGET_MODE` | Mode of the SRE8 error-budget hold in the implement row (`off`, `plan`, or `on`); starts in `plan` (#7805) |
 | `stage.evaluate` | `EvaluateMode` | `off` | `DEVOPS_CLI_ROADMAP_STAGE_EVALUATE` | Whether this job runs the optional post-attempt evaluation step after each attempt: `off` runs nothing, `failures` runs on failed attempts, `sample` runs on a deterministic share set by `evaluate_sample`, and `all` runs on every attempt |
 | `stage.evaluate_sample` | `float` | `0.1` | `DEVOPS_CLI_ROADMAP_STAGE_EVALUATE_SAMPLE` | Target fraction of attempts evaluated when `evaluate` is `sample`, between 0 and 1 (Bounds: > 0.0, <= 1.0) |

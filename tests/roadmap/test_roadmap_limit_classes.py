@@ -255,6 +255,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "other",
         "a policy value: the review of options of SECURITY.md (Agent Steps) compares 2 or more",
     ),
+    "CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS": (
+        "kept",
+        "bounds the steps of one agent route that a person runs in order",
+    ),
     # ── Stage ─────────────────────────────────────────────────────────────────────────────
     "CONST_ROADMAP_LIMIT_CEILING_FACTOR": (
         "other",

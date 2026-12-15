@@ -479,3 +479,35 @@ def test_brain_search_checkout_fallback_with_stores_down_and_exclusions(
         valkey_server.connected = True
     assert plain.exit_code == 0
     assert "[checkout]" in plain.stdout
+
+
+def test_brain_gate_stdin_makes_no_socket_connection_and_sets_exit_codes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`devops brain gate --stdin` makes no socket connection and exits 0 on clean text and 1 on
+    a refusal (#9687)."""
+    import socket
+
+    def _forbid_connect(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("brain gate must not open a socket connection")
+
+    monkeypatch.setattr(socket.socket, "connect", _forbid_connect)
+
+    clean = CliRunner().invoke(app, ["brain", "gate", "--stdin", "--json"], input="Clean lesson.\n")
+    assert clean.exit_code == 0
+    clean_payload = json.loads(clean.stdout)
+    assert clean_payload["refused"] is None
+    assert clean_payload["public_allowed"] is False
+
+    refused = CliRunner().invoke(
+        app,
+        ["brain", "gate", "--stdin", "--origin", "job", "--private-source"],
+        input="contact alice@example.com\n",
+    )
+    assert refused.exit_code == 1
+    assert "refused: email" in refused.stdout
+    assert "private_source" in refused.stdout
+    assert "alice@example.com" not in refused.stdout
+
+    no_stdin = CliRunner().invoke(app, ["brain", "gate"])
+    assert no_stdin.exit_code == 1

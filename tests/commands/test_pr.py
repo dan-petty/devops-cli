@@ -129,6 +129,7 @@ class _GitHub:
         self.checks(_check("CI"))
         self.rules("CI")
         self.files(_ARCHIVE_704)
+        self.comments()
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page()))
         self.answer("contents/openspec/changes", ProcessAnswer())
         references = {"totalCount": 1, "nodes": [_ISSUE_704]}
@@ -156,6 +157,11 @@ class _GitHub:
 
     def files(self, *files: dict[str, str]) -> None:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
+
+    def comments(self, *items: dict[str, Any]) -> None:
+        self.api.route(
+            "GET", f"/repos/{_REPO}/issues/335/comments?per_page=100", github_json(list(items))
+        )
 
     def threads(self, *threads: dict[str, Any]) -> None:
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page(*threads)))
@@ -1432,3 +1438,78 @@ def test_format_bucket_badge_uses_theme_roles() -> None:
         "fail": "[status.error]✗ fail[/status.error]",
         "unread": "[status.error]? unread[/status.error]",
     }
+
+
+def _review_comment(
+    comment_id: int,
+    *,
+    head: str,
+    verdict: str,
+    lens: str,
+    created_at: str,
+    updated_at: str,
+    author: str = "reviewer-a",
+) -> dict[str, Any]:
+    from devops_cli.ai.personas import Persona
+    from devops_cli.github.review_records import ReviewVerdict, format_review_record_body
+    from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
+    from devops_cli.roadmap.stores.job_comments import format_job_comment
+
+    body = format_job_comment(
+        JobComment(
+            job=CommentJob.PR_REVIEW_RECORD,
+            kind=CommentKind.STATE,
+            key=f"{head}:{lens}",
+            body=format_review_record_body(head, ReviewVerdict(verdict), Persona(lens)),
+        )
+    )
+    return {
+        "id": comment_id,
+        "body": body,
+        "user": {"login": author},
+        "created_at": created_at,
+        "updated_at": updated_at,
+    }
+
+
+def test_check_readiness_prints_defect_state_line_clear_and_open(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """`devops pr check-readiness` prints exactly one `Defect: ` line giving `clear` or `open` (#9907)."""
+    clear_res = cli("pr", "check-readiness", "335", "--repo", _REPO)
+    assert clear_res.exit_code == 0, clear_res.output
+    clear_lines = [line for line in clear_res.output.splitlines() if line.startswith("Defect: ")]
+    assert clear_lines == ["Defect: clear"]
+
+    github.comments(
+        _review_comment(
+            1,
+            head=_HEAD,
+            verdict="defects",
+            lens="qa",
+            created_at="2026-12-14T10:00:00Z",
+            updated_at="2026-12-14T10:00:00Z",
+        )
+    )
+    open_res = cli("pr", "check-readiness", "335", "--repo", _REPO)
+    assert open_res.exit_code == 1, open_res.output
+    open_lines = [line for line in open_res.output.splitlines() if line.startswith("Defect: ")]
+    assert open_lines == ["Defect: open"]
+    assert _HEAD in open_res.output
+
+
+def test_check_readiness_omits_defect_line_and_exits_one_when_records_unread(
+    cli: Callable[..., Any], github: _GitHub
+) -> None:
+    """When review records cannot be read, `check-readiness` exits 1 with no `Defect: ` line (#9907)."""
+    github.api.route(
+        "GET",
+        f"/repos/{_REPO}/issues/335/comments?per_page=100",
+        github_json({"message": "Service Unavailable"}, status=503),
+    )
+
+    res = cli("pr", "check-readiness", "335", "--repo", _REPO)
+    assert res.exit_code == 1, res.output
+    defect_lines = [line for line in res.output.splitlines() if line.startswith("Defect: ")]
+    assert defect_lines == []
+    assert "503" in res.output

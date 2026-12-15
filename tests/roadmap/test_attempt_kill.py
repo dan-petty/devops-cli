@@ -120,3 +120,34 @@ def test_a_sigterm_stops_the_children_that_worker_threads_started(
         killed.value.kill,
         later.returncode,
     ) == (1, [(5151, signal.SIGTERM)], -signal.SIGTERM, None, 0)
+
+
+def test_sigint_during_attempt_stop_does_not_interrupt_child_cleanup(
+    process_fake: ProcessFake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Ctrl+C (SIGINT) arriving while `_raise_killed` runs `stop_children` is held until child
+    cleanup finishes, so `stop_children` completes and `AttemptKilled` still raises (#10005)."""
+    from devops_cli.core import process as process_module
+
+    before_sigint = signal.signal(signal.SIGINT, signal.default_int_handler)
+    completed: list[bool] = []
+    real_stop = process_fake.stop_children
+
+    def _stop_receiving_sigint(sig: int = signal.SIGTERM) -> None:
+        signal.raise_signal(signal.SIGINT)
+        real_stop(sig)
+        completed.append(True)
+
+    monkeypatch.setattr(process_module, "stop_children", _stop_receiving_sigint)
+
+    try:
+        try:
+            with pytest.raises(AttemptKilled) as killed, sigterm_raises():
+                signal.raise_signal(signal.SIGTERM)
+        except KeyboardInterrupt:
+            pytest.fail("SIGINT interrupted child cleanup before AttemptKilled was raised")
+        assert killed.value.exit_status == 143
+        assert completed == [True]
+        assert signal.getsignal(signal.SIGINT) == signal.default_int_handler
+    finally:
+        signal.signal(signal.SIGINT, before_sigint)

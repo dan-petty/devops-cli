@@ -6,7 +6,6 @@ returns the requests that the real run would make.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +37,6 @@ from devops_cli.commands.ai_runs import (
     compare_cmd,
     connect_cmd,
     list_cmd,
-    reindex_cmd,
     show_cmd,
 )
 from devops_cli.main import app
@@ -55,21 +53,6 @@ REQUEST_PLAN_COMMANDS = [
         cost_reconcile_openrouter,
         ["ai", "cost", "reconcile-openrouter", "--dry-run"],
     ),
-    (
-        "ai runs baseline set",
-        baseline_set_cmd,
-        ["ai", "runs", "baseline", "set", "test-run", "--dry-run"],
-    ),
-    (
-        "ai runs baseline show",
-        baseline_show_cmd,
-        ["ai", "runs", "baseline", "show", "test-sub", "--dry-run"],
-    ),
-    ("ai runs check", check_cmd, ["ai", "runs", "check", "test-run", "--dry-run"]),
-    ("ai runs compare", compare_cmd, ["ai", "runs", "compare", "run-a", "run-b", "--dry-run"]),
-    ("ai runs connect", connect_cmd, ["ai", "runs", "connect", "--dry-run"]),
-    ("ai runs reindex", reindex_cmd, ["ai", "runs", "reindex", "--dry-run"]),
-    ("ai runs show", show_cmd, ["ai", "runs", "show", "test-run", "--dry-run"]),
 ]
 
 LOCAL_PREVIEW_COMMANDS = [
@@ -78,6 +61,11 @@ LOCAL_PREVIEW_COMMANDS = [
         "ai cost set-price",
         cost_set_price,
         ["ai", "cost", "set-price", "gpt-4o", "2.50", "10.00", "--dry-run"],
+    ),
+    (
+        "ai runs baseline set",
+        baseline_set_cmd,
+        ["ai", "runs", "baseline", "set", "test-run", "--dry-run"],
     ),
 ]
 
@@ -95,12 +83,21 @@ NO_EXTERNAL_REQUEST_COMMANDS = [
     ("ai runs list", list_cmd, ["--dry-run", "ai", "runs", "list"]),
 ]
 
+LOCAL_RUN_READ_COMMANDS = [
+    ("ai runs baseline show", baseline_show_cmd, ["--dry-run", "ai", "runs", "baseline", "show"]),
+    ("ai runs check", check_cmd, ["--dry-run", "ai", "runs", "check"]),
+    ("ai runs compare", compare_cmd, ["--dry-run", "ai", "runs", "compare"]),
+    ("ai runs connect", connect_cmd, ["--dry-run", "ai", "runs", "connect"]),
+    ("ai runs show", show_cmd, ["--dry-run", "ai", "runs", "show"]),
+]
+
 
 def test_commands_carry_their_dry_run_class() -> None:
-    """Run commands carry request-plan; cost, cache and the local previews carry no-external-request."""
+    """Networked cost commands carry request-plan; local run, cost and cache commands carry no-external-request."""
     assert misclassified(REQUEST_PLAN_COMMANDS, "request-plan") == {}
     assert misclassified(LOCAL_PREVIEW_COMMANDS, "no-external-request") == {}
     assert misclassified(NO_EXTERNAL_REQUEST_COMMANDS, "no-external-request") == {}
+    assert misclassified(LOCAL_RUN_READ_COMMANDS, "no-external-request") == {}
 
 
 @pytest.mark.parametrize("name,callback,argv", REQUEST_PLAN_COMMANDS)
@@ -128,78 +125,6 @@ def test_local_preview_commands_dry_run(name: str, callback: Any, argv: list[str
     assert "Would " in result.output or "Dry run: " in result.output, (
         f"Expected dry-run preview indicator in {name}, got: {result.output}"
     )
-
-
-def test_ai_runs_json_dry_run_formats() -> None:
-    """Verify json output formats for ai runs dry runs."""
-    res_show = runner.invoke(
-        app, ["ai", "runs", "show", "run-123", "--dry-run", "--format", "json"]
-    )
-    assert res_show.exit_code == 0
-    data = json.loads(res_show.output)
-    assert data["dry_run"] is True
-    assert data["run_id"] == "run-123"
-    assert len(data["requests"]) == 1
-
-    res_comp_1 = runner.invoke(
-        app, ["ai", "runs", "compare", "run-123", "--dry-run", "--format", "json"]
-    )
-    assert res_comp_1.exit_code == 0
-    data = json.loads(res_comp_1.output)
-    assert data["dry_run"] is True
-    assert data["run_a"] == "run-123"
-    assert data["run_b"] is None
-    assert len(data["requests"]) == 2
-
-    res_comp_2 = runner.invoke(
-        app, ["ai", "runs", "compare", "run-123", "run-456", "--dry-run", "--format", "json"]
-    )
-    assert res_comp_2.exit_code == 0
-    data = json.loads(res_comp_2.output)
-    assert data["dry_run"] is True
-    assert data["run_a"] == "run-123"
-    assert data["run_b"] == "run-456"
-    assert len(data["requests"]) == 2
-
-    res_base_show = runner.invoke(
-        app, ["ai", "runs", "baseline", "show", "sub-123", "--dry-run", "--format", "json"]
-    )
-    assert res_base_show.exit_code == 0
-    data = json.loads(res_base_show.output)
-    assert data["dry_run"] is True
-    assert data["subject_or_run"] == "sub-123"
-    assert len(data["requests"]) == 1
-
-    res_check = runner.invoke(
-        app, ["ai", "runs", "check", "run-123", "--dry-run", "--format", "json"]
-    )
-    assert res_check.exit_code == 0
-    data = json.loads(res_check.output)
-    assert data["dry_run"] is True
-    assert data["run_id"] == "run-123"
-    assert data["baseline_id"] is None
-    assert len(data["requests"]) == 2
-
-    res_check_base = runner.invoke(
-        app,
-        [
-            "ai",
-            "runs",
-            "check",
-            "run-123",
-            "--baseline",
-            "base-999",
-            "--dry-run",
-            "--format",
-            "json",
-        ],
-    )
-    assert res_check_base.exit_code == 0
-    data = json.loads(res_check_base.output)
-    assert data["dry_run"] is True
-    assert data["run_id"] == "run-123"
-    assert data["baseline_id"] == "base-999"
-    assert len(data["requests"]) == 2
 
 
 def test_ai_cost_update_pricing_options(tmp_path: Path) -> None:

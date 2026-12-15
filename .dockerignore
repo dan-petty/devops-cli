@@ -2,6 +2,7 @@
 !.python-version
 !pyproject.toml
 !uv.lock
+!.gitleaks.toml
 !README.md
 !src
 !src/**

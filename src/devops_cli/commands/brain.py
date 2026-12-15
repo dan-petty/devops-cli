@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import getpass
 import json
+import sys
 from datetime import UTC, datetime
 from typing import Annotated, Final
 
@@ -20,6 +21,7 @@ from devops_cli.core.cli import new_typer
 from devops_cli.dry_run import dry_run_class, is_dry_run, render_dry_run_result
 from devops_cli.lang import HELP
 from devops_cli.output import write_stdout
+from devops_cli.roadmap.brain_gate import GateOrigin, gate_text
 from devops_cli.roadmap.brain_proposals import (
     BrainProposal,
     ProposalDecision,
@@ -209,7 +211,38 @@ def update_cmd(
     _report(propose_entry(target, proposal), json_output)
 
 
+@dry_run_class("no-external-request")
+def gate_cmd(
+    stdin: Annotated[bool, typer.Option("--stdin", help=HELP.brain.gate_stdin)] = False,
+    origin: Annotated[
+        GateOrigin, typer.Option("--origin", help=HELP.brain.gate_origin)
+    ] = GateOrigin.WORKSTATION,
+    private_source: Annotated[
+        bool, typer.Option("--private-source", help=HELP.brain.gate_private_source)
+    ] = False,
+    json_output: Annotated[bool, typer.Option("--json", help=HELP.brain.json_output)] = False,
+) -> None:
+    """Check text against the brain privacy gate and make no request."""
+    if not stdin:
+        _refuse("Pass --stdin to read the text to check from standard input.")
+    result = gate_text(sys.stdin.read(), origin=origin, private_source=private_source)
+    if json_output:
+        write_stdout(json.dumps(result.value()) + "\n")
+    else:
+        write_stdout(f"refused: {result.refused or 'none'}\n")
+        write_stdout(
+            f"private_rules: {', '.join(result.private_rules) if result.private_rules else 'none'}\n"
+        )
+        write_stdout(
+            f"marks: injection={result.injection} action={result.action} "
+            f"security={result.security} public_allowed={result.public_allowed}\n"
+        )
+    if result.refused is not None:
+        raise typer.Exit(code=1)
+
+
 app.command("search", help=HELP.brain.search)(search_cmd)
 app.command("show", help=HELP.brain.show)(show_cmd)
 app.command("add", help=HELP.brain.add)(add_cmd)
 app.command("update", help=HELP.brain.update)(update_cmd)
+app.command("gate", help=HELP.brain.gate)(gate_cmd)

@@ -478,6 +478,9 @@ def test_workflowtemplate_roadmap_implement_manifest_contract() -> None:
     assert spec["podPriorityClassName"] == "batch"
     assert spec["volumeClaimGC"] == {"strategy": "OnWorkflowCompletion"}
     assert [vct["metadata"]["name"] for vct in spec["volumeClaimTemplates"]] == ["run"]
+    config_vol = next(v for v in spec["volumes"] if v["name"] == "config")
+    config_maps = [s["configMap"]["name"] for s in config_vol["projected"]["sources"]]
+    assert config_maps == ["devops-cli-config", "devops-cli-config-overrides"]
     assert spec["synchronization"]["mutexes"] == [
         {"name": "item-{{workflow.parameters.lock}}-{{workflow.parameters.item}}"}
     ]

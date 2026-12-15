@@ -73,7 +73,7 @@ def test_config_audit_keys_json_output() -> None:
         "keys" in data,
         "is_compliant" in data,
         len(data["keys"]),
-    ) == (True, True, True, 40)
+    ) == (True, True, True, 39)
 
     keys = {k["key"] for k in data["keys"]}
     assert (
@@ -93,7 +93,6 @@ def test_config_audit_keys_json_output() -> None:
         "ai.api_key" in keys,
         "qdrant.api_key" in keys,
         "valkey.password" in keys,
-        "runs.index_password" in keys,
         "gitea.admin_password" in keys,
         "cloudflare.api_token" in keys,
         "service.github_app.webhook_secret" in keys,
@@ -110,7 +109,7 @@ def test_config_audit_keys_json_output() -> None:
         "openrouter.management_key" in keys,
         "roadmap.state.sweep_password" in keys,
         "roadmap.state.metrics_password" in keys,
-    ) == (True,) * 32
+    ) == (True,) * 31
 
 
 def test_config_audit_keys_table_rendering() -> None:

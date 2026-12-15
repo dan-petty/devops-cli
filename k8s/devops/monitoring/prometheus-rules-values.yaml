@@ -549,7 +549,9 @@ serverFiles:
       # roadmap-service does (#2505). A fetch from a workstation has job="devops-cli" and never
       # counts. With no browser.url the Service sends no fetch, so the counter has no series and the
       # rule stays quiet. One failure alone does not fire: the rule needs 5 failed fetches and a
-      # failed share above one half.
+      # failed share above one half. BrowserReleaseCheckFailing watches the Job status of CronJob
+      # browser-release-check so a client/server Playwright release mismatch alerts without page
+      # fetch traffic (#9555).
       - name: browser
         rules:
           - alert: PageTextFetchesFailing
@@ -588,6 +590,15 @@ serverFiles:
             annotations:
               summary: "The browser server has no available replica"
               description: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} wants a replica and has had none available for 15 minutes, so the roadmap Service cannot read page text. Read the events with kubectl -n research describe deployment/browser, and the log with kubectl -n research logs deployment/browser (docs/CLUSTER.md, Browser server)."
+          - alert: BrowserReleaseCheckFailing
+            expr: >-
+              kube_job_status_failed{namespace="devops", job_name=~"browser-release-check-.+"} > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Browser release check Job {{ $labels.job_name }} failed"
+              description: "The scheduled browser release check failed, so the Playwright client of the Service and the browser server may have different major or minor releases. Read the Job log with kubectl -n devops logs job/{{ $labels.job_name }}, then run devops k8s browser-check. HTTP 428 means that the releases differ (k8s/README.md, Alerting)."
       # A Deployment that a person set to 0 replicas wants none, so it stays quiet. The wait of 10
       # minutes keeps a roll of the Deployment quiet (#3600).
       - name: mcp-server

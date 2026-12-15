@@ -803,6 +803,40 @@ def test_a_stop_removes_the_private_tmpdir_of_a_call_that_has_not_ended(
     )
 
 
+def test_a_failed_private_tmpdir_still_removes_the_other_folders_and_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One folder raising `OSError` (such as `ENOTEMPTY`) during `_remove_private_tmpdirs` does
+    not prevent removing the remaining folders, and the first error still raises (#9991)."""
+    import errno
+    import tempfile
+
+    from devops_cli.core import process as process_module
+
+    first = tempfile.TemporaryDirectory(dir=tmp_path)
+    second = tempfile.TemporaryDirectory(dir=tmp_path)
+    first_path = Path(first.name)
+    second_path = Path(second.name)
+    real_first_cleanup = first.cleanup
+
+    def _fail_first() -> None:
+        raise OSError(errno.ENOTEMPTY, "Directory not empty", first.name)
+
+    monkeypatch.setattr(first, "cleanup", _fail_first)
+    monkeypatch.setattr(
+        process_module, "_PRIVATE_TMPDIRS", {first.name: first, second.name: second}
+    )
+
+    try:
+        with pytest.raises(OSError, match="Directory not empty"):
+            process_module._remove_private_tmpdirs()
+        assert second_path.exists() is False
+        assert first_path.exists() is True
+    finally:
+        real_first_cleanup()
+        second.cleanup()
+
+
 # The child reads one line of its standard input before it writes its `TMPDIR`. The runner writes
 # the input only after it records the child, so the SIGTERM of the test finds a recorded child.
 _SIGTERM_CHILD = """

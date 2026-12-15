@@ -797,3 +797,10 @@ The stop of `SigtermExport` SHALL hold SIGINT from its start until it has sent S
 
 - **WHEN** a test holds the metrics export of the OTLP fake, calls `SigtermExport(previous=signal.SIG_DFL)` with the recorder, and sends SIGINT during the wait
 - **THEN** the handler raises nothing, the recorder gets `SIG_DFL`, SIGTERM and then SIGINT, and a second call of the handler runs the stop again
+
+### Requirement: Private tmpdir cleanup removes all remaining folders when one fails
+`_remove_private_tmpdirs` SHALL attempt `cleanup()` on every recorded private `TMPDIR` folder even if one folder raises `OSError`, and SHALL re-raise the first `OSError` after attempting all folders.
+
+#### Scenario: First folder raises ENOTEMPTY while second folder still cleans up
+- **WHEN** two private `TMPDIR` folders are recorded and the first raises `OSError(ENOTEMPTY)` during `_remove_private_tmpdirs`
+- **THEN** the second folder is removed from disk and `_remove_private_tmpdirs` raises the `OSError`

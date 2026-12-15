@@ -127,6 +127,20 @@ INFRA_SSH_KEY_VARIABLE = "ANSIBLE_SSH_PRIVATE_KEY_FILE"
 # it, and no other pod carries it (#9286).
 EGRESS_LABEL = "roadmap.devops-cli/egress"
 INFRA_SSH_EGRESS = "infra-ssh"
+# Cluster access for the `infra-apply` runner Job (#9618): dedicated ServiceAccount, projected
+# 3600-second service account token + kube-root-ca.crt, and in-cluster kubeconfig ConfigMap,
+# mounted read-only with `KUBECONFIG` on `agent` only. `prepare` and `publish` hold the GitHub
+# App key and never receive Kubernetes credentials.
+INFRA_APPLY_SERVICE_ACCOUNT = "devops-cli-infra-apply"
+INFRA_TOKEN_VOLUME = "infra-token"  # nosec B105 # Kubernetes volume name, not a credential value
+INFRA_TOKEN_MOUNT_PATH = "/var/run/secrets/kubernetes.io/infra-token"  # nosec B105 # mount path, not a credential
+INFRA_TOKEN_EXPIRATION_SECONDS = 3600
+INFRA_CA_CONFIGMAP = "kube-root-ca.crt"
+INFRA_KUBECONFIG_CONFIGMAP = "devops-cli-infra-kubeconfig"
+INFRA_KUBECONFIG_VOLUME = "kubeconfig"
+INFRA_KUBECONFIG_MOUNT_PATH = "/etc/devops-cli/kubeconfig"
+INFRA_KUBECONFIG_FILE = f"{INFRA_KUBECONFIG_MOUNT_PATH}/config"
+INFRA_KUBECONFIG_VARIABLE = "KUBECONFIG"
 
 
 class TemplateName(StrEnum):
@@ -535,6 +549,71 @@ def _with_infra_key(pod_spec: dict[str, Any], template: JobTemplate) -> None:
     _with_env(agent, {INFRA_SSH_KEY_VARIABLE: INFRA_SSH_KEY_FILE})
 
 
+def _with_infra_cluster_access(pod_spec: dict[str, Any], template: JobTemplate) -> None:
+    """Grant the `agent` container of an `infra-apply` Job scoped Kubernetes API access (#9618):
+    switch the pod to ServiceAccount `devops-cli-infra-apply` (keeping
+    `automountServiceAccountToken: false`), add the projected 3600-second token volume
+    `infra-token` and kubeconfig ConfigMap volume `kubeconfig`, and mount both read-only with
+    `KUBECONFIG` on `agent` only. `prepare` and `publish` hold the GitHub App key and never mount
+    either volume."""
+    pod_spec["serviceAccountName"] = INFRA_APPLY_SERVICE_ACCOUNT
+    pod_spec.setdefault("volumes", []).extend(
+        [
+            {
+                "name": INFRA_TOKEN_VOLUME,
+                "projected": {
+                    "sources": [
+                        {
+                            "serviceAccountToken": {
+                                "path": "token",
+                                "expirationSeconds": INFRA_TOKEN_EXPIRATION_SECONDS,
+                            }
+                        },
+                        {
+                            "configMap": {
+                                "name": INFRA_CA_CONFIGMAP,
+                                "items": [{"key": "ca.crt", "path": "ca.crt"}],
+                            }
+                        },
+                    ]
+                },
+            },
+            {
+                "name": INFRA_KUBECONFIG_VOLUME,
+                "configMap": {"name": INFRA_KUBECONFIG_CONFIGMAP},
+            },
+        ]
+    )
+    agent = template_container(pod_spec, template, CONST_RUNNER_PHASE_AGENT)
+    agent.setdefault("volumeMounts", []).extend(
+        [
+            {
+                "name": INFRA_TOKEN_VOLUME,
+                "mountPath": INFRA_TOKEN_MOUNT_PATH,
+                "readOnly": True,
+            },
+            {
+                "name": INFRA_KUBECONFIG_VOLUME,
+                "mountPath": INFRA_KUBECONFIG_MOUNT_PATH,
+                "readOnly": True,
+            },
+        ]
+    )
+    _with_env(agent, {INFRA_KUBECONFIG_VARIABLE: INFRA_KUBECONFIG_FILE})
+
+
+def _with_infra_access(
+    pod_spec: dict[str, Any], template: JobTemplate, determined_row: str | None
+) -> None:
+    """Attach infra-row SSH access (`infra-plan`, `infra-apply`) and cluster API access
+    (`infra-apply` only) when `template` is the runner template (#9286, #9618)."""
+    if template != RUNNER_TEMPLATE or determined_row not in INFRA_SSH_ROWS:
+        return
+    _with_infra_key(pod_spec, template)
+    if determined_row == ServiceRow.INFRA_APPLY:
+        _with_infra_cluster_access(pod_spec, template)
+
+
 def build_job(
     cronjob: dict[str, Any],
     args: list[str],
@@ -595,8 +674,7 @@ def build_job(
         }
 
     _with_command(pod_template["spec"], template, args, env, resources)
-    if template == RUNNER_TEMPLATE and determined_row in INFRA_SSH_ROWS:
-        _with_infra_key(pod_template["spec"], template)
+    _with_infra_access(pod_template["spec"], template, determined_row)
 
     metadata = _labelled(job_template.get("metadata"), merged_labels)
     metadata.update(name=name, namespace=JOB_NAMESPACE)

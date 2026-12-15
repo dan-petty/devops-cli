@@ -103,3 +103,22 @@ devops brain update [OPTIONS] <entry_id>
 | `--dry-run` | `boolean` | - | Print the request that the command would send, and send nothing. |
 
 ---
+
+## `devops brain gate`
+
+**Check text against the brain privacy gate without making any network request.**
+
+```bash
+devops brain gate [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--stdin` | `boolean` | - | Read the text to check from standard input. |
+| `--origin` | `choice (workstation|job|curator)` | `workstation` | Origin class of the entry: workstation, job, or curator. |
+| `--private-source` | `boolean` | - | Mark the source repository as private. |
+| `--json` | `boolean` | - | Print the result as JSON. |
+
+---

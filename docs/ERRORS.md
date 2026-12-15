@@ -145,7 +145,6 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `RoadmapTimeBudgetError` | `ROADMAP_TIME_BUDGET` | `1` | Roadmap | Raised before a model call of a step whose time budget is spent (#5363). |
 | `RouteRefusedError` | `ONBOARD_ROUTE_REFUSED` | `1` | Github | A row asked for a write that no route of `ROUTES` holds. |
 | `RouteWriteError` | `ONBOARD_WRITE_FAILED` | `1` | Github | A write of a route failed: the row that sent it fails, and the next run continues. |
-| `RunIndexNotConfiguredError` | `DEVOPS_CLI_ERROR` | `1` | Ai | No shared run index is configured. |
 | `SSHRegistrationError` | `GITHUB_OPERATION_FAILED` | `1` | Github | Raised when SSH/signing key registration on GitHub fails. |
 | `SSRFBlockedError` | `SSRF_BLOCKED` | `2` | Security | Raised when an outbound HTTP request targets a private or forbidden network IP. |
 | `SandboxError` | `SANDBOX_ERROR` | `1` | Sandbox | Base exception for workload sandbox lifecycle operations. |

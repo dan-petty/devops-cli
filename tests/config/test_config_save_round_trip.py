@@ -76,7 +76,7 @@ def test_the_example_config_keeps_every_line_but_the_changed_keys(
     settings.github.default_org = "example-org"
     settings.ssh.key_prefix = "devops_cli"
     settings.ai.ollama_urls = ["http://a.example.com:11434", "http://b.example.com:11434"]
-    settings.runs.index_url = "valkey://example.com:6379"
+    settings.valkey.url = "valkey://example.com:6379"
 
     save_settings(settings)
 
@@ -88,14 +88,14 @@ def test_the_example_config_keeps_every_line_but_the_changed_keys(
             "    - http://a.example.com:11434\n    - http://b.example.com:11434\n",
             1,
         )
-        + "runs:\n  index_url: valkey://example.com:6379\n"
+        + "valkey:\n  url: valkey://example.com:6379\n"
     )
     assert (
         isolate_devops_cli_config.read_text(encoding="utf-8"),
         written_keys(isolate_data_dir),
     ) == (
         expected,
-        [["ai.ollama_urls", "github.default_org", "runs.index_url", "ssh.key_prefix"]],
+        [["ai.ollama_urls", "github.default_org", "ssh.key_prefix", "valkey.url"]],
     )
 
 

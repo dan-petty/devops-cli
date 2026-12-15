@@ -99,7 +99,7 @@ spec:
           - configMap:
               name: devops-cli-config
           - configMap:
-              name: devops-cli-overrides
+              name: devops-cli-config-overrides
   templates:
     - name: implement
       steps:

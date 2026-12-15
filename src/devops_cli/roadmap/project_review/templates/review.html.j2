@@ -359,43 +359,58 @@
 
         {% if sre.readiness_rows %}
         <h3>Production readiness across repositories</h3>
-        <p class="table-caption" id="table-sre-readiness">Table 1-3. Repository production readiness checks.</p>
-        <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-readiness">
-          <table>
-            <thead>
-              <tr>
-                <th>Repository</th>
-                <th class="num">Met</th>
-                <th class="num">Not met</th>
-                <th class="num">Not readable</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for r in sre.readiness_rows %}
-              <tr>
-                <td>
-                  <code>{{ r.repo }}</code>
-                  {% if r.not_met_items %}
-                  <details class="figure-table">
-                    <summary>Unmet checks ({{ r.not_met }})</summary>
-                    <ul>
-                      {% for item in r.not_met_items %}
-                      <li>{{ item }}</li>
-                      {% endfor %}
-                    </ul>
-                  </details>
-                  {% endif %}
-                </td>
-                <td class="num">{{ r.met }}</td>
-                <td class="num">{{ r.not_met }}</td>
-                <td class="num">{{ r.not_readable }}</td>
-                <td>{{ status_mark(r.status_mark) }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
+        {% if sre.readiness_chart %}
+        <div class="chart-grid">
+          <figure class="chart-card" data-chart-figure="{{ sre.readiness_chart.id }}">
+            <p class="chart-title">{{ sre.readiness_chart.title }}</p>
+            <div class="chart-canvas-wrap">
+              <canvas data-chart-id="{{ sre.readiness_chart.id }}" role="img" aria-label="{{ sre.readiness_chart.title }}"></canvas>
+              <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+            </div>
+            <figcaption>Figure 1R-1. {{ sre.readiness_chart.caption }}</figcaption>
+          </figure>
         </div>
+        {% endif %}
+        <details class="figure-table">
+          <summary>Table view ({{ sre.readiness_rows | length }} repositor{% if sre.readiness_rows | length == 1 %}y{% else %}ies{% endif %})</summary>
+          <p class="table-caption" id="table-sre-readiness">Table 1-3. Repository production readiness checks.</p>
+          <div class="scroll-box" tabindex="0" role="region" aria-labelledby="table-sre-readiness">
+            <table>
+              <thead>
+                <tr>
+                  <th>Repository</th>
+                  <th class="num">Met</th>
+                  <th class="num">Not met</th>
+                  <th class="num">Not readable</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in sre.readiness_rows %}
+                <tr>
+                  <td>
+                    <code>{{ r.repo }}</code>
+                    {% if r.not_met_items %}
+                    <details class="figure-table">
+                      <summary>Unmet checks ({{ r.not_met }})</summary>
+                      <ul>
+                        {% for item in r.not_met_items %}
+                        <li>{{ item }}</li>
+                        {% endfor %}
+                      </ul>
+                    </details>
+                    {% endif %}
+                  </td>
+                  <td class="num">{{ r.met }}</td>
+                  <td class="num">{{ r.not_met }}</td>
+                  <td class="num">{{ r.not_readable }}</td>
+                  <td>{{ status_mark(r.status_mark) }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
         {% endif %}
       </section>
 
@@ -822,7 +837,46 @@
           {% if sub.link_fact_id %}
           <p>SLO 2 metric: <a href="#fact-{{ sub.link_fact_id | replace('.', '-') }}">{{ sub.link_fact_id }}</a></p>
           {% endif %}
+          {% if sub.charts %}
+          <div class="chart-grid{% if sub.charts | length >= 2 %} chart-grid--two{% endif %}">
+            {% for chart in sub.charts %}
+            <figure class="chart-card" data-chart-figure="{{ chart.id }}">
+              <p class="chart-title">{{ chart.title }}</p>
+              <div class="chart-canvas-wrap">
+                <canvas data-chart-id="{{ chart.id }}" role="img" aria-label="{{ chart.title }}"></canvas>
+                <p class="chart-fallback">Interactive chart requires Chart.js; exact values appear in the table below.</p>
+              </div>
+              <figcaption>{{ chart.caption }}</figcaption>
+            </figure>
+            {% endfor %}
+          </div>
+          {% endif %}
           {% if sub.rows %}
+          {% if sub.collapse_table %}
+          <details class="figure-table">
+            <summary>Table view ({{ sub.rows | length }} row{% if sub.rows | length != 1 %}s{% endif %})</summary>
+            <div class="scroll-box" tabindex="0" role="region" aria-label="{{ sub.title }}">
+              <table>
+                <thead>
+                  <tr>
+                    {% for col in sub.columns %}
+                    <th{% if col.is_num %} class="num"{% endif %}>{{ col.label }}</th>
+                    {% endfor %}
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for srow in sub.rows %}
+                  <tr>
+                    {% for cell in srow %}
+                    <td{% if cell.is_num %} class="num"{% endif %}>{{ cell.text }}</td>
+                    {% endfor %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          {% else %}
           <div class="scroll-box" tabindex="0" role="region" aria-label="{{ sub.title }}">
             <table>
               <thead>
@@ -843,6 +897,7 @@
               </tbody>
             </table>
           </div>
+          {% endif %}
           {% endif %}
         </div>
         {% endfor %}

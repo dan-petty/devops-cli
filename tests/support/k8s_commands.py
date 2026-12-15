@@ -252,7 +252,6 @@ def stock_push_keyring(keyring: FakeKeyring) -> None:
         {
             "llm_gateway_master_key": "sk-deploy-gateway-0001",
             "qdrant_api_key": "deploy-qdrant-0001",
-            "runs_index_password": "deploy-runs-0001",
             "valkey_password": "deploy-cache-0001",
             "cloudflare_tunnel_token": "deploy-tunnel-0001",
         }

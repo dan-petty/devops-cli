@@ -1,0 +1,7 @@
+title = "fixture private gitleaks rules"
+
+[[rules]]
+id = "configured-cluster-domain"
+description = "Fixture private cluster domain"
+regex = '''(?i)(?:^|[^a-z0-9.-])((?:[a-z0-9-]+\.)*internal-fixture\.example)(?:[^a-z0-9.-]|$)'''
+secretGroup = 1

@@ -138,3 +138,10 @@ The `devops tf drift` table SHALL render its `Address` column with `overflow="fo
 #### Scenario: Long address in an 80-column drift table
 - **WHEN** a test renders `devops tf drift` at width 80 with `module.repository["github-workflows"].github_repository.this`
 - **THEN** the output holds no ellipsis, joining the folded Address cells gives the whole address, and `--json` reports the same address
+
+### Requirement: Ignored etag drift test verifies per-token wording
+The `tf drift` JSON report test SHALL assert that the ignored `etag` entry reason includes both the per-token explanation (`keeps a different value for each token`) and `integrations/terraform-provider-github#3694`.
+
+#### Scenario: Changing the per-token wording fails the etag drift test
+- **WHEN** `devops tf drift --json` reports an ignored `etag`-only GitHub drift entry
+- **THEN** the test asserts `keeps a different value for each token` and `integrations/terraform-provider-github#3694` in the ignored entry reason
