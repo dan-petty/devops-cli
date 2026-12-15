@@ -650,6 +650,42 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             ("deployment/roadmap-service",),
         ),
         (
+            "devops/devops-cli",
+            "ROADMAP_API_TOKEN_GRAFANA",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
+            "ROADMAP_API_TOKEN_STARTPAGE",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
+            "ROADMAP_API_TOKEN_CLI",
+            "devops",
+            True,
+            SecretGenerator(encoding="urlsafe", nbytes=32, prefix=""),
+            None,
+            ("deployment/roadmap-service",),
+        ),
+        (
+            "devops/devops-cli",
+            "DEVOPS_CLI_SERVICE_API_TOKENS",
+            "devops",
+            True,
+            None,
+            None,
+            ("deployment/roadmap-service",),
+        ),
+        (
             "devops/qdrant-api-key",
             "api-key",
             "devops",
@@ -1272,7 +1308,7 @@ def test_the_dry_run_lists_exactly_the_requests_a_push_then_makes(
         [call.argv for call in cluster.calls],
         [f"devops-cli/{key}" for key in stub_keyring.reads],
         [{**i, "data": sorted(i["data"])} for i in applied],
-        ["<>"] * 12,
+        ["<>"] * 16,
     )
 
 

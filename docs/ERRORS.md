@@ -190,6 +190,7 @@ Each exception class declares its `error_code` and `exit_code`. A command that a
 | `ValkeyCommandError` | `VALKEY_COMMAND_ERROR` | `1` | Valkey | Raised when a Valkey command execution returns an error from server. |
 | `ValkeyConnectionError` | `VALKEY_CONNECTION_ERROR` | `1` | Valkey | Raised when connection to Valkey instance fails, times out, or drops. |
 | `ValkeyError` | `VALKEY_ERROR` | `1` | Valkey | Base exception for Valkey workstation and caching operations. |
+| `ValkeyReadError` | `VALKEY_ERROR` | `1` | Server | Raised when `valkey-roadmap` is unconfigured or fails during a read API request. |
 | `ValkeyTimeoutError` | `VALKEY_TIMEOUT_ERROR` | `1` | Valkey | Raised when a Valkey socket operation exceeds timeout. |
 | `VaultAuthenticationError` | `VAULT_AUTH_ERROR` | `1` | Vault | Raised when Vault issues or accepts no token: a failed login, none usable, or one refused. |
 | `VaultConfigurationError` | `VAULT_CONFIGURATION_ERROR` | `1` | Vault | Raised when Vault environment or connection settings are missing or invalid. |

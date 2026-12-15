@@ -175,6 +175,8 @@ data:
       github_content_requests_per_hour: 400
       # The GitHub App the Service and the cluster jobs act as (ADR 0059). Its private key
       # reaches the pods from Secret devops-cli, never from this ConfigMap.
+      # Named read-only API tokens (`service.api.tokens`) come from Secret devops-cli
+      # (`DEVOPS_CLI_SERVICE_API_TOKENS`), never from this ConfigMap (#4586, ADR 0029).
       github_app:
         installation_ids: {}
         slug: devops-cli-service

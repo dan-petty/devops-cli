@@ -988,7 +988,7 @@ def create_webhook_router(
     """Construct the APIRouter with a POST route for each declared provider, delivering to
     `consumers`, or to the consumers of the Service when none are given."""
     active = service_consumers(service_manager) if consumers is None else tuple(consumers)
-    router = APIRouter(tags=["webhooks"])
+    router = APIRouter(tags=["webhooks"], include_in_schema=False)
     GLOBAL_METRICS.prime_counter(
         CONST_SERVICE_METRIC_ROADMAP_ITEMS_CLOSED, _closed_label_sets(service_manager)
     )

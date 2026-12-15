@@ -31,6 +31,9 @@ from devops_cli.k8s.cluster_secrets import (
     DEVOPS_CACHE_VALKEY_METRICS_KEY,
     DEVOPS_CACHE_VALKEY_SWEEP_KEY,
     LLM_GATEWAY_MASTER_KEY,
+    ROADMAP_API_CLI_AUTH_KEY,
+    ROADMAP_API_GRAFANA_AUTH_KEY,
+    ROADMAP_API_STARTPAGE_AUTH_KEY,
     ClusterSecret,
     DerivedSource,
     KeyringSource,
@@ -80,6 +83,14 @@ TUNNEL_TOKEN = "tunnel-keyring-value-0001"
 SEARXNG_SECRET = "searxng-keyring-value-0001"
 SEARXNG_METRICS_PASSWORD = "searxng-metrics-keyring-value-0001"
 MCP_TOKEN = "mcp-keyring-value-0001"
+ROADMAP_API_GRAFANA_VALUE = "roadmap-api-grafana-value-0001"
+ROADMAP_API_STARTPAGE_VALUE = "roadmap-api-startpage-value-0001"
+ROADMAP_API_CLI_VALUE = "roadmap-api-cli-value-0001"
+ROADMAP_API_KEYS = (
+    ROADMAP_API_GRAFANA_AUTH_KEY,
+    ROADMAP_API_STARTPAGE_AUTH_KEY,
+    ROADMAP_API_CLI_AUTH_KEY,
+)
 # The keyring entries of the users of valkey-roadmap, whose passwords a push generates (#7294).
 VALKEY_ROADMAP_KEYS = (
     "valkey_roadmap_brain",
@@ -103,6 +114,9 @@ FULL_KEYRING = {
     "searxng_secret_key": SEARXNG_SECRET,
     "searxng_metrics_password": SEARXNG_METRICS_PASSWORD,
     "mcp_token": MCP_TOKEN,
+    ROADMAP_API_GRAFANA_AUTH_KEY: ROADMAP_API_GRAFANA_VALUE,
+    ROADMAP_API_STARTPAGE_AUTH_KEY: ROADMAP_API_STARTPAGE_VALUE,
+    ROADMAP_API_CLI_AUTH_KEY: ROADMAP_API_CLI_VALUE,
 }
 TABLE_REFS = {secret.ref for secret in CLUSTER_SECRETS}
 
@@ -331,8 +345,12 @@ def test_apply_is_one_server_side_apply_of_a_list_on_stdin(
                 "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN",
                 "DEVOPS_CLI_MCP_STAGE_TOKEN",
                 "DEVOPS_CLI_QDRANT_API_KEY",
+                "DEVOPS_CLI_SERVICE_API_TOKENS",
                 APP_KEY_ENTRY,
                 "DEVOPS_CLI_VALKEY_PASSWORD",
+                "ROADMAP_API_TOKEN_CLI",
+                "ROADMAP_API_TOKEN_GRAFANA",
+                "ROADMAP_API_TOKEN_STARTPAGE",
                 "VALKEY_AGENT_PASSWORD",
                 "VALKEY_BRAIN_PASSWORD",
                 "VALKEY_SWEEP_PASSWORD",
@@ -367,6 +385,14 @@ def test_keyring_values_without_live_secrets_are_created_and_restart_readers(
             "VALKEY_BRAIN_PASSWORD": DEVOPS_CACHE_BRAIN_PASSWORD,
             "VALKEY_AGENT_PASSWORD": DEVOPS_CACHE_AGENT_PASSWORD,
             "DEVOPS_CLI_QDRANT_API_KEY": QDRANT_READ_ONLY_KEY,
+            "ROADMAP_API_TOKEN_GRAFANA": ROADMAP_API_GRAFANA_VALUE,
+            "ROADMAP_API_TOKEN_STARTPAGE": ROADMAP_API_STARTPAGE_VALUE,
+            "ROADMAP_API_TOKEN_CLI": ROADMAP_API_CLI_VALUE,
+            "DEVOPS_CLI_SERVICE_API_TOKENS": (
+                f'{{"grafana":"{ROADMAP_API_GRAFANA_VALUE}",'
+                f'"startpage":"{ROADMAP_API_STARTPAGE_VALUE}",'
+                f'"cli":"{ROADMAP_API_CLI_VALUE}"}}'
+            ),
         },
         [
             ["kubectl", "rollout", "restart", "deployment/llm-gateway", "-n", "llm"],
@@ -810,6 +836,8 @@ def test_the_devops_secret_does_not_adopt_the_gateway_master_key(
             "qdrant_read_only_api_key": backend.writes["qdrant_read_only_api_key"],
             # The push generates the passwords of the users of valkey-roadmap (#7294).
             **{key: backend.writes[key] for key in VALKEY_ROADMAP_KEYS},
+            # And the named bearer tokens for the roadmap Service API (#4586).
+            **{key: backend.writes[key] for key in ROADMAP_API_KEYS},
         },
         {
             APP_KEY_ENTRY: APP_KEY,
@@ -820,6 +848,14 @@ def test_the_devops_secret_does_not_adopt_the_gateway_master_key(
             "VALKEY_BRAIN_PASSWORD": brain_val,
             "VALKEY_AGENT_PASSWORD": agent_val,
             "DEVOPS_CLI_QDRANT_API_KEY": backend.writes["qdrant_read_only_api_key"],
+            "ROADMAP_API_TOKEN_GRAFANA": backend.writes[ROADMAP_API_GRAFANA_AUTH_KEY],
+            "ROADMAP_API_TOKEN_STARTPAGE": backend.writes[ROADMAP_API_STARTPAGE_AUTH_KEY],
+            "ROADMAP_API_TOKEN_CLI": backend.writes[ROADMAP_API_CLI_AUTH_KEY],
+            "DEVOPS_CLI_SERVICE_API_TOKENS": (
+                f'{{"grafana":"{backend.writes[ROADMAP_API_GRAFANA_AUTH_KEY]}",'
+                f'"startpage":"{backend.writes[ROADMAP_API_STARTPAGE_AUTH_KEY]}",'
+                f'"cli":"{backend.writes[ROADMAP_API_CLI_AUTH_KEY]}"}}'
+            ),
         },
     )
 
@@ -1168,6 +1204,7 @@ def test_stack_devops_reads_the_app_key_and_webhook_secret_and_runs_no_gh(
             "qdrant_api_key",
             "qdrant_read_only_api_key",
             *VALKEY_ROADMAP_KEYS,
+            *ROADMAP_API_KEYS,
         },
         [],
         APP_KEY,

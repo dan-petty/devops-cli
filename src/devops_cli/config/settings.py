@@ -1755,6 +1755,47 @@ class RoadmapImplementConfig(RowCadenceConfig, _EvaluateSettingsMixin):
         return values
 
 
+class ServiceApiConfig(BaseModel):
+    """Settings of the cluster-private roadmap Service read-only API (#4586, ADR 0029)."""
+
+    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
+
+    tokens: Annotated[dict[str, str], Variable()] = Field(
+        default_factory=dict,
+        description=(
+            "Named read-only bearer tokens for the roadmap Service read API as a JSON object "
+            "mapping token name to token value (read from DEVOPS_CLI_SERVICE_API_TOKENS)"
+        ),
+    )
+
+    @field_validator("tokens", mode="before")
+    @classmethod
+    def _parse_tokens(cls, value: Any) -> Any:
+        """Read the token map from a JSON object when set through an environment variable."""
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"service.api.tokens must be a JSON object of token name to token: {exc.msg}"
+                ) from exc
+            if not isinstance(parsed, dict):
+                raise ValueError("service.api.tokens must be a JSON object of token name to token")
+            value = parsed
+        if isinstance(value, dict):
+            for name, token in value.items():
+                if (
+                    not isinstance(name, str)
+                    or not name.strip()
+                    or not isinstance(token, str)
+                    or not token
+                ):
+                    raise ValueError(
+                        "service.api.tokens entries must map non-empty string names to non-empty strings"
+                    )
+        return value
+
+
 class ServiceConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
 
@@ -1765,6 +1806,7 @@ class ServiceConfig(BaseModel):
         description="Start the roadmap Service in preview mode without GitHub App credentials or webhook secret, refusing GitHub writes and webhooks",
         default=False,
     )
+    api: ServiceApiConfig = Field(default_factory=ServiceApiConfig)
     github_app: GitHubAppConfig = Field(default_factory=GitHubAppConfig)
     poll_interval_seconds: Annotated[int, Variable()] = Field(
         description="Periodic polling interval for service mode in seconds",

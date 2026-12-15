@@ -32,3 +32,22 @@ spec:
       ports:
         - protocol: TCP
           port: 8001
+    # 3. Grafana read-only roadmap API access from monitoring (#4586, ADR 0029)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - protocol: TCP
+          port: 8000
+    # 4. Start page health tile read-only roadmap API access from startpage (#4586, ADR 0029)
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: startpage
+      ports:
+        - protocol: TCP
+          port: 8000
