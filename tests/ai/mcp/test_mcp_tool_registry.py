@@ -101,6 +101,7 @@ def test_fastmcp_tools_registration() -> None:
         "config_show",
         "config_output",
         # Kubernetes & GitOps
+        "k8s_events",
         "k8s_pods",
         "k8s_status",
         "k8s_doctor",

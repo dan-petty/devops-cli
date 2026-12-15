@@ -927,6 +927,23 @@ devops k8s pods [OPTIONS]
 
 ---
 
+## `devops k8s events`
+
+**List Kubernetes events for one namespace.**
+
+```bash
+devops k8s events [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--namespace`, `-n` | `string` | - | Kubernetes namespace. |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops k8s security-stream`
 
 **Stream runtime security anomaly events from Kubernetes Falco eBPF probes.**

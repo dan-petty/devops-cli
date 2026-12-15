@@ -112,6 +112,7 @@ TOOLS: Final[dict[str, ToolEntry]] = {
     ),
     "grafana_dashboards_list": _read("Lists the Grafana dashboards.", _PLANNING),
     "grafana_search": _read("Searches the Grafana dashboards and folders by name.", _PLANNING),
+    "k8s_events": _read("Lists the Kubernetes events of one namespace of the cluster.", _PLANNING),
     "k8s_logs": _read("Shows the recent log lines of one pod of the cluster.", _PLANNING),
     "k8s_pods": _read("Lists the pods of a namespace of the cluster.", _PLANNING),
     "k8s_status": _read("Shows the status of the cluster.", _PLANNING),

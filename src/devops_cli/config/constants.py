@@ -396,6 +396,7 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     # `--stack gitea` makes a temporary repository in Gitea and deletes it (#2187).
     (("k8s", "doctor"), 60.0, False, True),
     (("k8s", "enable-tls"), 60.0, False, False),
+    (("k8s", "events"), 30.0, True, False),
     (("k8s", "lint"), 60.0, True, False),
     (("k8s", "logs"), 300.0, True, True),
     (("k8s", "pods"), 30.0, True, False),

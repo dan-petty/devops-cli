@@ -82,6 +82,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`k8s_diff_helm`](#k8s_diff_helm) | `true` | Preview Kubernetes manifest diffs before executing a Helm upgrade. |
 | [`k8s_doctor`](#k8s_doctor) | `false` | Diagnose Kubernetes cluster deployment health, correlate failures, and recommend remediations. |
 | [`k8s_enable_tls`](#k8s_enable_tls) | `false` | Generate Homelab certificates and apply TLS secrets across Kubernetes cluster namespaces. |
+| [`k8s_events`](#k8s_events) | `true` | List Kubernetes events for one namespace. |
 | [`k8s_lint`](#k8s_lint) | `true` | Lint Kubernetes manifests with kube-linter. With no TARGET, render each path and Helm chart source of the Argo CD Applications of the environment tree as Argo CD renders it, and lint the builds in one run with the .kube-linter.yaml of the repository that holds the tree. In a chart render and in a Kustomize build of a path source, a namespaced object that names no namespace takes the destination namespace of its Application. A path folder with no kustomization gets it from the set-namespace function of the KRM function catalog, which runs as a container with docker or podman. The function cannot read the scope of a custom kind, so the lint reads spec.scope of each CRD in the folder: a custom resource of a Namespaced kind gets the namespace, and one of a Cluster kind, or of a kind with no CRD in the folder, stays without one. A git source of another public repository is fetched at its revision. With --no-charts, render no chart source and name each one that was not linted. With TARGET, lint it with the .kube-linter.yaml of the repository that holds it. Exits 1 on a finding, when a chart source renders no object, when kube-linter did not run, and when it found no Kubernetes object. The kube-linter hook of pre-commit lints k8s/devops. |
 | [`k8s_logs`](#k8s_logs) | `true` | Stream pod logs or execute LogQL queries across cluster log streams. |
 | [`k8s_pods`](#k8s_pods) | `true` | List running pods with health status, restart counts, and age. |
@@ -1357,6 +1358,19 @@ Generate Homelab certificates and apply TLS secrets across Kubernetes cluster na
 | `secret_name` | `string` | No | `homelab-tls` | Name of the Kubernetes TLS secret to create or update. |
 | `stack` | `string` | No | `all` | Stack to operate on: infra | llm | logging | research | devops | gitea | chat | all. |
 | `overwrite` | `boolean` | No | `False` | Overwrite existing files or resources if they exist. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `k8s_events`
+
+List Kubernetes events for one namespace.
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `namespace` | `string` | No | - | Kubernetes namespace. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `k8s_lint`
