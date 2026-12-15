@@ -25,6 +25,37 @@
   padding-inline: max(1rem, env(safe-area-inset-left))
     max(1rem, env(safe-area-inset-right));
 }
+.exec-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.exec-lead {
+  margin: 0 0 0.75rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.exec-highlights {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.45rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.exec-highlights li {
+  padding-left: 0.15rem;
+}
+.exec-highlights .status-mark {
+  margin-right: 0.35rem;
+  vertical-align: baseline;
+}
+.section-summary {
+  margin: 0.25rem 0 1rem;
+  font-weight: 400;
+  line-height: 1.6;
+  max-width: 78ch;
+}
   </style>
 </head>
 <body>
@@ -73,7 +104,15 @@
 
       <section class="report-summary card mb-4" aria-label="Executive summary">
         <div class="card-body p-4">
-          <p class="m-0 text-sm leading-relaxed">{{ summary }}</p>
+          <h2 class="exec-title">Executive summary</h2>
+          <p class="exec-lead text-sm">{{ summary }}</p>
+          {% if executive_highlights %}
+          <ul class="exec-highlights text-sm">
+            {% for item in executive_highlights %}
+            <li>{{ status_mark(item.status) }}<strong>{{ item.label }}:</strong> {{ item.text }}</li>
+            {% endfor %}
+          </ul>
+          {% endif %}
         </div>
       </section>
 
@@ -103,6 +142,7 @@
       {# ── 1. SRE & reliability changes ─────────────────────────────────────── #}
       <section id="sre">
         <h2>1. SRE and reliability changes</h2>
+        {% if overview_summaries.sre %}<p class="section-summary">{{ overview_summaries.sre }}</p>{% endif %}
         {% if sre.slo_tiles %}
         <div class="slo-band" role="region" aria-label="SLO summary tiles">
           {% for tile in sre.slo_tiles %}
@@ -193,7 +233,6 @@
               <thead>
                 <tr>
                   <th>Time (UTC)</th>
-                  <th>Source</th>
                   <th>Event</th>
                 </tr>
               </thead>
@@ -201,7 +240,6 @@
                 {% for entry in sre.incident_highlights %}
                 <tr>
                   <td class="num whitespace-nowrap">{{ entry.time }}</td>
-                  <td class="whitespace-nowrap">{{ entry.source }}</td>
                   <td>{{ entry.event }}</td>
                 </tr>
                 {% endfor %}
@@ -364,6 +402,7 @@
       {# ── 2. CI/CD success and duration vs. historical average ─────────────── #}
       <section id="ci-cd">
         <h2>2. CI/CD success and duration vs. historical average</h2>
+        {% if overview_summaries.ci_cd %}<p class="section-summary">{{ overview_summaries.ci_cd }}</p>{% endif %}
         {% if ci_cd.has_data %}
         <div class="slo-band" role="region" aria-label="CI/CD headline metrics">
           <div class="slo-tile">
@@ -490,6 +529,7 @@
       {# ── 3. Codebase changes & ticket mix ─────────────────────────────────── #}
       <section id="work-breakdown">
         <h2>3. Codebase changes and ticket mix</h2>
+        {% if overview_summaries.work_breakdown %}<p class="section-summary">{{ overview_summaries.work_breakdown }}</p>{% endif %}
 
         <h3>3.1 How the codebase is changing</h3>
         {% if work.release_summary %}
@@ -647,6 +687,7 @@
       {# ── 4. Metrics & historical trends ───────────────────────────────────── #}
       <section id="metrics">
         <h2>4. Metrics and historical comparison</h2>
+        {% if overview_summaries.metrics %}<p class="section-summary">{{ overview_summaries.metrics }}</p>{% endif %}
         {% if metric_charts %}
         <div class="chart-grid{% if metric_charts | length >= 2 %} chart-grid--two{% endif %}">
           {% for chart in metric_charts %}
@@ -702,6 +743,7 @@
       <section id="{{ section.id }}">
         {% if section.has_measured %}
         <h2>{{ section.number }}. {{ section.title }}</h2>
+        {% if section.summary %}<p class="section-summary">{{ section.summary }}</p>{% endif %}
         {% if section.summary_rows %}
         {% set table_id = "summary-table-" ~ section.number %}
         <p class="table-caption" id="{{ table_id }}">Table {{ section.number }}-1. {{ section.title }} measured metrics.</p>
@@ -714,7 +756,6 @@
                 <th>Unit</th>
                 <th class="num">Vs. historical avg</th>
                 <th>Status</th>
-                <th>Source</th>
               </tr>
             </thead>
             <tbody>
@@ -728,7 +769,6 @@
                 <td>{{ row.unit }}</td>
                 <td class="num"><span class="delta-{{ row.delta.tone }}">{{ row.delta.text }}</span></td>
                 <td>{{ status_mark(row.status_mark) }}</td>
-                <td>{{ row.source }}</td>
               </tr>
               {% endfor %}
             </tbody>
@@ -863,7 +903,6 @@
                   <th>Metric</th>
                   <th>Identifier</th>
                   <th>Section</th>
-                  <th>Source</th>
                 </tr>
               </thead>
               <tbody>
@@ -872,7 +911,6 @@
                   <td>{{ f.label }}</td>
                   <td><code>{{ f.id }}</code></td>
                   <td>{{ f.section }}</td>
-                  <td>{{ f.source }}</td>
                 </tr>
                 {% endfor %}
               </tbody>

@@ -1576,7 +1576,7 @@ def _build_ticket_mix_charts(
                     {
                         "label": "Issues opened",
                         "data": [row["issues_opened"] for row in top_labels],
-                        "color": "cat2",
+                        "color": "cat4",
                     },
                 ],
             }
