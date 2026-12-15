@@ -5249,6 +5249,25 @@
       "type": "object"
     }
   },
+  "prometheus_alerts_list": {
+    "description": "List active Prometheus alerts (firing alerts by default).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "default": false,
+          "description": "Preview execution plan without mutating external state.",
+          "type": "boolean"
+        },
+        "state": {
+          "default": "firing",
+          "description": "Filter alerts by state (firing, pending, or all).",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
   "prometheus_query": {
     "description": "Execute an instant PromQL query.",
     "input_schema": {

@@ -98,7 +98,7 @@ def test_each_role_endpoint_lists_the_tools_of_its_role(client: TestClient) -> N
     planning, implementation, review = (
         _tool_names(client, role) for role in ("planning", "implementation", "review")
     )
-    assert (len(planning), len(implementation), len(review)) == (27, 16, 17)
+    assert (len(planning), len(implementation), len(review)) == (28, 16, 17)
     assert "k8s_pods" in planning
     assert "brain_search" in implementation
     assert "brain_show" in review
@@ -162,8 +162,8 @@ def test_each_client_has_its_own_session(client: TestClient) -> None:
     second = _open_session(client, "planning")
 
     assert first != second
-    assert len(_tool_names(client, "planning", first)) == 27
-    assert len(_tool_names(client, "planning", second)) == 27
+    assert len(_tool_names(client, "planning", first)) == 28
+    assert len(_tool_names(client, "planning", second)) == 28
 
 
 def test_role_endpoint_answers_over_event_stream(client: TestClient) -> None:
@@ -180,7 +180,7 @@ def test_role_endpoint_answers_over_event_stream(client: TestClient) -> None:
 
     assert list_response.status_code == 200
     assert call_response.status_code == 200
-    assert len(_sse_json(list_response)["result"]["tools"]) == 27
+    assert len(_sse_json(list_response)["result"]["tools"]) == 28
     call_result = _sse_json(call_response)["result"]
     assert call_result["isError"] is True
     assert call_result["content"][0]["text"] == "Unknown tool: 'gh_issue_create'"
@@ -198,7 +198,7 @@ def test_unknown_session_returns_404_and_new_initialize_works(client: TestClient
     assert stale.status_code == 404
 
     fresh = _open_session(client, "planning")
-    assert len(_tool_names(client, "planning", fresh)) == 27
+    assert len(_tool_names(client, "planning", fresh)) == 28
 
 
 @pytest.mark.parametrize("path", ["/ops/mcp", "/mcp", "/", "/planning", "/planning/sse"])

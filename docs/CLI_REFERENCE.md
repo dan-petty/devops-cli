@@ -218,6 +218,7 @@ the probe measured nothing. |
 | [**prometheus**](commands/prometheus.md) | `devops prometheus query [OPTIONS] <expr>` | Execute an instant PromQL query. |
 |  | `devops prometheus query-range [OPTIONS] <expr>` | Execute a range PromQL query and summarise the result. |
 |  | `devops prometheus analyze [OPTIONS] <expr>` | Detect anomalies and project the trend of a metric series, computed locally. |
+|  | `devops prometheus alerts COMMAND [ARGS]...` | Inspect active Prometheus alerts. |
 |  | `devops prometheus rules COMMAND [ARGS]...` | Inspect Prometheus recording and alerting rules. |
 |  | `devops prometheus targets COMMAND [ARGS]...` | Inspect active Prometheus scrape targets. |
 | [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | ArgoCD application management. |

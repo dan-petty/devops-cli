@@ -84,6 +84,16 @@ def plan_prometheus_labels(base_url: str, selector: str, start: str) -> list[Pla
     ]
 
 
+def plan_prometheus_alerts(base_url: str) -> list[PlannedRequest]:
+    """Generate planned requests for prometheus alerts."""
+    return [
+        PlannedRequest(
+            method="GET",
+            target=f"{base_url}/api/v1/alerts",
+        )
+    ]
+
+
 def plan_prometheus_rules(base_url: str) -> list[PlannedRequest]:
     """Generate planned requests for prometheus rules."""
     return [

@@ -39,6 +39,7 @@ from devops_cli.prometheus.client import (
 )
 from devops_cli.prometheus.prometheus_plans import (
     dry_run_base_url,
+    plan_prometheus_alerts,
     plan_prometheus_analyze,
     plan_prometheus_query,
     plan_prometheus_query_range,
@@ -49,11 +50,16 @@ from devops_cli.prometheus.prometheus_plans import (
 # A refusal at the connect ends each command with its message and no traceback.
 app = new_typer(help=HELP.prometheus.app, no_args_is_help=True)
 
+alerts_app = new_typer(help=HELP.prometheus.alerts, no_args_is_help=True)
+app.add_typer(alerts_app, name="alerts")
+
 rules_app = new_typer(help=HELP.prometheus.rules, no_args_is_help=True)
 app.add_typer(rules_app, name="rules")
 
 targets_app = new_typer(help=HELP.prometheus.targets, no_args_is_help=True)
 app.add_typer(targets_app, name="targets")
+
+_VALID_ALERT_STATES = frozenset({"firing", "pending", "all"})
 
 
 # =============================================================================
@@ -349,6 +355,80 @@ def analyze(
                 for a in analysis.anomalies
             ],
         )
+
+
+# =============================================================================
+# Command: devops prometheus alerts list
+# =============================================================================
+
+
+@alerts_app.command("list")
+@dry_run_class("request-plan")
+def alerts_list(
+    state: Annotated[
+        str,
+        typer.Option("--state", help=HELP.prometheus.alert_state),
+    ] = "firing",
+    dry_run: Annotated[
+        bool,
+        typer.Option("--dry-run", help=HELP.options.dry_run),
+    ] = False,
+) -> None:
+    """List active Prometheus alerts (firing alerts by default)."""
+    wanted = state.strip().lower()
+    if wanted not in _VALID_ALERT_STATES:
+        raise typer.BadParameter(
+            f"Invalid state '{state}'. Expected one of: firing, pending, all.",
+            param_hint="--state",
+        )
+    if dry_run or is_dry_run():
+        render_request_plan(
+            "devops prometheus alerts list",
+            plan_prometheus_alerts(dry_run_base_url()),
+        )
+        return
+
+    settings = load_settings()
+    base = _base_url(settings)
+
+    with _prometheus(settings, base) as prometheus:
+        data = prometheus.alerts()
+
+    alerts = data.get("data", {}).get("alerts", []) if isinstance(data, dict) else []
+    rows: list[list[str]] = []
+    for alert in alerts:
+        if not isinstance(alert, dict):
+            continue
+        alert_state = str(alert.get("state", "")).lower()
+        if wanted != "all" and alert_state != wanted:
+            continue
+        labels = alert.get("labels") or {}
+        annotations = alert.get("annotations") or {}
+        summary = annotations.get("summary") or annotations.get("description") or ""
+        state_str = (
+            "[status.error]firing[/status.error]"
+            if alert_state == "firing"
+            else f"[status.warn]{alert_state}[/status.warn]"
+        )
+        rows.append(
+            [
+                str(labels.get("alertname", "")),
+                state_str,
+                str(labels.get("severity", "")),
+                str(alert.get("activeAt", ""))[:19],
+                str(summary),
+            ]
+        )
+
+    if not rows:
+        print_info(MESSAGES.prometheus.no_alerts, prefix=False)
+        return
+
+    print_table(
+        title="Prometheus Alerts",
+        columns=[("Alert", "accent"), "State", "Severity", "Active At", "Summary"],
+        rows=rows,
+    )
 
 
 # =============================================================================
