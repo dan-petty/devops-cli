@@ -6,7 +6,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/lang/
 `tests/server/test_service_job_probe.py`. Changes: `tests/server/test_service_loops.py` (new),
 `src/devops_cli/server/service.py`, `src/devops_cli/lang/en/messages.py`.
 
-- [ ] 1.1 Write the failing tests of the poll loop in the new `tests/server/test_service_loops.py`, in
+- [x] 1.1 Write the failing tests of the poll loop in the new `tests/server/test_service_loops.py`, in
   the style of `tests/server/test_service_job_probe.py`: a `_config()` that returns
   `ServiceConfig(repos=["example-org/repo1"], github_app=GitHubAppConfig(app_id=1001,
   installation_ids={"example-org": 42}, slug="bot"))`, a `_sleep` that records its seconds in a list
@@ -24,7 +24,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/lang/
   Run the file and see the second test fail on `calls == [1]`, which the probe of `proposal.md`
   showed, and the first fail on the missing record.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_loops.py -k poll`
-- [ ] 1.2 Change `_tick_loop` of `src/devops_cli/server/service.py` as decision 2 of `design.md`
+- [x] 1.2 Change `_tick_loop` of `src/devops_cli/server/service.py` as decision 2 of `design.md`
   gives it: read `self._stop_event` first, call a new helper `_poll_or_log`, and wait
   `self.poll_interval()` after each poll. `_poll_or_log` catches `Exception`, and logs
   `MESSAGES.serve.poll_failed` with `kind=type(error).__name__`, `error=error` and
@@ -32,7 +32,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/lang/
   of `src/devops_cli/lang/en/messages.py` with the text and the comment of decision 4 of
   `design.md`, beside `rows_start_failed`. Extend the docstring of `_tick_loop` with the guard.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_loops.py -k poll`
-- [ ] 1.3 Regenerate the command pages, which a message of `src/devops_cli/lang/` requires. The
+- [x] 1.3 Regenerate the command pages, which a message of `src/devops_cli/lang/` requires. The
   messages of `MESSAGES.serve` appear in no page, so the run leaves no change; a diff means a page
   names one, and it is committed with the change.
   - Verification: `$ uv run devops docs generate`
@@ -43,7 +43,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/k8s/l
 `tests/server/test_service_rows_lease.py`. Changes: `tests/server/test_service_loops.py`,
 `src/devops_cli/server/service.py`, `src/devops_cli/lang/en/messages.py`.
 
-- [ ] 2.1 Add the failing tests of the read of the rows state to `tests/server/test_service_loops.py`,
+- [x] 2.1 Add the failing tests of the read of the rows state to `tests/server/test_service_loops.py`,
   with a fake lease of `name = CONST_SERVICE_ROWS_LEASE_NAME` and a `timing` of `LeaseTiming()`, an
   `acquire` that returns at once, a `keep` that records that it started and then waits on an
   `asyncio.Event` that the test sets when it ends, a `sleep_func` that records its seconds and
@@ -72,7 +72,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/k8s/l
   Run the file and see the first three fail: the first on the missing record, the second on the
   `keep` that starts after the read, and the third on the rows that start after the read.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_loops.py -k read`
-- [ ] 2.2 Change `_hold_rows` of `src/devops_cli/server/service.py` as decision 3 of `design.md`
+- [x] 2.2 Change `_hold_rows` of `src/devops_cli/server/service.py` as decision 3 of `design.md`
   gives it: start `lease.keep()` as a child task after `acquire`, add
   `_read_state_for_rows(lease, keeper) -> bool` with the wait of `lease.timing.retry`, cancel the
   child task in a `finally`, and log the loss of the Lease and stop the rows when the child task
@@ -81,7 +81,7 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/k8s/l
   and extend the docstring of `_hold_rows` with the retry and the renewal. Read the type of the
   task, `asyncio.Task[None]`, so that `uv run mypy src/devops_cli/server/service.py` passes.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_loops.py`
-- [ ] 2.3 Run the suites of the Service that hold the Lease, the probe and the stop, so the guard
+- [x] 2.3 Run the suites of the Service that hold the Lease, the probe and the stop, so the guard
   breaks neither path. A test that counts the calls of `keep` or reads its order against the read
   needs the new order: `keep` starts before the read.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_rows_lease.py tests/server/test_service_job_probe.py tests/server/test_server_service.py tests/server/test_service_manager.py`
@@ -90,14 +90,14 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/k8s/l
 
 Kind: documents. Reads: `docs/CLUSTER.md`. Changes: `docs/CLUSTER.md`.
 
-- [ ] 3.1 In the paragraph of the Lease in the section of the rollout of `roadmap-service`
+- [x] 3.1 In the paragraph of the Lease in the section of the rollout of `roadmap-service`
   (`grep -n "A holder that cannot renew" docs/CLUSTER.md`), after `A holder that cannot renew the
   Lease for 10 s stops its rows, and /healthz fails until the container starts again.`, add: `A
   read of the state that fails for an error that is no DevOpsCLIError is logged at ERROR with its
   trace and tried again each 2 s, and the pod renews the Lease while it reads, so the pod starts its
   rows when a read returns.` Keep the rest of the paragraph and its links unchanged.
   - Verification: `$ uv run devops docs check`
-- [ ] 3.2 Check the paragraph with the Markdown and the prose checks of the repository.
+- [x] 3.2 Check the paragraph with the Markdown and the prose checks of the repository.
   - Verification: `$ uv run pre-commit run rumdl-check --hook-stage manual --files docs/CLUSTER.md`
 
 ## Workflow follow-up
