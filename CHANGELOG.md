@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.362.0](https://github.com/dan-petty/devops-cli/compare/v0.361.1...v0.362.0) (2026-12-15)
+
+
+### Features
+
+* **docs:** build GitHub Pages sites with Vue, Hummingbird, and OpenUI ([#10100](https://github.com/dan-petty/devops-cli/issues/10100)) ([7e36b35](https://github.com/dan-petty/devops-cli/commit/7e36b3562074a710cc3822d069ae6f4eed5080f1))
+* **roadmap:** add executive/section summaries and label colors ([#10103](https://github.com/dan-petty/devops-cli/issues/10103)) ([d09eb71](https://github.com/dan-petty/devops-cli/commit/d09eb71696a24986abc18b74c180015f38097c59))
+
 ## [0.361.1](https://github.com/dan-petty/devops-cli/compare/v0.361.0...v0.361.1) (2026-12-15)
 
 
