@@ -968,6 +968,10 @@ class RepositoryState:
 
     def _graphql(self, _found: Any, _query: Any, body: dict[str, Any]) -> httpx2.Response:
         query = body["query"]
+        if "userContentEdits" in query:
+            return github_json(
+                {"data": {"repository": {"issue": {"userContentEdits": {"nodes": []}}}}}
+            )
         name = next(
             word
             for word in (
