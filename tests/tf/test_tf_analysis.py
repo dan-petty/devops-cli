@@ -1282,7 +1282,8 @@ def test_cli_drift_json_names_attributes_and_ignored_entries_and_no_values(
         (_RULESET_ETAG_ONLY, ["etag"])
     ]
     assert "etag" in report["ignored"][0]["reason"]
-    assert "terraform-provider-github#3694" in report["ignored"][0]["reason"]
+    assert "keeps a different value for each token" in report["ignored"][0]["reason"]
+    assert "integrations/terraform-provider-github#3694" in report["ignored"][0]["reason"]
     assert report["in_sync"] == ["aws_vpc.main"]
     assert "VALUE-" not in result.output
 
