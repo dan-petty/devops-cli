@@ -146,6 +146,10 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 - **WHEN** `promtool test rules` evaluates the recorded budget ratio at 0.24, the share of the 120 requests that GitHub counted
 - **THEN** `RoadmapServiceGitHubRequestsHigh` stays quiet
 
+#### Scenario: A Job reading stays out of the ratio
+- **WHEN** `uv run pytest -n 4 tests/prometheus/test_k8s_monitoring_alerting.py` runs the promtool case of the ratio rule with `job=~"roadmap-service|roadmap-.+"` and `job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"`, a `roadmap-service` spent count of 250 and spent counts of 450, 400, 350 and 300 for the jobs `roadmap-stage`, `roadmap-implement`, `roadmap-fix-checks` and `roadmap-fix-conflict`, each of a limit of 500
+- **THEN** the case records the ratio at 0.5, the reading of the Service alone
+
 ### Requirement: The webhook route has its own alert group
 The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-rules-values.yaml`, separate from the group `roadmap-service`, SHALL hold the warning alert `RoadmapServiceWebhooksRejected`. Its description SHALL end with `(docs/CLUSTER.md, Roadmap service)`, and that section SHALL name the alert.
 

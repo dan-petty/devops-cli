@@ -3,7 +3,9 @@
 # of the roadmap Service under one name, so the alert, the dashboard panel and the start page that
 # read it keep working when the row work moves into roadmap-<row> pods and the job of its series
 # changes. Each rule matches job=~"roadmap-service|roadmap-.+": the Service's own job, and the job
-# of a row pod, which is named after the pod.
+# of a row pod, which is named after the pod. The budget used ratio also matches
+# job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict", because each of
+# these four Jobs reports the shared window of the installation with its own job label.
 #
 # tests/test_k8s_monitoring_alerting.py writes the group to the file that `rule_files` names,
 # beside a copy of this file, and runs `promtool test rules` on the copy. promtool starts each
@@ -73,6 +75,43 @@ tests:
         exp_samples:
           - labels: 'repo_lane_row:devops_cli_service_jobs_total:increase1h{repo="example/app", lane="model", row="refine", result="error"}'
             value: 60
+
+  # Each of the four Jobs that report the shared window of the installation (job roadmap-stage,
+  # roadmap-implement, roadmap-fix-checks and roadmap-fix-conflict) sets the spent gauge to another
+  # reading of the one shared count and the limit gauge to the same shared limit. Each Job pod
+  # reports the same shared limit with another reading of the spent count, and not a budget of its
+  # own, so the ratio must leave its series out: the Service alone sent 250 of 500, which is 0.5. A
+  # rule that sums the four readings too gives 1750 of 2500, which is 0.7, and the case fails. A
+  # rule that leaves out only the stage Job gives 1300 of 2000, which is 0.65, and fails too.
+  - name: A Job reading does not change the Service budget ratio
+    interval: 1m
+    input_series:
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-service"}'
+        values: '250x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-service"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-stage"}'
+        values: '450x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-stage"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-implement"}'
+        values: '400x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-implement"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-fix-checks"}'
+        values: '350x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-fix-checks"}'
+        values: '500x61'
+      - series: 'devops_cli_service_budget_spent_requests{job="roadmap-fix-conflict"}'
+        values: '300x61'
+      - series: 'devops_cli_service_budget_limit_requests{job="roadmap-fix-conflict"}'
+        values: '500x61'
+    promql_expr_test:
+      - expr: service:devops_cli_service_budget_requests_per_limit:ratio
+        eval_time: 60m
+        exp_samples:
+          - labels: 'service:devops_cli_service_budget_requests_per_limit:ratio'
+            value: 0.5
 
   # The controller gauge has no job in the case, because no row pod sends it. A Workflow that runs
   # is no pending work: one bare sum of the phase Pending gives 2, and the record carries no label.
