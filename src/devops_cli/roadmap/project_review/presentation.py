@@ -1440,10 +1440,11 @@ def _build_codebase_charts(
             codebase_charts.append(
                 {
                     "id": "chart-work-releases",
-                    "kind": "doughnut",
+                    "kind": "horizontal-bar",
                     "title": "Releases by semver bump",
-                    "caption": "Release tag distribution by semantic version level.",
+                    "caption": "Release tag counts by semantic version level.",
                     "unit": "releases",
+                    "valueTitle": "Releases",
                     "labels": [pair[0] for pair in bump_pairs],
                     "datasets": [
                         {
