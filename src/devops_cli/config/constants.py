@@ -2380,11 +2380,6 @@ CONST_OTEL_COLLECTOR_POD_LABELS: Final[dict[str, str]] = {
     "app.kubernetes.io/instance": "otel-collector",
 }
 CONST_OTEL_COLLECTOR_SERVICE = "otel-collector-opentelemetry-collector"
-# The Valkey holding the shared run index (llm/valkey-runs.yaml of the environment tree), and the
-# Kubernetes object that holds its password.
-CONST_RUNS_INDEX_NAMESPACE = "llm"
-CONST_RUNS_INDEX_SERVICE = "valkey-runs"
-CONST_RUNS_INDEX_AUTH_OBJECT = "valkey-runs-auth"
 
 # ── Network Reference & Egress Security Invariants ────────────────────────────
 # httpx2 request extension carrying a caller's egress policy, a callable the HTTP broker's request

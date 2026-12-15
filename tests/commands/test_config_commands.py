@@ -152,12 +152,11 @@ def test_a_typed_credential_has_no_generator(keyring_store: FakeKeyring) -> None
             for name in (
                 "qdrant.read_only_api_key",
                 "qdrant.api_key",
-                "runs.index_password",
                 "valkey.password",
                 "grafana.password",
             )
         ],
-    ) == (1, {}, [True] * 5)
+    ) == (1, {}, [True] * 4)
 
 
 @pytest.mark.usefixtures("environment_tree")

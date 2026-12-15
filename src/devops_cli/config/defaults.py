@@ -763,8 +763,6 @@ DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS: float = 1800.0
 # last save is younger than `DEFAULT_BRAIN_VISIBILITY_TTL_SECONDS` and removes an older one. A
 # process that is out of GitHub quota sends no visibility read for each lane round.
 DEFAULT_BRAIN_VISIBILITY_FAILURE_TTL_SECONDS: float = 60.0
-# Commands wait at most this long on the run index before keeping a run locally only.
-DEFAULT_RUNS_INDEX_TIMEOUT_SECONDS: float = 2.0
 
 # ── Sparse Lexical (BM25) Ranking Defaults ───────────────────────────────────
 # Term-frequency saturation and length-normalisation constants. These are the values

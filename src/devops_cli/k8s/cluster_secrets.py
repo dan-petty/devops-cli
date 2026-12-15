@@ -577,20 +577,6 @@ def load_cluster_secrets_table(
 
 
 CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
-    ClusterSecret(
-        namespace="llm",
-        name="valkey-runs-auth",
-        stack="llm",
-        entries=(
-            SecretEntry(
-                "password",
-                KeyringSource.for_credential("runs.index_password"),
-                generator=SecretGenerator("hex", 32),
-            ),
-        ),
-        restarts=(Workload("deployment", "valkey-runs"),),
-        labels={"app.kubernetes.io/name": "valkey-runs"},
-    ),
     # The ACL users of devops-cli's cache Valkey, which the Service and the cluster jobs send from
     # Secret devops/devops-cli (#1655, #4704, #6600). The pod mounts key `users.acl` at /run/valkey
     # and starts valkey-server with `--aclfile`, and the exporter scrapes as `metrics`. `default`

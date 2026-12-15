@@ -212,12 +212,12 @@ def test_bootstrap_mattermost_reads_the_secret_table_of_the_tree_it_is_given(
 @pytest.mark.parametrize(
     ("command", "stack", "missing"),
     [
-        ("deploy-stack", "llm", "llm/valkey-runs.yaml"),
+        ("deploy-stack", "llm", "llm/valkey-devops.yaml"),
         ("deploy-stack", "llm", "llm/gateway-db.yaml"),
         ("deploy-stack", "infra", "monitoring"),
         ("deploy-stack", "chat", "mattermost"),
         ("deploy-stack", "llm", "kustomization.yaml"),
-        ("teardown-stack", "llm", "llm/valkey-runs.yaml"),
+        ("teardown-stack", "llm", "llm/valkey-devops.yaml"),
         ("teardown-stack", "chat", "mattermost"),
         ("teardown-stack", "all", "kustomization.yaml"),
     ],

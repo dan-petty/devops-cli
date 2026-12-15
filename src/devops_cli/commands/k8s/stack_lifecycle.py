@@ -316,7 +316,6 @@ MANIFESTS_BY_STACK: dict[str, list[Path]] = {
     "llm": [
         Path("llm", "networkpolicy.yaml"),
         Path("llm", "valkey"),
-        Path("llm", "valkey-runs.yaml"),
         Path("llm", "valkey-devops.yaml"),
         Path("llm", "profiles", "services.yaml"),
         Path("llm", "profiles", "ollama-profiles.yaml"),

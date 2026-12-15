@@ -1752,38 +1752,13 @@ devops ai gateway model info [OPTIONS]
 devops ai runs COMMAND [ARGS]...
 ```
 
-### `devops ai runs reindex`
-
-**Rebuild the shared run index in Valkey from the run records in the data directory.**
-
-```bash
-devops ai runs reindex [OPTIONS]
-```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|chat-eval|ai-benchmark|template-sweep)` | - | Only index runs of this mechanism. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
-
 ### `devops ai runs connect`
 
-**Find the cluster's run index, check it answers, share runs through it, and index them.**
+**Stop: the shared run index is removed; use the local run store.**
 
 ```bash
-devops ai runs connect [OPTIONS]
+devops ai runs connect
 ```
-
-**Options:**
-
-| Option / Flag | Type | Default | Description |
-|---|---|---|---|
-| `--context` | `string` | - | Kubernetes context (default: current). |
-| `--namespace`, `-n` | `string` | `llm` | Namespace of the run index. |
-| `--service` | `string` | `valkey-runs` | Service of the run index's Valkey. |
-| `--secret-name` | `string` | `valkey-runs-auth` | Name of the Secret holding the Valkey password. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs list`
 
@@ -1821,7 +1796,6 @@ devops ai runs show [OPTIONS] <run_id>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs compare`
 
@@ -1843,7 +1817,6 @@ devops ai runs compare [OPTIONS] <run_a> <run_b>
 | Option / Flag | Type | Default | Description |
 |---|---|---|---|
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs check`
 
@@ -1872,7 +1845,6 @@ devops ai runs check [OPTIONS] <run_id>
 | `--max-reference-coverage-drop` | `float` | `0.0` | Maximum allowable relative drop in a review score's reference coverage (e.g. 0.05 for 5%). |
 | `--max-calls-increase` | `float` | `0.2` | Maximum allowable relative increase in model calls, a review's cost (e.g. 0.20 for 20%). |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ### `devops ai runs baseline`
 
@@ -1936,7 +1908,6 @@ devops ai runs baseline show [OPTIONS] <subject_or_run>
 |---|---|---|---|
 | `--mechanism`, `-m` | `choice (review-benchmark|sample-validation|corpus-score|review-score|gateway-tune|prompt-eval|chat-eval|ai-benchmark|template-sweep)` | - | Mechanism for subject lookup. |
 | `--format`, `-f` | `choice (json|table|yaml|yml)` | `table` | Output format: table or json. |
-| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
 

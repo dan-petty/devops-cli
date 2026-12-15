@@ -17,7 +17,6 @@ from typer.testing import CliRunner
 from devops_cli.ai.run_store import (
     Mechanism,
     RegressionTolerances,
-    RunIndex,
     RunRecord,
     check_regression,
     compare_runs,
@@ -57,60 +56,12 @@ def _setup_git_fake(git_fake: GitFake) -> None:
     )
 
 
-class FakeValkey:
-    """In-memory Valkey client for testing index operations."""
-
-    def __init__(self) -> None:
-        self.strings: dict[str, str] = {}
-        self.sorted_sets: dict[str, dict[str, float]] = {}
-        self.host, self.port, self.closed = "index.example.com", 6379, False
-
-    def _run(self, name: str, *args: Any) -> Any:
-        if name == "SET":
-            self.strings[args[0]] = str(args[1])
-            return "OK"
-        if name == "ZADD":
-            self.sorted_sets.setdefault(args[0], {})[args[2]] = float(args[1])
-            return 1
-        if name == "ZRANGE":
-            members = self.sorted_sets.get(args[0], {})
-            return sorted(members, key=lambda m: (members[m], m))
-        raise AssertionError(f"unexpected command {name}")
-
-    def pipeline(self, commands: list[list[Any]]) -> list[Any]:
-        return [self._run(*cmd) for cmd in commands]
-
-    def execute(self, *parts: Any) -> Any:
-        return self._run(*parts)
-
-    def get(self, key: str) -> str | None:
-        return self.strings.get(key)
-
-    def set(self, key: str, value: str) -> bool:
-        self.strings[key] = value
-        return True
-
-    def ping(self) -> bool:
-        return True
-
-    def close(self) -> None:
-        self.closed = True
-
-
 @pytest.fixture
 def run_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Set up an isolated data dir and run environment."""
     data_dir = tmp_path / ".data"
     monkeypatch.setenv("DEVOPS_CLI_DATA_DIR", str(data_dir))
     return data_dir
-
-
-@pytest.fixture
-def fake_index(monkeypatch: pytest.MonkeyPatch) -> FakeValkey:
-    """A reachable fake Valkey index."""
-    fake = FakeValkey()
-    monkeypatch.setattr(RunIndex, "from_settings", classmethod(lambda cls: cls(fake)))
-    return fake
 
 
 def _sample_run(
@@ -163,21 +114,6 @@ def test_get_run_exact_and_prefix(run_env: Path) -> None:
         found_mech is not None and found_mech.run_id == rec.run_id,
         missing,
     ) == (True, True, True, None)
-
-
-def test_get_run_valkey_fallback(run_env: Path, fake_index: FakeValkey) -> None:
-    """Verify get_run retrieves from shared index when absent from local disk."""
-    rec = _sample_run()
-    with RunIndex(fake_index) as index:  # type: ignore[arg-type]
-        index.put(rec)
-
-    found = get_run(rec.run_id)
-    found_by_mech = get_run(rec.run_id, mechanism=Mechanism.REVIEW_BENCHMARK)
-
-    assert (
-        found is not None and found.run_id == rec.run_id,
-        found_by_mech is not None and found_by_mech.run_id == rec.run_id,
-    ) == (True, True)
 
 
 def test_diff_setup_identical_and_differing() -> None:
@@ -263,8 +199,8 @@ def test_compare_runs_metrics_and_shares() -> None:
     )
 
 
-def test_baseline_management(run_env: Path, fake_index: FakeValkey) -> None:
-    """Verify setting, retrieving, and listing baselines across disk and index."""
+def test_baseline_management(run_env: Path) -> None:
+    """Verify setting, retrieving, and listing baselines in the local store."""
     rec1 = _sample_run(subject={"dataset": "ds1"})
     rec2 = _sample_run(subject={"dataset": "ds2"})
     save_run(rec1)
