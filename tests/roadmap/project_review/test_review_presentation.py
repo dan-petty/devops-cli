@@ -1103,6 +1103,101 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
             read_at=end,
             status=FactStatus.OK,
         ),
+        Fact(
+            id="prometheus.oom_kills_devops",
+            section="service",
+            value=[
+                {
+                    "labels": {"container": "init", "namespace": "devops", "reason": "Completed"},
+                    "value": 1038.0,
+                },
+                {
+                    "labels": {"container": "worker", "namespace": "devops", "reason": "OOMKilled"},
+                    "value": 6.0,
+                },
+            ],
+            unit="containers",
+            n=2,
+            source="prometheus",
+            query="kube_pod_container_status_terminated_reason",
+            definition="Terminated containers in devops.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.requests_over_allocatable",
+            section="service",
+            value=[
+                {"labels": {"resource": "memory"}, "value": 0.41},
+                {"labels": {"resource": "cpu"}, "value": 0.39},
+            ],
+            unit="ratio",
+            n=2,
+            source="prometheus",
+            query="requests_over_allocatable",
+            definition="Requests over allocatable.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="lizard.complexity",
+            section="changes",
+            value=[
+                {
+                    "path": "src/app.py",
+                    "base": {"functions": 4, "ccn_max": 3, "ccn_sum": 8},
+                    "head": {"functions": 5, "ccn_max": 6, "ccn_sum": 14},
+                }
+            ],
+            unit="ccn",
+            n=1,
+            source="lizard",
+            query="lizard",
+            definition="Cyclomatic complexity.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.database_memory",
+            section="kubernetes",
+            value=[{"labels": {"namespace": "llm", "pod": "qdrant-0"}, "value": 2 * 1024**3}],
+            unit="bytes",
+            n=1,
+            source="prometheus",
+            query="container_memory_working_set_bytes",
+            definition="Database memory.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.spend_by_row",
+            section="spend",
+            value=[{"labels": {"row": "refine"}, "value": 12.5}],
+            unit="USD",
+            n=1,
+            source="prometheus",
+            query="spend_by_row",
+            definition="Spend by row.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.gpu_memory",
+            section="kubernetes",
+            value=[
+                {"labels": {"gpu": "0", "modelName": "RTX 3090"}, "value": 0.72},
+                {"labels": {"namespace": "llm", "pod": "db-0", "container": "pg"}, "value": 0.65},
+                {"labels": {"sync_status": "Synced", "health_status": "Healthy"}, "value": 12.0},
+                {"labels": {"row": "refine", "outcome": "ok"}, "value": 40.0},
+            ],
+            unit="ratio",
+            n=4,
+            source="prometheus",
+            query="gpu_memory",
+            definition="Cluster resource labels.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
     ]
 
     alerts_ctx, alerts_charts = build_alerts_context({f.id: f for f in facts})
@@ -1174,19 +1269,53 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
         collection=Collection(reads={"git": 1}, seconds=0.2),
     )
 
+    from html.parser import HTMLParser
+
+    class _VisibleTextExtractor(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self._in_script = False
+            self.parts: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() == "script":
+                self._in_script = True
+
+        def handle_endtag(self, tag: str) -> None:
+            if tag.lower() == "script":
+                self._in_script = False
+
+        def handle_data(self, data: str) -> None:
+            if not self._in_script:
+                self.parts.append(data)
+
     html_text = render_review_page(review_data)
-    no_scripts = re.sub(r"<script\b.*?</script>", "", html_text, flags=re.S)
+    extractor = _VisibleTextExtractor()
+    extractor.feed(html_text)
+    visible_text = "".join(extractor.parts)
     # Window ID appears only in <title>, breadcrumb, and <h1> (never repeated across body text).
-    assert len(re.findall(r"2026-W50", no_scripts)) == 3
-    assert "Dec 7 – Dec 14, 2026 (UTC)" in no_scripts
-    assert "Dec 13, 2026, 18:05 UTC" in no_scripts
-    assert "Dec 8, 2026 – Dec 13, 2026" in no_scripts
-    assert "KubePodCrashLooping" in no_scripts
-    assert "small: 5" in no_scripts
+    assert len(re.findall(r"2026-W50", visible_text)) == 3
+    assert "Dec 7 – Dec 14, 2026 (UTC)" in visible_text
+    assert "Dec 13, 2026, 18:05 UTC" in visible_text
+    assert "Dec 8, 2026 – Dec 13, 2026" in visible_text
+    assert "KubePodCrashLooping" in visible_text
+    assert "small: 5" in visible_text
+    # Prometheus vector facts use their `labels` values instead of placeholder "item".
+    assert "devops/init · Completed" in visible_text
+    assert "devops/worker · OOMKilled" in visible_text
+    assert "memory" in visible_text
+    assert "cpu" in visible_text
+    assert "GPU 0 · RTX 3090" in visible_text
+    assert "llm/db-0 (pg)" in visible_text
+    assert "Synced / Healthy" in visible_text
+    assert "refine · ok" in visible_text
+    assert "2.0\u00a0GiB" in visible_text
+    assert "$12.50" in visible_text
+    assert "<td>item</td>" not in html_text
     # Raw semicolon alert/budget prose wall is replaced by concise summary + threshold charts.
-    assert "fired for 600 min (>= 30 min)" not in no_scripts
-    assert "2 SLOs exceeded the 50% error-budget threshold" in no_scripts
-    assert "1 alert crossed the 30-minute threshold across 2 episodes" in no_scripts
+    assert "fired for 600 min (>= 30 min)" not in visible_text
+    assert "2 SLOs exceeded the 50% error-budget threshold" in visible_text
+    assert "1 alert crossed the 30-minute threshold across 2 episodes" in visible_text
 
     payload_match = re.search(
         r'<script id="review-charts-data" type="application/json">(.*?)</script>',

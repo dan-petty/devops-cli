@@ -68,6 +68,15 @@ function withAlpha(color: string, alpha: number): string {
 export function formatChartValue(value: number | null | undefined, unit?: string): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "-";
   if (unit === "%") return `${Number(value).toFixed(1)}%`;
+  if (unit === "ratio") return `${(Number(value) * 100).toFixed(1)}%`;
+  if (unit === "USD") return `$${Number(value).toFixed(2)}`;
+  if (unit === "bytes") {
+    const abs = Math.abs(value);
+    if (abs >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} GiB`;
+    if (abs >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
+    if (abs >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
+    return `${Math.round(value)} B`;
+  }
   if (unit === "s") {
     if (value < 60) return `${Math.round(value)} s`;
     if (value < 3600) {

@@ -36,10 +36,13 @@ from devops_cli.roadmap.project_review.presentation import (
     build_metrics_charts,
     build_sre_context,
     build_work_breakdown_context,
+    format_bytes,
     format_date_range_human,
     format_delta_pct,
+    format_duration,
     format_fact_display,
     format_number,
+    format_ratio_pct,
     group_unavailable_facts,
     human_label,
     is_detail_only_fact,
@@ -106,7 +109,13 @@ def _fact_entity(fact: Fact, catalog: Catalog) -> str:
 
 
 def _numeric_from_mapping(value: Mapping[str, Any]) -> float | int:
-    for key in ("added", "files", "value", "count", "total"):
+    head = value.get("head")
+    if isinstance(head, Mapping):
+        for key in ("ccn_max", "ccn_sum", "functions"):
+            candidate = head.get(key)
+            if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+                return candidate
+    for key in ("added", "commits", "files", "value", "count", "total"):
         candidate = value.get(key)
         if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
             return candidate
@@ -116,10 +125,37 @@ def _numeric_from_mapping(value: Mapping[str, Any]) -> float | int:
     return len(value)
 
 
+def _format_label_mapping(labels: Mapping[str, Any]) -> str:
+    clean = {str(k): str(v) for k, v in labels.items() if v not in (None, "")}
+    if not clean:
+        return "item"
+    if len(clean) == 1:
+        return next(iter(clean.values()))
+    if "gpu" in clean and "modelName" in clean:
+        return f"GPU {clean['gpu']} · {clean['modelName']}"
+    if "sync_status" in clean and "health_status" in clean:
+        return f"{clean['sync_status']} / {clean['health_status']}"
+    ns = clean.get("namespace")
+    pod = clean.get("pod")
+    container = clean.get("container")
+    reason = clean.get("reason")
+    if ns and (pod or container):
+        target = f"{ns}/{pod} ({container})" if (pod and container) else f"{ns}/{pod or container}"
+        return f"{target} · {reason}" if reason else target
+    if "row" in clean:
+        extras = [v for k, v in sorted(clean.items()) if k != "row"]
+        return " · ".join([clean["row"], *extras])
+    return " · ".join(f"{k}={v}" for k, v in sorted(clean.items()))
+
+
 def _row_from_mapping(item: Mapping[str, Any], entity: str) -> dict[str, Any]:
     label = item.get("label") or item.get("name") or item.get("path") or item.get("key")
-    if label is None and isinstance(item.get("metric"), Mapping):
-        label = ", ".join(f"{k}={v}" for k, v in sorted(item["metric"].items()))
+    if label is None:
+        raw_labels = item.get("labels") if isinstance(item.get("labels"), Mapping) else None
+        if raw_labels is None and isinstance(item.get("metric"), Mapping):
+            raw_labels = item["metric"]
+        if raw_labels is not None:
+            label = _format_label_mapping(raw_labels)
     raw_value = item.get("value")
     if isinstance(raw_value, (int, float)) and not isinstance(raw_value, bool):
         numeric: int | float = raw_value
@@ -300,8 +336,23 @@ def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[Re
     return figures
 
 
+def _format_cell_number(raw: int | float, *, col: str, unit: str) -> str:
+    if col == "value":
+        if unit == "ratio":
+            return format_ratio_pct(float(raw))
+        if unit == "bytes":
+            return format_bytes(float(raw))
+        if unit == "USD":
+            return f"${format_number(float(raw), decimals=2)}"
+        if unit == "s":
+            return format_duration(float(raw))
+    return format_number(raw)
+
+
 def _clean_table_columns_and_rows(
     rows: Sequence[Mapping[str, Any]],
+    *,
+    unit: str = "",
 ) -> tuple[list[dict[str, Any]], list[list[dict[str, Any]]]]:
     raw_cols: list[str] = []
     for row in rows:
@@ -329,7 +380,7 @@ def _clean_table_columns_and_rows(
             if raw is None or raw == "":
                 text = "-"
             elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                text = format_number(raw)
+                text = _format_cell_number(raw, col=col, unit=unit)
             else:
                 text = str(raw)
             cells.append({"text": text, "is_num": is_num})
@@ -422,7 +473,7 @@ def _render_figure_context(
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     chart_id = f"chart-fig-{figure.fact_id.replace('.', '-')}-{fig_index}"
     spec = _figure_chart_spec(figure, chart_id)
-    columns, table_rows = _clean_table_columns_and_rows(figure.rows)
+    columns, table_rows = _clean_table_columns_and_rows(figure.rows, unit=figure.unit)
     total_rows = len(table_rows)
     ctx = {
         "index": f"{section_number}-{fig_index}",
