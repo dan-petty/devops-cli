@@ -94,7 +94,7 @@ from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapsh
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import service_claim, service_release
 from devops_cli.roadmap.failure import FailureClass, FailureEvidence, classify_failure
-from devops_cli.roadmap.job_launcher import model_slots, refusal_noted
+from devops_cli.roadmap.job_launcher import is_service_poll_paused, model_slots, refusal_noted
 from devops_cli.roadmap.job_result import LINE_PREFIX, RoadmapJob, item_effort, log_job_result
 from devops_cli.roadmap.round_log import log_failed_item
 from devops_cli.roadmap.stage.stage import (
@@ -332,6 +332,8 @@ def _submit(
         StageRecordKey.JOB_AT: now.astimezone(UTC).isoformat(),
         StageRecordKey.JOB_DEADLINE: deadline.isoformat(),
     }
+    if is_service_poll_paused():
+        return None
     if not service_claim(store, item.number, marks):
         return None
     try:
@@ -401,11 +403,12 @@ def run_stage_round(
         busy=_busy(running),
         cleanup=False,
     )
+    to_submit = () if is_service_poll_paused() else read.selected
     writer = StageWriter(store, source, now=at)
-    writer.begin(read.plan, {target.item.number for target in read.selected})
+    writer.begin(read.plan, {target.item.number for target in to_submit})
     created: list[str] = []
     existed: list[str] = []
-    for target in read.selected:
+    for target in to_submit:
         name = job_name_of(repo, target.item)
         old = held.get(name)
         try:
