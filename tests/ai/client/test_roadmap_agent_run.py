@@ -541,15 +541,15 @@ def test_a_fallback_answer_is_counted_with_the_model_that_answered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify a slot that reads Sonnet while DeepSeek answers shows in the answer count (#4205)."""
-    emitted = _answers(monkeypatch, "claude-sonnet-5-5", [_answered("deepseek-v4.1-flash-1017")])
+    emitted = _answers(monkeypatch, "claude-sonnet-5-5", [_answered("deepseek-v4.1-flash-1214")])
 
     assert emitted == [
         (
             1,
             {
                 "asked": "claude-sonnet-5-5",
-                "answered": "deepseek-v4.1-flash-1017",
-                "served": "deepseek-v4.1-flash-1017",
+                "answered": "deepseek-v4.1-flash-1214",
+                "served": "deepseek-v4.1-flash-1214",
                 "fallback": "true",
                 "row": "other",
             },
@@ -593,7 +593,7 @@ def test_each_reply_of_a_run_is_counted_under_the_model_that_answered_it(
     emitted = _answers(
         monkeypatch,
         "claude-sonnet-5-5",
-        [_answered("claude-sonnet-5-5"), _answered("deepseek-v4.1-flash-1017")],
+        [_answered("claude-sonnet-5-5"), _answered("deepseek-v4.1-flash-1214")],
     )
 
     assert sorted(
@@ -601,7 +601,7 @@ def test_each_reply_of_a_run_is_counted_under_the_model_that_answered_it(
         for value, labels in emitted
     ) == [
         ("claude-sonnet-5-5", "claude-sonnet-5-5", "false", 1),
-        ("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017", "true", 1),
+        ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1214", "true", 1),
     ]
 
 
@@ -619,7 +619,7 @@ def test_the_spend_record_keeps_the_model_that_answered(spend_ledger: SpendLedge
         FunctionModel(lambda m, i: _reply(1, 1), model_name="claude-sonnet-5-5"),
         [
             ModelRequest(parts=[UserPromptPart("go")]),
-            _answered("deepseek-v4.1-flash-1017"),
+            _answered("deepseek-v4.1-flash-1214"),
         ],
         0.5,
         stage="analysis",
@@ -627,7 +627,7 @@ def test_the_spend_record_keeps_the_model_that_answered(spend_ledger: SpendLedge
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         rows = conn.execute("SELECT model, served_model FROM ai_spend_records").fetchall()
-    assert rows == [("claude-sonnet-5-5", "deepseek-v4.1-flash-1017")]
+    assert rows == [("claude-sonnet-5-5", "deepseek-v4.1-flash-1214")]
 
 
 _GATEWAY_URL = "https://llm.example.com/v1"
@@ -746,7 +746,7 @@ def test_a_run_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_outp
     `devops_cli_ai_spend_usd_total` under the route name (#4403). Of 1,000,000 prompt tokens,
     900,000 come from the cache of the provider: 0.1 x 0.0784 + 0.9 x 0.002352 + 0.1 x 0.2352
     USD for 100,000 completion tokens."""
-    deepseek = "deepseek-v4.1-flash-1017"
+    deepseek = "deepseek-v4.1-flash-1214"
     config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
 
     record_run_spend(
@@ -807,7 +807,7 @@ def test_a_hosted_group_that_a_local_group_answers_is_local(
 ) -> None:
     """Verify a gateway fallback from a hosted group to a local group is priced at the group that
     answered: the record is local at $0 (#4523)."""
-    _run_on_the_gateway(config, "deepseek-v4.1-flash-1017", "devops-coder")
+    _run_on_the_gateway(config, "deepseek-v4.1-flash-1214", "devops-coder")
 
     assert _spend_row(spend_ledger) == ("devops-coder", "local", 0.0)
 
@@ -817,11 +817,11 @@ def test_a_local_group_that_a_hosted_group_answers_is_priced_at_the_hosted_group
 ) -> None:
     """Verify a gateway fallback from a local group to a hosted group is priced at the hosted
     group that answered, and not at the local group that the run asked for (#4523)."""
-    _run_on_the_gateway(config, "devops-coder", "deepseek-v4.1-flash-1017")
+    _run_on_the_gateway(config, "devops-coder", "deepseek-v4.1-flash-1214")
 
     served_model, pricing_source, _cost = _spend_row(spend_ledger)
     assert (served_model, pricing_source) == (
-        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
         "builtin:hosted_group_prices",
     )
 
@@ -831,11 +831,11 @@ def test_a_reply_that_names_a_model_keeps_that_name_for_the_price(
 ) -> None:
     """Verify the model that a reply names wins over the asked model: a run on Sonnet that
     DeepSeek answers is priced as DeepSeek (#3665)."""
-    _run_on_the_gateway(config, "claude-sonnet-5-5", "deepseek-v4.1-flash-1017")
+    _run_on_the_gateway(config, "claude-sonnet-5-5", "deepseek-v4.1-flash-1214")
 
     served_model, pricing_source, _cost = _spend_row(spend_ledger)
     assert (served_model, pricing_source) == (
-        "deepseek-v4.1-flash-1017",
+        "deepseek-v4.1-flash-1214",
         "builtin:hosted_group_prices",
     )
 
@@ -856,7 +856,7 @@ def test_record_run_spend_order_2_deployment_header_prices_and_keeps_answer_grou
     from devops_cli.config.settings import Settings
     from tests.support.llm_stream_fakes import serve_llm
 
-    group = "deepseek-v4.1-flash-1017"
+    group = "deepseek-v4.1-flash-1214"
     order_2 = "openrouter/deepseek/deepseek-v4.1-flash"
     settings = Settings()
     settings.k8s.domain = "example.com"
@@ -1015,7 +1015,7 @@ def test_record_run_spend_records_each_request_in_attempt_context_and_requests_t
         ModelResponse(
             parts=[TextPart("a")],
             usage=RequestUsage(input_tokens=1000, output_tokens=10),
-            model_name="deepseek-v4.1-flash-1017",
+            model_name="deepseek-v4.1-flash-1214",
         ),
         ModelResponse(
             parts=[TextPart("b")],
@@ -1025,11 +1025,11 @@ def test_record_run_spend_records_each_request_in_attempt_context_and_requests_t
         ModelResponse(
             parts=[TextPart("c")],
             usage=RequestUsage(input_tokens=8000, output_tokens=10),
-            model_name="deepseek-v4.1-flash-1017",
+            model_name="deepseek-v4.1-flash-1214",
         ),
     ]
     model = FunctionModel(
-        lambda m, i: _reply(1, 1), model_name="openrouter/deepseek/deepseek-v4.1-flash-1017"
+        lambda m, i: _reply(1, 1), model_name="openrouter/deepseek/deepseek-v4.1-flash-1214"
     )
 
     with attempt_context() as ctx:
@@ -1038,6 +1038,6 @@ def test_record_run_spend_records_each_request_in_attempt_context_and_requests_t
     assert ctx.counts()["models"] == 2
     assert ctx.counts()["input_tokens_p50"] == 3000
     assert ctx.counts()["input_tokens_max"] == 8000
-    assert ctx.names()["model"] == "deepseek-v4.1-flash-1017"
-    assert ctx.names()["route"] == "openrouter/deepseek/deepseek-v4.1-flash-1017"
+    assert ctx.names()["model"] == "deepseek-v4.1-flash-1214"
+    assert ctx.names()["route"] == "openrouter/deepseek/deepseek-v4.1-flash-1214"
     assert sum(v for _, v in otlp.points("devops_cli_ai_requests_total")) == 3

@@ -941,7 +941,7 @@ def test_backends_are_named_by_their_hosts_first_label(served_by: str | None, na
             "ollama_chat/qwen3.8:27b",
             "ollama-48gib-fast",
         ),
-        (None, "openrouter/deepseek/deepseek-v4.1-flash-1017:floor", "openrouter"),
+        (None, "openrouter/deepseek/deepseek-v4.1-flash-1214:floor", "openrouter"),
         (None, "anthropic/claude-sonnet-5-5", "anthropic"),
         (None, "gemini/gemini-2.5-pro", "gemini"),
         (None, "qwen3.8:27b", ""),

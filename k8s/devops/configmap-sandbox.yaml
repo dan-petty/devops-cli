@@ -23,14 +23,14 @@ data:
       # decision of 2026-11-13). A task that sets no model uses ai.model. The embedding slot stays
       # the embedding model, because a chat model cannot embed.
       # Each prompt of a DeepSeek slot leaves the cluster to OpenRouter (SECURITY.md rule 13).
-      # The DeepSeek slots name the gateway group deepseek-v4.1-flash-1017. On 2026-11-16 its
+      # The DeepSeek slots name the gateway group deepseek-v4.1-flash-1214. On 2026-11-16 its
       # dated model waited about 300 s for its first token on OpenRouter, and every job call
       # failed until a person moved the slots to deepseek-v4.1-flash (#5988). The group now does
       # this itself (#5990): a failed call or a failed health check takes the dated model out of
       # the routing, the next calls go to order 2 (the undated model, about 4 times the input
       # price), and the dated model gets its calls back when its checks pass. A call in flight
       # when the stall begins still fails, and the client sends it again (#5965).
-      model: openrouter/deepseek/deepseek-v4.1-flash-1017
+      model: openrouter/deepseek/deepseek-v4.1-flash-1214
       # `model` and `tasks.*.model` name generative models: they write the plans, comments, code
       # and findings, and they use tools. A decision model is a different kind: it answers one
       # closed question (yes/no, one option or a rubric) with a calibrated probability and writes
@@ -74,7 +74,7 @@ data:
           prompt_usd_per_million: 0.042
           completion_usd_per_million: 0.0
       tasks:
-        # The roadmap jobs plan with DeepSeek through the gateway group deepseek-v4.1-flash-1017
+        # The roadmap jobs plan with DeepSeek through the gateway group deepseek-v4.1-flash-1214
         # (#3155), which moves a call to the undated model while the dated model stalls (#5990).
         # By the owner decision of 2026-11-10 the planner names
         # DeepSeek again (#4369), and the one-model rule of #3874 holds for each job that has no
@@ -91,45 +91,45 @@ data:
         # run reached its window stop in 5 of the 28 six-hour periods of the 7 days to 2026-11-19
         # (devops_cli_roadmap_tool_limit_hits_total, limit "window").
         stage:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         # Refine ran a trial on the local model from 2026-11-16, and returned to DeepSeek on the
         # same day: 2 of its first 8 runs ended with no structured reply (UnexpectedModelBehavior).
         refine:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         refine_review:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         # The alternatives check ran a trial on the local model from 2026-11-16, and returned to
         # DeepSeek on the same day: it passed 8 of 20 runs, and 11 ended with no structured reply
         # (UnexpectedModelBehavior) (#5933).
         alternatives:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         consolidate:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         # The agent of the implement job runs on this group (#3573). Its prompts, which hold the
         # code of the repository, leave the cluster to OpenRouter (SECURITY.md rule 13). The
         # window is 256,000 tokens. No provider limit sets it: on 2026-11-19 each fp8 endpoint of
         # the group offered 1,000,000 tokens or more, and the group allows 1,048,576.
         implement:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         # The fix-checks Job runs the agent of the implement job, so its task gets the window of
         # the implement task. With no entry, its window is the code default of 128,000 tokens.
         # fix_checks passed 1 of 8 runs in the 7 days to 2026-11-19, and a limit of a job under
         # 80% goes up. No failure of the 8 is a window stop.
         fix_checks:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
           context_window: 256000
         # Intake runs on the local model in the cluster, by the owner decision of
         # 2026-11-15, so its prompts stay in the cluster.
         intake:
           model: local/qwen3.8:27b
         chat:
-          model: openrouter/deepseek/deepseek-v4.1-flash-1017
+          model: openrouter/deepseek/deepseek-v4.1-flash-1214
         embedding:
           model: local/qwen3-embedding:0.6b
     # devops-cli's cache Valkey in namespace llm (llm/valkey-devops.yaml of dan-petty/homelab):

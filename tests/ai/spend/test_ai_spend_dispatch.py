@@ -524,7 +524,7 @@ def test_a_failed_attempt_whose_body_cannot_be_read_as_json_records_no_tokens(
 
 # ── Cached prompt tokens of a chat call, at the cached input rate (#4442) ─────────────────────
 
-_DEEPSEEK = "deepseek-v4.1-flash-1017"
+_DEEPSEEK = "deepseek-v4.1-flash-1214"
 _GATEWAY_URL = "https://llm.example.com/v1"
 _CACHED_USAGE = {
     "prompt_tokens": 1_000_000,

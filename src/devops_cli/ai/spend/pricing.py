@@ -44,16 +44,16 @@ logger = logging.getLogger(__name__)
 _GENAI_PRICES_UNPRICED_ERRORS: tuple[type[Exception], ...] = (LookupError, ValueError)
 
 _HOSTED_GROUP_PRICE_SOURCE = "builtin:hosted_group_prices"
-# DeepSeek V4.1 Flash 1017 through OpenRouter with fp8 weights and `data_collection: deny`
+# DeepSeek V4.1 Flash 1214 through OpenRouter with fp8 weights and `data_collection: deny`
 # (llm/gateway/config.yaml of the environment tree). The rates below were measured on the route
 # `:floor`, which the gateway used until 2026-11-16 (#5978); the key of that route stays, so the
 # spend records of that time keep their price. genai-prices 0.1.13 does not know the
 # snapshot, and 0.2.3 gives the list price of DeepSeek (0.30 and 1.20 USD), not the price of the
 # route. These are the rates of the endpoint deepinfra/fp8/flex in the OpenRouter API
-# /api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints on 2026-11-11. The cost that
+# /api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints on 2026-11-11. The cost that
 # OpenRouter reported for the calls of the gateway from 2026-11-08 to 2026-11-11 is within 7% of
 # these rates, and 94% of their prompt tokens came from the cache of the provider (#4403).
-_DEEPSEEK_V4_1_FLASH_1017_PRICE = ModelPricing(
+_DEEPSEEK_V4_1_FLASH_1214_PRICE = ModelPricing(
     prompt_usd_per_million=0.0784,
     cache_read_usd_per_million=0.002352,
     completion_usd_per_million=0.2352,
@@ -100,13 +100,13 @@ _QWEN3_8_MAX_0902_PRICE = ModelPricing(
 # agent runs read the deployment model from the gateway's served-model response header, falling back
 # to the reply-body route name when the response carries no header (#6002). The model_info of each
 # deployment of the gateway config of the environment tree holds the same rates.
-# The group deepseek-v4.1-flash-1017 has two deployments (#5990). A price in `ai.price_overrides` or
+# The group deepseek-v4.1-flash-1214 has two deployments (#5990). A price in `ai.price_overrides` or
 # in the file of `set-price` wins over this one.
 _HOSTED_GROUP_PRICES: Mapping[str, ModelPricing] = MappingProxyType(
     {
-        "deepseek-v4.1-flash-1017": _DEEPSEEK_V4_1_FLASH_1017_PRICE,
-        "openrouter/deepseek/deepseek-v4.1-flash-1017:floor": _DEEPSEEK_V4_1_FLASH_1017_PRICE,
-        "openrouter/deepseek/deepseek-v4.1-flash-1017": _DEEPSEEK_V4_1_FLASH_1017_PRICE,
+        "deepseek-v4.1-flash-1214": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
+        "openrouter/deepseek/deepseek-v4.1-flash-1214:floor": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
+        "openrouter/deepseek/deepseek-v4.1-flash-1214": _DEEPSEEK_V4_1_FLASH_1214_PRICE,
         "deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
         "openrouter/deepseek/deepseek-v4.1-flash": _DEEPSEEK_V4_1_FLASH_PRICE,
         "qwen3.8-flash": _QWEN3_8_FLASH_PRICE,

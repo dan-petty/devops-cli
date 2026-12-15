@@ -24,11 +24,11 @@ The ConfigMap that a deploy renders SHALL hold `service.github_requests_per_hour
 - **THEN** the `service` section of the rendered config holds no `github_requests_per_hour`
 
 ### Requirement: The stage task has its own entry
-The ConfigMap template `k8s/devops/configmap.yaml` SHALL list `stage` as its own key of `ai.tasks` with the model `openrouter/deepseek/deepseek-v4.1-flash-1017` and `context_window` 256000.
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL list `stage` as its own key of `ai.tasks` with the model `openrouter/deepseek/deepseek-v4.1-flash-1214` and `context_window` 256000.
 
 #### Scenario: The stage task has its own entry
 - **WHEN** `uv run devops k8s deploy-stack --stack devops --dry-run` validates `k8s/devops/configmap.yaml`
-- **THEN** `ai.tasks.stage` validates with model `openrouter/deepseek/deepseek-v4.1-flash-1017` and `context_window` 256000
+- **THEN** `ai.tasks.stage` validates with model `openrouter/deepseek/deepseek-v4.1-flash-1214` and `context_window` 256000
 
 ### Requirement: The Service container has memory for the observed growth
 Container `service` of `deployment/roadmap-service` SHALL request `1536Mi` of memory and limit it to `6Gi`, with the CPU request `100m` and the CPU limit `2`. The memory limit SHALL be at least 460 MiB plus 10 hours of growth at 150 MiB each hour, so `RoadmapServiceMemoryNearLimit` fires before a kill. A cut waits for a quiet period with no OOM kill. The comment above `resources` SHALL link #4116, #8491 and the open flat check #8579.
@@ -82,11 +82,11 @@ The ConfigMap template `k8s/devops/configmap.yaml` SHALL set each attempt limit 
 - **THEN** `plan_defect_limit` of `roadmap.stage` is two times its `DEFAULT_` constant
 
 ### Requirement: Each roadmap job of the Service template names its own model
-The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `openrouter/deepseek/deepseek-v4.1-flash-1017` for `ai.model`, for the task `chat` and for each job task except `intake` and `retitle`, and `local/qwen3.8:27b` for these two tasks. It SHALL name `local/qwen3-embedding:0.6b` for the task `embedding`, and SHALL set no entry for the tasks `analysis`, `verification` and `triage`.
+The ConfigMap template `k8s/devops/configmap.yaml` SHALL name `openrouter/deepseek/deepseek-v4.1-flash-1214` for `ai.model`, for the task `chat` and for each job task except `intake` and `retitle`, and `local/qwen3.8:27b` for these two tasks. It SHALL name `local/qwen3-embedding:0.6b` for the task `embedding`, and SHALL set no entry for the tasks `analysis`, `verification` and `triage`.
 
 #### Scenario: The rendered template is read
 - **WHEN** the ConfigMap is rendered from the repository's template and validated as settings
-- **THEN** `ai.model` and the model of each task except `embedding`, `intake` and `retitle` are `openrouter/deepseek/deepseek-v4.1-flash-1017`, the model of `intake` and `retitle` is `local/qwen3.8:27b`, and the model of the task `embedding` is `local/qwen3-embedding:0.6b`
+- **THEN** `ai.model` and the model of each task except `embedding`, `intake` and `retitle` are `openrouter/deepseek/deepseek-v4.1-flash-1214`, the model of `intake` and `retitle` is `local/qwen3.8:27b`, and the model of the task `embedding` is `local/qwen3-embedding:0.6b`
 
 ### Requirement: One pod of the Service holds the rows
 Only the pod that holds the Lease `roadmap-service-rows` (`coordination.k8s.io/v1`) SHALL read the state files of the rows, in a worker thread so that the event loop keeps answering the probes, and run the workers and the poll after the read. A pod that waits for the Lease SHALL keep each delivery in its lane queues until it takes the Lease. A pod SHALL give the Lease back after its drain, and a holder that is killed SHALL lose it after its `leaseDurationSeconds`.

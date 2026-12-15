@@ -10,7 +10,7 @@ Daily reconciliation between LiteLLM gateway Prometheus OpenRouter spend and Ope
 The reconciliation MUST read the gateway OpenRouter spend of a day for each model at 00:00 UTC of the next day as the increase of `litellm_spend_metric_total{api_provider="openrouter"}` over `[1d]` plus the first value of each series that starts in the day. A series with no `model` label counts under `unknown`.
 
 #### Scenario: Prometheus gives the day spend
-- **WHEN** A unit test gives the Prometheus client a fake response with the series `deepseek/deepseek-v4.1-flash` at `3.5` and `deepseek/deepseek-v4.1-flash-1017` at `2.35` and runs the reader for `2026-11-17`.
+- **WHEN** A unit test gives the Prometheus client a fake response with the series `deepseek/deepseek-v4.1-flash` at `3.5` and `deepseek/deepseek-v4.1-flash-1214` at `2.35` and runs the reader for `2026-11-17`.
 - **THEN** The request holds the query `sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) + (sum by (model) (min_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d]) unless last_over_time(litellm_spend_metric_total{api_provider="openrouter"}[1d] offset 1d)) or sum by (model) (increase(litellm_spend_metric_total{api_provider="openrouter"}[1d])) * 0)` at `2026-11-18T00:00:00Z`, and the reader returns the two values by model.
 
 #### Scenario: The first-value term is the minimum of the range of a series that the day before does not hold
@@ -65,8 +65,8 @@ The command MUST exit 0 when the gateway spend of each model is within 5 percent
 - **THEN** The command exits 0 and prints a message with the difference.
 
 #### Scenario: A low-spend day whose series are new
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11`, with the billed `usage` `0.0916` USD of `deepseek/deepseek-v4.1-flash` and `0.8422` USD of `deepseek/deepseek-v4.1-flash-1017`, and the gateway spend `0.1283` USD and `0.8419` USD.
-- **THEN** The command exits 0, and the JSON output has `gateway_within_band` true for `deepseek/deepseek-v4.1-flash-1017`.
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11`, with the billed `usage` `0.0916` USD of `deepseek/deepseek-v4.1-flash` and `0.8422` USD of `deepseek/deepseek-v4.1-flash-1214`, and the gateway spend `0.1283` USD and `0.8419` USD.
+- **THEN** The command exits 0, and the JSON output has `gateway_within_band` true for `deepseek/deepseek-v4.1-flash-1214`.
 
 ### Requirement: Daily reconciliation CronJob
 A CronJob MUST run `ai spend reconcile-openrouter` once each day in namespace `devops`.
@@ -107,18 +107,18 @@ Secret `devops/openrouter-activity` MUST hold `DEVOPS_CLI_OPENROUTER_MANAGEMENT_
 `devops ai spend reconcile-openrouter` SHALL report each day model's billed `usage`, gateway spend, configured cost via `PricingRegistry.get_pricing` and `ModelPricing.calculate_cost`, and divergence in text and JSON outputs, exit 1 when a priced model is out of band, and mark models with `unknown` pricing source as unpriced without failing the cost band. A model with an exact price is out of band when the absolute difference is more than `max(0.01 USD, 5% of billed usage)`.
 
 #### Scenario: Vendor prefix resolution, unpriced model, and out-of-band failure
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds recorded Activity rows for vendor-prefixed `deepseek/deepseek-v4.1-flash-1017` and an unknown model
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds recorded Activity rows for vendor-prefixed `deepseek/deepseek-v4.1-flash-1214` and an unknown model
 - **THEN** vendor-prefixed pricing resolves cleanly, unknown models mark as unpriced with exit 0, and out-of-band models exit 1 naming the offending model
 
 #### Scenario: An exact price above the billed cost
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds one row of `deepseek/deepseek-v4.1-flash-1017`, whose price records an exact rate, with 913,414 prompt tokens, 486,016 of them cached, and 53,815 completion tokens, which costs `0.047308` USD, and the billed `usage` `0.02` USD, with the gateway spend `0.02` USD
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds one row of `deepseek/deepseek-v4.1-flash-1214`, whose price records an exact rate, with 913,414 prompt tokens, 486,016 of them cached, and 53,815 completion tokens, which costs `0.047308` USD, and the billed `usage` `0.02` USD, with the gateway spend `0.02` USD
 - **THEN** the model is out of band, `models_within_band` is false, and the command exits 1
 
 ### Requirement: The band is one-sided for an upper-bound price
 A model whose price records an upper bound SHALL be out of band only when its billed `usage` is more than its configured cost by more than `max(0.01 USD, 5% of billed usage)`. A configured cost above the billed cost SHALL keep the model within band, because that cost is the ceiling and no defect.
 
 #### Scenario: The 2026-12-08 rows of an upper-bound group
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two 2026-12-08 Activity rows of `deepseek/deepseek-v4.1-flash` and `deepseek/deepseek-v4.1-flash-1017`, with the gateway spend `5.2673` USD and the activity total `5.3930` USD
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two 2026-12-08 Activity rows of `deepseek/deepseek-v4.1-flash` and `deepseek/deepseek-v4.1-flash-1214`, with the gateway spend `5.2673` USD and the activity total `5.3930` USD
 - **THEN** `devops ai spend reconcile-openrouter` exits 0, `models_within_band` is true, and the row of `deepseek/deepseek-v4.1-flash` is within band with the configured cost `0.195713` USD against the billed `usage` `0.0663` USD
 
 #### Scenario: An upper-bound price below the billed cost
@@ -133,7 +133,7 @@ A model whose price records an upper bound SHALL be out of band only when its bi
 A model whose price records an upper bound SHALL fail the gateway check only when its gateway spend is less than its billed `usage` by more than `max(0.01 USD, 5% of billed usage)`. A gateway spend above the billed cost SHALL pass, because the gateway records the ceiling on purpose. A model with an exact price SHALL fail on both sides.
 
 #### Scenario: The 2026-12-10 rows pass although the totals are 17.43 percent apart
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two 2026-12-10 Activity rows, with the billed `usage` `0.8174` USD of `deepseek/deepseek-v4.1-flash` and `4.5202` USD of `deepseek/deepseek-v4.1-flash-1017`, and the gateway spend `1.9050` USD and `4.3628` USD
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two 2026-12-10 Activity rows, with the billed `usage` `0.8174` USD of `deepseek/deepseek-v4.1-flash` and `4.5202` USD of `deepseek/deepseek-v4.1-flash-1214`, and the gateway spend `1.9050` USD and `4.3628` USD
 - **THEN** the command exits 0, `within_tolerance` and `models_within_band` are true, and `gateway_usd` is `6.2678` USD
 
 #### Scenario: A gateway 6 percent below the billed cost
@@ -141,9 +141,9 @@ A model whose price records an upper bound SHALL fail the gateway check only whe
 - **THEN** the command exits 1, `within_tolerance` is false, `models_within_band` is true, and only that model has `gateway_within_band` false
 
 #### Scenario: An exact price 6 percent above the billed cost
-- **WHEN** the same test raises the gateway spend of `deepseek/deepseek-v4.1-flash-1017` to 6 percent above its billed `usage`
+- **WHEN** the same test raises the gateway spend of `deepseek/deepseek-v4.1-flash-1214` to 6 percent above its billed `usage`
 - **THEN** the command exits 1 and that model has `gateway_within_band` false
 
 #### Scenario: A shortfall of a low-spend day
-- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11` and the gateway spend `0.7768` USD of `deepseek/deepseek-v4.1-flash-1017` against its billed `usage` `0.8422` USD
-- **THEN** The command exits 1, and the JSON output has `gateway_within_band` false for `deepseek/deepseek-v4.1-flash-1017`
+- **WHEN** `tests/ai/spend/test_openrouter_reconcile.py` feeds the two Activity rows of `2026-12-11` and the gateway spend `0.7768` USD of `deepseek/deepseek-v4.1-flash-1214` against its billed `usage` `0.8422` USD
+- **THEN** The command exits 1, and the JSON output has `gateway_within_band` false for `deepseek/deepseek-v4.1-flash-1214`

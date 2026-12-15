@@ -505,7 +505,7 @@ def test_a_claude_group_is_sent_tool_choice_auto_for_a_tool_output(
     assert _planner_tool_choice(remote_bridge, web, model) == "auto"
 
 
-@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1017"])
+@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1214"])
 def test_a_model_that_is_not_a_claude_group_keeps_the_default_tool_choice(
     remote_bridge: Any, web: WebFake, model: str
 ) -> None:
@@ -600,21 +600,21 @@ def test_request_output_limit_and_gateway_task_max_tokens(remote_bridge: Any, we
     assert remote_bridge.request_output_limit("claude-sonnet-5-5", stage_unset) == (
         CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
     )
-    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1017", stage_unset) is None
+    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1214", stage_unset) is None
 
     settings.ai.tasks.stage.max_tokens = 16384
     stage_set = settings.ai.for_task("stage")
-    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1017", stage_set) == 16384
+    assert remote_bridge.request_output_limit("deepseek-v4.1-flash-1214", stage_set) == 16384
     assert remote_bridge.request_output_limit("claude-sonnet-5-5", stage_set) == (
         CONST_AI_CLAUDE_GROUP_MAX_OUTPUT_TOKENS
     )
 
     task_settings = settings.model_copy(update={"ai": stage_set})
-    body = _planner_request(remote_bridge, web, "deepseek-v4.1-flash-1017")
+    body = _planner_request(remote_bridge, web, "deepseek-v4.1-flash-1214")
     assert "max_tokens" not in body
 
     resolved = remote_bridge.resolve_pydantic_ai_model(
-        "deepseek-v4.1-flash-1017", settings=task_settings
+        "deepseek-v4.1-flash-1214", settings=task_settings
     )
     assert (resolved.settings or {}).get("max_tokens") == 16384
 
@@ -639,7 +639,7 @@ def test_a_claude_name_under_a_direct_provider_takes_no_gateway_settings(
     ("model", "marks"),
     [
         ("claude-sonnet-5-5", [{"type": "ephemeral"}, None]),
-        ("deepseek-v4.1-flash-1017", [None, None]),
+        ("deepseek-v4.1-flash-1214", [None, None]),
     ],
 )
 def test_only_a_claude_group_sends_a_cache_break_of_the_prompt_as_cache_control(
@@ -660,7 +660,7 @@ def test_only_a_claude_group_sends_a_cache_break_of_the_prompt_as_cache_control(
 
 
 @pytest.mark.parametrize(
-    ("model", "takes"), [("claude-sonnet-5-5", True), ("deepseek-v4.1-flash-1017", False)]
+    ("model", "takes"), [("claude-sonnet-5-5", True), ("deepseek-v4.1-flash-1214", False)]
 )
 def test_only_the_model_of_a_claude_group_takes_a_cache_break(
     remote_bridge: Any, model: str, takes: bool
@@ -689,7 +689,7 @@ def test_a_claude_group_is_sent_the_reasoning_effort_of_its_task(
     assert body.get("reasoning_effort") == sent
 
 
-_TASK_EFFORT_MODEL = "deepseek-v4.1-flash-1017"
+_TASK_EFFORT_MODEL = "deepseek-v4.1-flash-1214"
 
 
 class _Proposal(StructuredReply):
@@ -1001,7 +1001,7 @@ def test_a_request_to_a_claude_group_forbids_parallel_tool_calls(
     assert body.get("parallel_tool_calls") is False
 
 
-@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1017"])
+@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1214"])
 def test_a_model_that_is_not_a_claude_group_keeps_parallel_tool_calls(
     remote_bridge: Any, web: WebFake, model: str
 ) -> None:
@@ -1012,7 +1012,7 @@ def test_a_model_that_is_not_a_claude_group_keeps_parallel_tool_calls(
     assert "parallel_tool_calls" not in body
 
 
-@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1017"])
+@pytest.mark.parametrize("model", ["devops-chat", "deepseek-v4.1-flash-1214"])
 def test_a_model_that_is_not_a_claude_group_sends_no_output_cap(
     remote_bridge: Any, web: WebFake, model: str
 ) -> None:

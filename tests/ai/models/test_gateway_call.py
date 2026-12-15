@@ -493,7 +493,7 @@ def test_gateway_call_model_merges_task_max_tokens_under_wrapped_settings() -> N
 
     settings = _settings()
     base_other = pydantic_ai_bridge.resolve_pydantic_ai_model(
-        "deepseek-v4.1-flash-1017", settings=settings
+        "deepseek-v4.1-flash-1214", settings=settings
     ).wrapped
     base_claude = pydantic_ai_bridge.resolve_pydantic_ai_model(
         "claude-sonnet-5-5", settings=settings

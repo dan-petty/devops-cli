@@ -53,7 +53,7 @@ def context_window(model_name: str = CONST_AI_JEV_MODEL) -> int:
 
 DEFAULT_ROUTING_TIERS: Final[dict[str, str]] = {
     "devops-coder": "Fast local coder tier for routine edits, formatting, and single-file changes.",
-    "deepseek-v4.1-flash-1017": (
+    "deepseek-v4.1-flash-1214": (
         "Mid-tier hosted model for multi-file analysis, verification, and standard bug fixes."
     ),
     "claude-sonnet-5-5": (

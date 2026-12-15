@@ -16,11 +16,11 @@ tests:
     shape: sparse_counter
     interval: 15m
     input_series:
-      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor", requested_model="deepseek-v4.1-flash-1017"}'
+      - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1214:floor", requested_model="deepseek-v4.1-flash-1214"}'
         values: '0+0.25x768'
       - series: 'litellm_spend_metric_total{job="llm-gateway", api_provider="ollama_chat", model="qwen3.8:27b", requested_model="local/qwen3.8:27b"}'
         values: '0+0x768'
-      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", provider="gateway", server="llm-gateway", backend="llm-gateway", model="deepseek-v4.1-flash-1017"}'
+      - series: 'devops_cli_ai_spend_usd_total{job="roadmap-service", provider="gateway", server="llm-gateway", backend="llm-gateway", model="deepseek-v4.1-flash-1214"}'
         values: '0+0.1875x768'
       - series: 'devops_cli_ai_spend_usd_total{job="devops-cli", provider="openai", server="example.com", backend="openai", model="gpt-4o"}'
         values: '0+0.0625x768'
@@ -91,7 +91,7 @@ tests:
         total: 24
         eval_time: 192h
         exp_samples:
-          - labels: '{provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor"}'
+          - labels: '{provider="openrouter", model="deepseek/deepseek-v4.1-flash-1214:floor"}'
             value: 24
       # The bars of the direct calls add up to $6, and devops-cli's gateway calls have no bar.
       - panel: 'Spend by provider and model: USD per hour'
@@ -147,9 +147,9 @@ tests:
         values: '0+3125000x768'
       - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="ollama", model="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu1", requested_model="qwen3-embedding:0.6b"}'
         values: '0+0x768'
-      - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor", model_id="deepseek", requested_model="deepseek-v4.1-flash-1017"}'
+      - series: 'litellm_input_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1214:floor", model_id="deepseek", requested_model="deepseek-v4.1-flash-1214"}'
         values: '0+1000000x768'
-      - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1017:floor", model_id="deepseek", requested_model="deepseek-v4.1-flash-1017"}'
+      - series: 'litellm_output_tokens_metric_total{job="llm-gateway", end_user="roadmap-service", api_provider="openrouter", model="deepseek/deepseek-v4.1-flash-1214:floor", model_id="deepseek", requested_model="deepseek-v4.1-flash-1214"}'
         values: '0+100000x768'
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="http://ollama-48gib-fast.ollama.svc.cluster.local:11434/api/chat", api_provider="ollama_chat", litellm_model_name="qwen3.8:27b", model_id="fast"}'
         values: '0+1x768'
@@ -161,7 +161,7 @@ tests:
         values: '0+1x768'
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_provider="ollama", litellm_model_name="qwen3-embedding:0.6b", model_id="ollama-24gib-embed-gpu1"}'
         values: '0+1x768'
-      - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="https://openrouter.ai/api/v1/chat/completions", api_provider="openrouter", litellm_model_name="deepseek/deepseek-v4.1-flash-1017:floor", model_id="deepseek"}'
+      - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="https://openrouter.ai/api/v1/chat/completions", api_provider="openrouter", litellm_model_name="deepseek/deepseek-v4.1-flash-1214:floor", model_id="deepseek"}'
         values: '0+1x768'
       # Live, a failed request of a deployment also has a series with no `api_base`, and some
       # series have no `model_id`. A join on `model_id` with one of them as a second match fails.
@@ -171,7 +171,7 @@ tests:
         values: '0+1x768'
       - series: 'litellm_deployment_total_requests_total{job="llm-gateway", api_base="http://ollama-64gib-standard.ollama.svc.cluster.local:11434/api/chat", api_provider="ollama_chat", litellm_model_name="qwen3.8:27b"}'
         values: '0+1x768'
-      - series: 'devops_cli_ai_tokens_total{job="roadmap-service", local="true", operation="chat", type="prompt", provider="gateway", server="llm-gateway", model="deepseek-v4.1-flash-1017"}'
+      - series: 'devops_cli_ai_tokens_total{job="roadmap-service", local="true", operation="chat", type="prompt", provider="gateway", server="llm-gateway", model="deepseek-v4.1-flash-1214"}'
         values: '0+1000000x768'
     promql_expr_test:
       # 24 h at $2 an hour, across the restart.

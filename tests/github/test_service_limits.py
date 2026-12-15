@@ -190,7 +190,7 @@ def _refusal_metric() -> float:
 
 # ── The model call slot ──────────────────────────────────────────────────────────────────────
 
-_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1017"
+_LOCAL_MODEL, _HOSTED_MODEL = "local/qwen3.8:27b", "openrouter/deepseek/deepseek-v4.1-flash-1214"
 
 
 def test_the_service_installs_its_model_call_limit() -> None:

@@ -246,9 +246,9 @@ def test_chat_gateway_call_keeps_order_1_deepseek_deployment_price(
 ) -> None:
     """Chat gateway calls keep pricing by the order-1 deployment header `x-litellm-model-name`
     (#6002)."""
-    order_1 = "openrouter/deepseek/deepseek-v4.1-flash-1017"
+    order_1 = "openrouter/deepseek/deepseek-v4.1-flash-1214"
     body = {
-        "model": "deepseek-v4.1-flash-1017",
+        "model": "deepseek-v4.1-flash-1214",
         "choices": [{"message": {"content": "OK"}}],
         "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 0},
     }
@@ -257,7 +257,7 @@ def test_chat_gateway_call_keeps_order_1_deepseek_deployment_price(
         lambda _req: httpx2.Response(200, json=body, headers=_hosted_headers(order_1)),
     )
 
-    _gateway_client("deepseek-v4.1-flash-1017").chat(
+    _gateway_client("deepseek-v4.1-flash-1214").chat(
         "You are terse.", "Reply with OK.", use_cache=False
     )
 
@@ -265,7 +265,7 @@ def test_chat_gateway_call_keeps_order_1_deepseek_deployment_price(
         row = conn.execute(
             "SELECT model, served_model, pricing_source, round(cost_usd, 6) FROM ai_spend_records"
         ).fetchone()
-    assert row == ("deepseek-v4.1-flash-1017", order_1, "builtin:hosted_group_prices", 0.0784)
+    assert row == ("deepseek-v4.1-flash-1214", order_1, "builtin:hosted_group_prices", 0.0784)
 
 
 def test_cost_command_breaks_spend_down_by_backend(

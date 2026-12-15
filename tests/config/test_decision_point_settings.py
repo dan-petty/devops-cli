@@ -55,7 +55,7 @@ def test_the_decision_model_takes_the_name_of_a_system_one_model(name: str) -> N
 
 
 def test_the_decision_model_refuses_a_model_that_writes_text(config: Callable[..., Path]) -> None:
-    config(ai={"decision_model": "deepseek-v4.1-flash-1017"})
+    config(ai={"decision_model": "deepseek-v4.1-flash-1214"})
 
     with pytest.raises(ConfigurationError, match=r"ai\.decision_model") as refused:
         load_settings()

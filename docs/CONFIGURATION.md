@@ -490,7 +490,7 @@ AI code review, chat agents, RAG semantic search, and embeddings.
 | `tasks.fix_checks.max_retries` | `Union` | - | - | - (Bounds: >= 0) |
 | `tasks.fix_checks.timeout` | `Union` | - | - | Seconds this task's requests wait for the next data of their reply, in place of `ai.timeout` (Bounds: > 0) |
 | `tasks.review.provider` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_PROVIDER` | AI provider of this task, in place of `ai.provider` |
-| `tasks.review.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1017` | `DEVOPS_CLI_AI_TASK_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
+| `tasks.review.model` | `Union` | `openrouter/deepseek/deepseek-v4.1-flash-1214` | `DEVOPS_CLI_AI_TASK_REVIEW_MODEL` | AI model of this task, in place of `ai.model` |
 | `tasks.review.reasoning_effort` | `Union` | - | `DEVOPS_CLI_AI_TASK_REVIEW_REASONING_EFFORT` | Reasoning effort of this task, in place of `ai.reasoning_effort` |
 | `tasks.review.supports_reasoning` | `Union` | - | - | - |
 | `tasks.review.use_model_sampling` | `Union` | - | - | Leave sampling parameters to the model. When true, requests carry neither temperature, top_p nor seed. |
