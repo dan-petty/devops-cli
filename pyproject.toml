@@ -169,6 +169,9 @@ name = "cz_conventional_commits"
 [tool.hatch.build.targets.wheel]
 packages = ["src/devops_cli"]
 
+[tool.hatch.build.targets.wheel.force-include]
+".gitleaks.toml" = "devops_cli/data/gitleaks.toml"
+
 [tool.ruff]
 target-version = "py315"
 line-length = 100

@@ -1016,7 +1016,7 @@ def test_claims_accepted_adr_missing_path_and_skips_inactive_adrs(
     process_fake: ProcessFake,
     tmp_path: Path,
 ) -> None:
-    """Accepted ADR missing path gives one `feat` group; superseded/rejected ADRs skip (#5158, #9535)."""
+    """Frozen accepted ADRs emit no `missing-path-claim` and inactive ADRs are skipped (#5158, #9535, #10067)."""
     assert docs_audit_module is not None
     adr_dir = tmp_path / "docs" / "adr"
     adr_dir.mkdir(parents=True)
@@ -1039,15 +1039,7 @@ def test_claims_accepted_adr_missing_path_and_skips_inactive_adrs(
 
     result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
 
-    assert len(result.groups) == 1
-    group = result.groups[0]
-    assert (group.check, group.kind, group.key) == (
-        "claims",
-        "feat",
-        "docs/adr/0001-use-retries.md",
-    )
-    assert group.findings[0].location == "docs/adr/0001-use-retries.md:7"
-    assert "src/retries.py" in group.findings[0].text
+    assert result.groups == ()
 
 
 def test_claims_identifier_rule_set_resolves_source_symbols_and_skips_prose_only(
@@ -1810,3 +1802,143 @@ def test_prose_claim_extraction_and_git_grep_edge_cases(
         "Valid declarative claim about automatic cache invalidation.",
         "Every worker publishes metrics on shutdown.",
     ]
+
+
+def test_claims_skips_negative_scenarios_globs_cross_repo_and_frozen_adrs(tmp_path: Path) -> None:
+    """Path claims skip negative clauses, OpenSpec scenarios, globs, cross-repo paths, and frozen ADRs (#10067)."""
+    assert docs_audit_module is not None
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "real.py").write_text("ok = True\n", encoding="utf-8")
+    (tmp_path / "k8s").mkdir()
+    (tmp_path / "k8s" / "base.yaml").write_text("kind: List\n", encoding="utf-8")
+    (tmp_path / ".github" / "workflows").mkdir(parents=True)
+    (tmp_path / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+
+    spec_dir = tmp_path / "openspec" / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# demo Specification\n\n"
+        "### Requirement: `src/deleted/` is deleted\n"
+        "The repository SHALL NOT hold `src/deleted/` and no `.github/workflows/old.yml`.\n\n"
+        "### Requirement: Glob watcher exclusion\n"
+        "The editor ignores `src/worktrees/**` and `k8s/services/*.yaml`.\n\n"
+        "### Requirement: Real requirement with scenario fixture\n"
+        "The runtime loads `src/actually_missing.py`.\n\n"
+        "#### Scenario: Synthetic fixture path\n"
+        "- **WHEN** a test creates `src/synthetic_fixture.py` and `k8s/zz-scratch/broken.yaml`\n"
+        "- **THEN** the command checks `src/real.py`\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "# Project\n\n"
+        "Reuse `k8s/values.yaml` via `ref: product`.\n\n"
+        "Caller repos supply `.github/actionlint.yaml` in each caller repo.\n\n"
+        "See `src/helper.py` of `example/other-repo` for upstream usage.\n\n"
+        "Real local doc typo: `src/readme_missing.py`.\n",
+        encoding="utf-8",
+    )
+    adr_dir = tmp_path / "docs" / "adr"
+    adr_dir.mkdir(parents=True)
+    (adr_dir / "0010-frozen.md").write_text(
+        "---\nstatus: accepted\n---\n\n# 10. Frozen\n\nHistorical path `src/old_file.py`.\n",
+        encoding="utf-8",
+    )
+
+    groups = docs_audit_module.collect_claim_groups(REPO, tmp_path, ("README.md",))
+
+    by_key = {group.key: [finding.text for finding in group.findings] for group in groups}
+    assert sorted(by_key) == ["README.md", "openspec/specs/demo/spec.md"]
+    assert len(by_key["openspec/specs/demo/spec.md"]) == 1
+    assert "src/actually_missing.py" in by_key["openspec/specs/demo/spec.md"][0]
+    assert len(by_key["README.md"]) == 1
+    assert "src/readme_missing.py" in by_key["README.md"][0]
+
+
+def test_rumdl_honors_frozen_adr_archive_and_config_exclusions(
+    github_api: GitHubApiFake,
+    process_fake: ProcessFake,
+    tmp_path: Path,
+) -> None:
+    """`docs-audit` excludes frozen ADRs, archived agent docs, and configured excludes from rumdl (#10068)."""
+    assert docs_audit_module is not None
+    (tmp_path / "docs" / "adr").mkdir(parents=True)
+    (tmp_path / "docs" / "agent" / "archive").mkdir(parents=True)
+    (tmp_path / "docs" / "vendor").mkdir(parents=True)
+    (tmp_path / "docs" / "adr" / "0010-openspec.md").write_text("# ADR\n", encoding="utf-8")
+    (tmp_path / "docs" / "agent" / "archive" / "old.md").write_text("# Old\n", encoding="utf-8")
+    (tmp_path / "docs" / "vendor" / "third-party.md").write_text("# Vendor\n", encoding="utf-8")
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+    (tmp_path / ".rumdl.toml").write_text(
+        '[global]\nenable = ["MD038", "MD057"]\nexclude = ["docs/vendor/**"]\n',
+        encoding="utf-8",
+    )
+    rumdl_payload = json.dumps(
+        [
+            {
+                "file": "docs/adr/0010-openspec.md",
+                "line": 1,
+                "rule": "MD038",
+                "message": "Spaces inside code span",
+            },
+            {
+                "file": "docs/agent/archive/old.md",
+                "line": 1,
+                "rule": "MD057",
+                "message": "Broken link",
+            },
+            {
+                "file": "docs/guide.md",
+                "line": 1,
+                "rule": "MD057",
+                "message": "Broken link in guide",
+            },
+        ]
+    )
+    process_fake.answer(_match_bin("rumdl"), ProcessAnswer(returncode=1, stdout=rumdl_payload))
+    _allow_open_search_empty(github_api)
+
+    result = docs_audit_module.run_docs_audit(REPO, clone_dir=tmp_path, mode="plan")
+
+    rumdl_call = next(c for c in process_fake.calls if Path(c.argv[0]).name == "rumdl")
+    assert "docs/guide.md" in rumdl_call.argv
+    assert "docs/adr/0010-openspec.md" not in rumdl_call.argv
+    assert "docs/agent/archive/old.md" not in rumdl_call.argv
+    assert "docs/vendor/third-party.md" not in rumdl_call.argv
+    assert [(g.check, g.key) for g in result.groups] == [("links", "docs/guide.md")]
+
+
+def test_rumdl_exclusion_loaders_cover_pre_commit_pyproject_and_invalid_configs(
+    tmp_path: Path,
+) -> None:
+    """Exclusion helpers read `.pre-commit-config.yaml` and `pyproject.toml`, ignore `files:`
+    hooks and malformed configs, and filter matching paths (#10068)."""
+    from devops_cli.roadmap.steps.docs_audit import _filter_rumdl_files
+
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.rumdl]\nexclude = ["docs/generated/**"]\n', encoding="utf-8"
+    )
+    (tmp_path / ".pre-commit-config.yaml").write_text(
+        "repos:\n"
+        "  - repo: https://github.com/rvben/rumdl-pre-commit\n"
+        "    hooks:\n"
+        "      - id: rumdl-check\n"
+        "        exclude: ^docs/legacy/\n"
+        "      - id: rumdl-check\n"
+        "        files: ^docs/adr/\n"
+        "        exclude: ^docs/guide\\.md$\n"
+        "      - id: rumdl-check\n"
+        "        exclude: '[invalid'\n",
+        encoding="utf-8",
+    )
+
+    kept = _filter_rumdl_files(
+        tmp_path,
+        ("docs/generated/api.md", "docs/legacy/old.md", "docs/guide.md"),
+    )
+    assert kept == ("docs/guide.md",)
+
+    # Malformed configs fail soft without dropping valid files.
+    (tmp_path / ".rumdl.toml").write_text("not valid [toml", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("not valid [toml", encoding="utf-8")
+    (tmp_path / ".pre-commit-config.yaml").write_text(":\n  - [broken", encoding="utf-8")
+    assert _filter_rumdl_files(tmp_path, ("docs/guide.md",)) == ("docs/guide.md",)

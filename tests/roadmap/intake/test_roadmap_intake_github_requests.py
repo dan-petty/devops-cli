@@ -78,15 +78,20 @@ def test_a_placement_sends_the_same_few_requests_whatever_the_number_of_items(
 ) -> None:
     """Filing and placing a critical fix: the file with every label and the record of its three
     fields (#4452), the reason comment after a read of the comments (#4793), and the Priority
-    write, its read and its read-back verification (#4555), 6 requests, none of them GraphQL, on
-    a repository of 120 items or of 1,080."""
+    write, its read, its `userContentEdits` check (#9783) and its read-back verification (#4555),
+    7 requests, with no project-board GraphQL, on a repository of 120 items or of 1,080."""
     github, store = on_github(items=items)
     model = FakeModel(proposals={CRITICAL_FIX.title: REGRESSION})
     _, apply = intake_on_github(store, model, new=CRITICAL_FIX)
     start = len(github.calls)
     apply()
     sent = github.calls[start:]
-    assert (len(sent), [args for args in sent if "graphql" in args]) == (6, [])
+    non_edit_graphql = [
+        args
+        for args in sent
+        if "graphql" in args and not any("userContentEdits" in a for a in args)
+    ]
+    assert (len(sent), non_edit_graphql) == (7, [])
 
 
 def test_a_new_candidate_takes_no_label_write_and_no_field_write() -> None:
@@ -105,7 +110,7 @@ def test_a_new_candidate_takes_no_label_write_and_no_field_write() -> None:
         [args for args in sent if args[:3] == ["api", "-X", "PATCH"]],
         [args for args in sent if "/labels" in args],
     ) == (
-        6,
+        7,
         [["api", "-X", "PATCH", f"repos/{REPO}/issues/{number}", "--input", "-"]],
         [],
     )

@@ -662,3 +662,26 @@ def test_gh_app_token_row_alternatives_mints_alternatives_permissions_for_repo(
     )
     assert minted_apps[0].token_repository == REPO
     assert out.read_text(encoding="utf-8") == "ghs_test_token"
+
+
+def test_alternatives_round_skips_submission_while_service_poll_paused(
+    store: InMemoryRoadmapStore,
+    cluster: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When `is_service_poll_paused()` is True, `run_alternatives_round` creates zero Workflows;
+    once resumed (False), it submits the due Workflow normally (#7820)."""
+    _seed(store, "Scan paused", "Need scanner while paused.")
+    paused = True
+    monkeypatch.setattr(
+        "devops_cli.roadmap.alternatives_submit.is_service_poll_paused", lambda: paused
+    )
+
+    paused_result = alternatives_submit.run_alternatives_round(store, repo=REPO, now=NOW)
+    assert paused_result.created == ()
+    assert _creates(cluster) == []
+
+    paused = False
+    resumed_result = alternatives_submit.run_alternatives_round(store, repo=REPO, now=NOW)
+    assert len(resumed_result.created) == 1
+    assert len(_creates(cluster)) == 1

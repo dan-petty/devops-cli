@@ -633,8 +633,13 @@ def test_cannot_build_reply_posts_reason_and_evidence_and_waits_for_body_edit(
     assert _record(store, number)["refine.next_step"] == "person"
     assert _item(store, number).job_record.get(RefineRecordKey.CANNOT_BUILD) == "true"
 
-    # Same body on a second round (even after a comment): no model call and no second comment.
-    store.as_actor("alice").comment(number, "Can we reconsider without editing the body?")
+    # Same body on a second round (after an untrusted comment): no model call and no second comment.
+    store.seed_comment(
+        number,
+        "Can we reconsider without editing the body?",
+        author_association="NONE",
+        author_login="mallory",
+    )
     second = plan_refine(store, repo=REPO, source=git_repo)
     apply_refine(store, second)
 
@@ -681,17 +686,21 @@ def test_investigation_cannot_build_posts_reason_and_evidence(
 def test_cannot_build_with_agent_command_records_agent_next_step_and_command(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
 ) -> None:
-    """When one agent command delivers the item, refine records `next_step=agent` and `agent_command` (#8455)."""
-    from devops_cli.roadmap.refine.refine import CannotBuild
+    """When ordered agent commands deliver the item, refine records `next_step=agent` and the
+    commands in order (#8455, #8935)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild, agent_commands
 
     store.seed_visibility(is_private=True)
     number = _seed(store)
-    cmd = "uv run devops roadmap inbox --kind agent"
+    cmds = [
+        "uv run devops gh label sync --repo example/repo",
+        "uv run devops roadmap inbox --kind agent",
+    ]
     model_fake.answer(
         CannotBuild(
-            reason="One read-only command delivers the check.",
+            reason="Two operational commands deliver the item.",
             evidence="docs/roadmap/inbox.md",
-            agent_command=cmd,
+            agent_command=cmds,
         )
     )
 
@@ -701,33 +710,120 @@ def test_cannot_build_with_agent_command_records_agent_next_step_and_command(
     job_record = _item(store, number).job_record
     assert plan.refined_items[0].next_step is NextStep.AGENT
     assert job_record.get(RefineRecordKey.NEXT_STEP) == "agent"
-    assert job_record.get(RefineRecordKey.AGENT_COMMAND) == cmd
+    assert agent_commands(job_record) == tuple(cmds)
     assert job_record.get(RefineRecordKey.CANNOT_BUILD) is None
     comments = store.comments_on(number)
     assert len(comments) == 1
-    assert cmd in comments[0].body
-    assert "cannot be built as written" not in comments[0].body
+    body = comments[0].body
+    assert cmds[0] in body
+    assert cmds[1] in body
+    assert body.index(cmds[0]) < body.index(cmds[1])
+    assert "cannot be built as written" not in body
 
     calls_before = model_fake.call_count
     second = plan_refine(store, repo=REPO, source=git_repo)
     assert second.refined_items == []
-    assert any(w.item.number == number and w.step is NextStep.AGENT for w in second.waiting_items)
+    assert [
+        (w.item.number, w.step, w.details) for w in second.waiting_items if w.item.number == number
+    ] == [(number, NextStep.AGENT, tuple(cmds))]
     assert model_fake.call_count == calls_before
+
+
+def test_a_cannot_build_reply_with_eleven_commands_fails_the_reply_check() -> None:
+    """`CannotBuild` refuses more than 10 commands and accepts an empty list (#8935)."""
+    from pydantic import ValidationError
+
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    empty = CannotBuild(reason="No command.", evidence="docs/roadmap/inbox.md", agent_command=[])
+    assert empty.agent_command == []
+
+    with pytest.raises(ValidationError) as exc_info:
+        CannotBuild(
+            reason="Too many commands.",
+            evidence="docs/roadmap/inbox.md",
+            agent_command=[f"echo step-{i}" for i in range(11)],
+        )
+    assert "at most 10 items" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "bad_commands",
+    [
+        pytest.param([""], id="empty"),
+        pytest.param(["x"], id="placeholder"),
+        pytest.param(["echo a\necho b"], id="newline"),
+    ],
+)
+def test_a_cannot_build_reply_refuses_a_bad_command(bad_commands: list[str]) -> None:
+    """`CannotBuild` refuses an empty command, a placeholder, or a multiline command (#8935)."""
+    from pydantic import ValidationError
+
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    with pytest.raises(ValidationError) as exc_info:
+        CannotBuild(
+            reason="Operational step.",
+            evidence="docs/roadmap/inbox.md",
+            agent_command=bad_commands,
+        )
+    assert exc_info.value.errors()
+
+
+@pytest.mark.parametrize(
+    "commands",
+    [
+        pytest.param([f"echo step-{i}" for i in range(11)], id="eleven-commands"),
+        pytest.param(["echo a\necho b"], id="multiline-command"),
+    ],
+)
+def test_a_refused_cannot_build_reply_writes_nothing(
+    git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any, commands: list[str]
+) -> None:
+    """A refused `cannot_build` reply writes no route marks and posts no route comment (#8935)."""
+    store.seed_visibility(is_private=True)
+    number = _seed(store)
+    bad_json = json.dumps(
+        {
+            "proposal": None,
+            "cannot_build": {
+                "reason": "Operational commands.",
+                "evidence": "docs/roadmap/inbox.md",
+                "agent_command": commands,
+            },
+        }
+    )
+    model_fake.answer(bad_json)
+
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    job_record = _item(store, number).job_record
+    assert [r for r in plan.refined_items if r.item.number == number] == []
+    assert job_record.get(RefineRecordKey.AGENT_COMMAND) is None
+    assert job_record.get(RefineRecordKey.NEXT_STEP) != NextStep.AGENT.value
+    assert job_record.get(RefineRecordKey.CANNOT_BUILD) is None
+    assert all(
+        "an agent runs these commands, in order" not in c.body for c in store.comments_on(number)
+    )
 
 
 def test_a_tempo_agent_command_starts_no_later_than_the_tempo_retention(
     git_repo: Path, store: InMemoryRoadmapStore, model_fake: Any
 ) -> None:
-    """The latest start is the read time plus the retention of the data source, 7 days for Tempo (#8455)."""
+    """The latest start uses the shortest retention window across the command list (#8455, #8935)."""
     from devops_cli.roadmap.refine.refine import CannotBuild
 
     store.seed_visibility(is_private=True)
     number = _seed(store)
     model_fake.answer(
         CannotBuild(
-            reason="One read-only command delivers the check.",
+            reason="Two operational commands deliver the check.",
             evidence="docs/roadmap/inbox.md",
-            agent_command="uv run devops telemetry profile --tempo",
+            agent_command=[
+                "uv run devops roadmap inbox --kind agent",
+                "uv run devops telemetry profile --tempo",
+            ],
         )
     )
 

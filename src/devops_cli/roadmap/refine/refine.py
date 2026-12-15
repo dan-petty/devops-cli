@@ -191,6 +191,7 @@ from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_DEFINITIONS_PER_SYMBOL,
     CONST_ROADMAP_REFINE_END_MARKER,
     CONST_ROADMAP_REFINE_HELD_STATUSES,
+    CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS,
     CONST_ROADMAP_REFINE_MAX_BLOCK_PATHS,
     CONST_ROADMAP_REFINE_MAX_BODY_CHARS,
     CONST_ROADMAP_REFINE_MAX_COMMENTS_PER_ITEM,
@@ -496,22 +497,44 @@ class RefinementProposal(StructuredReply):
 
 class CannotBuild(StructuredReply):
     """Structured reply returned when an item cannot be built as written, with no proposal (#7266).
-    `agent_command`, when non-empty, names one command an agent runs to deliver the item (#8455)."""
+    `agent_command`, when non-empty, names an ordered list of at most 10 commands an agent runs to
+    deliver the item (#8455, #8935)."""
 
     model_config = ConfigDict(extra="forbid")
     reason: ReplyText
     evidence: ReplyText
-    agent_command: str = ""
+    agent_command: list[str] = Field(
+        default_factory=list, max_length=CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS
+    )
 
     @field_validator("agent_command")
     @classmethod
-    def _agent_command_not_placeholder(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
-            return ""
-        if is_placeholder(cleaned):
-            raise PydanticCustomError(PLACEHOLDER_ERROR_TYPE, MESSAGES.roadmap.reply_placeholder)
-        return cleaned
+    def _agent_command_entries_valid(cls, value: list[str]) -> list[str]:
+        cleaned_list: list[str] = []
+        for entry in value:
+            if "\n" in entry or "\r" in entry:
+                raise PydanticCustomError(
+                    "agent_command_multiline",
+                    "Each command in agent_command must be a single line.",
+                )
+            cleaned = entry.strip()
+            if not cleaned:
+                raise PydanticCustomError(
+                    "agent_command_empty",
+                    "Each command in agent_command must be non-empty.",
+                )
+            if is_placeholder(cleaned):
+                raise PydanticCustomError(
+                    PLACEHOLDER_ERROR_TYPE, MESSAGES.roadmap.reply_placeholder
+                )
+            cleaned_list.append(cleaned)
+        return cleaned_list
+
+
+def agent_commands(record: Mapping[Any, str | None]) -> tuple[str, ...]:
+    """Ordered commands stored in `refine.agent_command`, one per line (#8455, #8935)."""
+    raw = record.get(RefineRecordKey.AGENT_COMMAND) or ""
+    return tuple(line.strip() for line in raw.splitlines() if line.strip())
 
 
 class RefineReply(StructuredReply):
@@ -3796,10 +3819,10 @@ def _set_by_older_rules(item: Item, commented_at: datetime) -> bool:
     return version < CONST_ROADMAP_REFINE_RULES_SINCE
 
 
-def _failed_wait_restarted(item: Item) -> bool:
-    """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` set the step `failed` of `item`,
-    so that the item gets one new round (#8185). A `failed` record with no version counts as older,
-    because a round that records a job failure writes the version (`_failure_marks`)."""
+def _rules_wait_restarted(item: Item) -> bool:
+    """Whether rules older than `CONST_ROADMAP_REFINE_RULES_SINCE` set a `failed` step or a
+    `person` wait with `refine.cannot_build=true`, so that the item gets one new round (#8185,
+    #8935). A record with no version counts as older."""
     version = _rules_version(item)
     return version is None or version < CONST_ROADMAP_REFINE_RULES_SINCE
 
@@ -3912,26 +3935,45 @@ def _settled_step_wait(item: Item, step: NextStep | None) -> WaitingItem | None:
     waits that way while the present rules set it: rules older than the present ones give it one new
     round (#8185)."""
     if step is NextStep.FAILED:
-        return None if _failed_wait_restarted(item) else _settled_wait(item, step)
-    if step is not None and (
-        step in {NextStep.EDIT, NextStep.AGENT}
-        or (step is NextStep.PERSON and _is_cannot_build(item))
-    ):
+        return None if _rules_wait_restarted(item) else _settled_wait(item, step)
+    if step in {NextStep.EDIT, NextStep.AGENT}:
         return _settled_wait(item, step)
     return None
 
 
 def _settled_wait(item: Item, step: NextStep) -> WaitingItem:
-    """The wait that only a body edit ends: `EDIT`, `FAILED` with its failure line, `AGENT` with
-    its command, or `PERSON` after a cannot-build result (#7266, #8455)."""
+    """The wait that only a body edit ends: `EDIT`, `FAILED` with its failure line, or `AGENT`
+    with its commands (#7266, #8455, #8935)."""
     if step is NextStep.FAILED:
         return WaitingItem(item, step, (_recorded_failure(item),))
     if step is NextStep.AGENT:
-        cmd = item.job_record.get(RefineRecordKey.AGENT_COMMAND)
-        return WaitingItem(item, step, (cmd,) if cmd else ())
-    if step is NextStep.PERSON and _is_cannot_build(item):
-        return WaitingItem(item, step, (MESSAGES.roadmap.refine_cannot_build_wait,))
+        return WaitingItem(item, step, agent_commands(item.job_record))
     return WaitingItem(item, step, ())
+
+
+def _cannot_build_wait(
+    item: Item,
+    comments_on: Callable[[int], list[IssueComment]],
+    questions: _Questions,
+) -> WaitingItem | None:
+    """Wait check for `NextStep.PERSON` with `refine.cannot_build=true` (#8935): older or missing
+    `refine.rules` restarts once; a trusted person reply after wait start ends the wait; otherwise
+    the count of comments is recorded so unchanged threads read no comments."""
+    if _rules_wait_restarted(item):
+        return None
+    count = str(item.comments)
+    seen = item.job_record.get(RefineRecordKey.COMMENTS_SEEN)
+    if seen is None or count != seen:
+        replies = _since_wait_start(item, comments_on(item.number))
+        if _person_comments(replies, questions.actor):
+            return None
+        return WaitingItem(
+            item,
+            NextStep.PERSON,
+            (MESSAGES.roadmap.refine_cannot_build_wait,),
+            marks={RefineRecordKey.COMMENTS_SEEN: count},
+        )
+    return WaitingItem(item, NextStep.PERSON, (MESSAGES.roadmap.refine_cannot_build_wait,))
 
 
 def _wait_state(
@@ -4341,6 +4383,8 @@ def _still_waiting(
                 return None
             details = blocked
         case NextStep.PERSON:
+            if _is_cannot_build(item):
+                return _cannot_build_wait(item, comments_on, questions)
             if _person_cycle_ended(store, item, graph) or _person_release_wait_ended(
                 store, item, repo=repo, comments_of=release_comments
             ):
@@ -5015,7 +5059,7 @@ def _resolve_tries(
     prior = item.job_record.get(RefineRecordKey.TRIES) or ""
     same_body = item.job_record.get(RefineRecordKey.BODY_HASH) == body_hash
     restarted = (
-        same_body and _recorded_step(item) is NextStep.FAILED and _failed_wait_restarted(item)
+        same_body and _recorded_step(item) is NextStep.FAILED and _rules_wait_restarted(item)
     )
     tries = (int(prior) if same_body and prior.isdecimal() and not restarted else 0) + 1
     if tries < _max_tries():
@@ -5282,15 +5326,20 @@ def _cannot_build_refined(
     clean_reason = sanitize_text(_joined(cannot_build.reason), allowed_urls)
     clean_evidence = sanitize_text(_joined(cannot_build.evidence), allowed_urls)
     if cannot_build.agent_command:
-        clean_command = sanitize_text(cannot_build.agent_command, allowed_urls)
-        comment = MESSAGES.roadmap.refine_agent_command_comment.format(
+        clean_commands = tuple(
+            sanitize_text(cmd, allowed_urls) for cmd in cannot_build.agent_command
+        )
+        formatted_commands = "\n".join(
+            f"{index}. `{cmd}`" for index, cmd in enumerate(clean_commands, 1)
+        )
+        comment = MESSAGES.roadmap.refine_agent_commands_comment.format(
             marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
-            command=clean_command,
+            commands=formatted_commands,
             reason=clean_reason,
             evidence=clean_evidence,
         )
         step = NextStep.AGENT
-        details: tuple[str, ...] = (clean_command, clean_reason)
+        details: tuple[str, ...] = (*clean_commands, clean_reason)
     else:
         comment = MESSAGES.roadmap.refine_cannot_build_comment.format(
             marker=CONST_ROADMAP_REFINE_COMMENT_MARKER,
@@ -7199,14 +7248,15 @@ def _deferrals_text(refs: Sequence[_DeferredRef | int]) -> str:
 
 
 def _cannot_build_marks(r: RefinedItem) -> JobRecord:
-    """Marks recording either a plain `cannot_build` wait or a one-command `agent` step (#8455)."""
+    """Marks recording either a plain `cannot_build` wait or an ordered `agent` command list
+    (#8455, #8935)."""
     existing = r.item.job_record
     if r.cannot_build is not None and r.cannot_build.agent_command:
+        commands = r.cannot_build.agent_command
+        shortest_days = min(agent_retention_days(command) for command in commands)
         marks: JobRecord = {
-            RefineRecordKey.AGENT_COMMAND: r.cannot_build.agent_command,
-            RefineRecordKey.AGENT_LATEST_START: (
-                r.read_at + timedelta(days=agent_retention_days(r.cannot_build.agent_command))
-            )
+            RefineRecordKey.AGENT_COMMAND: "\n".join(commands),
+            RefineRecordKey.AGENT_LATEST_START: (r.read_at + timedelta(days=shortest_days))
             .date()
             .isoformat(),
         }
@@ -7760,6 +7810,7 @@ __all__ = [
     "TitleDependencies",
     "WaitingItem",
     "WebSearch",
+    "agent_commands",
     "alert_number_of",
     "apply_refine",
     "body_dependencies",

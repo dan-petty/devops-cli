@@ -94,8 +94,6 @@ _VARIABLES_BEFORE = frozenset(
         "DEVOPS_CLI_QDRANT_TIMEOUT",
         "DEVOPS_CLI_QDRANT_URL",
         "DEVOPS_CLI_REPOS_BASE_DIR",
-        "DEVOPS_CLI_RUNS_INDEX_PASSWORD",
-        "DEVOPS_CLI_RUNS_INDEX_URL",
         "DEVOPS_CLI_SERVICE_GITHUB_APP_APP_ID",
         "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
         "DEVOPS_CLI_SERVICE_GITHUB_APP_SLUG",
@@ -442,6 +440,8 @@ _VARIABLES_OF_LATER_SETTINGS = frozenset(
         "DEVOPS_CLI_ROADMAP_FINDING_ISSUES_FINDINGS_LIMIT",  # #8890
         "DEVOPS_CLI_SERVICE_PREVIEW",  # #9558
         "DEVOPS_CLI_ROADMAP_ALTERNATIVES_GITHUB_TOKEN_FILE",  # #4573
+        "DEVOPS_CLI_ROADMAP_BRAIN_PRIVATE_RULES_PATH",  # #9687
+        "DEVOPS_CLI_ROADMAP_BRAIN_URL_HOSTS",  # #9687
     }
 )
 
@@ -456,7 +456,6 @@ _KEYRING_BEFORE = {
     "grafana.password": "grafana_password",
     "grafana.token": "grafana_token",
     "qdrant.api_key": "qdrant_api_key",
-    "runs.index_password": "runs_index_password",
     "service.github_app.private_key": "service_github_app_private_key",
     "telemetry.logfire_token": "logfire_token",
     "valkey.password": "valkey_password",

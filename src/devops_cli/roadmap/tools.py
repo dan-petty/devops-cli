@@ -117,6 +117,7 @@ TOOLS: Final[dict[str, ToolEntry]] = {
     "k8s_status": _read("Shows the status of the cluster.", _PLANNING),
     # A chat client reads one pull request; a job reads its diff and checks instead (#9769).
     "pr_view": _read("Shows the title, state and body of one pull request.", _PLANNING),
+    "prometheus_alerts_list": _read("Lists the active Prometheus alerts that fire.", _PLANNING),
     "prometheus_query": _read("Runs a PromQL query on Prometheus.", _PLANNING),
     "telemetry_status": _read("Shows the state of the telemetry pipeline.", _PLANNING),
     # The one tool that only the implementation role holds.

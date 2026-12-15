@@ -21,11 +21,15 @@ A field or mark write reads the issue first (`GET`), so the job record it writes
 the issue holds then and a field a person changed since the store read it raises
 `RoadmapItemChangedError` before any write. It then sends one `PATCH` of the issue with its
 labels and its body, which holds the record block: GitHub takes both in one request, so the
-field and its record never disagree. GitHub has no conditional write of an issue, so a person's
-edit between the two requests is lost; within one process, `_JOB_RECORD_LOCK` holds each write
-from its read to its `PATCH`, so the Service's lanes, which open a store each, never write
-back a record that another lane changed since it was read (#1532). The only GraphQL reads are an
-issue's closes and reopens and the repository's visibility; no request reaches a project board.
+field and its record never disagree. GitHub has no conditional write of an issue, so after each
+body `PATCH` the store reads GraphQL `userContentEdits` to detect a body edit by another actor
+between its `GET` and `PATCH`; when one is found, it increments `ROADMAP_RECORD_LOST_EDIT_TOTAL`,
+writes its record change once more on the body of that edit (or raises `RoadmapItemChangedError`
+on a `text=` write or a second loss in one write) (#9783). Within one process, `_JOB_RECORD_LOCK`
+holds each write from its read to its `PATCH`, so the Service's lanes, which open a store each,
+never write back a record that another lane changed since it was read (#1532). The only GraphQL
+reads are an issue's closes, reopens, renames, `userContentEdits`, and the repository's
+visibility; no request reaches a project board.
 
 A read of an issue by its number can answer with another issue: GitHub redirects the read of an
 issue that was transferred to another repository, and the answer then holds the number and the
@@ -78,6 +82,7 @@ from devops_cli.exceptions.git import (
     GitHubUnreadError,
 )
 from devops_cli.exceptions.roadmap import (
+    RoadmapItemChangedError,
     RoadmapRecordMarkLostError,
 )
 from devops_cli.github.check_verdict import read_check_runs
@@ -511,6 +516,20 @@ class _TimelineNodePayload(BaseModel):
         )
 
 
+class _BodyEditPayload(BaseModel):
+    """One body edit from GraphQL `userContentEdits(first: 3)` (#9783)."""
+
+    edited_at: datetime = Field(alias="editedAt")
+    diff: str | None = None
+    editor_login: str | None = Field(default=None, validation_alias=AliasPath("editor", "login"))
+
+
+class _BodyEditsPayload(BaseModel):
+    nodes: list[_BodyEditPayload | None] = Field(
+        validation_alias=AliasPath("data", "repository", "issue", "userContentEdits", "nodes")
+    )
+
+
 class _TimelinePayload(BaseModel):
     nodes: list[_TimelineNodePayload] = Field(
         validation_alias=AliasPath("data", "repository", "issue", "timelineItems", "nodes")
@@ -701,6 +720,7 @@ class _PullFilePayload(BaseModel):
 _COMMENT = TypeAdapter(_CommentPayload)
 _PULL_FILE = TypeAdapter(_PullFilePayload)
 _POSTED_COMMENT = TypeAdapter(_PostedCommentPayload)
+_BODY_EDITS = TypeAdapter(_BodyEditsPayload)
 _TIMELINE = TypeAdapter(_TimelinePayload)
 _WORKFLOW_RUN = TypeAdapter(_WorkflowRunPayload)
 _COMMITS = TypeAdapter(list[_CommitPayload])
@@ -744,6 +764,14 @@ _CLOSURES_QUERY = _REPOSITORY.format(
         "... on ClosedEvent { createdAt stateReason duplicateOf { "
         "... on Issue { number } ... on PullRequest { number } } } "
         "... on ReopenedEvent { createdAt } } } }"
+    ),
+)
+_BODY_EDITS_LIMIT = 3
+_BODY_EDITS_QUERY = _REPOSITORY.format(
+    params=", $first: Int!, $number: Int!",
+    selection=(
+        "issue(number: $number) { userContentEdits(first: $first) { "
+        "nodes { editedAt diff editor { login } } } }"
     ),
 )
 _RENAMES_QUERY = _REPOSITORY.format(
@@ -1055,6 +1083,11 @@ def closures_args(repo: str, number: Number) -> list[str]:
     )
 
 
+def body_edits_args(repo: str, number: Number) -> list[str]:
+    """The `gh` arguments that read the newest body edits of issue `number` (#9783)."""
+    return repository_query_args(repo, _BODY_EDITS_QUERY, first=_BODY_EDITS_LIMIT, number=number)
+
+
 def renames_args(repo: str, number: Number) -> list[str]:
     """The `gh` arguments that read the title changes on the timeline of issue `number`."""
     return repository_query_args(
@@ -1073,6 +1106,41 @@ def _parse_revalidate_response(
         return gh_http_status(proc.stderr or proc.stdout or ""), fallback_etag, ""
     status, headers, body = parse_gh_include_output(proc.stdout or "")
     return status, headers.get("etag") or fallback_etag, body
+
+
+def _find_lost_body_edit(
+    edits: Sequence[_BodyEditPayload],
+    *,
+    number: int,
+    written: str,
+    before_raw_body: str,
+    before_updated_at: datetime | None,
+) -> _BodyEditPayload | None:
+    """Return the newest body edit that changed the text outside the record block between the
+    store's `GET` and its `PATCH`, or None when no body text edit was overwritten (#9783).
+
+    `edits` is newest-first as GitHub returns `userContentEdits(first: 3)`. The store's own
+    `PATCH` edit (`diff == written`) is excluded, scanning stops once the pre-`GET` revision
+    (`diff == before_raw_body` or `edited_at < before_updated_at`) is reached, and record-only
+    writes that keep the same body text are left to the mark-repair path (#4555).
+    """
+    own_idx = next((idx for idx, edit in enumerate(edits) if edit.diff == written), None)
+    if own_idx is None:
+        return None
+    before_person_body, _ = split_record(before_raw_body, issue=f"#{number}")
+    for edit in edits[own_idx + 1 :]:
+        if edit.diff == before_raw_body:
+            break
+        if before_updated_at is not None and edit.edited_at < before_updated_at:
+            break
+        if edit.diff is None or edit.diff == written:
+            continue
+        edit_person_body, _ = split_record(edit.diff, issue=f"#{number}")
+        if edit_person_body != before_person_body and edit_person_body != closed_body(
+            before_person_body
+        ):
+            return edit
+    return None
 
 
 def _place_of(answer: _IssuePayload) -> str:
@@ -2109,6 +2177,46 @@ class GitHubRoadmapStore(RoadmapStore):
         many items catches this class, leaves the item out and goes on (#7337)."""
         return GitHubNotAnIssueError(self._repo, number, operation=operation)
 
+    def _read_body_edits(self, number: int) -> list[_BodyEditPayload]:
+        """Read the newest body edits of issue `number` via GraphQL `userContentEdits` (#9783)."""
+        payload = self._read(
+            body_edits_args(self._repo, number),
+            _BODY_EDITS,
+            f"issue #{number} body edits",
+        )
+        return [node for node in payload.nodes if node is not None]
+
+    def _recover_lost_body_edit(
+        self,
+        number: int,
+        *,
+        written: str,
+        before_raw_body: str,
+        before_updated_at: datetime | None,
+        lost_edit_count: int,
+        is_text_write: bool,
+        method: str,
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Detect a body edit overwritten by `PATCH`; return `(body, held)` to retry once, or
+        raise `RoadmapItemChangedError` on a text write or a second loss (#9783)."""
+        lost = _find_lost_body_edit(
+            self._read_body_edits(number),
+            number=number,
+            written=written,
+            before_raw_body=before_raw_body,
+            before_updated_at=before_updated_at,
+        )
+        if lost is None or lost.diff is None:
+            return None
+        emit(ROADMAP_RECORD_LOST_EDIT_TOTAL, 1)
+        if is_text_write or lost_edit_count + 1 >= 2:
+            raise RoadmapItemChangedError(
+                f"Issue #{number} body changed while writing ({method})",
+                operation=f"roadmap.{method}",
+                details={"number": number, "repo": self._repo},
+            )
+        return split_record(lost.diff, issue=f"#{number}")
+
     def _edit_issue(
         self,
         issue: _IssuePayload,
@@ -2121,8 +2229,11 @@ class GitHubRoadmapStore(RoadmapStore):
         lock_guard: RecordLockGuard | None = None,
     ) -> None:
         """One `PATCH` of `issue`: `labels` when given, and its body with the record block it
-        holds, `changes` made. A lost mark is verified by read-back and repaired up to 2 times.
-        A block that was written for another issue is replaced (`record_block`, #7347)."""
+        holds, `changes` made. After each `PATCH`, reads `userContentEdits` to recover a body
+        edit by another actor between `GET` and `PATCH` once (or raise `RoadmapItemChangedError`
+        on a `text=` write or a second loss, #9783). A lost mark is verified by read-back and
+        repaired up to 2 times. A block that was written for another issue is replaced
+        (`record_block`, #7347)."""
         body, held = issue.split()
         # An earlier write from the same read can add the close of an open block (#6729).
         if (
@@ -2145,15 +2256,34 @@ class GitHubRoadmapStore(RoadmapStore):
         }
 
         attempt = 0
+        lost_edit_count = 0
         current_held = held
         current_body = body if text is None else text
+        before_raw_body = issue.body or ""
+        before_updated_at = issue.updated_at
         while True:
             block = record_block(current_held, changes, number=issue.number)
             written = with_record(current_body, block)
             if lock_guard is not None:
                 lock_guard.check_owned()
-            self._send_edit(issue.number, issue_edit(labels=labels, body=written))
+            patched = self._send_edit(issue.number, issue_edit(labels=labels, body=written))
             attempt += 1
+
+            recovered = self._recover_lost_body_edit(
+                issue.number,
+                written=written,
+                before_raw_body=before_raw_body,
+                before_updated_at=before_updated_at,
+                lost_edit_count=lost_edit_count,
+                is_text_write=text is not None,
+                method=method,
+            )
+            if recovered is not None:
+                lost_edit_count += 1
+                current_body, current_held = recovered
+                before_raw_body = written
+                before_updated_at = patched.updated_at
+                continue
 
             if not normalized_changes:
                 break
@@ -2191,10 +2321,12 @@ class GitHubRoadmapStore(RoadmapStore):
                     method,
                 )
             current_held = back_held
+            before_raw_body = read_back.body or ""
+            before_updated_at = read_back.updated_at
 
-    def _send_edit(self, number: int, stdin: str) -> None:
-        """Send one `PATCH` of issue `number`, keeping the issue GitHub returns. An answer that
-        names another issue is not kept, and fails the write (`_answered`)."""
+    def _send_edit(self, number: int, stdin: str) -> _IssuePayload:
+        """Send one `PATCH` of issue `number`, keeping and returning the issue GitHub returns. An
+        answer that names another issue is not kept, and fails the write (`_answered`)."""
         written = self._write(
             issue_edit_args(self._repo, number), f"write issue #{number}", input=stdin
         )
@@ -2202,6 +2334,7 @@ class GitHubRoadmapStore(RoadmapStore):
         if self._answered(number, answer) is None:
             raise self._not_an_issue(number, "roadmap.write")
         self._kept(answer)
+        return answer
 
     def _kept(self, issue: _IssuePayload) -> IssueRecord:
         """The issue as a record, kept in the listing of every issue when the store holds it."""
@@ -2473,6 +2606,7 @@ __all__ = [
     "add_blocked_by_args",
     "add_sub_issue_args",
     "advisory_args",
+    "body_edits_args",
     "branches_endpoint",
     "closed_pulls_endpoint",
     "closures_args",

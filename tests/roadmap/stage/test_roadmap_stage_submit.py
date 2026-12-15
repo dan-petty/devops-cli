@@ -1226,3 +1226,49 @@ def test_stage_job_without_checkout_writes_no_attempt_key(
     fields = result_fields(caplog)
     assert len(fields) == 1
     assert "attempt" not in fields[0]
+
+
+def test_stage_round_skips_submission_and_claim_while_service_poll_paused(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When `is_service_poll_paused()` is True, `run_stage_round` submits zero Workflows and
+    claims zero items; once resumed (False), it claims and submits normally (#7820)."""
+    seed_stageable(store)
+    paused = True
+    monkeypatch.setattr(
+        "devops_cli.roadmap.stage.stage_submit.is_service_poll_paused", lambda: paused
+    )
+
+    paused_result = _round(store, stage_repo)
+    assert paused_result.created == ()
+    assert _creates(kube) == []
+    assert "stage.job" not in _record(store, 1)
+
+    paused = False
+    resumed_result = _round(store, stage_repo)
+    assert len(resumed_result.created) == 1
+    assert len(_creates(kube)) == 1
+    assert "stage.job" in _record(store, 1)
+
+
+def test_stage_round_stops_submit_when_pause_activates_mid_round(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When maintenance pause activates after target selection and before claim, `_submit`
+    skips claim and creates no Workflow (#7820)."""
+    seed_stageable(store)
+    states = iter((False, True))
+    monkeypatch.setattr(
+        "devops_cli.roadmap.stage.stage_submit.is_service_poll_paused",
+        lambda: next(states, True),
+    )
+
+    result = _round(store, stage_repo)
+
+    assert (result.created, _creates(kube), "stage.job" in _record(store, 1)) == ((), [], False)

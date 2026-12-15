@@ -636,6 +636,7 @@ def test_a_review_band_in_shadow_keeps_the_rank_and_counts_the_decision(
     found = _step(store, relevance=_shadow(jev)).run(store, _request())
 
     states = [request["state"] for request in jev.requests]
+    expected_snippet = "\n".join(FILE.split("\n")[2:22])
     assert (found.permalinks, states, otlp.points(DECISION_POINT_TOTAL.name)) == (
         (_link("example/first"), _link("example/second")),
         [
@@ -645,6 +646,7 @@ def test_a_review_band_in_shadow_keeps_the_rank_and_counts_the_decision(
                 "description": description,
                 "license": "MIT",
                 "matched_symbols": QUERY,
+                "snippet": expected_snippet,
             }
             for description in ("An agent.", "")
         ],
@@ -820,3 +822,87 @@ def test_a_failed_read_of_the_facts_of_one_repository_keeps_the_other_candidates
     found = _step(flaky).run(flaky, _request())
 
     assert (found.permalinks, found.complete) == ((_link("example/agent"),), False)
+
+
+def test_boilerplate_paths_are_dropped_and_code_lines_anchor_the_permalink(
+    store: InMemoryRoadmapStore, web: WebFake
+) -> None:
+    """Test/mock/template/UI hits are dropped by `Gate.BOILERPLATE`, and permalinks prefer
+    non-comment, non-import implementation lines over header comments and imports (#10025)."""
+    from devops_cli.roadmap.references.candidates import Gate, hit_gate
+
+    for bad_path in (
+        "tests/test_agent.py",
+        "src/mock_client.py",
+        "templates/8.1-valkey.conf.j2",
+        "web/WorkflowTemplate.tsx",
+    ):
+        hit = Hit(
+            provider="github-code",
+            kind=HitKind.CODE,
+            repository="example/other",
+            path=bad_path,
+            query=QUERY,
+        )
+        assert hit_gate(hit, own=REPO, linked=frozenset()) is Gate.BOILERPLATE
+
+    impl_file = "\n".join(
+        [
+            "# pydantic_ai header comment",
+            "import pydantic_ai",
+            "",
+            "def run_agent():",
+            "    return pydantic_ai.Agent('ok')",
+        ]
+    )
+    store.seed_reference_facts(_facts("example/real"))
+    store.seed_other_file("example/real", "src/runner.py", impl_file, ref=HEAD)
+    store.seed_code_search(
+        QUERY,
+        CodeSearchHit(repository="example/tests", path="tests/test_agent.py"),
+        CodeSearchHit(repository="example/tmpl", path="8.1-valkey.conf.j2"),
+        CodeSearchHit(repository="example/ui", path="src/WorkflowTemplate.tsx"),
+        CodeSearchHit(repository="example/real", path="src/runner.py"),
+    )
+
+    found = _step(store).run(store, _request())
+
+    assert found.urls == (f"https://github.com/example/real/blob/{HEAD}/src/runner.py#L5",)
+
+
+def test_relevance_mode_on_drops_review_and_flag_candidates_while_keeping_continue(
+    store: InMemoryRoadmapStore, web: WebFake
+) -> None:
+    """When `brain.reference_relevance` runs in mode `on`, `review` and `flag` drop off-need hits
+    while `continue` keeps relevant hits with their matched snippet (#10025)."""
+    from dataclasses import dataclass
+
+    from devops_cli.roadmap.decision_step import Band
+
+    @dataclass
+    class _StubDecision:
+        band: Band
+
+    class _OnChain:
+        mode = "on"
+
+        def __init__(self) -> None:
+            self.cases: list[Any] = []
+
+        def decide(self, case: Any, *, subject: str = "") -> _StubDecision:
+            _ = subject
+            self.cases.append(case)
+            return _StubDecision(Band.REVIEW if "offneed" in case.path else Band.CONTINUE)
+
+    store.seed_code_search(
+        QUERY,
+        _candidate(store, "example/offneed", path="src/offneed.py", stars=500),
+        _candidate(store, "example/good", path="src/good.py", stars=100),
+    )
+    chain = _OnChain()
+
+    found = _step(store, relevance=chain).run(store, _request())
+
+    assert found.permalinks == (_link("example/good", path="src/good.py"),)
+    assert len(chain.cases) == 2
+    assert all(case.snippet for case in chain.cases)

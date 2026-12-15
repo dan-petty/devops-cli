@@ -104,6 +104,6 @@ def test_the_step_of_a_public_repository_sends_only_the_two_github_searches_on_t
     assert (providers, to_github, found.urls, [args[-1] for args, _ in runner.calls][-1]) == (
         ["github-code", "github-repository"],
         [f"GET {API}{code}", f"GET {API}{repositories}"],
-        (f"https://github.com/example/agent/blob/{HEAD}/src/agent.py#L3-L5",),
+        (f"https://github.com/example/agent/blob/{HEAD}/src/agent.py#L5",),
         f"repos/example/agent/contents/src/agent.py?ref={HEAD}",
     )

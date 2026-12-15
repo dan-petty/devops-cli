@@ -26,3 +26,17 @@ The command `devops pr review-records` SHALL return only records whose head SHA 
 #### Scenario: Old-head record is stale and duplicate clean lenses count once
 - **WHEN** the pull request head is `<sha2>` with one clean record for `<sha1>`, two clean records for `<sha2>` with lens `devsecops`, and one clean record for `<sha2>` with lens `qa`
 - **THEN** `devops pr review-records 42 --json` returns `clean_lens_count` 2, `clean_lenses` `["devsecops", "qa"]`, only `<sha2>` records in `records`, and marks the `<sha1>` record `stale`
+
+### Requirement: issue-comment-carries-last-write
+The GitHub client SHALL read the `updated_at` field of each issue comment payload into `IssueComment`.
+
+#### Scenario: comment payload with a last-write time
+- **WHEN** `list_issue_comments` reads a comment payload whose `updated_at` is later than its `created_at`
+- **THEN** the returned `IssueComment` holds that `updated_at`
+
+### Requirement: record-carries-last-write
+The record reader SHALL carry the last-write time of each review record comment into its record.
+
+#### Scenario: an edited review record comment
+- **WHEN** an issue comment with an `updated_at` later than its `created_at` holds a review record payload
+- **THEN** `read_pr_review_records` returns a record whose `updated_at` equals that `updated_at`

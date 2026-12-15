@@ -250,6 +250,27 @@ def _normalize_rendered_report(rendered: str) -> tuple[str, str]:
     return closed, f"{closed}\n\n{CONST_ROADMAP_ONBOARD_ISSUE_END_MARKER}\n"
 
 
+def _parse_graphql_args(args: list[str]) -> dict[str, Any]:
+    """Build a GitHub `/graphql` JSON body from `gh api graphql -f/-F` arguments (#9783)."""
+    query = ""
+    variables: dict[str, Any] = {}
+    idx = 2
+    while idx + 1 < len(args):
+        flag, pair = args[idx], args[idx + 1]
+        if flag in ("-f", "-F") and "=" in pair:
+            key, value = pair.split("=", 1)
+            if key == "query":
+                query = value
+            elif flag == "-F" and value.isdecimal():
+                variables[key] = int(value)
+            else:
+                variables[key] = value
+            idx += 2
+        else:
+            idx += 1
+    return {"query": query, "variables": variables}
+
+
 def _session_issue_runner(session: GitHubSession) -> GhRunner:
     """Adapt `GitHubSession.rest` to the `GhRunner` protocol used by `GitHubRoadmapStore`."""
 
@@ -261,10 +282,14 @@ def _session_issue_runner(session: GitHubSession) -> GhRunner:
         quiet: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         del check, quiet
-        method, endpoint = (
-            ("PATCH", args[3]) if len(args) >= 4 and args[1] == "-X" else ("GET", args[1])
-        )
-        payload = json.loads(input) if input else None
+        payload: dict[str, Any] | None
+        if len(args) >= 2 and args[1] == "graphql":
+            method, endpoint, payload = "POST", "graphql", _parse_graphql_args(args)
+        else:
+            method, endpoint = (
+                ("PATCH", args[3]) if len(args) >= 4 and args[1] == "-X" else ("GET", args[1])
+            )
+            payload = json.loads(input) if input else None
         try:
             answer = session.rest(method, f"/{endpoint.lstrip('/')}", body=payload)
         except GitHubOperationError as exc:

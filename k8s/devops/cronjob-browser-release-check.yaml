@@ -1,0 +1,95 @@
+# Scheduled check of the Playwright client and browser server release compatibility (#9555).
+# Runs `devops k8s browser-check --in-cluster` every 15 minutes using the same Service image that
+# Argo CD Image Updater moves for Deployment `roadmap-service`. A failed Job fires
+# `BrowserReleaseCheckFailing` within 30 minutes of a release mismatch in either direction.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: browser-release-check
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: browser-release-check
+    app.kubernetes.io/part-of: devops-cli-stack
+  annotations:
+    ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
+      The Job template sets ttlSecondsAfterFinished: 900 so failed Jobs stay visible to
+      Prometheus and clear before the next run (#9555).
+    ignore-check.kube-linter.io/no-liveness-probe: >-
+      A Job runs to its end, and activeDeadlineSeconds stops a Job that hangs (#6068).
+    ignore-check.kube-linter.io/no-readiness-probe: A Job serves no traffic (#6068).
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 900
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: browser-release-check
+            app.kubernetes.io/part-of: devops-cli-stack
+            # NetworkPolicy browser-check-client admits only pods with this label to TCP 3000.
+            browser-client: "true"
+        spec:
+          restartPolicy: Never
+          priorityClassName: batch
+          serviceAccountName: devops-cli
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: check
+              image: ghcr.io/dan-petty/devops-cli/service:set-by-environment
+              imagePullPolicy: IfNotPresent
+              args: ["k8s", "browser-check", "--in-cluster"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              env:
+                - name: DEVOPS_CLI_CONFIG
+                  value: /config/devops-cli.yaml
+                - name: DEVOPS_CLI_CONFIG_OVERRIDE
+                  value: /config/overrides.yaml
+                - name: DEVOPS_CLI_DATA_DIR
+                  value: /home/devops/.data
+                - name: OTEL_SERVICE_NAME
+                  value: browser-release-check
+                - name: DO_NOT_TRACK
+                  value: "1"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: home
+                  mountPath: /home/devops
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: home
+              emptyDir: {}
+            - name: config
+              projected:
+                sources:
+                  - configMap:
+                      name: devops-cli-config
+                  - configMap:
+                      name: devops-cli-config-overrides

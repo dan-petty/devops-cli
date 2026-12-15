@@ -729,7 +729,11 @@ def test_prompts_and_docs_match_agent_live_proof_rules() -> None:
     inbox_doc = Path("docs/roadmap/inbox.md").read_text(encoding="utf-8")
 
     assert "Pending an agent after the release" in reply_prompt
+    assert "changes no file" in reply_prompt
+    assert "no proposal" in reply_prompt
     assert "agent_command" in proposal_prompt
+    assert "changes no file" in proposal_prompt
+    assert "no proposal" in proposal_prompt
     assert "Pending an agent after the release" in refine_doc
     assert "`agent`" in refine_doc
     assert "agent_command" in refine_doc
@@ -944,3 +948,163 @@ def test_owner_only_key_question_adds_person_criterion_and_no_agent_criterion(
     assert "Pending an agent after the release" not in [
         c.name for c in validated.acceptance_criteria
     ]
+
+
+def test_cannot_build_wait_with_older_rules_gets_one_new_round(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+) -> None:
+    """A `cannot_build` person wait with older or absent `refine.rules` gets one new round, while
+    a wait recorded by the present rules stays waiting (#8935)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+    from devops_cli.roadmap.stage.stage_verify import Verification
+
+    store.seed_visibility(is_private=True)
+    verdict = CannotBuild(
+        reason="The script left the tree.",
+        evidence="src/sample.py has no script.",
+    )
+    approved = Verification(findings=[])
+    older = seed_item(store, "New", "P1-High")
+    absent = seed_item(store, "New", "P1-High")
+    current = seed_item(store, "New", "P1-High")
+    for _ in range(3):
+        model_fake.answer(verdict)
+        model_fake.answer(approved)
+    refine_round(store, git_repo)
+
+    store.set_marks(
+        require_item(store, older), {RefineRecordKey.RULES: "2026-12-03T18:00:00+00:00"}
+    )
+    store.set_marks(require_item(store, absent), {RefineRecordKey.RULES: None})
+    store.set_marks(
+        require_item(store, current),
+        {RefineRecordKey.RULES: constants.CONST_ROADMAP_REFINE_RULES_SINCE.isoformat()},
+    )
+
+    for _ in range(2):
+        model_fake.answer(verdict)
+        model_fake.answer(approved)
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, plan)
+
+    assert [r.item.number for r in plan.refined_items] == [older, absent]
+    assert [(w.item.number, w.step) for w in plan.waiting_items] == [(current, NextStep.PERSON)]
+    expected_rules = constants.CONST_ROADMAP_REFINE_RULES_SINCE.isoformat()
+    assert require_item(store, older).job_record.get(RefineRecordKey.RULES) == expected_rules
+    assert require_item(store, absent).job_record.get(RefineRecordKey.RULES) == expected_rules
+
+
+def test_cannot_build_wait_ends_on_a_trusted_reply(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+) -> None:
+    """A reply by the owner after the `cannot_build` comment ends the wait (#8935)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    verdict = CannotBuild(
+        reason="The script left the tree.",
+        evidence="src/sample.py has no script.",
+    )
+    model_fake.answer(verdict)
+    refine_round(store, git_repo)
+
+    store.seed_comment(
+        number, "Here is the answer.", author_association="OWNER", author_login="alice"
+    )
+    model_fake.answer(verdict)
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+
+    assert [r.item.number for r in plan.refined_items] == [number]
+
+
+def test_cannot_build_wait_keeps_a_reply_of_an_unknown_account_and_a_bot(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+) -> None:
+    """Comments from an unknown account or a bot do not end a `cannot_build` wait (#8935)."""
+    from devops_cli.lang import MESSAGES
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    model_fake.answer(
+        CannotBuild(
+            reason="The script left the tree.",
+            evidence="src/sample.py has no script.",
+        )
+    )
+    refine_round(store, git_repo)
+
+    store.seed_comment(number, "Try again", author_association="NONE", author_login="mallory")
+    store.seed_comment(
+        number, "Automated bump", author_association="OWNER", author_login="dependabot[bot]"
+    )
+    calls_before = model_fake.call_count
+    plan = plan_refine(store, repo=REPO, source=git_repo)
+
+    assert plan.refined_items == []
+    assert [(w.item.number, w.step, w.details) for w in plan.waiting_items] == [
+        (number, NextStep.PERSON, (MESSAGES.roadmap.refine_cannot_build_wait,))
+    ]
+    assert model_fake.call_count == calls_before
+
+
+def test_cannot_build_wait_reads_no_comment_while_the_count_holds(
+    git_repo: Path,
+    store: InMemoryRoadmapStore,
+    model_fake: ModelFake,
+) -> None:
+    """A `cannot_build` wait records `refine.comments_seen` after checking comments once, reads no
+    comment while the count holds, and reads again only when the count moves (#8935)."""
+    from devops_cli.roadmap.refine.refine import CannotBuild
+
+    store.seed_visibility(is_private=True)
+    number = seed_item(store, "New", "P1-High")
+    model_fake.answer(
+        CannotBuild(
+            reason="The script left the tree.",
+            evidence="src/sample.py has no script.",
+        )
+    )
+    refine_round(store, git_repo)
+
+    reads: list[int] = []
+    orig_comments_on = store.comments_on
+
+    def _counting_comments_on(item_number: int) -> Any:
+        reads.append(item_number)
+        return orig_comments_on(item_number)
+
+    store.comments_on = _counting_comments_on  # type: ignore[method-assign]
+
+    first = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, first)
+    assert reads == [number]
+    assert require_item(store, number).job_record.get(RefineRecordKey.COMMENTS_SEEN) == str(
+        require_item(store, number).comments
+    )
+
+    reads.clear()
+    second = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, second)
+    assert reads == []
+    assert require_item(store, number).job_record.get(RefineRecordKey.COMMENTS_SEEN) == str(
+        require_item(store, number).comments
+    )
+
+    store.seed_comment(
+        number, "Untrusted comment", author_association="NONE", author_login="mallory"
+    )
+    reads.clear()
+    third = plan_refine(store, repo=REPO, source=git_repo)
+    apply_refine(store, third)
+    assert reads == [number]
+    assert require_item(store, number).job_record.get(RefineRecordKey.COMMENTS_SEEN) == str(
+        require_item(store, number).comments
+    )

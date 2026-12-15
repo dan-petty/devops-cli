@@ -27,8 +27,8 @@ A save SHALL keep the comments, the order of the keys, the keys that devops-cli 
 - **THEN** the file holds `new-org` in place of `old-org` and every other line as before, and the audit record of the write names `github.default_org` alone
 
 #### Scenario: A copy of the example config
-- **WHEN** the config file is a copy of `config.example.yaml`, and a command changes `github.default_org` and `ai.ollama_urls` and sets `ssh.key_prefix` and `runs.index_url`
-- **THEN** the file changes in those lines alone: `key_prefix` is the line after `rotation_days`, before the heading comment of the next section, and the `runs` section is at the end
+- **WHEN** the config file is a copy of `config.example.yaml`, and a command changes `github.default_org` and `ai.ollama_urls` and sets `ssh.key_prefix` and `valkey.url`
+- **THEN** the file changes in those lines alone: `key_prefix` is the line after `rotation_days`, before the heading comment of the next section, and the `valkey` section is at the end
 
 ### Requirement: devops config set writes the key that it names
 `devops config set` SHALL write the key that it names into the config file, also when the loaded settings already hold the value. For a credential, it SHALL write no config file.
@@ -52,8 +52,8 @@ A save into a file that is not valid YAML, or that holds no mapping, SHALL fail 
 Each command that saves the settings SHALL write only the keys that it changes. The scenario of each command names its keys.
 
 #### Scenario: devops ai runs connect
-- **WHEN** `devops ai runs connect` finds the run index and the index answers
-- **THEN** the one config write names `runs.index_url` alone
+- **WHEN** `devops ai runs connect` runs
+- **THEN** it exits 1 naming the local run store and writes no config key
 
 #### Scenario: devops k8s configure-urls
 - **WHEN** `devops k8s configure-urls --stack infra` detects the ArgoCD, Grafana, Prometheus, Pyroscope and Tempo services

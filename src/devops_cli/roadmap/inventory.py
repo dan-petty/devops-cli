@@ -201,10 +201,27 @@ def tool_names(url: str) -> list[str]:
     return [name] if name else []
 
 
+_DEPLOYED_SLUG = re.compile(r"(?<!\w)(?=([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)(?!\w))")
+
+
 def _slug_pattern(slug: str) -> re.Pattern[str]:
     """The full `owner/name` of a tool as a deployed file writes it: a fixed string, in any case,
     with no letter, digit or `_` next to it."""
     return re.compile(rf"(?<!\w){re.escape(slug)}(?!\w)", re.IGNORECASE)
+
+
+def _deployed_slugs(text: str) -> frozenset[str]:
+    """The `owner/name` repository slugs that `text` names, in lower case."""
+    found: set[str] = set()
+    for match in _DEPLOYED_SLUG.finditer(text):
+        slug = match.group(1).casefold()
+        found.add(slug)
+        owner, _, repo = slug.partition("/")
+        while "." in repo:
+            repo = repo.rsplit(".", 1)[0]
+            if repo:
+                found.add(f"{owner}/{repo}")
+    return frozenset(found)
 
 
 # The install commands whose arguments name a package that a deployed file installs (#6442): the
@@ -453,11 +470,25 @@ class Inventory:
     deployed: str = ""
     suffixes: frozenset[str] = frozenset()
     tools: frozenset[str] = frozenset()
+    installed: frozenset[str] = frozenset()
+    slugs: frozenset[str] = frozenset()
     _installed: frozenset[str] = field(default_factory=frozenset, init=False, repr=False)
+    _slugs: frozenset[str] = field(default_factory=frozenset, init=False, repr=False)
     _linked: dict[str, frozenset[str]] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._installed = _install_packages(self.deployed)
+        self._installed = self.installed | _install_packages(self.deployed)
+        self._slugs = self.slugs | _deployed_slugs(self.deployed)
+
+    @property
+    def installed_packages(self) -> frozenset[str]:
+        """The package names installed by deployed scripts, in lower case."""
+        return self._installed
+
+    @property
+    def deployed_slugs(self) -> frozenset[str]:
+        """The `owner/name` slugs referenced by deployed files, in lower case."""
+        return self._slugs
 
     def uses(self, url: str, project: str | None) -> bool:
         """Whether the repository uses the tool at `url`, whose GitHub project is `project`:
@@ -486,7 +517,9 @@ class Inventory:
             return True
         if project and project.startswith(f"{_GITHUB_PROJECT}/"):
             slug = project.removeprefix(f"{_GITHUB_PROJECT}/")
-            if _slug_pattern(slug).search(self.deployed):
+            if slug.casefold() in self._slugs:
+                return True
+            if self.deployed and _slug_pattern(slug).search(self.deployed):
                 return True
         return bool(names & self._installed)
 

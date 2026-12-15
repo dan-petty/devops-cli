@@ -218,6 +218,7 @@ the probe measured nothing. |
 | [**prometheus**](commands/prometheus.md) | `devops prometheus query [OPTIONS] <expr>` | Execute an instant PromQL query. |
 |  | `devops prometheus query-range [OPTIONS] <expr>` | Execute a range PromQL query and summarise the result. |
 |  | `devops prometheus analyze [OPTIONS] <expr>` | Detect anomalies and project the trend of a metric series, computed locally. |
+|  | `devops prometheus alerts COMMAND [ARGS]...` | Inspect active Prometheus alerts. |
 |  | `devops prometheus rules COMMAND [ARGS]...` | Inspect Prometheus recording and alerting rules. |
 |  | `devops prometheus targets COMMAND [ARGS]...` | Inspect active Prometheus scrape targets. |
 | [**argo**](commands/argo.md) | `devops argo cd COMMAND [ARGS]...` | ArgoCD application management. |
@@ -474,3 +475,4 @@ readiness, active cluster Jobs, and title length; exit 0 only when every criteri
 |  | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
 |  | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain. |
 |  | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry. |
+|  | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |

@@ -34,7 +34,7 @@ from devops_cli.roadmap.alternatives import (
     select_items,
 )
 from devops_cli.roadmap.brain_sync import sync_alternatives_round
-from devops_cli.roadmap.job_launcher import refusal_noted
+from devops_cli.roadmap.job_launcher import is_service_poll_paused, refusal_noted
 from devops_cli.roadmap.refine.refine import web_search_of
 from devops_cli.roadmap.stores.store import Item, RoadmapStore
 
@@ -99,7 +99,7 @@ def run_alternatives_round(
     )
     record_coverage(plan)
     sync_alternatives_round(store, plan, now=moment)
-    if not selection.selected:
+    if not selection.selected or is_service_poll_paused():
         return AlternativesSubmitResult(plan=plan)
 
     api = jobs or ClusterJobs()
