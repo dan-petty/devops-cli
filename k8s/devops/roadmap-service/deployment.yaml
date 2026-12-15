@@ -116,6 +116,12 @@ spec:
                   name: devops-cli
                   key: DEVOPS_CLI_SERVICE_GITHUB_APP_WEBHOOK_SECRET
                   optional: true
+            - name: DEVOPS_CLI_SERVICE_API_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_API_TOKENS
+                  optional: true
             - name: DEVOPS_CLI_FIRECRAWL_API_KEY
               valueFrom:
                 secretKeyRef:

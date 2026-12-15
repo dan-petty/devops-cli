@@ -772,12 +772,19 @@ def test_readyz_and_healthz_lifecycle() -> None:
 
 
 def test_service_app_strict_routes() -> None:
-    """Test that only the service routes are served: the probes, the metrics and one webhook
-    route for each declared provider. Any other route, and a provider nothing declares, is 404."""
+    """Test that only the service routes are served: the probes, the metrics, one webhook
+    route for each declared provider, and the read-only roadmap API routes (#4586). Any other
+    route, and a provider nothing declares, is 404."""
     settings = _make_settings(repos=["example-org/repo1"])
     webhook_secret = "secret-1"
     app = create_service_app(settings=settings, webhook_secret=webhook_secret)
-    served = set(app.openapi()["paths"])
+    served: set[str] = set()
+    for route in app.routes:
+        if hasattr(route, "original_router"):
+            served.update(getattr(sub, "path", "") for sub in route.original_router.routes)
+        elif hasattr(route, "path"):
+            served.add(route.path)
+    schema_paths = set(app.openapi()["paths"])
 
     with TestClient(app) as client:
         res_root = client.get("/")
@@ -790,8 +797,17 @@ def test_service_app_strict_routes() -> None:
             client, "issues", _event_payload(), "undeclared-1", route="gitlab"
         )
 
+        expected_api = {
+            "/api/v1/roadmap/health",
+            "/api/v1/roadmap/repos",
+            "/api/v1/roadmap/repos/{owner}/{name}/items",
+            "/api/v1/roadmap/repos/{owner}/{name}/items/{number}",
+            "/api/v1/roadmap/claims",
+            "/api/v1/roadmap/budgets",
+        }
         assert (
             served,
+            schema_paths,
             res_root.status_code,
             res_docs.status_code,
             res_cfg.status_code,
@@ -804,8 +820,11 @@ def test_service_app_strict_routes() -> None:
                 "/readyz",
                 "/healthz",
                 "/metrics",
+                "/api/v1/roadmap/openapi.json",
                 *(f"/webhooks/{name}" for name in WebhookProviderName),
+                *expected_api,
             },
+            expected_api,
             404,
             404,
             404,

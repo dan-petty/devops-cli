@@ -130,6 +130,11 @@ SEAWEEDFS_ADMIN_AUTH_KEY = "seaweedfs_admin_password"
 # (object-store/buckets.yaml of the environment tree). With no file and no identity in the filer
 # it allows every request.
 SEAWEEDFS_S3_NO_IDENTITIES = '{"identities": []}'
+# Read-only bearer tokens for the roadmap Service API (#4586, ADR 0029). Each reader gets its own
+# keyring-only generated token, and `DEVOPS_CLI_SERVICE_API_TOKENS` derives their JSON map.
+ROADMAP_API_TOKEN_GRAFANA_KEY = "roadmap_api_token_grafana"
+ROADMAP_API_TOKEN_STARTPAGE_KEY = "roadmap_api_token_startpage"
+ROADMAP_API_TOKEN_CLI_KEY = "roadmap_api_token_cli"
 
 
 @dataclass(frozen=True)
@@ -815,6 +820,35 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 KeyringSource.for_credential("qdrant.read_only_api_key"),
                 generator=SecretGenerator("urlsafe", 32),
                 adopt_from=SecretKeyRef("llm", "qdrant-api-key", "read-only-api-key"),
+            ),
+            # Named read-only bearer tokens for the roadmap Service API (#4586, ADR 0029). No pod
+            # reads the three input keys directly; `DEVOPS_CLI_SERVICE_API_TOKENS` derives the JSON
+            # object read by Deployment `roadmap-service`.
+            SecretEntry(
+                "ROADMAP_API_TOKEN_GRAFANA",
+                KeyringSource(ROADMAP_API_TOKEN_GRAFANA_KEY),
+                generator=SecretGenerator("urlsafe", 32),
+            ),
+            SecretEntry(
+                "ROADMAP_API_TOKEN_STARTPAGE",
+                KeyringSource(ROADMAP_API_TOKEN_STARTPAGE_KEY),
+                generator=SecretGenerator("urlsafe", 32),
+            ),
+            SecretEntry(
+                "ROADMAP_API_TOKEN_CLI",
+                KeyringSource(ROADMAP_API_TOKEN_CLI_KEY),
+                generator=SecretGenerator("urlsafe", 32),
+            ),
+            SecretEntry(
+                "DEVOPS_CLI_SERVICE_API_TOKENS",
+                DerivedSource(
+                    '{{"grafana":"{grafana}","startpage":"{startpage}","cli":"{cli}"}}',
+                    inputs={
+                        "grafana": KeyringSource(ROADMAP_API_TOKEN_GRAFANA_KEY),
+                        "startpage": KeyringSource(ROADMAP_API_TOKEN_STARTPAGE_KEY),
+                        "cli": KeyringSource(ROADMAP_API_TOKEN_CLI_KEY),
+                    },
+                ),
             ),
         ),
         restarts=(Workload("deployment", "roadmap-service"),),

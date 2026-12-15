@@ -1,0 +1,895 @@
+{
+  "components": {
+    "schemas": {
+      "BudgetsResponse": {
+        "description": "Envelope returned by `GET /api/v1/roadmap/budgets`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/InstallationBudget"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "budgets"
+        ],
+        "title": "BudgetsResponse",
+        "type": "object"
+      },
+      "ClaimSummary": {
+        "description": "Open item with an active `owner` claim in `valkey-roadmap`.",
+        "properties": {
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "owner"
+        ],
+        "title": "ClaimSummary",
+        "type": "object"
+      },
+      "ClaimsResponse": {
+        "description": "Paginated envelope returned by `GET /api/v1/roadmap/claims`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimSummary"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "claims"
+        ],
+        "title": "ClaimsResponse",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "description": "Envelope returned by `GET /api/v1/roadmap/health`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "health": {
+            "$ref": "#/components/schemas/HealthSnapshot"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "health"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "HealthSnapshot": {
+        "description": "Aggregate health state of the roadmap Service read from `valkey-roadmap`.",
+        "properties": {
+          "graphql_holds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Graphql Holds",
+            "type": "object"
+          },
+          "halts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Halts",
+            "type": "object"
+          },
+          "limits": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/WindowStat"
+              },
+              "type": "array"
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "schedules": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Schedules",
+            "type": "object"
+          },
+          "sentinel": {
+            "title": "Sentinel",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "sentinel"
+        ],
+        "title": "HealthSnapshot",
+        "type": "object"
+      },
+      "InstallationBudget": {
+        "description": "Shared GitHub rate-limit windows, GraphQL hold, and halt state of one installation.",
+        "properties": {
+          "graphql_hold_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Graphql Hold Until"
+          },
+          "halt_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Halt Reason"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "installation": {
+            "title": "Installation",
+            "type": "string"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/WindowStat"
+            },
+            "title": "Windows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "installation",
+          "halted"
+        ],
+        "title": "InstallationBudget",
+        "type": "object"
+      },
+      "ItemResponse": {
+        "description": "Envelope returned by `GET /api/v1/roadmap/repos/{owner}/{name}/items/{number}`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ItemSummary"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "item"
+        ],
+        "title": "ItemResponse",
+        "type": "object"
+      },
+      "ItemSummary": {
+        "description": "Read-only item projection stored in `roadmap:v1:item:<repo>:<number>`.",
+        "properties": {
+          "blocked_by": {
+            "default": 0,
+            "title": "Blocked By",
+            "type": "integer"
+          },
+          "created_at": {
+            "default": "",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effort": {
+            "default": "",
+            "title": "Effort",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "milestone": {
+            "default": "",
+            "title": "Milestone",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "priority": {
+            "default": "",
+            "title": "Priority",
+            "type": "string"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          },
+          "sub_issues": {
+            "default": 0,
+            "title": "Sub Issues",
+            "type": "integer"
+          },
+          "sub_issues_completed": {
+            "default": 0,
+            "title": "Sub Issues Completed",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": "",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "number",
+          "title",
+          "url",
+          "state"
+        ],
+        "title": "ItemSummary",
+        "type": "object"
+      },
+      "ItemsResponse": {
+        "description": "Paginated envelope returned by `GET /api/v1/roadmap/repos/{owner}/{name}/items`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "as_of",
+          "items"
+        ],
+        "title": "ItemsResponse",
+        "type": "object"
+      },
+      "RepoSummary": {
+        "description": "Managed repository summary from `valkey-roadmap`.",
+        "properties": {
+          "open_items": {
+            "title": "Open Items",
+            "type": "integer"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "schedules": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Schedules",
+            "type": "object"
+          }
+        },
+        "required": [
+          "repo",
+          "open_items"
+        ],
+        "title": "RepoSummary",
+        "type": "object"
+      },
+      "ReposResponse": {
+        "description": "Paginated envelope returned by `GET /api/v1/roadmap/repos`.",
+        "properties": {
+          "as_of": {
+            "title": "As Of",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoSummary"
+            },
+            "title": "Repos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "repos"
+        ],
+        "title": "ReposResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WindowStat": {
+        "description": "Snapshot of one shared `limits` moving window.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "reset_time": {
+            "title": "Reset Time",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "limit",
+          "remaining",
+          "reset_time"
+        ],
+        "title": "WindowStat",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Roadmap Service API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/roadmap/budgets": {
+      "get": {
+        "operationId": "get_budgets_api_v1_roadmap_budgets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Budgets",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/api/v1/roadmap/claims": {
+      "get": {
+        "operationId": "get_claims_api_v1_roadmap_claims_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Claims",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/api/v1/roadmap/health": {
+      "get": {
+        "operationId": "get_health_api_v1_roadmap_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Health",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/api/v1/roadmap/repos": {
+      "get": {
+        "operationId": "get_repos_api_v1_roadmap_repos_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReposResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Repos",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/api/v1/roadmap/repos/{owner}/{name}/items": {
+      "get": {
+        "operationId": "get_repo_items_api_v1_roadmap_repos__owner___name__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Repo Items",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    },
+    "/api/v1/roadmap/repos/{owner}/{name}/items/{number}": {
+      "get": {
+        "operationId": "get_repo_item_api_v1_roadmap_repos__owner___name__items__number__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Repo Item",
+        "tags": [
+          "roadmap"
+        ]
+      }
+    }
+  }
+}

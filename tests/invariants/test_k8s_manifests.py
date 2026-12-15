@@ -73,6 +73,10 @@ def test_keyring_sources_are_managed_keys_or_declared_keyring_only() -> None:
                 # The passwords of the users router and sweep of valkey-roadmap (#4563).
                 "valkey_roadmap_router",
                 "valkey_roadmap_sweep",
+                # Read-only bearer tokens for the roadmap Service API (#4586, ADR 0029).
+                "roadmap_api_token_grafana",
+                "roadmap_api_token_startpage",
+                "roadmap_api_token_cli",
             }
         ),
     )
@@ -90,6 +94,7 @@ def test_env_name_keys_of_devops_cli_feed_their_options() -> None:
         "DEVOPS_CLI_MCP_STAGE_TOKEN": "mcp.stage_token",
         "DEVOPS_CLI_MCP_IMPLEMENT_TOKEN": "mcp.implement_token",
         "DEVOPS_CLI_QDRANT_API_KEY": "qdrant.api_key",
+        "DEVOPS_CLI_SERVICE_API_TOKENS": "service.api.tokens",
     }
 
 

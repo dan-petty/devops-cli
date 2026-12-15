@@ -1570,6 +1570,7 @@ def create_service_app(
     start_gate_seconds: float = CONST_SERVICE_START_GATE_RETRY_SECONDS,
     job_probe: Callable[[], object] | None = None,
     waker: LaneWaker | None = None,
+    roadmap_reader: Any = None,
 ) -> FastAPI:
     """Construct production FastAPI service application. `jobs` is each lane's job, run by one
     worker per lane of each repository, the default logging job in one lane when none is given;
@@ -1637,9 +1638,11 @@ def create_service_app(
                 await service_sleep(CONST_SERVICE_STOP_SCRAPE_WAIT_SECONDS)
 
     app = FastAPI(
+        title="Roadmap Service API",
+        version="1.0.0",
         docs_url=None,
         redoc_url=None,
-        openapi_url=None,
+        openapi_url="/api/v1/roadmap/openapi.json",
         lifespan=lifespan,
         telemetry=_service_telemetry_config(tracer_provider),
     )
@@ -1648,22 +1651,35 @@ def create_service_app(
     app.state.lanes = dict(lanes or {})
     app.state.pause_until = pause_reader
 
+    from devops_cli.server.roadmap_reader import ValkeyReader
+    from devops_cli.server.routes.roadmap_api import create_roadmap_api_router
+
+    active_reader = roadmap_reader if roadmap_reader is not None else ValkeyReader(active_settings)
+    app.state.roadmap_reader = active_reader
+
     app.middleware("http")(_service_headers_middleware)
     app.include_router(create_webhook_router(manager, consumers))
+    app.include_router(
+        create_roadmap_api_router(
+            get_reader=lambda: app.state.roadmap_reader,
+            get_tokens=lambda: active_settings.service.api.tokens,
+            clock=service_clock,
+        )
+    )
 
-    @app.get("/readyz")
+    @app.get("/readyz", include_in_schema=False)
     async def readyz() -> Response:
         if not manager.is_ready():
             return JSONResponse(status_code=503, content={"status": "not_ready"})
         return JSONResponse(status_code=200, content={"status": "ready"})
 
-    @app.get("/healthz")
+    @app.get("/healthz", include_in_schema=False)
     async def healthz() -> Response:
         if not manager.is_healthy():
             return JSONResponse(status_code=503, content={"status": "unhealthy"})
         return JSONResponse(status_code=200, content={"status": "healthy"})
 
-    @app.get("/metrics")
+    @app.get("/metrics", include_in_schema=False)
     async def metrics() -> Response:
         return Response(
             content=generate_latest(GLOBAL_METRICS.registry),
