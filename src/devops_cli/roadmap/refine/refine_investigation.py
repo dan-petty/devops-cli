@@ -1063,7 +1063,7 @@ def investigate[T: StructuredReply](
     finished = False
     prior_responses = sum(isinstance(m, ModelResponse) for m in (message_history or ()))
     recorded_messages: list[ModelMessage] = []
-    error: AIClientError | None = None
+    error: AIClientError
     with capture_run_messages() as messages:
         try:
             result = agent.run_sync(
@@ -1120,7 +1120,7 @@ def investigate[T: StructuredReply](
             _finish_trace(
                 active_trace,
                 recorded_messages,
-                all_tools=all_tools,
+                all_tools=tool_names | _toolset_names(toolsets),
                 offered=offered,
                 limits_hit=limits_hit,
                 emit_metrics=emit_metrics,
@@ -1128,7 +1128,6 @@ def investigate[T: StructuredReply](
                 toolset=toolset,
                 finished=finished,
             )
-    assert error is not None
     raise error
 
 
