@@ -1239,3 +1239,95 @@ def test_the_pricing_registry_is_shared_from_any_directory(
         5.0,
         "custom_override",
     )
+
+
+def test_workspace_clean_allows_agent_worktrees_inside_data_dir(
+    repo_with_worktree: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify cleanup prunes stale entries in `.data/logs` even when managed agent worktrees exist
+    under `.data/agent/worktrees/`, leaving the agent worktree intact (#9948)."""
+    main, _ = repo_with_worktree
+    agent_wt = main / ".data" / "agent" / "worktrees" / "w-9948"
+    _make_worktree(main, agent_wt, "agent-9948")
+    stale_log = _stale(main / ".data" / "logs" / "old.log")
+    worktree_file = _stale(agent_wt / "logs" / "keep.log")
+
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    monkeypatch.chdir(main)
+
+    summary = cleanup_data_tier()
+
+    assert (
+        summary.pruned_files,
+        stale_log.exists(),
+        worktree_file.exists(),
+    ) == (
+        ["logs/old.log"],
+        False,
+        True,
+    )
+
+
+def test_workspace_clean_allows_running_from_inside_managed_agent_worktree(
+    repo_with_worktree: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify cleanup still prunes `.data/logs` when invoked from inside a managed agent worktree
+    under `.data/agent/worktrees/` (#9948)."""
+    main, _ = repo_with_worktree
+    agent_wt = main / ".data" / "agent" / "worktrees" / "w-9948-cwd"
+    _make_worktree(main, agent_wt, "agent-9948-cwd")
+    stale_log = _stale(main / ".data" / "logs" / "old.log")
+
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    monkeypatch.chdir(agent_wt)
+
+    summary = cleanup_data_tier()
+
+    assert (summary.pruned_files, stale_log.exists()) == (["logs/old.log"], False)
+
+
+def test_workspace_clean_still_refuses_worktree_inside_pruned_subdir_or_outside_agent_worktrees(
+    repo_with_worktree: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify cleanup still refuses `.data` if a worktree lives in a pruned folder such as
+    `.data/logs/` or directly under `.data/agent/worktrees` as the data dir (#9948)."""
+    main, _ = repo_with_worktree
+    pruned_wt = main / ".data" / "logs" / "bad-wt"
+    _make_worktree(main, pruned_wt, "bad-wt-in-logs")
+    monkeypatch.delenv("DEVOPS_CLI_DATA_DIR", raising=False)
+    monkeypatch.chdir(main)
+
+    with pytest.raises(SecurityError, match="not a dedicated data directory"):
+        cleanup_data_tier()
+
+
+def test_workspace_clean_refuses_symlinked_agent_worktrees_dir(
+    repo_with_worktree: tuple[Path, Path],
+    tmp_path: Path,
+) -> None:
+    """Verify `_is_managed_agent_worktree` refuses a symlinked `agent/worktrees` directory or one
+    whose parent escapes `data_dir` (#9948)."""
+    from devops_cli.core.cleanup import _is_managed_agent_worktree
+
+    main, linked = repo_with_worktree
+    data_dir = (main / ".data").resolve()
+    outside = (tmp_path / "outside-worktrees").resolve()
+    outside.mkdir(parents=True, exist_ok=True)
+    agent_dir = data_dir / "agent"
+    agent_dir.mkdir(parents=True, exist_ok=True)
+    symlink_wt = agent_dir / "worktrees"
+    symlink_wt.symlink_to(outside)
+
+    assert not _is_managed_agent_worktree(outside / "w-1", data_dir)
+
+    symlink_wt.unlink()
+    agent_dir.rmdir()
+    outside_agent = (tmp_path / "outside-agent").resolve()
+    (outside_agent / "worktrees").mkdir(parents=True, exist_ok=True)
+    agent_dir.symlink_to(outside_agent)
+
+    assert not _is_managed_agent_worktree(outside_agent / "worktrees" / "w-1", data_dir)
+    assert not _is_managed_agent_worktree(linked, data_dir)
