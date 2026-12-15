@@ -962,6 +962,8 @@ def _evaluate_command_row(
     template = row.commands[0]
     argv = _command_argv(template, repo, ref)
     shown = " ".join(argv)
+    # The child is devops-cli itself (row OWN-6 `devops repos onboard ... --plan`), which needs
+    # the GitHub App credential of its parent inside the project-review pod (#9956, #9975).
     try:
         proc = run_subprocess(
             argv,
@@ -970,6 +972,7 @@ def _evaluate_command_row(
             check=False,
             quiet=True,
             timeout=_DEVOPS_CMD_TIMEOUT_SECONDS,
+            isolate_env=False,
         )
     except (OSError, DevOpsCLIError) as exc:
         return ReadinessState.NOT_READABLE, template, shown, str(exc)

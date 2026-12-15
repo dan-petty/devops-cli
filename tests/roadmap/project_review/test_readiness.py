@@ -333,6 +333,59 @@ def test_command_row_runs_devops_command_and_maps_json_output(
     assert "devops repos onboard" in fact.source
 
 
+def test_command_row_own6_inherits_parent_github_app_credentials(
+    github_api: GitHubApiFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Row OWN-6 (`devops repos onboard --plan`) inherits the parent's GitHub App key instead of
+    dropping credentials via `isolate_env=True` (#9975)."""
+    import subprocess
+
+    from devops_cli.config.constants import CONST_GITHUB_APP_PRIVATE_KEY_ENV
+    from devops_cli.github.session import get_github_session
+    from tests.support.fakes.process import popen_answering
+
+    repo = "example/service-a"
+    github_api.route("GET", f"/repos/{repo}", github_json({"private": False}))
+    session = get_github_session()
+    monkeypatch.setenv(CONST_GITHUB_APP_PRIVATE_KEY_ENV, "example-app-key")
+    child_envs: list[dict[str, str]] = []
+
+    def _onboard_child(args: Any, **call: Any) -> subprocess.CompletedProcess[str]:
+        child_envs.append(dict(call["env"]))
+        return subprocess.CompletedProcess(
+            args, 0, json.dumps({"state": "met", "failing": False}), ""
+        )
+
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        popen_answering(_onboard_child, answers=lambda words: "onboard" in words),
+    )
+    rows = (
+        ReadinessRowSpec(
+            id="OWN-6",
+            scope=ReadinessScope.REPO,
+            level="Required for a repository in `service.repos`",
+            kind=CheckKind.COMMAND,
+            commands=("devops repos onboard <owner>/<name> --plan",),
+            definition="Onboarding prerequisites.",
+            runnable=True,
+        ),
+    )
+
+    report, _ = evaluate_repository_readiness(
+        repo,
+        session=session,
+        now=NOW,
+        rows=rows,
+    )
+
+    assert len(child_envs) == 1
+    assert child_envs[0].get(CONST_GITHUB_APP_PRIVATE_KEY_ENV) == "example-app-key"
+    assert _state(report.facts[0]) == ReadinessState.MET.value
+
+
 @pytest.mark.usefixtures("refuse_requests")
 def test_manual_row_gets_not_readable_and_sends_no_request(
     process_fake: ProcessFake,
