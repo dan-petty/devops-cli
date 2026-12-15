@@ -46,7 +46,7 @@ The `openspec` stage SHALL build FROM the `node` stage, copy `package.json` and 
 
 ### Requirement: Each image build keeps its own registry cache
 
-The image builds of `./Dockerfile` in `ci.yml`, `release-image.yml` and `service-image-test.yml` SHALL set
+The image builds of `./Dockerfile` in `image.yml` (`docker-bake.hcl`), `release-image.yml` and `service-image-test.yml` SHALL set
 `cache-from: type=registry,ref=ghcr.io/${{ github.repository }}/<target>:buildcache`. A build with
 no target SHALL use `service`. No cache entry of the three workflows SHALL use `type=gha`.
 
@@ -73,7 +73,7 @@ request job SHALL read the cache with no registry login and no `packages` permis
 
 #### Scenario: A pull request reads the cache with no login
 
-- **WHEN** the Service image job of `ci.yml` builds the image on a pull request
+- **WHEN** the Service image job of `image.yml` builds the image on a pull request
 - **THEN** the log of its build step shows the import of `ghcr.io/dan-petty/devops-cli/service:buildcache`, and the job has no login step and no `packages` permission
 
 ### Requirement: Build context drops bytecode and root Dockerfile enables build checks
@@ -88,7 +88,7 @@ The root `.dockerignore` SHALL exclude `__pycache__` directories and loose `.pyc
 - **THEN** it excludes `**/__pycache__`, `**/*.pyc`, and `**/*.pyo` after `!src/**`
 
 ### Requirement: The image checks that need no container are build stages
-`smoke.Dockerfile` SHALL define the stages `service-smoke`, `mcp-server-smoke` and `runner-smoke`, each of which starts from the image that a build argument names, by default the local tag of the target. The image jobs of `ci.yml` and the `Verify` job of `release-image.yml` SHALL build the stage of each image that they check, and a failed check SHALL fail the build. A release MUST NOT publish a stage of this file.
+`smoke.Dockerfile` SHALL define the stages `service-smoke`, `mcp-server-smoke` and `runner-smoke`, each of which starts from the image that a build argument names, by default the local tag of the target. The image jobs of `image.yml` and the `Verify` job of `release-image.yml` SHALL build the stage of each image that they check, and a failed check SHALL fail the build. A release MUST NOT publish a stage of this file.
 
 #### Scenario: The stage runs on the image under test
 - **WHEN** a developer builds the `service` target and tags it `devops-cli-service:local` and runs `docker build -f smoke.Dockerfile --target service-smoke .`
@@ -103,7 +103,7 @@ The root `.dockerignore` SHALL exclude `__pycache__` directories and loose `.pyc
 - **THEN** it builds the stage of that image with the pushed digest as its build argument
 
 ### Requirement: A pull request builds the images in the Docker Engine of the runner
-The image jobs of `ci.yml` SHALL build with the Docker Engine of the runner, with no builder container, and SHALL read the registry cache that the release writes.
+The image jobs of `image.yml` SHALL build with Docker Buildx, loading locally with no push, and SHALL read the registry cache that the release writes.
 
 #### Scenario: The build reads the cache and transfers no tar file
 - **WHEN** a person reads the log of the `Runner Image` job of a pull request that changes no dependency

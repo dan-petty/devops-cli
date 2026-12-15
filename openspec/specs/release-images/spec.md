@@ -24,7 +24,7 @@ The release SHALL build each of the service, runner and mcp-server images in one
 - **THEN** `uv run devops gh run view <run_id>` shows the `Build`, `Verify` and `Attest & Tag` jobs of the other images as passed, and the failed image has no new tag
 
 ### Requirement: Verify can write no package
-The `Verify` job SHALL pull the pushed digest, run the smoke test of the image that `ci.yml` runs, and scan the digest with `.github/actions/image-scan`. It SHALL hold only `contents: read`, `packages: read` and `security-events: write`, and MUST NOT get an OIDC token.
+The `Verify` job SHALL pull the pushed digest, run the smoke test of the image that `image.yml` runs, and scan the digest with `.github/actions/image-scan`. It SHALL hold only `contents: read`, `packages: read` and `security-events: write`, and MUST NOT get an OIDC token.
 
 #### Scenario: zizmor reports no excess permission
 - **WHEN** a developer runs `uv run pre-commit run zizmor --hook-stage manual --all-files`

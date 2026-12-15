@@ -21,11 +21,11 @@ The `verify` job of `.github/workflows/release-image.yml` MUST call `.github/act
 - **THEN** the command exits 0 and reports no finding for `.github/workflows/release-image.yml`
 
 ### Requirement: CI callers
-The `service-image` and `mcp-server-image` jobs of `.github/workflows/ci.yml` MUST call `.github/actions/image-smoke` in place of their smoke stage and smoke test steps.
+The `service-image` and `runner-image` jobs of `.github/workflows/image.yml` MUST pass `smoke.Dockerfile` and `.github/scripts/image-smoke.sh` to the reusable image workflow, sharing the same smoke script that `.github/actions/image-smoke` runs.
 
 #### Scenario: The CI workflow passes actionlint and zizmor
 - **WHEN** `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files` runs on the branch
-- **THEN** the command exits 0 and reports no finding for `.github/workflows/ci.yml`
+- **THEN** the command exits 0 and reports no finding for `.github/workflows/image.yml`
 
 ### Requirement: Workflow documents
 `docs/CLUSTER.md` and `RELEASE_CYCLE.md` SHALL name `.github/actions/image-smoke` as the one smoke definition that CI and the release run.

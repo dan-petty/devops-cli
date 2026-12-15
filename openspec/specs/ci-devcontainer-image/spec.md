@@ -89,7 +89,7 @@ The action SHALL pass `cache-from` to both builds and `cache-to` to the Feature 
 - **THEN** the Feature build reports a cache hit for the Feature layers and the job completes in under 5 minutes plus 1 minute
 
 ### Requirement: A pull request scans the published DevContainer image
-The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request to `main` that changes one of the paths of `IMAGE_CONTENT_PATHS` of `ci.yml`, and on a manual dispatch. Its job `devcontainer-image-scan` SHALL scan `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` under the category `trivy-image-devcontainer`, the exit code `0` and a `timeout-minutes` above 3 on that step.
+The workflow `.github/workflows/image-scan-pr.yml` SHALL run on a pull request to `main` that changes one of the paths of `on.pull_request.paths` of `image.yml`, and on a manual dispatch. Its job `devcontainer-image-scan` SHALL scan `ghcr.io/<repository>/devcontainer:latest` with `.github/actions/image-scan` under the category `trivy-image-devcontainer`, the exit code `0` and a `timeout-minutes` above 3 on that step.
 
 #### Scenario: A pull request that changes only src uploads one analysis
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/code-scanning/analyses?ref=refs/pull/<n>/merge&tool_name=Trivy&per_page=100' --jq '[.[] | select(.category=="trivy-image-devcontainer" and .commit_sha=="<head sha>")] | length'` for a pull request that changes only files under `src/`
@@ -122,9 +122,9 @@ The job `devcontainer-image-scan` SHALL hold `contents: read`, `packages: read` 
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/actions/workflows/image-scan-pr.yml/runs?per_page=100' --jq '[.workflow_runs[] | select((.head_branch | startswith("release-please--")) and .conclusion != "skipped")] | length'`
 - **THEN** the command prints `0`
 
-#### Scenario: The workflow paths match the image inputs of ci.yml
+#### Scenario: The workflow paths match the image inputs of image.yml
 - **WHEN** a person runs `uv run pre-commit run image-scan-paths --hook-stage manual --all-files`
-- **THEN** the hook exits 0, and it exits 1 and prints the path when `on.pull_request.paths` of `.github/workflows/image-scan-pr.yml` and `IMAGE_CONTENT_PATHS` of `.github/workflows/ci.yml` name different paths
+- **THEN** the hook exits 0, and it exits 1 and prints the path when `on.pull_request.paths` of `.github/workflows/image-scan-pr.yml` and `on.pull_request.paths` of `.github/workflows/image.yml` name different paths
 
 #### Scenario: The workflow passes its checks
 - **WHEN** a person runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`

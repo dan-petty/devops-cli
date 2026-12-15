@@ -5,11 +5,12 @@ name: Image Scan (Pull Request)
 on:
   pull_request:
     branches: [main]
-    # .github/workflows/ci.yml (IMAGE_CONTENT_PATHS) owns this list. The pre-commit hook
+    # .github/workflows/image.yml owns this list. The pre-commit hook
     # `image-scan-paths` checks that both lists match.
     paths:
       - Dockerfile
       - smoke.Dockerfile
+      - docker-bake.hcl
       - .python-version
       - .dockerignore
       - .trivyignore.yaml
@@ -21,7 +22,8 @@ on:
       - package.json
       - package-lock.json
       - README.md
-      - .github/workflows/ci.yml
+      - .github/scripts/image-smoke.sh
+      - .github/workflows/image.yml
   workflow_dispatch:
 
 permissions: {}

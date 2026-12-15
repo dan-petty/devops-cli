@@ -21,7 +21,7 @@ How CI scans each container image for vulnerabilities: one composite action runs
 - **THEN** the scan generates the SARIF file and prints findings, but skips the upload step
 
 ### Requirement: The image jobs scan with the action
-The image jobs of `ci.yml`, the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, `devcontainer-image.yml`, and the scan job of `image-scan-pr.yml` SHALL call `.github/actions/image-scan`. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, weekly rescan and pull request scans SHALL use exit code 0.
+The image jobs of `image.yml` (via the reusable workflow of `dan-petty/github-workflows`), the `Verify` job of `release-image.yml`, the `devcontainer-smoke` job of `publish.yml`, `devcontainer-image.yml`, and the scan job of `image-scan-pr.yml` SHALL scan each image with Trivy and upload SARIF. The Service and MCP Server build scans SHALL use exit code 1. The Runner, DevContainer, weekly rescan and pull request scans SHALL use exit code 0.
 
 #### Scenario: The image workflows are validated
 - **WHEN** a developer runs `uv run pre-commit run actionlint --hook-stage manual --all-files && uv run pre-commit run zizmor --hook-stage manual --all-files`
@@ -47,7 +47,7 @@ Each entry of `vulnerabilities:` in `.trivyignore.yaml` SHALL name one finding `
 - **THEN** the command prints no path and exits 0
 
 ### Requirement: The scans of the Runner Image job run at the same time
-The `Runner Image` job of `ci.yml` SHALL run each image scan as a background step and SHALL wait for all of them before it ends, so a failed gate scan fails the job. `.github/actions/image-scan` SHALL give each `category` its own Trivy cache directory.
+The `Runner Image` job of `image.yml` SHALL run each image scan in parallel and SHALL wait for all of them before it ends, so a failed gate scan fails the job. `.github/actions/image-scan` SHALL give each `category` its own Trivy cache directory.
 
 #### Scenario: The scans overlap and pass
 - **WHEN** a person reads the `Runner Image` job of a pull request that changes image content
@@ -65,7 +65,7 @@ The workflow `.github/workflows/image-rescan.yml` SHALL run weekly on Monday at 
 - **THEN** its matrix names `service`, `runner`, `mcp-server` and `devcontainer`, matching `publish.yml`
 
 ### Requirement: A pull request uploads each Trivy image category of main
-The Trivy image categories that a pull request uploads SHALL equal the four Trivy image categories that `main` holds, so the `Trivy` code scanning check of the pull request ends `success` or `failure` and its title holds no `configurations not found`. A pull request that changes none of the image inputs of `ci.yml` SHALL upload no Trivy image category, so no `Trivy` check run starts for it.
+The Trivy image categories that a pull request uploads SHALL equal the four Trivy image categories that `main` holds, so the `Trivy` code scanning check of the pull request ends `success` or `failure` and its title holds no `configurations not found`. A pull request that changes none of the image inputs of `image.yml` SHALL upload no Trivy image category, so no `Trivy` check run starts for it.
 
 #### Scenario: A pull request that changes only src ends the check with a result
 - **WHEN** a person runs `uv run devops gh api 'repos/dan-petty/devops-cli/commits/<head sha>/check-runs?per_page=100' --jq '.check_runs[] | select(.name=="Trivy") | {conclusion, title: .output.title}'` for the head of a pull request that changes only files under `src/`

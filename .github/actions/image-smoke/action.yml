@@ -1,7 +1,7 @@
 name: Smoke-test a built image
 description: >-
   Run the smoke.Dockerfile stage and container smoke checks for one image target
-  (service, runner, or mcp-server) (#1858).
+  (service, runner, or mcp-server) (#1858, #7330).
 
 inputs:
   target:
@@ -25,52 +25,11 @@ runs:
         IMAGE_ARG="$(printf '%s' "$TARGET" | tr 'a-z-' 'A-Z_')_IMAGE"
         docker buildx build --progress=plain -f smoke.Dockerfile --target "${TARGET}-smoke" --build-arg "${IMAGE_ARG}=${IMAGE_REF}" .
 
-    # Checks that need a running container, sandbox probe, or image size bound.
-    - name: Run container and size smoke checks
+    # Container, size, and PID 1 orphan-reaping checks live in .github/scripts/image-smoke.sh so
+    # pull-request checks (.github/workflows/image.yml) and releases share one script (#7330).
+    - name: Run container, size, and PID 1 smoke checks
       shell: bash
       env:
         TARGET: ${{ inputs.target }}
-        IMAGE: ${{ inputs.image-ref }}
-      run: |
-        set -euo pipefail
-        case "$TARGET" in
-          service)
-            trap 'docker rm -f svc >/dev/null 2>&1 || true' EXIT
-            docker run -d --name svc --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges -p 8000:8000 "$IMAGE"
-            curl -fsS --max-time 5 --retry 10 --retry-connrefused --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/healthz
-            docker stop svc && docker rm svc
-            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, numpy, pathlib, pytrec_eval, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
-            ;;
-          runner)
-            docker run --rm "$IMAGE" --version
-            size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-            if [ "$size" -gt 7000000000 ]; then echo "The runner image is $size bytes, over the bound of 7000000000."; exit 1; fi
-            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777 --cap-drop ALL --security-opt no-new-privileges --entrypoint python "$IMAGE" -c "import getpass, pathlib, subprocess; from devops_cli.config.settings import load_settings; from devops_cli.core.process import run_subprocess; from devops_cli.output.file_writer import write_text_file; write_text_file(load_settings().data.dir / 'probe.txt', 'ok'); repo = pathlib.Path.home() / 'probe'; subprocess.run(['git', 'init', '-q', str(repo)], check=True); assert run_subprocess(['git', 'status', '--porcelain'], cwd=repo).returncode == 0; assert getpass.getuser() == 'devops'"
-            docker run --rm --read-only --tmpfs /tmp --tmpfs /home/devops:mode=1777,exec,size=3g -v "$PWD:/checkout:ro" --cap-drop ALL --security-opt no-new-privileges --entrypoint sh "$IMAGE" -c 'mkdir /home/devops/project && tar -C /checkout --exclude=./.git --exclude=./.venv --exclude=./node_modules -cf - . | tar -C /home/devops/project -xf - && cd /home/devops/project && UV_MALWARE_CHECK=1 uv sync --locked --group dev && uv run ruff --version && uv run pytest --version && uv run mypy --version'
-            ;;
-          mcp-server)
-            docker run --rm "$IMAGE" --version
-            size=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-            if [ "$size" -gt 3000000000 ]; then echo "The mcp-server image is $size bytes, over the bound of 3000000000."; exit 1; fi
-            ;;
-          *)
-            echo "Unknown image-smoke target: $TARGET" >&2
-            exit 1
-            ;;
-        esac
-
-    # PID 1 of the container reaps each orphan of a command. With `devops` as PID 1, the orphans
-    # stayed zombies until the pod reached its process limit (#8054, #8405). The check runs the
-    # first program of the entrypoint of the image with a command that leaves an orphan, so it
-    # tests the init of the image and not the text of its entrypoint.
-    - name: Check that PID 1 reaps an orphan
-      shell: bash
-      env:
-        IMAGE: ${{ inputs.image-ref }}
-      run: |
-        set -euo pipefail
-        init=$(docker image inspect "$IMAGE" --format '{{index .Config.Entrypoint 0}}')
-        if ! docker run --rm --entrypoint "$init" "$IMAGE" -- sh -c '(sleep 0.2 &); sleep 1; ! grep -ls "^State:[[:space:]]*Z" /proc/[0-9]*/status'; then
-          echo "::error::PID 1 of the image ($init) did not run the command, or left an orphan as a zombie."
-          exit 1
-        fi
+        IMAGE_REF: ${{ inputs.image-ref }}
+      run: .github/scripts/image-smoke.sh
