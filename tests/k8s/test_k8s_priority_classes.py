@@ -47,7 +47,7 @@ def test_priority_classes_order_and_batch_preemption_policy() -> None:
 def test_workloads_declare_expected_priority_classes_and_build_job_preserves_batch() -> None:
     for rel_path, template in (
         ("cronjob-runner.yaml", RUNNER_TEMPLATE),
-        ("roadmap-service/cronjob-planner-run.yaml", PLANNER_TEMPLATE),
+        ("roadmap-service/cronjob-scan-run.yaml", PLANNER_TEMPLATE),
     ):
         cronjob = _load_yaml(rel_path)
         pod_spec = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
@@ -108,7 +108,7 @@ def test_admission_policy_refuses_workflow_pod_label_and_templates_omit_it() -> 
 
     for rel_path in (
         "cronjob-runner.yaml",
-        "roadmap-service/cronjob-planner-run.yaml",
+        "roadmap-service/cronjob-scan-run.yaml",
     ):
         cronjob = _load_yaml(rel_path)
         labels = (

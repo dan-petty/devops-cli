@@ -1,4 +1,4 @@
-# Credential-free devops-cli configuration for sandbox planner-run Jobs (#4147).
+# Credential-free devops-cli configuration for sandboxed review scan Jobs (ADR 0076, #8730).
 apiVersion: v1
 kind: ConfigMap
 metadata:

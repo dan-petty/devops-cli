@@ -961,16 +961,48 @@ class RecordingToolExecutor:
         self._runs[index] = result.settled(success=success)
 
 
-def review_tool_executor(*, in_runner: bool) -> ToolExecutor:
-    """The executor of a review's tools: the direct executor in the pod of a runner Job, else the
-    sandbox (#3827).
+class RunnerPodRefusedToolExecutor:
+    """Executor for a review in a runner pod: starts no scanner and reports why (ADR 0076, #8730).
 
-    The pod's `RuntimeDefault` seccomp profile refuses the user namespace that bubblewrap needs, so
-    a review there starts its tools as children of the review, and the pod is the isolation
-    boundary. Everywhere else the review keeps the sandbox (#2096, decision 1 of #772).
+    Review scanners run only in the dedicated scan Job pod (`roadmap.review.in_scan_job`), never
+    in the shell of a runner Job pod. Raising `SandboxUnavailableError` causes every scanner
+    adapter to skip execution and record a coverage gap naming this cause.
     """
-    if in_runner:
+
+    _REASON = (
+        "Review scanners do not run in a runner pod; they run in the dedicated scan Job (ADR 0076)."
+    )
+
+    def __init__(self) -> None:
+        self._refusal: str | None = None
+
+    @property
+    def refusal(self) -> str | None:
+        """The refusal message once at least one tool was skipped."""
+        return self._refusal
+
+    def run(self, request: ToolRequest) -> ToolResult:
+        """Refuse to run `request` in a runner pod."""
+        self._refusal = self._REASON
+        raise SandboxUnavailableError(self._REASON)
+
+    def settle(self, result: ToolResult, *, success: bool) -> None:
+        """Do nothing: this executor starts no runs."""
+
+
+def review_tool_executor(*, in_scan_job: bool = False, in_runner: bool = False) -> ToolExecutor:
+    """The executor of a review's tools: the direct executor only in the scan Job pod (ADR 0076,
+    #8730), refusal in a runner pod, and the bubblewrap sandbox everywhere else.
+
+    The scan Job pod's `RuntimeDefault` seccomp profile refuses the user namespace that bubblewrap
+    needs, so a review there starts its tools directly and the pod is the isolation boundary. A
+    runner pod never runs review scanners directly and never uses `DirectToolExecutor`. Everywhere
+    else the review keeps the sandbox (#2096, decision 1 of #772).
+    """
+    if in_scan_job:
         return DirectToolExecutor()
+    if in_runner:
+        return RunnerPodRefusedToolExecutor()
     return SandboxToolExecutor()
 
 
@@ -978,6 +1010,7 @@ __all__ = [
     "DirectToolExecutor",
     "KubeApiNetwork",
     "RecordingToolExecutor",
+    "RunnerPodRefusedToolExecutor",
     "SandboxToolExecutor",
     "ToolExecutor",
     "ToolLimits",

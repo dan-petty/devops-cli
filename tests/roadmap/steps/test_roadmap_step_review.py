@@ -1243,3 +1243,134 @@ def test_the_grades_score_the_label_that_the_step_wrote(world: World) -> None:
 
     assert scored.verdict is Verdict.NEEDS_FIX
     assert grade.score == 0.5
+
+
+def test_review_starts_one_scan_job_per_head_and_waits_while_it_runs(world: World) -> None:
+    """The review row starts one scan Job for a judged head and waits with no verdict while the
+    scan Job runs (ADR 0076, #8730)."""
+    from devops_cli.roadmap.steps.review import ScanStatus
+
+    class _RunningScanner:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, int, str]] = []
+
+        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
+            self.calls.append((repo, pull, head))
+            return ScanStatus(running=True, job_name=f"devops-cli-scan-{pull}-{head[:12]}")
+
+    pull = world.pull(world.item())
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+    scanner = _RunningScanner()
+
+    report = run_review(
+        world.store,
+        REPO,
+        pull,
+        confirm=True,
+        judge=judge,
+        mode="on",
+        scanner=scanner,
+    )
+
+    assert report.result is ReviewResult.WAIT
+    assert report.verdict is None
+    assert scanner.calls == [(REPO, pull, HEAD)]
+    assert judge.cases == []
+    assert world.comments() == []
+
+
+def test_review_gives_needs_fix_for_high_or_critical_scan_finding_on_changed_line(
+    world: World,
+) -> None:
+    """An admitted `high` or `critical` finding on a changed line from the scan Job pod log gives
+    `needs fix` with the finding as evidence and no model call (ADR 0053, ADR 0076, #8730)."""
+    from devops_cli.roadmap.steps.review import ScanFinding, ScanStatus
+
+    class _CompletedScanner:
+        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
+            return ScanStatus(
+                running=False,
+                job_name=f"devops-cli-scan-{pull}-{head[:12]}",
+                findings=(
+                    ScanFinding(
+                        file=CODE,
+                        line=12,
+                        severity="HIGH",
+                        producer="bandit",
+                        rule_id="B602",
+                        title="subprocess call with shell=True",
+                        on_changed_line=True,
+                    ),
+                    ScanFinding(
+                        file=CODE,
+                        line=3,
+                        severity="LOW",
+                        producer="semgrep",
+                        rule_id="style.note",
+                        title="minor style note",
+                        on_changed_line=True,
+                    ),
+                ),
+            )
+
+    pull = world.pull(world.item())
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+
+    report = run_review(
+        world.store,
+        REPO,
+        pull,
+        confirm=True,
+        judge=judge,
+        mode="on",
+        scanner=_CompletedScanner(),
+    )
+
+    assert report.result is ReviewResult.JUDGED
+    assert report.verdict is Verdict.NEEDS_FIX
+    assert judge.cases == []
+    assert any("bandit" in e and CODE in e for e in report.evidence)
+    [review_entry] = world.reviews()
+    assert "minor style note" in review_entry["body"]
+
+
+def test_review_lists_non_blocking_scan_findings_in_comment_review(world: World) -> None:
+    """Admitted findings that are not `high`/`critical` on a changed line do not trigger `needs fix`
+    and are listed in the COMMENT review alongside the verdict (ADR 0076, #8730)."""
+    from devops_cli.roadmap.steps.review import ScanFinding, ScanStatus
+
+    class _CompletedScanner:
+        def check_or_start(self, repo: str, pull: int, head: str, base: str) -> ScanStatus:
+            return ScanStatus(
+                running=False,
+                job_name=f"devops-cli-scan-{pull}-{head[:12]}",
+                findings=(
+                    ScanFinding(
+                        file=CODE,
+                        line=8,
+                        severity="MEDIUM",
+                        producer="semgrep",
+                        rule_id="sec.medium",
+                        title="medium advisory note",
+                        on_changed_line=True,
+                    ),
+                ),
+            )
+
+    pull = world.pull(world.item())
+    judge = FakeJudge(_reply(ReplyVerdict.MERGEABLE))
+
+    report = run_review(
+        world.store,
+        REPO,
+        pull,
+        confirm=True,
+        judge=judge,
+        mode="on",
+        scanner=_CompletedScanner(),
+    )
+
+    assert report.result is ReviewResult.JUDGED
+    assert report.verdict is Verdict.MERGEABLE
+    [review_entry] = world.reviews()
+    assert "medium advisory note" in review_entry["body"]

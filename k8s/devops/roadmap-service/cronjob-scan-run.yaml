@@ -1,16 +1,18 @@
-# The template of the planner's sandboxed run Job (ADR 0061, #4003). It never runs on a schedule:
-# the Service creates a Job from it for one read-only command, with only the container's args, the
-# name and some labels changed. The pod is the boundary that ADR 0061 records: a read-only root, no
-# Linux capability, no Kubernetes token, two small writable volumes, a credential-free ConfigMap and
-# the read-only clone of the staged commit. NetworkPolicy devops-cli-planner-run denies all egress,
-# DNS included, because a run reads no network.
+# The template of the review scan Job (ADR 0076, #8730). It never runs on a schedule: the Service
+# creates a Job from it to run `devops review branch --static-scan-only` on a read-only worktree
+# of the judged head, with only the container's args, name, and labels changed. The pod is the
+# isolation boundary that ADR 0076 records: a read-only root, no Linux capability, no Kubernetes
+# token, two small writable emptyDir volumes, a credential-free ConfigMap, and claim
+# roadmap-service-home mounted read-only at /repo (holding both the worktree and the scanner data
+# fetched by CronWorkflow review-data). NetworkPolicy devops-cli-scan-run denies all egress, DNS
+# included, because every scanner runs offline.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: devops-cli-planner-run
+  name: devops-cli-scan-run
   namespace: devops
   labels:
-    app.kubernetes.io/name: devops-cli-planner-run
+    app.kubernetes.io/name: devops-cli-scan-run
     app.kubernetes.io/part-of: devops-cli-stack
   annotations:
     ignore-check.kube-linter.io/job-ttl-seconds-after-finished: >-
@@ -25,14 +27,14 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      # A run starts once and is never retried.
+      # A scan starts once and is never retried.
       backoffLimit: 0
       ttlSecondsAfterFinished: 86400
       activeDeadlineSeconds: 120
       template:
         metadata:
           labels:
-            app.kubernetes.io/name: devops-cli-planner-run
+            app.kubernetes.io/name: devops-cli-scan-run
             app.kubernetes.io/part-of: devops-cli-stack
         spec:
           restartPolicy: Never
@@ -71,12 +73,20 @@ spec:
                   value: /config/overrides.yaml
                 - name: DEVOPS_CLI_DATA_DIR
                   value: /home/devops/.data
+                - name: DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB
+                  value: "true"
+                - name: OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY
+                  value: /repo/.data/review-data/osv
+                - name: TRIVY_CACHE_DIR
+                  value: /repo/.data/review-data/trivy
+                - name: DEVOPS_CLI_USER_DATA_ROOT
+                  value: /repo/.data/review-data
                 - name: OTEL_SERVICE_NAME
-                  value: roadmap-planner-run
+                  value: roadmap-scan-run
                 - name: OTEL_RESOURCE_ATTRIBUTES
-                  value: service.instance.id=devops-cli-planner-run
-                # The admission policy roadmap-service-jobs refuses `valueFrom` in a planner run
-                # Job, so the cluster and the namespace are plain values, as in cronjob-runner.
+                  value: service.instance.id=devops-cli-scan-run
+                # The admission policy roadmap-service-jobs refuses `valueFrom` in a scan Job, so
+                # the cluster and the namespace are plain values, as in cronjob-runner.
                 - name: K8S_CONTEXT
                   value: homelab-k3s
                 - name: POD_NAMESPACE

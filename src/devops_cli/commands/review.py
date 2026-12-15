@@ -291,6 +291,7 @@ def _execute_path_review(
     parallel: bool,
     full: bool,
     in_runner: bool,
+    in_scan_job: bool = False,
     override_pages: list[str] | None = None,
 ) -> None:
     print_info("Scanning in place (uncommitted work)...", prefix=False)
@@ -317,6 +318,7 @@ def _execute_path_review(
         full_output=full,
         routed_files=routed_files,
         in_runner=in_runner,
+        in_scan_job=in_scan_job,
     )
 
 
@@ -333,6 +335,7 @@ def _run_path_watcher(
     parallel: bool,
     full: bool,
     in_runner: bool,
+    in_scan_job: bool = False,
 ) -> None:
     """Watch target paths and review changed files on modifications."""
     from devops_cli.watchers.file_watcher import DebouncedFileWatcher
@@ -360,6 +363,7 @@ def _run_path_watcher(
             parallel=parallel,
             full=full,
             in_runner=in_runner,
+            in_scan_job=in_scan_job,
             override_pages=pages,
         )
 
@@ -514,6 +518,7 @@ def path(
             parallel=parallel,
             full=full,
             in_runner=settings.roadmap.implement.in_runner,
+            in_scan_job=settings.roadmap.review.in_scan_job,
         )
         return
 
@@ -528,6 +533,7 @@ def path(
         parallel=parallel,
         full=full,
         in_runner=settings.roadmap.implement.in_runner,
+        in_scan_job=settings.roadmap.review.in_scan_job,
     )
 
 
@@ -664,9 +670,11 @@ def branch(
         branch_name, base, repo_path, working_directory=working_directory
     )
     session_id = new_session_name()
-    if base_revision is None or getattr(base_revision, "read_head", None) is None:
-        print_info("Scanning in place (uncommitted work)...", prefix=False)
-        execute_review_workflow(
+    in_scan_job = settings.roadmap.review.in_scan_job
+    if in_scan_job or base_revision is None or getattr(base_revision, "read_head", None) is None:
+        if not in_scan_job:
+            print_info("Scanning in place (uncommitted work)...", prefix=False)
+        results = execute_review_workflow(
             pages,
             title,
             summary,
@@ -681,7 +689,12 @@ def branch(
             full_output=full,
             session_id=session_id,
             in_runner=settings.roadmap.implement.in_runner,
+            in_scan_job=in_scan_job,
         )
+        if in_scan_job:
+            from devops_cli.roadmap.steps.review import emit_scan_findings_line
+
+            emit_scan_findings_line(results, repo_path=repo_path, base=base)
         return
 
     from devops_cli.git.worktree import review_worktrees_context
@@ -708,6 +721,7 @@ def branch(
             session_id=session_id,
             partial_context=rw.partial_context,
             in_runner=settings.roadmap.implement.in_runner,
+            in_scan_job=in_scan_job,
         )
 
 
@@ -733,6 +747,7 @@ def _run_pr_review_workflow(
     *,
     checkout: Path,
     in_runner: bool,
+    in_scan_job: bool = False,
 ) -> list[ReviewResult | str]:
     """Execute PR review workflow, using detached worktree if available, else partial context.
 
@@ -768,6 +783,7 @@ def _run_pr_review_workflow(
             session_id=session_id,
             partial_context=True,
             in_runner=in_runner,
+            in_scan_job=in_scan_job,
             repo=repo_arg or local_repo,
         )
 
@@ -793,6 +809,7 @@ def _run_pr_review_workflow(
             session_id=session_id,
             partial_context=rw.partial_context,
             in_runner=in_runner,
+            in_scan_job=in_scan_job,
             repo=repo_arg or local_repo,
         )
 
@@ -947,6 +964,7 @@ def pr(
             repo_arg=repo,
             checkout=checkout,
             in_runner=settings.roadmap.implement.in_runner,
+            in_scan_job=settings.roadmap.review.in_scan_job,
         )
 
     if post_comment and reviews:

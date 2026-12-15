@@ -3,13 +3,13 @@ kind: Kustomization
 resources:
 - admissionpolicy.yaml
 - admissionpolicy-workflows.yaml
-- cronjob-planner-run.yaml
+- cronjob-scan-run.yaml
 - deployment.yaml
 - ingress.yaml
 - middleware.yaml
 - networkpolicy.yaml
 - networkpolicy-egress.yaml
-- networkpolicy-planner-run.yaml
+- networkpolicy-scan-run.yaml
 - pvc.yaml
 - role.yaml
 - service.yaml

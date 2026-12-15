@@ -69,7 +69,7 @@ def _admits(job: dict[str, Any]) -> bool:
         "oldObject": None,
         "variables": {
             "stage": False,
-            "planner": False,
+            "scan": False,
             "phases": True,
             "containers": [*pod_spec["initContainers"], *pod_spec["containers"]],
         },
