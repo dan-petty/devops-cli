@@ -9,9 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from devops_cli.openspec.tool import OpenSpecTool
 from devops_cli.roadmap.project_review.openspec_read import (
     ArchivedChange,
+    _converter_module,
     _shown,
+    _shown_batch,
     read_openspec,
     show_args,
 )
@@ -242,3 +245,53 @@ def test_batch_node_reader_falls_back_to_openspec_show_when_node_fails(
     assert [call.argv for call in openspec_fake.calls if call.argv[:1] == ("show",)] == [
         show_args(CHANGE)
     ]
+
+
+@pytest.mark.parametrize(
+    ("program", "which_map"),
+    [
+        (
+            "/checkout/node_modules/.bin/openspec",
+            {"node": "/usr/bin/node", "openspec": "/usr/bin/openspec"},
+        ),
+        ("openspec", {"node": None, "openspec": "/usr/bin/openspec"}),
+        ("openspec", {"node": "/usr/bin/node", "openspec": None}),
+    ],
+)
+def test_converter_module_returns_none_when_prereqs_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    program: str,
+    which_map: dict[str, str | None],
+) -> None:
+    """Batch mode stays disabled without PATH `node`, PATH `openspec`, or PATH-only resolution."""
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.openspec_read.shutil.which",
+        which_map.get,
+    )
+    tool = OpenSpecTool(config_home=tmp_path, program=program)
+    assert _converter_module(tool) is None
+
+
+@pytest.mark.parametrize("bad_stdout", ["not json", "[]", '{"shown": "bad", "unread": []}'])
+def test_shown_batch_returns_none_on_malformed_node_output(
+    tmp_path: Path,
+    process_fake: ProcessFake,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+    bad_stdout: str,
+) -> None:
+    """Malformed JSON or unexpected schema from `node` triggers CLI fallback."""
+    _install_converter_module(openspec_fake)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.openspec_read.shutil.which",
+        lambda name: (
+            "/usr/local/bin/node"
+            if name == "node"
+            else (str(openspec_fake.bin_dir / "openspec") if name == "openspec" else None)
+        ),
+    )
+    process_fake.answer("node", ProcessAnswer(returncode=0, stdout=bad_stdout))
+    tool = OpenSpecTool(config_home=tmp_path)
+    change = ArchivedChange("2026-11-10-one", {"proposal.md": "## Why\nok\n"})
+    assert _shown_batch(tool, [change], tmp_path) is None
