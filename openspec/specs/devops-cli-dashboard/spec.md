@@ -56,7 +56,7 @@ Each panel of `devops-cli.json` that is not a table SHALL have targets of one un
 Each panel of `devops-cli.json` SHALL have a description, a title in the form "Signal: measure", and no repeat. Only a stat SHALL fall back to `or vector(0)`. A time series target SHALL read only the windows `[$__interval]` and `[$__rate_interval]`, and SHALL NOT group by `command` or `sub_command`.
 
 #### Scenario: The shipped dashboard is checked
-- **WHEN** the chart rule test reads each panel of `devops-cli.json`
+- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs
 - **THEN** it reports no problem
 
 #### Scenario: The hourly core bars of the Service

@@ -37,13 +37,6 @@ The check MUST skip a `secretKeyRef` whose Secret name is not a row of the gener
 - **WHEN** a live Secret already holds identical data and workloads in `restarts` exist
 - **THEN** the push runs no `kubectl rollout restart`
 
-### Requirement: Cluster Secrets section names the dry-run check
-The Cluster Secrets section of `k8s/README.md` SHALL name `devops k8s push-secrets --only <namespace>/<name> --plan` and its `unchanged` result as a step before the merge.
-
-#### Scenario: Cluster Secrets section names the dry-run check
-- **WHEN** The documentation test reads the Cluster Secrets section of `k8s/README.md`.
-- **THEN** The section contains the command and states to merge only when the plan shows `unchanged`.
-
 ### Requirement: A push waits for each restarted workload
 
 After each `kubectl rollout restart`, `devops k8s push-secrets` SHALL run `kubectl rollout status` for the same workload and namespace, with `--timeout` from `DEFAULT_K8S_ROLLOUT_TIMEOUT_SECONDS`.

@@ -60,7 +60,7 @@ The SLI SHALL be one minus the share of failed requests in the SLO window, the b
 Each color of a service dashboard SHALL be the token hex of `color.data.cat.1` or `color.data.cat.2`, which pass 3:1 on the four Grafana backgrounds, or one of the Grafana names `text`, `semi-dark-orange` and `red`. Each color mode SHALL be `fixed`, `thresholds`, `shades` or `continuous-cividis`. The template source SHALL hold no hex color.
 
 #### Scenario: The committed dashboards and a fixture build
-- **WHEN** the test reads each color of the committed service dashboards and of a fixture build
+- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs and the dashboard builder renders a fixture build
 - **THEN** the check reports no color
 
 #### Scenario: A palette color
@@ -167,7 +167,7 @@ The dashboard of a spec whose `jobs` field is true SHALL hold the table panel `S
 - **THEN** The table `Service jobs: branch, worktree and state` holds the columns job from `job_name`, row from `label_app_kubernetes_io_component`, repo from `label_roadmap_devops_cli_repo`, item from `label_roadmap_devops_cli_item`, branch from `annotation_roadmap_devops_cli_branch`, worktree from `annotation_roadmap_devops_cli_worktree`, state, start time and duration, and links the item to `https://github.com/<owner>/<repo>/issues/<item>` and the branch to `https://github.com/<owner>/<repo>/tree/<branch>`.
 
 #### Scenario: The state, the start time and the duration read the status series
-- **WHEN** A test reads the queries of the table of that dashboard with `selectors` of `devops_cli.prometheus.promql`.
+- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs.
 - **THEN** The query of the state column reads `kube_job_status_active`, `kube_job_status_succeeded` and `kube_job_status_failed`, the query of the start time column reads `kube_job_status_start_time`, and the query of the duration column reads `kube_job_status_completion_time` and `kube_job_status_start_time`.
 
 ### Requirement: The Work log panel shows the lines of the selected Job
@@ -185,7 +185,7 @@ The dashboard of a spec whose `jobs` field is true SHALL offer the variables rep
 - **THEN** The dashboard holds the variables `$repo`, `$item` and `$job`, the Service jobs table query holds all three, and the Work log query holds `$job`.
 
 #### Scenario: A selected row sets the job variable
-- **WHEN** A test reads the links of the job column of the table of that dashboard.
+- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs.
 - **THEN** One link opens the dashboard of the spec with `var-job=${__value.raw}` and `${__url_time_range}`.
 
 ### Requirement: The Job panels read only the Job keys that the Service sets

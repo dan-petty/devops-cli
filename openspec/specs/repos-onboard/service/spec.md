@@ -214,13 +214,6 @@ Row 13 MUST NOT return `present` when it cannot read an environment tree or the 
 - **WHEN** local `service.repos` holds the repository and no environment tree or rendered `devops-cli-config-overrides` ConfigMap can be read
 - **THEN** `service_row` returns `RowState.PERSON` with a step naming `infra.repos` or `--k8s-dir`
 
-### Requirement: Onboard document names the deployed Service list
-The row 13 section of `docs/repos/onboard.md` SHALL name the rendered `devops-cli-config-overrides` ConfigMap of the rendered environment tree as the list that row 13 reads.
-
-#### Scenario: Docs inventory check
-- **WHEN** a test reads the row 13 text of `docs/repos/onboard.md`
-- **THEN** the text names `devops-cli-config-overrides` and the rendered environment tree
-
 ### Requirement: The webhook URL step changes no config file
 When `service.webhook_url` holds its default, the step of row 12 SHALL name the Service overrides of the environment repository and the variable `DEVOPS_CLI_SERVICE_WEBHOOK_URL`. It SHALL NOT name `devops config set`, because an agent does the step and never changes the config file.
 

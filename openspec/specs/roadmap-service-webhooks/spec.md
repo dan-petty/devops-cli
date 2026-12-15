@@ -57,7 +57,7 @@ The event set of the roadmap consumer, `CONST_ROADMAP_WEBHOOK_EVENTS`, SHALL hol
 - **THEN** the set holds `issues`, `pull_request`, `pull_request_review`, `check_suite` and `issue_comment`
 
 #### Scenario: The runbook step and the event set name the same events
-- **WHEN** a test reads `CONST_ROADMAP_WEBHOOK_EVENTS` and step 8 of `docs/CLUSTER.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** each event of the set is named in that step
 
 #### Scenario: The event set holds the pull, review, check and release events

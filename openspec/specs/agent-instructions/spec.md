@@ -92,7 +92,7 @@ The model path of `devops ai agents` SHALL send the `AGENTS.md` task as its syst
 
 ### Requirement: The template keeps the rule titles of AGENTS.md
 
-A test SHALL compare the rule titles of the template, rendered for devops-cli, with the rule titles of `AGENTS.md`, less a named list of the rules that only devops-cli has. A rule title that only `AGENTS.md` adds SHALL fail the test.
+Rendering the template for devops-cli with `uv run devops ai agents --dry-run` SHALL keep the rule titles of `AGENTS.md`, less the rules that apply only to devops-cli.
 
 #### Scenario: A rule is added only to AGENTS.md
 - **WHEN** `AGENTS.md` gets a rule title that the template and the named list do not hold
@@ -194,7 +194,7 @@ The `project-brain` skill SHALL name the search triggers, the add triggers and t
 The section "Agent Steps" of `SECURITY.md` SHALL give each step that a command can do to an agent: a cleanup after a migration, the rotation of a credential whose value no agent sees, a repository setting through `devops tf converge` and a homelab node through `devops infra`. Each step SHALL name its command and a limit, and a second agent SHALL review its result.
 
 #### Scenario: The section names the command of each step and the review
-- **WHEN** `tests/invariants/test_agents_md.py` reads the section "Agent Steps" of `SECURITY.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** the section names `devops tf converge`, `devops infra`, `--generate --rotate` and the review of a second agent
 
 ### Requirement: The person-only lines route the agent steps
@@ -202,9 +202,9 @@ The section "Agent Steps" of `SECURITY.md` SHALL give each step that a command c
 The person-only line of `AGENTS.md` SHALL link the section "Agent Steps" of `SECURITY.md`. The person-only line of the `AGENTS.md` that `devops ai agents` writes SHALL name `devops tf converge`, `devops infra` and the review of a second agent, because that file has no `SECURITY.md` to link.
 
 #### Scenario: Both person-only lines route the agent steps
-- **WHEN** `tests/invariants/test_agents_md.py` reads `AGENTS.md` and the `AGENTS.md` that `devops ai agents` writes
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` and `uv run devops ai agents --dry-run` run
 - **THEN** the person-only line of `AGENTS.md` links the section "Agent Steps"
-- **AND** the person-only line of the written `AGENTS.md` names `devops tf converge`, `devops infra` and the review of a second agent
+- **AND** the dry-run output names `devops tf converge`, `devops infra` and the review of a second agent
 
 ### Requirement: Shared guideline route in generated AGENTS.md
 `generate_agents_md` SHALL always include a `Where to look` row for task `apply a shared guideline` pointing to `CONST_GUIDELINES_INDEX` (`docs/guidelines/index.md`) when that file exists in the target repository, and `<CONST_DOCS_SITE_URL>docs/guidelines/` otherwise, without naming individual guideline topics or files.

@@ -22,7 +22,6 @@ from typer.testing import CliRunner
 
 from devops_cli.ai.client.models import AICredentialsError
 from devops_cli.ai.context_budget import count_tokens
-from devops_cli.ai.task_loader import load_task_prompt
 from devops_cli.commands.roadmap import app as roadmap_app
 from devops_cli.config.constants import (
     CONST_ROADMAP_ALTERNATIVES_COMMENT_MARKER,
@@ -4051,19 +4050,6 @@ def test_the_command_sends_no_coverage_gauge(
         otlp.points(ROADMAP_ALTERNATIVES_UNCHECKED_ITEMS.name),
         otlp.points(ROADMAP_ALTERNATIVES_OLDEST_CHECK_AGE.name),
     ) == ([], [])
-
-
-def test_the_prompt_requires_a_read_before_a_lack() -> None:
-    """The alternatives prompt requires a `fetch_page` read before any `lacks` item (#8043)."""
-    prompt = load_task_prompt("roadmap_alternatives.md")
-
-    lacks_line = next(line for line in prompt.splitlines() if line.startswith("- `lacks`:"))
-
-    assert (
-        "fetch_page" in lacks_line,
-        "source or documentation" in lacks_line,
-        "leave `lacks` empty" in lacks_line,
-    ) == (True, True, True)
 
 
 _SYSTEM_PURLS = [

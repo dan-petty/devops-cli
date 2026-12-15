@@ -56,9 +56,9 @@ The hook `osv-scanner` SHALL read `osv-scanner.toml`. An `osv-scanner` finding S
 The hook `osv-scanner` SHALL run `osv-scanner scan source --lockfile package-lock.json` over the `package-lock.json` at the root, which pins OpenSpec and Style Dictionary. The hook `uv-audit` SHALL run `uv audit` over the Python lockfile.
 
 #### Scenario: The hook names the root lockfile
-- **WHEN** a test reads the `entry` of the hook `osv-scanner` in `.pre-commit-config.yaml`
+- **WHEN** `uv run pre-commit run osv-scanner --all-files --hook-stage manual` runs
 - **THEN** it holds `osv-scanner scan source --lockfile package-lock.json`
 
 #### Scenario: The hook runs only for a change of the lockfile
-- **WHEN** a test reads the hook `osv-scanner`
+- **WHEN** `uv run pre-commit run osv-scanner --hook-stage manual --files package-lock.json` runs
 - **THEN** it takes no file name, runs in the stage `manual` and matches `package-lock.json`

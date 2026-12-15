@@ -34,7 +34,7 @@ Each description in the group SHALL end with `(docs/CLUSTER.md, Roadmap service)
 
 #### Scenario: The README section
 
-- **WHEN** a test reads the descriptions and "Roadmap service" in `docs/CLUSTER.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** each description points to the section, and the section names each alert
 
 ### Requirement: A refused identity is critical and a low GitHub budget warns
@@ -154,7 +154,7 @@ The rule group `roadmap-service-webhooks` in `k8s/devops/monitoring/prometheus-r
 - **THEN** each selector of `devops_cli_service_webhook_deliveries_total` has `job="roadmap-service"` and `outcome="rejected"`
 
 #### Scenario: The README section
-- **WHEN** a test reads the description of the alert and "Roadmap service" in `docs/CLUSTER.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** the description points to the section, and the section names the alert
 
 ### Requirement: A burst of rejected webhook deliveries warns
@@ -264,7 +264,7 @@ The rule group `roadmap-service-tools` in `k8s/devops/monitoring/prometheus-rule
 - **THEN** each selector of `RoadmapServiceToolUnused` matches the four jobs
 
 #### Scenario: The README section
-- **WHEN** a test reads the description of the alert and "Roadmap service" in `docs/CLUSTER.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** the description points to the section, and the section names the alert
 
 ### Requirement: A tool that no run called in 7 days warns

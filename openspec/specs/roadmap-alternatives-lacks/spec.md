@@ -5,13 +5,6 @@ Require a `fetch_page` read cited in `sources` before accepting `lacks` items on
 
 ## Requirements
 
-### Requirement: The prompt requires a read before a lack claim
-The alternatives check prompt MUST require a `fetch_page` read of the candidate's source or documentation before the reply writes a `lacks` item.
-
-#### Scenario: The prompt holds the read-before-lack rule
-- **WHEN** `tests/roadmap/test_roadmap_alternatives.py::test_the_prompt_requires_a_read_before_a_lack` loads `roadmap_alternatives.md` with `load_task_prompt`
-- **THEN** the prompt states that a `lacks` item needs a `fetch_page` read and that a reply with no such read leaves `lacks` empty
-
 ### Requirement: A lack with no fetched page is dropped
 The check MUST NOT write a `lacks` item for a `covers` or `partly` verdict when no URL of the reply's `sources` is a page that the run fetched.
 

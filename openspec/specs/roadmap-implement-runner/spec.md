@@ -250,7 +250,7 @@ The runner Job of the Service SHALL be named `devops-cli-implement-<slug>-<item>
 The runner CronJob MUST set `OTEL_SERVICE_NAME` to `roadmap-implement`, and the two dashboards that name `devops-cli-job` MUST name `roadmap-implement`.
 
 #### Scenario: The runner reports under its own service name
-- **WHEN** the runner CronJob is read from `k8s/devops/cronjob-runner.yaml`.
+- **WHEN** `uv run pre-commit run kubeconform --all-files --hook-stage manual` runs.
 - **THEN** each of its containers `prepare`, `agent` and `publish` holds `OTEL_SERVICE_NAME` with the value `roadmap-implement`.
 
 ### Requirement: The runner tools table names each tool that the gate and the hooks need

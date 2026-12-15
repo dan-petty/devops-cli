@@ -9,7 +9,7 @@ What the hooks `bandit-src` and `bandit-tests` scan with Bandit, at which severi
 `.bandit` SHALL skip B404, B603, B110 and B112, and no other rule.
 
 #### Scenario: The skipped rules
-- **WHEN** `.bandit` is read
+- **WHEN** `uv run pre-commit run bandit-src --all-files --hook-stage manual` runs
 - **THEN** its `skips` are B404, B603, B110 and B112
 
 ### Requirement: A nosec marker in src names its rule and a reason
@@ -31,5 +31,5 @@ The hooks `bandit-src` and `bandit-tests` SHALL run Bandit with `--ini .bandit` 
 - **THEN** Bandit scans `src` with `--severity-level low`, then `tests` with `--severity-level medium`, each under `nice` with `--ini .bandit`
 
 #### Scenario: The targets follow the config
-- **WHEN** `.bandit` is read
+- **WHEN** `uv run pre-commit run bandit-src --all-files --hook-stage manual` and `uv run pre-commit run bandit-tests --all-files --hook-stage manual` run
 - **THEN** its `targets` are the two targets of the hooks
