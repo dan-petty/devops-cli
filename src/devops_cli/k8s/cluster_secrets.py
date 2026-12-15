@@ -104,7 +104,7 @@ ROADMAP_STATE_VALKEY_ACL_TEMPLATE = (
     "+@all -@dangerous +rename\n"
     "user sweep on >{sweep} ~roadmap:v1:limits:* ~roadmap:v1:hold:* ~roadmap:v1:halt:* "
     "~roadmap:v1:intake:* ~roadmap:v1:failures:* ~roadmap:v1:lock:record:* "
-    "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* +@all -@dangerous\n"
+    "%R~roadmap:v1:sentinel %R~roadmap:v1:brain-* %R~roadmap:pause +@all -@dangerous\n"
 )
 # LiteLLM refuses a master key without this prefix.
 LITELLM_KEY_PREFIX = "sk-"

@@ -202,6 +202,32 @@ def agent_reads_the_pause(client: valkey.Valkey) -> tuple[Any, ...]:
     )
 
 
+def sweep_reads_the_pause(client: valkey.Valkey) -> tuple[Any, ...]:
+    """router writes the maintenance pause, and sweep reads its value and its TTL with the strict
+    read of a scheduled run (`roadmap-resolve --skip-if-paused`) while being refused writes
+    (#10142)."""
+    from devops_cli.roadmap.pause import read_pause_for_scheduled_run
+    from devops_cli.valkey.cache import ValkeyCacheTier
+
+    written = client.set(PAUSE_KEY, PAUSE_END)
+    now = datetime.fromtimestamp(FIXED_CLOCK, UTC)
+    _auth(client, "sweep")
+    in_force = read_pause_for_scheduled_run(now=now, tier=ValkeyCacheTier(_product(client)))
+    refused = _refusal(lambda: client.set(PAUSE_KEY, "x"))
+    _auth(client, "router")
+    removed = client.delete(PAUSE_KEY)
+    _auth(client, "sweep")
+    absent = read_pause_for_scheduled_run(now=now, tier=ValkeyCacheTier(_product(client)))
+    _auth(client, "router")
+    return (
+        written,
+        None if in_force is None else in_force.isoformat(),
+        refused,
+        removed,
+        absent,
+    )
+
+
 def metrics_reads_appendonly(client: valkey.Valkey) -> tuple[Any, ...]:
     """metrics reads `appendonly` with CONFIG GET, and may not read a key."""
     return (
@@ -288,6 +314,7 @@ ACL_SCENARIOS: tuple[AclScenario, ...] = (
     AclScenario("sweep_is_refused_the_writes", "router", sweep_is_refused_the_writes),
     AclScenario("agent_writes_no_key", "agent", agent_writes_no_key),
     AclScenario("agent_reads_the_pause", "router", agent_reads_the_pause),
+    AclScenario("sweep_reads_the_pause", "router", sweep_reads_the_pause),
     AclScenario("metrics_reads_appendonly", "metrics", metrics_reads_appendonly),
     AclScenario(
         "router_writes_and_sweep_requires_the_sentinel",

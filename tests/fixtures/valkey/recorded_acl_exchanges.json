@@ -3,7 +3,7 @@
  "server": {
   "valkey_version": "9.2.1"
  },
- "acl_template_sha256": "1bc25bd358969a9b38f6663308d6866991dfb0f54220cb1982d830af3368b678",
+ "acl_template_sha256": "58b26d740640fbb6f242b37d870f093150b6d7d101e13c359296c1e9a67ffd9f",
  "scenarios": {
   "router_writes_the_sentinel": [
    {
@@ -146,7 +146,7 @@
     "command": [
      "TIME"
     ],
-    "reply": "*2\r\n$10\r\n1797255372\r\n$6\r\n729770\r\n"
+    "reply": "*2\r\n$10\r\n1797337300\r\n$6\r\n894980\r\n"
    },
    {
     "command": [
@@ -513,6 +513,117 @@
      "AUTH",
      "agent",
      "agent-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:pause"
+    ],
+    "reply": "$-1\r\n"
+   },
+   {
+    "command": [
+     "PTTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-2\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   }
+  ],
+  "sweep_reads_the_pause": [
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-NAME",
+     "valkey-py"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "CLIENT",
+     "SETINFO",
+     "LIB-VER",
+     "6.2.0"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:pause",
+     "2026-12-11T12:00:00Z"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "GET",
+     "roadmap:pause"
+    ],
+    "reply": "$20\r\n2026-12-11T12:00:00Z\r\n"
+   },
+   {
+    "command": [
+     "PTTL",
+     "roadmap:pause"
+    ],
+    "reply": ":-1\r\n"
+   },
+   {
+    "command": [
+     "SET",
+     "roadmap:pause",
+     "x"
+    ],
+    "reply": "-NOPERM No permissions to access a key\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "router",
+     "router-test-password"
+    ],
+    "reply": "+OK\r\n"
+   },
+   {
+    "command": [
+     "DEL",
+     "roadmap:pause"
+    ],
+    "reply": ":1\r\n"
+   },
+   {
+    "command": [
+     "AUTH",
+     "sweep",
+     "sweep-test-password"
     ],
     "reply": "+OK\r\n"
    },

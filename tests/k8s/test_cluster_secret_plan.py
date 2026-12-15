@@ -856,7 +856,7 @@ def test_valkey_roadmap_user_passwords_and_derived_aclfile(
             f"user sweep on >{values.get('sweep')} ~roadmap:v1:limits:* ~roadmap:v1:hold:* "
             "~roadmap:v1:halt:* ~roadmap:v1:intake:* ~roadmap:v1:failures:* "
             "~roadmap:v1:lock:record:* %R~roadmap:v1:sentinel %R~roadmap:v1:brain-* "
-            "+@all -@dangerous",
+            "%R~roadmap:pause +@all -@dangerous",
         ],
     )
 
