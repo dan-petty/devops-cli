@@ -390,3 +390,106 @@ def test_alternatives_cli_phase_flags_validate_and_route(
         ],
     )
     assert r_pub.exit_code == 0, r_pub.output
+
+
+def test_prepare_and_publish_stay_under_state_limit_with_large_deployed_tree(
+    tmp_path: Path,
+    web_on: None,
+) -> None:
+    """`prepare_alternatives` serializes extracted slugs and installed packages rather than raw
+    deployed files, so a >1 MiB `k8s/` tree still fits under `CONST_ROADMAP_PHASE_JSON_MAX_BYTES`
+    and `publish_alternatives` still detects in-use tools (#10060)."""
+    from devops_cli.config.constants import CONST_ROADMAP_PHASE_JSON_MAX_BYTES
+    from devops_cli.roadmap.alternatives_phases import AlternativesState
+
+    store, number = _store_with_item()
+    source = tmp_path / "repo"
+    (source / "k8s" / "dashboards").mkdir(parents=True)
+    # Exceed 1 MiB of non-tool dashboard JSON alongside real deployed image and install references.
+    (source / "k8s" / "dashboards" / "big.json").write_text(
+        '{"panels": ["' + ("x" * 1_200_000) + '"]}\n',
+        encoding="utf-8",
+    )
+    (source / "k8s" / "deploy.yaml").write_text(
+        "image: ghcr.io/example/scanner:v1.2.0\n",
+        encoding="utf-8",
+    )
+    (source / ".devcontainer").mkdir(parents=True)
+    (source / ".devcontainer" / "Dockerfile").write_text(
+        "RUN apt-get install -y --no-install-recommends jq\n",
+        encoding="utf-8",
+    )
+
+    work_dir = tmp_path / "run"
+    report = prepare_alternatives(
+        store, repo=REPO, item_number=number, work_dir=work_dir, source=source, now=NOW
+    )
+    assert report.status == "prepared"
+
+    folders = RunFolders(work_dir)
+    state_path = folders.state / CONST_ROADMAP_PHASE_STATE_FILE
+    assert state_path.stat().st_size < CONST_ROADMAP_PHASE_JSON_MAX_BYTES
+
+    state = AlternativesState.model_validate_json(state_path.read_text(encoding="utf-8"))
+    assert state.inventory is not None
+    rebuilt = state.inventory.to_inventory()
+    assert rebuilt.uses("https://github.com/example/scanner", "github.com/example/scanner") is True
+    assert rebuilt.uses("https://github.com/jqlang/jq", "github.com/jqlang/jq") is True
+    assert rebuilt.uses("https://github.com/other/unused", "github.com/other/unused") is False
+
+    folders.make_out()
+    (folders.out / ALTERNATIVES_RESULT_FILE).write_text(
+        json.dumps(
+            {
+                "status": "ok",
+                "reply": {
+                    "verdict": "covers",
+                    "tool_name": "example/scanner",
+                    "tool_url": TOOL_URL,
+                    "reason": "Covers the need.",
+                    "sources": [TOOL_URL],
+                    "covers": ["Scans directories"],
+                    "lacks": ["None"],
+                },
+                "searches": [{"query": "scanner", "results": 1}],
+                "facts": [
+                    {
+                        "name": "example/scanner",
+                        "url": TOOL_URL,
+                        "license": "MIT",
+                        "last_activity": (NOW - timedelta(days=5)).isoformat(),
+                        "archived": False,
+                        "project": "github.com/example/scanner",
+                    }
+                ],
+                "allowed_urls": [TOOL_URL],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    plan = publish_alternatives(store, repo=REPO, work_dir=work_dir, confirm=True)
+    assert len(plan.checks) == 1
+    assert plan.checks[0].verdict is Verdict.IN_USE
+
+
+def test_serialized_inventory_extracts_dotted_slugs_and_keeps_legacy_deployed_fallback() -> None:
+    """Extracted slugs match `.git` URLs and dotted repo names, while legacy `deployed` text
+    continues to match via fallback (#10060)."""
+    from devops_cli.roadmap.alternatives_phases import SerializedInventory
+    from devops_cli.roadmap.inventory import Inventory
+
+    inv = Inventory(
+        deployed="url: https://github.com/Example/Chart.js.git\n",
+    )
+    serialized = SerializedInventory.from_inventory(inv)
+    assert serialized.deployed == ""
+    rebuilt = serialized.to_inventory()
+    assert rebuilt.uses("https://github.com/example/chart.js", "github.com/example/chart.js")
+    assert rebuilt.uses("https://github.com/example/chart", "github.com/example/chart")
+
+    legacy = SerializedInventory(deployed="image: ghcr.io/example/scanner:v1\n").to_inventory()
+    assert legacy.uses("https://github.com/example/scanner", "github.com/example/scanner")
+    # Prefix before a hyphen still falls back to deployed when deployed text is present.
+    prefixed = Inventory(deployed="image: ghcr.io/org/repo-extra:v1\n")
+    assert prefixed.uses("https://github.com/org/repo", "github.com/org/repo")
