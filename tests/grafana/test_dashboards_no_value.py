@@ -52,12 +52,16 @@ def test_no_value_field_is_read() -> None:
 
 
 def test_counter_without_no_value() -> None:
-    """A counter stat panel without `noValue` produces one warning naming the panel and `noValue`."""
+    """A counter stat panel without `noValue` produces the counter rule and broad rule warnings."""
     issues = _lint_json(_FIXTURES / "counter_without_no_value")
-    assert len(issues) == 1
-    assert issues[0]["severity"] == "warning"
-    assert issues[0]["panel"] == "Commands in the range"
-    assert "noValue" in str(issues[0]["message"])
+    assert len(issues) == 2
+    assert all(
+        issue["severity"] == "warning" and issue["panel"] == "Commands in the range"
+        for issue in issues
+    )
+    messages = [str(issue["message"]) for issue in issues]
+    assert any("counts a counter with no noValue" in msg for msg in messages)
+    assert any("has a query target and no noValue" in msg for msg in messages)
 
 
 def test_counter_with_no_value() -> None:
@@ -71,12 +75,16 @@ def test_counter_with_no_value() -> None:
 
 
 def test_counter_table_without_no_value() -> None:
-    """A counter table panel without `No events in range` produces one warning naming it."""
+    """A counter table panel without `No events in range` produces the table rule and broad rule warnings."""
     issues = _lint_json(_FIXTURES / "counter_table_without_no_value")
-    assert len(issues) == 1
-    assert issues[0]["severity"] == "warning"
-    assert issues[0]["panel"] == "Commands in the range"
-    assert "No events in range" in str(issues[0]["message"])
+    assert len(issues) == 2
+    assert all(
+        issue["severity"] == "warning" and issue["panel"] == "Commands in the range"
+        for issue in issues
+    )
+    messages = [str(issue["message"]) for issue in issues]
+    assert any("No events in range" in msg for msg in messages)
+    assert any("has a query target and no noValue" in msg for msg in messages)
 
 
 def test_blocked_panel_without_issue() -> None:

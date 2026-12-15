@@ -813,6 +813,23 @@ def _check_blocked_panel_issue(panel: Panel) -> list[DashboardLintIssue]:
     return issues
 
 
+def _check_panel_no_value(panel: Panel) -> list[DashboardLintIssue]:
+    """Warn when a non-row panel with a query target omits `fieldConfig.defaults.noValue` (#9727)."""
+    if panel.is_row or not panel.targets:
+        return []
+    no_value = panel.field_config.defaults.no_value if panel.field_config else None
+    if (no_value or "").strip():
+        return []
+    return [
+        _issue(
+            "warning",
+            f"Panel {panel.title!r} has a query target and no noValue; "
+            "set fieldConfig.defaults.noValue to the text of the empty case (#9727)",
+            panel.title,
+        )
+    ]
+
+
 def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
     """Check title, description, unit, axis title, color, thresholds, mappings, and fillOpacity rules (#4762, #7358, #8879)."""
     issues: list[DashboardLintIssue] = _check_panel_title(panel)
@@ -820,6 +837,7 @@ def _check_panel_design(panel: Panel) -> list[DashboardLintIssue]:
         return issues
     issues.extend(_check_panel_description(panel))
     issues.extend(_check_counter_no_value(panel))
+    issues.extend(_check_panel_no_value(panel))
     issues.extend(_check_blocked_panel_issue(panel))
     if panel.type in _UNIT_REQUIRED_PANEL_TYPES:
         unit = panel.field_config.defaults.unit if panel.field_config else None

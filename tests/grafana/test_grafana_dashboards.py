@@ -923,6 +923,7 @@ def test_k8s_readme_documents_dashboard_lint_rules_and_unbounded_labels() -> Non
         "byFrameRefID",
         "noValue",
         "No events in range",
+        "No data in the selected range.",
         "homelab#293",
     ):
         assert term in readme, f"Rule term {term!r} missing from k8s/README.md"
@@ -1265,7 +1266,11 @@ def _github_panel(
         "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
         "datasource": {"type": "grafana-github-datasource", "uid": "grafana-github-datasource"},
         "fieldConfig": {
-            "defaults": {"unit": "short", "color": {"mode": "fixed", "fixedColor": "text"}}
+            "defaults": {
+                "unit": "short",
+                "noValue": "No data in the selected range.",
+                "color": {"mode": "fixed", "fixedColor": "text"},
+            }
         },
         "targets": [target],
     }
@@ -1568,7 +1573,12 @@ def test_linter_allows_acronyms_units_and_proper_names_in_panel_title() -> None:
                         "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
                         "datasource": {"type": "prometheus", "uid": "prometheus"},
                         "targets": [{"expr": "up", "refId": "A"}],
-                        "fieldConfig": {"defaults": {"unit": "megabytes"}},
+                        "fieldConfig": {
+                            "defaults": {
+                                "unit": "megabytes",
+                                "noValue": "No data in the selected range.",
+                            }
+                        },
                     }
                 ],
             }
@@ -1627,7 +1637,12 @@ def test_linter_exempts_row_panels_and_upstream_copies_from_title_and_descriptio
                         "gridPos": {"h": 4, "w": 6, "x": 0, "y": 1},
                         "datasource": {"type": "prometheus", "uid": "prometheus"},
                         "targets": [{"expr": "up", "refId": "A"}],
-                        "fieldConfig": {"defaults": {"unit": "percent"}},
+                        "fieldConfig": {
+                            "defaults": {
+                                "unit": "percent",
+                                "noValue": "No data in the selected range.",
+                            }
+                        },
                     },
                 ],
             }
@@ -1736,7 +1751,7 @@ def test_an_upstream_copy_keeps_its_published_structure() -> None:
 
 def test_product_dashboards_have_no_warning() -> None:
     """Every product dashboard under k8s/devops/dashboards passes all warning rules, including
-    title/description and the three empty-case rules (#7358, #9527)."""
+    title/description, the three empty-case rules, and the broad noValue rule (#7358, #9527, #9727)."""
     reports = lint_dashboard_files(_REPO_DASHBOARD_FILES)
     findings = [
         f"{report.source_file}: {issue.message}" for report in reports for issue in report.warnings
@@ -1936,3 +1951,89 @@ def test_axis_title_rule_on_timeseries_barchart_hidden_and_upstream() -> None:
     assert not [
         i for i in upstream_rep.issues if "unit" in i.message.lower() or "axis" in i.message.lower()
     ]
+
+
+def _complete_no_value_dashboard(panels: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build a complete dashboard payload that passes every other lint rule (#9727)."""
+    return {
+        "uid": "no-value-rule-test",
+        "title": "No value rule test",
+        "description": "Tests the broad noValue rule.",
+        "tags": ["dan-petty/devops-cli", "telemetry"],
+        "timezone": "utc",
+        "refresh": "1m",
+        "links": [
+            {
+                "type": "dashboards",
+                "title": "dan-petty/devops-cli dashboards",
+                "tags": ["dan-petty/devops-cli"],
+                "asDropdown": True,
+                "keepTime": True,
+            }
+        ],
+        "panels": panels,
+    }
+
+
+def _stat_panel_with_target(*, no_value: str | None = None) -> dict[str, Any]:
+    defaults: dict[str, Any] = {"unit": "short"}
+    if no_value is not None:
+        defaults["noValue"] = no_value
+    return {
+        "id": 1,
+        "type": "stat",
+        "title": "Service up",
+        "description": "Reports whether the service target is up.",
+        "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "fieldConfig": {"defaults": defaults},
+        "targets": [{"expr": "up", "refId": "A"}],
+    }
+
+
+def test_a_panel_with_a_target_and_no_no_value_is_reported() -> None:
+    """A panel with a query target and no `noValue` produces one warning naming both (#9727)."""
+    report = lint_dashboard(
+        load_dashboard(_complete_no_value_dashboard([_stat_panel_with_target()]))
+    )
+    assert len(report.warnings) == 1
+    assert report.warnings[0].panel == "Service up"
+    assert "noValue" in report.warnings[0].message
+
+
+def test_a_panel_with_a_target_and_a_no_value_is_accepted() -> None:
+    """A panel with a query target and a non-empty `noValue` produces no finding (#9727)."""
+    report = lint_dashboard(
+        load_dashboard(
+            _complete_no_value_dashboard(
+                [_stat_panel_with_target(no_value="No data in the selected range.")]
+            )
+        )
+    )
+    assert [issue for issue in report.issues if issue.panel == "Service up"] == []
+
+
+def test_a_row_and_a_text_panel_with_no_target_get_no_no_value_warning() -> None:
+    """A row panel and a text panel with no targets receive no `noValue` warning (#9727)."""
+    report = lint_dashboard(
+        load_dashboard(
+            _complete_no_value_dashboard(
+                [
+                    {
+                        "id": 1,
+                        "type": "row",
+                        "title": "Overview",
+                        "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+                    },
+                    {
+                        "id": 2,
+                        "type": "text",
+                        "title": "Notes",
+                        "description": "Static notes panel.",
+                        "gridPos": {"h": 4, "w": 12, "x": 0, "y": 1},
+                    },
+                ]
+            )
+        )
+    )
+    assert [issue for issue in report.issues if "noValue" in issue.message] == []

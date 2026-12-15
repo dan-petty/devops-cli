@@ -57,8 +57,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -116,8 +118,10 @@
               }
             ]
           },
-          "unit": "s"
-        }
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -228,8 +232,10 @@
             "drawStyle": "line",
             "lineInterpolation": "smooth"
           },
-          "unit": "s"
-        }
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -353,8 +359,10 @@
             "lineInterpolation": "smooth",
             "axisLabel": "Interval (s)"
           },
-          "unit": "s"
-        }
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -486,7 +494,8 @@
             "fillOpacity": 0,
             "axisLabel": "Changes (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -598,8 +607,10 @@
               }
             ]
           },
-          "unit": "percentunit"
-        }
+          "unit": "percentunit",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 6,
@@ -722,8 +733,10 @@
             "lineInterpolation": "smooth",
             "axisLabel": "CI runs (count)"
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 6,
@@ -831,8 +844,10 @@
             "fillOpacity": 0,
             "axisLabel": "Items (count)"
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -879,7 +894,8 @@
             "lineInterpolation": "smooth",
             "axisLabel": "Items (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1031,7 +1047,8 @@
             "lineInterpolation": "smooth",
             "axisLabel": "Age (s)"
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1189,8 +1206,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1259,8 +1278,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -1328,8 +1349,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -1397,8 +1420,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 4,
@@ -1466,8 +1491,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1524,8 +1551,10 @@
               }
             ]
           },
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1632,7 +1661,8 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -1731,7 +1761,8 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
