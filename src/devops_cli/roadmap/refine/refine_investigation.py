@@ -789,47 +789,40 @@ def _try_tool_less_wrap_up[T: StructuredReply](
         return cast(T, wrap_result.output), None, list(wrap_messages), None
 
 
+def _remaining_limit(limit: int | None, used: int) -> int | None:
+    """Return remaining positive budget for `limit`, `None` when unset, or `0` when exhausted."""
+    if limit is None:
+        return None
+    return max(0, limit - used)
+
+
 def _wrap_up_limits(
     limits: UsageLimits,
     messages: Sequence[ModelMessage],
     prior_responses: int,
 ) -> UsageLimits | None:
-    """Remaining budget for one final tool-less wrap-up turn, or None when no request remains."""
+    """Remaining budget for one final tool-less wrap-up turn, or None when any limit is spent."""
     if not limits.tool_calls_limit:
         return None
     run_responses = [m for m in messages if isinstance(m, ModelResponse)][prior_responses:]
-    remaining_requests: int | None = None
-    if limits.request_limit is not None:
-        remaining_requests = limits.request_limit - len(run_responses)
-        if remaining_requests < 1:
-            return None
-    remaining_output: int | None = None
-    if limits.output_tokens_limit is not None:
-        remaining_output = limits.output_tokens_limit - sum(
-            m.usage.output_tokens for m in run_responses
-        )
-        if remaining_output < 1:
-            return None
-    remaining_input: int | None = None
-    if limits.input_tokens_limit is not None:
-        remaining_input = limits.input_tokens_limit - sum(
-            m.usage.input_tokens for m in run_responses
-        )
-        if remaining_input < 1:
-            return None
-    remaining_total: int | None = None
-    if limits.total_tokens_limit is not None:
-        remaining_total = limits.total_tokens_limit - sum(
-            m.usage.total_tokens for m in run_responses
-        )
-        if remaining_total < 1:
-            return None
+    req = _remaining_limit(limits.request_limit, len(run_responses))
+    inp = _remaining_limit(
+        limits.input_tokens_limit, sum(m.usage.input_tokens for m in run_responses)
+    )
+    out = _remaining_limit(
+        limits.output_tokens_limit, sum(m.usage.output_tokens for m in run_responses)
+    )
+    tot = _remaining_limit(
+        limits.total_tokens_limit, sum(m.usage.total_tokens for m in run_responses)
+    )
+    if 0 in (req, inp, out, tot):
+        return None
     return UsageLimits(
-        request_limit=remaining_requests,
+        request_limit=req,
         tool_calls_limit=0,
-        input_tokens_limit=remaining_input,
-        output_tokens_limit=remaining_output,
-        total_tokens_limit=remaining_total,
+        input_tokens_limit=inp,
+        output_tokens_limit=out,
+        total_tokens_limit=tot,
     )
 
 

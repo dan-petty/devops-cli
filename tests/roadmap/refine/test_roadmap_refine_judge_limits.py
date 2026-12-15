@@ -281,3 +281,24 @@ def test_refine_records_judge_step_and_limit_reached_class_when_review_stops(
         StepName.JUDGE.value,
         FailureClass.LIMIT_REACHED.value,
     )
+
+
+def test_agent_limit_reached_error_without_limit_and_judge_provider_error(
+    tmp_path: Path, store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`AgentLimitReachedError` formats `.reason` without a limit name, and a provider error inside
+    `refine_judge` sets step `judge` and logs a `refine_judge` error line."""
+    from pydantic_ai.exceptions import ModelHTTPError
+
+    assert AgentLimitReachedError("budget spent").reason == "AGENT_LIMIT_REACHED"
+
+    script = Script(ModelHTTPError(status_code=503, model_name="fake", body={"error": "down"}))
+    with caplog.at_level(logging.INFO):
+        with pytest.raises(AIClientError) as exc_info:
+            _run_judge(store, _source(tmp_path), script)
+
+    lines = [line for line in result_fields(caplog) if line["job"] == "refine_judge"]
+    assert (
+        exc_info.value.step,
+        [(line["result"], line["class"]) for line in lines],
+    ) == (StepName.JUDGE.value, [("error", FailureClass.PROVIDER.value)])

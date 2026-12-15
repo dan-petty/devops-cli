@@ -1105,6 +1105,59 @@ def test_a_parallel_tool_batch_that_ignores_wrap_up_still_stops_at_tool_calls_li
     ) == ("UsageLimitExceeded", True, RunLimit.CALLS, 11)
 
 
+def test_wrap_up_propagates_api_error_and_non_call_usage_limits(git_repo: Path) -> None:
+    """A provider error during the wrap-up turn raises `AIClientError`, and an exhausted token
+    limit on the wrap-up turn surfaces that limit instead of masking it."""
+    from pydantic_ai.exceptions import ModelHTTPError, UsageLimitExceeded
+
+    five = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(5)
+        ]
+    )
+    six = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(6)
+        ]
+    )
+    api_err = ModelHTTPError(status_code=503, model_name="fake", body={"error": "down"})
+
+    with pytest.raises(AIClientError) as exc_info:
+        _run(
+            git_repo,
+            Script(five, six, without_tools=api_err),
+            limits=_limits(tool_calls=10),
+            include_call_index=True,
+        )
+    assert exc_info.value.status == 503
+
+    token_stop = UsageLimitExceeded("Exceeded the output_tokens_limit of 100")
+    stopped = _run(
+        git_repo,
+        Script(five, six, without_tools=token_stop),
+        limits=_limits(tool_calls=10),
+    )
+    assert (stopped.reason, "output_tokens_limit" in stopped.message) == (
+        "UsageLimitExceeded",
+        True,
+    )
+
+
+def test_wrap_up_skips_when_token_budget_is_exhausted(git_repo: Path) -> None:
+    """When another limit in `UsageLimits` leaves zero remaining budget, no wrap-up call runs."""
+    from devops_cli.roadmap.refine.refine_investigation import _wrap_up_limits
+
+    reply = ModelResponse(parts=[])
+    assert (
+        _wrap_up_limits(
+            UsageLimits(request_limit=1, tool_calls_limit=10),
+            [reply],
+            prior_responses=0,
+        )
+        is None
+    )
+
+
 def test_the_request_after_the_third_call_offers_no_tool_when_six_calls_are_allowed(
     git_repo: Path,
 ) -> None:
