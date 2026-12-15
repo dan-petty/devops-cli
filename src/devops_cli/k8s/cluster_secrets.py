@@ -132,9 +132,9 @@ SEAWEEDFS_ADMIN_AUTH_KEY = "seaweedfs_admin_password"
 SEAWEEDFS_S3_NO_IDENTITIES = '{"identities": []}'
 # Read-only bearer tokens for the roadmap Service API (#4586, ADR 0029). Each reader gets its own
 # keyring-only generated token, and `DEVOPS_CLI_SERVICE_API_TOKENS` derives their JSON map.
-ROADMAP_API_TOKEN_GRAFANA_KEY = "roadmap_api_token_grafana"
-ROADMAP_API_TOKEN_STARTPAGE_KEY = "roadmap_api_token_startpage"
-ROADMAP_API_TOKEN_CLI_KEY = "roadmap_api_token_cli"
+ROADMAP_API_GRAFANA_AUTH_KEY = "roadmap_api_token_grafana"
+ROADMAP_API_STARTPAGE_AUTH_KEY = "roadmap_api_token_startpage"
+ROADMAP_API_CLI_AUTH_KEY = "roadmap_api_token_cli"
 
 
 @dataclass(frozen=True)
@@ -826,17 +826,17 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
             # object read by Deployment `roadmap-service`.
             SecretEntry(
                 "ROADMAP_API_TOKEN_GRAFANA",
-                KeyringSource(ROADMAP_API_TOKEN_GRAFANA_KEY),
+                KeyringSource(ROADMAP_API_GRAFANA_AUTH_KEY),
                 generator=SecretGenerator("urlsafe", 32),
             ),
             SecretEntry(
                 "ROADMAP_API_TOKEN_STARTPAGE",
-                KeyringSource(ROADMAP_API_TOKEN_STARTPAGE_KEY),
+                KeyringSource(ROADMAP_API_STARTPAGE_AUTH_KEY),
                 generator=SecretGenerator("urlsafe", 32),
             ),
             SecretEntry(
                 "ROADMAP_API_TOKEN_CLI",
-                KeyringSource(ROADMAP_API_TOKEN_CLI_KEY),
+                KeyringSource(ROADMAP_API_CLI_AUTH_KEY),
                 generator=SecretGenerator("urlsafe", 32),
             ),
             SecretEntry(
@@ -844,9 +844,9 @@ CLUSTER_SECRETS: tuple[ClusterSecret, ...] = (
                 DerivedSource(
                     '{{"grafana":"{grafana}","startpage":"{startpage}","cli":"{cli}"}}',
                     inputs={
-                        "grafana": KeyringSource(ROADMAP_API_TOKEN_GRAFANA_KEY),
-                        "startpage": KeyringSource(ROADMAP_API_TOKEN_STARTPAGE_KEY),
-                        "cli": KeyringSource(ROADMAP_API_TOKEN_CLI_KEY),
+                        "grafana": KeyringSource(ROADMAP_API_GRAFANA_AUTH_KEY),
+                        "startpage": KeyringSource(ROADMAP_API_STARTPAGE_AUTH_KEY),
+                        "cli": KeyringSource(ROADMAP_API_CLI_AUTH_KEY),
                     },
                 ),
             ),
