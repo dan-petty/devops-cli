@@ -21,15 +21,15 @@ The `runner` stage SHALL set `UV_PYTHON_DOWNLOADS` to `never` and SHALL set no `
 - **THEN** the command exits 0, because `.python-version` names `3.15` and uv picks the interpreter of the image
 
 ### Requirement: The release publishes the runner image
-The release SHALL build the `runner` target of `Dockerfile` one time, push it by digest as `ghcr.io/<repository>/runner`, run the smoke test on that digest, scan it with Trivy for HIGH and CRITICAL findings, attest its provenance, and tag the attested digest with the release tag and `latest`. `ci.yml` SHALL build, smoke-test and scan the same target on a pull request, push nothing, and run only when image content changed.
+The release SHALL build the `runner` target of `Dockerfile` one time, push it by digest as `ghcr.io/<repository>/runner`, run the smoke test on that digest, scan it with Trivy for HIGH and CRITICAL findings, attest its provenance, and tag the attested digest with the release tag and `latest`. `image.yml` SHALL build, smoke-test and scan the same target on a pull request, push nothing, and run only when image content changed.
 
 #### Scenario: The release workflow is read
 - **WHEN** a person reads the `Runner Image` jobs of the first release after the merge with `uv run devops gh run view <run_id> --log`
 - **THEN** `Build` pushed one digest, `Verify` started and scanned that digest, and `Attest & Tag` attested it and put the release tag and `latest` on it
 
 #### Scenario: The pull request check is read
-- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual && uv run pre-commit run zizmor --all-files --hook-stage manual` validates `.github/workflows/ci.yml`
-- **THEN** the workflow validates cleanly with `target: runner`, `push: false`, `load: true`, and change-gated image build steps
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual && uv run pre-commit run zizmor --all-files --hook-stage manual` validates `.github/workflows/image.yml`
+- **THEN** the workflow validates cleanly with `targets` holding `runner`, `bake-file: docker-bake.hcl`, and `on.pull_request.paths` change gating
 
 ### Requirement: A suspended CronJob is the template of the runner Job
 CronJob `devops-cli-runner` in namespace `devops` SHALL be suspended and SHALL never run on a schedule. Its Job template SHALL run the init containers `prepare` and `agent` and the container `publish`, each of the image `ghcr.io/dan-petty/devops-cli/runner` with no tag and the `securityContext` of CronJob `devops-cli`, and SHALL set `activeDeadlineSeconds` to 7200 and `backoffLimit` to 0. Its pod SHALL use ServiceAccount `devops-cli`, which mounts no token.
@@ -299,14 +299,14 @@ The runner image SHALL hold no uv cache of root and no requirement file of the b
 - **THEN** the command exits 0
 
 ### Requirement: The smoke test of the runner image runs the tool check and bounds the size
-The smoke test of the runner image in `ci.yml` and in the `Verify` job of `release-image.yml` SHALL build the stage `runner-smoke` of `smoke.Dockerfile`, which runs the tool check of the image. It SHALL then run, with the same text in both files, the tool check of a copy of the checkout and `uv run ruff --version`, `uv run pytest --version` and `uv run mypy --version` in that copy, and SHALL fail when the image is larger than 7000000000 bytes.
+The smoke test of the runner image in `image.yml` and in the `Verify` job of `release-image.yml` SHALL build the stage `runner-smoke` of `smoke.Dockerfile`, which runs the tool check of the image. It SHALL then run, via `.github/scripts/image-smoke.sh`, the tool check of a copy of the checkout and `uv run ruff --version`, `uv run pytest --version` and `uv run mypy --version` in that copy, and SHALL fail when the image is larger than 7000000000 bytes.
 
 #### Scenario: The smoke test runs on the loaded image
-- **WHEN** the Runner Image job of `ci.yml` runs its smoke test on the loaded image
+- **WHEN** the Runner Image job of `image.yml` runs its smoke test on the loaded image
 - **THEN** the check module prints that every runner tool is on PATH and runs, for the image and for the checkout, the three `uv run` commands exit 0, and the step fails when `docker image inspect` reports more than 7000000000 bytes
 
 ### Requirement: The scan of the runner image reports and stops no build
-The Runner Image job of `ci.yml` and the `Verify` job of the runner image in the release SHALL scan the `runner` image with `.github/actions/image-scan` (Trivy, `HIGH,CRITICAL`, fixed findings only) with exit code 0, and SHALL upload the SARIF under the category `trivy-image-runner`. SECURITY.md SHALL record the exception in its table, with the scope, the compensating control, the evidence, the approval and the review.
+The Runner Image job of `image.yml` and the `Verify` job of the runner image in the release SHALL scan the `runner` image with Trivy (`HIGH,CRITICAL`) with exit code 0, and SHALL upload the SARIF under the category `trivy-image-runner`. SECURITY.md SHALL record the exception in its table, with the scope, the compensating control, the evidence, the approval and the review.
 
 #### Scenario: The scan of a runner image with findings
 - **WHEN** the Runner Image job scans a runner image whose devtools tools hold fixed HIGH findings
