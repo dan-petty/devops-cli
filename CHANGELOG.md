@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.369.0](https://github.com/dan-petty/devops-cli/compare/v0.368.0...v0.369.0) (2026-12-15)
+
+
+### Features
+
+* **k8s:** run the review scanners in a scan Job ([#10189](https://github.com/dan-petty/devops-cli/issues/10189)) ([47d94b5](https://github.com/dan-petty/devops-cli/commit/47d94b51be327fc7bcef8d3a8f9250d607972478))
+
 ## [0.368.0](https://github.com/dan-petty/devops-cli/compare/v0.367.0...v0.368.0) (2026-12-15)
 
 
