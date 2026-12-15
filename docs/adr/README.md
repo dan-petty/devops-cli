@@ -207,7 +207,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0028](0028-a-research-agent-composes-open-tools-and-a-research-index.md) | A research agent composes open tools and a research index | superseded | 2026-11-17 | superseded by 0066; amended by 0045 |
 | [0029](0029-the-roadmap-service-serves-a-read-only-api.md) | The roadmap Service serves a read-only API | accepted | 2026-11-17 |  |
 | [0030](0030-roadmap-steps-run-their-agent-apart-from-the-app-key.md) | Roadmap steps run their agent apart from the App key | superseded | 2026-11-21 | superseded by 0061; amended by 0036 |
-| [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | accepted | 2026-11-21 |  |
+| [0031](0031-review-scanners-run-in-the-runner-pod.md) | Review scanners run in the runner pod | superseded | 2026-11-21 | superseded by 0076 |
 | [0032](0032-infrastructure-templates-live-in-four-homes.md) | Infrastructure templates live in four homes | accepted | 2026-11-21 | amends 0026, 0027; amended by 0041, 0063 |
 | [0033](0033-service-secrets-come-from-external-secrets-operator.md) | Service Secrets come from External Secrets Operator | accepted | 2026-11-21 |  |
 | [0034](0034-the-object-store-is-seaweedfs-with-its-operator.md) | The object store is SeaweedFS with its operator | accepted | 2026-11-21 |  |
@@ -252,5 +252,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 |  |
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
+| [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |
 
 <!-- ADR_INDEX_END -->

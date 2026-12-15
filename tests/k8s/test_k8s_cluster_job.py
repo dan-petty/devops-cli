@@ -157,20 +157,20 @@ def test_runner_job_labels_builds_expected_labels() -> None:
     }
 
 
-def test_a_planner_job_keeps_the_planner_name_label_on_the_job_and_pod() -> None:
-    """The admission policy and the deny-all NetworkPolicy select the planner pod by its own name
-    label, so `build_job` sets it on the Job and on its pod (#4003)."""
+def test_a_scan_job_keeps_the_scan_name_label_on_the_job_and_pod() -> None:
+    """The admission policy and the deny-all NetworkPolicy select the scan pod by its own name
+    label, so `build_job` sets it on the Job and on its pod (ADR 0076, #8730)."""
     job = build_job(
         cronjob_template(PLANNER_TEMPLATE),
         ["--version"],
-        "devops-cli-planner-run-20261114-120000-ab12",
+        "devops-cli-scan-run-20261215-120000-ab12",
         template=PLANNER_TEMPLATE,
     )
 
     assert (
         job["metadata"]["labels"]["app.kubernetes.io/name"],
         job["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"],
-    ) == ("devops-cli-planner-run", "devops-cli-planner-run")
+    ) == ("devops-cli-scan-run", "devops-cli-scan-run")
 
 
 RUN_ARGS = ["roadmap", "implement", "--repo", "Example/Project", "--item", "42"]

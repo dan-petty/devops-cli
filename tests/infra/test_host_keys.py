@@ -314,7 +314,7 @@ def _evaluate_policy_rules(job: dict[str, Any]) -> list[str]:
     labels = job["spec"]["template"]["metadata"]["labels"]
     variables = {
         "stage": False,
-        "planner": False,
+        "scan": False,
         "phases": True,
         "infraRow": labels.get("app.kubernetes.io/component")
         in {"roadmap-infra-plan", "roadmap-infra-apply"},

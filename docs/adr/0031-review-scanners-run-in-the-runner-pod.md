@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 date: 2026-11-21
 decision-makers: [owner]
 issue: 3827
+superseded-by: ["0076"]
 body-hash: "5febb00ef1d7fffdd364b6cf6ddda8e330a8349ae4fac8c47d908861c46fe130"
 ---
 
@@ -39,3 +40,4 @@ Chosen option: "The direct executor in the pod of the runner Job", because the p
 ## Status History
 
 2026-12-05: Fact out of date: ADR 0053 supersedes ADR 0005 and restates the runner-pod exception (#5243).
+2026-12-15: Superseded by ADR 0076.

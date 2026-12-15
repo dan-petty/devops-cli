@@ -1,14 +1,10 @@
-"""A review in the pod of a runner Job starts its scanners with the direct executor (#3827).
+"""A review starts its scanners with the direct executor only in the scan Job (ADR 0076, #8730).
 
-The pod's `RuntimeDefault` seccomp profile refuses the `unshare` that the bubblewrap sandbox of a
-review needs, so a review there runs its tools as children of the review, and the pod is the
-isolation boundary. Outside the pod, a review keeps the sandbox: the setting
-`roadmap.implement.in_runner` is the only switch, and only the runner pod sets it.
-
-These cases fake the process edge with `process_fake`, so no scanner and no sandbox starts. The
-answer of a scanner's canary is the output that the pinned tool printed for it, as
-`tests/fixtures/review_canary/recorded_outputs.json` holds it, so each canary passes and the
-finding of each scan is admitted.
+The scan Job pod's `RuntimeDefault` seccomp profile refuses the `unshare` that bubblewrap needs, so
+a review in the scan Job runs its tools directly, and the pod is the isolation boundary. Only the
+scan Job template sets `roadmap.review.in_scan_job` (`DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB`), and
+the admission policy refuses that variable on every other pod. A review in a runner pod starts no
+scanner and lists each scanner as not run. Everywhere else a review keeps the bubblewrap sandbox.
 """
 
 from __future__ import annotations
@@ -27,6 +23,11 @@ from devops_cli.ai.review.runner import ReviewClients, execute_review_workflow
 from devops_cli.ai.review_schema import ReviewResult
 from devops_cli.config.constants import CONST_CANARY_WORKDIR_PREFIX
 from devops_cli.exceptions.ai import ReviewScannerMissingError
+from devops_cli.security.tool_executor import (
+    DirectToolExecutor,
+    SandboxToolExecutor,
+    review_tool_executor,
+)
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.paths import FIXTURES
 
@@ -175,8 +176,10 @@ def _confined_program(argv: tuple[str, ...]) -> str:
     return Path(under_prlimit[under_prlimit.index("--") + 1]).name
 
 
-def _review(tree: Path, *, in_runner: bool) -> list[ReviewResult | str]:
-    """A review of `tree`'s Python file, as the command runs it with `in_runner`."""
+def _review(
+    tree: Path, *, in_scan_job: bool = False, in_runner: bool = False
+) -> list[ReviewResult | str]:
+    """A review of `tree`'s Python file, as the command runs it with the executor flags."""
     return execute_review_workflow(
         [f"### File: app.py\n{(tree / 'app.py').read_text(encoding='utf-8')}"],
         "Path review",
@@ -187,18 +190,29 @@ def _review(tree: Path, *, in_runner: bool) -> list[ReviewResult | str]:
         target_dir=tree,
         stage_flags=_NO_GROUP_ANALYSIS,
         in_runner=in_runner,
+        in_scan_job=in_scan_job,
     )
 
 
-def test_a_review_in_the_runner_pod_starts_its_scanners_with_the_direct_executor(
+def test_review_tool_executor_selects_direct_only_in_scan_job() -> None:
+    """Only `in_scan_job=True` returns `DirectToolExecutor`; a runner pod never gets it."""
+    scan_exec = review_tool_executor(in_scan_job=True, in_runner=False)
+    runner_exec = review_tool_executor(in_scan_job=False, in_runner=True)
+    host_exec = review_tool_executor(in_scan_job=False, in_runner=False)
+
+    assert isinstance(scan_exec, DirectToolExecutor)
+    assert not isinstance(runner_exec, DirectToolExecutor)
+    assert isinstance(host_exec, SandboxToolExecutor)
+
+
+def test_a_review_in_the_scan_job_starts_its_scanners_with_the_direct_executor(
     review_tree: Path, process_fake: ProcessFake
 ) -> None:
-    """The review gets the runner flag, so each scanner starts as a child of the review by
-    `DirectToolExecutor`: no command starts bubblewrap, and the report holds the finding of each
-    scanner."""
+    """The review gets `in_scan_job=True`, so each scanner starts directly via `DirectToolExecutor`:
+    no command starts bubblewrap, and the report holds the finding of each scanner."""
     _answer_analyzers(process_fake, review_tree)
 
-    results = _review(review_tree, in_runner=True)
+    results = _review(review_tree, in_scan_job=True)
 
     commands = _tool_commands(process_fake)
     findings = [finding for result in results for finding in getattr(result, "findings", [])]
@@ -209,14 +223,31 @@ def test_a_review_in_the_runner_pod_starts_its_scanners_with_the_direct_executor
     ) == (set(_ANALYZERS), False, set(_ANALYZERS))
 
 
-def test_a_review_outside_the_runner_pod_keeps_the_sandbox(
+def test_a_review_in_the_runner_pod_starts_no_scanner_and_lists_each_as_not_run(
+    review_tree: Path, bwrap: Path, process_fake: ProcessFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A runner pod never gets `DirectToolExecutor`, starts no scanner, and lists each scanner as
+    not run (ADR 0076, #8730)."""
+    _answer_analyzers(process_fake, review_tree)
+
+    results = _review(review_tree, in_runner=True, in_scan_job=False)
+
+    commands = _tool_commands(process_fake)
+    printed = " ".join(capsys.readouterr().out.split())
+    findings = [finding for result in results for finding in getattr(result, "findings", [])]
+    assert commands == []
+    assert findings == []
+    assert "scan Job" in printed or "not run" in printed.lower()
+
+
+def test_a_review_outside_the_scan_and_runner_pods_keeps_the_sandbox(
     review_tree: Path, bwrap: Path, process_fake: ProcessFake
 ) -> None:
     """The default keeps the sandbox: each scanner runs inside bubblewrap, as it does on a
     workstation and in the Service pod (#2096, decision 1 of #772)."""
     _answer_analyzers(process_fake, review_tree)
 
-    _review(review_tree, in_runner=False)
+    _review(review_tree, in_scan_job=False, in_runner=False)
 
     commands = _tool_commands(process_fake)
     assert (
@@ -225,18 +256,19 @@ def test_a_review_outside_the_runner_pod_keeps_the_sandbox(
     ) == ({str(bwrap)}, True)
 
 
-def test_a_review_in_the_runner_pod_that_lacks_a_scanner_lists_it_as_not_run_and_exits_nonzero(
+def test_a_review_in_the_scan_job_that_lacks_a_scanner_lists_it_as_not_run_and_exits_nonzero(
     review_tree: Path,
     process_fake: ProcessFake,
     gitleaks_absent: None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The runner image is the contract: a scanner that it lacks is listed as not installed, the
-    findings of the scanners that ran stay in the report, and the review exits nonzero (#3827)."""
+    """The runner image is the contract: a scanner that the scan Job lacks is listed as not
+    installed, the findings of the scanners that ran stay in the report, and the review exits
+    nonzero (ADR 0076, #8730)."""
     _answer_analyzers(process_fake, review_tree)
 
     with pytest.raises(ReviewScannerMissingError) as raised:
-        _review(review_tree, in_runner=True)
+        _review(review_tree, in_scan_job=True)
 
     printed = " ".join(capsys.readouterr().out.split())
     assert (

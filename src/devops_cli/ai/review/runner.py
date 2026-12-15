@@ -94,7 +94,7 @@ if TYPE_CHECKING:
     from devops_cli.ai.review.pipeline import ReviewPipelineOrchestrator
     from devops_cli.github.client import CompareFiles, GitHubClient, PullRequest, PullRequestFile
     from devops_cli.roadmap.failure import FailureClass
-    from devops_cli.security.tool_executor import SandboxToolExecutor, ToolExecutor
+    from devops_cli.security.tool_executor import ToolExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -1429,21 +1429,20 @@ def _session_start(orchestrator: ReviewPipelineOrchestrator, count: int) -> str:
     )
 
 
-def _report_sandbox_refusal(executor: SandboxToolExecutor) -> None:
+def _report_sandbox_refusal(executor: Any) -> None:
     """Say one time why the tools of the review did not run, when the host could not start the
-    sandbox, and what a person can do on the host (#2096)."""
+    sandbox or the review ran inside a runner pod (#2096, ADR 0076)."""
     from devops_cli.lang import MESSAGES
 
-    if executor.refusal is not None:
-        print_warning(
-            MESSAGES.review.tools_not_sandboxed.format(cause=executor.refusal), prefix=False
-        )
+    refusal = getattr(executor, "refusal", None)
+    if refusal is not None:
+        print_warning(MESSAGES.review.tools_not_sandboxed.format(cause=refusal), prefix=False)
 
 
 def _raise_for_missing_scanners(orchestrator: ReviewPipelineOrchestrator) -> None:
-    """Fail a review in the pod of a runner Job closed when the image lacks a scanner (#3827).
+    """Fail a review in the scan Job closed when the image lacks a scanner (ADR 0076, #8730).
 
-    The image is the contract in the runner pod: a scanner that the review's own analyzer table
+    The image is the contract in the scan Job pod: a scanner that the review's own analyzer table
     lists as not installed is a broken image, and a review that skipped it cannot read as clean.
     The findings of the scanners that ran stay in the report, which is printed before this runs.
     """
@@ -1557,6 +1556,7 @@ def execute_review_workflow(
     session_id: str | None = None,
     partial_context: bool = False,
     in_runner: bool = False,
+    in_scan_job: bool = False,
     repo: str | None = None,
 ) -> list[ReviewResult | str]:
     """Common review execution workflow for path, branch, and PR reviews.
@@ -1569,12 +1569,12 @@ def execute_review_workflow(
     `routed_files`, and a branch or PR's are the changes in `base_revision` they match (#948).
     When no page is left, no model is called.
 
-    `in_runner` says that the review runs in the pod of a runner Job, whose seccomp profile
-    refuses the user namespace that the sandbox needs. There the tools start with the direct
-    executor, and the pod is the isolation boundary (#3827). A scanner that the image lacks is
-    listed as not installed and raises `ReviewScannerMissingError`, so the review does not read
-    as clean. Everywhere else the review runs its tools in the sandbox, and when the host cannot
-    start it, no tool runs and the review says why when it ends (#2096, decision 1 of #772).
+    `in_scan_job` says that the review runs in the dedicated scan Job pod (ADR 0076, #8730),
+    whose seccomp profile refuses the user namespace that the sandbox needs. There the tools
+    start with the direct executor, the pod is the isolation boundary, and a scanner that the
+    image lacks is listed as not installed and raises `ReviewScannerMissingError`. In a runner
+    pod (`in_runner=True` without `in_scan_job`), no scanner starts and each scanner is listed as
+    not run. Everywhere else the review runs its tools in the bubblewrap sandbox (#2096).
     """
     from devops_cli.lang import MESSAGES
 
@@ -1594,9 +1594,13 @@ def execute_review_workflow(
     check_and_warn_perimeter_changes(
         target_type, all_files, base_revision=base_revision, target_dir=target_dir
     )
-    from devops_cli.security.tool_executor import SandboxToolExecutor, review_tool_executor
+    from devops_cli.security.tool_executor import (
+        RunnerPodRefusedToolExecutor,
+        SandboxToolExecutor,
+        review_tool_executor,
+    )
 
-    executor = review_tool_executor(in_runner=in_runner)
+    executor = review_tool_executor(in_scan_job=in_scan_job, in_runner=in_runner)
     session = _SessionRun()
     try:
         with _logged_session(
@@ -1624,13 +1628,14 @@ def execute_review_workflow(
                 session_id=session_id,
                 partial_context=partial_context,
                 in_runner=in_runner,
+                in_scan_job=in_scan_job,
                 repo=repo,
                 session=session,
             )
             session.results = results
             return results
     finally:
-        if isinstance(executor, SandboxToolExecutor):
+        if isinstance(executor, (SandboxToolExecutor, RunnerPodRefusedToolExecutor)):
             _report_sandbox_refusal(executor)
 
 
@@ -1652,6 +1657,7 @@ def _run_review_with_executor(
     session_id: str | None,
     partial_context: bool,
     in_runner: bool,
+    in_scan_job: bool = False,
     repo: str | None = None,
     session: _SessionRun | None = None,
 ) -> list[ReviewResult | str]:
@@ -1687,7 +1693,7 @@ def _run_review_with_executor(
         routed_results = _review_routed_files_only(
             orchestrator, stage_flags, in_runner=in_runner, repo=repo
         )
-        if in_runner:
+        if in_scan_job:
             _raise_for_missing_scanners(orchestrator)
         return routed_results
 
@@ -1715,6 +1721,6 @@ def _run_review_with_executor(
             in_runner=in_runner,
             repo=repo,
         )
-        if in_runner:
+        if in_scan_job:
             _raise_for_missing_scanners(orchestrator)
         return results or []
