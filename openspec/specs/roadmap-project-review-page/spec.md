@@ -216,3 +216,10 @@ The rendered Project Review HTML page SHALL present an Executive Summary contain
 #### Scenario: Rendered report includes executive highlights, section summaries, and distinct label chart colors
 - **WHEN** `render_review_page()` renders a `ReviewData` payload with SRE, CI/CD, work breakdown, metrics, and catalog sections.
 - **THEN** The Executive Summary renders bullet-point highlights covering outages/reliability, project direction, performance, and evals/quality; every visible section renders a 1–3 sentence `.section-summary` paragraph; report tables omit `Source` columns; and `chart-work-by-label` assigns distinct color keys (`ok`, `cat1`, `cat4`) to `Issues closed`, `Pull requests merged`, and `Issues opened`.
+
+### Requirement: Minimalist executive visual system for shared web UI
+The compiled `devops-ui.{css,iife.js}` bundle SHALL style Project Review reports and Vue/Hummingbird GitHub Pages sites using border-minimal hairline layout rules, underline section navigation, non-bubbly dot-and-text semantic status indicators, and a restrained executive chart color palette across light and dark themes.
+
+#### Scenario: Shared UI bundle builds cleanly and passes review and docs site checks
+- **WHEN** `make web-ui` compiles `web/src/styles.css`, `web/src/theme.ts`, and `web/src/chartRenderer.ts`.
+- **THEN** `src/devops_cli/roadmap/project_review/assets/ui/devops-ui.{css,iife.js}` compile with zero errors and `tests/roadmap/project_review/test_review_page.py` and `tests/docs/test_vue_pages.py` pass.

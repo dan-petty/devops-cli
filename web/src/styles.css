@@ -15,6 +15,36 @@
   }
 }
 
+:root {
+  --exec-ok: #266b4b;
+  --exec-warn: #a16207;
+  --exec-fail: #a62b2b;
+  --exec-info: #2c5282;
+  --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #e2e8f0) 85%, transparent);
+  --exec-wash: color-mix(in oklab, var(--background-color-subtle, #f8fafc) 65%, transparent);
+}
+
+:root[data-theme="dark"],
+.dark {
+  --exec-ok: #52b788;
+  --exec-warn: #d9a441;
+  --exec-fail: #e06c75;
+  --exec-info: #6fa3dc;
+  --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #334155) 75%, transparent);
+  --exec-wash: color-mix(in oklab, var(--background-color-subtle, #1e293b) 55%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --exec-ok: #52b788;
+    --exec-warn: #d9a441;
+    --exec-fail: #e06c75;
+    --exec-info: #6fa3dc;
+    --exec-hairline: color-mix(in oklab, var(--border-color-subtle, #334155) 75%, transparent);
+    --exec-wash: color-mix(in oklab, var(--background-color-subtle, #1e293b) 55%, transparent);
+  }
+}
+
 @layer base {
   html {
     color-scheme: light dark;
@@ -32,7 +62,9 @@
   body {
     font-family: var(--font-sans);
     font-weight: 400;
+    line-height: 1.6;
     overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
   }
 
   p,
@@ -48,12 +80,184 @@
   h3,
   h4 {
     font-weight: 700;
+    letter-spacing: -0.02em;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums lining-nums;
 }
+
+/* ── Topbar & Theme Switcher ──────────────────────────────────────────────── */
+
+.report-topbar {
+  border-bottom: 1px solid var(--exec-hairline);
+}
+
+.theme-switcher {
+  display: inline-flex;
+  gap: 0.125rem;
+  border: 0;
+  background: transparent;
+}
+
+.theme-switcher .btn {
+  border: 0 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--text-color-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.25rem 0.55rem;
+  box-shadow: none !important;
+}
+
+.theme-switcher .btn:hover {
+  color: var(--text-color-emphasis);
+  background: var(--exec-wash) !important;
+}
+
+.theme-switcher .btn[aria-pressed="true"] {
+  color: var(--text-color-emphasis);
+  background: var(--exec-wash) !important;
+  font-weight: 600;
+}
+
+/* ── Section Navigation (clean horizontal underline strip) ────────────────── */
+
+.report-byline {
+  @apply text-sm font-normal text-muted mb-5;
+}
+
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-bottom: 2rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--exec-hairline);
+}
+
+.section-nav a {
+  display: inline-block;
+  padding: 0.2rem 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-color-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.section-nav a:hover,
+.section-nav a:focus-visible {
+  color: var(--text-color-emphasis);
+  border-bottom-color: var(--text-color-emphasis);
+  outline: none;
+}
+
+/* ── Executive Summary & Narrative (editorial left-accent, no box card) ───── */
+
+.report-summary,
+.report-summary.card {
+  border: 0 !important;
+  border-left: 2px solid var(--text-color-emphasis) !important;
+  border-radius: 0 !important;
+  background: var(--exec-wash) !important;
+  box-shadow: none !important;
+  margin-bottom: 2rem;
+}
+
+.report-summary .card-body {
+  padding: 1.15rem 1.4rem !important;
+}
+
+.report-narrative .card {
+  border: 0 !important;
+  border-left: 2px solid var(--exec-hairline) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.report-narrative .card-body {
+  padding: 0.5rem 0 0.5rem 1.1rem !important;
+}
+
+/* ── KPI Strip & SLO Band (borderless hairline columns) ───────────────────── */
+
+.kpi-grid,
+.slo-band {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 1.25rem 1.75rem;
+  margin-bottom: 2.25rem;
+}
+
+@media (min-width: 640px) {
+  .kpi-grid,
+  .slo-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .kpi-grid,
+  .slo-band {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.kpi-card,
+.slo-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.9rem 0.25rem 0.4rem 0;
+  border: 0;
+  border-top: 1px solid var(--exec-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.kpi-label,
+.slo-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-color-muted);
+}
+
+.kpi-value,
+.slo-value {
+  font-size: 1.75rem;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text-color-emphasis);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.kpi-meta {
+  margin-top: 0.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.metric-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-color-muted);
+}
+
+/* ── Charts (open whitespace with fine top hairline, zero box frames) ─────── */
 
 .chart-canvas-wrap {
   position: relative;
@@ -71,9 +275,57 @@
   max-width: 100%;
 }
 
+.chart-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  margin-bottom: 2.25rem;
+}
+
+@media (min-width: 1024px) {
+  .chart-grid--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.chart-card {
+  margin: 0;
+  padding: 1.15rem 0 0.25rem;
+  border: 0;
+  border-top: 1px solid var(--exec-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.chart-title {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-color-emphasis);
+}
+
+.chart-fallback {
+  margin-top: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-color-muted);
+}
+
+/* ── Collapsibles, Tables, & Empty States ─────────────────────────────────── */
+
 details.figure-table summary {
   cursor: pointer;
   user-select: none;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-color-muted);
+  padding: 0.35rem 0;
+}
+
+details.figure-table summary:hover {
+  color: var(--text-color-emphasis);
 }
 
 .table-scroll,
@@ -83,182 +335,248 @@ details.figure-table summary {
   -webkit-overflow-scrolling: touch;
 }
 
-.report-byline {
-  @apply text-sm font-normal text-muted mb-4;
-}
-
-.section-nav {
-  @apply mb-6 flex flex-wrap gap-2;
-}
-
-.section-nav a {
-  @apply btn btn-sm btn-outline-secondary no-underline;
-}
-
-.kpi-grid,
-.slo-band {
-  @apply mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4;
-}
-
-.kpi-card,
-.slo-tile {
-  @apply card flex flex-col gap-1.5 p-4;
-}
-
-.kpi-label,
-.slo-label {
-  @apply text-xs font-semibold uppercase tracking-wide text-muted;
-}
-
-.kpi-value,
-.slo-value {
-  @apply text-2xl font-semibold tracking-tight text-emphasis;
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.kpi-meta {
-  @apply mt-1 flex flex-wrap items-center gap-2 text-xs;
-}
-
-.metric-sub {
-  @apply block text-xs text-muted;
-}
-
-.chart-grid {
-  @apply mb-6 grid grid-cols-1 gap-4;
-}
-
-.chart-grid--two {
-  @apply lg:grid-cols-2;
-}
-
-.chart-card {
-  @apply card m-0 p-4;
-}
-
-.chart-title {
-  @apply mb-2 text-sm font-bold text-emphasis;
-}
-
-.chart-fallback {
-  @apply mt-2 text-xs font-normal text-muted;
-}
-
 .table-caption {
-  @apply mt-4 mb-2 text-xs font-semibold text-muted;
+  margin: 1.5rem 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-color-muted);
 }
 
 .empty-state {
-  @apply alert alert-subtle-info text-sm font-normal;
+  margin: 0.75rem 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-left: 2px solid var(--exec-hairline);
+  border-radius: 0;
+  background: var(--exec-wash);
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--text-color-muted);
 }
 
 .coverage-details {
-  @apply card mb-3 p-3;
+  margin-bottom: 0.5rem;
+  padding: 0.65rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--exec-hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .coverage-details > summary {
-  @apply flex cursor-pointer flex-wrap items-center gap-2 text-sm;
+  display: flex;
+  cursor: pointer;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
 }
 
+/* ── Semantic Status & Deltas (minimal dot + text, zero bubbly pills) ─────── */
+
 .status-mark {
-  @apply badge inline-flex items-center gap-1 font-semibold;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+
+.status-mark::before {
+  content: "";
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background-color: currentColor;
+  flex-shrink: 0;
 }
 
 .status-mark.status-ok,
 .delta-ok {
-  @apply badge badge-subtle-success;
-  color: var(--color-success);
-  background-color: color-mix(in oklab, var(--color-success) 16%, transparent);
-  border-color: color-mix(in oklab, var(--color-success) 45%, transparent);
+  color: var(--exec-ok);
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .status-mark.status-warn,
 .delta-warn {
-  @apply badge badge-subtle-warning;
-  color: var(--color-warning);
-  background-color: color-mix(in oklab, var(--color-warning) 18%, transparent);
-  border-color: color-mix(in oklab, var(--color-warning) 50%, transparent);
+  color: var(--exec-warn);
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .status-mark.status-fail,
 .delta-fail {
-  @apply badge badge-subtle-danger;
-  color: var(--color-danger);
-  background-color: color-mix(in oklab, var(--color-danger) 16%, transparent);
-  border-color: color-mix(in oklab, var(--color-danger) 45%, transparent);
+  color: var(--exec-fail);
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .status-mark.status-info {
-  @apply badge badge-subtle-info;
-  color: var(--color-info);
-  background-color: color-mix(in oklab, var(--color-info) 16%, transparent);
-  border-color: color-mix(in oklab, var(--color-info) 45%, transparent);
+  color: var(--exec-info);
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.delta-ok,
+.delta-warn,
+.delta-fail,
+.delta-neutral {
+  display: inline;
+  font-size: 0.78rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums lining-nums;
+  background: transparent;
+  border: 0;
+  padding: 0;
 }
 
 .delta-neutral {
-  @apply badge badge-subtle-secondary;
+  color: var(--text-color-muted);
 }
 
 .label-pill {
-  @apply badge badge-subtle-primary border-0;
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border: 0;
+  border-radius: 3px;
+  background: var(--exec-wash);
+  color: var(--text-color-default);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
 }
+
+/* ── Report Typography & Minimalist Tables ────────────────────────────────── */
 
 .report-content h1 {
   @apply mb-2 text-3xl font-bold tracking-tight text-emphasis;
 }
 
 .report-content h2 {
-  @apply mt-10 mb-4 border-b border-subtle pb-2 text-xl font-bold text-emphasis;
+  margin-top: 3rem;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--exec-hairline);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-color-emphasis);
 }
 
 .report-content h3 {
-  @apply mt-6 mb-3 text-base font-bold text-emphasis;
+  margin-top: 1.75rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-color-emphasis);
 }
 
 .report-content p {
-  @apply font-normal;
+  font-weight: 400;
 }
 
 .report-content table {
-  @apply table table-sm mb-4 w-full text-sm;
+  width: 100%;
+  margin-bottom: 1.25rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  background: transparent;
+}
+
+.report-content table th {
+  padding: 0.55rem 0.75rem 0.55rem 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--exec-hairline);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-color-muted);
+  text-align: left;
+  background: transparent;
+}
+
+.report-content table td {
+  padding: 0.6rem 0.75rem 0.6rem 0;
+  border-top: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--exec-hairline) 65%, transparent);
+  vertical-align: top;
+}
+
+.report-content table tbody tr:hover {
+  background: var(--exec-wash);
 }
 
 .report-content td.num,
 .report-content th.num {
-  @apply text-right;
+  text-align: right;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
 .report-content figcaption {
-  @apply mt-2 text-xs text-muted;
+  margin-top: 0.6rem;
+  font-size: 0.76rem;
+  color: var(--text-color-muted);
 }
 
+/* ── Vue/Hummingbird Docs Site Layout (matches minimalist executive tone) ─── */
+
 .docs-shell {
-  @apply mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8;
+  @apply mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8;
 }
 
 .docs-grid {
-  @apply grid grid-cols-1 gap-8 lg:grid-cols-[260px_minmax(0,1fr)];
+  @apply grid grid-cols-1 gap-10 lg:grid-cols-[250px_minmax(0,1fr)];
 }
 
 .docs-sidebar {
-  @apply text-sm;
+  font-size: 0.85rem;
+  border-right: 1px solid var(--exec-hairline);
+  padding-right: 1.25rem;
 }
 
 .docs-sidebar ul {
-  @apply m-0 list-none space-y-1 p-0;
+  @apply m-0 list-none space-y-0.5 p-0;
 }
 
 .docs-sidebar a {
-  @apply block rounded px-2 py-1 text-sm text-default no-underline hover:bg-subtle;
+  display: block;
+  padding: 0.3rem 0.6rem;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  font-size: 0.84rem;
+  color: var(--text-color-muted);
+  text-decoration: none;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.docs-sidebar a:hover {
+  color: var(--text-color-emphasis);
 }
 
 .docs-sidebar a[aria-current="page"] {
-  @apply bg-subtle font-bold text-emphasis;
+  border-left-color: var(--text-color-emphasis);
+  color: var(--text-color-emphasis);
+  font-weight: 600;
+  background: var(--exec-wash);
 }
 
 .docs-prose {
-  @apply min-w-0 text-base leading-relaxed text-default lg:text-lg;
+  @apply min-w-0 text-base leading-relaxed text-default;
+  max-width: 74ch;
 }
 
 .docs-prose h1 {
@@ -266,15 +584,21 @@ details.figure-table summary {
 }
 
 .docs-prose h2 {
-  @apply mt-8 mb-3 border-b border-subtle pb-2 text-xl font-bold text-emphasis;
+  margin-top: 2.25rem;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--exec-hairline);
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--text-color-emphasis);
 }
 
 .docs-prose h3 {
-  @apply mt-6 mb-2 text-lg font-bold text-emphasis;
+  @apply mt-6 mb-2 text-base font-bold text-emphasis;
 }
 
 .docs-prose h4 {
-  @apply mt-5 mb-2 text-base font-bold text-emphasis;
+  @apply mt-5 mb-2 text-sm font-bold text-emphasis;
 }
 
 .docs-prose p,
@@ -283,7 +607,14 @@ details.figure-table summary {
 }
 
 .docs-prose pre {
-  @apply my-4 overflow-x-auto rounded-lg border border-subtle bg-subtle p-4 text-xs;
+  margin: 1.25rem 0;
+  overflow-x: auto;
+  border: 0;
+  border-left: 2px solid var(--exec-hairline);
+  border-radius: 0;
+  background: var(--exec-wash);
+  padding: 1rem 1.15rem;
+  font-size: 0.8rem;
 }
 
 .docs-prose code {
@@ -291,9 +622,32 @@ details.figure-table summary {
 }
 
 .docs-prose table {
-  @apply table table-sm my-4 w-full text-sm;
+  width: 100%;
+  margin: 1.25rem 0;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.docs-prose table th {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--exec-hairline);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-color-muted);
+  text-align: left;
+}
+
+.docs-prose table td {
+  padding: 0.55rem 0.75rem 0.55rem 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--exec-hairline) 65%, transparent);
 }
 
 .docs-prose blockquote {
-  @apply my-4 border-l-4 border-primary bg-subtle px-4 py-2 text-sm;
+  margin: 1.25rem 0;
+  border-left: 2px solid var(--text-color-emphasis);
+  background: var(--exec-wash);
+  padding: 0.75rem 1rem;
+  font-size: 0.88rem;
 }
