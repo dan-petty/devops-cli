@@ -448,14 +448,14 @@
     "-M",
     "--numstat",
     "-z",
-    "--format=%x1e%H%x1f%ct%x1f%s",
+    "--format=%x1e%H%x1f%ct%x1f%an%x1f%s",
     "4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9"
    ],
    "cwd": null,
    "stdin": null,
    "env": null,
    "returncode": 0,
-   "stdout": "\u001e5687bfd1e878476a5ebb8e4c136e6939754e11d9\u001f1791181800\u001ffeat(pkg): grow the helper\u0000\n1\t1\ta.py\u00003\t1\tpkg/new_name.py\u00001\t1\tuv.lock\u0000\u001e02a91ce9186565ac22c73944468fd54e71f039f7\u001f1791104400\u001fMerge the side work\u0000\n2\t0\tside.py\u0000\u001e57766f87953bc356d0c121bb2214714fd33519c2\u001f1791021600\u001frefactor: move the helper\u0000\n2\t0\t\u0000old_name.py\u0000pkg/new_name.py\u0000\u001eb85a795a8c29c7c35f35c7c7a59d97a7514115ca\u001f1790956800\u001ffix(core): guard the input\u0000\n3\t1\ta.py\u0000",
+   "stdout": "\u001e5687bfd1e878476a5ebb8e4c136e6939754e11d9\u001f1791181800\u001fExample Author\u001ffeat(pkg): grow the helper\u0000\n1\t1\ta.py\u00003\t1\tpkg/new_name.py\u00001\t1\tuv.lock\u0000\u001e02a91ce9186565ac22c73944468fd54e71f039f7\u001f1791104400\u001fExample Author\u001fMerge the side work\u0000\n2\t0\tside.py\u0000\u001e57766f87953bc356d0c121bb2214714fd33519c2\u001f1791021600\u001fExample Author\u001frefactor: move the helper\u0000\n2\t0\t\u0000old_name.py\u0000pkg/new_name.py\u0000\u001eb85a795a8c29c7c35f35c7c7a59d97a7514115ca\u001f1790956800\u001fExample Author\u001ffix(core): guard the input\u0000\n3\t1\ta.py\u0000",
    "stderr": ""
   },
   {
@@ -674,14 +674,14 @@
     "-M",
     "--numstat",
     "-z",
-    "--format=%x1e%H%x1f%ct%x1f%s",
+    "--format=%x1e%H%x1f%ct%x1f%an%x1f%s",
     "57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9"
    ],
    "cwd": null,
    "stdin": null,
    "env": null,
    "returncode": 0,
-   "stdout": "\u001e5687bfd1e878476a5ebb8e4c136e6939754e11d9\u001f1791181800\u001ffeat(pkg): grow the helper\u0000\n1\t1\ta.py\u00003\t1\tpkg/new_name.py\u00001\t1\tuv.lock\u0000\u001e02a91ce9186565ac22c73944468fd54e71f039f7\u001f1791104400\u001fMerge the side work\u0000\n2\t0\tside.py\u0000",
+   "stdout": "\u001e5687bfd1e878476a5ebb8e4c136e6939754e11d9\u001f1791181800\u001fExample Author\u001ffeat(pkg): grow the helper\u0000\n1\t1\ta.py\u00003\t1\tpkg/new_name.py\u00001\t1\tuv.lock\u0000\u001e02a91ce9186565ac22c73944468fd54e71f039f7\u001f1791104400\u001fExample Author\u001fMerge the side work\u0000\n2\t0\tside.py\u0000",
    "stderr": ""
   },
   {
@@ -976,7 +976,7 @@
     "unit": "commits",
     "n": 4,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The first-parent commits after the base up to the head.",
     "status": "ok",
     "reason": ""
@@ -993,7 +993,7 @@
     "unit": "commits",
     "n": 4,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The commits for each Conventional Commit type of the subject; other is a subject with no listed type.",
     "status": "ok",
     "reason": ""
@@ -1034,12 +1034,26 @@
       "files": 1,
       "added": 1,
       "deleted": 1
+     },
+     "by_role": {
+      "Human": {
+       "commits": 4,
+       "files": 3,
+       "added": 11,
+       "deleted": 3
+      },
+      "Generated": {
+       "commits": 1,
+       "files": 1,
+       "added": 1,
+       "deleted": 1
+      }
      }
     },
     "unit": "lines",
     "n": 4,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The sum of the numstat of each commit: a line that two commits change counts two times. files counts the paths. generated counts the paths that .gitattributes marks linguist-generated.",
     "status": "ok",
     "reason": ""
@@ -1111,7 +1125,7 @@
     "unit": "commits",
     "n": 3,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 4c12ae57cef5955865f2940d87fcd5e06dca476c..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The paths that are not generated, most commits first, each under its name at the head. A commit at an old name of a renamed path counts for the path.",
     "status": "ok",
     "reason": ""
@@ -1173,7 +1187,7 @@
     "unit": "commits",
     "n": 2,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The first-parent commits after the base up to the head.",
     "status": "ok",
     "reason": ""
@@ -1188,7 +1202,7 @@
     "unit": "commits",
     "n": 2,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The commits for each Conventional Commit type of the subject; other is a subject with no listed type.",
     "status": "ok",
     "reason": ""
@@ -1229,12 +1243,26 @@
       "files": 1,
       "added": 1,
       "deleted": 1
+     },
+     "by_role": {
+      "Human": {
+       "commits": 2,
+       "files": 3,
+       "added": 6,
+       "deleted": 2
+      },
+      "Generated": {
+       "commits": 1,
+       "files": 1,
+       "added": 1,
+       "deleted": 1
+      }
      }
     },
     "unit": "lines",
     "n": 2,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The sum of the numstat of each commit: a line that two commits change counts two times. files counts the paths. generated counts the paths that .gitattributes marks linguist-generated.",
     "status": "ok",
     "reason": ""
@@ -1299,7 +1327,7 @@
     "unit": "commits",
     "n": 3,
     "source": "git",
-    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
+    "query": "git log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s 57766f87953bc356d0c121bb2214714fd33519c2..5687bfd1e878476a5ebb8e4c136e6939754e11d9",
     "definition": "The paths that are not generated, most commits first, each under its name at the head. A commit at an old name of a renamed path counts for the path.",
     "status": "ok",
     "reason": ""

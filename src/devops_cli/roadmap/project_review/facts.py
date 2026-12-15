@@ -116,6 +116,55 @@ def _split(changes: Sequence[FileChange], generated: frozenset[str]) -> dict[str
     }
 
 
+def _author_role(author: str) -> str:
+    """Classify a commit author as its GitHub App role (`*[bot]`) or `Human`."""
+    cleaned = author.strip()
+    if cleaned.endswith("[bot]"):
+        return cleaned
+    return "Human"
+
+
+def _split_with_roles(found: Sequence[Commit], generated: frozenset[str]) -> dict[str, JsonValue]:
+    """All line churn, generated-path churn, and per-role (human + GitHub App) churn."""
+    all_changes = [change for commit in found for change in commit.changes]
+    base = _split(all_changes, generated)
+    role_added: Counter[str] = Counter()
+    role_deleted: Counter[str] = Counter()
+    role_commits: Counter[str] = Counter()
+    role_files: dict[str, set[str]] = {}
+    for commit in found:
+        role = _author_role(commit.author)
+        touched_role = False
+        touched_gen = False
+        for change in commit.changes:
+            bucket = "Generated" if change.path in generated else role
+            role_added[bucket] += change.added
+            role_deleted[bucket] += change.deleted
+            role_files.setdefault(bucket, set()).add(change.path)
+            if bucket == "Generated":
+                touched_gen = True
+            else:
+                touched_role = True
+        if touched_role:
+            role_commits[role] += 1
+        if touched_gen:
+            role_commits["Generated"] += 1
+    ordered_roles = sorted(
+        role_files,
+        key=lambda r: (-(role_added[r] + role_deleted[r]), r),
+    )
+    base["by_role"] = {
+        role: {
+            "commits": role_commits[role],
+            "files": len(role_files[role]),
+            "added": role_added[role],
+            "deleted": role_deleted[role],
+        }
+        for role in ordered_roles
+    }
+    return base
+
+
 def _release_kind(name: str) -> str:
     try:
         version = Version(name)
@@ -184,7 +233,7 @@ def collect_git_facts(
         facts.ok("git.commits", len(found), "commits", len(found), log_query),
         facts.ok("git.commit_types", dict(types.most_common()), "commits", len(found), log_query),
         facts.ok("git.net_change", _split(tree, generated), "lines", len(tree), query_text(diff)),
-        facts.ok("git.churn", _split(changes, generated), "lines", len(found), log_query),
+        facts.ok("git.churn", _split_with_roles(found, generated), "lines", len(found), log_query),
         facts.ok("git.releases", dict(sorted(kinds.items())), "tags", len(released), tag_query),
         facts.ok(
             "git.release_tags",

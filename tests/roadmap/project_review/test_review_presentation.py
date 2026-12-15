@@ -965,6 +965,32 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
             status=FactStatus.OK,
         ),
         Fact(
+            id="git.churn",
+            section="changes",
+            value={
+                "all": {"files": 25, "added": 900, "deleted": 250},
+                "generated": {"files": 2, "added": 100, "deleted": 20},
+                "by_role": {
+                    "Human": {"commits": 20, "files": 15, "added": 500, "deleted": 140},
+                    "devops-cli-service[bot]": {
+                        "commits": 12,
+                        "files": 8,
+                        "added": 220,
+                        "deleted": 60,
+                    },
+                    "renovate[bot]": {"commits": 10, "files": 4, "added": 80, "deleted": 30},
+                    "Generated": {"commits": 2, "files": 2, "added": 100, "deleted": 20},
+                },
+            },
+            unit="lines",
+            n=42,
+            source="git",
+            query="git log",
+            definition="Total code churn.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
             id="git.hotspots",
             section="changes",
             value=[
@@ -1324,7 +1350,13 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
         re.S,
     )
     assert payload_match is not None
-    chart_ids = {spec["id"] for spec in json.loads(payload_match.group(1))}
+    chart_specs = json.loads(payload_match.group(1))
+    chart_ids = {spec["id"] for spec in chart_specs}
+    churn_chart = next(spec for spec in chart_specs if spec["id"] == "chart-codebase-churn")
+    assert any("devops-cli-service[bot]" in lbl for lbl in churn_chart["labels"])
+    assert any("renovate[bot]" in lbl for lbl in churn_chart["labels"])
+    assert any("Human" in lbl for lbl in churn_chart["labels"])
+    assert any("Generated" in lbl for lbl in churn_chart["labels"])
     assert {
         "chart-sre-incident-budgets",
         "chart-sre-incident-alerts",

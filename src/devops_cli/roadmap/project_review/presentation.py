@@ -1229,7 +1229,60 @@ def _priority_color(label: str) -> str:
     return "neutral"
 
 
+def _role_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
+    churn_fact = facts.get("git.churn")
+    if (
+        churn_fact is None
+        or churn_fact.status is not FactStatus.OK
+        or not isinstance(churn_fact.value, Mapping)
+    ):
+        return None
+    by_role = churn_fact.value.get("by_role")
+    if not isinstance(by_role, Mapping):
+        return None
+    role_rows = [
+        (str(role), entry)
+        for role, entry in by_role.items()
+        if isinstance(entry, Mapping)
+        and (_as_int(entry.get("added")) or _as_int(entry.get("deleted")))
+    ]
+    if not role_rows:
+        return None
+    return {
+        "id": "chart-codebase-churn",
+        "kind": "horizontal-bar",
+        "title": "Codebase line changes by contributor role and generated paths",
+        "caption": (
+            "Lines added and deleted broken down by human authors, GitHub App roles, "
+            "and generated paths."
+        ),
+        "unit": "lines",
+        "valueTitle": "Lines",
+        "labels": [
+            f"{role} ({_as_int(entry.get('commits')):,} commits)"
+            if _as_int(entry.get("commits")) > 0
+            else role
+            for role, entry in role_rows
+        ],
+        "datasets": [
+            {
+                "label": "Lines added",
+                "data": [_as_int(entry.get("added")) for _, entry in role_rows],
+                "color": "ok",
+            },
+            {
+                "label": "Lines deleted",
+                "data": [_as_int(entry.get("deleted")) for _, entry in role_rows],
+                "color": "fail",
+            },
+        ],
+    }
+
+
 def _codebase_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
+    if (role_chart := _role_churn_chart(facts)) is not None:
+        return role_chart
+
     net_fact = facts.get("git.net_change")
     if (
         net_fact is None
