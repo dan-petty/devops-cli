@@ -1048,6 +1048,63 @@ def test_a_reply_with_more_calls_than_are_left_stops_the_run_and_names_the_limit
     )
 
 
+def test_a_parallel_tool_batch_over_the_call_limit_gets_a_tool_less_wrap_up_turn(
+    git_repo: Path,
+) -> None:
+    """When remaining calls still offer tools and the model emits a larger parallel batch, the run
+    drops the unexecuted batch and asks once without tools so the model can return its answer."""
+    trace = RunTrace()
+    five = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(5)
+        ]
+    )
+    six = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(6)
+        ]
+    )
+    script = Script(five, six, without_tools=_SETTLED)
+
+    result = _run(git_repo, script, limits=_limits(tool_calls=10), trace=trace)
+
+    assert (
+        result,
+        trace.limit,
+        len(trace.tool_calls),
+        len(trace.tool_answers),
+        [len(offered) for offered in script.tools_offered],
+    ) == (_SETTLED, RunLimit.CALLS, 5, 5, [3, 3, 0])
+
+
+def test_a_parallel_tool_batch_that_ignores_wrap_up_still_stops_at_tool_calls_limit(
+    git_repo: Path,
+) -> None:
+    """When the model still calls tools during the tool-less wrap-up turn, the run keeps the
+    original `UsageLimitExceeded` stop and its `calls` limit."""
+    trace = RunTrace()
+    five = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(5)
+        ]
+    )
+    six = ModelResponse(
+        parts=[
+            ToolCallPart(tool_name="read_file", args={"path": "src/sample.py"}) for _ in range(6)
+        ]
+    )
+    script = Script(five, six)
+
+    stopped = _run(git_repo, script, limits=_limits(tool_calls=10), trace=trace)
+
+    assert (
+        stopped.reason,
+        "tool_calls_limit" in stopped.message,
+        trace.limit,
+        len(trace.tool_calls),
+    ) == ("UsageLimitExceeded", True, RunLimit.CALLS, 11)
+
+
 def test_the_request_after_the_third_call_offers_no_tool_when_six_calls_are_allowed(
     git_repo: Path,
 ) -> None:

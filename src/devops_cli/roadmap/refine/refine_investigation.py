@@ -65,6 +65,7 @@ from pydantic_ai.usage import UsageLimits
 from typer._click.exceptions import UsageError
 
 from devops_cli.ai.client.factory import build_agent
+from devops_cli.ai.client.models import AIClientError
 from devops_cli.ai.client.structured import StructuredReply
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.web_search import web_search
@@ -667,6 +668,169 @@ def _toolset_names(toolsets: Sequence[Any] | None) -> set[str]:
 
 
 _TOOL_NAME_IN_ERROR: Final[re.Pattern[str]] = re.compile(r"^Tool '([^']+)' exceeded max retries")
+_TOOL_CALL_WRAP_UP_PROMPT: Final[str] = (
+    "The tool call budget is spent. Do not call any tool. Return the final answer now."
+)
+
+
+def _is_tool_calls_limit(stopped: UsageLimitExceeded) -> bool:
+    """Whether `stopped` is a direct `tool_calls_limit` overshoot (not a spend cap or other limit)."""
+    if type(stopped) is not UsageLimitExceeded:
+        return False
+    text = getattr(stopped, "message", "") or str(stopped)
+    return "tool_calls_limit" in text
+
+
+def _trim_aborted_turn(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """Drop the unexecuted tool-call reply and its interrupted request from `messages`."""
+    trimmed = list(messages)
+    if (
+        trimmed
+        and isinstance(trimmed[-1], ModelRequest)
+        and getattr(trimmed[-1], "state", None) == "interrupted"
+    ):
+        trimmed.pop()
+    if trimmed and isinstance(trimmed[-1], ModelResponse):
+        trimmed.pop()
+    return trimmed
+
+
+def _finish_trace(
+    active_trace: RunTrace | None,
+    recorded_messages: Sequence[ModelMessage],
+    *,
+    all_tools: Collection[str],
+    offered: Sequence[tuple[str, ...]],
+    limits_hit: Sequence[RunLimit],
+    emit_metrics: bool,
+    row: str | None,
+    toolset: str | None,
+    finished: bool,
+) -> None:
+    """Absorb messages into `active_trace` and emit tool metrics when enabled."""
+    if active_trace is None:
+        return
+    recorded = completed_messages(recorded_messages, finished=finished)
+    active_trace.absorb(
+        recorded,
+        tools=all_tools,
+        offered=offered,
+        limit=limits_hit[0] if limits_hit else None,
+    )
+    if emit_metrics and row is not None:
+        end_run(active_trace, row=row, toolset=toolset or row, finished=finished)
+
+
+def _call_index_of(messages: Sequence[ModelMessage], include_call_index: bool) -> int | None:
+    """Return the 1-based model call index of a failed request when `include_call_index` is set."""
+    if not include_call_index:
+        return None
+    clean = completed_messages(messages, finished=False)
+    return sum(isinstance(msg, ModelResponse) for msg in clean) + 1
+
+
+def _try_tool_less_wrap_up[T: StructuredReply](
+    agent: Any,
+    stopped: UsageLimitExceeded | UnexpectedModelBehavior,
+    messages: Sequence[ModelMessage],
+    *,
+    limits: UsageLimits,
+    prior_responses: int,
+    offered: list[tuple[str, ...]],
+    limits_hit: list[RunLimit],
+    include_call_index: bool,
+) -> tuple[
+    T | None,
+    UsageLimitExceeded | UnexpectedModelBehavior | None,
+    list[ModelMessage] | None,
+    AIClientError | None,
+]:
+    """Give the model one tool-less wrap-up turn after a parallel `tool_calls_limit` overshoot.
+
+    Returns `(output, replacement_stop, recorded_messages, api_error)`. When all four are None, the
+    caller keeps the original `stopped` outcome and `messages`.
+    """
+    if not (isinstance(stopped, UsageLimitExceeded) and _is_tool_calls_limit(stopped)):
+        return None, None, None, None
+    wrap_limits = _wrap_up_limits(limits, messages, prior_responses)
+    trimmed = _trim_aborted_turn(messages) if wrap_limits is not None else []
+    if wrap_limits is None or not trimmed:
+        return None, None, None, None
+    if not limits_hit:
+        limits_hit.append(RunLimit.CALLS)
+    offered_before_wrap = len(offered)
+    with capture_run_messages() as wrap_messages:
+        try:
+            wrap_result = agent.run_sync(
+                _TOOL_CALL_WRAP_UP_PROMPT,
+                message_history=trimmed,
+                usage_limits=wrap_limits,
+                event_stream_handler=drain_events,
+            )
+        except (UsageLimitExceeded, UnexpectedModelBehavior) as wrap_stopped:
+            if isinstance(wrap_stopped, UsageLimitExceeded) and not _is_tool_calls_limit(
+                wrap_stopped
+            ):
+                return None, wrap_stopped, list(wrap_messages), None
+            del offered[offered_before_wrap:]
+            return None, None, None, None
+        except ModelAPIError as exc:
+            recorded = list(wrap_messages)
+            return (
+                None,
+                None,
+                recorded,
+                model_call_error(
+                    exc,
+                    "The investigation's",
+                    call_index=_call_index_of(recorded, include_call_index),
+                ),
+            )
+        return cast(T, wrap_result.output), None, list(wrap_messages), None
+
+
+def _wrap_up_limits(
+    limits: UsageLimits,
+    messages: Sequence[ModelMessage],
+    prior_responses: int,
+) -> UsageLimits | None:
+    """Remaining budget for one final tool-less wrap-up turn, or None when no request remains."""
+    if not limits.tool_calls_limit:
+        return None
+    run_responses = [m for m in messages if isinstance(m, ModelResponse)][prior_responses:]
+    remaining_requests: int | None = None
+    if limits.request_limit is not None:
+        remaining_requests = limits.request_limit - len(run_responses)
+        if remaining_requests < 1:
+            return None
+    remaining_output: int | None = None
+    if limits.output_tokens_limit is not None:
+        remaining_output = limits.output_tokens_limit - sum(
+            m.usage.output_tokens for m in run_responses
+        )
+        if remaining_output < 1:
+            return None
+    remaining_input: int | None = None
+    if limits.input_tokens_limit is not None:
+        remaining_input = limits.input_tokens_limit - sum(
+            m.usage.input_tokens for m in run_responses
+        )
+        if remaining_input < 1:
+            return None
+    remaining_total: int | None = None
+    if limits.total_tokens_limit is not None:
+        remaining_total = limits.total_tokens_limit - sum(
+            m.usage.total_tokens for m in run_responses
+        )
+        if remaining_total < 1:
+            return None
+    return UsageLimits(
+        request_limit=remaining_requests,
+        tool_calls_limit=0,
+        input_tokens_limit=remaining_input,
+        output_tokens_limit=remaining_output,
+        total_tokens_limit=remaining_total,
+    )
 
 
 def _output_mode(agent: Any, output_type: Any) -> str:
@@ -897,6 +1061,9 @@ def investigate[T: StructuredReply](
     if emit_metrics and row is not None:
         start_run(all_tools, row=row, toolset=toolset or row)
     finished = False
+    prior_responses = sum(isinstance(m, ModelResponse) for m in (message_history or ()))
+    recorded_messages: list[ModelMessage] = []
+    error: AIClientError | None = None
     with capture_run_messages() as messages:
         try:
             result = agent.run_sync(
@@ -906,45 +1073,62 @@ def investigate[T: StructuredReply](
                 event_stream_handler=drain_events,
             )
             finished = True
+            recorded_messages = list(messages)
         except (UsageLimitExceeded, UnexpectedModelBehavior) as stopped:
             finished = True
-            return _stopped_outcome(
+            recorded_messages = list(messages)
+            wrap_output, wrap_stop, wrap_msgs, wrap_error = _try_tool_less_wrap_up(
+                agent,
                 stopped,
                 messages,
-                all_tools,
-                limits_hit,
+                limits=limits,
+                prior_responses=prior_responses,
                 offered=offered,
-                tool_retries=CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
-                output_retries=output_retries_used,
-                output_mode=output_mode,
-                trace=active_trace,
+                limits_hit=limits_hit,
+                include_call_index=include_call_index,
             )
+            if wrap_msgs is not None:
+                recorded_messages = wrap_msgs
+            if wrap_output is not None:
+                return wrap_output
+            if wrap_error is not None:
+                finished = False
+                error = wrap_error
+            else:
+                return _stopped_outcome(
+                    wrap_stop or stopped,
+                    recorded_messages,
+                    all_tools,
+                    limits_hit,
+                    offered=offered,
+                    tool_retries=CONST_ROADMAP_REFINE_INVESTIGATION_RETRIES,
+                    output_retries=output_retries_used,
+                    output_mode=output_mode,
+                    trace=active_trace,
+                )
         except ModelAPIError as exc:
             # Raised outside this handler, so a logged traceback holds no reply text.
-            call_index = None
-            if include_call_index:
-                clean = completed_messages(messages, finished=False)
-                call_index = sum(isinstance(msg, ModelResponse) for msg in clean) + 1
-            error = model_call_error(exc, "The investigation's", call_index=call_index)
+            recorded_messages = list(messages)
+            error = model_call_error(
+                exc,
+                "The investigation's",
+                call_index=_call_index_of(recorded_messages, include_call_index),
+            )
         else:
             return cast(T, result.output)
         finally:
-            if active_trace is not None:
-                recorded = completed_messages(messages, finished=finished)
-                all_tools = tool_names | _toolset_names(toolsets)
-                active_trace.absorb(
-                    recorded,
-                    tools=all_tools,
-                    offered=offered,
-                    limit=limits_hit[0] if limits_hit else None,
-                )
-                if emit_metrics and row is not None:
-                    end_run(
-                        active_trace,
-                        row=row,
-                        toolset=toolset or row,
-                        finished=finished,
-                    )
+            _finish_trace(
+                active_trace,
+                recorded_messages,
+                all_tools=all_tools,
+                offered=offered,
+                limits_hit=limits_hit,
+                emit_metrics=emit_metrics,
+                row=row,
+                toolset=toolset,
+                finished=finished,
+            )
+    assert error is not None
     raise error
 
 

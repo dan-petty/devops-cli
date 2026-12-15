@@ -14,6 +14,7 @@ from typing import NamedTuple
 import pytest
 
 from devops_cli.ai.client.models import (
+    AgentLimitReachedError,
     AIClientError,
     AIKeySpendLimitError,
     StructuredOutputValidationError,
@@ -608,6 +609,10 @@ class _CustomGitError(GitOperationError):
         (RoadmapItemChangedError("the item changed"), FailureClass.HEAD_MOVED),
         (StructuredOutputValidationError("no schema fits"), FailureClass.PARSER),
         (AIKeySpendLimitError("the key is spent"), FailureClass("spend_limit")),
+        (
+            AgentLimitReachedError("budget spent", limit="tool_calls_limit"),
+            FailureClass.LIMIT_REACHED,
+        ),
         (AIClientError("the provider is down"), FailureClass.PROVIDER),
         (RoadmapStageError("a plan broke a rule"), FailureClass.PLAN_DEFECT),
         (GitHubOperationError("the write failed"), FailureClass.CI_INFRA),
@@ -666,6 +671,7 @@ def test_retry_after_gives_each_class_its_wait() -> None:
         FailureClass.PLAN_DEFECT: 1,
         FailureClass.CI_INFRA: 1,
         FailureClass.HEAD_MOVED: 0,
+        FailureClass.LIMIT_REACHED: 1,
         FailureClass("spend_limit"): 1,
     }
     if hasattr(FailureClass, "PLAN_UNREADABLE"):
