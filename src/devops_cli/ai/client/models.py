@@ -79,11 +79,18 @@ class AIClientError(LLMInferenceError, RuntimeError):
     """
 
     def __init__(
-        self, message: str, *, status: int | None = None, timed_out: bool = False, **kwargs: Any
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        timed_out: bool = False,
+        step: str | None = None,
+        **kwargs: Any,
     ) -> None:
         super().__init__(message, **kwargs)
         self.status = status
         self.timed_out = timed_out
+        self.step = step
 
     @property
     def reason(self) -> str:
@@ -116,6 +123,23 @@ class ReplyRejectedError(AIClientError):
 
 class StreamCutError(AIClientError):
     """Raised when a provider stream closes before its final frame."""
+
+
+class AgentLimitReachedError(AIClientError):
+    """Raised when an agent run stops because it spent its usage or context budget."""
+
+    error_code = "AGENT_LIMIT_REACHED"
+
+    def __init__(self, message: str, *, limit: str = "", **kwargs: Any) -> None:
+        super().__init__(message, **kwargs)
+        self.limit = limit
+
+    @property
+    def reason(self) -> str:
+        """The error code and the limit name when known; never quotes the message."""
+        if self.limit:
+            return f"{self.error_code}, {self.limit}"
+        return self.error_code
 
 
 class StructuredOutputValidationError(AIClientError):

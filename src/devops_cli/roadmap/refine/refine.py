@@ -769,6 +769,7 @@ class RefineFailure:
     item_caused: bool = False
     placeholder: bool = False
     tool_calls: tuple[tuple[int, tuple[tuple[str, int], ...]], ...] = ()
+    step: StepName = StepName.INVESTIGATE
 
     @classmethod
     def of(cls, item: Item, exc: AIClientError) -> RefineFailure:
@@ -777,14 +778,21 @@ class RefineFailure:
         placeholder = isinstance(exc, StructuredOutputValidationError) and exc.error_types == (
             PLACEHOLDER_ERROR_TYPE,
         )
+        step = (
+            StepName(exc.step)
+            if exc.step is not None and exc.step in StepName._value2member_map_
+            else StepName.INVESTIGATE
+        )
         return cls(
             item=item,
             error=type(exc).__name__,
             failure_class=failure_class_of(exc),
             violations=violations,
-            item_caused=not placeholder
+            item_caused=step is not StepName.JUDGE
+            and not placeholder
             and isinstance(exc, StructuredOutputValidationError | ReplyRejectedError),
             placeholder=placeholder,
+            step=step,
         )
 
 
@@ -6964,7 +6972,7 @@ def _failed_marks(failure: RefineFailure) -> JobRecord:
     time, the step and the class, which sets the wait (#4061)."""
     return {
         RefineRecordKey.FAILED_AT: datetime.now(UTC).isoformat(),
-        RefineRecordKey.FAILED_STEP: StepName.INVESTIGATE.value,
+        RefineRecordKey.FAILED_STEP: failure.step.value,
         RefineRecordKey.FAILED_CLASS: failure.failure_class.value,
     }
 
