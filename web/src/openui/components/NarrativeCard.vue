@@ -8,17 +8,15 @@ const p = defineProps(componentRenderProps);
 <template>
   <div class="card mb-3">
     <div class="card-body p-4">
-      <div v-if="p.props.title || p.props.source" class="mb-2 flex flex-wrap items-center gap-2">
+      <div
+        v-if="p.props.title || p.props.source === 'model'"
+        class="mb-2 flex flex-wrap items-center gap-2"
+      >
         <h3 v-if="p.props.title" class="m-0 text-sm font-bold text-emphasis">
           {{ p.props.title }}
         </h3>
-        <span
-          v-if="p.props.source"
-          :class="
-            p.props.source === 'model' ? 'badge badge-subtle-primary' : 'badge badge-subtle-secondary'
-          "
-        >
-          {{ p.props.source === "model" && p.props.modelName ? `model (${p.props.modelName})` : p.props.source }}
+        <span v-if="p.props.source === 'model'" class="badge badge-subtle-primary">
+          {{ p.props.modelName || "AI summary" }}
         </span>
       </div>
       <p class="m-0 text-sm font-normal leading-relaxed text-default">{{ p.props.text }}</p>

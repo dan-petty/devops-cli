@@ -728,7 +728,10 @@ def render_review_page(
         concise_incident = sre_ctx.get("incident_summary", "")
         for para in data.narrative.paragraphs:
             text = para.text.strip()
-            if para.source == "fallback" and text.startswith(f"{win_prefix}facts:"):
+            if para.source == "fallback" and (
+                text.startswith(f"{win_prefix}facts:")
+                or (para.kind == "functional_change" and "0 functional change entries" in text)
+            ):
                 continue
             if para.kind == "incident" and para.source == "fallback" and concise_incident:
                 text = concise_incident

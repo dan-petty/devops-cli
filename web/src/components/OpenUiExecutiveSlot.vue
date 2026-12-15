@@ -25,11 +25,16 @@ const effectiveSpecs = computed<string[]>(() => {
     return [props.openuiLang];
   }
   if (props.narratives && props.narratives.length > 0) {
+    const kindTitles: Record<string, string> = {
+      incident: "Reliability summary",
+      functional_change: "Functional changes",
+      lead: "Overview",
+    };
     return props.narratives
       .filter((item) => item && item.text && item.text.trim())
       .map((item) => {
         const rawKind = item.kind.replace(/_/g, " ");
-        const title = rawKind.charAt(0).toUpperCase() + rawKind.slice(1);
+        const title = kindTitles[item.kind] || rawKind.charAt(0).toUpperCase() + rawKind.slice(1);
         const modelArg = item.model_name ? quote(item.model_name) : "null";
         return `root = NarrativeCard(${quote(title)}, ${quote(item.source || "summary")}, ${modelArg}, ${quote(item.text)})`;
       });
