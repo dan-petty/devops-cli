@@ -927,6 +927,7 @@ def test_repos_sync_reports_failures_and_exits_nonzero(tmp_path: Path, git_fake:
     )
     git_fake.answer(["git", "-C", str(repo2), "fetch"], ProcessAnswer())
     git_fake.answer(["git", "-C", str(repo2), "branch"], ProcessAnswer(stdout="main\n"))
+    git_fake.answer(["git", "-C", str(repo2), "for-each-ref"], ProcessAnswer())
     git_fake.answer(["git", "-C", str(repo2), "config"], ProcessAnswer(stdout="origin\n"))
     git_fake.answer(["git", "-C", str(repo2), "pull"], ProcessAnswer())
 
@@ -1202,6 +1203,7 @@ def _answer_tracking_repo(git_fake: GitFake, repo_dir: Path) -> None:
     git_fake.answer(
         ["git", "-C", str(repo_dir), "branch", "--show-current"], ProcessAnswer(stdout="main\n")
     )
+    git_fake.answer(["git", "-C", str(repo_dir), "for-each-ref"], ProcessAnswer())
     git_fake.answer(
         ["git", "-C", str(repo_dir), "config", "--get", "branch.main.remote"],
         ProcessAnswer(stdout="origin\n"),
@@ -1490,3 +1492,127 @@ def test_repos_clone_org_runs_the_requests_of_its_plan(
     )
     clone_line = clone_line.replace(f"'{repos_dir / 'example-org' / '<repo>'}'", str(dest))
     assert _external_calls(git_fake) == [clone_line, lines[4]]
+
+
+def test_repos_sync_skips_pull_when_remote_branch_is_gone(
+    tmp_path: Path, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When a clone is on a branch whose upstream ref was deleted on origin, `devops repos sync`
+    exits 0, names the clone and branch as on a branch whose remote is gone, and leaves the
+    checked-out branch and working tree untouched (#9985)."""
+    import subprocess
+
+    bare = tmp_path / "origin.git"
+    repos_dir = tmp_path / "repos"
+    clone = repos_dir / "org" / "demo"
+    clone.parent.mkdir(parents=True)
+
+    def _run_git(cwd: Path, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return proc.stdout.strip()
+
+    _run_git(tmp_path, "init", "--bare", str(bare))
+    _run_git(tmp_path, "clone", str(bare), str(clone))
+    _run_git(clone, "config", "user.email", "test@example.com")
+    _run_git(clone, "config", "user.name", "Test User")
+    (clone / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _run_git(clone, "add", "README.md")
+    _run_git(clone, "commit", "-m", "initial")
+    _run_git(clone, "push", "-u", "origin", "HEAD")
+
+    _run_git(clone, "checkout", "-b", "feat/merged-pr")
+    (clone / "feature.txt").write_text("done\n", encoding="utf-8")
+    _run_git(clone, "add", "feature.txt")
+    _run_git(clone, "commit", "-m", "feature")
+    _run_git(clone, "push", "-u", "origin", "feat/merged-pr")
+    _run_git(clone, "push", "origin", "--delete", "feat/merged-pr")
+
+    dirty = clone / "wip.txt"
+    dirty.write_text("keep me\n", encoding="utf-8")
+
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+    result = runner.invoke(app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea"])
+
+    assert result.exit_code == 0, result.output
+    assert "org/demo" in result.output
+    assert "feat/merged-pr" in result.output
+    assert "on a branch whose remote is gone" in result.output
+    assert _run_git(clone, "branch", "--show-current") == "feat/merged-pr"
+    assert dirty.read_text(encoding="utf-8") == "keep me\n"
+
+
+def test_gone_upstream_branch_returns_none_when_for_each_ref_fails(
+    tmp_path: Path, git_fake: GitFake
+) -> None:
+    """`gone_upstream_branch` returns None when `git for-each-ref` exits non-zero (#9985)."""
+    from devops_cli.git.operations import gone_upstream_branch
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    git_fake.answer(
+        ["git", "-C", str(repo_dir), "branch", "--show-current"],
+        ProcessAnswer(stdout="main\n"),
+    )
+    git_fake.answer(
+        [
+            "git",
+            "-C",
+            str(repo_dir),
+            "for-each-ref",
+            "--format=%(upstream:track)",
+            "refs/heads/main",
+        ],
+        ProcessAnswer(returncode=128),
+    )
+
+    assert gone_upstream_branch(repo_dir) is None
+
+
+def test_repos_sync_reports_pull_error_when_branch_remote_exists(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When `pull_tracking` fails on a branch whose upstream is not gone, sync reports the error
+    and exits non-zero (#9985)."""
+    repos_dir = tmp_path / "repos"
+    clone = repos_dir / "org" / "demo"
+    clone.mkdir(parents=True)
+    (clone / ".git").mkdir()
+
+    git_fake.answer(["git", "-C", str(clone), "remote"], ProcessAnswer(stdout="origin\n"))
+    git_fake.answer(["git", "-C", str(clone), "fetch", "--prune", "origin"], ProcessAnswer())
+    git_fake.answer(
+        ["git", "-C", str(clone), "branch", "--show-current"],
+        ProcessAnswer(stdout="main\n"),
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone), "for-each-ref", "--format=%(upstream:track)", "refs/heads/main"],
+        ProcessAnswer(stdout="\n"),
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone), "config", "--get", "branch.main.remote"],
+        ProcessAnswer(stdout="origin\n"),
+    )
+    git_fake.answer(
+        ["git", "-C", str(clone), "pull", "origin", "main"],
+        ProcessAnswer(returncode=1, stderr="fatal: Not possible to fast-forward\n"),
+    )
+
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+    result = runner.invoke(app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea"])
+
+    assert result.exit_code == 1
+    assert "org/demo" in result.output
