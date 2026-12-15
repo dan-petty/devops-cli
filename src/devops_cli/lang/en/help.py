@@ -730,6 +730,9 @@ class ReposCommandHelp:
     worktrees_confirm: str = (
         "Remove the worktrees. Without it, prune only lists what it would remove."
     )
+    worktrees_scratch_max_age: str = (
+        "Remove `.data/agent/scratch` entries older than this duration (e.g. 7d, 14d, 24h)."
+    )
     worktrees_json: str = "Emit output as JSON."
     worktrees_repo_dir: str = "Repository root directory."
     worktrees_add_issue: str = "The number of the issue that the worktree is for."

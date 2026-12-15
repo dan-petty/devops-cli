@@ -225,6 +225,11 @@ class WorktreeRepoState:
             wt_info["head"] = hashlib.sha1(seed, usedforsecurity=False).hexdigest()
         return ProcessAnswer(returncode=0)
 
+    def _handle_merge_base(self, sub_argv: list[str]) -> ProcessAnswer:
+        origin_main = self.remotes.get("refs/remotes/origin/main")
+        tip = sub_argv[2] if len(sub_argv) > 2 and sub_argv[1] == "--is-ancestor" else ""
+        return ProcessAnswer(returncode=0 if (origin_main and tip == origin_main) else 1)
+
     def _handle_call(self, call: ProcessCall) -> ProcessAnswer:
         argv = call.argv
         repo_dir = self.repo_dir
@@ -234,27 +239,23 @@ class WorktreeRepoState:
             sub_argv = sub_argv[2:]
 
         cmd = sub_argv[0] if sub_argv else ""
-        if cmd == "remote":
-            return self._handle_remote(sub_argv)
-        if cmd == "rev-parse":
-            return self._handle_rev_parse(sub_argv, repo_dir)
-        if cmd == "rev-list":
-            return self._handle_rev_list(sub_argv)
-        if cmd == "status":
-            return self._handle_status(repo_dir)
-        if cmd == "ls-files":
-            # The worktrees of this fake hold no ignored file, so each listing is empty.
-            return self._refusal(repo_dir) or ProcessAnswer(stdout="")
-        if cmd == "worktree":
-            return self._handle_worktree(sub_argv)
-        if cmd == "commit":
-            return self._handle_commit(repo_dir)
         if cmd == "update-ref":
             ref = sub_argv[1] if len(sub_argv) > 1 else ""
             val = sub_argv[2] if len(sub_argv) > 2 else ""
             self.remotes[ref] = val
             return ProcessAnswer(returncode=0)
-        return ProcessAnswer(returncode=0)
+        dispatch: dict[str, Callable[[], ProcessAnswer]] = {
+            "remote": lambda: self._handle_remote(sub_argv),
+            "rev-parse": lambda: self._handle_rev_parse(sub_argv, repo_dir),
+            "rev-list": lambda: self._handle_rev_list(sub_argv),
+            "status": lambda: self._handle_status(repo_dir),
+            "ls-files": lambda: self._refusal(repo_dir) or ProcessAnswer(stdout=""),
+            "worktree": lambda: self._handle_worktree(sub_argv),
+            "commit": lambda: self._handle_commit(repo_dir),
+            "merge-base": lambda: self._handle_merge_base(sub_argv),
+        }
+        handler = dispatch.get(cmd)
+        return handler() if handler is not None else ProcessAnswer(returncode=0)
 
 
 @pytest.fixture

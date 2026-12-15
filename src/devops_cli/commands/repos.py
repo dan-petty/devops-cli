@@ -911,6 +911,10 @@ def worktrees_add(
         bool,
         typer.Option("--dry-run", "-n", help=HELP.options.dry_run),
     ] = False,
+    scratch_max_age: Annotated[
+        str | None,
+        typer.Option("--scratch-max-age", help=HELP.repos.worktrees_scratch_max_age),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
@@ -999,6 +1003,10 @@ def worktrees_prune(
         bool,
         typer.Option("--dry-run", "-n", help=HELP.options.dry_run),
     ] = False,
+    scratch_max_age: Annotated[
+        str | None,
+        typer.Option("--scratch-max-age", help=HELP.repos.worktrees_scratch_max_age),
+    ] = None,
     output_format: Annotated[
         SerializationFormat,
         typer.Option("--format", help=HELP.options.format_type, case_sensitive=False),
@@ -1019,20 +1027,44 @@ def worktrees_prune(
     request. --force removes every worktree but the main worktree and the worktree that
     holds the current directory, whatever its state or folder.
     """
+    from devops_cli.config.defaults import DEFAULT_CLEAN_WORKSPACE_DAYS
+    from devops_cli.git.agent_scratch import (
+        merge_scratch_into_report,
+        parse_scratch_max_age,
+        prune_scratch,
+    )
+
     is_plan = dry_run or is_dry_run()
     if is_plan and confirm:
         print_error(MESSAGES.repos.worktrees_dry_run_confirm)
         raise typer.Exit(1)
+    age_label = scratch_max_age or f"{DEFAULT_CLEAN_WORKSPACE_DAYS}d"
+    max_age_seconds = parse_scratch_max_age(age_label)
     root = (repo_dir or find_repo_root()).resolve()
     entries = inventory_worktrees(root)
     origin = get_repo_origin_name(root)
     folder = managed_folder(root).resolve()
     if is_plan:
         report = plan_prune(entries, repo=origin, managed_root=folder, force=force)
+        scratch_items = prune_scratch(
+            root,
+            max_age_seconds=max_age_seconds,
+            age_label=age_label,
+            agent_root=folder.parent,
+            confirm=False,
+        )
     else:
         report = prune_worktrees(
             root, entries, repo=origin, managed_root=folder, force=force, confirm=confirm
         )
+        scratch_items = prune_scratch(
+            root,
+            max_age_seconds=max_age_seconds,
+            age_label=age_label,
+            agent_root=folder.parent,
+            confirm=confirm,
+        )
+    report = merge_scratch_into_report(report, scratch_items)
 
     resolved = resolve_format(output_format, json_output=json_output)
     if resolved != CONST_OUTPUT_FORMAT_TABLE:
