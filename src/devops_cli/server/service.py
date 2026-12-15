@@ -18,7 +18,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -1099,36 +1099,66 @@ class ServiceManager:
                 )
             await self.sleep_func(CONST_SERVICE_JOB_PROBE_SECONDS)
 
+    async def _read_state_for_rows(self, lease: LeaseHolder, keeper: asyncio.Task[None]) -> bool:
+        """Read row state while renewing `lease`, retrying unexpected errors at `lease.timing.retry` (#9602)."""
+        while not keeper.done() and not self._stop_event.is_set():
+            try:
+                # The read removes the clone of each retired lane. On the volume of a cluster, which
+                # is NFS, that is one call for each file, and it takes tens of seconds: on the loop it
+                # would fail the probes and the kubelet would restart the pod (#9422).
+                await asyncio.to_thread(self._read_state)
+                return not keeper.done()
+            except DevOpsCLIError as error:
+                logger.error(
+                    MESSAGES.serve.rows_start_failed.format(
+                        lease=lease.name, kind=type(error).__name__, error=error
+                    ),
+                    exc_info=True,
+                )
+                return False
+            except Exception as error:
+                logger.error(
+                    MESSAGES.serve.rows_read_failed.format(
+                        lease=lease.name,
+                        kind=type(error).__name__,
+                        error=error,
+                        seconds=f"{lease.timing.retry:g}",
+                    ),
+                    exc_info=True,
+                )
+            await self.sleep_func(lease.timing.retry)
+        return False
+
     async def _hold_rows(self, lease: LeaseHolder) -> None:
-        """Wait for the Lease, start the rows, and renew the Lease until the stop or a loss. The
-        task ends when the rows cannot start or the Lease is lost, and /healthz then reports
+        """Wait for the Lease, renew it while reading row state and retrying unexpected read
+        errors (#9602), start the rows, and renew the Lease until the stop or a loss. The task
+        ends when a DevOpsCLIError stops the read or the Lease is lost, and /healthz then reports
         unhealthy."""
         await lease.acquire()
         if self._stop_event.is_set():
             return
-        try:
-            # The read removes the clone of each retired lane. On the volume of a cluster, which
-            # is NFS, that is one call for each file, and it takes tens of seconds: on the loop it
-            # would fail the probes and the kubelet would restart the pod (#9422).
-            await asyncio.to_thread(self._read_state)
-        except DevOpsCLIError as error:
-            logger.error(
-                MESSAGES.serve.rows_start_failed.format(
-                    lease=lease.name, kind=type(error).__name__, error=error
-                ),
-                exc_info=True,
-            )
-            return
-        if self._stop_event.is_set():
-            return
-        self._start_rows()
-        await lease.keep()
-        logger.error(
-            MESSAGES.serve.rows_lease_lost.format(
-                lease=lease.name, seconds=f"{lease.timing.renew_deadline:g}"
-            )
+        keeper: asyncio.Task[None] = asyncio.create_task(
+            lease.keep(), name="service-rows-lease-keep"
         )
-        self._stop_rows()
+        lease_lost = False
+        try:
+            if await self._read_state_for_rows(lease, keeper) and not self._stop_event.is_set():
+                self._start_rows()
+                await keeper
+            lease_lost = keeper.done()
+        finally:
+            if not keeper.done():
+                keeper.cancel()
+                with suppress(asyncio.CancelledError):
+                    await keeper
+        if lease_lost:
+            await keeper
+            logger.error(
+                MESSAGES.serve.rows_lease_lost.format(
+                    lease=lease.name, seconds=f"{lease.timing.renew_deadline:g}"
+                )
+            )
+            self._stop_rows()
 
     def _stop_rows(self) -> None:
         """Stop the rows at once, after a loss of the Lease: no round starts, and each round in
@@ -1144,14 +1174,26 @@ class ServiceManager:
         if self.job_probe_task is not None:
             self.job_probe_task.cancel()
 
-    async def _tick_loop(self) -> None:
-        """Polling tick loop advancing time and scheduling periodic repository syncs."""
-        self._poll()
-        while not self._stop_event.is_set():
-            await self.sleep_func(self.poll_interval())
-            if self._stop_event.is_set():
-                break
+    def _poll_or_log(self) -> None:
+        """Run one poll tick and log any unexpected error with traceback instead of ending the loop (#9602)."""
+        try:
             self._poll()
+        except Exception as error:
+            logger.error(
+                MESSAGES.serve.poll_failed.format(
+                    seconds=f"{self.poll_interval():g}",
+                    kind=type(error).__name__,
+                    error=error,
+                ),
+                exc_info=True,
+            )
+
+    async def _tick_loop(self) -> None:
+        """Polling tick loop advancing time and scheduling periodic repository syncs.
+        Reads the stop event first and catches unexpected poll errors so the loop keeps running (#9602)."""
+        while not self._stop_event.is_set():
+            self._poll_or_log()
+            await self.sleep_func(self.poll_interval())
 
     def poll_interval(self) -> float:
         """Seconds to the next poll: the configured interval."""
