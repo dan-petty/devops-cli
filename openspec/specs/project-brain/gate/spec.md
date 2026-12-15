@@ -1,0 +1,84 @@
+# project-brain/gate Specification
+
+## Purpose
+
+Defines the offline privacy, secret, injection, and action gate (`src/devops_cli/roadmap/brain_gate.py`) and `devops brain gate` CLI command shared by every project-brain write across workstation, job, and curator origins.
+
+## Requirements
+
+### Requirement: The gate refuses a secret, an email address, the exact value of a secret of the calling process, and a high-entropy token
+For every origin, `gate_text` SHALL refuse text matching `find_secret` (`secret`), holding a non-empty `CREDENTIALS` environment variable value (`secret_value`), holding a non-hex/non-UUID run of at least 32 `[A-Za-z0-9_+/=-]` characters with Shannon entropy at least 4.5 bits/char (`entropy`), or holding an email address (`email`).
+
+#### Scenario: Universal refusals and safe boundaries
+- **WHEN** `gate_text` evaluates a pattern secret, a process credential value, a `secrets.token_urlsafe(32)` token, an email address, an empty credential variable, a 40-char hex SHA, and a UUID
+- **THEN** the first four refuse with `secret`, `secret_value`, `entropy`, and `email`, while the empty credential, hex SHA, and UUID pass
+
+### Requirement: The gate runs the prompt-injection scanner on every origin
+`gate_text` SHALL invoke `scan_injection_text` on every origin (`workstation`, `job`, and `curator`).
+
+#### Scenario: Scanner runs across origins
+- **WHEN** `gate_text` receives a prompt-injection phrase under `job`, `workstation`, and `curator`
+- **THEN** every origin detects the finding
+
+### Requirement: An injection finding refuses a job record and keeps any other entry out of every digest
+When `scan_injection_text` reports a finding, `gate_text` SHALL refuse `job` records with `injection` and SHALL set `injection=True` without refusing `workstation` or `curator` records.
+
+#### Scenario: Origin-specific injection handling
+- **WHEN** `gate_text` evaluates an injection phrase for `job` and for `workstation`
+- **THEN** `job` returns `refused="injection"` and `workstation` returns `refused=None` with `injection=True`
+
+### Requirement: Action text refuses a job record and keeps any other entry out of job digests
+A fenced shell block, a line starting with `$ `, `<!`, or a URL whose host is not in `roadmap.brain.url_hosts` SHALL refuse `job` records with `action` and SHALL set `action=True` on `workstation` and `curator` records.
+
+#### Scenario: Action forms and allowed URL host
+- **WHEN** `gate_text` evaluates each action form and a URL whose host is in `roadmap.brain.url_hosts`
+- **THEN** each action form refuses `job` and marks `workstation`, while the allowed URL passes without `action`
+
+### Requirement: A private host, a private gitleaks rule, a device path, a bypass address or a private source makes an entry private
+`gate_text` SHALL add `private_host`, `private_rule:<id>`, `local-network-name`, `device-path`, `bypass_ip`, and `private_source` to `private_rules` when matched, and SHALL NOT mark a plain repository name alone as private.
+
+#### Scenario: Private labels and repository name boundary
+- **WHEN** `gate_text` evaluates private host/rule/device/bypass inputs, `private_source=True`, and a text naming only `dan-petty/homelab`
+- **THEN** each private input sets its label and the repository name alone yields empty `private_rules`
+
+### Requirement: A public IP literal in job text makes the entry private
+For `job` origin only, `gate_text` SHALL add `public_ip` to `private_rules` for a global IP literal and SHALL NOT add it for RFC 5737 documentation addresses.
+
+#### Scenario: Global IP vs RFC 5737 address
+- **WHEN** `gate_text` evaluates `8.8.8.8` and `192.0.2.10` with origin `job`
+- **THEN** `8.8.8.8` adds `public_ip` and `192.0.2.10` does not
+
+### Requirement: The security class makes an entry private and keeps it out of public intake
+A `GHSA-` or `CVE-` identifier or the words `advisory`, `vulnerability`, `exploit`, or `bypass` SHALL set `security=True` and add `security` to `private_rules`.
+
+#### Scenario: Security terms trigger security class
+- **WHEN** `gate_text` evaluates text naming a `GHSA-` id or the word `advisory`
+- **THEN** the result has `security=True` and `"security"` in `private_rules`
+
+### Requirement: The gate loads its patterns from gitleaks TOML files and compiles each rule
+The gate SHALL package `.gitleaks.toml` as `devops_cli/data/gitleaks.toml` in the wheel, compile every rule and regex allowlist from public and private TOML files with Python `re`, and cache compiled private rules per file version.
+
+#### Scenario: Packaged wheel and compiled rules
+- **WHEN** `uv build --wheel` builds the distribution and tests load public and fixture private rules
+- **THEN** the wheel contains `devops_cli/data/gitleaks.toml` and every rule compiles and matches its positive example while excluding its allowlisted non-example
+
+### Requirement: A missing or empty private rule file blocks public promotion
+When `roadmap.brain.private_rules_path` is unset, missing, empty, or invalid, `gate_text` SHALL set `public_allowed=False` without refusing the write.
+
+#### Scenario: Missing or empty private rule file
+- **WHEN** `gate_text` runs with unset, missing, or empty `private_rules_path`
+- **THEN** `refused` is `None` and `public_allowed` is `False`
+
+### Requirement: A refusal names its rule and never the value
+The gate result, CLI output, and logs SHALL report only rule labels and marks and MUST NEVER include the matched secret value or input text.
+
+#### Scenario: Secret sample absent from result and logs
+- **WHEN** a secret triggers a refusal under `caplog`
+- **THEN** the result names `"secret"` and neither the result nor any log record holds the secret sample
+
+### Requirement: devops brain gate checks a text and makes no request
+`devops brain gate --stdin` SHALL open no socket connection, print labels and marks (plain or `--json`), exit 1 on a refusal, and exit 0 otherwise.
+
+#### Scenario: Zero-network CLI invocation
+- **WHEN** `devops brain gate --stdin` runs with `socket.socket.connect` patched to raise on clean and refused inputs
+- **THEN** no socket connects, clean input exits 0, and refused input exits 1

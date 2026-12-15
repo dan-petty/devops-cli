@@ -154,3 +154,60 @@ tests:
       - eval_time: 35m
         alertname: BrowserUnavailable
         exp_alerts: []
+
+  - name: A failed browser-release-check Job fires BrowserReleaseCheckFailing
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="browser-release-check-29000000"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrowserReleaseCheckFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              job_name: browser-release-check-29000000
+            exp_annotations:
+              summary: "Browser release check Job browser-release-check-29000000 failed"
+              description: "The scheduled browser release check failed, so the Playwright client of the Service and the browser server may have different major or minor releases. Read the Job log with kubectl -n devops logs job/browser-release-check-29000000, then run devops k8s browser-check. HTTP 428 means that the releases differ (k8s/README.md, Alerting)."
+
+  - name: A failed Job of another CronJob stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="repos-drift-29000000"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrowserReleaseCheckFailing
+        exp_alerts: []
+
+  - name: A browser-release-check Job with 0 failures stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="browser-release-check-29000000"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrowserReleaseCheckFailing
+        exp_alerts: []
+
+  - name: A failed browser-release-check Job clears after its series ends
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="devops", job_name="browser-release-check-29000000"}'
+        values: '1x10 _x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: BrowserReleaseCheckFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: devops
+              job_name: browser-release-check-29000000
+            exp_annotations:
+              summary: "Browser release check Job browser-release-check-29000000 failed"
+              description: "The scheduled browser release check failed, so the Playwright client of the Service and the browser server may have different major or minor releases. Read the Job log with kubectl -n devops logs job/browser-release-check-29000000, then run devops k8s browser-check. HTTP 428 means that the releases differ (k8s/README.md, Alerting)."
+      - eval_time: 15m
+        alertname: BrowserReleaseCheckFailing
+        exp_alerts: []

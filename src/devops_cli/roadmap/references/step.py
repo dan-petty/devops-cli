@@ -77,6 +77,7 @@ from devops_cli.exceptions.git import (
 )
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
+from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.inventory import (
     Inventory,
     direct_dependents,
@@ -491,27 +492,56 @@ def _candidates(
 # ── Verification ──────────────────────────────────────────────────────────────
 
 
+_COMMENT_PREFIXES = ("#", "//", "/*", "*", "--", "<!--", '"""', "'''")
+_IMPORT_PREFIXES = ("import ", "from ", "require(", "use ", "using ")
+
+
+def _is_code_line(raw_line: str) -> bool:
+    """Whether `raw_line` is executable implementation code rather than a blank, comment, or import (#10025)."""
+    stripped = raw_line.strip()
+    if not stripped:
+        return False
+    lowered = stripped.casefold()
+    return not lowered.startswith(_COMMENT_PREFIXES) and not lowered.startswith(_IMPORT_PREFIXES)
+
+
 def _lines_of(text: str, query: str) -> tuple[int, int]:
-    """The line range of the link into `text`: from the first line that holds the longest word of
-    `query`, or else any word of it, or else line 1, for the span of one link. A line ends at a
-    line feed only, as GitHub counts the lines of a file: `str.splitlines` also ends a line at a
-    form feed and at U+2028. A last line feed opens no line."""
-    lines = [line.casefold() for line in text.removesuffix("\n").split("\n")]
+    """The line range of the link into `text`: prefers the first non-comment, non-import code line
+    that holds the longest word of `query`, falling back to any matching line, or line 1 (#10025).
+    A line ends at a line feed only, as GitHub counts the lines of a file: `str.splitlines` also
+    ends a line at a form feed and at U+2028. A last line feed opens no line."""
+    raw_lines = text.removesuffix("\n").split("\n")
+    lines = [line.casefold() for line in raw_lines]
     words = sorted({word.casefold() for word in query.split()}, key=len, reverse=True)
-    matches = (
-        number for word in words for number, line in enumerate(lines, start=1) if word in line
+    code_matches = (
+        number
+        for word in words
+        for number, line in enumerate(lines, start=1)
+        if word in line and _is_code_line(raw_lines[number - 1])
     )
-    first = next(matches, 1)
+    first = next(code_matches, None)
+    if first is None:
+        any_matches = (
+            number for word in words for number, line in enumerate(lines, start=1) if word in line
+        )
+        first = next(any_matches, 1)
     last = min(first + CONST_ROADMAP_ALTERNATIVES_REFERENCE_SPAN_LINES - 1, len(lines))
     return first, max(first, last)
 
 
+def _slice_snippet(text: str, line_range: tuple[int, int]) -> str:
+    """Extract the matched line range of `text` as a compact snippet for relevance review (#10025)."""
+    raw_lines = text.removesuffix("\n").split("\n")
+    first, last = line_range
+    return "\n".join(raw_lines[first - 1 : last]).strip()
+
+
 def _permalink(
     store: RoadmapStore, candidate: Candidate, number: int, budget: Budget
-) -> str | None:
-    """The permalink of `candidate` at the head commit of its repository, or None when
-    `repository_file` does not answer its path at that commit. A read that fails for another
-    cause than a missing file marks the links of the item as not complete."""
+) -> tuple[str, str] | None:
+    """The permalink and matched snippet of `candidate` at the head commit of its repository, or
+    None when `repository_file` does not answer its path at that commit. A read that fails for
+    another cause than a missing file marks the links of the item as not complete."""
     hit, sha = candidate.hit, candidate.facts.head_sha
     if sha is None:
         return None
@@ -539,48 +569,68 @@ def _permalink(
         return None
     # A path is text of another repository, and git allows a line break and markup in it. The
     # link holds the path percent-encoded, so no path writes markup into an issue.
-    return render_permalink(hit.repository, sha, quote(hit.path), _lines_of(text, hit.query))
+    line_range = _lines_of(text, hit.query)
+    url = render_permalink(hit.repository, sha, quote(hit.path), line_range)
+    return url, _slice_snippet(text, line_range)
 
 
 def _verified(
     store: RoadmapStore, candidates: Sequence[Candidate], number: int, budget: Budget
-) -> list[tuple[Candidate, Reference]]:
+) -> list[tuple[Candidate, Reference, str]]:
     """The first candidates, in their order, whose permalink is verified, at most 3."""
-    kept: list[tuple[Candidate, Reference]] = []
+    kept: list[tuple[Candidate, Reference, str]] = []
     for candidate in candidates:
         if len(kept) >= CONST_ROADMAP_ALTERNATIVES_REFERENCE_MAX_LINKS:
             break
         if not budget.take_fact_read():
             break
-        url = _permalink(store, candidate, number, budget)
-        if url is not None:
-            kept.append((candidate, Reference(url, candidate.hit.provider, HitKind.CODE)))
+        verified = _permalink(store, candidate, number, budget)
+        if verified is not None:
+            url, snippet = verified
+            kept.append((candidate, Reference(url, candidate.hit.provider, HitKind.CODE), snippet))
     return kept
 
 
-def _shadow_relevance(
+def _apply_relevance(
     chain: ResolverChain[RelevanceCase] | None,
-    kept: Sequence[tuple[Candidate, Reference]],
+    kept: Sequence[tuple[Candidate, Reference, str]],
     request: ReferenceRequest,
     budget: Budget,
-) -> None:
-    """Ask the decision point about each kept link. The point runs in shadow: the chain writes
-    its record and its count, and no band changes a link. A private repository asks nothing."""
+) -> list[tuple[Candidate, Reference, str]]:
+    """Ask the decision point about each kept link with its matched code snippet (#10025).
+    In `shadow` mode every link stays; in `on` mode `review` and `flag` drop off-need hits.
+    A private repository asks nothing."""
     if chain is None or request.private:
-        return
-    for candidate, _ in kept:
+        return list(kept)
+    filtering = getattr(chain, "mode", "shadow") == "on"
+    selected: list[tuple[Candidate, Reference, str]] = []
+    for entry in kept:
+        candidate, _, snippet = entry
         if budget.stopped.is_set():
-            return
-        chain.decide(
+            selected.append(entry)
+            continue
+        decision = chain.decide(
             RelevanceCase(
                 need=request.title,
                 path=candidate.hit.path,
                 description=candidate.facts.description,
                 license=candidate.facts.license or "",
                 symbols=candidate.hit.query,
+                snippet=snippet,
             ),
             subject=f"#{request.number}",
         )
+        if filtering and decision.band in (Band.REVIEW, Band.FLAG):
+            logger.info(
+                "The reference step of #%d filtered %s of %s via brain.reference_relevance (%s).",
+                request.number,
+                candidate.hit.path,
+                candidate.hit.repository,
+                decision.band.value,
+            )
+            continue
+        selected.append(entry)
+    return selected
 
 
 # ── The step ──────────────────────────────────────────────────────────────────
@@ -610,8 +660,8 @@ def find_references(
     gated = _by_known_facts(code_hits, known, request.now)
     rank = ranked(_candidates(store, gated, request, budget))
     kept = _verified(store, rank, request.number, budget)
-    _shadow_relevance(relevance, kept, request, budget)
-    permalinks = tuple(reference for _, reference in kept)
+    kept = _apply_relevance(relevance, kept, request, budget)
+    permalinks = tuple(reference for _, reference, _ in kept)
     return References(permalinks, documentation, complete=not budget.failed)
 
 

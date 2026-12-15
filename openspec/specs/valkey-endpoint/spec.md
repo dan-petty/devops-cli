@@ -59,29 +59,6 @@ The host, port, and database of `valkey.url` SHALL be the endpoint that a Valkey
 - **WHEN** the configuration options, the environment variables and the options of the nine `devops valkey` commands are listed
 - **THEN** only `valkey.url`, `DEVOPS_CLI_VALKEY_URL` and `--url` name a Valkey address, and `devops config get valkey.host` exits 1
 
-### Requirement: A Valkey URL that is not valid is refused
-`valkey.url`, `runs.index_url` and `--url` SHALL refuse a URL with no scheme, a scheme other than `valkey` or `valkeys`, no host, a bad port, port 0, an IPv6 address with no brackets, a user name or a password, a fragment, a query key other than `db`, or a database that is not an integer of 0 or more. The message SHALL start with the name of the setting and SHALL NOT quote the URL. A refused URL SHALL NOT stop the settings from loading.
-
-#### Scenario: Each setting refuses each case
-- **WHEN** `valkey.url`, `runs.index_url` and `--url` each hold a refused URL, such as `tcp://:<masked-password>@example.com:6379`
-- **THEN** each message starts with the name of its setting, quotes the scheme `'tcp'`, and does not contain the password
-
-#### Scenario: A command ends with the message and no traceback
-- **WHEN** `valkey.url` is `tcp://:<masked-password>@example.com`, or `devops valkey ping` gets that URL as `--url`
-- **THEN** `devops valkey ping` exits 1, its output names `valkey.url` or `--url` and holds no traceback and no password
-
-#### Scenario: A saved setting names the command that writes it
-- **WHEN** `valkey.url` and `runs.index_url` are `tcp://` URLs
-- **THEN** `devops valkey ping` names `devops k8s configure-urls`, and `devops ai runs reindex` names `devops ai runs connect`
-
-#### Scenario: The settings still load
-- **WHEN** `valkey.url` is `tcp://example.com:6379`
-- **THEN** the settings load, and the endpoint of `valkey.url` fails with a configuration error that names `valkey.url`, the exit code 1 and the error code `CONFIGURATION_ERROR`
-
-#### Scenario: A refused run index keeps the run local
-- **WHEN** `runs.index_url` is `tcp://example.com:6379` and a benchmark records a run
-- **THEN** the run is kept in the data directory and not shared, its detail starts with `runs.index_url has the scheme 'tcp'`, and no connection opens
-
 ### Requirement: configure-urls saves valkey.url as a valkey URL
 `devops k8s configure-urls` SHALL save the detected cache Valkey as `valkey://<host>:<port>`, with an IPv6 host in brackets. It SHALL keep a saved non-loopback URL when detection finds a loopback URL, and keep a saved loopback URL on a port other than 6379. It SHALL replace a saved URL that is not a valid Valkey URL. The NodePort preview and the port-forward preview SHALL show `valkey://`.
 
@@ -138,3 +115,22 @@ The MCP tools `valkey_ping`, `valkey_stats`, `valkey_info`, `valkey_get`, `valke
 #### Scenario: An empty user keeps the default user
 - **WHEN** The test `tests/valkey/test_valkey_cache_tier.py` builds the credential provider over settings with `valkey.username` unset and a password
 - **THEN** The provider returns the password alone
+
+### Requirement: Invalid Valkey URLs are refused
+`valkey.url` and `--url` SHALL refuse a URL with no scheme, a scheme other than `valkey` or `valkeys`, no host, a bad port, port 0, an IPv6 address with no brackets, a user name or a password, a fragment, a query key other than `db`, or a database that is not an integer of 0 or more. The message SHALL start with the name of the setting and SHALL NOT quote the URL. A refused URL SHALL NOT stop the settings from loading.
+
+#### Scenario: Each setting refuses each case
+- **WHEN** `valkey.url` and `--url` each hold a refused URL, such as `tcp://:<masked-password>@example.com:6379`
+- **THEN** each message starts with the name of its setting, quotes the scheme `'tcp'`, and does not contain the password
+
+#### Scenario: A command ends with the message and no traceback
+- **WHEN** `valkey.url` is `tcp://:<masked-password>@example.com`, or `devops valkey ping` gets that URL as `--url`
+- **THEN** `devops valkey ping` exits 1, its output names `valkey.url` or `--url` and holds no traceback and no password
+
+#### Scenario: A saved setting names the command that writes it
+- **WHEN** `valkey.url` is a `tcp://` URL
+- **THEN** `devops valkey ping` names `devops k8s configure-urls`
+
+#### Scenario: The settings still load
+- **WHEN** `valkey.url` is `tcp://example.com:6379`
+- **THEN** the settings load, and the endpoint of `valkey.url` fails with a configuration error that names `valkey.url`, the exit code 1 and the error code `CONFIGURATION_ERROR`

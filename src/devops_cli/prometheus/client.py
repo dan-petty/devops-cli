@@ -170,6 +170,10 @@ class PrometheusClient:
         names = answer.get("data") or []
         return [name for name in names if isinstance(name, str)]
 
+    def alerts(self) -> dict[str, Any]:
+        """Return active Prometheus alerts. An empty answer is an empty document."""
+        return self._get_json("/api/v1/alerts", allow_empty=True)
+
     def rules(self) -> dict[str, Any]:
         """Return the recording and alerting rules. An empty answer is an empty document."""
         return self._get_json("/api/v1/rules", allow_empty=True)

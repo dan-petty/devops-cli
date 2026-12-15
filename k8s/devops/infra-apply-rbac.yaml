@@ -1,0 +1,63 @@
+# Dedicated identity and least-privilege RBAC for the `infra-apply` runner Job (#9618).
+# `automountServiceAccountToken` stays false on the ServiceAccount and pod so only the `agent`
+# container receives a short-lived projected token via the `infra-token` volume; `prepare` and
+# `publish` hold the GitHub App key and never receive Kubernetes credentials.
+# Grants only the reads and writes `src/devops_cli/infra/nodes.py` executes:
+# - nodes: get, list, patch (read node state, cordon/uncordon/drain)
+# - pods, persistentvolumeclaims, persistentvolumes: get, list (drain/volume/CNPG health checks)
+# - pods/eviction: create (drain without --force; no pod delete verb)
+# - apps/daemonsets: get (kubectl drain --ignore-daemonsets owner verification)
+# - postgresql.cnpg.io/clusters: get, list, patch (CNPG maintenance window and health wait)
+# - argoproj.io/applications: get (CNPG Argo CD selfHeal guard check)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: devops-cli-infra-apply
+  namespace: devops
+  labels:
+    app.kubernetes.io/name: devops-cli-infra-apply
+    app.kubernetes.io/part-of: devops-cli-stack
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: devops-cli-infra-apply
+  labels:
+    app.kubernetes.io/name: devops-cli-infra-apply
+    app.kubernetes.io/part-of: devops-cli-stack
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims", "persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    verbs: ["get"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devops-cli-infra-apply
+  labels:
+    app.kubernetes.io/name: devops-cli-infra-apply
+    app.kubernetes.io/part-of: devops-cli-stack
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: devops-cli-infra-apply
+subjects:
+  - kind: ServiceAccount
+    name: devops-cli-infra-apply
+    namespace: devops

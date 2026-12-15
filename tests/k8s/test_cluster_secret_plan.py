@@ -70,7 +70,6 @@ PUSH_COMMAND = typer.main.get_command(_push_app)
 GATEWAY_KEY = "sk-keyring-gateway-value-0001"
 QDRANT_KEY = "qdrant-keyring-value-0001"
 QDRANT_READ_ONLY_KEY = "qdrant-read-only-keyring-value-0001"
-RUNS_PASSWORD = "runs-keyring-value-0001"
 CACHE_PASSWORD = "cache-keyring-value-0001"
 DEVOPS_CACHE_PASSWORD = "devops-cache-keyring-value-0001"
 TUNNEL_TOKEN = "tunnel-keyring-value-0001"
@@ -79,7 +78,6 @@ FULL_KEYRING = {
     LLM_GATEWAY_MASTER_KEY: GATEWAY_KEY,
     "qdrant_api_key": QDRANT_KEY,
     "qdrant_read_only_api_key": QDRANT_READ_ONLY_KEY,
-    "runs_index_password": RUNS_PASSWORD,
     "valkey_password": CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_AUTH_KEY: DEVOPS_CACHE_PASSWORD,
     DEVOPS_CACHE_VALKEY_SWEEP_KEY: "devops-cache-sweep-value-0001",
@@ -405,15 +403,6 @@ def test_table_holds_each_secret_entry_with_its_source_and_restarts() -> None:
             None,
             None,
             ("deployment/searxng",),
-        ),
-        (
-            "llm/valkey-runs-auth",
-            "password",
-            "llm",
-            True,
-            SecretGenerator(encoding="hex", nbytes=32, prefix=""),
-            None,
-            ("deployment/valkey-runs",),
         ),
         (
             "llm/valkey-devops-auth",
@@ -922,11 +911,11 @@ def test_generators_make_the_documented_shapes() -> None:
     table = load_cluster_secrets_table()
     gateway = next(s for s in table if s.ref == "llm/llm-gateway-secrets").entries[0].generator
     qdrant = next(s for s in table if s.ref == "llm/qdrant-api-key").entries[0].generator
-    runs = next(s for s in table if s.ref == "llm/valkey-runs-auth").entries[0].generator
+    valkey = next(s for s in table if s.ref == "llm/valkey-auth").entries[0].generator
     assert gateway is not None
     assert qdrant is not None
-    assert runs is not None
-    master, api_key, password = gateway.generate(), qdrant.generate(), runs.generate()
+    assert valkey is not None
+    master, api_key, password = gateway.generate(), qdrant.generate(), valkey.generate()
     assert (master[:3], len(master), len(api_key) >= 43, len(password), int(password, 16) >= 0) == (
         "sk-",
         51,
@@ -996,7 +985,6 @@ def test_the_command_and_the_push_read_one_row() -> None:
             "mcp.token",
             "qdrant.api_key",
             "qdrant.read_only_api_key",
-            "runs.index_password",
             "valkey.password",
         ),
     )
@@ -1209,7 +1197,7 @@ def test_plan_reads_only_and_prints_states_without_values(
         {tuple(c[:2]) for c in (call.argv for call in cluster.calls)},
         backend.writes,
         "master-key (keyring llm_gateway_master_key) would adopt" in output,
-        "password (keyring runs_index_password) would generate" in output,
+        "VALKEY_PASSWORD (keyring valkey_password) would generate" in output,
         "api-key (keyring qdrant_api_key) would create" in output,
         "read the keyring and the cluster (context test-ctx); wrote nothing" in output,
         "sk-live-gateway-0003" in output or QDRANT_KEY in output,
@@ -1461,15 +1449,15 @@ def test_plan_lists_the_workloads_a_changed_secret_would_restart(
     cluster: FakeCluster, stub_keyring: FakeKeyring
 ) -> None:
     cluster.add_secret("llm", "qdrant-api-key", {"legacy": "kept-by-another-manager"})
-    cluster.add_secret("llm", "valkey-runs-auth", {"password": RUNS_PASSWORD})
-    cluster.workloads = {("llm", "statefulset/qdrant"), ("llm", "deployment/valkey-runs")}
-    result = _push("--only", "llm/qdrant-api-key", "--only", "llm/valkey-runs-auth", "--plan")
+    cluster.add_secret("llm", "valkey-auth", {"VALKEY_PASSWORD": CACHE_PASSWORD})
+    cluster.workloads = {("llm", "statefulset/qdrant"), ("llm", "deployment/valkey")}
+    result = _push("--only", "llm/qdrant-api-key", "--only", "llm/valkey-auth", "--plan")
     output = " ".join(result.output.split())
     assert (
         result.exit_code,
         "api-key (keyring qdrant_api_key) would create, read-only-api-key (keyring qdrant_read_only_api_key) would create; would restart: statefulset/qdrant"
         in output,
-        "password (keyring runs_index_password) unchanged; would restart: none" in output,
+        "VALKEY_PASSWORD (keyring valkey_password) unchanged; would restart: none" in output,
         {tuple(c[:2]) for c in (call.argv for call in cluster.calls)},
     ) == (0, True, True, {("kubectl", "get")})
 

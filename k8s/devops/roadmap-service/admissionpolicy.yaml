@@ -94,6 +94,16 @@ spec:
         "app.kubernetes.io/component" in object.spec.template.metadata.labels &&
         object.spec.template.metadata.labels["app.kubernetes.io/component"] in
         ["roadmap-infra-plan", "roadmap-infra-apply"]
+    # The infra-apply row alone receives cluster API access in `agent` (#9618): ServiceAccount
+    # `devops-cli-infra-apply`, the projected token volume `infra-token`, the kubeconfig ConfigMap
+    # volume `kubeconfig`, their read-only mounts on `agent`, and `KUBECONFIG` on `agent`.
+    - name: infraApply
+      expression: >-
+        object.kind == "Job" && variables.phases && has(object.spec.template.metadata) &&
+        has(object.spec.template.metadata.labels) &&
+        "app.kubernetes.io/component" in object.spec.template.metadata.labels &&
+        object.spec.template.metadata.labels["app.kubernetes.io/component"] ==
+        "roadmap-infra-apply"
   validations:
     # A roadmap-* WorkflowTemplate agent container holds no GitHub credential: it uses no envFrom
     # and no valueFrom except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key)
@@ -187,14 +197,17 @@ spec:
         "PYDANTIC_AI_NO_BANNER", "DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY",
         "DEVOPS_CLI_ROADMAP_STAGE_JOB", "DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE",
         "DEVOPS_CLI_VALKEY_USER", "DEVOPS_CLI_ROADMAP_STATE_USER",
-        "ANSIBLE_SSH_PRIVATE_KEY_FILE"] &&
+        "ANSIBLE_SSH_PRIVATE_KEY_FILE", "KUBECONFIG"] &&
         (e.name != "DEVOPS_CLI_CONFIG" || (has(e.value) && e.value == "/config/devops-cli.yaml")) &&
         (e.name != "DEVOPS_CLI_CONFIG_OVERRIDE" || (has(e.value) && e.value == "/config/overrides.yaml")) &&
         (e.name != "DEVOPS_CLI_DATA_DIR" || (has(e.value) && e.value == "/home/devops/.data")) &&
         (e.name != "ANSIBLE_SSH_PRIVATE_KEY_FILE" ||
         (variables.infraRow && c.name == "agent" && has(e.value) &&
-        e.value == "/home/devops/.ssh/id_ed25519")))))
-      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml, DEVOPS_CLI_CONFIG_OVERRIDE at /config/overrides.yaml, DEVOPS_CLI_DATA_DIR at /home/devops/.data, and ANSIBLE_SSH_PRIVATE_KEY_FILE at /home/devops/.ssh/id_ed25519 on agent of an infra row.
+        e.value == "/home/devops/.ssh/id_ed25519")) &&
+        (e.name != "KUBECONFIG" ||
+        (variables.infraApply && c.name == "agent" && has(e.value) &&
+        e.value == "/etc/devops-cli/kubeconfig/config")))))
+      message: A container of a runner Job on the three containers sets only the plain env values of the template and of the Service, with DEVOPS_CLI_CONFIG at /config/devops-cli.yaml, DEVOPS_CLI_CONFIG_OVERRIDE at /config/overrides.yaml, DEVOPS_CLI_DATA_DIR at /home/devops/.data, ANSIBLE_SSH_PRIVATE_KEY_FILE at /home/devops/.ssh/id_ed25519 on agent of an infra row, and KUBECONFIG at /etc/devops-cli/kubeconfig/config on agent of infra-apply.
       reason: Forbidden
     # Every Job of the Service runs the runner image (#6417). The repository alone, or followed by
     # a tag or a digest: a bare prefix would admit `runner-evil`.
@@ -208,8 +221,10 @@ spec:
     - expression: >-
         object.kind != "Job" ||
         (has(object.spec.template.spec.serviceAccountName) &&
-        object.spec.template.spec.serviceAccountName == "devops-cli")
-      message: The pod must use ServiceAccount devops-cli.
+        (variables.infraApply ?
+        object.spec.template.spec.serviceAccountName == "devops-cli-infra-apply" :
+        object.spec.template.spec.serviceAccountName == "devops-cli"))
+      message: The pod must use ServiceAccount devops-cli, or devops-cli-infra-apply for an infra-apply Job.
       reason: Forbidden
     - expression: >-
         object.kind != "Job" ||
@@ -268,6 +283,20 @@ spec:
         (variables.infraRow && v.name == "infra-ssh-key" && has(v.secret) &&
         v.secret.secretName == "infra-ssh-key" && has(v.secret.defaultMode) &&
         v.secret.defaultMode == 256 && has(v.secret.optional) && v.secret.optional) ||
+        (variables.infraApply && v.name == "infra-token" && has(v.projected) &&
+        has(v.projected.sources) && size(v.projected.sources) == 2 &&
+        has(v.projected.sources[0].serviceAccountToken) &&
+        v.projected.sources[0].serviceAccountToken.path == "token" &&
+        has(v.projected.sources[0].serviceAccountToken.expirationSeconds) &&
+        v.projected.sources[0].serviceAccountToken.expirationSeconds == 3600 &&
+        has(v.projected.sources[1].configMap) &&
+        v.projected.sources[1].configMap.name == "kube-root-ca.crt" &&
+        has(v.projected.sources[1].configMap.items) &&
+        size(v.projected.sources[1].configMap.items) == 1 &&
+        v.projected.sources[1].configMap.items[0].key == "ca.crt" &&
+        v.projected.sources[1].configMap.items[0].path == "ca.crt") ||
+        (variables.infraApply && v.name == "kubeconfig" && has(v.configMap) &&
+        v.configMap.name == "devops-cli-infra-kubeconfig") ||
         (v.name == "config" && has(v.projected) && has(v.projected.sources) &&
         size(v.projected.sources) == 2 &&
         has(v.projected.sources[0].configMap) &&
@@ -278,7 +307,7 @@ spec:
         (variables.planner && v.name == "repo" && has(v.persistentVolumeClaim) &&
         v.persistentVolumeClaim.claimName == "roadmap-service-home" &&
         has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly)))
-      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row) and, for a planner run Job, repo (claim roadmap-service-home, read only).
+      message: The pod may have only the volumes tmp and home (emptyDir), for a runner Job also run, state and the tmp and the home of each of its three containers (emptyDir), config (projected ConfigMap devops-cli-config or devops-cli-config-sandbox with devops-cli-config-overrides), ssh-dir (emptyDir, on a pod of an infra row), infra-ssh-key (Secret infra-ssh-key with mode 0400, optional, on a pod of an infra row), infra-token (projected token and kube-root-ca.crt, on infra-apply), kubeconfig (ConfigMap devops-cli-infra-kubeconfig, on infra-apply) and, for a planner run Job, repo (claim roadmap-service-home, read only).
       reason: Forbidden
     # Each container of the three mounts only its own volumes at their fixed paths (#3700):
     # `prepare` writes the run folder and the state, `agent` writes the run folder and reads no
@@ -298,6 +327,12 @@ spec:
         (m.name == c.name + "-home" && m.mountPath == "/home/devops") ||
         (variables.infraRow && m.name == "ssh-dir" &&
         m.mountPath == "/home/devops/.ssh" && c.name == "agent") ||
+        (variables.infraApply && m.name == "infra-token" &&
+        m.mountPath == "/var/run/secrets/kubernetes.io/infra-token" &&
+        c.name == "agent" && has(m.readOnly) && m.readOnly) ||
+        (variables.infraApply && m.name == "kubeconfig" &&
+        m.mountPath == "/etc/devops-cli/kubeconfig" &&
+        c.name == "agent" && has(m.readOnly) && m.readOnly) ||
         (m.name == "config" && m.mountPath == "/config" && has(m.readOnly) && m.readOnly))) ||
         (variables.infraRow && m.name == "infra-ssh-key" &&
         m.mountPath == "/home/devops/.ssh/id_ed25519" && c.name == "agent" &&
@@ -305,7 +340,7 @@ spec:
         has(m.readOnly) && m.readOnly))) &&
         c.volumeMounts.exists(m, m.name == "run") &&
         (c.name == "agent" || c.volumeMounts.exists(m, m.name == "state")))
-      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, and on agent of an infra row ssh-dir at /home/devops/.ssh and infra-ssh-key at /home/devops/.ssh/id_ed25519 read only with subPath id_ed25519, with no other subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
+      message: Each container of a runner Job mounts only run at /run/roadmap, state at /run/roadmap/state, its own tmp at /tmp and home at /home/devops, config at /config read only, on agent of an infra row ssh-dir at /home/devops/.ssh and infra-ssh-key at /home/devops/.ssh/id_ed25519 read only with subPath id_ed25519, and on agent of infra-apply infra-token at /var/run/secrets/kubernetes.io/infra-token and kubeconfig at /etc/devops-cli/kubeconfig read only, with no other subPath. Each mounts run, agent mounts no state, prepare and publish mount state, and publish mounts run and state read only.
       reason: Forbidden
     - expression: >-
         object.kind != "Job" ||

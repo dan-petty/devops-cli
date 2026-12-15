@@ -1,17 +1,9 @@
-"""The evaluation run store: every benchmark and evaluation kept and shared (#554).
-
-Only some mechanisms kept their results, each in its own shape, and none were shared between
-workstations. Each run is now one record in the data directory, mirrored to a shared Valkey
-index that can be rebuilt from the files, and every mechanism works without Valkey.
-"""
+"""The evaluation run store: every benchmark and evaluation kept locally (#554, #8999)."""
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
-import subprocess
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,79 +12,26 @@ from typer.testing import CliRunner
 
 from devops_cli.ai import run_store
 from devops_cli.ai.run_store import (
-    INDEX_PREFIX,
     Mechanism,
-    RunIndex,
     digest,
     get_run,
     load_runs,
     new_run,
     record_run,
     save_run,
-    share_runs,
 )
+from devops_cli.commands.k8s.stack_lifecycle import MANIFESTS_BY_STACK
 from devops_cli.config.settings import (
     AITaskOverride,
-    get_runs_index_password,
     load_settings,
-    reset_settings_cache,
 )
-from devops_cli.k8s import node_port
 from devops_cli.main import app
-from tests.support.config_writes import written_keys
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.process import ProcessAnswer
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
 
 cli = CliRunner(env={"COLUMNS": "250", "NO_COLOR": "1", "TERM": "dumb"})
-
-
-class FakeValkey:
-    """The Valkey commands the index uses, kept in memory."""
-
-    def __init__(self) -> None:
-        self.strings: dict[str, str] = {}
-        self.sorted_sets: dict[str, dict[str, float]] = {}
-        self.round_trips = 0
-        self.host, self.port, self.closed = "index.example", 6379, False
-
-    def _run(self, name: str, *args: Any) -> Any:
-        if name == "SET":
-            self.strings[args[0]] = args[1]
-            return "OK"
-        if name == "ZADD":
-            self.sorted_sets.setdefault(args[0], {})[args[2]] = float(args[1])
-            return 1
-        if name == "ZRANGE":
-            members = self.sorted_sets.get(args[0], {})
-            return sorted(members, key=lambda m: (members[m], m))
-        raise AssertionError(f"unexpected command {name}")
-
-    def pipeline(self, commands: list[list[Any]]) -> list[Any]:
-        self.round_trips += 1
-        return [self._run(*command) for command in commands]
-
-    def execute(self, *parts: Any) -> Any:
-        self.round_trips += 1
-        return self._run(*parts)
-
-    def get(self, key: str) -> str | None:
-        return self.strings.get(key)
-
-    def ping(self) -> bool:
-        return True
-
-    def close(self) -> None:
-        self.closed = True
-
-
-@pytest.fixture
-def valkey(monkeypatch: pytest.MonkeyPatch) -> FakeValkey:
-    """A reachable run index."""
-    fake = FakeValkey()
-    monkeypatch.setattr(RunIndex, "from_settings", classmethod(lambda cls: cls(fake)))  # type: ignore[arg-type]
-    return fake
 
 
 def test_digest_pinned_to_literal_values() -> None:
@@ -156,133 +95,42 @@ def test_records_are_kept_by_mechanism_and_read_back_oldest_first(tmp_path: Path
     )
 
 
-def test_the_index_holds_each_record_by_mechanism_and_subject(valkey: FakeValkey) -> None:
-    """Verify a record is shared in one round trip, and found by mechanism, subject and id."""
-    record = new_run(Mechanism.REVIEW_BENCHMARK, setup={}, subject={"corpus": "c"}, results={})
-
-    shared = share_runs(record)
-    with RunIndex(valkey) as index:  # type: ignore[arg-type]
-        found = index.get(Mechanism.REVIEW_BENCHMARK, record.run_id)
-    subject_key = f"{INDEX_PREFIX}:subject:review-benchmark:{record.subject_key}"
-
-    assert (shared, found, list(valkey.sorted_sets[subject_key]), valkey.closed) == (
-        (True, "index.example:6379"),
-        record,
-        [record.run_id],
-        True,
-    )
+def test_run_store_exposes_no_valkey_run_index() -> None:
+    """The run store defines neither RunIndex nor RunIndexNotConfiguredError (#8999)."""
+    attrs = dir(run_store)
+    assert "RunIndex" not in attrs
+    assert "RunIndexNotConfiguredError" not in attrs
 
 
-def test_runs_are_kept_locally_when_no_index_is_configured_or_reachable(
-    monkeypatch: pytest.MonkeyPatch, refusing_port: int
-) -> None:
-    """Verify a run is kept in the data directory and says why it was not shared."""
-    unconfigured = record_run(Mechanism.PROMPT_EVAL, setup={}, subject={}, results={})
-    settings = load_settings()
-    settings.runs.index_url = f"valkey://127.0.0.1:{refusing_port}"
-    monkeypatch.setattr("devops_cli.config.settings.load_settings", lambda: settings)
-    unreachable = record_run(Mechanism.PROMPT_EVAL, setup={}, subject={}, results={})
+def test_runs_are_recorded_locally_with_shared_false() -> None:
+    """Recorded runs stay in the local data directory with shared set to False (#8999)."""
+    saved = record_run(Mechanism.PROMPT_EVAL, setup={}, subject={}, results={"score": 1})
 
-    assert (
-        (unconfigured.shared, "devops ai runs connect" in unconfigured.detail),
-        (unreachable.shared, "devops ai runs reindex" in unreachable.detail),
-        len(load_runs(Mechanism.PROMPT_EVAL)),
-    ) == ((False, True), (False, True), 2)
+    assert saved.shared is False
+    assert saved.path.is_file()
+    assert len(load_runs(Mechanism.PROMPT_EVAL)) == 1
 
 
-def test_a_run_is_kept_locally_when_the_index_url_is_not_a_valkey_url(
-    config: Callable[..., Path],
-) -> None:
-    """A refused `runs.index_url` keeps the run in the data directory and says why, with no dial."""
-    config(runs={"index_url": "tcp://example.com:6379"})
-    saved = record_run(Mechanism.PROMPT_EVAL, setup={}, subject={}, results={})
+def test_ai_runs_help_lists_no_reindex_subcommand() -> None:
+    """The `devops ai runs` command group has no `reindex` subcommand (#8999)."""
+    result = cli.invoke(app, ["ai", "runs", "--help"])
 
-    assert (
-        saved.shared,
-        saved.detail.startswith("runs.index_url has the scheme 'tcp'"),
-        len(load_runs(Mechanism.PROMPT_EVAL)),
-    ) == (False, True, 1)
+    assert result.exit_code == 0
+    assert "reindex" not in result.output
 
 
-def test_reindex_rebuilds_the_index_from_the_data_directory(valkey: FakeValkey) -> None:
-    """Verify every recorded run reaches the index in one round trip."""
-    for mechanism in (Mechanism.CORPUS_SCORE, Mechanism.GATEWAY_TUNE):
-        save_run(new_run(mechanism, setup={}, subject={}, results={}))
-
-    result = cli.invoke(app, ["ai", "runs", "reindex"])
-
-    assert (result.exit_code, len(valkey.strings), valkey.round_trips) == (0, 2, 1)
-
-
-def test_reindex_without_an_index_fails_and_says_how_to_connect() -> None:
-    """Verify reindexing with no index configured exits non-zero, naming the command to run."""
-    save_run(new_run(Mechanism.CORPUS_SCORE, setup={}, subject={}, results={}))
-
-    result = cli.invoke(app, ["ai", "runs", "reindex"])
-
-    assert (result.exit_code, "devops ai runs connect" in result.output) == (1, True)
-
-
-def _fake_cluster(calls: list[list[str]]) -> Any:
-    service = {
-        "spec": {"type": "NodePort", "ports": [{"name": "valkey", "port": 6379, "nodePort": 31379}]}
-    }
-    password = base64.b64encode(b"s3cret").decode()
-
-    def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        calls.append(cmd)
-        if "service" in cmd:
-            out = json.dumps(service)
-        elif "secret" in cmd:
-            out = password
-        else:
-            out = "https://cluster.example:6443"
-        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
-
-    return run
-
-
-def test_connect_finds_the_index_saves_it_and_indexes_local_runs(
-    monkeypatch: pytest.MonkeyPatch, isolate_data_dir: Path
-) -> None:
-    """Verify connect reads the NodePort and password from the cluster, stores the password in
-    the keyring rather than the config file, writes `runs.index_url` alone into the config file,
-    and indexes the runs already kept."""
-    calls: list[list[str]] = []
-    fake = FakeValkey()
-    connected: list[tuple[str, str | None]] = []
-
-    def connect(cls: type[RunIndex], url: str, password: str | None) -> RunIndex:
-        connected.append((url, password))
-        return cls(fake)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(node_port, "run_subprocess", _fake_cluster(calls))
-    monkeypatch.setattr(RunIndex, "connect", classmethod(connect))
-    # Secrets go to an in-memory store, never a keyring the test machine may hold.
-    monkeypatch.setenv("DEVOPS_CLI_HEADLESS_AUTH", "true")
-    save_run(new_run(Mechanism.GATEWAY_TUNE, setup={}, subject={}, results={}))
-
+def test_ai_runs_connect_exits_one_and_names_local_run_store() -> None:
+    """`devops ai runs connect` exits 1 and names the local run store (#8999)."""
     result = cli.invoke(app, ["ai", "runs", "connect"])
-    reset_settings_cache()
-    settings = load_settings()
 
-    assert (
-        result.exit_code,
-        connected,
-        settings.runs.index_url,
-        get_runs_index_password(settings),
-        "s3cret" in settings.model_dump_json() + result.output,
-        len(fake.strings),
-        written_keys(isolate_data_dir),
-    ) == (
-        0,
-        [("valkey://cluster.example:31379", "s3cret")],
-        "valkey://cluster.example:31379",
-        "s3cret",
-        False,
-        1,
-        [["runs.index_url"]],
-    )
+    assert result.exit_code == 1
+    assert "local run store" in result.output.lower()
+
+
+def test_manifests_by_stack_drops_valkey_runs() -> None:
+    """No stack in MANIFESTS_BY_STACK lists llm/valkey-runs.yaml (#8999)."""
+    all_paths = [p.as_posix() for paths in MANIFESTS_BY_STACK.values() for p in paths]
+    assert "llm/valkey-runs.yaml" not in all_paths
 
 
 def test_prompt_evaluations_are_kept_and_json_output_stays_parseable(tmp_path: Path) -> None:

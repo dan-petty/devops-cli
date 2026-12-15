@@ -39,6 +39,10 @@ from devops_cli.exceptions.k8s import KubernetesContextError
 from devops_cli.security.sanitizer import drop_credential_keys
 
 _CONFIG_KEY = "devops-cli.yaml"
+# Fixed kubeconfig context written into the Service ConfigMap for every infra repo (#9618).
+# Matches `k8s/devops/configmap-infra-kubeconfig.yaml` and keeps local workstation context names
+# out of the cluster.
+INFRA_IN_CLUSTER_KUBE_CONTEXT = "in-cluster"
 # The record is an INFO event, and the level of the root logger would drop it.
 _CHANGE_LOG = logging.getLogger(CONST_K8S_CONFIGMAP_CHANGED_LOGGER)
 _CHANGE_LOG.setLevel(logging.INFO)
@@ -100,9 +104,18 @@ def _service_block(
 
 
 def _apply_infra_repos(config: dict[str, Any], infra_repos: Sequence[InfraRepoConfig]) -> None:
-    """Write `infra.repos` entries into `config` or clear template placeholders (#7460)."""
+    """Write `infra.repos` entries into `config` or clear template placeholders (#7460, #9618).
+
+    Every entry carries the fixed in-cluster context `in-cluster` so `devops infra apply` resolves
+    the in-cluster kubeconfig without leaking the operator's local context name.
+    """
     entries = [
-        entry.model_dump(mode="json", exclude_none=True, include={"repo", "path", "agent_access"})
+        {
+            **entry.model_dump(
+                mode="json", exclude_none=True, include={"repo", "path", "agent_access"}
+            ),
+            "kube_context": INFRA_IN_CLUSTER_KUBE_CONTEXT,
+        }
         for entry in infra_repos
     ]
     existing = config.get("infra")

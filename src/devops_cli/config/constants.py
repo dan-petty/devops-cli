@@ -421,6 +421,7 @@ CONST_MCP_EXPOSURE_TABLE: Final[tuple[tuple[tuple[str, ...], float, bool, bool],
     (("pr", "threads", "resolve"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("pr", "update-branch"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, False, False),
     (("pr", "view"), CONST_MCP_GITHUB_TOOL_TIMEOUT_SECONDS, True, False),
+    (("prometheus", "alerts", "list"), 30.0, True, False),
     (("prometheus", "query"), 30.0, True, False),
     (("research", "advisories"), 120.0, True, True),
     (("research", "inventory"), 30.0, True, True),
@@ -2380,11 +2381,6 @@ CONST_OTEL_COLLECTOR_POD_LABELS: Final[dict[str, str]] = {
     "app.kubernetes.io/instance": "otel-collector",
 }
 CONST_OTEL_COLLECTOR_SERVICE = "otel-collector-opentelemetry-collector"
-# The Valkey holding the shared run index (llm/valkey-runs.yaml of the environment tree), and the
-# Kubernetes object that holds its password.
-CONST_RUNS_INDEX_NAMESPACE = "llm"
-CONST_RUNS_INDEX_SERVICE = "valkey-runs"
-CONST_RUNS_INDEX_AUTH_OBJECT = "valkey-runs-auth"
 
 # ── Network Reference & Egress Security Invariants ────────────────────────────
 # httpx2 request extension carrying a caller's egress policy, a callable the HTTP broker's request
@@ -4053,8 +4049,10 @@ CONST_ROADMAP_REFINE_MIN_OPTIONS: Final[int] = 2
 # This one gives a Ready item whose section names a deleted `devops` command its new round (#8932).
 # This one gives each item that waits under the older rules its new round, so a suspected block that
 # names an open issue of another `service.repos` repository records that issue as a blocker (#9123).
-# The version of refine's rules for waits (#8455, #8936, #8934, #8932).
-CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 13, 0, 0, 0, tzinfo=UTC)
+# The version of refine's rules for waits (#8455, #8936, #8934, #8932, #8935).
+CONST_ROADMAP_REFINE_RULES_SINCE: Final[datetime] = datetime(2026, 12, 15, 0, 0, 0, tzinfo=UTC)
+# Bounds the steps of one `agent` route that a person runs in order (#8935).
+CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS: Final[int] = 10
 # Hidden marker in an issue comment that records a completed post-release agent live proof (#8455).
 CONST_ROADMAP_AGENT_RESULT_MARKER: Final[str] = "<!-- devops-roadmap-agent-result -->"
 # Retention window in days for post-release agent live checks in `openspec/changes/archive` (#8455).

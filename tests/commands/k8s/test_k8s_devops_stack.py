@@ -534,6 +534,7 @@ def test_roadmap_split_manifests_and_kustomization_match_schedule_contract() -> 
         {
             ("devops-jobs-llm-key", "api-key"),
             ("devops-cli", "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY"),
+            ("devops-cli", "VALKEY_SWEEP_PASSWORD"),
             ("valkey-roadmap-auth", "agent"),
         },
         {

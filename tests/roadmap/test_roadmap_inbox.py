@@ -1129,3 +1129,36 @@ def test_the_inbox_reads_a_pending_agent_line_with_or_without_a_list_mark(
     entries = _due_plan_agent_entries(tmp_path, NOW.date())
 
     assert [(issue, text) for _, issue, text in entries] == [(77, "run `devops k8s logs`.")]
+
+
+def test_agent_line_names_each_command_of_the_list(store: InMemoryRoadmapStore) -> None:
+    """An open `agent` item with two commands produces one inbox line naming both in order (#8935)."""
+    first_cmd = "uv run devops gh label sync --repo example/repo"
+    second_cmd = "uv run devops roadmap inbox --kind agent"
+    number = _item(
+        store,
+        "Run two agent commands",
+        marks={
+            RefineRecordKey.NEXT_STEP: "agent",
+            RefineRecordKey.AGENT_COMMAND: f"{first_cmd}\n{second_cmd}",
+            RefineRecordKey.AGENT_LATEST_START: "2026-12-20",
+        },
+        updated_at=_ago(days=1),
+    )
+
+    inbox = read_inbox(
+        store,
+        repo=REPO,
+        now=NOW,
+        planned_limit=20,
+        draft_days=7,
+        wait_days=7,
+    )
+    lines = _lines(inbox, InboxKind.AGENT)
+
+    assert [(line.number, line.item) for line in lines] == [(number, number)]
+    subject = lines[0].subject
+    assert f"`{first_cmd}`" in subject
+    assert f"`{second_cmd}`" in subject
+    assert subject.index(first_cmd) < subject.index(second_cmd)
+    assert "``" not in subject

@@ -38,30 +38,35 @@ _INSTRUCTIONS: Final[str] = (
 )
 # The size limit of each piece of the digest, in characters.
 _PIECE_CHARS: Final[int] = 256
+_SNIPPET_CHARS: Final[int] = 512
 
 
 @dataclass(frozen=True)
 class RelevanceCase:
     """The input of the point for one candidate: the need line of the item, the path, the
-    description and the license of the candidate, and the symbols that the search matched."""
+    description and the license of the candidate, the symbols that the search matched, and the
+    matched code snippet (#10025)."""
 
     need: str
     path: str
     description: str
     license: str
     symbols: str
+    snippet: str = ""
 
 
 def _evidence(case: RelevanceCase) -> dict[str, Any]:
     """The digest of `case`, each piece cut to the size limit."""
     pieces = {
-        "need": case.need,
-        "path": case.path,
-        "description": case.description,
-        "license": case.license,
-        "matched_symbols": case.symbols,
+        "need": case.need[:_PIECE_CHARS],
+        "path": case.path[:_PIECE_CHARS],
+        "description": case.description[:_PIECE_CHARS],
+        "license": case.license[:_PIECE_CHARS],
+        "matched_symbols": case.symbols[:_PIECE_CHARS],
     }
-    return {name: text[:_PIECE_CHARS] for name, text in pieces.items()}
+    if case.snippet:
+        pieces["snippet"] = case.snippet[:_SNIPPET_CHARS]
+    return pieces
 
 
 REFERENCE_RELEVANCE: Final[DecisionPoint[RelevanceCase]] = DecisionPoint(

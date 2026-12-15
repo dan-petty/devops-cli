@@ -97,15 +97,8 @@ class AICommandHelp:
     )
     tokens: str = "Calculate token counts and context budget consumption."
     cost: str = "Estimate LLM inference cost for token quantities."
-    runs: str = (
-        "Benchmark and evaluation runs, kept in the data directory and shared through Valkey."
-    )
-    runs_reindex: str = (
-        "Rebuild the shared run index in Valkey from the run records in the data directory."
-    )
-    runs_connect: str = (
-        "Find the cluster's run index, check it answers, share runs through it, and index them."
-    )
+    runs: str = "Benchmark and evaluation runs in the local run store."
+    runs_connect: str = "Stop: the shared run index is removed; use the local run store."
     runs_list: str = "List recorded benchmark and evaluation runs."
     runs_show: str = "Show details of a recorded run."
     runs_compare: str = "Compare two runs or a run against its subject's baseline."
@@ -2952,6 +2945,8 @@ class PrometheusCommandHelp:
     )
     step: str = "Query resolution step interval."
     time_at: str = "Evaluation timestamp for instant vector query."
+    alerts: str = "Inspect active Prometheus alerts."
+    alert_state: str = "Filter alerts by state (firing, pending, or all)."
     rules: str = "Inspect Prometheus recording and alerting rules."
     targets: str = "Inspect active Prometheus scrape targets."
 
@@ -3199,6 +3194,10 @@ class BrainCommandHelp:
     show: str = "Show one brain entry with its sources."
     add: str = "Add a pending proposal to the project brain."
     update: str = "Write a pending proposal that updates a brain entry."
+    gate: str = "Check text against the brain privacy gate without making any network request."
+    gate_stdin: str = "Read the text to check from standard input."
+    gate_origin: str = "Origin class of the entry: workstation, job, or curator."
+    gate_private_source: str = "Mark the source repository as private."
     search_text: str = "The text to search the project brain for."
     entry_id: str = "The id of the entry, such as item:7."
     title: str = "The title of the proposal."

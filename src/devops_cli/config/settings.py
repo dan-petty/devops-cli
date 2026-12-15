@@ -585,19 +585,6 @@ class OpenWebUIConfig(BaseModel):
     url: ServiceUrlStr | None = None
 
 
-class RunsConfig(BaseModel):
-    """The evaluation run store's shared index; records stay in `data.runs_dir` without it."""
-
-    model_config = ConfigDict(extra="ignore", validate_assignment=True, hide_input_in_errors=True)
-
-    # A Valkey URL such as `valkey://<host>:<port>/<db>`, checked as `valkey.url` is when the index
-    # connects; unset keeps runs on this workstation only.
-    index_url: Annotated[str | None, Variable()] = Field(
-        default=None,
-        description="Valkey holding the run index shared by workstations (set by `devops ai runs connect`)",
-    )
-
-
 class ValkeyConfig(BaseModel):
     """The Valkey that the caches, the dashboard and `devops valkey` use.
 
@@ -2011,6 +1998,14 @@ class RoadmapBrainConfig(BaseModel):
         gt=0,
         le=DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     )
+    private_rules_path: Annotated[Path | None, Variable()] = Field(
+        description="Path to the private gitleaks TOML rule file that the brain privacy gate loads to detect private domains and local rules (#9687). When unset, missing, or empty, public promotion is blocked (`public_allowed=False`)",
+        default=None,
+    )
+    url_hosts: Annotated[list[str], Variable()] = Field(
+        description="Hostnames that a URL in a brain entry may cite without triggering the `action` mark or job refusal in the brain privacy gate (#9687). Empty by default",
+        default_factory=list,
+    )
 
 
 class RoadmapInboxConfig(BaseModel):
@@ -3282,7 +3277,6 @@ class Settings(BaseSettings):
     mattermost: MattermostConfig = MattermostConfig()
     qdrant: QdrantConfig = QdrantConfig()
     valkey: ValkeyConfig = ValkeyConfig()
-    runs: RunsConfig = RunsConfig()
     loki: LokiConfig = LokiConfig()
     tempo: TempoConfig = TempoConfig()
     pyroscope: PyroscopeConfig = PyroscopeConfig()
@@ -4013,11 +4007,6 @@ def get_qdrant_api_key(settings: Settings) -> str | None:
 def get_valkey_password(settings: Settings) -> str | None:
     """Resolve the Valkey password."""
     return _resolve("valkey.password", settings)
-
-
-def get_runs_index_password(settings: Settings) -> str | None:
-    """Resolve the password of the Valkey holding the shared run index."""
-    return _resolve("runs.index_password", settings)
 
 
 def get_roadmap_state_password(settings: Settings) -> str | None:

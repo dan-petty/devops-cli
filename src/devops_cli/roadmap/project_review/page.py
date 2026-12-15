@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -497,24 +498,412 @@ def _render_figure_context(
     return ctx, spec
 
 
+_SI_FAILURE_COLORS: Final[tuple[str, ...]] = (
+    "cat1",
+    "cat2",
+    "cat3",
+    "cat4",
+    "cat5",
+    "cat6",
+)
+
+
+def _si_grade_charts(grades: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build job volume/outcome and grade-band charts for Section 12.1 (#10135)."""
+    charts: list[dict[str, Any]] = []
+    active = [row for row in grades if int(row.get("attempts") or 0) > 0]
+    active.sort(key=lambda r: -int(r.get("attempts") or 0))
+    if active:
+        top = active[:12]
+        inactive_count = len(grades) - len(active)
+        extra = f" ({inactive_count} inactive jobs omitted.)" if inactive_count else ""
+        charts.append(
+            {
+                "id": "chart-si-job-outcomes",
+                "kind": "stacked-horizontal",
+                "title": "Workflow job volume and outcomes",
+                "caption": f"Succeeded vs. non-succeeded attempts per active job.{extra}",
+                "unit": "attempts",
+                "valueTitle": "Attempts",
+                "labels": [str(r.get("job") or "-") for r in top],
+                "datasets": [
+                    {
+                        "label": "Succeeded",
+                        "data": [int(r.get("successes") or 0) for r in top],
+                        "color": "ok",
+                    },
+                    {
+                        "label": "Non-succeeded",
+                        "data": [
+                            max(0, int(r.get("attempts") or 0) - int(r.get("successes") or 0))
+                            for r in top
+                        ],
+                        "color": "fail",
+                    },
+                ],
+            }
+        )
+    bands = [
+        ("Grade >= 90", 0, "ok"),
+        ("Grade 60-89", 0, "warn"),
+        ("Grade < 60", 0, "fail"),
+        ("Too few attempts", 0, "neutral"),
+    ]
+    counts = [0, 0, 0, 0]
+    for row in grades:
+        verdict = str(row.get("verdict") or "").strip().lower()
+        grade_val = row.get("grade")
+        if verdict == "too few" or not isinstance(grade_val, (int, float)):
+            counts[3] += 1
+        elif grade_val >= 90:
+            counts[0] += 1
+        elif grade_val >= 60:
+            counts[1] += 1
+        else:
+            counts[2] += 1
+    if any(counts):
+        charts.append(
+            {
+                "id": "chart-si-grade-mix",
+                "kind": "horizontal-bar",
+                "title": "Workflow jobs by grade band",
+                "caption": "Distribution of tracked workflow jobs across grade thresholds.",
+                "unit": "jobs",
+                "valueTitle": "Jobs",
+                "labels": [label for label, _, _ in bands],
+                "datasets": [
+                    {
+                        "label": "Jobs",
+                        "data": counts,
+                        "colors": [color for _, _, color in bands],
+                    }
+                ],
+            }
+        )
+    return charts
+
+
+def _si_failure_mode_charts(failure_modes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build stacked bar chart of failures by workflow job and failure class (#10135)."""
+    by_job: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    class_totals: Counter[str] = Counter()
+    for row in failure_modes:
+        count = int(row.get("count") or 0)
+        if count <= 0:
+            continue
+        job = str(row.get("job") or "-")
+        raw_cls = str(row.get("failure_class") or "unclassified").strip()
+        cls_label = "unclassified" if raw_cls.lower() in {"none", ""} else raw_cls
+        by_job[job][cls_label] += count
+        class_totals[cls_label] += count
+    if not by_job:
+        return []
+    jobs = sorted(by_job, key=lambda j: -sum(by_job[j].values()))[:12]
+    classes = [cls for cls, _ in class_totals.most_common(6)]
+    return [
+        {
+            "id": "chart-si-failure-modes",
+            "kind": "stacked-horizontal",
+            "title": "Failures by workflow job and class",
+            "caption": "Non-succeeded job attempts grouped by classified failure mode.",
+            "unit": "failures",
+            "valueTitle": "Failures",
+            "labels": jobs,
+            "datasets": [
+                {
+                    "label": cls,
+                    "data": [by_job[job].get(cls, 0) for job in jobs],
+                    "color": _SI_FAILURE_COLORS[idx % len(_SI_FAILURE_COLORS)],
+                }
+                for idx, cls in enumerate(classes)
+            ],
+        }
+    ]
+
+
+def _si_tool_friction_charts(usage_ranked: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build horizontal bar chart of top tools by call count / friction (#10135)."""
+    entries: list[tuple[str, float]] = []
+    for row in usage_ranked:
+        label = str(row.get("tool") or row.get("name") or row.get("label") or "").strip()
+        val = row.get("calls", row.get("count", row.get("errors")))
+        if label and isinstance(val, (int, float)) and not isinstance(val, bool):
+            entries.append((label, float(val)))
+    if not entries:
+        return []
+    entries.sort(key=lambda item: -item[1])
+    top = entries[:12]
+    return [
+        {
+            "id": "chart-si-tool-friction",
+            "kind": "horizontal-bar",
+            "title": "Top tool usage and friction",
+            "caption": "Highest-volume tools recorded in workflow runs.",
+            "unit": "calls",
+            "valueTitle": "Calls",
+            "labels": [label for label, _ in top],
+            "datasets": [
+                {
+                    "label": "Calls",
+                    "data": [round(val, 2) for _, val in top],
+                    "color": "cat2",
+                }
+            ],
+        }
+    ]
+
+
+def _si_efficiency_charts(efficiency_rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build tokens-per-success and minutes-per-success bar charts (#10135)."""
+    charts: list[dict[str, Any]] = []
+    tok_rows = [
+        (str(r.get("job") or "-"), float(r["tokens_per_success"]) / 1_000_000.0)
+        for r in efficiency_rows
+        if isinstance(r.get("tokens_per_success"), (int, float))
+        and not isinstance(r.get("tokens_per_success"), bool)
+        and float(r["tokens_per_success"]) > 0
+    ]
+    tok_rows.sort(key=lambda item: -item[1])
+    if tok_rows:
+        charts.append(
+            {
+                "id": "chart-si-efficiency-tokens",
+                "kind": "horizontal-bar",
+                "title": "Tokens per successful job (millions)",
+                "caption": "Average token consumption per succeeded workflow attempt (grade >= 80).",
+                "unit": "M tokens",
+                "valueTitle": "Millions of tokens",
+                "labels": [job for job, _ in tok_rows],
+                "datasets": [
+                    {
+                        "label": "M tokens / success",
+                        "data": [round(val, 2) for _, val in tok_rows],
+                        "color": "cat1",
+                    }
+                ],
+            }
+        )
+    sec_rows = [
+        (str(r.get("job") or "-"), float(r["seconds_per_success"]) / 60.0)
+        for r in efficiency_rows
+        if isinstance(r.get("seconds_per_success"), (int, float))
+        and not isinstance(r.get("seconds_per_success"), bool)
+        and float(r["seconds_per_success"]) > 0
+    ]
+    sec_rows.sort(key=lambda item: -item[1])
+    if sec_rows:
+        charts.append(
+            {
+                "id": "chart-si-efficiency-seconds",
+                "kind": "horizontal-bar",
+                "title": "Duration per successful job (minutes)",
+                "caption": "Average wall-clock minutes per succeeded workflow attempt (grade >= 80).",
+                "unit": "min",
+                "valueTitle": "Minutes",
+                "labels": [job for job, _ in sec_rows],
+                "datasets": [
+                    {
+                        "label": "Minutes / success",
+                        "data": [round(val, 2) for _, val in sec_rows],
+                        "color": "cat4",
+                    }
+                ],
+            }
+        )
+    return charts
+
+
+def _path_area_bucket(path_text: str) -> str:
+    parts = [p for p in path_text.strip().strip("/").split("/") if p]
+    if len(parts) >= 3 and parts[0] == "src":
+        return "/".join(parts[:3])
+    if len(parts) >= 2:
+        return "/".join(parts[:2])
+    return parts[0] if parts else "other"
+
+
+def _si_config_change_charts(config_changes: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build horizontal bar chart of configuration/ADR changes tallied by path area (#10135)."""
+    area_counts: Counter[str] = Counter()
+    for row in config_changes:
+        raw_paths = row.get("paths")
+        paths = raw_paths if isinstance(raw_paths, list) else []
+        seen_areas = {_path_area_bucket(str(p)) for p in paths if str(p).strip()}
+        for area in seen_areas or {"other"}:
+            area_counts[area] += 1
+    if not area_counts:
+        return []
+    top = area_counts.most_common(12)
+    return [
+        {
+            "id": "chart-si-config-changes",
+            "kind": "horizontal-bar",
+            "title": "Configuration and ADR changes by area",
+            "caption": f"{len(config_changes)} merged commits tallied by affected path area.",
+            "unit": "commits",
+            "valueTitle": "Commits",
+            "labels": [area for area, _ in top],
+            "datasets": [
+                {
+                    "label": "Commits",
+                    "data": [count for _, count in top],
+                    "color": "cat3",
+                }
+            ],
+        }
+    ]
+
+
+def _si_owner_decision_charts(owner_decisions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Build horizontal bar chart of open owner decisions tallied by kind (#10135)."""
+    counts: Counter[str] = Counter(
+        str(row.get("kind") or "decision").strip() for row in owner_decisions
+    )
+    if not counts:
+        return []
+    top = counts.most_common(10)
+    return [
+        {
+            "id": "chart-si-owner-decisions",
+            "kind": "horizontal-bar",
+            "title": "Open owner decisions by kind",
+            "caption": f"{len(owner_decisions)} open owner decision items grouped by category.",
+            "unit": "decisions",
+            "valueTitle": "Decisions",
+            "labels": [kind for kind, _ in top],
+            "datasets": [
+                {
+                    "label": "Open decisions",
+                    "data": [count for _, count in top],
+                    "color": "cat4",
+                }
+            ],
+        }
+    ]
+
+
+def _setting_prefix(setting: str) -> str:
+    parts = [p for p in setting.strip().split(".") if p]
+    if len(parts) >= 2:
+        return f"{parts[0]}.{parts[1]}"
+    return parts[0] if parts else "other"
+
+
+def _si_config_limit_charts(
+    config_limits: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Build subsystem coverage and override drift charts for checked settings (#10135)."""
+    if not config_limits:
+        return [], None
+    prefix_default: Counter[str] = Counter()
+    prefix_overridden: Counter[str] = Counter()
+    drifted: list[tuple[str, float]] = []
+    overridden_total = 0
+    for row in config_limits:
+        setting = str(row.get("setting") or "").strip()
+        if not setting:
+            continue
+        prefix = _setting_prefix(setting)
+        factor = row.get("factor")
+        is_overridden = row.get("live") != row.get("default") or (
+            isinstance(factor, (int, float))
+            and not isinstance(factor, bool)
+            and float(factor) != 1.0
+        )
+        if is_overridden:
+            overridden_total += 1
+            prefix_overridden[prefix] += 1
+            if isinstance(factor, (int, float)) and not isinstance(factor, bool):
+                drifted.append((setting, float(factor)))
+        else:
+            prefix_default[prefix] += 1
+    total = overridden_total + sum(prefix_default.values())
+    at_default = total - overridden_total
+    note = f"{total} checked settings: {overridden_total} overridden, {at_default} at default."
+    all_prefixes = sorted(
+        set(prefix_default) | set(prefix_overridden),
+        key=lambda p: -(prefix_default[p] + prefix_overridden[p]),
+    )[:12]
+    charts: list[dict[str, Any]] = []
+    if all_prefixes:
+        charts.append(
+            {
+                "id": "chart-si-config-limits",
+                "kind": "stacked-horizontal",
+                "title": "Checked settings by subsystem",
+                "caption": "Live settings grouped by subsystem prefix (at default vs. overridden).",
+                "unit": "settings",
+                "valueTitle": "Settings",
+                "labels": all_prefixes,
+                "datasets": [
+                    {
+                        "label": "At default",
+                        "data": [prefix_default[p] for p in all_prefixes],
+                        "color": "cat1",
+                    },
+                    {
+                        "label": "Overridden",
+                        "data": [prefix_overridden[p] for p in all_prefixes],
+                        "color": "warn",
+                    },
+                ],
+            }
+        )
+    if drifted:
+        drifted.sort(key=lambda item: -abs(item[1] - 1.0))
+        top_drifted = drifted[:10]
+        charts.append(
+            {
+                "id": "chart-si-config-drift",
+                "kind": "horizontal-bar",
+                "title": "Overridden settings (live / default factor)",
+                "caption": "Ratio of live value to shipped default for overridden settings.",
+                "unit": "x default",
+                "valueTitle": "Live / default",
+                "labels": [name for name, _ in top_drifted],
+                "datasets": [
+                    {
+                        "label": "Factor",
+                        "data": [round(val, 2) for _, val in top_drifted],
+                        "color": "warn",
+                    }
+                ],
+                "referenceLines": [
+                    {"axis": "x", "value": 1.0, "label": "Default (1.0x)", "color": "neutral"}
+                ],
+            }
+        )
+    return charts, note
+
+
 def _rows_table(
-    title: str, rows: Sequence[Mapping[str, Any]], *, link_fact_id: str | None = None
+    title: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    link_fact_id: str | None = None,
+    charts: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     columns, formatted_rows = _clean_table_columns_and_rows(rows)
+    chart_list = list(charts)
     return {
         "title": title,
         "columns": columns,
         "rows": formatted_rows,
         "link_fact_id": link_fact_id,
         "note": None,
+        "charts": chart_list,
+        "collapse_table": bool(chart_list),
     }
 
 
-def _self_improvement_subsections(data: ReviewData, number: int) -> list[dict[str, Any]]:
+def _self_improvement_subsections(
+    data: ReviewData, number: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     si = data.self_improvement
     if si is None:
-        return []
+        return [], []
     subs: list[dict[str, Any]] = []
+    si_charts: list[dict[str, Any]] = []
     sub_idx = 0
     if si.expired:
         sub_idx += 1
@@ -525,12 +914,24 @@ def _self_improvement_subsections(data: ReviewData, number: int) -> list[dict[st
                 "columns": [],
                 "rows": [],
                 "link_fact_id": None,
+                "charts": [],
+                "collapse_table": False,
             }
         )
     effect_display = [*si.effects, *si.invalid_signal_lines]
-    specs: tuple[tuple[str, Sequence[Mapping[str, Any]], str | None, str | None], ...] = (
-        ("Job grades", si.grades, None, None),
-        ("Leading failure modes and items", si.failure_modes, None, None),
+    config_limit_charts, config_limit_note = _si_config_limit_charts(si.config_limits)
+    specs: tuple[
+        tuple[str, Sequence[Mapping[str, Any]], str | None, str | None, list[dict[str, Any]]],
+        ...,
+    ] = (
+        ("Job grades", si.grades, None, None, _si_grade_charts(si.grades)),
+        (
+            "Leading failure modes and items",
+            si.failure_modes,
+            None,
+            None,
+            _si_failure_mode_charts(si.failure_modes),
+        ),
         (
             "Improvements and their effect",
             effect_display,
@@ -538,27 +939,59 @@ def _self_improvement_subsections(data: ReviewData, number: int) -> list[dict[st
             if si.loop_coverage is not None
             else None,
             None,
+            [],
         ),
-        ("Tool friction", si.usage_ranked, None, None),
-        ("Efficiency at job grade 80 or better", si.efficiency_rows, None, None),
-        ("Model tier candidates", si.tier_candidates, None, None),
-        ("Configuration and ADR changes", si.config_changes, None, None),
-        ("Open owner decisions", si.owner_decisions, None, None),
+        (
+            "Tool friction",
+            si.usage_ranked,
+            None,
+            None,
+            _si_tool_friction_charts(si.usage_ranked),
+        ),
+        (
+            "Efficiency at job grade 80 or better",
+            si.efficiency_rows,
+            None,
+            None,
+            _si_efficiency_charts(si.efficiency_rows),
+        ),
+        ("Model tier candidates", si.tier_candidates, None, None, []),
+        (
+            "Configuration and ADR changes",
+            si.config_changes,
+            None,
+            None,
+            _si_config_change_charts(si.config_changes),
+        ),
+        (
+            "Open owner decisions",
+            si.owner_decisions,
+            None,
+            None,
+            _si_owner_decision_charts(si.owner_decisions),
+        ),
         (
             "Configuration in force and coverage",
             [*si.config_limits, *si.coverage_rows],
-            None,
+            config_limit_note,
             "prometheus.runner_jobs_slo2",
+            config_limit_charts,
         ),
     )
-    for label, rows, note, link_id in specs:
+    for label, rows, note, link_id, sub_charts in specs:
         if rows or note is not None:
             sub_idx += 1
-            sub = _rows_table(f"{number}.{sub_idx} {label}", rows, link_fact_id=link_id)
+            sub = _rows_table(
+                f"{number}.{sub_idx} {label}",
+                rows,
+                link_fact_id=link_id,
+                charts=sub_charts,
+            )
             if note is not None:
                 sub["note"] = note
             subs.append(sub)
-    return subs
+            si_charts.extend(sub_charts)
+    return subs, si_charts
 
 
 def _section_order(data: ReviewData, catalog: Catalog) -> list[tuple[str, str]]:
@@ -648,9 +1081,11 @@ def _build_metric_sections(
             rendered_figs.append(fig_ctx)
             if spec is not None:
                 chart_specs.append(spec)
-        subsections = (
-            _self_improvement_subsections(data, number) if sec_id == "self_improvement" else []
-        )
+        if sec_id == "self_improvement":
+            subsections, si_charts = _self_improvement_subsections(data, number)
+            chart_specs.extend(si_charts)
+        else:
+            subsections = []
         has_measured = bool(summary_rows or rendered_figs or subsections)
         if has_measured:
             visible_number += 1
@@ -719,6 +1154,7 @@ def render_review_page(
     )
     all_charts = [
         *sre_charts,
+        *([sre_ctx["readiness_chart"]] if sre_ctx.get("readiness_chart") else []),
         *alerts_charts,
         *ci_charts,
         *work_charts,

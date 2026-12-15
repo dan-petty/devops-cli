@@ -121,7 +121,6 @@ CREDENTIALS: tuple[Credential, ...] = (
     Credential(
         "valkey.password", "Valkey authentication password (stored in OS keyring)", in_file=True
     ),
-    Credential("runs.index_password", "Run index Valkey password (stored in OS keyring)"),
     Credential(
         "roadmap.state.password",
         "Password of the ACL user that `roadmap.state.username` names on the roadmap state Valkey "

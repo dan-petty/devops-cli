@@ -119,6 +119,7 @@ class _GitHub:
         self.rules("CI")
         self.files(_ARCHIVE_704)
         self.threads()
+        self.comments()
         self.answer(_CHANGES_DIR, ProcessAnswer())
         self.closing(_issue())
 
@@ -148,6 +149,11 @@ class _GitHub:
 
     def files(self, *files: object) -> None:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
+
+    def comments(self, *items: dict[str, Any]) -> None:
+        self.api.route(
+            "GET", f"/repos/{_REPO}/issues/{_PR}/comments?per_page=100", github_json(list(items))
+        )
 
     def threads(self, *threads: dict[str, Any]) -> None:
         page = {"nodes": list(threads), "pageInfo": {"hasNextPage": False, "endCursor": None}}
@@ -1191,3 +1197,204 @@ def test_a_merged_pull_request_gets_no_step_before_the_merge_blocker(
     verdict = _assess(tmp_path, _pr(merged=True, state="closed"))
 
     assert (verdict.is_ready, verdict.blockers) == (True, ())
+
+
+def _review_record(
+    *,
+    head: str = _HEAD,
+    verdict: object,
+    updated_at: object,
+    created_at: object = None,
+    author: str = "reviewer-a",
+) -> Any:
+    from devops_cli.ai.personas import Persona
+    from devops_cli.github.review_records import ReviewRecord
+
+    return ReviewRecord(
+        head=head,
+        verdict=verdict,
+        lens=Persona.QA,
+        author=author,
+        created_at=created_at or updated_at,
+        updated_at=updated_at,
+    )
+
+
+def _records_summary(*records: Any, stale: tuple[Any, ...] = ()) -> Any:
+    from devops_cli.github.review_records import ReviewRecordsSummary
+
+    return ReviewRecordsSummary(
+        pull_request=_PR,
+        repo=_REPO,
+        head=_HEAD,
+        records=tuple(records),
+        stale_records=stale,
+    )
+
+
+def test_open_defect_verdict_on_head_blocks_merge(github: _GitHub, tmp_path: Path) -> None:
+    """A defect record with the latest last-write time on head blocks merge with kind `defect` (#9907)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    t1 = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    summary = _records_summary(_review_record(verdict=ReviewVerdict.DEFECTS, updated_at=t1))
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=lambda _r, _n: summary,
+    )
+
+    assert verdict.is_ready is False
+    assert verdict.defect_state == "open"
+    defect_texts = _kinds(verdict, BlockerKind.DEFECT)
+    assert len(defect_texts) == 1
+    assert _HEAD in defect_texts[0]
+
+
+def test_later_clean_record_on_same_head_clears_defect(github: _GitHub, tmp_path: Path) -> None:
+    """A later clean record on the same head clears the defect verdict (#9907)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    t1 = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    t2 = datetime(2026, 12, 14, 11, 0, tzinfo=UTC)
+    summary = _records_summary(
+        _review_record(verdict=ReviewVerdict.DEFECTS, updated_at=t1, author="reviewer-a"),
+        _review_record(verdict=ReviewVerdict.CLEAN, updated_at=t2, author="reviewer-b"),
+    )
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=lambda _r, _n: summary,
+    )
+
+    assert verdict.is_ready is True
+    assert verdict.defect_state == "clear"
+    assert _kinds(verdict, BlockerKind.DEFECT) == []
+
+
+def test_clean_record_on_older_head_does_not_clear_defect(github: _GitHub, tmp_path: Path) -> None:
+    """A clean record on an older head never clears a defect on the current head (#9907)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    older_head = "9" * 40
+    t1 = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    t2 = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    summary = _records_summary(
+        _review_record(head=_HEAD, verdict=ReviewVerdict.DEFECTS, updated_at=t1),
+        _review_record(head=older_head, verdict=ReviewVerdict.CLEAN, updated_at=t2),
+        stale=(_review_record(head=older_head, verdict=ReviewVerdict.CLEAN, updated_at=t2),),
+    )
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=lambda _r, _n: summary,
+    )
+
+    assert verdict.is_ready is False
+    assert verdict.defect_state == "open"
+    assert len(_kinds(verdict, BlockerKind.DEFECT)) == 1
+
+
+def test_equal_last_write_time_between_defect_and_clean_fails_closed(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """Equal last-write times between a defect and a clean record fail closed (#9907)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    t1 = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    summary = _records_summary(
+        _review_record(verdict=ReviewVerdict.CLEAN, updated_at=t1, author="reviewer-b"),
+        _review_record(verdict=ReviewVerdict.DEFECTS, updated_at=t1, author="reviewer-a"),
+    )
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=lambda _r, _n: summary,
+    )
+
+    assert verdict.is_ready is False
+    assert verdict.defect_state == "open"
+    assert len(_kinds(verdict, BlockerKind.DEFECT)) == 1
+
+
+def test_edited_defect_record_wins_over_newer_created_clean_record(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """Editing an older defect record updates its `updated_at` so it supersedes an intervening clean record (#9907)."""
+    from datetime import UTC, datetime
+
+    from devops_cli.github.review_records import ReviewVerdict
+
+    t1 = datetime(2026, 12, 14, 10, 0, tzinfo=UTC)
+    t2 = datetime(2026, 12, 14, 11, 0, tzinfo=UTC)
+    t3 = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    summary = _records_summary(
+        _review_record(
+            verdict=ReviewVerdict.DEFECTS, created_at=t1, updated_at=t3, author="reviewer-a"
+        ),
+        _review_record(
+            verdict=ReviewVerdict.CLEAN, created_at=t2, updated_at=t2, author="reviewer-b"
+        ),
+    )
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=lambda _r, _n: summary,
+    )
+
+    assert verdict.is_ready is False
+    assert verdict.defect_state == "open"
+    assert len(_kinds(verdict, BlockerKind.DEFECT)) == 1
+
+
+def test_unread_review_records_fails_closed_with_defect_unread(
+    github: _GitHub, tmp_path: Path
+) -> None:
+    """A read error from the review records reader adds `defect_unread` and leaves `defect_state` None (#9907)."""
+    from devops_cli.exceptions.git import GitHubOperationError
+
+    def _boom(_repo: str, _num: int) -> Any:
+        raise GitHubOperationError("comments API 503")
+
+    verdict = assess_merge_readiness(
+        _pr(),
+        _OWNER,
+        _NAME,
+        _PR,
+        review_root=tmp_path,
+        review_records_reader=_boom,
+    )
+
+    assert verdict.is_ready is False
+    assert verdict.defect_state is None
+    unread = _kinds(verdict, BlockerKind.DEFECT_UNREAD)
+    assert len(unread) == 1
+    assert "comments API 503" in unread[0]

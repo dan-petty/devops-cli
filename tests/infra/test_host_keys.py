@@ -318,6 +318,7 @@ def _evaluate_policy_rules(job: dict[str, Any]) -> list[str]:
         "phases": True,
         "infraRow": labels.get("app.kubernetes.io/component")
         in {"roadmap-infra-plan", "roadmap-infra-apply"},
+        "infraApply": labels.get("app.kubernetes.io/component") == "roadmap-infra-apply",
         "containers": [*pod_spec.get("initContainers", []), *pod_spec["containers"]],
     }
     activation = json_to_cel(

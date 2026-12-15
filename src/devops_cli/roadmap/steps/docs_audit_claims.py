@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -43,7 +44,37 @@ _FRONT_MATTER_RE: Final[re.Pattern[str]] = re.compile(
     r"\A---\s*\n(.*?)\n---(?:\s*\n|\Z)", re.DOTALL
 )
 _REQUIREMENT_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*###\s+Requirement:\s*(.+?)\s*$")
+_SCENARIO_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*####\s+Scenario:")
+_SECTION_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^\s*#{1,3}\s+")
 _DEVOPS_CMD_RE: Final[re.Pattern[str]] = re.compile(r"^(?:uv\s+run\s+)?devops(?:\s+.*|$)")
+_NEGATIVE_CLAUSE_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^no\s+|\b(?:"
+    r"shall\s+not|must\s+not|should\s+not|may\s+not|and\s+no"
+    r"|no\s+longer|(?:holds?|keeps?|contains?|carries?|carry|takes?|routes?|writes?|reads?|creates?|adds?|leaves?|has|have)\s+no"
+    r"|is\s+deleted|was\s+deleted|are\s+deleted"
+    r"|deleted\s+(?:prompt|file|path|dir|directory|module)"
+    r"|is\s+removed|was\s+removed|are\s+removed|removed\b"
+    r"|does\s+not\s+exist|do\s+not\s+exist|not\s+exist|never\s+exists?"
+    r"|absent|gitignored|untracked|not\s+tracked|ignored\s+by\s+git"
+    r"|nonexistent|non-existent"
+    r")\b)",
+    re.IGNORECASE,
+)
+_CROSS_REPO_PHRASE_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:"
+    r"via\s+ref\b|caller[- ]repo(?:sitory)?|calling\s+repo(?:sitory)?"
+    r"|consumer\s+(?:environment[- ])?repo(?:sitory)?|environment[- ]repo(?:sitory)?"
+    r"|target\s+repo(?:sitory)?|another\s+repo(?:sitory)?|other\s+repo(?:sitory)?"
+    r"|upstream|infra\s+(?:layout|checkout|repo(?:sitory)?)"
+    r"|homelab\s+(?:layout|checkout|repo(?:sitory)?)|product\s+repo(?:sitory)?"
+    r"|service\s+repo(?:sitory)?|in\s+each\s+(?:caller|consumer|target|service)\b"
+    r")\b",
+    re.IGNORECASE,
+)
+_REF_KEY_RE: Final[re.Pattern[str]] = re.compile(r"\bref:\s*[A-Za-z0-9_.-]+")
+_OTHER_REPO_SLUG_RE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:of|in|from|on)\s+`?([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`?"
+)
 _CLAIM_COMMAND_DEFECTS: Final[frozenset[CommandReferenceDefect]] = frozenset(
     {
         CommandReferenceDefect.UNKNOWN_COMMAND,
@@ -62,6 +93,7 @@ class _ClaimDocument:
     category: FindingCategory
     is_spec: bool
     proposed_fix: str
+    is_adr: bool = False
 
 
 def _is_accepted_adr(text: str) -> bool:
@@ -89,6 +121,80 @@ def _requirement_headings(content: str) -> dict[int, str]:
         if current:
             headings[line_no] = current
     return headings
+
+
+def _scenario_lines(content: str) -> frozenset[int]:
+    """Return 1-based line numbers inside OpenSpec `#### Scenario:` blocks (#10067)."""
+    in_scenario = False
+    lines: set[int] = set()
+    for line_no, line in enumerate(content.splitlines(), 1):
+        if _SCENARIO_HEADING_RE.match(line):
+            in_scenario = True
+        elif _SECTION_HEADING_RE.match(line):
+            in_scenario = False
+        if in_scenario:
+            lines.add(line_no)
+    return frozenset(lines)
+
+
+def _line_context(lines: Sequence[str], line_no: int) -> str:
+    """Return the enclosing paragraph (bounded by blank lines or headings) around `line_no`."""
+    idx = line_no - 1
+    if idx < 0 or idx >= len(lines):
+        return ""
+    start = idx
+    while start > 0 and lines[start - 1].strip() and not lines[start - 1].lstrip().startswith("#"):
+        start -= 1
+    end = idx
+    while (
+        end + 1 < len(lines)
+        and lines[end + 1].strip()
+        and not lines[end + 1].lstrip().startswith("#")
+    ):
+        end += 1
+    return " ".join(part.strip() for part in lines[start : end + 1])
+
+
+def _is_cross_repo_context(context: str, repo: str) -> bool:
+    if _CROSS_REPO_PHRASE_RE.search(context) or _REF_KEY_RE.search(context):
+        return True
+    repo_owner = repo.split("/", 1)[0].lower() if "/" in repo else ""
+    repo_lower = repo.lower()
+    for match in _OTHER_REPO_SLUG_RE.finditer(context):
+        slug = match.group(1).strip("`.,:;()")
+        slug_lower = slug.lower()
+        if repo_owner and slug_lower.startswith(f"{repo_owner}/") and slug_lower != repo_lower:
+            return True
+    return False
+
+
+def _should_skip_path_claim(
+    span: str,
+    line_no: int,
+    *,
+    doc: _ClaimDocument,
+    repo: str,
+    lines: Sequence[str],
+    req_headings: dict[int, str],
+    scenario_lines: frozenset[int],
+) -> bool:
+    """Skip non-actionable path claims: frozen ADRs, globs, spec scenarios, negations, and cross-repo paths (#10067)."""
+    if doc.is_adr:
+        return True
+    if "*" in span or "?" in span:
+        return True
+    if doc.is_spec and line_no in scenario_lines:
+        return True
+    line_text = lines[line_no - 1] if 1 <= line_no <= len(lines) else ""
+    req_heading = req_headings.get(line_no, "") if doc.is_spec else ""
+    if _NEGATIVE_CLAUSE_RE.search(line_text) or (
+        req_heading and _NEGATIVE_CLAUSE_RE.search(req_heading)
+    ):
+        return True
+    context = _line_context(lines, line_no)
+    if _NEGATIVE_CLAUSE_RE.search(context):
+        return True
+    return _is_cross_repo_context(f"{req_heading} {context}", repo)
 
 
 def _collect_claim_documents(
@@ -128,6 +234,7 @@ def _collect_claim_documents(
                         category=FindingCategory.MISSING_FUNCTIONALITY,
                         is_spec=False,
                         proposed_fix=_ADR_FIX,
+                        is_adr=True,
                     )
                 )
             else:
@@ -191,7 +298,10 @@ def _audit_span(
     line_no: int,
     *,
     doc: _ClaimDocument,
+    repo: str,
+    lines: Sequence[str],
     req_headings: dict[int, str],
+    scenario_lines: frozenset[int],
     tree: TrackedTree,
     check_commands: bool = True,
 ) -> list[FindingEntry]:
@@ -214,6 +324,17 @@ def _audit_span(
             )
             for msg in describe_unresolved_references(refs, defects=_CLAIM_COMMAND_DEFECTS)
         ]
+
+    if _should_skip_path_claim(
+        span,
+        line_no,
+        doc=doc,
+        repo=repo,
+        lines=lines,
+        req_headings=req_headings,
+        scenario_lines=scenario_lines,
+    ):
+        return []
 
     if missing_path_for_span(tree, span, False) is not None:
         return [
@@ -242,14 +363,22 @@ def collect_claim_groups(
     settings: Settings | None = None,
     registry: Registry | None = None,
 ) -> list[FindingIssueGroup]:
-    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158, #8648, #9535)."""
+    """Collect missing spec, ADR, README, and guide claims for `docs-audit` (#5158, #8648, #9535, #10067)."""
     from devops_cli.roadmap.steps.docs_audit_prose_claim import collect_prose_claim_groups
 
     claim_docs = _collect_claim_documents(clone_dir, guide_rel_paths)
     if not claim_docs:
         return []
 
-    parsed_spans: list[tuple[_ClaimDocument, dict[int, str], list[tuple[int, str, bool]]]] = []
+    parsed_spans: list[
+        tuple[
+            _ClaimDocument,
+            list[str],
+            dict[int, str],
+            frozenset[int],
+            list[tuple[int, str, bool]],
+        ]
+    ] = []
     needs_repo_index = False
     for doc in claim_docs:
         text = doc.path.read_text(encoding="utf-8", errors="replace")
@@ -257,13 +386,14 @@ def collect_claim_groups(
         if not spans:
             continue
         req_headings = _requirement_headings(text) if doc.is_spec else {}
-        parsed_spans.append((doc, req_headings, spans))
+        scenario_lines = _scenario_lines(text) if doc.is_spec else frozenset()
+        parsed_spans.append((doc, text.splitlines(), req_headings, scenario_lines, spans))
         needs_repo_index = needs_repo_index or _doc_needs_repo_index(spans)
 
     groups: list[FindingIssueGroup] = []
     if parsed_spans:
         tree = _load_tracked_tree(clone_dir) if needs_repo_index else tracked_tree_from_files(())
-        for doc, req_headings, spans in parsed_spans:
+        for doc, lines, req_headings, scenario_lines, spans in parsed_spans:
             entries = [
                 entry
                 for line_no, span, marked in spans
@@ -272,7 +402,10 @@ def collect_claim_groups(
                     span,
                     line_no,
                     doc=doc,
+                    repo=repo,
+                    lines=lines,
                     req_headings=req_headings,
+                    scenario_lines=scenario_lines,
                     tree=tree,
                     check_commands=check_commands,
                 )

@@ -46,6 +46,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from devops_cli.core.sigint_hold import SigintHold
 from devops_cli.exceptions import ServiceStoppingError
 
 if TYPE_CHECKING:
@@ -95,7 +96,11 @@ def _stop_seam_children(sig: int) -> None:
 
 def _raise_killed(_signum: int, _frame: FrameType | None) -> None:
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
-    _stop_seam_children(signal.SIGTERM)
+    hold = SigintHold.start()
+    try:
+        _stop_seam_children(signal.SIGTERM)
+    finally:
+        hold.restore()
     raise AttemptKilled
 
 

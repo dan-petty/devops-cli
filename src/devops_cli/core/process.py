@@ -977,12 +977,20 @@ def _private_tmpdir(enabled: bool) -> Iterator[str | None]:
 
 
 def _remove_private_tmpdirs() -> None:
-    """Remove the `TMPDIR` folder of each call that has not ended (#9775). The stop of the
+    """Remove the `TMPDIR` folder of each call that has not ended (#9775, #9991). The stop of the
     recorded children calls it after the children ended: a SIGTERM that ends the process with its
     default action runs no `with` block, so the folders of `_private_tmpdir` stay otherwise. The
-    read is one `dict.copy()` with no lock (#9818)."""
+    read is one `dict.copy()` with no lock (#9818). A failure on one folder does not keep the
+    others: every folder is attempted and the first `OSError` is raised after the loop (#9991)."""
+    first_error: OSError | None = None
     for folder in _PRIVATE_TMPDIRS.copy().values():
-        folder.cleanup()
+        try:
+            folder.cleanup()
+        except OSError as exc:
+            if first_error is None:
+                first_error = exc
+    if first_error is not None:
+        raise first_error
 
 
 def _record_child(child: Any) -> None:

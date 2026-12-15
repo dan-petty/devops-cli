@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import json
 import socket
 from collections.abc import Callable
 
@@ -18,13 +16,6 @@ import valkey.client
 import yaml
 from fakeredis import FakeServer
 
-from devops_cli.ai.run_store import (
-    Mechanism,
-    RunIndex,
-    RunIndexNotConfiguredError,
-    new_run,
-    save_run,
-)
 from devops_cli.commands.valkey import app
 from devops_cli.config.defaults import DEFAULT_VALKEY_PIPELINE_CHUNK_COMMANDS
 from devops_cli.config.settings import (
@@ -46,7 +37,6 @@ from tests.support.certificates import LocalCa
 from tests.support.config_writes import written_keys
 from tests.support.fakes.dns import PUBLIC_ADDRESS, DnsFake
 from tests.support.fakes.mcp_dispatcher import DispatcherFake
-from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
 from tests.support.fakes.valkey import (
     bulk_reply,
     serving_valkey,
@@ -259,7 +249,7 @@ _ADDRESS_FLAGS = frozenset({"--url", "--host", "--port", "-p"})
 
 @pytest.mark.usefixtures("keyring_store")
 class TestValkeyUrl:
-    """One rule validates each Valkey URL: `valkey.url`, `runs.index_url` and the `--url` option.
+    """One rule validates each Valkey URL: `valkey.url` and the `--url` option.
 
     The resolver answers `example.com` with loopback. The TLS server has a certificate from a CA
     made for the test, which the client trusts through `SSL_CERT_FILE`.
@@ -300,7 +290,7 @@ class TestValkeyUrl:
             ),
         ],
     )
-    @pytest.mark.parametrize("setting", ["valkey.url", "runs.index_url", "--url"])
+    @pytest.mark.parametrize("setting", ["valkey.url", "--url"])
     def test_a_valid_url_names_the_scheme_host_port_and_database(
         self, url: str, endpoint: ValkeyEndpoint, setting: str
     ) -> None:
@@ -313,17 +303,14 @@ class TestValkeyUrl:
     def test_each_setting_refuses_an_invalid_url_with_a_message_that_names_it(
         self, url: str, reason: str, config: Callable[..., Path]
     ) -> None:
-        config(valkey={"url": url}, runs={"index_url": url})
+        config(valkey={"url": url})
         settings = load_settings()
         with pytest.raises(ConfigurationError) as valkey_url:
             _ = settings.valkey.endpoint
-        with pytest.raises(RunIndexNotConfiguredError) as index_url:
-            RunIndex.from_settings()
         with pytest.raises(ConfigurationError) as option:
             parse_valkey_url(url, setting="--url")
         messages = {
             "valkey.url": valkey_url.value.message,
-            "runs.index_url": index_url.value.message,
             "--url": option.value.message,
         }
         assert {
@@ -357,12 +344,8 @@ class TestValkeyUrl:
     def test_a_saved_url_that_is_refused_names_the_command_that_writes_it(
         self, cli: Callable[..., Any], config: Callable[..., Path]
     ) -> None:
-        save_run(new_run(Mechanism.CORPUS_SCORE, setup={}, subject={}, results={}))
-        config(valkey={"url": "tcp://example.com:6379"}, runs={"index_url": "tcp://example.com"})
-        assert (
-            "devops k8s configure-urls" in " ".join(cli("valkey", "ping").output.split()),
-            "devops ai runs connect" in " ".join(cli("ai", "runs", "reindex").output.split()),
-        ) == (True, True)
+        config(valkey={"url": "tcp://example.com:6379"})
+        assert "devops k8s configure-urls" in " ".join(cli("valkey", "ping").output.split())
 
     def test_an_invalid_url_does_not_stop_the_settings_from_loading(
         self, config: Callable[..., Path]
@@ -969,31 +952,6 @@ def test_valkey_cli_error_and_edge_cases(
     # 7. Backup raising ValkeyError
     res = run({"BGSAVE": b"-ERR backup failure\r\n"}, "backup")
     assert (res.exit_code, res.output) == (error_exit_code, "✗ backup failure\n")
-
-
-def test_ai_runs_connect_brackets_ipv6_host(
-    cli: Callable[..., Any], keyring_store: Any, process_fake: ProcessFake
-) -> None:
-    """Verify devops ai runs connect brackets IPv6 host in the Valkey index URL."""
-    service = {
-        "spec": {"type": "NodePort", "ports": [{"name": "valkey", "port": 6379, "nodePort": 30379}]}
-    }
-    answers = {
-        "service": json.dumps(service),
-        "secret": base64.b64encode(b"dummy-pass").decode(),
-    }
-
-    def kubectl(call: ProcessCall) -> ProcessAnswer:
-        for word, out in answers.items():
-            if word in call.argv:
-                return ProcessAnswer(stdout=out)
-        return ProcessAnswer(stdout="https://[2001:db8::1]:6443")
-
-    process_fake.answer("kubectl", kubectl)
-
-    res = cli("ai", "runs", "connect")
-
-    assert (res.exit_code, load_settings().runs.index_url) == (0, "valkey://[2001:db8::1]:30379")
 
 
 # =============================================================================

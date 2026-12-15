@@ -14,6 +14,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.core.process import acts_as_github_app
 from devops_cli.exceptions import RoadmapImplementError
 from devops_cli.lang import MESSAGES
+from devops_cli.valkey.cache import install_shared_cache_tier
 
 
 def require_runner(repo: str) -> None:
@@ -39,12 +40,14 @@ def require_agent_no_github_credentials(
     *, error_cls: type[Exception] = RoadmapImplementError
 ) -> None:
     """Raise `error_cls` if any GitHub App private key or token variable is present in the
-    environment (#2695, #5506, #6601, ADR 0061)."""
+    environment, and disable the shared Valkey cache tier for this agent process (#2695, #5506,
+    #6601, #10058, ADR 0061)."""
     held = [name for name in CONST_GITHUB_AGENT_REFUSED_ENV if os.environ.get(name, "").strip()]
     if held:
         raise error_cls(
             MESSAGES.roadmap.implement_agent_phase_key_refused.format(names=", ".join(sorted(held)))
         )
+    install_shared_cache_tier(None)
 
 
 def require_agent_runner() -> None:

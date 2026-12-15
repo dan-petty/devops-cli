@@ -85,6 +85,12 @@ spec:
               secretKeyRef:
                 name: devops-cli
                 key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+          - name: DEVOPS_CLI_VALKEY_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: devops-cli
+                key: VALKEY_SWEEP_PASSWORD
+                optional: true
           # The ACL user agent of valkey-roadmap, which reads the pause key roadmap:pause so a
           # scheduled run stops during a maintenance window (#8979, #4563).
           - name: DEVOPS_CLI_ROADMAP_STATE_USER

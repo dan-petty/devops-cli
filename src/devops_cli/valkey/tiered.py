@@ -45,7 +45,7 @@ from devops_cli.config.constants import BrainRead, BrainStore, BrainWrite
 from devops_cli.config.defaults import DEFAULT_BRAIN_MEMORY_ENTRIES, DEFAULT_BRAIN_VALUE_MAX_BYTES
 from devops_cli.core import clock
 from devops_cli.telemetry.instruments import BRAIN_READS_TOTAL, BRAIN_WRITES_TOTAL, emit
-from devops_cli.valkey.cache import shared_cache_tier
+from devops_cli.valkey.cache import shared_cache_tier, shared_cache_tier_failed
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +153,7 @@ class TieredMapping[V](MutableMapping[str, V]):
             self._fill(key, found[0], remaining)
             count_read(self.store, BrainRead.SHARED)
             return found[0]
-        down = tier is None or tier.is_open
+        down = shared_cache_tier_failed() if tier is None else tier.is_open
         count_read(self.store, BrainRead.FALLBACK if down else BrainRead.SOURCE)
         raise KeyError(key)
 

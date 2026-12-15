@@ -399,6 +399,7 @@ class IssueComment(BaseModel):
     body: str = ""
     author: str = Field(default="", validation_alias=AliasPath("user", "login"))
     created_at: datetime | None = None
+    updated_at: datetime | None = None
     html_url: str | None = None
 
     @property
