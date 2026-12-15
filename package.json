@@ -11,7 +11,7 @@
     "chart.js": "4.6.3",
     "style-dictionary": "5.8.0",
     "tailwindcss": "4.3.5",
-    "typescript": "6.0.2",
+    "typescript": "6.0.3",
     "vite": "8.4.3",
     "vue": "3.5.47",
     "zod": "4.6.7"
