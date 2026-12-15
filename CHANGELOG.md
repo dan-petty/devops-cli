@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.361.1](https://github.com/dan-petty/devops-cli/compare/v0.361.0...v0.361.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **roadmap:** replace releases pie chart with numeric bar chart ([#10099](https://github.com/dan-petty/devops-cli/issues/10099)) ([dc7c2c9](https://github.com/dan-petty/devops-cli/commit/dc7c2c9fc003e76681fbf1e453a9afb0945af36d)), closes [#10098](https://github.com/dan-petty/devops-cli/issues/10098)
+
 ## [0.361.0](https://github.com/dan-petty/devops-cli/compare/v0.360.2...v0.361.0) (2026-12-15)
 
 
