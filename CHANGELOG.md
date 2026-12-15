@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.1](https://github.com/dan-petty/devops-cli/compare/v0.370.0...v0.370.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **devcontainer:** copy .gitleaks.toml into image builder ([#10198](https://github.com/dan-petty/devops-cli/issues/10198)) ([191a2e9](https://github.com/dan-petty/devops-cli/commit/191a2e9ee8cc05909f9d88f361b61e5ba3e11e22))
+
 ## [0.370.0](https://github.com/dan-petty/devops-cli/compare/v0.369.0...v0.370.0) (2026-12-15)
 
 
