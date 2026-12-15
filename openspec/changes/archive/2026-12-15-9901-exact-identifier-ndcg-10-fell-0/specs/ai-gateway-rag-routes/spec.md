@@ -2,13 +2,13 @@
 
 ### Requirement: The RAG query plan holds the request that a search sends
 
-`plan_ai_rag_query` SHALL plan a dense prefetch and a `content` text prefetch of limit 100 that hold one filter, and a third text prefetch for the code identifier of the query, when it holds one. It SHALL plan the fusion `rrf` with `k` 61 and one weight for each prefetch, a `limit` that equals `top_k`, the include-list `CONST_RAG_RESULT_PAYLOAD_FIELDS` and no score threshold. It SHALL build the filter with the code that a search runs, and with the task repository of the run or none.
+`plan_ai_rag_query` SHALL plan a `dense` prefetch, a `content` text prefetch, and an identifier prefetch when the query holds one, each of limit 100 with one filter built by the search filter code. It SHALL plan `rrf` with `k=61` and one weight per prefetch, `limit = top_k + CONST_RAG_RRF_TIE_MARGIN` (2), `with_payload` of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and no score threshold.
 
 #### Scenario: The body of the query plan
 
 - **WHEN** `plan_ai_rag_query` runs with `top_k` 3 and the query text `find the retry helper`
 - **THEN** the body holds a `dense` prefetch and a text prefetch on `content` of limit 100 with equal filters, and the query text of the second prefetch, and no `qdrant/bm25` model
-- **AND** the body holds `{"rrf": {"k": 61, "weights": [1.0, 1.0]}}`, `limit` 3, the include-list with `content` and without `embedding_model`, and no `score_threshold`
+- **AND** the body holds `{"rrf": {"k": 61, "weights": [1.0, 1.0]}}`, `limit` 5, the include-list with `content` and without `embedding_model`, and no `score_threshold`
 
 #### Scenario: The body of the query plan for an identifier
 
@@ -29,4 +29,4 @@
 
 - **WHEN** a search and `plan_ai_rag_query` run with the same options, outside any run scope and in the run scope of `owner/closed`
 - **THEN** the plan body equals the request that the search gave to the client
-- **AND** the filter, the prefetches, the prefetch limit, the fusion `k` and weights, the limit and the include-list are equal
+- **AND** the filter, the prefetches, the prefetch limit, the fusion `k` and weights, the limit (`top_k` plus the tie margin) and the include-list are equal

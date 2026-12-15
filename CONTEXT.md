@@ -199,7 +199,7 @@ _Avoid_: queue, track, worker
 ## Retrieval
 
 **RAG index**:
-The one Qdrant collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), that holds the chunks of every configured repository, with a dense vector and a BM25 vector for each chunk. Public and private repositories share it. The `rag-ingest` run fills it, and `devops ai rag index` adds a local project. [ARCHITECTURE.md](ARCHITECTURE.md#6b-rag-access) tells how a search reads it.
+The one Qdrant collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), that holds the chunks of every configured repository, with a dense vector and a `content` text index for each chunk. Public and private repositories share it. The `rag-ingest` run fills it, and `devops ai rag index` adds a local project. [ARCHITECTURE.md](ARCHITECTURE.md#6b-rag-access) tells how a search reads it.
 _Avoid_: code collection, docs collection, vector store
 
 **Task repository**:

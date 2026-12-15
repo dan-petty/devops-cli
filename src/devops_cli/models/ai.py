@@ -208,12 +208,13 @@ class RAGChunkResult(BaseModel):
 
 
 class RAGSearchRequest(BaseModel):
-    """Request parameters for semantic & hybrid BM25 search across repository codebase."""
+    """Request parameters for semantic and hybrid full-text search across repository codebase."""
 
     query: str = Field(..., description="Natural language or code query string")
     top_k: int = Field(default=5, description="Maximum number of context chunks to retrieve")
     hybrid: bool = Field(
-        default=True, description="Use reciprocal rank fusion of BM25 and dense vectors"
+        default=True,
+        description="Use weighted reciprocal rank fusion of dense and full-text queries",
     )
 
 
@@ -228,7 +229,7 @@ class RAGSearchResult(BaseModel):
 
 
 class RAGIndexRequest(BaseModel):
-    """Request parameters for building or refreshing RAG vector and BM25 index."""
+    """Request parameters for building or refreshing the RAG vector and full-text index."""
 
     target_dir: str = Field(default=".", description="Root directory to index")
     force_refresh: bool = Field(default=False, description="Re-index all files regardless of cache")
@@ -239,7 +240,7 @@ class RAGIndexResult(BaseModel):
 
     target_dir: str = Field(..., description="Indexed directory path")
     indexed_files: int = Field(default=0, description="Count of files parsed and embedded")
-    total_chunks_created: int = Field(default=0, description="Total vector and BM25 chunks indexed")
+    total_chunks_created: int = Field(default=0, description="Total vector and text chunks indexed")
     success: bool = Field(default=True, description="Whether indexing completed cleanly")
 
 

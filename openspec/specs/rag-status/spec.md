@@ -27,3 +27,17 @@ The collections table of `devops ai rag status` SHALL hold the columns Collectio
 
 - **WHEN** `devops ai rag status` runs against a `FakeQdrantClient` whose collection `devops_rag` holds two points, the first at `indexed_at` `2026-11-22T04:43:12.093718+00:00` and the second at `2026-11-22T14:31:05.512000+00:00`
 - **THEN** the command exits 0 and the row of `devops_rag` reads `devops_rag 2 <embedding model> 4 2026-11-22 14:31:05 ok`, with no digest cell
+
+### Requirement: The status shows the live Qdrant server version
+
+The `devops ai rag status` command SHALL show the live Qdrant server version as the row `Qdrant Version` of the status table. When the server does not answer the version request, the row SHALL show `—` and the command SHALL still exit 0.
+
+#### Scenario: Status output holds the server version
+
+- **WHEN** a test runs the `devops ai rag status` command against a fake Qdrant client that reports version `1.20.0`
+- **THEN** the table holds the row `Qdrant Version` with the value `1.20.0`
+
+#### Scenario: The server does not answer
+
+- **WHEN** the fake Qdrant client reports the server as offline
+- **THEN** the row `Qdrant Version` holds `—` and the command exits 0

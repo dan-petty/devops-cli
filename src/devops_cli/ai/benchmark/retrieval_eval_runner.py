@@ -115,14 +115,11 @@ def run_retrieval_eval(
     try:
         if chunk_rows:
             vectors = embedder.embed_texts([content for _, _, content, _, _ in chunk_rows])
-            qdrant.ensure_collection(collection, len(vectors[0]))
+            qdrant.ensure_collection(collection, len(vectors[0]), text_index=True)
             points: list[dict[str, Any]] = [
                 {
                     "id": cid,
-                    "vector": {
-                        "dense": vector,
-                        "bm25": {"text": content, "model": "qdrant/bm25"},
-                    },
+                    "vector": {"dense": vector},
                     "payload": {
                         "chunk_id": cid,
                         "file_path": fpath,

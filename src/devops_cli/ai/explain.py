@@ -246,8 +246,8 @@ _RAG_SECTIONS: list[dict[str, Any]] = [
             ),
             (
                 "Top-K Context Retrieval",
-                "A search runs a dense query and a BM25 query for the top K chunks.",
-                "The server fuses the two rankings by reciprocal rank fusion.",
+                "A search runs dense, lexical text, and identifier rankings for the top K chunks.",
+                "The server fuses the rankings by weighted reciprocal rank fusion.",
             ),
             (
                 "RAG Investigation Step",

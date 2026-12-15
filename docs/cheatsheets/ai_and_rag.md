@@ -71,7 +71,7 @@ The search has no score threshold and no collection option. A fused score has no
 | `devops ai rag ingest` | Ingest and index all managed repositories from `service.repos`. |
 | `devops ai rag ingest --repo <owner>/<name>` | Ingest a single managed repository. |
 | `devops ai rag index [path]` | Index a local workspace or directory into the one collection. |
-| `devops ai rag query <text>` | Search the points that the access filter allows with a hybrid dense and BM25 query. |
+| `devops ai rag query <text>` | Search the points that the access filter allows with a hybrid dense and `content` full-text query. |
 | `devops ai rag query <text> --project <name>` | Keep the chunks of one project in the search. |
 | `devops ai rag drift` | Detect staleness between files and the vector index. |
 | `devops ai rag status` | Show the endpoint, the embedding model and the point count of each Qdrant collection. |

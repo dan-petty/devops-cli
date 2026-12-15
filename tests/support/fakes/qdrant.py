@@ -153,8 +153,9 @@ def _selected_payload(point: dict[str, Any], with_payload: bool | Sequence[str])
 class FakeQdrantClient(QdrantProtocol):
     """In-memory Qdrant store supporting cosine similarity and payload filters."""
 
-    def __init__(self, *, refusing: bool = False) -> None:
+    def __init__(self, *, refusing: bool = False, server_version: str = "1.20.0") -> None:
         self.refusing = refusing
+        self.server_version = server_version
         # What `WorkspaceIndexer` reads of a client it is given: the key and the address.
         self.api_key: str | None = None
         self.base_url = "http://example.com:6333"
@@ -188,12 +189,20 @@ class FakeQdrantClient(QdrantProtocol):
         self._record("is_alive", force_check=force_check)
         return not self.refusing
 
+    def get_server_version(self) -> str:
+        if self.refusing:
+            raise QdrantClientError("Server is unreachable")
+        self._record("get_server_version")
+        return self.server_version
+
     def ensure_collection(
         self,
         name: str,
         vector_size: int,
         distance: str = "Cosine",
         enable_quantization: bool | None = None,
+        *,
+        text_index: bool = False,
     ) -> bool:
         if self.refusing:
             raise QdrantClientError("Server is unreachable")
@@ -203,6 +212,7 @@ class FakeQdrantClient(QdrantProtocol):
             vector_size,
             distance=distance,
             enable_quantization=enable_quantization,
+            text_index=text_index,
         )
         if name not in self.collections:
             self.collections[name] = []
@@ -652,6 +662,7 @@ class ServedQdrant:
     retry_after: str | None = None
     collection_info: dict[str, Any] | None = None
     facet_hits: list[dict[str, Any]] = field(default_factory=list)
+    server_version: str = "1.20.0"
     requests: list[tuple[str, str, dict[str, str]]] = field(default_factory=list)
     bodies: list[tuple[str, str, Any]] = field(default_factory=list)
 
@@ -688,13 +699,18 @@ def _build_served_response(
     served: ServedQdrant, prefix: str, method: str, path: str
 ) -> tuple[int, str, bytes]:
     """Compute `(status, content_type, body)` for a `serving_qdrant` request."""
-    result = _served_result(served, prefix, method, path)
     if served.error_statuses:
         status = served.error_statuses.pop(0)
         page = served.error_body or (
             f"<html><body><h1>{status} {HTTPStatus(status).phrase}</h1></body></html>"
         )
         return status, "text/html", page.encode()
+    if method == "GET" and path in {f"{prefix}/", prefix or "/"}:
+        info_body = json.dumps(
+            {"title": "qdrant - vector search engine", "version": served.server_version}
+        ).encode()
+        return 200, "application/json", info_body
+    result = _served_result(served, prefix, method, path)
     if result is None:
         return 404, "application/json", b"{}"
     body = json.dumps({"result": result, "status": "ok", "time": 0.0}).encode()
@@ -703,7 +719,11 @@ def _build_served_response(
 
 @contextmanager
 def serving_qdrant(
-    *, prefix: str = "", collections: Sequence[str] = (), points: Sequence[dict[str, Any]] = ()
+    *,
+    prefix: str = "",
+    collections: Sequence[str] = (),
+    points: Sequence[dict[str, Any]] = (),
+    server_version: str = "1.20.0",
 ) -> Iterator[ServedQdrant]:
     """A loopback server that speaks the part of the Qdrant REST API that searches and collection setup use.
 
@@ -720,7 +740,12 @@ def serving_qdrant(
     dropped connection or of a gateway answer, reads the record. The prefix is the path that a
     Kubernetes API server proxies a Service under.
     """
-    served = ServedQdrant(url="", collections=list(collections), points=list(points))
+    served = ServedQdrant(
+        url="",
+        collections=list(collections),
+        points=list(points),
+        server_version=server_version,
+    )
 
     class Handler(BaseHTTPRequestHandler):
         def _answer(self, method: str) -> None:

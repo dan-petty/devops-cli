@@ -603,10 +603,17 @@ def status_cmd(
     status_str = (
         "[status.ok]✓ online[/status.ok]" if is_alive else "[status.error]✗ offline[/status.error]"
     )
+    version_str = "—"
+    if is_alive:
+        try:
+            version_str = qdrant.get_server_version() or "—"
+        except Exception:  # noqa: BLE001
+            version_str = "—"
 
     rows = [
         ["Qdrant Endpoint", qdrant.base_url],
         ["Qdrant Status", status_str],
+        ["Qdrant Version", version_str],
         ["Embedding Provider", settings.ai.provider],
         ["Embedding Model", embedder.model],
         ["Collection", collection],
@@ -1002,7 +1009,7 @@ def eval_cmd(
         bool,
         typer.Option(
             "--hybrid/--no-hybrid",
-            help="Use Qdrant dense+BM25 hybrid fusion during evaluation",
+            help="Use Qdrant dense and content full-text hybrid fusion during evaluation",
         ),
     ] = True,
     dry_run: Annotated[

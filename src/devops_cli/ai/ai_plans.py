@@ -11,13 +11,16 @@ from pathlib import Path
 from typing import Any
 
 from devops_cli.ai.endpoints import resolve_ai_plan_base
+from devops_cli.ai.rag.identifiers import find_code_identifier
 from devops_cli.config.constants import (
     CONST_AI_GATEWAY_PROVIDER,
+    CONST_RAG_IDENTIFIER_RRF_WEIGHT,
     CONST_RAG_MAX_TOP_K,
     CONST_RAG_PREFETCH_LIMIT,
     CONST_RAG_RESULT_PAYLOAD_FIELDS,
     CONST_RAG_RRF_K,
     CONST_RAG_RRF_TIE_MARGIN,
+    CONST_RAG_TEXT_INDEX_FIELD,
 )
 from devops_cli.config.defaults import (
     DEFAULT_AI_GATEWAY_SERVICE,
@@ -517,27 +520,42 @@ def plan_ai_rag_query(
 ) -> list[PlannedRequest]:
     """Plan the embedding request and the hybrid search request over the RAG collection.
 
-    The search request has a dense prefetch and a BM25 prefetch with the same filter, the RRF
-    fusion, the include-list of the payload and no score threshold.
+    The search request has a dense prefetch, a lexical text prefetch on `content`, and an
+    identifier text prefetch when the query contains a code identifier, all sharing one filter,
+    weighted RRF fusion, the payload include-list, and no score threshold.
     """
     limit = load_settings().ai.rag.top_k if top_k is None else top_k
     query_filter = _rag_query_filter(project, language, category, file_filter)
+    lexical_query = query.strip()
+    identifier = find_code_identifier(lexical_query)
+    prefetches: list[dict[str, Any]] = [
+        {
+            "query": "<query-vector>",
+            "using": "dense",
+            "limit": CONST_RAG_PREFETCH_LIMIT,
+            "filter": query_filter,
+        },
+        {
+            "query": {"text": lexical_query},
+            "using": CONST_RAG_TEXT_INDEX_FIELD,
+            "limit": CONST_RAG_PREFETCH_LIMIT,
+            "filter": query_filter,
+        },
+    ]
+    weights: list[float] = [1.0, 1.0]
+    if identifier is not None:
+        prefetches.append(
+            {
+                "query": {"text": identifier},
+                "using": CONST_RAG_TEXT_INDEX_FIELD,
+                "limit": CONST_RAG_PREFETCH_LIMIT,
+                "filter": query_filter,
+            }
+        )
+        weights.append(CONST_RAG_IDENTIFIER_RRF_WEIGHT)
     search_body: dict[str, Any] = {
-        "prefetch": [
-            {
-                "query": "<query-vector>",
-                "using": "dense",
-                "limit": CONST_RAG_PREFETCH_LIMIT,
-                "filter": query_filter,
-            },
-            {
-                "query": {"text": query, "model": "qdrant/bm25"},
-                "using": "bm25",
-                "limit": CONST_RAG_PREFETCH_LIMIT,
-                "filter": query_filter,
-            },
-        ],
-        "query": {"rrf": {"k": CONST_RAG_RRF_K}},
+        "prefetch": prefetches,
+        "query": {"rrf": {"k": CONST_RAG_RRF_K, "weights": weights}},
         "limit": max(1, min(limit, CONST_RAG_MAX_TOP_K)) + CONST_RAG_RRF_TIE_MARGIN,
         "with_payload": {"include": list(CONST_RAG_RESULT_PAYLOAD_FIELDS)},
     }
@@ -561,7 +579,11 @@ def plan_ai_rag_status(**kwargs: Any) -> list[PlannedRequest]:
         PlannedRequest(
             method="GET",
             target=_get_qdrant_target("/collections"),
-        )
+        ),
+        PlannedRequest(
+            method="GET",
+            target=_get_qdrant_target("/"),
+        ),
     ]
 
 

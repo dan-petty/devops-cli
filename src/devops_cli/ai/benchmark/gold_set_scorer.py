@@ -2,7 +2,7 @@
 
 `score_gold_set` holds the documents of one source in Qdrant and ranks them for each question of
 the gold set through the dense search of `SemanticRetriever` (`hybrid=False`). Its points hold a
-dense vector only, so the score does not measure the BM25 half of the ranking that the review loop
+dense vector only, so the score does not measure the lexical half of the ranking that the review loop
 uses. It reports the hit rate at k=5, the depth that the loop injects, and the share of the
 entries that `mark_stale_entries` marked stale. `format_score_block` writes the Markdown
 block that a person pastes into a pull request.

@@ -538,6 +538,41 @@ def test_load_pinned_corpus_documents_and_default_reranker(
     assert qdrant.collections == {}
 
 
+def test_run_retrieval_eval_upserts_dense_only_points_with_content_payload() -> None:
+    """`run_retrieval_eval` writes dense-only vectors with chunk text in `payload.content` (#9901)."""
+    from tests.support.fakes.embeddings import FakeEmbedder
+
+    embedder = FakeEmbedder(dimension=4)
+    qdrant = FakeQdrantClient()
+    eval_set = RetrievalEvalSet(
+        name="tiny",
+        corpus_commit="92087179",
+        queries=(
+            EvalQuery(
+                qid="q1",
+                kind="exact_identifier",
+                query="exact_identifier",
+                relevant={"a.py": 1},
+            ),
+        ),
+    )
+    run_retrieval_eval(
+        eval_set,
+        corpus_documents=[("a.py", "def exact_identifier():\n    return 42\n")],
+        qdrant=qdrant,  # type: ignore[arg-type]
+        embedder=embedder,
+        arm="content-text-index",
+    )
+    upsert_calls = [args for name, args, _ in qdrant.calls if name == "upsert_points"]
+    assert len(upsert_calls) == 1
+    points = upsert_calls[0][1]
+    assert points
+    for point in points:
+        assert "bm25" not in point["vector"]
+        assert "dense" in point["vector"]
+        assert "exact_identifier" in point["payload"]["content"]
+
+
 def test_checked_in_main_and_pre_rrf_live_runs_score_offline() -> None:
     """Checked-in live runs (`run_main.json` vs `run_pre_rrf.json`) score offline without
     network access and reproduce the PR summary metrics within 0.001 (#5496)."""

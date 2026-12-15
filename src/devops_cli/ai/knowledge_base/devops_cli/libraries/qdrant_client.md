@@ -29,7 +29,7 @@ tags:
 **Qdrant Client** is the official Python client library for Qdrant, a high-performance vector search engine written in Rust. It supports dense vector indexing, exact and Approximate Nearest Neighbors (ANN) via HNSW (Hierarchical Navigable Small World), payload filtering, and remote server connections.
 
 In `devops-cli`:
-- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index. One collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), holds the chunks of every repository, with the named vectors `dense` and `bm25`.
+- **RAG Grounding**: Powers the Retrieval-Augmented Generation (RAG) vector index. One collection, `devops_rag` (`<qdrant.collection_prefix>_rag`), holds the chunks of every repository, with a named `dense` vector and a `content` full-text payload index (`code` tokenizer, BM25 scoring, requiring Qdrant `1.20.0` or later; `devops ai rag status` reports the live server version).
 - **Knowledge Base Indexing**: Chunks and embeds repository documentation, architecture guides, and code symbols for semantic retrieval during code reviews.
 - **Server Connection**: Connects to a Qdrant server by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
 
@@ -48,7 +48,7 @@ In `devops-cli`:
 
 ## 4. Key Concepts & Core Patterns
 
-1. **Collections**: Named vector spaces. `devops_rag` has a named dense vector `dense` (cosine distance) and a named sparse vector `bm25` (the `IDF` modifier). The server builds the BM25 vector from the text of a chunk.
+1. **Collections**: Named vector spaces. `devops_rag` has a named `dense` vector (cosine distance) and a `content` full-text payload index with the `code` tokenizer and BM25 scoring (requires Qdrant `1.20.0` or later). The server builds the full-text index directly from each point's `content` payload field.
 2. **PointStruct**: Represents a document chunk with a unique ID, its named vectors, and a metadata payload (`file_path`, `content`, `project_name`, `visibility`, `category`).
 3. **Payload Filtering**: Combines semantic similarity with structured metadata filters. A `Filter` holds `must`, `should` and `must_not` lists. A payload index of the keyword type on a field makes its filter fast.
 4. **Query API**: `query_points` is the one search call. `QdrantClient` has no `search`, `recommend` or `discover` method in `qdrant-client` 1.20. A `Prefetch` runs one sub-query, and a fusion query such as `RrfQuery` merges the ranked lists of the prefetches on the server.
@@ -67,26 +67,31 @@ from qdrant_client import QdrantClient, models
 client = QdrantClient(url="https://qdrant.example.com:6333")
 collection_name = "devops_rag"
 
-# Create the collection if absent: a dense vector and a sparse BM25 vector.
+# Create the collection if absent: a dense vector and a `content` full-text index (Qdrant >= 1.20.0).
 if not client.collection_exists(collection_name):
     client.create_collection(
         collection_name=collection_name,
         vectors_config={"dense": models.VectorParams(size=1024, distance=models.Distance.COSINE)},
-        sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
     client.create_payload_index(collection_name, "visibility", models.PayloadSchemaType.KEYWORD)
+    client.create_payload_index(
+        collection_name,
+        "content",
+        models.TextIndexParams(
+            type="text",
+            tokenizer=models.TokenizerType.CODE,
+            scoring=models.TextScoringParams(type=models.TextScoringType.BM25),
+        ),
+    )
 
-# Upsert vector points. A `Document` makes the server build the BM25 vector.
+# Upsert vector points. The `content` payload field feeds the full-text index.
 text = "Microservice topology..."
 client.upsert(
     collection_name=collection_name,
     points=[
         models.PointStruct(
             id=1,
-            vector={
-                "dense": [0.05] * 1024,
-                "bm25": models.Document(text=text, model="qdrant/bm25"),
-            },
+            vector={"dense": [0.05] * 1024},
             payload={
                 "file_path": "docs/architecture.md",
                 "content": text,
@@ -99,13 +104,14 @@ client.upsert(
 ```
 
 ### Querying Relevant Context for Code Review
-A hybrid query merges a dense ranking and a BM25 ranking with reciprocal rank fusion (RRF). The access filter is in each prefetch. It lets the query read public points and the points of one task repository.
+A hybrid query merges a dense prefetch, a lexical text prefetch on `content`, and — when the query contains a code identifier — an identifier text prefetch on `content` with a higher RRF weight. The access filter is in each prefetch. It lets the query read public points and the points of one task repository.
 ```python
 def search_knowledge_base(
     client: QdrantClient,
     query_vector: list[float],
     query_text: str,
     task_repository: str | None,
+    identifier: str | None = None,
     top_k: int = 3,
 ) -> list[str]:
     public = models.FieldCondition(key="visibility", match=models.MatchValue(value="public"))
@@ -117,18 +123,30 @@ def search_knowledge_base(
             )
         )
     access = models.Filter(must=[models.Filter(should=allowed)])
-    response = client.query_points(
-        collection_name="devops_rag",
-        prefetch=[
-            models.Prefetch(query=query_vector, using="dense", limit=100, filter=access),
+    prefetches = [
+        models.Prefetch(query=query_vector, using="dense", limit=100, filter=access),
+        models.Prefetch(
+            query=models.TextQuery(text=query_text),
+            using="content",
+            limit=100,
+            filter=access,
+        ),
+    ]
+    weights = [1.0, 1.0]
+    if identifier:
+        prefetches.append(
             models.Prefetch(
-                query=models.Document(text=query_text, model="qdrant/bm25"),
-                using="bm25",
+                query=models.TextQuery(text=identifier),
+                using="content",
                 limit=100,
                 filter=access,
-            ),
-        ],
-        query=models.RrfQuery(rrf=models.Rrf(k=61)),
+            )
+        )
+        weights.append(2.0)
+    response = client.query_points(
+        collection_name="devops_rag",
+        prefetch=prefetches,
+        query=models.RrfQuery(rrf=models.Rrf(k=61, weights=weights)),
         limit=top_k,
         with_payload=["file_path", "content"],
     )

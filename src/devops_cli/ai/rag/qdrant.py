@@ -21,7 +21,14 @@ from tenacity import (
 )
 
 from devops_cli.ai.rag.embeddings import EmbeddingsError
-from devops_cli.config.constants import CONST_RAG_PREFETCH_LIMIT, CONST_RAG_RRF_K
+from devops_cli.ai.rag.identifiers import find_code_identifier
+from devops_cli.config.constants import (
+    CONST_RAG_IDENTIFIER_RRF_WEIGHT,
+    CONST_RAG_MIN_QDRANT_VERSION,
+    CONST_RAG_PREFETCH_LIMIT,
+    CONST_RAG_RRF_K,
+    CONST_RAG_TEXT_INDEX_FIELD,
+)
 from devops_cli.config.defaults import (
     DEFAULT_EMBEDDING_BATCH_SIZE,
     DEFAULT_MAX_RETRIES,
@@ -85,6 +92,15 @@ class QdrantCollectionNotFoundError(QdrantClientError):
     def __init__(self, name: str) -> None:
         super().__init__(ERRORS.rag.collection_not_found.format(collection=name))
         self.collection = name
+
+
+class QdrantServerTooOldError(QdrantClientError):
+    """Raised when the live Qdrant server version is below the minimum required for the `code` text index (#9901)."""
+
+    def __init__(self, version: str, *, required: str = CONST_RAG_MIN_QDRANT_VERSION) -> None:
+        super().__init__(ERRORS.rag.server_too_old.format(version=version, required=required))
+        self.version = version
+        self.required = required
 
 
 def _is_not_found(exc: BaseException) -> bool:
@@ -169,18 +185,9 @@ def _coerce_point_id(p_id: Any) -> int | str:
 
 
 def _build_point_struct(p: dict[str, Any]) -> qmodels.PointStruct:
-    """Convert point dictionary to Qdrant PointStruct with named dense/sparse vectors."""
+    """Convert point dictionary to Qdrant PointStruct with a named dense vector."""
     raw_vec = p["vector"]
-    if isinstance(raw_vec, dict):
-        vector: dict[str, Any] = dict(raw_vec)
-        bm25_val = vector.get("bm25")
-        if isinstance(bm25_val, dict):
-            vector["bm25"] = qmodels.Document(
-                text=str(bm25_val.get("text", "")),
-                model=str(bm25_val.get("model", "qdrant/bm25")),
-            )
-    else:
-        vector = {"dense": raw_vec}
+    vector: dict[str, Any] = dict(raw_vec) if isinstance(raw_vec, dict) else {"dense": raw_vec}
     return qmodels.PointStruct(
         id=_coerce_point_id(p.get("id")),
         vector=vector,
@@ -473,12 +480,16 @@ class QdrantProtocol(Protocol):
 
     def is_alive(self, *, force_check: bool = False) -> bool: ...
 
+    def get_server_version(self) -> str: ...
+
     def ensure_collection(
         self,
         name: str,
         vector_size: int,
         distance: str = ...,
         enable_quantization: bool | None = None,
+        *,
+        text_index: bool = False,
     ) -> bool: ...
 
     def upsert_points(
@@ -684,6 +695,7 @@ class QdrantClient:
         self._client_lock = threading.Lock()
         self._last_alive: tuple[float, bool] | None = None
         self._verified_collections: dict[str, int] = {}
+        self._verified_text_index: set[str] = set()
         self._dim_mismatch_warned: set[str] = set()
 
     @property
@@ -823,12 +835,47 @@ class QdrantClient:
             logger.debug("Failed to get Qdrant collection %s info: %s", name, _error_text(exc))
             raise QdrantClientError(f"Error fetching collection info: {_error_text(exc)}") from exc
 
+    def _is_local_client(self) -> bool:
+        """Whether the wrapped SDK client runs against in-memory `QdrantLocal`."""
+        inner = getattr(self._get_client(), "_client", None)
+        if inner is None:
+            return False
+        from qdrant_client.local.qdrant_local import QdrantLocal
+
+        return isinstance(inner, QdrantLocal)
+
+    def get_server_version(self) -> str:
+        """Return the live Qdrant server version string from `GET /` (#9901)."""
+        try:
+            info = self._execute_with_retry(lambda c: c.info(), "get_server_version")
+            return str(getattr(info, "version", "") or "")
+        except Exception as exc:
+            raise QdrantClientError(
+                f"Error fetching Qdrant server version: {_error_text(exc)}"
+            ) from exc
+
+    def _require_text_index_support(self) -> None:
+        """Refuse a `content` full-text index build when the live server is below 1.20.0 (#9901)."""
+        if self._is_local_client():
+            return
+        from packaging.version import InvalidVersion, Version
+
+        version_text = self.get_server_version()
+        try:
+            parsed = Version(version_text)
+        except InvalidVersion as exc:
+            raise QdrantServerTooOldError(version_text) from exc
+        if parsed < Version(CONST_RAG_MIN_QDRANT_VERSION):
+            raise QdrantServerTooOldError(version_text)
+
     def ensure_collection(
         self,
         name: str,
         vector_size: int,
         distance: str = DEFAULT_QDRANT_DISTANCE,
         quantize: bool = DEFAULT_QDRANT_QUANTIZATION_ENABLED,
+        *,
+        text_index: bool = False,
     ) -> bool:
         """Create a collection if absent, recreating it when the dimension changed.
 
@@ -836,7 +883,9 @@ class QdrantClient:
         float32. That trades a small amount of recall for roughly a quarter of the memory
         footprint, which is what keeps a large index viable on a workstation.
         """
-        if self._verified_collections.get(name) == vector_size:
+        if self._verified_collections.get(name) == vector_size and (
+            not text_index or name in self._verified_text_index
+        ):
             return True
 
         info = self.get_collection_info(name)
@@ -855,9 +904,17 @@ class QdrantClient:
                     },
                 )
             elif isinstance(curr_size, int):
-                self._ensure_payload_indexes(name, info.get("payload_schema", {}))
+                existing_schema = info.get("payload_schema", {})
+                if text_index and CONST_RAG_TEXT_INDEX_FIELD not in existing_schema:
+                    self._require_text_index_support()
+                self._ensure_payload_indexes(name, existing_schema, text_index=text_index)
                 self._verified_collections[name] = vector_size
+                if text_index:
+                    self._verified_text_index.add(name)
                 return True
+
+        if text_index:
+            self._require_text_index_support()
 
         dist_enum = getattr(qmodels.Distance, distance.upper(), qmodels.Distance.COSINE)
         try:
@@ -867,45 +924,47 @@ class QdrantClient:
                     vectors_config={
                         "dense": qmodels.VectorParams(size=vector_size, distance=dist_enum),
                     },
-                    sparse_vectors_config={
-                        "bm25": qmodels.SparseVectorParams(modifier=qmodels.Modifier.IDF),
-                    },
                     hnsw_config=qmodels.HnswConfigDiff(m=16, ef_construct=100),
                     quantization_config=_build_quantization_config(quantize),
                 ),
                 "create_collection",
                 name,
             )
-            self._ensure_payload_indexes(name, {})
+            self._ensure_payload_indexes(name, {}, text_index=text_index)
             self._verified_collections[name] = vector_size
+            if text_index:
+                self._verified_text_index.add(name)
             return True
         except Exception as exc:
             raise QdrantClientError(
                 f"Error creating collection '{name}': {_error_text(exc)}"
             ) from exc
 
-    def _ensure_payload_indexes(self, name: str, existing_schema: dict[str, Any]) -> None:
+    def _ensure_payload_indexes(
+        self, name: str, existing_schema: dict[str, Any], *, text_index: bool = False
+    ) -> None:
         """Create missing payload indexes on the collection."""
-        inner = getattr(self._get_client(), "_client", None)
-        if inner is not None:
-            from qdrant_client.local.qdrant_local import QdrantLocal
-
-            if isinstance(inner, QdrantLocal):
-                return
+        if self._is_local_client():
+            return
         from devops_cli.config.constants import CONST_RAG_PAYLOAD_INDEXES
 
         for spec in CONST_RAG_PAYLOAD_INDEXES:
+            if spec.get("requires_text_index") and not text_index:
+                continue
             field_name = spec["field_name"]
             if field_name in existing_schema:
                 continue
             is_tenant = spec.get("is_tenant", False)
+            raw_schema = spec["field_schema"]
             if is_tenant:
                 field_schema = qmodels.KeywordIndexParams(
                     type=qmodels.PayloadSchemaType.KEYWORD,
                     is_tenant=True,
                 )
+            elif isinstance(raw_schema, Mapping):
+                field_schema = qmodels.TextIndexParams(**raw_schema)
             else:
-                field_schema = qmodels.PayloadSchemaType(spec["field_schema"])
+                field_schema = qmodels.PayloadSchemaType(raw_schema)
 
             def _create_idx(
                 client: NativeQdrantClient, fn: str = field_name, fs: Any = field_schema
@@ -932,6 +991,7 @@ class QdrantClient:
     def delete_collection(self, name: str) -> bool:
         """Delete a collection from Qdrant."""
         self._verified_collections.pop(name, None)
+        self._verified_text_index.discard(name)
         self._dim_mismatch_warned.discard(name)
         try:
             res = self._execute_with_retry(
@@ -1013,7 +1073,7 @@ class QdrantClient:
         rrf_k: int = CONST_RAG_RRF_K,
         with_payload: bool | Sequence[str] = True,
     ) -> list[dict[str, Any]]:
-        """Search nearest vector points, using server-side dense+BM25 RRF when query_text is set.
+        """Search nearest vector points, using dense + full-text RRF when query_text is set.
 
         The filter goes inside each prefetch of the fusion query, so each candidate list holds
         only points that match it. `with_payload` is True for the whole payload, or a list of the
@@ -1024,7 +1084,7 @@ class QdrantClient:
                 gives an empty list.
         """
         query_filter = build_payload_filter(filter_payload)
-        bm25_query = query_text.strip() if query_text else ""
+        lexical_query = query_text.strip() if query_text else ""
         payload_selector: Any = (
             with_payload
             if isinstance(with_payload, bool)
@@ -1032,24 +1092,37 @@ class QdrantClient:
         )
 
         def _query_op(c: NativeQdrantClient) -> Any:
-            if bm25_query:
+            if lexical_query:
+                identifier = find_code_identifier(lexical_query)
+                prefetches = [
+                    qmodels.Prefetch(
+                        query=query_vector,
+                        using="dense",
+                        limit=prefetch_limit,
+                        filter=query_filter,
+                    ),
+                    qmodels.Prefetch(
+                        query=qmodels.TextQuery(text=lexical_query),
+                        using=CONST_RAG_TEXT_INDEX_FIELD,
+                        limit=prefetch_limit,
+                        filter=query_filter,
+                    ),
+                ]
+                weights: list[float] = [1.0, 1.0]
+                if identifier is not None:
+                    prefetches.append(
+                        qmodels.Prefetch(
+                            query=qmodels.TextQuery(text=identifier),
+                            using=CONST_RAG_TEXT_INDEX_FIELD,
+                            limit=prefetch_limit,
+                            filter=query_filter,
+                        )
+                    )
+                    weights.append(CONST_RAG_IDENTIFIER_RRF_WEIGHT)
                 return c.query_points(
                     collection_name=name,
-                    prefetch=[
-                        qmodels.Prefetch(
-                            query=query_vector,
-                            using="dense",
-                            limit=prefetch_limit,
-                            filter=query_filter,
-                        ),
-                        qmodels.Prefetch(
-                            query=qmodels.Document(text=bm25_query, model="qdrant/bm25"),
-                            using="bm25",
-                            limit=prefetch_limit,
-                            filter=query_filter,
-                        ),
-                    ],
-                    query=qmodels.RrfQuery(rrf=qmodels.Rrf(k=rrf_k)),
+                    prefetch=prefetches,
+                    query=qmodels.RrfQuery(rrf=qmodels.Rrf(k=rrf_k, weights=weights)),
                     limit=limit,
                     score_threshold=None,
                     with_payload=payload_selector,
