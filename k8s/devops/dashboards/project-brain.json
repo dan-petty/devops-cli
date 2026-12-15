@@ -85,7 +85,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "time() - max by (task) (devops_cli_brain_task_last_success_timestamp_seconds{job=\"roadmap-brain\", task=~\"$task\"})",
+          "expr": "time() - max by (task) (last_over_time(devops_cli_brain_task_last_success_timestamp_seconds{job=\"roadmap-brain\", task=~\"$task\"}[$__range]))",
           "instant": true,
           "legendFormat": "{{task}}",
           "range": false,
@@ -1179,7 +1179,7 @@
             "type": "loki",
             "uid": "${loki_datasource}"
           },
-          "expr": "{namespace=\"devops\"} | json | logger=\"devops_cli.roadmap.brain\"",
+          "expr": "{namespace=\"devops\"} |= \"devops_cli.roadmap.brain\" | json | logger=\"devops_cli.roadmap.brain\"",
           "refId": "A"
         }
       ],
