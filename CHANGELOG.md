@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.0](https://github.com/dan-petty/devops-cli/compare/v0.369.0...v0.370.0) (2026-12-15)
+
+
+### Features
+
+* **ai:** replace deepseek-v4.1-flash-1017 with 1214 ([#10195](https://github.com/dan-petty/devops-cli/issues/10195)) ([f73a1a6](https://github.com/dan-petty/devops-cli/commit/f73a1a6f0db7370a069ec911160c8ca0092a4578))
+
 ## [0.369.0](https://github.com/dan-petty/devops-cli/compare/v0.368.0...v0.369.0) (2026-12-15)
 
 
