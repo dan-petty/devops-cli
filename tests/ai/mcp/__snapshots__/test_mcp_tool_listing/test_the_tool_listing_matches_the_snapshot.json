@@ -5369,6 +5369,11 @@
           "default": true,
           "description": "",
           "type": "boolean"
+        },
+        "verbose": {
+          "default": false,
+          "description": "Print elapsed time for the run, each clone, and its fetch, pull, and push steps.",
+          "type": "boolean"
         }
       },
       "type": "object"

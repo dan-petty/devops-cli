@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Final
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from concurrent.futures import Future
 
     from devops_cli.github.client import GitHubClient
     from devops_cli.github.onboard.model import OnboardOptions
@@ -24,6 +26,7 @@ from devops_cli.config.constants import (
     CONST_URL_SCHEME_HTTPS,
 )
 from devops_cli.config.settings import load_settings
+from devops_cli.core import clock
 from devops_cli.core.cli import new_typer, repo_label
 from devops_cli.core.paths import validate_no_path_traversal
 from devops_cli.core.process import run_subprocess
@@ -62,6 +65,7 @@ from devops_cli.git.worktree_inventory import inventory_worktrees, plan_prune, p
 from devops_cli.lang import HELP, MESSAGES
 from devops_cli.output import (
     format_bytes,
+    format_duration,
     print_error,
     print_info,
     print_success,
@@ -74,7 +78,7 @@ from devops_cli.output.serialization import SerializationFormat, emit_serialized
 from devops_cli.roadmap.claim import claim_as_agent, claim_request_lines, progress_as_agent
 from devops_cli.roadmap.commit_title import commit_type
 from devops_cli.security.sanitizer import mask_secrets
-from devops_cli.telemetry import trace_span
+from devops_cli.telemetry import ContextPropagatingThreadPoolExecutor, trace_span
 
 app = new_typer(help=HELP.repos.app, no_args_is_help=True)
 
@@ -344,20 +348,83 @@ def list_repos(
 # =============================================================================
 
 
-def _pull_synced_repo(repo_dir: Path, label: str, *, pull: bool, failed: bool) -> bool:
+_SYNC_MAX_WORKERS: Final[int] = 4
+
+
+@dataclass(frozen=True)
+class _RepoSyncResult:
+    label: str
+    ok: bool
+    messages: tuple[tuple[str, str, bool], ...]
+    fetch_seconds: float
+    pull_seconds: float
+    push_seconds: float
+    total_seconds: float
+
+
+def _emit_sync_message(kind: str, text: str, *, prefix: bool) -> None:
+    if kind == "success":
+        print_success(text, prefix=prefix)
+    elif kind == "warning":
+        print_warning(text, prefix=prefix)
+    elif kind == "error":
+        print_error(text, prefix=prefix)
+    else:
+        print_info(text, prefix=prefix)
+
+
+def _format_sync_timing(res: _RepoSyncResult) -> str:
+    return (
+        f"{format_duration(res.total_seconds)} "
+        f"(fetch={format_duration(res.fetch_seconds)}, "
+        f"pull={format_duration(res.pull_seconds)}, "
+        f"push={format_duration(res.push_seconds)})"
+    )
+
+
+def _print_sync_results(
+    results: list[_RepoSyncResult], *, verbose: bool, run_seconds: float
+) -> None:
+    for res in results:
+        timing = _format_sync_timing(res) if verbose else ""
+        timing_printed = False
+        for kind, text, prefix in res.messages:
+            if verbose and not timing_printed and kind == "success" and text == res.label:
+                print_success(f"{res.label}: {timing}", prefix=prefix)
+                timing_printed = True
+            else:
+                _emit_sync_message(kind, text, prefix=prefix)
+        if verbose and not timing_printed:
+            print_info(f"{res.label}: {timing}", prefix=False)
+    if verbose:
+        print_info(f"Total: {format_duration(run_seconds)}", prefix=False)
+
+
+def _pull_synced_repo(
+    repo_dir: Path,
+    label: str,
+    *,
+    pull: bool,
+    failed: bool,
+    messages: list[tuple[str, str, bool]],
+) -> bool:
     try:
         gone_branch = gone_upstream_branch(repo_dir) if pull else None
         if gone_branch is not None:
-            print_warning(
-                f"{label} ({gone_branch}): on a branch whose remote is gone; skipping pull."
+            messages.append(
+                (
+                    "warning",
+                    f"{label} ({gone_branch}): on a branch whose remote is gone; skipping pull.",
+                    True,
+                )
             )
             return failed
         if pull:
             pull_tracking(repo_dir)
         if not failed:
-            print_success(f"{label}")
+            messages.append(("success", label, True))
     except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
-        print_error(f"{label}: {exc}")
+        messages.append(("error", f"{label}: {exc}", True))
         return True
     return failed
 
@@ -369,35 +436,63 @@ def _sync_single_repo(
     *,
     pull: bool,
     no_gitea: bool,
-) -> bool:
+) -> _RepoSyncResult:
+    clone_start = clock.monotonic()
+    messages: list[tuple[str, str, bool]] = []
     failed = False
     fetch_errors: dict[str, GitOperationError] = {}
+
+    fetch_start = clock.monotonic()
     try:
         fetch_errors = fetch_all_remotes(repo_dir)
     except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
-        print_error(f"{label}: {exc}")
-        return False
+        fetch_seconds = clock.monotonic() - fetch_start
+        messages.append(("error", f"{label}: {exc}", True))
+        return _RepoSyncResult(
+            label=label,
+            ok=False,
+            messages=tuple(messages),
+            fetch_seconds=fetch_seconds,
+            pull_seconds=0.0,
+            push_seconds=0.0,
+            total_seconds=clock.monotonic() - clone_start,
+        )
+    fetch_seconds = clock.monotonic() - fetch_start
 
     for remote, fetch_exc in fetch_errors.items():
         failed = True
-        print_error(f"{label} ({remote}): {fetch_exc}")
+        messages.append(("error", f"{label} ({remote}): {fetch_exc}", True))
 
     origin_failed = "origin" in fetch_errors
 
+    pull_seconds = 0.0
     if not origin_failed:
-        failed = _pull_synced_repo(repo_dir, label, pull=pull, failed=failed)
+        pull_start = clock.monotonic()
+        failed = _pull_synced_repo(repo_dir, label, pull=pull, failed=failed, messages=messages)
+        pull_seconds = clock.monotonic() - pull_start
 
+    push_seconds = 0.0
     if not no_gitea and settings.gitea.url and not origin_failed:
         from devops_cli.gitea.remotes import sync_repo_to_gitea
 
+        push_start = clock.monotonic()
         try:
-            if not sync_repo_to_gitea(repo_dir, label, settings):
+            if not sync_repo_to_gitea(repo_dir, label, settings, messages=messages):
                 failed = True
         except (DevOpsCLIError, OSError, subprocess.SubprocessError) as exc:
             failed = True
-            print_error(f"{label}: Gitea push failed: {exc}")
+            messages.append(("error", f"{label}: Gitea push failed: {exc}", True))
+        push_seconds = clock.monotonic() - push_start
 
-    return not failed
+    return _RepoSyncResult(
+        label=label,
+        ok=not failed,
+        messages=tuple(messages),
+        fetch_seconds=fetch_seconds,
+        pull_seconds=pull_seconds,
+        push_seconds=push_seconds,
+        total_seconds=clock.monotonic() - clone_start,
+    )
 
 
 @app.command("sync")
@@ -409,6 +504,10 @@ def update(
     no_gitea: Annotated[
         bool,
         typer.Option("--no-gitea", help=HELP.repos.sync_no_gitea),
+    ] = False,
+    verbose: Annotated[
+        bool,
+        typer.Option("--verbose", help=HELP.repos.sync_verbose),
     ] = False,
     dry_run: Annotated[bool, typer.Option("--dry-run", help=HELP.options.dry_run)] = False,
 ) -> None:
@@ -436,14 +535,26 @@ def update(
         _plan_update(repos_list, settings.workspace.file, pull=pull)
         return
 
-    failed = False
-    for repo_dir in track_progress(repos_list, description="Updating..."):
-        label = repo_label(repo_dir)
-        if not _sync_single_repo(repo_dir, label, settings, pull=pull, no_gitea=no_gitea):
-            failed = True
+    run_start = clock.monotonic()
+    worker_count = min(_SYNC_MAX_WORKERS, len(repos_list))
+    with ContextPropagatingThreadPoolExecutor(max_workers=worker_count) as pool:
+        futures: list[Future[_RepoSyncResult]] = [
+            pool.submit(
+                _sync_single_repo,
+                repo_dir,
+                repo_label(repo_dir),
+                settings,
+                pull=pull,
+                no_gitea=no_gitea,
+            )
+            for repo_dir in repos_list
+        ]
+        results = [future.result() for future in track_progress(futures, description="Updating...")]
+    run_elapsed = clock.monotonic() - run_start
+    _print_sync_results(results, verbose=verbose, run_seconds=run_elapsed)
 
     _sync_and_reload_workspace(root, settings.workspace.file)
-    if failed:
+    if any(not res.ok for res in results):
         raise typer.Exit(1)
 
 

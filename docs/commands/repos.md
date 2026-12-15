@@ -92,6 +92,7 @@ devops repos update [OPTIONS]
 | `--base-dir`, `-d` | `path` | - | - |
 | `--pull` / `--no-pull` | `boolean` | `True` | - |
 | `--no-gitea` | `boolean` | - | Do not push branches to Gitea remotes. |
+| `--verbose` | `boolean` | - | Print elapsed time for the run, each clone, and its fetch, pull, and push steps. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---
@@ -118,6 +119,7 @@ devops repos sync [OPTIONS]
 | `--base-dir`, `-d` | `path` | - | - |
 | `--pull` / `--no-pull` | `boolean` | `True` | - |
 | `--no-gitea` | `boolean` | - | Do not push branches to Gitea remotes. |
+| `--verbose` | `boolean` | - | Print elapsed time for the run, each clone, and its fetch, pull, and push steps. |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

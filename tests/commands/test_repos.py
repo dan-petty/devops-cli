@@ -1307,15 +1307,22 @@ def test_repos_sync_dry_run_without_pull_lists_no_pull(
 def test_repos_sync_runs_the_requests_of_its_plan(
     tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], cli: Callable[..., Any]
 ) -> None:
-    """The real run starts the commands of the plan, in the same order."""
-    repos_dir, _repo_dirs, _ws_file = _sync_workspace(tmp_path, git_fake, config)
+    """The real run starts the exact commands of the plan, keeping each clone's order and reloading last."""
+    repos_dir, repo_dirs, _ws_file = _sync_workspace(tmp_path, git_fake, config)
     planned = _plan_lines(cli(["repos", "sync", "--dry-run", "--base-dir", str(repos_dir)]).output)
     git_fake.calls.clear()
 
     result = cli(["repos", "sync", "--base-dir", str(repos_dir)])
 
     assert result.exit_code == 0, result.output
-    assert _external_calls(git_fake) == planned
+    actual = _external_calls(git_fake)
+    assert actual[-1] == planned[-1]
+    assert sorted(actual[:-1]) == sorted(planned[:-1])
+    for repo_dir in repo_dirs:
+        marker = f"git -C {repo_dir} "
+        assert [c for c in actual if c.startswith(marker)] == [
+            c for c in planned if c.startswith(marker)
+        ]
 
 
 def test_repos_list_runs_under_the_dry_run_flag(
@@ -1616,3 +1623,260 @@ def test_repos_sync_reports_pull_error_when_branch_remote_exists(
 
     assert result.exit_code == 1
     assert "org/demo" in result.output
+
+
+def _seed_sync_clones(
+    tmp_path: Path,
+    names: list[str],
+    git_fake: GitFake,
+    *,
+    fail_name: str | None = None,
+    origin_refs: str = "main\n",
+) -> Path:
+    repos_dir = tmp_path / "repos"
+    for name in names:
+        clone = repos_dir / "org" / name
+        clone.mkdir(parents=True)
+        (clone / ".git").mkdir()
+        git_fake.answer(["git", "-C", str(clone), "remote"], ProcessAnswer(stdout="origin\n"))
+        if name == fail_name:
+            git_fake.answer(
+                ["git", "-C", str(clone), "fetch", "--prune", "origin"],
+                ProcessAnswer(returncode=1, stderr="fatal: remote unreachable\n"),
+            )
+            continue
+        git_fake.answer(["git", "-C", str(clone), "fetch", "--prune", "origin"], ProcessAnswer())
+        git_fake.answer(
+            ["git", "-C", str(clone), "branch", "--show-current"],
+            ProcessAnswer(stdout="main\n"),
+        )
+        git_fake.answer(
+            [
+                "git",
+                "-C",
+                str(clone),
+                "for-each-ref",
+                "--format=%(upstream:track)",
+                "refs/heads/main",
+            ],
+            ProcessAnswer(stdout="\n"),
+        )
+        git_fake.answer(
+            ["git", "-C", str(clone), "config", "--get", "branch.main.remote"],
+            ProcessAnswer(stdout="origin\n"),
+        )
+        git_fake.answer(["git", "-C", str(clone), "pull", "origin", "main"], ProcessAnswer())
+        git_fake.answer(
+            [
+                "git",
+                "-C",
+                str(clone),
+                "for-each-ref",
+                "--format=%(refname:strip=3)",
+                "refs/remotes/origin",
+            ],
+            ProcessAnswer(stdout=origin_refs),
+        )
+    return repos_dir
+
+
+def test_repos_sync_verbose_prints_per_clone_and_step_times_in_input_order(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#10001: `--verbose` prints total elapsed time and per-clone fetch/pull/push times via `format_duration` in input order."""
+    import threading
+
+    from devops_cli.core import clock
+
+    repos_dir = _seed_sync_clones(tmp_path, ["alpha", "beta"], git_fake)
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+
+    lock = threading.Lock()
+    ticks = iter(
+        [
+            0.0,
+            1.0,
+            2.5,
+            3.0,
+            4.0,
+            4.5,
+            5.0,
+            6.0,
+            7.5,
+            8.0,
+            9.0,
+            9.5,
+            10.0,
+            11.0,
+            12.0,
+            13.0,
+            14.0,
+            15.0,
+            16.0,
+            17.0,
+            18.0,
+            19.0,
+            20.0,
+        ]
+    )
+
+    def _fixed_monotonic() -> float:
+        with lock:
+            return next(ticks)
+
+    monkeypatch.setattr(clock, "monotonic", _fixed_monotonic)
+    result = runner.invoke(
+        app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea", "--verbose"]
+    )
+
+    assert result.exit_code == 0, result.output
+    alpha_pos = result.output.index("org/alpha")
+    beta_pos = result.output.index("org/beta")
+    assert alpha_pos < beta_pos
+    assert "fetch=" in result.output
+    assert "pull=" in result.output
+    assert "push=" in result.output
+    assert "Total:" in result.output
+
+
+def test_repos_sync_default_summary_omits_step_times(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#10001: default `repos sync` prints one line per clone with no fetch/pull/push step times."""
+    repos_dir = _seed_sync_clones(tmp_path, ["alpha", "beta"], git_fake)
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+
+    result = runner.invoke(app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea"])
+
+    assert result.exit_code == 0, result.output
+    assert "org/alpha" in result.output
+    assert "org/beta" in result.output
+    assert "fetch=" not in result.output
+    assert "pull=" not in result.output
+    assert "push=" not in result.output
+
+
+def test_repos_sync_makes_no_per_branch_git_calls(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#10001: git call list does not grow when a clone has 2,647 remote refs vs 10."""
+    few_refs = "\n".join(f"branch-{i}" for i in range(10)) + "\n"
+    many_refs = "\n".join(f"branch-{i}" for i in range(2647)) + "\n"
+
+    def _run_once(sub: str, refs: str) -> list[tuple[str, ...]]:
+        base = _seed_sync_clones(tmp_path / sub, ["demo"], git_fake, origin_refs=refs)
+        clone = base / "org" / "demo"
+        git_fake.answer(
+            ["git", "-C", str(clone), "remote"], ProcessAnswer(stdout="origin\ngitea\n")
+        )
+        git_fake.answer(["git", "-C", str(clone), "fetch", "--prune", "gitea"], ProcessAnswer())
+        git_fake.answer(
+            ["git", "-C", str(clone), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+            ProcessAnswer(stdout="origin/main\n"),
+        )
+        git_fake.answer(
+            ["git", "-C", str(clone), "rev-parse", "refs/remotes/origin/main"],
+            ProcessAnswer(stdout="abc123\n"),
+        )
+        git_fake.answer(
+            ["git", "-C", str(clone), "ls-remote", "--heads", "gitea"],
+            ProcessAnswer(stdout="abc123\trefs/heads/main\n"),
+        )
+        config(
+            repos={"base_dir": str(base)},
+            workspace={"file": str(tmp_path / f"{sub}.code-workspace")},
+            gitea={"url": "https://gitea.example.com"},
+        )
+        monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+        before = len(git_fake.calls)
+        res = runner.invoke(app, ["repos", "sync", "--base-dir", str(base)])
+        assert res.exit_code == 0, res.output
+        return [
+            tuple(arg if arg != str(clone) else "<REPO>" for arg in c.argv)
+            for c in git_fake.calls[before:]
+        ]
+
+    few_calls = _run_once("few", few_refs)
+    many_calls = _run_once("many", many_refs)
+    assert few_calls == many_calls
+    assert sum(1 for c in many_calls if "fetch" in c and "--prune" in c) == 2
+    assert sum(1 for c in many_calls if "for-each-ref" in c and "refs/remotes/origin" in c) == 1
+
+
+def test_repos_sync_runs_clones_in_bounded_parallel_pool_and_preserves_order(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#10001: sync runs up to 4 clones concurrently and prints the summary in input order."""
+    import threading
+
+    names = ["repo-a", "repo-b", "repo-c", "repo-d", "repo-e", "repo-f"]
+    repos_dir = _seed_sync_clones(tmp_path, names, git_fake)
+    lock = threading.Lock()
+    active = 0
+    peak = 0
+    two_entered = threading.Barrier(2, timeout=2.0)
+
+    for name in names:
+        clone = repos_dir / "org" / name
+
+        def _fetch_side_effect(_call: Any) -> ProcessAnswer:
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                two_entered.wait()
+            except threading.BrokenBarrierError:
+                pass
+            finally:
+                with lock:
+                    active -= 1
+            return ProcessAnswer()
+
+        git_fake.answer(
+            ["git", "-C", str(clone), "fetch", "--prune", "origin"],
+            ProcessAnswer(side_effect=_fetch_side_effect),
+        )
+
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+
+    result = runner.invoke(app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea"])
+
+    assert result.exit_code == 0, result.output
+    assert 2 <= peak <= 4
+    positions = [result.output.index(f"org/{name}") for name in names]
+    assert positions == sorted(positions)
+
+
+def test_repos_sync_parallel_failure_isolates_clone_and_exits_one(
+    tmp_path: Path, git_fake: GitFake, config: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#10001: one failed clone is reported in order, other clones complete, and command exits 1."""
+    repos_dir = _seed_sync_clones(
+        tmp_path, ["alpha", "broken", "gamma"], git_fake, fail_name="broken"
+    )
+    config(
+        repos={"base_dir": str(repos_dir)},
+        workspace={"file": str(tmp_path / "ws.code-workspace")},
+    )
+    monkeypatch.setattr("devops_cli.commands.repos._reload_workspace", lambda *_a, **_kw: None)
+
+    result = runner.invoke(app, ["repos", "sync", "--base-dir", str(repos_dir), "--no-gitea"])
+
+    assert result.exit_code == 1
+    alpha_pos = result.output.index("org/alpha")
+    broken_pos = result.output.index("org/broken")
+    gamma_pos = result.output.index("org/gamma")
+    assert alpha_pos < broken_pos < gamma_pos

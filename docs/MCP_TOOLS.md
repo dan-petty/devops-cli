@@ -1879,6 +1879,7 @@ branch as on a branch whose remote is gone, and leaves the checkout and local br
 | `base_dir` | `string` | No | - | - |
 | `pull` | `boolean` | No | `True` | - |
 | `no_gitea` | `boolean` | No | `False` | Do not push branches to Gitea remotes. |
+| `verbose` | `boolean` | No | `False` | Print elapsed time for the run, each clone, and its fetch, pull, and push steps. |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `research_advisories`

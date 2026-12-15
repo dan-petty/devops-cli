@@ -761,6 +761,9 @@ class ReposCommandHelp:
     remotes_path: str = "Extra repository checkout path outside repos/ to configure and sync."
     remotes_dry_run: str = "List remote configuration and seed operations without making changes."
     sync_no_gitea: str = "Do not push branches to Gitea remotes."
+    sync_verbose: str = (
+        "Print elapsed time for the run, each clone, and its fetch, pull, and push steps."
+    )
     onboard: str = (
         "Onboard one repository from the baseline of the template repository: settings, release "
         "environment, labels, template pull request, ruleset and Service. Details: "

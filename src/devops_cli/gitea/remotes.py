@@ -576,7 +576,27 @@ def _collect_branches_to_sync(
     return matched
 
 
-def _process_porcelain_lines(output: str, label: str, branches: list[str]) -> tuple[bool, bool]:
+def _emit_gitea_message(
+    messages: list[tuple[str, str, bool]] | None,
+    kind: str,
+    text: str,
+) -> None:
+    if messages is not None:
+        messages.append((kind, text, False))
+        return
+    if kind == "error":
+        print_error(text, prefix=False)
+    else:
+        print_info(text, prefix=False)
+
+
+def _process_porcelain_lines(
+    output: str,
+    label: str,
+    branches: list[str],
+    *,
+    messages: list[tuple[str, str, bool]] | None = None,
+) -> tuple[bool, bool]:
     success = True
     has_porcelain = False
     for raw_line in output.splitlines():
@@ -586,14 +606,15 @@ def _process_porcelain_lines(output: str, label: str, branches: list[str]) -> tu
         if flag in ("*", " ", "+"):
             has_porcelain = True
             b_name = extract_branch_name_from_porcelain(raw_line, branches)
-            print_info(f"{label}: {b_name} updated", prefix=False)
+            _emit_gitea_message(messages, "info", f"{label}: {b_name} updated")
         elif flag == "!":
             has_porcelain = True
             b_name = extract_branch_name_from_porcelain(raw_line, branches)
-            print_error(
+            _emit_gitea_message(
+                messages,
+                "error",
                 f"{label}: {b_name} rejected (non-fast-forward). "
                 f"Inspect with: git log gitea/{b_name} ^origin/{b_name}",
-                prefix=False,
             )
             success = False
         elif flag == "=":
@@ -601,7 +622,13 @@ def _process_porcelain_lines(output: str, label: str, branches: list[str]) -> tu
     return success, has_porcelain
 
 
-def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
+def sync_repo_to_gitea(
+    repo_dir: Path,
+    label: str,
+    settings: Settings,
+    *,
+    messages: list[tuple[str, str, bool]] | None = None,
+) -> bool:
     """Push GitHub default branch and matching configured branches to Gitea.
 
     A branch that Gitea holds at the same commit stays out of the push.
@@ -614,7 +641,7 @@ def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
     )
     remotes = [line.strip() for line in remotes_res.stdout.splitlines() if line.strip()]
     if "origin" not in remotes:
-        print_info(f"{label}: no origin", prefix=False)
+        _emit_gitea_message(messages, "info", f"{label}: no origin")
         return True
     if "gitea" not in remotes:
         return True
@@ -630,11 +657,13 @@ def sync_repo_to_gitea(repo_dir: Path, label: str, settings: Settings) -> bool:
         f"refs/remotes/origin/{b}:refs/heads/{b}" for b in branches
     ]
     push_res = run_subprocess(cmd, check=False, capture_output=True, text=True)
-    success, has_porcelain = _process_porcelain_lines(push_res.stdout, label, branches)
+    success, has_porcelain = _process_porcelain_lines(
+        push_res.stdout, label, branches, messages=messages
+    )
 
     if push_res.returncode != 0 and not has_porcelain:
         err_msg = push_res.stderr.strip() or push_res.stdout.strip()
-        print_error(f"{label}: git push gitea failed: {err_msg}", prefix=False)
+        _emit_gitea_message(messages, "error", f"{label}: git push gitea failed: {err_msg}")
         return False
 
     return success
