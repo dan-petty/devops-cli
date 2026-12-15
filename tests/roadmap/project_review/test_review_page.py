@@ -361,3 +361,406 @@ def test_page_renders_wide_time_series_nested_mappings_and_non_ok_facts() -> Non
     wide_figs = [fig for fig in doc.figures if fig.fact_id == "prometheus.latency_series"]
     assert len(wide_figs) == 1
     assert wide_figs[0].canvases == 1
+
+
+def test_top_label_chart_uses_distinct_colors_and_report_renders_executive_and_section_summaries() -> (
+    None
+):
+    """chart-work-by-label must not reuse green, exec summary needs highlight bullets, and every section needs a 1-3 sentence summary (#10101)."""
+    import json
+
+    from devops_cli.roadmap.project_review.data import (
+        CiCdReview,
+        CiWorkflowStat,
+        IncidentImpact,
+        IncidentSection,
+        MetricHistoryDelta,
+        QueriedNumber,
+        ReviewHistory,
+        SelfImprovementReview,
+        SloRow,
+        SreReview,
+    )
+
+    start = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    end = start + timedelta(days=7)
+    window = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="2026-W50",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=start,
+        end=end,
+        previous_id="2026-W49",
+    )
+
+    def _fact(fid: str, section: str, value: object, unit: str = "count") -> Fact:
+        return Fact(
+            id=fid,
+            section=section,
+            value=value,  # type: ignore[arg-type]
+            unit=unit,
+            n=None,
+            source="test",
+            query="q",
+            definition=f"Definition of {fid}.",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+
+    data = ReviewData(
+        repo="example/demo",
+        window=window,
+        facts=[
+            _fact("git.commits", "changes", 120, "commits"),
+            _fact("git.commit_types", "changes", {"fix": 50, "feat": 40, "chore": 30}, "commits"),
+            _fact(
+                "git.net_change",
+                "changes",
+                {"all": {"files": 42, "added": 3200, "deleted": 1100}},
+                "lines",
+            ),
+            _fact("git.releases", "changes", {"minor": 2, "patch": 5}, "releases"),
+            _fact("listing.issues_opened", "activity", 20, "issues"),
+            _fact(
+                "listing.issues_closed", "activity", {"completed": 28, "not_planned": 2}, "issues"
+            ),
+            _fact("listing.pulls_merged", "activity", 45, "pull requests"),
+            _fact("listing.lead_time_median", "activity", 24.0, "min"),
+            _fact(
+                "listing.work_by_label",
+                "activity",
+                [
+                    {
+                        "label": "type/bug",
+                        "family": "type",
+                        "issues_opened": 8,
+                        "issues_closed": 12,
+                        "pulls_merged": 14,
+                        "total": 34,
+                    },
+                    {
+                        "label": "scope/roadmap",
+                        "family": "scope",
+                        "issues_opened": 6,
+                        "issues_closed": 10,
+                        "pulls_merged": 11,
+                        "total": 27,
+                    },
+                ],
+                "items",
+            ),
+            _fact(
+                "openspec.deltas",
+                "openspec",
+                {"ADDED": 14, "MODIFIED": 6, "REMOVED": 2, "RENAMED": 0},
+                "deltas",
+            ),
+            _fact("openspec.requirements", "openspec", {"base": 100, "head": 112}, "requirements"),
+            _fact("prometheus.service_slo1", "service", 0.985, "ratio"),
+            _fact("prometheus.stage_sli", "service", 0.96, "ratio"),
+            _fact("prometheus.stage_successes", "service", 500.0, "runs"),
+            _fact("prometheus.stage_errors", "service", 12.0, "errors"),
+            _fact(
+                "prometheus.alerts_firing_hours",
+                "alerts",
+                [{"labels": {"alertname": "KubeJobFailed"}, "value": 42.5}],
+                "hours",
+            ),
+            _fact("prometheus.notifications", "alerts", 18.0, "notifications"),
+            _fact("prometheus.notifications_failed", "alerts", 0.0, "notifications"),
+            _fact("prometheus.node_oom_kills", "kubernetes", 3.0, "kills"),
+            _fact(
+                "prometheus.cpu_throttling",
+                "kubernetes",
+                [{"labels": {"container": "api", "namespace": "devops"}, "value": 0.45}],
+                "ratio",
+            ),
+            _fact("prometheus.pending_pods", "kubernetes", 4.0, "pods"),
+            _fact(
+                "prometheus.tool_calls",
+                "agentic_jobs",
+                [
+                    {"labels": {"outcome": "ok", "row": "refine"}, "value": 90.0},
+                    {"labels": {"outcome": "error", "row": "refine"}, "value": 10.0},
+                ],
+                "calls",
+            ),
+            _fact("listing.renovate_opened", "dependencies", 10, "pull requests"),
+            _fact("listing.renovate_merged", "dependencies", 9, "pull requests"),
+            _fact("prometheus.oldest_pending_update", "dependencies", 86400.0 * 4, "s"),
+            _fact("prometheus.gateway_spend", "spend", 12.5, "USD"),
+            _fact("prometheus.cli_spend", "spend", 14.25, "USD"),
+        ],
+        sre=SreReview(
+            slos=[
+                SloRow(
+                    slo="roadmap-service/rounds",
+                    service="roadmap-service",
+                    name="rounds",
+                    sli_definition="Good rounds / total rounds",
+                    objective=0.99,
+                    events=QueriedNumber(value=1000.0, query="q"),
+                    bad_events=QueriedNumber(value=20.0, query="q"),
+                    sli=QueriedNumber(value=0.98, query="q"),
+                    budget=QueriedNumber(value=10.0, query="q"),
+                    budget_used=QueriedNumber(value=2.0, query="q"),
+                    budget_left=QueriedNumber(value=-1.0, query="q"),
+                    status="breached",
+                ),
+                SloRow(
+                    slo="llm-gateway/availability",
+                    service="llm-gateway",
+                    name="availability",
+                    sli_definition="Good requests / total requests",
+                    objective=0.99,
+                    events=QueriedNumber(value=1000.0, query="q"),
+                    bad_events=QueriedNumber(value=2.0, query="q"),
+                    sli=QueriedNumber(value=0.998, query="q"),
+                    budget=QueriedNumber(value=10.0, query="q"),
+                    budget_used=QueriedNumber(value=0.2, query="q"),
+                    budget_left=QueriedNumber(value=0.8, query="q"),
+                    status="met",
+                ),
+            ],
+            incident=IncidentSection(
+                summary="roadmap-service/rounds used 200.0% of error budget (>= 50%)",
+                triggers=["roadmap-service/rounds used 200.0% of error budget (>= 50%)"],
+                impact=IncidentImpact(slo="roadmap-service/rounds"),
+                root_cause="GitHub API rate limit exhausted during roadmap rounds.",
+            ),
+        ),
+        ci_cd=CiCdReview(
+            total_runs=200,
+            succeeded=190,
+            failed=10,
+            cancelled=0,
+            success_rate=0.95,
+            avg_duration_s=180.0,
+            hist_success_rate=0.90,
+            hist_avg_duration_s=210.0,
+            workflows=[
+                CiWorkflowStat(
+                    name="CI",
+                    runs=200,
+                    succeeded=190,
+                    failed=10,
+                    cancelled=0,
+                    success_rate=0.95,
+                    avg_duration_s=180.0,
+                    hist_success_rate=0.90,
+                    hist_avg_duration_s=210.0,
+                )
+            ],
+        ),
+        self_improvement=SelfImprovementReview(
+            grades=[{"workflow": "refine", "grade": 86.0}],
+            previous_grades=[{"workflow": "refine", "grade": 78.0}],
+            effects=[{"item": 9001, "verdict": "better"}, {"item": 9002, "verdict": "worse"}],
+            loop_coverage=0.75,
+        ),
+        history=ReviewHistory(
+            prior_windows=["2026-W49"],
+            metric_deltas=[
+                MetricHistoryDelta(
+                    fact_id="git.commits",
+                    section="changes",
+                    unit="commits",
+                    current=120.0,
+                    previous=100.0,
+                    hist_avg=100.0,
+                )
+            ],
+        ),
+        collection=Collection(reads={"git": 2}, seconds=1.2),
+    )
+
+    html_text = render_review_page(data)
+
+    # 1. Distinct colors on chart-work-by-label (Issues opened must be cat4, not cat2/ok).
+    match = re.search(
+        r'<script id="review-charts-data" type="application/json">(.*?)</script>',
+        html_text,
+        re.DOTALL,
+    )
+    assert match is not None
+    charts = {spec["id"]: spec for spec in json.loads(match.group(1))}
+    label_chart = charts["chart-work-by-label"]
+    ds_colors = {ds["label"]: ds["color"] for ds in label_chart["datasets"]}
+    assert ds_colors == {
+        "Issues closed": "ok",
+        "Pull requests merged": "cat1",
+        "Issues opened": "cat4",
+    }
+
+    # 2. Executive summary highlight bullets covering outages, direction, performance, and evals.
+    assert 'class="exec-highlights' in html_text
+    assert "Outages &amp; reliability:" in html_text
+    assert "Project direction:" in html_text
+    assert "Performance:" in html_text
+    assert "Evals &amp; quality:" in html_text
+    assert "roadmap-service/rounds" in html_text
+    assert "86.0" in html_text or "better" in html_text
+
+    # 3. Every visible section (1-4 + measured catalog sections) renders a .section-summary.
+    section_summaries = re.findall(r'<p class="section-summary">(.*?)</p>', html_text, re.DOTALL)
+    # 4 overview sections + 10 measured catalog sections (changes, activity, openspec, service,
+    # alerts, kubernetes, agentic_jobs, self_improvement, dependencies, spend) = 14 summaries.
+    assert len(section_summaries) >= 14
+    for text in section_summaries:
+        clean = text.strip()
+        assert len(clean) >= 20, f"Section summary too short: {clean!r}"
+        # 1 to 3 sentences (allowing decimal numbers like 95.0%).
+        sentences = [s for s in re.split(r"(?<!\d)\.(?:\s+|$)", clean) if s.strip()]
+        assert 1 <= len(sentences) <= 3, f"Expected 1-3 sentences, got {len(sentences)}: {clean!r}"
+
+    # 4. No Source table columns remain in the rendered HTML.
+    assert "<th>Source</th>" not in html_text
+
+
+def test_summaries_healthy_and_fallback_branches() -> None:
+    """Healthy SLOs, agentic eval fallback, and custom sections produce concise summaries (#10101)."""
+    from devops_cli.roadmap.project_review.data import (
+        QueriedNumber,
+        RepoReadiness,
+        SloRow,
+        SreReview,
+    )
+    from devops_cli.roadmap.project_review.summaries import build_section_summary
+
+    start = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    end = start + timedelta(days=7)
+    window = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="2026-W50",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=start,
+        end=end,
+        previous_id=None,
+    )
+
+    def _f(fid: str, section: str, value: object, unit: str = "count") -> Fact:
+        return Fact(
+            id=fid,
+            section=section,
+            value=value,  # type: ignore[arg-type]
+            unit=unit,
+            n=None,
+            source="test",
+            query="q",
+            definition=f"Def {fid}.",
+            read_at=end,
+            status=FactStatus.OK,
+        )
+
+    data = ReviewData(
+        repo="example/healthy",
+        window=window,
+        facts=[
+            _f("git.commits", "changes", 10, "commits"),
+            _f("git.hotspots", "changes", [{"path": "README.md", "commits": 4}], "commits"),
+            _f("listing.issues_opened", "activity", 5, "issues"),
+            _f("listing.issues_closed", "activity", 3, "issues"),
+            _f("listing.pulls_merged", "activity", 6, "pull requests"),
+            _f("openspec.unread_changes", "openspec", [], "changes"),
+            _f("prometheus.notifications", "alerts", 4.0, "notifications"),
+            _f("prometheus.notifications_failed", "alerts", 1.0, "notifications"),
+            _f("prometheus.node_oom_kills", "kubernetes", 0.0, "kills"),
+            _f(
+                "prometheus.tool_calls",
+                "agentic_jobs",
+                [
+                    {"labels": {"outcome": "ok"}, "value": 95.0},
+                    {"labels": {"outcome": "error"}, "value": 5.0},
+                ],
+                "calls",
+            ),
+            _f(
+                "prometheus.tool_limit_hits",
+                "agentic_jobs",
+                [{"labels": {"cap": "chars"}, "value": 3.0}],
+                "hits",
+            ),
+            _f(
+                "prometheus.spend_by_row",
+                "agentic_jobs",
+                [{"labels": {"row": "refine"}, "value": 4.5}],
+                "USD",
+            ),
+            _f("custom.metric", "custom_section", 7, "items"),
+        ],
+        sre=SreReview(
+            slos=[
+                SloRow(
+                    slo="api/avail",
+                    service="api",
+                    name="avail",
+                    sli_definition="good/total",
+                    objective=0.99,
+                    events=QueriedNumber(value=100.0, query="q"),
+                    bad_events=QueriedNumber(value=0.0, query="q"),
+                    sli=QueriedNumber(value=1.0, query="q"),
+                    budget=QueriedNumber(value=1.0, query="q"),
+                    budget_used=QueriedNumber(value=0.0, query="q"),
+                    budget_left=QueriedNumber(value=1.0, query="q"),
+                    status="met",
+                )
+            ]
+        ),
+        readiness=[
+            RepoReadiness(
+                repo="example/healthy",
+                facts=[
+                    _f("readiness.ci", "readiness", True, "bool"),
+                    _f("readiness.docs", "readiness", True, "bool"),
+                ],
+            )
+        ],
+        collection=Collection(reads={}, seconds=0.1),
+    )
+
+    html_text = render_review_page(data)
+    assert "all 1 tracked SLOs met objective" in html_text
+    assert "growing the backlog by 2 net issues" in html_text
+    assert "Agentic quality telemetry:" in html_text
+    assert "95.0%" in html_text
+    assert "custom_section" in html_text
+    assert "<th>Source</th>" not in html_text
+    assert "no measured metrics" in build_section_summary("other", "Other", [], data)
+    assert "unavailable" in build_section_summary("self_improvement", "Self", [], data)
+    assert "Prometheus" in build_section_summary("spend", "Spend", [], data)
+    assert "Prometheus" in build_section_summary("service", "Service", [], data)
+    assert "Dependency" in build_section_summary("dependencies", "Deps", [], data)
+    assert "Agentic" in build_section_summary("agentic_jobs", "Jobs", [], data)
+
+    from devops_cli.roadmap.project_review.summaries import build_executive_highlights
+
+    at_risk_highlights = build_executive_highlights(
+        data,
+        {
+            "prometheus.working_set_over_limit": _f(
+                "prometheus.working_set_over_limit",
+                "kubernetes",
+                [{"labels": {"c": "a"}, "value": 0.9}],
+            ),
+            "prometheus.restarting_containers": _f(
+                "prometheus.restarting_containers",
+                "kubernetes",
+                [{"labels": {"c": "a"}, "value": 2}],
+            ),
+            "listing.issues_opened": _f("listing.issues_opened", "activity", 4),
+            "listing.issues_closed": _f("listing.issues_closed", "activity", 4),
+        },
+        {"has_data": False, "total_runs": 0},
+        {
+            "slo_rows": [{"slo": "svc/lat", "status": "at risk", "budget_left": "15%"}],
+            "incident": None,
+        },
+        {"firing_rows": [], "total_rules": 5},
+        {"release_summary": None, "label_rows": []},
+        None,
+    )
+    assert any("at risk" in h["text"] for h in at_risk_highlights)
+    assert any("balanced" in h["text"] for h in at_risk_highlights)
+    assert any("memory limit" in h["text"] for h in at_risk_highlights)

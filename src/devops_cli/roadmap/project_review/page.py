@@ -48,6 +48,11 @@ from devops_cli.roadmap.project_review.presentation import (
     is_detail_only_fact,
     status_mark_key,
 )
+from devops_cli.roadmap.project_review.summaries import (
+    build_executive_highlights,
+    build_overview_section_summaries,
+    build_section_summary,
+)
 
 _TEMPLATES_DIR: Final[Path] = Path(__file__).with_name("templates")
 _TEMPLATE_NAME: Final[str] = "review.html.j2"
@@ -654,6 +659,9 @@ def _build_metric_sections(
                 "number": number,
                 "id": sec_id,
                 "title": sec_title,
+                "summary": build_section_summary(sec_id, sec_title, sec_facts, data, history)
+                if has_measured
+                else "",
                 "summary_rows": summary_rows,
                 "unavailable_count": unavailable_count,
                 "figures": rendered_figs,
@@ -687,6 +695,19 @@ def render_review_page(
     metric_delta_rows, metric_charts = build_metrics_charts(data, active_history)
     kpis = build_kpi_strip(data, facts_by_id, ci_ctx, sre_ctx, active_history)
     summary = build_executive_summary(data, facts_by_id, ci_ctx, sre_ctx)
+    executive_highlights = build_executive_highlights(
+        data, facts_by_id, ci_ctx, sre_ctx, alerts_ctx, work_ctx, active_history
+    )
+    overview_summaries = build_overview_section_summaries(
+        data,
+        facts_by_id,
+        sre_ctx,
+        alerts_ctx,
+        ci_ctx,
+        work_ctx,
+        metric_delta_rows,
+        active_history,
+    )
     coverage_groups = group_unavailable_facts(data.facts)
 
     sections, section_charts = _build_metric_sections(
@@ -787,6 +808,8 @@ def render_review_page(
             breadcrumbs=default_breadcrumbs,
             window=window_ctx,
             summary=summary,
+            executive_highlights=executive_highlights,
+            overview_summaries=overview_summaries,
             kpis=kpis,
             narrative_paragraphs=narrative_paragraphs,
             sre=sre_ctx,

@@ -1,0 +1,779 @@
+"""Executive summary highlights and 1-3 sentence per-section summaries for Project Reviews (#10101)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from devops_cli.roadmap.project_review.data import (
+    Fact,
+    FactStatus,
+    ReviewData,
+    ReviewHistory,
+    SelfImprovementReview,
+)
+from devops_cli.roadmap.project_review.presentation import (
+    format_duration,
+    format_number,
+    format_ratio_pct,
+    human_label,
+)
+
+
+def _as_int(val: Any) -> int:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return round(val)
+    return 0
+
+
+def _as_float(val: Any) -> float | None:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    return None
+
+
+def _ok_fact(facts: Mapping[str, Fact], fact_id: str) -> Fact | None:
+    fact = facts.get(fact_id)
+    if fact is None or fact.status is not FactStatus.OK:
+        return None
+    return fact
+
+
+def _num_value(facts: Mapping[str, Fact], fact_id: str) -> float | None:
+    fact = _ok_fact(facts, fact_id)
+    if fact is None:
+        return None
+    val = fact.value
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        return float(val)
+    if isinstance(val, Mapping):
+        nums = [
+            float(v)
+            for v in val.values()
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+        ]
+        return sum(nums) if nums else None
+    return None
+
+
+def _int_value(facts: Mapping[str, Fact], fact_id: str) -> int | None:
+    num = _num_value(facts, fact_id)
+    return round(num) if num is not None else None
+
+
+def _vector_entries(facts: Mapping[str, Fact], fact_id: str) -> list[Mapping[str, Any]]:
+    fact = _ok_fact(facts, fact_id)
+    if fact is None or not isinstance(fact.value, list):
+        return []
+    return [row for row in fact.value if isinstance(row, Mapping)]
+
+
+def _sum_vector_values(entries: Sequence[Mapping[str, Any]]) -> float:
+    total = 0.0
+    for row in entries:
+        val = row.get("value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            total += float(val)
+    return total
+
+
+def _delta_by_id(history: ReviewHistory | None) -> dict[str, Any]:
+    if history is None:
+        return {}
+    return {item.fact_id: item for item in history.metric_deltas}
+
+
+def _pct_shift(current: float, baseline: float | None) -> str | None:
+    if baseline is None or baseline == 0:
+        return None
+    pct = ((current - baseline) / abs(baseline)) * 100.0
+    sign = "+" if pct > 0 else ""
+    return f"{sign}{pct:.1f}%"
+
+
+def _slo_outage_sentence(sre_ctx: Mapping[str, Any]) -> tuple[str, bool, bool]:
+    slo_rows = sre_ctx.get("slo_rows") or []
+    breached = [r for r in slo_rows if r.get("status") == "breached"]
+    at_risk = [r for r in slo_rows if r.get("status") == "at risk"]
+    incident = sre_ctx.get("incident")
+
+    if not (incident is not None or breached or at_risk):
+        if slo_rows:
+            return (
+                f"No incidents triggered and all {len(slo_rows)} tracked SLOs met objective.",
+                False,
+                False,
+            )
+        return "No SLO incident triggers were recorded in this window.", False, False
+
+    parts: list[str] = []
+    if breached:
+        worst = breached[0]
+        parts.append(
+            f"{len(breached)} of {len(slo_rows)} SLOs breached "
+            f"(worst: {worst['slo']} at {worst['budget_left']} error budget left)"
+        )
+    elif at_risk:
+        parts.append(f"{len(at_risk)} of {len(slo_rows)} SLOs are at risk")
+    elif incident is not None:
+        parts.append("an incident postmortem triggered")
+    if sre_ctx.get("incident_root_cause"):
+        cause = str(sre_ctx["incident_root_cause"]).strip().rstrip(".")
+        parts.append(f"primary cause: {cause}")
+    return "; ".join(parts) + ".", bool(breached or incident is not None), bool(at_risk)
+
+
+def _build_outages_highlight(
+    facts: Mapping[str, Fact],
+    sre_ctx: Mapping[str, Any],
+    alerts_ctx: Mapping[str, Any],
+) -> dict[str, str]:
+    lead, is_fail, is_at_risk = _slo_outage_sentence(sre_ctx)
+    sentences = [lead]
+
+    firing_rows = alerts_ctx.get("firing_rows") or []
+    oom_kills = _int_value(facts, "prometheus.node_oom_kills") or 0
+    restarts = _vector_entries(facts, "prometheus.restarting_containers")
+
+    ops_parts: list[str] = []
+    if firing_rows:
+        ops_parts.append(
+            f"{len(firing_rows)} alert rules fired (top: {firing_rows[0]['name']} at {firing_rows[0]['hours']})"
+        )
+    if oom_kills > 0:
+        ops_parts.append(f"{oom_kills:,} node OOM kills")
+    if restarts:
+        ops_parts.append(f"{len(restarts)} restarting containers")
+    if ops_parts:
+        sentences.append("Cluster telemetry flagged " + ", ".join(ops_parts) + ".")
+
+    status = "Fail" if is_fail else ("Warn" if (is_at_risk or oom_kills > 0) else "OK")
+    return {"label": "Outages & reliability", "status": status, "text": " ".join(sentences[:2])}
+
+
+def _build_direction_highlight(
+    facts: Mapping[str, Fact],
+    work_ctx: Mapping[str, Any],
+    history: ReviewHistory | None,
+) -> dict[str, str]:
+    commits = _int_value(facts, "git.commits") or 0
+    prs = _int_value(facts, "listing.pulls_merged") or 0
+    closed = _int_value(facts, "listing.issues_closed") or 0
+    opened = _int_value(facts, "listing.issues_opened") or 0
+    net = closed - opened
+
+    if net > 0:
+        backlog_phrase = f"burning down the backlog by {net:,} net issues ({closed:,} closed versus {opened:,} opened)"
+    elif net < 0:
+        backlog_phrase = f"growing the backlog by {abs(net):,} net issues ({closed:,} closed versus {opened:,} opened)"
+    else:
+        backlog_phrase = (
+            f"keeping issue intake balanced ({closed:,} closed versus {opened:,} opened)"
+        )
+
+    deltas = _delta_by_id(history)
+    commit_delta = deltas.get("git.commits")
+    trend_tag = ""
+    if commit_delta is not None and commit_delta.hist_avg:
+        shift = _pct_shift(commit_delta.current, commit_delta.hist_avg)
+        if shift:
+            trend_tag = f" ({shift} versus historical avg)"
+
+    sentences = [
+        f"Delivery recorded {commits:,} commits{trend_tag} and {prs:,} merged PRs, {backlog_phrase}."
+    ]
+
+    extras: list[str] = []
+    release_summary = work_ctx.get("release_summary")
+    if isinstance(release_summary, Mapping) and release_summary.get("count"):
+        extras.append(
+            f"{release_summary['count']} releases ({release_summary['first_tag']} \u2192 {release_summary['latest_tag']})"
+        )
+    req_fact = _ok_fact(facts, "openspec.requirements")
+    if req_fact is not None and isinstance(req_fact.value, Mapping):
+        base_r = req_fact.value.get("base")
+        head_r = req_fact.value.get("head")
+        if isinstance(base_r, int) and isinstance(head_r, int):
+            diff = head_r - base_r
+            sign = "+" if diff >= 0 else ""
+            extras.append(
+                f"OpenSpec requirements moved {base_r:,} \u2192 {head_r:,} ({sign}{diff:,})"
+            )
+    if extras:
+        sentences.append("Scope progressed through " + " and ".join(extras) + ".")
+
+    status = "OK" if net >= 0 else "Warn"
+    return {"label": "Project direction", "status": status, "text": " ".join(sentences[:2])}
+
+
+def _ci_perf_sentence(ci_ctx: Mapping[str, Any]) -> tuple[str, str]:
+    if not (ci_ctx.get("has_data") and ci_ctx.get("total_runs", 0) > 0):
+        return "No CI/CD workflow runs were recorded for baseline comparison.", "OK"
+
+    ignored = {"", "-", "No baseline", "No runs"}
+    ci_text = f"CI/CD ran {ci_ctx['total_runs']:,} jobs at {ci_ctx['success_rate_text']} success"
+    rate_txt = str((ci_ctx.get("rate_delta") or {}).get("text", ""))
+    if rate_txt not in ignored:
+        ci_text += f" ({rate_txt})"
+    avg_dur = str(ci_ctx.get("avg_duration_text") or "-")
+    if avg_dur != "-":
+        ci_text += f" with {avg_dur} mean duration"
+        dur_txt = str((ci_ctx.get("duration_delta") or {}).get("text", ""))
+        if dur_txt not in ignored:
+            ci_text += f" ({dur_txt})"
+    mark = str(ci_ctx.get("status_mark") or "OK")
+    return ci_text + ".", mark if mark in {"Fail", "Warn"} else "OK"
+
+
+def _build_performance_highlight(
+    facts: Mapping[str, Fact],
+    ci_ctx: Mapping[str, Any],
+) -> dict[str, str]:
+    ci_sentence, status = _ci_perf_sentence(ci_ctx)
+    sentences = [ci_sentence]
+
+    perf_bits: list[str] = []
+    pr_lead = _num_value(facts, "listing.lead_time_median")
+    if pr_lead is not None:
+        perf_bits.append(f"median PR lead time {format_number(pr_lead, decimals=0)} min")
+    svc_slo = _num_value(facts, "prometheus.service_slo1")
+    if svc_slo is not None:
+        perf_bits.append(f"service SLI {format_ratio_pct(svc_slo)}")
+    throttled = _vector_entries(facts, "prometheus.cpu_throttling")
+    if throttled:
+        perf_bits.append(f"{len(throttled)} CPU-throttled containers")
+        status = "Warn" if status == "OK" else status
+    mem_hot = _vector_entries(facts, "prometheus.working_set_over_limit")
+    if mem_hot:
+        perf_bits.append(f"{len(mem_hot)} containers over 80% memory limit")
+        status = "Warn" if status == "OK" else status
+    if perf_bits:
+        sentences.append("Runtime & delivery efficiency: " + ", ".join(perf_bits) + ".")
+
+    return {"label": "Performance", "status": status, "text": " ".join(sentences[:2])}
+
+
+def _format_grade_changes(si: SelfImprovementReview) -> str | None:
+    prev_map = {
+        str(r.get("workflow", "")): r.get("grade")
+        for r in si.previous_grades
+        if isinstance(r, Mapping)
+    }
+    grade_bits: list[str] = []
+    for row in si.grades[:3]:
+        wf = str(row.get("workflow") or "workflow")
+        grade = row.get("grade")
+        if not isinstance(grade, (int, float)):
+            continue
+        prev = prev_map.get(wf)
+        if isinstance(prev, (int, float)):
+            delta = float(grade) - float(prev)
+            sign = "+" if delta >= 0 else ""
+            grade_bits.append(f"{wf} {float(grade):.1f} ({sign}{delta:.1f})")
+        else:
+            grade_bits.append(f"{wf} {float(grade):.1f}")
+    return ("Workflow eval grades: " + ", ".join(grade_bits)) if grade_bits else None
+
+
+def _evals_from_self_improvement(si: SelfImprovementReview) -> dict[str, str]:
+    parts: list[str] = []
+    status = "OK"
+    grade_text = _format_grade_changes(si)
+    if grade_text:
+        parts.append(grade_text)
+    if si.effects:
+        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
+        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        parts.append(
+            f"evaluated interventions: {better} better, {worse} worse ({len(si.effects)} total)"
+        )
+        if worse > 0:
+            status = "Warn"
+    if si.loop_coverage is not None:
+        parts.append(f"signal-loop coverage {format_ratio_pct(si.loop_coverage)}")
+    return {"label": "Evals & quality", "status": status, "text": "; ".join(parts) + "."}
+
+
+def _build_evals_highlight(
+    data: ReviewData,
+    facts: Mapping[str, Fact],
+    sre_ctx: Mapping[str, Any],
+) -> dict[str, str]:
+    si = data.self_improvement
+    if (
+        si is not None
+        and not si.expired
+        and (si.grades or si.effects or si.loop_coverage is not None)
+    ):
+        return _evals_from_self_improvement(si)
+
+    tool_rows = _vector_entries(facts, "prometheus.tool_calls")
+    ok_calls = sum(
+        float(r["value"])
+        for r in tool_rows
+        if isinstance(r.get("value"), (int, float))
+        and str((r.get("labels") or {}).get("outcome", "")).lower() == "ok"
+    )
+    total_calls = _sum_vector_values(tool_rows)
+    limit_hits = _sum_vector_values(_vector_entries(facts, "prometheus.tool_limit_hits"))
+    readiness_rows = sre_ctx.get("readiness_rows") or []
+
+    bits: list[str] = []
+    status = "Info"
+    if total_calls > 0:
+        rate = ok_calls / total_calls
+        bits.append(
+            f"agentic tool calls succeeded {format_ratio_pct(rate)} across {round(total_calls):,} calls"
+        )
+        status = "OK" if rate >= 0.9 else "Warn"
+    if limit_hits > 0:
+        bits.append(f"{round(limit_hits):,} tool-cap limit hits")
+    if readiness_rows:
+        met = sum(int(r.get("met", 0)) for r in readiness_rows)
+        total = sum(int(r.get("total", 0)) for r in readiness_rows)
+        if total > 0:
+            bits.append(f"repo readiness checks {met}/{total} passing")
+    if bits:
+        text = (
+            "Agentic quality telemetry: "
+            + ", ".join(bits)
+            + ". Workflow eval grade history was not attached for this window."
+        )
+    else:
+        text = "No self-improvement eval grades or agentic tool telemetry were attached for this window."
+    return {"label": "Evals & quality", "status": status, "text": text}
+
+
+def build_executive_highlights(
+    data: ReviewData,
+    facts: Mapping[str, Fact],
+    ci_ctx: Mapping[str, Any],
+    sre_ctx: Mapping[str, Any],
+    alerts_ctx: Mapping[str, Any],
+    work_ctx: Mapping[str, Any],
+    history: ReviewHistory | None,
+) -> list[dict[str, str]]:
+    """Build structured Executive Summary bullet highlights covering outages, direction, performance, and evals."""
+    return [
+        _build_outages_highlight(facts, sre_ctx, alerts_ctx),
+        _build_direction_highlight(facts, work_ctx, history),
+        _build_performance_highlight(facts, ci_ctx),
+        _build_evals_highlight(data, facts, sre_ctx),
+    ]
+
+
+def build_overview_section_summaries(
+    data: ReviewData,
+    facts: Mapping[str, Fact],
+    sre_ctx: Mapping[str, Any],
+    alerts_ctx: Mapping[str, Any],
+    ci_ctx: Mapping[str, Any],
+    work_ctx: Mapping[str, Any],
+    metric_delta_rows: Sequence[Mapping[str, Any]],
+    history: ReviewHistory | None,
+) -> dict[str, str]:
+    """Generate 1-3 sentence summaries for the four top-level executive overview sections."""
+    return {
+        "sre": _summarize_sre_section(sre_ctx, alerts_ctx),
+        "ci_cd": _summarize_ci_section(data, ci_ctx),
+        "work_breakdown": _summarize_work_section(facts, work_ctx),
+        "metrics": _summarize_metrics_section(metric_delta_rows, history),
+    }
+
+
+def _summarize_sre_section(sre_ctx: Mapping[str, Any], alerts_ctx: Mapping[str, Any]) -> str:
+    slo_rows = sre_ctx.get("slo_rows") or []
+    firing_rows = alerts_ctx.get("firing_rows") or []
+    readiness_rows = sre_ctx.get("readiness_rows") or []
+    sentences: list[str] = []
+
+    if slo_rows:
+        met = sum(1 for r in slo_rows if r.get("status") == "met")
+        breached = [r for r in slo_rows if r.get("status") == "breached"]
+        if breached:
+            sentences.append(
+                f"{met} of {len(slo_rows)} SLOs met objective while {len(breached)} breached error budget, "
+                f"led by {breached[0]['slo']} ({breached[0]['budget_left']} budget left)."
+            )
+        else:
+            sentences.append(
+                f"All {len(slo_rows)} tracked SLOs met objective with healthy error budget remaining."
+            )
+    else:
+        sentences.append("No Sloth SLO evaluations were recorded for this review window.")
+
+    if firing_rows:
+        sentences.append(
+            f"Cluster alerting recorded {len(firing_rows)} firing alert rules, led by "
+            f"{firing_rows[0]['name']} ({firing_rows[0]['hours']})."
+        )
+    elif alerts_ctx.get("total_rules"):
+        sentences.append(
+            f"None of the {alerts_ctx['total_rules']:,} configured cluster alert rules fired during this window."
+        )
+
+    if readiness_rows:
+        met_checks = sum(int(r.get("met", 0)) for r in readiness_rows)
+        total_checks = sum(int(r.get("total", 0)) for r in readiness_rows)
+        if total_checks:
+            sentences.append(
+                f"Repository operational readiness passed {met_checks} of {total_checks} checks "
+                f"across {len(readiness_rows)} repositories."
+            )
+    return " ".join(sentences[:3])
+
+
+def _summarize_ci_section(data: ReviewData, ci_ctx: Mapping[str, Any]) -> str:
+    if not ci_ctx.get("has_data") or ci_ctx.get("total_runs", 0) == 0:
+        return (
+            "No completed GitHub Actions workflow runs were captured in this window. "
+            "Future windows with workflow telemetry automatically compare success rate and runtime against the trailing baseline."
+        )
+    sentences = [
+        f"Workflows completed {ci_ctx['total_runs']:,} runs at {ci_ctx['success_rate_text']} success "
+        f"({ci_ctx['succeeded']:,} passed, {ci_ctx['failed']:,} failed)."
+    ]
+    if ci_ctx.get("avg_duration_text") and ci_ctx["avg_duration_text"] != "-":
+        dur_delta = (ci_ctx.get("duration_delta") or {}).get("text", "")
+        delta_note = (
+            f" ({dur_delta})"
+            if dur_delta and dur_delta not in {"-", "No baseline", "No runs"}
+            else ""
+        )
+        sentences.append(
+            f"Mean workflow duration averaged {ci_ctx['avg_duration_text']}{delta_note}."
+        )
+    if data.ci_cd and data.ci_cd.workflows:
+        with_dur = [
+            wf for wf in data.ci_cd.workflows if wf.avg_duration_s is not None and wf.runs > 0
+        ]
+        if with_dur:
+            slowest = max(with_dur, key=lambda wf: wf.avg_duration_s or 0.0)
+            sentences.append(
+                f"The longest-running workflow was {slowest.name} at "
+                f"{format_duration(slowest.avg_duration_s)} across {slowest.runs:,} runs."
+            )
+    return " ".join(sentences[:3])
+
+
+def _summarize_work_section(facts: Mapping[str, Fact], work_ctx: Mapping[str, Any]) -> str:
+    commits = _int_value(facts, "git.commits") or 0
+    prs = _int_value(facts, "listing.pulls_merged") or 0
+    closed = _int_value(facts, "listing.issues_closed") or 0
+    opened = _int_value(facts, "listing.issues_opened") or 0
+    net = closed - opened
+    net_text = (
+        f"{abs(net):,} net backlog reduction" if net >= 0 else f"{abs(net):,} net backlog growth"
+    )
+
+    sentences = [
+        f"Engineering shipped {commits:,} commits and {prs:,} merged pull requests, closing {closed:,} "
+        f"issues against {opened:,} opened ({net_text})."
+    ]
+    release_summary = work_ctx.get("release_summary")
+    if isinstance(release_summary, Mapping) and release_summary.get("count"):
+        sentences.append(
+            f"{release_summary['count']} releases were published from {release_summary['first_tag']} "
+            f"to {release_summary['latest_tag']}."
+        )
+    label_rows = work_ctx.get("label_rows") or []
+    if label_rows:
+        top = label_rows[0]
+        sentences.append(
+            f"The highest-volume work label was {top['label']} with {top['total']:,} tagged items."
+        )
+    return " ".join(sentences[:3])
+
+
+def _summarize_metrics_section(
+    metric_delta_rows: Sequence[Mapping[str, Any]],
+    history: ReviewHistory | None,
+) -> str:
+    if not metric_delta_rows or history is None or not history.prior_windows:
+        return (
+            "This window establishes the local baseline because no prior review windows are stored yet. "
+            "Subsequent weekly reviews automatically compare up to 8 trailing windows for directional shifts."
+        )
+    up = sum(1 for r in metric_delta_rows if (r.get("delta_pct") or 0) > 0)
+    down = sum(1 for r in metric_delta_rows if (r.get("delta_pct") or 0) < 0)
+    sentences = [
+        f"Compared {len(metric_delta_rows)} numeric metrics against {len(history.prior_windows)} prior "
+        f"review windows ({up} rose, {down} declined)."
+    ]
+    with_delta = [r for r in metric_delta_rows if isinstance(r.get("delta_pct"), (int, float))]
+    if with_delta:
+        biggest = max(with_delta, key=lambda r: abs(float(r["delta_pct"])))
+        sentences.append(
+            f"The largest shift was {biggest['label']} at {biggest['delta']['text']} "
+            f"({biggest['current']} versus {biggest['hist_avg']} historical avg)."
+        )
+    return " ".join(sentences[:3])
+
+
+def _summarize_changes(facts: Mapping[str, Fact]) -> str:
+    commits = _int_value(facts, "git.commits") or 0
+    sentences: list[str] = []
+    ct_fact = _ok_fact(facts, "git.commit_types")
+    if ct_fact is not None and isinstance(ct_fact.value, Mapping) and ct_fact.value:
+        top_types = sorted(
+            ((str(k), int(v)) for k, v in ct_fact.value.items() if isinstance(v, (int, float))),
+            key=lambda kv: -kv[1],
+        )[:3]
+        mix = ", ".join(f"{k} ({v:,})" for k, v in top_types)
+        sentences.append(f"Recorded {commits:,} commits led by {mix}.")
+    else:
+        sentences.append(f"Recorded {commits:,} commits in the repository during this window.")
+    nc_fact = _ok_fact(facts, "git.net_change")
+    if nc_fact is not None and isinstance(nc_fact.value, Mapping):
+        all_nc = nc_fact.value.get("all")
+        if isinstance(all_nc, Mapping):
+            added = _as_int(all_nc.get("added", 0))
+            deleted = _as_int(all_nc.get("deleted", 0))
+            files = _as_int(all_nc.get("files", 0))
+            sentences.append(
+                f"Net codebase diff touched {files:,} files (+{added:,} / -{deleted:,} lines)."
+            )
+    hotspots = _ok_fact(facts, "git.hotspots")
+    if hotspots is not None and isinstance(hotspots.value, list) and hotspots.value:
+        first = hotspots.value[0]
+        if isinstance(first, Mapping) and first.get("path"):
+            sentences.append(
+                f"The most frequently changed file was {first['path']} ({first.get('commits', 0)} commits)."
+            )
+    return " ".join(sentences[:3])
+
+
+def _summarize_activity(facts: Mapping[str, Fact]) -> str:
+    closed = _int_value(facts, "listing.issues_closed") or 0
+    opened = _int_value(facts, "listing.issues_opened") or 0
+    prs = _int_value(facts, "listing.pulls_merged") or 0
+    lead = _num_value(facts, "listing.lead_time_median")
+    sentences = [
+        f"GitHub activity logged {prs:,} merged pull requests, {closed:,} closed issues, and {opened:,} opened issues."
+    ]
+    if lead is not None:
+        sentences.append(
+            f"Median pull request lead time was {format_number(lead, decimals=1)} minutes."
+        )
+    return " ".join(sentences[:3])
+
+
+def _summarize_openspec(facts: Mapping[str, Fact]) -> str:
+    req_fact = _ok_fact(facts, "openspec.requirements")
+    delta_fact = _ok_fact(facts, "openspec.deltas")
+    sentences: list[str] = []
+    if req_fact is not None and isinstance(req_fact.value, Mapping):
+        base_r = req_fact.value.get("base")
+        head_r = req_fact.value.get("head")
+        if isinstance(base_r, int) and isinstance(head_r, int):
+            diff = head_r - base_r
+            sign = "+" if diff >= 0 else ""
+            sentences.append(
+                f"OpenSpec requirements moved from {base_r:,} to {head_r:,} ({sign}{diff:,} net)."
+            )
+    if delta_fact is not None and isinstance(delta_fact.value, Mapping):
+        added = _as_int(delta_fact.value.get("ADDED", 0))
+        modified = _as_int(delta_fact.value.get("MODIFIED", 0))
+        removed = _as_int(delta_fact.value.get("REMOVED", 0))
+        sentences.append(
+            f"Spec deltas applied {added:,} additions, {modified:,} modifications, and {removed:,} removals."
+        )
+    unread = _ok_fact(facts, "openspec.unread_changes")
+    if unread is not None and isinstance(unread.value, list):
+        sentences.append(f"{len(unread.value)} OpenSpec changes remained unread.")
+    return (
+        " ".join(sentences[:3])
+        or "OpenSpec specification tracking recorded changes in this window."
+    )
+
+
+def _summarize_service(facts: Mapping[str, Fact]) -> str:
+    slo1 = _num_value(facts, "prometheus.service_slo1")
+    stage_sli = _num_value(facts, "prometheus.stage_sli")
+    ok_runs = _num_value(facts, "prometheus.stage_successes")
+    err_runs = _num_value(facts, "prometheus.stage_errors")
+    sentences: list[str] = []
+    if slo1 is not None or stage_sli is not None:
+        parts = []
+        if slo1 is not None:
+            parts.append(f"service SLO1 at {format_ratio_pct(slo1)}")
+        if stage_sli is not None:
+            parts.append(f"stage SLI at {format_ratio_pct(stage_sli)}")
+        sentences.append("Roadmap service availability measured " + " and ".join(parts) + ".")
+    if ok_runs is not None:
+        err_text = f" against {round(err_runs):,} errors" if err_runs is not None else ""
+        sentences.append(f"Pipeline stages completed {round(ok_runs):,} successful runs{err_text}.")
+    return (
+        " ".join(sentences[:3])
+        or "Service telemetry metrics were collected from Prometheus for this window."
+    )
+
+
+def _summarize_alerts(facts: Mapping[str, Fact]) -> str:
+    firing = _vector_entries(facts, "prometheus.alerts_firing_hours")
+    notifs = _num_value(facts, "prometheus.notifications")
+    failed = _num_value(facts, "prometheus.notifications_failed")
+    sentences: list[str] = []
+    if firing:
+        total_h = _sum_vector_values(firing)
+        top = max(firing, key=lambda r: float(r.get("value") or 0.0))
+        top_name = str((top.get("labels") or {}).get("alertname") or "alert")
+        sentences.append(
+            f"{len(firing)} alert series fired for {format_number(total_h, decimals=1)} cumulative hours, "
+            f"led by {top_name}."
+        )
+    else:
+        sentences.append("No firing alert hours were recorded in Prometheus during this window.")
+    if notifs is not None:
+        fail_note = (
+            "with zero delivery failures"
+            if (failed or 0.0) == 0.0
+            else f"with {round(failed or 0.0):,} delivery failures"
+        )
+        sentences.append(f"Alertmanager dispatched {round(notifs):,} notifications {fail_note}.")
+    return " ".join(sentences[:3])
+
+
+def _summarize_kubernetes(facts: Mapping[str, Fact]) -> str:
+    oom = _int_value(facts, "prometheus.node_oom_kills")
+    throttled = _vector_entries(facts, "prometheus.cpu_throttling")
+    mem_hot = _vector_entries(facts, "prometheus.working_set_over_limit")
+    restarts = _vector_entries(facts, "prometheus.restarting_containers")
+    pending = _int_value(facts, "prometheus.pending_pods")
+
+    pressure: list[str] = []
+    if oom is not None and oom > 0:
+        pressure.append(f"{oom:,} node OOM kills")
+    if mem_hot:
+        pressure.append(f"{len(mem_hot)} containers over 80% memory limit")
+    if throttled:
+        pressure.append(f"{len(throttled)} CPU-throttled containers")
+    if restarts:
+        pressure.append(f"{len(restarts)} restarting containers")
+
+    sentences: list[str] = []
+    if pressure:
+        sentences.append("Cluster health telemetry flagged " + ", ".join(pressure) + ".")
+    else:
+        sentences.append(
+            "Cluster workloads ran with no OOM kills, restarts, or CPU/memory pressure alerts."
+        )
+    if pending is not None and pending > 0:
+        sentences.append(
+            f"Scheduling recorded {pending:,} pending pod events across project namespaces."
+        )
+    return " ".join(sentences[:3])
+
+
+def _summarize_agentic_jobs(facts: Mapping[str, Fact]) -> str:
+    tool_rows = _vector_entries(facts, "prometheus.tool_calls")
+    spend_rows = _vector_entries(facts, "prometheus.spend_by_row")
+    limit_rows = _vector_entries(facts, "prometheus.tool_limit_hits")
+    sentences: list[str] = []
+    total_calls = _sum_vector_values(tool_rows)
+    if total_calls > 0:
+        ok_calls = sum(
+            float(r["value"])
+            for r in tool_rows
+            if isinstance(r.get("value"), (int, float))
+            and str((r.get("labels") or {}).get("outcome", "")).lower() == "ok"
+        )
+        sentences.append(
+            f"Agentic workflows executed {round(total_calls):,} tool calls at "
+            f"{format_ratio_pct(ok_calls / total_calls)} success."
+        )
+    total_spend = _sum_vector_values(spend_rows)
+    if total_spend > 0:
+        sentences.append(f"Job-level model spend totaled ${total_spend:,.2f}.")
+    total_limits = _sum_vector_values(limit_rows)
+    if total_limits > 0:
+        sentences.append(f"Guardrails recorded {round(total_limits):,} tool limit hits.")
+    return " ".join(sentences[:3]) or "Agentic workflow telemetry was collected for this window."
+
+
+def _summarize_self_improvement(data: ReviewData) -> str:
+    si = data.self_improvement
+    if si is None or si.expired:
+        return "Self-improvement evaluation history was unavailable or expired for this window."
+    sentences: list[str] = []
+    if si.grades:
+        numeric_grades = [g for r in si.grades if (g := _as_float(r.get("grade"))) is not None]
+        if numeric_grades:
+            avg_grade = sum(numeric_grades) / len(numeric_grades)
+            sentences.append(
+                f"Evaluated {len(numeric_grades)} workflow grades averaging {avg_grade:.1f}."
+            )
+    if si.effects:
+        better = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "better")
+        worse = sum(1 for e in si.effects if str(e.get("verdict", "")).lower() == "worse")
+        sentences.append(
+            f"Tracked {len(si.effects)} intervention outcomes ({better} better, {worse} worse)."
+        )
+    if si.loop_coverage is not None:
+        sentences.append(
+            f"Signal-to-fix loop coverage stood at {format_ratio_pct(si.loop_coverage)}."
+        )
+    return " ".join(sentences[:3]) or "Self-improvement diagnostics were recorded for this window."
+
+
+def _summarize_dependencies(facts: Mapping[str, Fact]) -> str:
+    opened = _int_value(facts, "listing.renovate_opened")
+    merged = _int_value(facts, "listing.renovate_merged")
+    oldest_s = _num_value(facts, "prometheus.oldest_pending_update")
+    sentences: list[str] = []
+    if opened is not None or merged is not None:
+        sentences.append(
+            f"Renovate opened {opened or 0:,} dependency updates and merged {merged or 0:,} in this window."
+        )
+    if oldest_s is not None and oldest_s > 0:
+        days = oldest_s / 86400.0
+        sentences.append(f"The oldest pending dependency update has waited {days:.1f} days.")
+    return " ".join(sentences[:3]) or "Dependency automation metrics were measured for this window."
+
+
+def _summarize_spend(facts: Mapping[str, Fact]) -> str:
+    gw = _num_value(facts, "prometheus.gateway_spend")
+    cli = _num_value(facts, "prometheus.cli_spend")
+    parts: list[str] = []
+    if gw is not None:
+        parts.append(f"LLM gateway spend of ${gw:,.2f}")
+    if cli is not None:
+        parts.append(f"CLI spend of ${cli:,.2f}")
+    if parts:
+        return "Recorded " + " and ".join(parts) + " across the review window."
+    return "Spend telemetry was collected from Prometheus for this window."
+
+
+def build_section_summary(
+    sec_id: str,
+    sec_title: str,
+    sec_facts: Sequence[Fact],
+    data: ReviewData,
+    history: ReviewHistory | None = None,
+) -> str:
+    """Generate a concise 1-3 sentence summary for a measured catalog section."""
+    del history
+    facts_map = {f.id: f for f in sec_facts}
+    builders = {
+        "changes": lambda: _summarize_changes(facts_map),
+        "activity": lambda: _summarize_activity(facts_map),
+        "openspec": lambda: _summarize_openspec(facts_map),
+        "service": lambda: _summarize_service(facts_map),
+        "alerts": lambda: _summarize_alerts(facts_map),
+        "kubernetes": lambda: _summarize_kubernetes(facts_map),
+        "agentic_jobs": lambda: _summarize_agentic_jobs(facts_map),
+        "self_improvement": lambda: _summarize_self_improvement(data),
+        "dependencies": lambda: _summarize_dependencies(facts_map),
+        "spend": lambda: _summarize_spend(facts_map),
+    }
+    builder = builders.get(sec_id)
+    if builder is not None:
+        return builder()
+
+    ok_facts = [f for f in sec_facts if f.status is FactStatus.OK]
+    if not ok_facts:
+        return f"{sec_title} had no measured metrics in this review window."
+    sample = ", ".join(human_label(f.id) for f in ok_facts[:3])
+    return f"{sec_title} measured {len(ok_facts)} metrics, including {sample}."
