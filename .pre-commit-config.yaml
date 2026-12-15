@@ -382,6 +382,36 @@ repos:
         require_serial: true
         stages: [manual]
 
+      # Kubernetes refuses an object whose annotations pass 262,144 bytes (`metadata.annotations:
+      # Too long`), and client-side apply stores the rendered ConfigMap JSON in
+      # `kubectl.kubernetes.io/last-applied-configuration` (#8336). The check fails when any
+      # rendered dashboard ConfigMap passes 245,760 bytes (leaving a 16 KiB margin for Trivy's
+      # `__defsec_metadata` fields and headroom). `--ignore-policy .trivy/ignore-builtin.rego`
+      # scopes this hook to custom `USER-*` checks so it behaves the same offline with or without
+      # a populated Trivy check cache; full built-in checks still run in `Security Scan`.
+      - id: trivy-configmap-size
+        name: trivy configmap size (k8s/devops/dashboards)
+        entry: bash -c
+        args:
+          - |
+            set -o pipefail
+            d=$(mktemp -d) || exit 1
+            trap 'rm -rf "$d"' EXIT
+            trap 'exit 129' HUP
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+            TMPDIR="$d" kubectl kustomize k8s/devops/dashboards > "$d/dashboards.yaml" || exit 1
+            if [ ! -s "$d/dashboards.yaml" ]; then
+              echo "trivy-configmap-size rendered no manifests from k8s/devops/dashboards" >&2
+              exit 1
+            fi
+            trivy config --config-check .trivy/checks --check-namespaces user --ignore-policy .trivy/ignore-builtin.rego --skip-check-update --disable-telemetry --exit-code 1 "$d"
+        language: unsupported
+        files: ^k8s/
+        pass_filenames: false
+        require_serial: true
+        stages: [manual]
+
       - id: argo-lint
         name: argo-lint (Argo objects of k8s/devops)
         entry: timeout 5 sh -c 'argo lint --offline k8s/devops/workflowtemplate-*.yaml k8s/devops/cronworkflow-*.yaml'
