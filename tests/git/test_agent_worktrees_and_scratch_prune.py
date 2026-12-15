@@ -317,3 +317,60 @@ def test_root_untracked_files_hook_fails_on_planted_root_file_and_passes_when_mo
         ["sh", "-c", script], cwd=repo, capture_output=True, text=True, check=False
     )
     assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
+def test_parse_scratch_max_age_and_directory_and_error_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`parse_scratch_max_age`, directory removal, OSError reporting, and guard paths (#9999)."""
+    from devops_cli.exceptions.validation import ValidationError
+    from devops_cli.git import agent_scratch
+    from devops_cli.git.worktree_inventory import (
+        _delete_worktree_branch,
+        _is_ancestor_of_origin_main,
+    )
+
+    with pytest.raises(ValidationError, match="Invalid --scratch-max-age"):
+        agent_scratch.parse_scratch_max_age("bad")
+    with pytest.raises(ValidationError, match="greater than zero"):
+        agent_scratch.parse_scratch_max_age("0d")
+
+    assert _is_ancestor_of_origin_main(tmp_path, "") is False
+    _delete_worktree_branch(tmp_path, None)
+    _delete_worktree_branch(tmp_path, "refs/heads/main")
+
+    # Directory inside scratch is measured and deleted when old
+    scratch = tmp_path / ".data" / "agent" / "scratch"
+    old_dir = scratch / "old_dir"
+    old_dir.mkdir(parents=True)
+    (old_dir / "a.bin").write_bytes(b"z" * 128)
+    old_ts = time.time() - 20 * 86400
+    os.utime(old_dir, (old_ts, old_ts))
+
+    items = agent_scratch.prune_scratch(
+        tmp_path, max_age_seconds=7 * 86400, age_label="7d", confirm=True
+    )
+    assert (len(items), items[0].status, items[0].size_bytes, old_dir.exists()) == (
+        1,
+        "removed",
+        128,
+        False,
+    )
+
+    # Removal failure is captured as status="failed"
+    fail_file = scratch / "locked.log"
+    fail_file.write_text("x", encoding="utf-8")
+    os.utime(fail_file, (old_ts, old_ts))
+    monkeypatch.setattr(
+        agent_scratch.os,
+        "unlink",
+        lambda _p: (_ for _ in ()).throw(PermissionError("denied")),
+    )
+    failed = agent_scratch.prune_scratch(
+        tmp_path, max_age_seconds=7 * 86400, age_label="7d", confirm=True
+    )
+    assert (len(failed), failed[0].status, "denied" in (failed[0].reason or "")) == (
+        1,
+        "failed",
+        True,
+    )
