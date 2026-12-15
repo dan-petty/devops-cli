@@ -183,7 +183,7 @@ A job does the detect, declare and record steps (principle 9):
 
 Toil is hand work on a service. It is repetitive, automatable and tactical, it has no lasting value, and it grows with the service (SRE book, "Eliminating Toil"). The SRE book keeps toil below 50 % of the time of each SRE.
 
-- Count the hand steps of the owner each week. Count the items that wait for a person (`devops roadmap inbox`). Count the hand steps of the runbooks. Count the commands that a person runs again after a job.
+- Count the hand steps of the owner each week from three recorded sources: the items that wait for a person (`devops roadmap inbox`), the `Pending a person after the merge` criteria on items closed in the week (`pending_person_count`), and the trusted `implement: retry` comments of the week.
 - Show the hours of toil each week as [the design spec](../DESIGN.md#chart-rules) C12 (e) says.
 - When a hand step occurs 3 times, file an issue. The issue makes a job or a command do the step.
 

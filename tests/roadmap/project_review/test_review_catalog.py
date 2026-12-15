@@ -808,3 +808,97 @@ def test_shipped_catalog_issue_lead_time_percentiles_exclusions_and_empty_window
     assert list(jq.compile(p85_fact.value, args=args).input_text(empty_payload).all()) == []
     assert list(jq.compile(p50_fact.n, args=args).input_text(empty_payload).all()) == [0]
     assert list(jq.compile(p85_fact.n, args=args).input_text(empty_payload).all()) == [0]
+
+
+def test_shipped_catalog_golden_signals_order_units_repo_and_window() -> None:
+    """Catalog holds golden-signal facts in DESIGN C12(d) order with units and `{repo}`/`{range}` (#7350)."""
+    catalog = load_catalog()
+    expected = [
+        ("prometheus.service_golden_latency", "s"),
+        ("prometheus.service_golden_traffic", "reqps"),
+        ("prometheus.service_golden_errors", "percentunit"),
+        ("prometheus.service_golden_saturation", "percentunit"),
+    ]
+    found = [fact for fact in catalog.facts if fact.id.startswith("prometheus.service_golden_")]
+    assert [(fact.id, fact.unit) for fact in found] == expected
+    for fact in found:
+        assert "{repo}" in fact.query
+        assert "{range}" in fact.query
+        assert "node" not in fact.query
+        assert "instance" not in fact.query
+        assert fact.reader == "prometheus"
+
+
+def test_latency_percentiles_enforce_design_c9_sample_sizes() -> None:
+    """DESIGN C9 omits p99 when n < 100 and omits p95 when n < 20 (#7350)."""
+    from devops_cli.roadmap.project_review.sre_signals import build_latency_percentiles
+
+    small = build_latency_percentiles(
+        sample_count=15,
+        p50_value=0.4,
+        p50_query="q50",
+        p95_value=1.2,
+        p95_query="q95",
+        p99_value=2.5,
+        p99_query="q99",
+    )
+    assert small.p50 is not None
+    assert small.p95 is None
+    assert "low sample" in small.p95_reason
+    assert small.p99 is None
+    assert "low sample" in small.p99_reason
+
+    mid = build_latency_percentiles(
+        sample_count=50,
+        p50_value=0.4,
+        p50_query="q50",
+        p95_value=1.2,
+        p95_query="q95",
+        p99_value=2.5,
+        p99_query="q99",
+    )
+    assert mid.p95 is not None
+    assert mid.p95.value == pytest.approx(1.2)
+    assert mid.p99 is None
+    assert "low sample" in mid.p99_reason
+
+    large = build_latency_percentiles(
+        sample_count=120,
+        p50_value=0.4,
+        p50_query="q50",
+        p95_value=1.2,
+        p95_query="q95",
+        p99_value=2.5,
+        p99_query="q99",
+    )
+    assert large.p99 is not None
+    assert large.p99.value == pytest.approx(2.5)
+
+
+def test_shipped_catalog_capacity_facts_and_sre_guideline_toil_sources() -> None:
+    """Catalog holds Service capacity use/request/limit facts and `docs/guidelines/sre.md` names
+    the three recorded toil sources in place of runbook hand steps (#7350)."""
+    from tests.support.paths import REPO_ROOT
+
+    catalog = load_catalog()
+    ids = {fact.id for fact in catalog.facts}
+    expected_cap = {
+        "prometheus.service_capacity_memory_use",
+        "prometheus.service_capacity_memory_request",
+        "prometheus.service_capacity_memory_limit",
+        "prometheus.service_capacity_cpu_use",
+        "prometheus.service_capacity_cpu_request",
+        "prometheus.service_capacity_cpu_limit",
+        "listing.toil_pending_person_steps",
+    }
+    assert expected_cap <= ids
+    for fact in catalog.facts:
+        if fact.id in expected_cap:
+            assert "node" not in fact.query
+            assert "instance" not in fact.query
+
+    sre_doc = (REPO_ROOT / "docs" / "guidelines" / "sre.md").read_text(encoding="utf-8")
+    assert "devops roadmap inbox" in sre_doc
+    assert "pending_person_count" in sre_doc
+    assert "implement: retry" in sre_doc
+    assert "hand steps of the runbooks" not in sre_doc

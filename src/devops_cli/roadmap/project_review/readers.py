@@ -159,6 +159,14 @@ class _ReviewListing:
         return held if held is not None and held.schema_key == LISTING_SCHEMA_KEY else None
 
 
+def _pending_person_count(body: str) -> int:
+    """Count `Pending a person after the merge` criteria lines in an issue body (#7350)."""
+    from devops_cli.roadmap.post_merge_step import POST_MERGE_PERSON_CRITERION
+
+    needle = POST_MERGE_PERSON_CRITERION.casefold()
+    return sum(1 for line in body.splitlines() if needle in line.casefold())
+
+
 def read_listing(
     session: PagedSession,
     repo: str,
@@ -173,13 +181,19 @@ def read_listing(
     the review keeps, else the one of intake, and the changes after the later of its watermark and
     `start`, or only the changes at or after `start` when neither snapshot has this record schema.
     The review keeps the merged records in `review_snapshots` and writes no snapshot of intake. The
-    body of an issue is left out."""
+    body of an issue is left out, after computing integer `pending_person_count` (#7350)."""
     from devops_cli.roadmap.stores.github_store import GitHubRoadmapStore
 
     listing = _ReviewListing(review_snapshots, snapshots, start, now)
     store = GitHubRoadmapStore(repo, session=_CountedPages(session, reads), listing=listing)
     records = sorted(store.listing(), key=lambda record: record.number, reverse=True)
-    return [record.model_dump(mode="json", exclude={"body"}) for record in records]
+    return [
+        {
+            **record.model_dump(mode="json", exclude={"body"}),
+            "pending_person_count": _pending_person_count(record.body),
+        }
+        for record in records
+    ]
 
 
 def read_github(

@@ -626,3 +626,281 @@ def test_seven_day_stage_sli_equals_0_372_from_query_range(web: WebFake, tmp_pat
     assert stage_rows[0].sli.value == pytest.approx(0.372)
     assert sre.stage_sli is not None
     assert sre.stage_sli.value == pytest.approx(0.372)
+
+
+def _golden_signal_prom_answer(
+    query: str, end_ts: float
+) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+    table: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("devops_cli_roadmap_row_seconds_count",), "50"),
+        (("histogram_quantile(0.5",), "0.25"),
+        (("histogram_quantile(0.95",), "1.10"),
+        (("rate(devops_cli_service_jobs_total",), "0.42"),
+        (('result="error"',), "0.01"),
+        (("container_memory_working_set_bytes", "resource_limits"), "0.5"),
+        (("container_memory_working_set_bytes",), str(256 * 1024 * 1024)),
+        (('resource="memory"', "resource_requests"), str(256 * 1024 * 1024)),
+        (('resource="memory"', "resource_limits"), str(512 * 1024 * 1024)),
+        (("container_cpu_usage_seconds_total",), "0.25"),
+        (('resource="cpu"', "resource_requests"), "0.25"),
+        (('resource="cpu"', "resource_limits"), "1.0"),
+    )
+    for needles, value in table:
+        if all(needle in query for needle in needles):
+            return [({}, [(end_ts, value)])]
+    return []
+
+
+def test_golden_signals_and_capacity_appear_in_data_json_with_units_and_headroom(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """`data.json` holds golden signals in order latency/traffic/errors/saturation with DESIGN
+    C12(d) units, latency C9 guard, and capacity use/request/limit + text headroom (#7350)."""
+    end_ts = END.timestamp()
+    web.serve(_prom_router(lambda query, _params: _golden_signal_prom_answer(query, end_ts)))
+
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+
+    assert [(g.signal, g.unit, g.source) for g in sre.golden_signals] == [
+        ("latency", "s", "prometheus"),
+        ("traffic", "reqps", "prometheus"),
+        ("errors", "percentunit", "prometheus"),
+        ("saturation", "percentunit", "prometheus"),
+    ]
+    latency = sre.golden_signals[0].latency
+    assert latency is not None
+    assert latency.n == 50
+    assert latency.p50 is not None
+    assert latency.p95 is not None
+    assert latency.p99 is None
+    assert "low sample" in latency.p99_reason
+
+    assert [c.resource for c in sre.capacity] == ["memory", "cpu"]
+    mem = sre.capacity[0]
+    assert mem.use is not None
+    assert mem.request is not None
+    assert mem.limit is not None
+    assert "50.0% headroom" in mem.headroom
+    assert mem.source == "prometheus"
+
+    data = ReviewData(repo=REPO, window=WINDOW, facts=[], sre=sre)
+    out = write_review(data, tmp_path)
+    loaded = json.loads(out.read_text(encoding="utf-8"))
+    assert [g["signal"] for g in loaded["sre"]["golden_signals"]] == [
+        "latency",
+        "traffic",
+        "errors",
+        "saturation",
+    ]
+
+
+def test_silences_endpoint_only_full_match_suppresses_and_partial_match_triggers(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """Project review calls only `GET /api/v2/silences` (via shared `fetch_alertmanager_silences`),
+    suppresses fully silenced runs with the silence ID recorded, and keeps partial runs >= 30 min (#7350)."""
+    am_url = "http://alertmanager.example.com:9093"
+    base_ts = START.timestamp() + 3600.0
+    # 60-minute firing run: 12 samples at 5-minute intervals => [base_ts, base_ts + 3600]
+    firing_samples = [(base_ts + i * 300.0, "1") for i in range(12)]
+    am_paths: list[str] = []
+
+    full_silence = {
+        "id": "sil-full-1",
+        "status": {"state": "expired"},
+        "startsAt": datetime.fromtimestamp(base_ts - 60.0, UTC).isoformat(),
+        "endsAt": datetime.fromtimestamp(base_ts + 3660.0, UTC).isoformat(),
+        "matchers": [
+            {"name": "alertname", "value": "FullSilencedAlert", "isRegex": False, "isEqual": True}
+        ],
+    }
+    partial_silence = {
+        "id": "sil-part-2",
+        "status": {"state": "expired"},
+        "startsAt": datetime.fromtimestamp(base_ts, UTC).isoformat(),
+        "endsAt": datetime.fromtimestamp(base_ts + 1200.0, UTC).isoformat(),
+        "matchers": [
+            {
+                "name": "alertname",
+                "value": "PartialSilencedAlert",
+                "isRegex": False,
+                "isEqual": True,
+            }
+        ],
+    }
+
+    active_alert = ["FullSilencedAlert"]
+
+    def _router(request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "alertmanager.example.com":
+            am_paths.append(request.url.path)
+            return httpx2.Response(200, json=[full_silence, partial_silence])
+        params = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
+        if "ALERTS" in params.get("query", ""):
+            return _matrix(
+                [
+                    ({"alertname": active_alert[0], "severity": "critical"}, firing_samples),
+                ]
+            )
+        return _matrix([])
+
+    web.serve(_router)
+    sre_full = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        alertmanager_url=am_url,
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+    assert am_paths == ["/api/v2/silences"]
+    assert sre_full.silences is not None
+    assert sre_full.silences.query == "GET /api/v2/silences"
+    assert "alertmanager.example.com" not in sre_full.silences.query
+    assert sre_full.incident is None
+    assert len(sre_full.alerts) == 1
+    assert sre_full.alerts[0].silence_ids == ["sil-full-1"]
+    assert sre_full.alerts[0].triggered is False
+
+    # Partial silence covers 20 min of 60 min => 40 min uncovered >= 30 min => triggers incident
+    active_alert[0] = "PartialSilencedAlert"
+    sre_partial = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        alertmanager_url=am_url,
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+    assert sre_partial.incident is not None
+    assert sre_partial.alerts[0].silence_ids == ["sil-part-2"]
+    assert sre_partial.alerts[0].uncovered_minutes == pytest.approx(40.0)
+    assert sre_partial.alerts[0].triggered is True
+    assert sre_partial.incident.timeline[0].time_utc == datetime.fromtimestamp(
+        base_ts, UTC
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_unset_alertmanager_url_reports_silence_reason_and_keeps_triggers(
+    web: WebFake, tmp_path: Path
+) -> None:
+    """An unset `roadmap.incident.alertmanager_url` yields a skipped silence fact with reason and
+    preserves existing alert triggers (#7350)."""
+    base_ts = START.timestamp() + 3600.0
+    firing_samples = [(base_ts + i * 300.0, "1") for i in range(8)]
+
+    def _answer(
+        query: str, _params: dict[str, str]
+    ) -> list[tuple[dict[str, str], list[tuple[float, str]]]]:
+        if "ALERTS" in query:
+            return [({"alertname": "NodeNotReady", "severity": "critical"}, firing_samples)]
+        return []
+
+    web.serve(_prom_router(_answer))
+    sre = evaluate_sre(
+        checkout=tmp_path,
+        repo=REPO,
+        window=WINDOW,
+        prometheus_url=PROM_URL,
+        alertmanager_url=None,
+        slo_dir=tmp_path / "no-slos",
+        now=END,
+    )
+    assert sre.silences is not None
+    assert sre.silences.status.value == "skipped"
+    assert "alertmanager_url" in sre.silences.reason
+    assert sre.incident is not None
+    assert sre.incident.timeline[0].time_utc == datetime.fromtimestamp(base_ts, UTC).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+
+def test_toil_weekly_columns_missing_reasons_and_estimated_hours() -> None:
+    """Weekly toil tracks 3 categories + Other with sources, missing reasons (never 0),
+    zero baseline, and estimated hours when `toil_minutes` is configured (#7350)."""
+    from devops_cli.roadmap.project_review.sre_signals import evaluate_toil
+
+    two_week_window = ReviewWindow(
+        kind=WindowKind.PERIOD,
+        id="2026-10-28..2026-11-11",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=START - timedelta(days=7),
+        end=END,
+        previous_id=None,
+    )
+    listing_items = [
+        {
+            "number": 10,
+            "pull_request": False,
+            "closed_at": (START - timedelta(days=2)).isoformat(),
+            "pending_person_count": 2,
+        },
+        {
+            "number": 11,
+            "pull_request": False,
+            "closed_at": (END - timedelta(days=1)).isoformat(),
+            "pending_person_count": 3,
+        },
+    ]
+    retry_times = [START - timedelta(days=1), END - timedelta(hours=2), END - timedelta(hours=1)]
+
+    # Unset toil_minutes -> hours give reason, never 0
+    unset = evaluate_toil(
+        window=two_week_window,
+        toil_minutes=None,
+        inbox_waiting_count=4,
+        listing_items=listing_items,
+        retry_comment_times=retry_times,
+    )
+    assert len(unset.weeks) == 2
+    assert "toil_minutes" in unset.hours_reason
+    w0, _w1 = unset.weeks
+    assert w0.baseline == 0.0
+    assert w0.total_hours is None
+    assert "toil_minutes" in w0.hours_reason
+    w0_cats = {c.category: c for c in w0.categories}
+    assert w0_cats["waiting_items"].count is None
+    assert "history" in w0_cats["waiting_items"].reason
+    assert w0_cats["hand_steps"].count == 2
+    assert w0_cats["retry_commands"].count == 1
+    assert w0_cats["other"].count is None
+    assert w0_cats["other"].reason != ""
+
+    # Set toil_minutes = 15 -> estimated hours with labeled totals
+    with_minutes = evaluate_toil(
+        window=two_week_window,
+        toil_minutes=15.0,
+        inbox_waiting_count=4,
+        listing_items=listing_items,
+        retry_comment_times=retry_times,
+    )
+    w1_est = with_minutes.weeks[1]
+    assert w1_est.baseline == 0.0
+    assert "Estimate" in w1_est.estimate_label
+    # 4 waiting + 3 hand_steps + 2 retries = 9 steps * 15 min = 135 min = 2.25 h
+    assert w1_est.total_hours == pytest.approx(2.25)
+    assert "2.25 h" in w1_est.total_label
+    w1_cats = {c.category: c for c in w1_est.categories}
+    assert w1_cats["waiting_items"].hours == pytest.approx(1.0)
+    assert w1_cats["hand_steps"].hours == pytest.approx(0.75)
+    assert w1_cats["retry_commands"].hours == pytest.approx(0.5)
+    assert w1_cats["other"].hours is None
+    assert w1_cats["other"].reason != ""
+
+
+def test_incident_job_and_project_review_share_silence_read_function() -> None:
+    """Incident job and project review both call `fetch_alertmanager_silences` (#7350)."""
+    from devops_cli.roadmap import incident
+    from devops_cli.roadmap.project_review import sre
+
+    assert sre.fetch_alertmanager_silences is incident.fetch_alertmanager_silences
