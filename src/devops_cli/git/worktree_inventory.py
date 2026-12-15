@@ -490,6 +490,28 @@ def _decided_by_local_state(
     return None
 
 
+def _is_ancestor_of_origin_main(repo_root: Path, tip: str) -> bool:
+    """True when `origin/main` exists and `tip` is an ancestor of `origin/main` (#9999)."""
+    if not tip:
+        return False
+    proc = run_subprocess(
+        ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", tip, "origin/main"],
+        check=False,
+        quiet=True,
+    )
+    return proc.returncode == 0
+
+
+def _delete_worktree_branch(repo_root: Path, branch_ref: str | None) -> None:
+    """Delete the local branch of a removed worktree, never deleting `main` or `master` (#9999)."""
+    if not branch_ref:
+        return
+    name = branch_ref.removeprefix("refs/heads/")
+    if not name or name in {"main", "master"}:
+        return
+    run_subprocess(["git", "-C", str(repo_root), "branch", "-D", name], check=False, quiet=True)
+
+
 def _decide(
     entry: WorktreeEntry,
     *,
@@ -497,14 +519,17 @@ def _decide(
     current_dir: Path,
     managed_root: Path,
     merged_pull: Callable[[str], int | None],
+    is_ancestor: Callable[[str], bool] | None = None,
 ) -> _Decision:
-    """Decide one worktree: local state and the scope under `managed_root` first, then the merged
-    pull request of its tip."""
+    """Decide one worktree: local state and the scope under `managed_root` first, then whether
+    its tip is an ancestor of `origin/main`, then the merged pull request of its tip."""
     local = _decided_by_local_state(
         entry, force=force, current_dir=current_dir, managed_root=managed_root
     )
     if local is not None:
         return local
+    if is_ancestor is not None and is_ancestor(entry.head):
+        return _Decision(entry, removable=True, reason="ancestor of origin/main")
     number = merged_pull(entry.head)
     if number is None:
         return _Decision(
@@ -612,6 +637,9 @@ def prune_worktrees(
     def merged_pull(tip: str) -> int | None:
         return merged_pull_of_commit(repo, tip)
 
+    def is_ancestor(tip: str) -> bool:
+        return _is_ancestor_of_origin_main(repo_root, tip)
+
     current_dir = Path.cwd().resolve()
     decisions = [
         _decide(
@@ -620,6 +648,7 @@ def prune_worktrees(
             current_dir=current_dir,
             managed_root=managed_root,
             merged_pull=merged_pull,
+            is_ancestor=is_ancestor,
         )
         for entry in entries
     ]
@@ -645,6 +674,7 @@ def prune_worktrees(
                 cmd.append("--force")
             proc = run_subprocess([*cmd, path], check=False, quiet=True)
             if proc.returncode == 0 or CONST_GIT_NOT_A_WORKTREE_TOKEN in git_message(proc):
+                _delete_worktree_branch(repo_root, decision.entry.branch)
                 items.append(WorktreePruneItem(path=path, status="removed", size_bytes=size))
             else:
                 items.append(

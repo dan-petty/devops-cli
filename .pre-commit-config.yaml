@@ -125,6 +125,21 @@ repos:
         language: unsupported
         pass_filenames: false
 
+      - id: root-untracked-files
+        name: no untracked files in repository root (AGENTS.md rule 12, #9999)
+        entry: sh -c
+        args:
+          - |
+            files=$(git ls-files --others --exclude-standard | grep -v '/' || true)
+            if [ -n "$files" ]; then
+              echo "Untracked files in repository root (move to .data/agent/scratch/ or remove):"
+              printf '%s\n' "$files"
+              exit 1
+            fi
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+
       # The domain of the cluster is a value of the local config and of a repository secret, and of
       # no file of this repository. The private config holds one rule and extends no file: the
       # allowlist of .gitleaks.toml skips tests/, so an extending config would miss a domain there
