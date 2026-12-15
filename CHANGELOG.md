@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.368.0](https://github.com/dan-petty/devops-cli/compare/v0.367.0...v0.368.0) (2026-12-15)
+
+
+### Features
+
+* **k8s:** add the namespace events command and its planning tool ([#10190](https://github.com/dan-petty/devops-cli/issues/10190)) ([d3166bb](https://github.com/dan-petty/devops-cli/commit/d3166bb19a89d028f4584296f2cc50b108bf6395))
+
 ## [0.367.0](https://github.com/dan-petty/devops-cli/compare/v0.366.1...v0.367.0) (2026-12-15)
 
 
