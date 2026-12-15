@@ -1,0 +1,607 @@
+"""Vue 3 + Hummingbird + OpenUI static GitHub Pages generator for any repository (#10096)."""
+
+from __future__ import annotations
+
+import html
+import json
+import posixpath
+import re
+import shutil
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+from urllib.parse import unquote, urlsplit
+
+import yaml
+from markdown_it import MarkdownIt
+
+from devops_cli.config.constants import CONST_DOCS_SITE_CONFIG_FILE
+from devops_cli.core.process import run_subprocess
+from devops_cli.core.repo import resolve_store_path
+from devops_cli.docs.site import (
+    BUILD_COMMIT_META,
+    SITE_ROOT_DOCUMENTS,
+    BuildData,
+    SiteBuildReport,
+    SiteDefects,
+    StagedSite,
+    _GitHubLinks,
+    _LinkFinder,
+    _rewrite_page,
+    built_pages,
+)
+from devops_cli.exceptions.validation import DocsSiteError
+from devops_cli.roadmap.project_review.assets import (
+    UI_CSS_REL_PATH,
+    UI_JS_REL_PATH,
+    shared_assets,
+)
+
+_UNPUBLISHED_DOCS: Final = frozenset({"agent"})
+_HEADING_RE: Final = re.compile(r"<h([1-6])>(.*?)</h\1>", re.DOTALL)
+_TAG_RE: Final = re.compile(r"<[^>]+>")
+_SLUG_STRIP_RE: Final = re.compile(r"[^\w\s-]")
+_SLUG_SPACE_RE: Final = re.compile(r"[\s]+")
+_MD_LINK_RE: Final = re.compile(r'href="([^"]+)"')
+_GIT_SHOW: Final = ("git", "show", "--no-patch", "--format=%H%n%h%n%cs", "HEAD")
+_GIT_ORIGIN: Final = ("git", "remote", "get-url", "origin")
+
+
+@dataclass(frozen=True)
+class _DocPage:
+    rel_md: str
+    url_key: str
+    title: str
+    section: str
+    body_html: str
+    excerpt: str
+
+
+def _normalize_repo_url(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("git@github.com:"):
+        text = "https://github.com/" + text.removeprefix("git@github.com:")
+    return text.removesuffix(".git").rstrip("/")
+
+
+def _infer_repo_metadata(
+    repo_root: Path, *, built_at: datetime, site_title: str | None, repo_url: str | None
+) -> tuple[str, str, BuildData]:
+    zensical_path = repo_root / CONST_DOCS_SITE_CONFIG_FILE
+    zensical: dict[str, Any] = {}
+    if zensical_path.is_file():
+        raw = tomllib.loads(zensical_path.read_text(encoding="utf-8"))
+        zensical = dict(raw.get("project", raw))
+
+    resolved_url = (repo_url or str(zensical.get("repo_url") or "")).strip()
+    if not resolved_url:
+        origin_res = run_subprocess(list(_GIT_ORIGIN), cwd=repo_root, local_read=True, quiet=True)
+        if origin_res.returncode == 0 and origin_res.stdout.strip():
+            resolved_url = _normalize_repo_url(origin_res.stdout)
+    resolved_url = _normalize_repo_url(resolved_url) if resolved_url else ""
+
+    resolved_title = (site_title or str(zensical.get("site_name") or "")).strip()
+    if not resolved_title:
+        resolved_title = resolved_url.rsplit("/", 1)[-1] if resolved_url else repo_root.name
+
+    version = ""
+    pyproject = repo_root / "pyproject.toml"
+    pkg_json = repo_root / "package.json"
+    ver_txt = repo_root / "version.txt"
+    if pyproject.is_file():
+        parsed = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        version = str((parsed.get("project") or {}).get("version") or "")
+    elif pkg_json.is_file():
+        version = str(json.loads(pkg_json.read_text(encoding="utf-8")).get("version") or "")
+    elif ver_txt.is_file():
+        version = ver_txt.read_text(encoding="utf-8").strip()
+
+    git_res = run_subprocess(list(_GIT_SHOW), cwd=repo_root, local_read=True, quiet=True)
+    if git_res.returncode == 0 and len(git_res.stdout.split()) >= 3:
+        commit, short_commit, commit_date = git_res.stdout.split()[:3]
+    else:
+        commit = "0" * 40
+        short_commit = "local"
+        commit_date = built_at.astimezone(UTC).strftime("%Y-%m-%d")
+
+    if not version:
+        version = short_commit
+
+    build = BuildData(
+        version=version,
+        commit=commit,
+        short_commit=short_commit,
+        commit_url=f"{resolved_url}/commit/{commit}" if resolved_url else "",
+        commit_date=commit_date,
+        built_at=built_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    return resolved_title, resolved_url, build
+
+
+def _discover_markdown_files(repo_root: Path) -> list[str]:
+    found: list[str] = []
+    for name in SITE_ROOT_DOCUMENTS:
+        if (repo_root / name).is_file():
+            found.append(name)
+    docs_dir = repo_root / "docs"
+    if docs_dir.is_dir():
+        for path in sorted(docs_dir.rglob("*.md")):
+            rel = path.relative_to(repo_root).as_posix()
+            parts = path.relative_to(docs_dir).parts
+            if parts and parts[0] in _UNPUBLISHED_DOCS:
+                continue
+            found.append(rel)
+    return sorted(set(found))
+
+
+def _md_to_url_key(rel_md: str) -> str:
+    norm = posixpath.normpath(rel_md)
+    base = posixpath.basename(norm)
+    parent = posixpath.dirname(norm)
+    if norm in {"README.md", "index.md"}:
+        return ""
+    if base in {"README.md", "index.md"}:
+        return f"{parent}/"
+    stem = norm.removesuffix(".md")
+    return f"{stem}/"
+
+
+def _slugify(text: str) -> str:
+    clean = _SLUG_STRIP_RE.sub("", text.strip().lower())
+    return _SLUG_SPACE_RE.sub("-", clean).strip("-") or "section"
+
+
+def _inject_heading_ids(body_html: str) -> tuple[str, str]:
+    seen: dict[str, int] = {}
+    first_h1 = ""
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal first_h1
+        level, inner = match.group(1), match.group(2)
+        plain = html.unescape(_TAG_RE.sub("", inner)).strip()
+        if level == "1" and not first_h1:
+            first_h1 = plain
+        base_slug = _slugify(plain)
+        count = seen.get(base_slug, 0)
+        seen[base_slug] = count + 1
+        slug = base_slug if count == 0 else f"{base_slug}-{count}"
+        return f'<h{level} id="{html.escape(slug)}">{inner}</h{level}>'
+
+    updated = _HEADING_RE.sub(_replace, body_html)
+    return updated, first_h1
+
+
+def _relative_href(from_key: str, to_key: str) -> str:
+    depth = len([seg for seg in from_key.split("/") if seg])
+    prefix = "../" * depth
+    return f"{prefix}{to_key}" if to_key else (prefix or "./")
+
+
+def _rewrite_internal_md_links(
+    body_html: str, *, page_md: str, page_key: str, md_to_key: Mapping[str, str]
+) -> str:
+    def _sub(match: re.Match[str]) -> str:
+        raw_href = match.group(1)
+        parts = urlsplit(raw_href)
+        if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
+            return match.group(0)
+        resolved = posixpath.normpath(
+            posixpath.join(posixpath.dirname(page_md), unquote(parts.path))
+        )
+        target_key = md_to_key.get(resolved)
+        if target_key is None and resolved.endswith("/"):
+            target_key = md_to_key.get(f"{resolved}index.md") or md_to_key.get(
+                f"{resolved}README.md"
+            )
+        if target_key is None:
+            return match.group(0)
+        rel = _relative_href(page_key, target_key)
+        frag = f"#{parts.fragment}" if parts.fragment else ""
+        return f'href="{rel}{frag}"'
+
+    return _MD_LINK_RE.sub(_sub, body_html)
+
+
+def _expand_nav_mapping(
+    entry: Mapping[Any, Any], available: Sequence[str], pages_by_md: Mapping[str, _DocPage]
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for label, value in entry.items():
+        if isinstance(value, str):
+            parsed_url = urlsplit(value)
+            if parsed_url.scheme and parsed_url.netloc:
+                items.append({"label": str(label), "href": value, "external": True})
+            elif value in pages_by_md:
+                items.append(
+                    {
+                        "label": str(label),
+                        "url_key": pages_by_md[value].url_key,
+                        "external": False,
+                    }
+                )
+        elif isinstance(value, list):
+            children = _expand_nav_entries(value, available, pages_by_md)
+            if children:
+                items.append({"label": str(label), "children": children})
+    return items
+
+
+def _expand_nav_entries(
+    entries: Sequence[Any], available: Sequence[str], pages_by_md: Mapping[str, _DocPage]
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for entry in entries:
+        if isinstance(entry, str):
+            for rel_md in available:
+                if _glob_match(rel_md, entry):
+                    pg = pages_by_md[rel_md]
+                    items.append({"label": pg.title, "url_key": pg.url_key, "external": False})
+        elif isinstance(entry, Mapping):
+            items.extend(_expand_nav_mapping(entry, available, pages_by_md))
+    return items
+
+
+def _glob_match(path: str, pattern: str) -> bool:
+    if "*" not in pattern:
+        return path == pattern
+    regex = "^" + re.escape(pattern).replace(r"\*", "[^/]+") + "$"
+    return bool(re.match(regex, path))
+
+
+def _build_nav_tree(
+    repo_root: Path,
+    pages_by_md: Mapping[str, _DocPage],
+    *,
+    project_review_url: str | None,
+) -> list[dict[str, Any]]:
+    available = sorted(pages_by_md)
+    nav_path = repo_root / ".nav.yml"
+    groups: list[dict[str, Any]] = []
+    if nav_path.is_file():
+        parsed = yaml.safe_load(nav_path.read_text(encoding="utf-8"))
+        if isinstance(parsed, Mapping) and isinstance(parsed.get("nav"), list):
+            groups = _expand_nav_entries(parsed["nav"], available, pages_by_md)
+    if not groups:
+        root_items = [
+            {"label": pages_by_md[p].title, "url_key": pages_by_md[p].url_key, "external": False}
+            for p in available
+            if "/" not in p
+        ]
+        doc_items = [
+            {"label": pages_by_md[p].title, "url_key": pages_by_md[p].url_key, "external": False}
+            for p in available
+            if p.startswith("docs/")
+        ]
+        if root_items:
+            groups.append({"label": "Overview", "children": root_items})
+        if doc_items:
+            groups.append({"label": "Documentation", "children": doc_items})
+
+    # Ensure every published page is reachable in navigation.
+    listed = _collect_nav_keys(groups)
+    extras = [
+        {"label": pg.title, "url_key": pg.url_key, "external": False}
+        for pg in sorted(pages_by_md.values(), key=lambda p: p.url_key)
+        if pg.url_key not in listed
+    ]
+    if extras:
+        groups.append({"label": "Additional pages", "children": extras})
+
+    if project_review_url and project_review_url.strip():
+        groups.append(
+            {"label": "Project review", "href": project_review_url.strip(), "external": True}
+        )
+    return groups
+
+
+def _collect_nav_keys(nodes: Sequence[Mapping[str, Any]]) -> set[str]:
+    keys: set[str] = set()
+    for node in nodes:
+        if "url_key" in node:
+            keys.add(str(node["url_key"]))
+        if "children" in node and isinstance(node["children"], list):
+            keys |= _collect_nav_keys(node["children"])
+    return keys
+
+
+def _render_nav_html(nodes: Sequence[Mapping[str, Any]], *, current_key: str) -> str:
+    parts: list[str] = ["<ul>"]
+    for node in nodes:
+        label = html.escape(str(node.get("label") or ""))
+        if node.get("external") and node.get("href"):
+            href = html.escape(str(node["href"]))
+            parts.append(
+                f'<li><a href="{href}" target="_blank" rel="noopener noreferrer">{label} ↗</a></li>'
+            )
+        elif "children" in node:
+            sub = _render_nav_html(node["children"], current_key=current_key)
+            parts.append(
+                f'<li class="mt-3"><div class="px-2 py-1 text-xs font-bold uppercase '
+                f'tracking-wide text-muted">{label}</div>{sub}</li>'
+            )
+        elif "url_key" in node:
+            target = str(node["url_key"])
+            href = html.escape(_relative_href(current_key, target))
+            aria = ' aria-current="page"' if target == current_key else ""
+            parts.append(f'<li><a class="md-nav__link" href="{href}"{aria}>{label}</a></li>')
+    parts.append("</ul>")
+    return "\n".join(parts)
+
+
+def _render_page_html(
+    page: _DocPage,
+    *,
+    site_title: str,
+    repo_url: str,
+    build: BuildData,
+    nav_tree: Sequence[Mapping[str, Any]],
+    total_pages: int,
+) -> str:
+    depth = len([seg for seg in page.url_key.split("/") if seg])
+    root_prefix = "../" * depth
+    css_href = html.escape(f"{root_prefix}assets/{UI_CSS_REL_PATH}")
+    js_src = html.escape(f"{root_prefix}assets/{UI_JS_REL_PATH}")
+    search_url = html.escape(f"{root_prefix}search-index.json")
+    home_href = html.escape(root_prefix or "./")
+    nav_html = _render_nav_html(nav_tree, current_key=page.url_key)
+    page_title = html.escape(f"{page.title} — {site_title}" if page.url_key else site_title)
+    site_escaped = html.escape(site_title)
+    repo_link = (
+        f'<a href="{html.escape(repo_url)}" class="btn btn-sm btn-outline-secondary no-underline" '
+        f'target="_blank" rel="noopener noreferrer">GitHub</a>'
+        if repo_url
+        else ""
+    )
+    commit_html = (
+        f'<a href="{html.escape(build.commit_url)}" target="_blank" rel="noopener noreferrer">'
+        f"<code>{html.escape(build.short_commit)}</code></a>"
+        if build.commit_url
+        else f"<code>{html.escape(build.short_commit)}</code>"
+    )
+    openui_payload = (
+        {
+            "summary_text": (
+                f"{site_title} documentation ({build.version}, commit {build.short_commit}) — "
+                f"{total_pages} published page{'' if total_pages == 1 else 's'}."
+            )
+        }
+        if page.url_key == ""
+        else {}
+    )
+    safe_json = json.dumps(openui_payload, separators=(",", ":")).replace("</", "<\\/")
+    openui_slot = '<div id="devops-openui-slot" class="mb-6"></div>' if page.url_key == "" else ""
+
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '  <meta name="color-scheme" content="light dark">\n'
+        f'  <meta name="{BUILD_COMMIT_META}" content="{html.escape(build.commit)}">\n'
+        f"  <title>{page_title}</title>\n"
+        f'  <link rel="stylesheet" href="{css_href}">\n'
+        "</head>\n"
+        "<body>\n"
+        '  <div id="devops-ui-root" data-ui-mode="docs">\n'
+        '    <div class="docs-shell">\n'
+        '      <header class="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-subtle pb-4">\n'
+        f'        <a href="{home_href}" class="text-xl font-bold text-emphasis no-underline">{site_escaped}</a>\n'
+        '        <div class="flex flex-wrap items-center gap-2">\n'
+        f'          <div id="devops-docs-search" data-search-index="{search_url}" data-root-prefix="{html.escape(root_prefix)}"></div>\n'
+        f"          {repo_link}\n"
+        '          <div id="devops-theme-switcher" class="btn-group btn-group-sm" role="group" aria-label="Color theme">\n'
+        '            <button type="button" class="btn btn-primary" data-theme-choice="system" aria-pressed="true">System</button>\n'
+        '            <button type="button" class="btn btn-outline-secondary" data-theme-choice="light" aria-pressed="false">Light</button>\n'
+        '            <button type="button" class="btn btn-outline-secondary" data-theme-choice="dark" aria-pressed="false">Dark</button>\n'
+        "          </div>\n"
+        "        </div>\n"
+        "      </header>\n"
+        '      <div class="docs-grid">\n'
+        '        <aside class="docs-sidebar" aria-label="Documentation navigation">\n'
+        f"          {nav_html}\n"
+        "        </aside>\n"
+        '        <main class="docs-prose">\n'
+        f"          {openui_slot}\n"
+        f"          {page.body_html}\n"
+        '          <footer class="mt-10 border-t border-subtle pt-4 text-xs text-muted">\n'
+        f"            Version <code>{html.escape(build.version)}</code> · Commit {commit_html} "
+        f"({html.escape(build.commit_date)}) · Built {html.escape(build.built_at)}\n"
+        "          </footer>\n"
+        "        </main>\n"
+        "      </div>\n"
+        "    </div>\n"
+        "  </div>\n"
+        f'  <script id="docs-page-data" type="application/json">{safe_json}</script>\n'
+        f'  <script defer src="{js_src}"></script>\n'
+        "</body>\n"
+        "</html>\n"
+    )
+
+
+def _write_site_outputs(
+    site_dir: Path,
+    pages_by_md: Mapping[str, _DocPage],
+    *,
+    site_title: str,
+    repo_url: str,
+    build: BuildData,
+    nav_tree: Sequence[Mapping[str, Any]],
+) -> None:
+    """Copy shared Vue/Hummingbird assets and emit HTML pages, search index, and .nojekyll."""
+    for asset in shared_assets():
+        if asset.rel_key in {UI_CSS_REL_PATH, UI_JS_REL_PATH}:
+            dest = site_dir / "assets" / asset.rel_key
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(asset.local_path, dest)
+
+    search_entries: list[dict[str, str]] = []
+    ordered_pages = sorted(pages_by_md.values(), key=lambda p: p.url_key)
+    for page in ordered_pages:
+        out_file = (
+            site_dir / "index.html"
+            if page.url_key == ""
+            else site_dir / page.url_key / "index.html"
+        )
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(
+            _render_page_html(
+                page,
+                site_title=site_title,
+                repo_url=repo_url,
+                build=build,
+                nav_tree=nav_tree,
+                total_pages=len(pages_by_md),
+            ),
+            encoding="utf-8",
+        )
+        search_entries.append(
+            {
+                "title": page.title,
+                "section": page.section,
+                "href": page.url_key,
+                "excerpt": page.excerpt,
+            }
+        )
+
+    (site_dir / "search-index.json").write_text(
+        json.dumps(search_entries, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
+    (site_dir / ".nojekyll").write_text("", encoding="utf-8")
+
+    # Guarantee an index.html at site root even if a repo has no README.md.
+    if not (site_dir / "index.html").is_file() and ordered_pages:
+        first_page = ordered_pages[0]
+        (site_dir / "index.html").write_text(
+            _render_page_html(
+                _DocPage(
+                    rel_md=first_page.rel_md,
+                    url_key="",
+                    title=site_title,
+                    section="Home",
+                    body_html=first_page.body_html,
+                    excerpt=first_page.excerpt,
+                ),
+                site_title=site_title,
+                repo_url=repo_url,
+                build=build,
+                nav_tree=nav_tree,
+                total_pages=len(pages_by_md),
+            ),
+            encoding="utf-8",
+        )
+
+
+def _render_markdown_pages(
+    pages_dir: Path, md_files: Sequence[str], *, site_title: str
+) -> dict[str, _DocPage]:
+    md_to_key = {rel_md: _md_to_url_key(rel_md) for rel_md in md_files}
+    renderer = MarkdownIt("gfm-like", {"html": False, "linkify": False, "typographer": False})
+    pages_by_md: dict[str, _DocPage] = {}
+    for rel_md in md_files:
+        src_text = (pages_dir / rel_md).read_text(encoding="utf-8")
+        rendered_html = renderer.render(src_text)
+        rendered_html, first_h1 = _inject_heading_ids(rendered_html)
+        page_key = md_to_key[rel_md]
+        rendered_html = _rewrite_internal_md_links(
+            rendered_html, page_md=rel_md, page_key=page_key, md_to_key=md_to_key
+        )
+        fallback_title = Path(rel_md).stem.replace("_", " ").replace("-", " ").title()
+        title = first_h1 or (site_title if page_key == "" else fallback_title)
+        section = (
+            "Home"
+            if page_key == ""
+            else (rel_md.split("/", 1)[0].title() if "/" in rel_md else "Project")
+        )
+        plain = " ".join(html.unescape(_TAG_RE.sub(" ", rendered_html)).split())
+        pages_by_md[rel_md] = _DocPage(
+            rel_md=rel_md,
+            url_key=page_key,
+            title=title,
+            section=section,
+            body_html=rendered_html,
+            excerpt=plain[:220],
+        )
+    return pages_by_md
+
+
+def build_vue_docs_site(
+    repo_root: Path,
+    *,
+    output_dir: Path | None = None,
+    strict: bool = False,
+    built_at: datetime | None = None,
+    project_review_url: str | None = None,
+    site_title: str | None = None,
+    repo_url: str | None = None,
+) -> SiteBuildReport:
+    """Build a static Vue 3 + Hummingbird + OpenUI GitHub Pages site for any repository."""
+    now = built_at or datetime.now(UTC)
+    resolved_title, resolved_url, build = _infer_repo_metadata(
+        repo_root, built_at=now, site_title=site_title, repo_url=repo_url
+    )
+    md_files = _discover_markdown_files(repo_root)
+    if not md_files:
+        raise DocsSiteError(
+            f"No Markdown documents found under {repo_root}.", details={"root": str(repo_root)}
+        )
+
+    stage_root = resolve_store_path("site-src", start_path=repo_root)
+    pages_dir = stage_root / "pages"
+    site_dir = output_dir.resolve() if output_dir is not None else (stage_root / "site")
+    for folder in (pages_dir, site_dir):
+        if folder.exists():
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+
+    for rel_md in md_files:
+        dst = pages_dir / rel_md
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / rel_md, dst)
+
+    rewritten_links = 0
+    if resolved_url:
+        published = frozenset(md_files)
+        links = _GitHubLinks(resolved_url, build.commit, repo_root, published)
+        finder = _LinkFinder()
+        rewritten_links = sum(
+            _rewrite_page(pages_dir / rel_md, pages_dir, finder, links) for rel_md in md_files
+        )
+
+    pages_by_md = _render_markdown_pages(pages_dir, md_files, site_title=resolved_title)
+    nav_tree = _build_nav_tree(repo_root, pages_by_md, project_review_url=project_review_url)
+    _write_site_outputs(
+        site_dir,
+        pages_by_md,
+        site_title=resolved_title,
+        repo_url=resolved_url,
+        build=build,
+        nav_tree=nav_tree,
+    )
+
+    all_built = built_pages(site_dir)
+    nav_keys = _collect_nav_keys(nav_tree)
+    outside_nav = [p for p in all_built if p not in nav_keys and p != ""]
+    defects = SiteDefects(outside_nav=outside_nav, without_build_commit=[])
+    if strict and (defects.outside_nav or defects.without_build_commit):
+        raise DocsSiteError(
+            f"Built Vue docs site has defects: outside_nav={defects.outside_nav}",
+            details=defects.model_dump(),
+        )
+
+    staged = StagedSite(
+        config_file=stage_root / "vue-site.json",
+        pages_dir=pages_dir,
+        site_dir=site_dir,
+        pages=len(md_files),
+        rewritten_links=rewritten_links,
+    )
+    return SiteBuildReport(
+        build=build,
+        staged=staged,
+        built_pages=len(all_built),
+        defects=defects,
+    )

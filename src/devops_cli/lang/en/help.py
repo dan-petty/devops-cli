@@ -1261,6 +1261,16 @@ class DocsCommandHelp:
     site_project_review_url: str = (
         "Optional URL of the repository project review index added as a Project review nav link."
     )
+    site_renderer: str = (
+        "Site renderer: 'zensical' (default) or 'vue' (Vue 3, Hummingbird, and OpenUI static site)."
+    )
+    site_output: str = (
+        "Output directory for the built static site (used with --renderer vue; default: "
+        ".data/site-src/site/)."
+    )
+    site_title: str = (
+        "Optional site title override for --renderer vue (defaults to zensical.toml or repo name)."
+    )
 
 
 @dataclass(frozen=True)

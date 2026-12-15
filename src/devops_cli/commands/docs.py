@@ -43,6 +43,13 @@ class DocsCheckFormat(StrEnum):
     JSON = "json"
 
 
+class DocsSiteRenderer(StrEnum):
+    """Supported renderers for `devops docs site build`."""
+
+    ZENSICAL = "zensical"
+    VUE = "vue"
+
+
 app = new_typer(
     help=HELP.docs.app,
     no_args_is_help=True,
@@ -207,19 +214,41 @@ def site_build(
     project_review_url: Annotated[
         str | None, typer.Option("--project-review-url", help=HELP.docs.site_project_review_url)
     ] = None,
+    renderer: Annotated[
+        DocsSiteRenderer,
+        typer.Option("--renderer", help=HELP.docs.site_renderer, case_sensitive=False),
+    ] = DocsSiteRenderer.ZENSICAL,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help=HELP.docs.site_output)
+    ] = None,
+    site_title: Annotated[
+        str | None, typer.Option("--site-title", help=HELP.docs.site_title)
+    ] = None,
 ) -> None:
-    """Build the docs site with Zensical, with the version, the commit and the build time."""
+    """Build the docs site with Zensical or Vue/Hummingbird/OpenUI."""
     from datetime import UTC, datetime
 
-    from devops_cli.docs.site import build_site
+    if renderer == DocsSiteRenderer.VUE:
+        from devops_cli.docs.vue_pages import build_vue_docs_site
 
-    report = build_site(
-        root.resolve(),
-        strict=strict,
-        serve=serve,
-        built_at=datetime.now(UTC),
-        project_review_url=project_review_url,
-    )
+        report = build_vue_docs_site(
+            root.resolve(),
+            output_dir=output,
+            strict=strict,
+            built_at=datetime.now(UTC),
+            project_review_url=project_review_url,
+            site_title=site_title,
+        )
+    else:
+        from devops_cli.docs.site import build_site
+
+        report = build_site(
+            root.resolve(),
+            strict=strict,
+            serve=serve,
+            built_at=datetime.now(UTC),
+            project_review_url=project_review_url,
+        )
     if report.defects is None:
         return
     for page in report.defects.outside_nav:

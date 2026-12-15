@@ -65,5 +65,8 @@ devops docs site build [OPTIONS]
 | `--serve` | `boolean` | - | Build and serve the staged site on localhost:8000. Run the command again after a change to a page. |
 | `--root`, `-r` | `path` | `.` | Repository root that holds zensical.toml (default: the current directory). |
 | `--project-review-url` | `string` | - | Optional URL of the repository project review index added as a Project review nav link. |
+| `--renderer` | `choice (zensical|vue)` | `zensical` | Site renderer: 'zensical' (default) or 'vue' (Vue 3, Hummingbird, and OpenUI static site). |
+| `--output`, `-o` | `path` | - | Output directory for the built static site (used with --renderer vue; default: .data/site-src/site/). |
+| `--site-title` | `string` | - | Optional site title override for --renderer vue (defaults to zensical.toml or repo name). |
 
 ---
