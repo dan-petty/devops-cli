@@ -52,7 +52,7 @@ HEALTHCHECK NONE
 # The project, built and installed into the venv. A change of `src/` builds this stage again; the
 # project stage copies from it only the package, its dist-info and its console script.
 FROM venv AS builder
-COPY pyproject.toml README.md /tmp/devops-cli/
+COPY pyproject.toml README.md .gitleaks.toml /tmp/devops-cli/
 COPY src/ /tmp/devops-cli/src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python /opt/devops-cli/.venv/bin/python --no-deps /tmp/devops-cli
