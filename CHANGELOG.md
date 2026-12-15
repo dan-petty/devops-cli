@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.365.0](https://github.com/dan-petty/devops-cli/compare/v0.364.0...v0.365.0) (2026-12-15)
+
+
+### Features
+
+* **project-review:** add golden signals, capacity, toil and silences ([#10140](https://github.com/dan-petty/devops-cli/issues/10140)) ([3664724](https://github.com/dan-petty/devops-cli/commit/36647242f6fa6031277393efd7b80bd7e8d51b30))
+
+
+### Bug Fixes
+
+* **github:** raise paginated listing page cap to 500 for &gt;10k issues ([#10175](https://github.com/dan-petty/devops-cli/issues/10175)) ([95e02ce](https://github.com/dan-petty/devops-cli/commit/95e02cef01ed18ded5f5a4ede09529f5e2fdbe3d))
+
 ## [0.364.0](https://github.com/dan-petty/devops-cli/compare/v0.363.2...v0.364.0) (2026-12-15)
 
 
