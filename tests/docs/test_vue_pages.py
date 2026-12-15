@@ -182,3 +182,20 @@ def test_vue_docs_site_fallbacks_and_empty_repo_error(
     assert report.build.version == "2.4.0"
     assert report.build.short_commit == "local"
     assert (out_dir / "index.html").is_file()
+
+
+def test_shared_ui_css_uses_neutral_code_color_not_pink() -> None:
+    """Compiled `devops-ui.css` overrides Hummingbird's bright pink `--code-color` (#10132)."""
+    css_path = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "devops_cli"
+        / "roadmap"
+        / "project_review"
+        / "assets"
+        / "ui"
+        / "devops-ui.css"
+    )
+    css = css_path.read_text(encoding="utf-8")
+    assert "color-pink-600" not in css
+    assert "--code-color:" in css
