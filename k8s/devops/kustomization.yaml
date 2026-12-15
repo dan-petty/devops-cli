@@ -43,6 +43,7 @@ resources:
 - cronjob.yaml
 - cronjob-runner.yaml
 - cronjob-valkey-roadmap-check.yaml
+- cronjob-browser-release-check.yaml
 - cronjob-repos-drift.yaml
 - cronjob-openrouter-reconcile.yaml
 - cronjob-research-sweep.yaml
