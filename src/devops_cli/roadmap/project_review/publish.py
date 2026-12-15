@@ -10,15 +10,10 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from devops_cli.config.constants import (
-    CONST_GITHUB_COMMENT_MAX_CHARS,
-    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
-    CONST_ROADMAP_EPIC_LABEL,
-)
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.exceptions import StoreError, StoreImmutablePathError
 from devops_cli.exceptions.roadmap import RoadmapReviewError
-from devops_cli.github.client import GitHubClient, IssueView
+from devops_cli.github.client import GitHubClient
 from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.project_review.assets import (
@@ -33,13 +28,6 @@ from devops_cli.roadmap.project_review.data import DATA_FILENAME, ReviewData, Wi
 from devops_cli.roadmap.project_review.page import page_figures
 from devops_cli.roadmap.project_review.presentation import format_date_range_human
 from devops_cli.roadmap.project_review.rebuild import rebuild_review
-from devops_cli.roadmap.stores.comment_registry import (
-    CommentJob,
-    CommentKind,
-    JobComment,
-    format_key_line,
-)
-from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.store.client import StoreClient
 from devops_cli.store.kinds import ContentKindSpec, resolve_content_kind
 from devops_cli.store.ops import (
@@ -49,11 +37,6 @@ from devops_cli.store.ops import (
     publish_file,
     require_s3_endpoint,
     require_web_base_url,
-)
-
-_COMMENT_MARKER_PREFIX = "<!-- devops-project-review window="
-_TRUNCATED_NOTE = (
-    "\n\n...(truncated to fit GitHub comment limit; see full summary at the report link)\n"
 )
 
 
@@ -76,7 +59,6 @@ class PublishReviewReport:
     report_url: str
     uploaded_keys: tuple[str, ...]
     skipped_keys: tuple[str, ...]
-    tracker_issue: int | None
     dry_run: bool = False
 
 
@@ -87,10 +69,6 @@ def _load_review(data_path: Path) -> ReviewData:
         raise RoadmapReviewError(
             MESSAGES.roadmap.review_rebuild_invalid.format(path=data_path, error=error)
         ) from error
-
-
-def _comment_marker(window_id: str) -> str:
-    return f"{_COMMENT_MARKER_PREFIX}{window_id} -->"
 
 
 def _review_kinds(*, private: bool, window_kind: WindowKind) -> tuple[str, str]:
@@ -395,54 +373,6 @@ def _update_window_list(
     return uploaded
 
 
-def _find_tracker_issue(gh: GitHubClient, repo: str) -> IssueView | None:
-    for issue in gh.list_open_issues(repo, limit=100):
-        if CONST_ROADMAP_EPIC_LABEL in issue.label_names and CONST_ROADMAP_BRAIN_TRACKER_MARKER in (
-            issue.body or ""
-        ):
-            return issue
-    return None
-
-
-def _comment_budget(window_id: str) -> int:
-    key_overhead = len(format_key_line(CommentJob.PROJECT_REVIEW, CommentKind.STATE, window_id)) + 1
-    return max(0, CONST_GITHUB_COMMENT_MAX_CHARS - key_overhead)
-
-
-def _format_tracker_comment(window_id: str, report_url: str, summary_text: str) -> str:
-    header = f"{_comment_marker(window_id)}\nReport: {report_url}\n\n"
-    full = f"{header}{summary_text}"
-    max_body = _comment_budget(window_id)
-    if len(full) <= max_body:
-        return full
-    budget = max(0, max_body - len(header) - len(_TRUNCATED_NOTE))
-    return f"{header}{summary_text[:budget]}{_TRUNCATED_NOTE}"
-
-
-def _format_outage_comment(window_id: str, error_text: str) -> str:
-    body = f"{_comment_marker(window_id)}\nreport not published: {error_text}\n"
-    return body[: _comment_budget(window_id)]
-
-
-def _upsert_tracker_comment(gh: GitHubClient, repo: str, window_id: str, body: str) -> int | None:
-    tracker = _find_tracker_issue(gh, repo)
-    if tracker is None:
-        return None
-    post_client_job_comment(
-        repo,
-        tracker.number,
-        JobComment(
-            job=CommentJob.PROJECT_REVIEW,
-            key=window_id,
-            kind=CommentKind.STATE,
-            body=body,
-        ),
-        client=gh,
-        actor="",
-    )
-    return tracker.number
-
-
 def publish_review(
     folder: Path,
     *,
@@ -451,7 +381,7 @@ def publish_review(
     settings: Settings | None = None,
     gh: GitHubClient | None = None,
 ) -> PublishReviewReport:
-    """Rebuild ``folder`` offline, upload artifacts via ``publish_file``, and link on GitHub."""
+    """Rebuild ``folder`` offline and upload artifacts to the content store via ``publish_file``."""
     data_path = folder / DATA_FILENAME
     data = _load_review(data_path)
     if dry_run:
@@ -461,7 +391,6 @@ def publish_review(
             report_url="",
             uploaded_keys=tuple(planned_publish_keys(folder)),
             skipped_keys=(),
-            tracker_issue=None,
             dry_run=True,
         )
 
@@ -498,56 +427,38 @@ def publish_review(
 
     uploaded: list[str] = []
     skipped: list[str] = []
-    try:
-        unchanged = _preflight_window(store_client, artifacts, replace=replace)
-        uploaded.extend(_publish_shared_assets(cfg, private=is_private, store_client=store_client))
-        for artifact in artifacts:
-            if artifact.full_key in unchanged:
-                skipped.append(artifact.full_key)
-                continue
-            res: PublishResult = publish_file(
-                artifact.kind,
-                artifact.local_path,
-                key=artifact.key_suffix,
-                replace=replace,
-                settings=cfg,
-            )
-            if res.status == "pending":
-                raise StoreError(
-                    MESSAGES.roadmap.review_publish_pending.format(key=res.key, folder=folder),
-                    bucket=artifact.spec.bucket,
-                    key=res.key,
-                    endpoint=store_client.endpoint_url,
-                    unreachable=True,
-                )
-            uploaded.append(res.key)
-        list_uploaded = _update_window_list(
-            store_client, cfg, data, data_kind=data_kind, report_url=report_url
+    unchanged = _preflight_window(store_client, artifacts, replace=replace)
+    uploaded.extend(_publish_shared_assets(cfg, private=is_private, store_client=store_client))
+    for artifact in artifacts:
+        if artifact.full_key in unchanged:
+            skipped.append(artifact.full_key)
+            continue
+        res: PublishResult = publish_file(
+            artifact.kind,
+            artifact.local_path,
+            key=artifact.key_suffix,
+            replace=replace,
+            settings=cfg,
         )
-        uploaded.extend(list_uploaded)
-    except StoreError as exc:
-        if exc.unreachable:
-            _upsert_tracker_comment(
-                client_gh,
-                data.repo,
-                data.window.id,
-                _format_outage_comment(data.window.id, str(exc)),
+        if res.status == "pending":
+            raise StoreError(
+                MESSAGES.roadmap.review_publish_pending.format(key=res.key, folder=folder),
+                bucket=artifact.spec.bucket,
+                key=res.key,
+                endpoint=store_client.endpoint_url,
+                unreachable=True,
             )
-        raise
-
-    summary_text = (folder / "summary.md").read_text(encoding="utf-8")
-    tracker_issue = _upsert_tracker_comment(
-        client_gh,
-        data.repo,
-        data.window.id,
-        _format_tracker_comment(data.window.id, report_url, summary_text),
+        uploaded.append(res.key)
+    list_uploaded = _update_window_list(
+        store_client, cfg, data, data_kind=data_kind, report_url=report_url
     )
+    uploaded.extend(list_uploaded)
+
     return PublishReviewReport(
         repo=data.repo,
         window_id=data.window.id,
         report_url=report_url,
         uploaded_keys=tuple(uploaded),
         skipped_keys=tuple(skipped),
-        tracker_issue=tracker_issue,
         dry_run=False,
     )

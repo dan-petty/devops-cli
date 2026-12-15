@@ -27,8 +27,6 @@ _SHOWN_FROM: Final[Path] = Path(__file__).resolve().parents[2]
 _FITTED_MODES: Final[frozenset[str]] = frozenset({"shadow", "on"})
 FIT_BAR_POINTS: Final[frozenset[str]] = frozenset(
     {
-        "brain.entry_quality",
-        "brain.merge_same_need",
         "brain.reference_relevance",
         "premise.verdict",
         "docs.prose_claim",
@@ -39,8 +37,6 @@ FIT_BAR_POINTS: Final[frozenset[str]] = frozenset(
 POINT_CUTS: Final[Mapping[str, Path]] = MappingProxyType(
     {
         "alternatives.reply_fixable": _ROADMAP_DIR / "alternatives_cuts.json",
-        "brain.entry_quality": _ROADMAP_DIR / "brain_entry_quality_cuts.json",
-        "brain.merge_same_need": _ROADMAP_DIR / "brain_merge_same_need_cuts.json",
         "brain.reference_relevance": (
             _ROADMAP_DIR / "references" / "reference_relevance_cuts.json"
         ),

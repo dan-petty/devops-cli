@@ -513,7 +513,7 @@ devops roadmap brain COMMAND [ARGS]...
 
 ### `devops roadmap brain daily`
 
-**Run repair, signals, consolidate, and evaluate in order for the repository.**
+**Run repair, consolidate, and evaluate in order for the repository.**
 
 ```bash
 devops roadmap brain daily [OPTIONS]
@@ -531,7 +531,7 @@ devops roadmap brain daily [OPTIONS]
 
 ### `devops roadmap brain repair`
 
-**Rebuild brain index keys, prune expired keys, verify reference links, and reconcile item blocks.**
+**Rebuild brain index keys, prune expired keys, verify reference links, and repair missing TTLs.**
 
 ```bash
 devops roadmap brain repair [OPTIONS]
@@ -548,7 +548,7 @@ devops roadmap brain repair [OPTIONS]
 
 ### `devops roadmap brain consolidate`
 
-**Apply deterministic merges, run bounded shortlist judgements, and log brain.merge_same_need decisions.**
+**Apply deterministic merges and run bounded shortlist judgements.**
 
 ```bash
 devops roadmap brain consolidate [OPTIONS]
@@ -565,7 +565,7 @@ devops roadmap brain consolidate [OPTIONS]
 
 ### `devops roadmap brain evaluate`
 
-**Score brain entries deterministically and log brain.entry_quality decisions in shadow mode.**
+**Score brain entries deterministically and mark weak or stale entries.**
 
 ```bash
 devops roadmap brain evaluate [OPTIONS]
@@ -742,7 +742,7 @@ devops roadmap review run [OPTIONS]
 | `--ref` | `string` | - | Branch or ref for the readiness report (reads file checks at that ref instead of the default branch). |
 | `--out` | `path` | - | The folder of data.json (default: project-review/\<owner\>/\<name\>/<window id> under the data directory). |
 | `--json` | `boolean` | - | Print data.json to standard output. |
-| `--publish` | `boolean` | - | Publish the rebuilt review window to the content store and update the tracker issue. |
+| `--publish` | `boolean` | - | Publish the rebuilt review window to the content store. |
 | `--replace` | `boolean` | - | Overwrite existing immutable objects when a published review window changed. |
 | `--dry-run` | `boolean` | - | Start no program and send no request: print the git commands that a run starts, then the shared reads, then each fact of the catalog with its reader kind and its query, with placeholders, or list each repository of service.repos with sections and conditions when no window is given. |
 
@@ -762,7 +762,7 @@ devops roadmap review rebuild <data_file>
 
 ### `devops roadmap review publish`
 
-**Rebuild and publish a saved review folder to the content store and GitHub tracker issue.**
+**Rebuild and publish a saved review folder to the content store.**
 
 ```bash
 devops roadmap review publish [OPTIONS] <directory>

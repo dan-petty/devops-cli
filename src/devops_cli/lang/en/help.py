@@ -2163,10 +2163,10 @@ class RoadmapCommandHelp:
     brain_app: str = (
         "Keep the project brain healthy with repair, consolidate, evaluate, and daily runs."
     )
-    brain_daily: str = "Run repair, signals, consolidate, and evaluate in order for the repository."
-    brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and reconcile item blocks."
-    brain_consolidate: str = "Apply deterministic merges, run bounded shortlist judgements, and log brain.merge_same_need decisions."
-    brain_evaluate: str = "Score brain entries deterministically and log brain.entry_quality decisions in shadow mode."
+    brain_daily: str = "Run repair, consolidate, and evaluate in order for the repository."
+    brain_repair: str = "Rebuild brain index keys, prune expired keys, verify reference links, and repair missing TTLs."
+    brain_consolidate: str = "Apply deterministic merges and run bounded shortlist judgements."
+    brain_evaluate: str = "Score brain entries deterministically and mark weak or stale entries."
     brain_confirm: str = "Apply store and GitHub writes when RowMode allows them."
     brain_plan: str = "Plan without writing store keys or mutating GitHub issues."
     brain_dry_run: str = "Make no request: print the requests a run would send."
@@ -2454,15 +2454,11 @@ class RoadmapCommandHelp:
         "with no network request."
     )
     review_rebuild_data: str = "Path to the saved data.json file to rebuild."
-    review_run_publish: str = (
-        "Publish the rebuilt review window to the content store and update the tracker issue."
-    )
+    review_run_publish: str = "Publish the rebuilt review window to the content store."
     review_replace: str = (
         "Overwrite existing immutable objects when a published review window changed."
     )
-    review_publish: str = (
-        "Rebuild and publish a saved review folder to the content store and GitHub tracker issue."
-    )
+    review_publish: str = "Rebuild and publish a saved review folder to the content store."
     review_publish_dir: str = "Path to the saved review folder containing data.json."
     review_due: str = (
         "List or run due complete ISO-week project reviews across service.repos, or run an "

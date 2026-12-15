@@ -3183,23 +3183,18 @@ CONST_VALKEY_ROADMAP_PREFIX: Final[str] = "valkey:roadmap:v1"
 
 
 # The brain index of the alternatives results in `valkey-roadmap` (#4676, ADR 0072 item 1).
-# Each item, tool and reference entry and the audit stream expire 45 days after their last write.
-# One sync copies at most 500 changed issues, and the stream keeps about 10,000 entries. An item
-# entry holds at most 3 references, 5 near items and 10 used entries.
+# Each item, tool and reference entry expires 45 days after its last write.
+# One sync copies at most 500 changed issues. An item entry holds at most 3 references, 5 near items
+# and 10 used entries.
 CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS: Final[int] = 3_888_000
 CONST_ROADMAP_BRAIN_SYNC_MAX_ISSUES: Final[int] = 500
-CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES: Final[int] = 10_000
 CONST_ROADMAP_BRAIN_ITEM_MAX_REFS: Final[int] = 3
 CONST_ROADMAP_BRAIN_ITEM_MAX_NEAR: Final[int] = 5
 CONST_ROADMAP_BRAIN_ITEM_MAX_USES: Final[int] = 10
 # The most tokens of the brain digest that the alternatives check adds to the request of its model
 # (#4682, ADR 0071 item 1). The cut takes whole entries.
 CONST_ROADMAP_BRAIN_DIGEST_MAX_TOKENS: Final[int] = 2000
-# Hidden marker placed on the per-repository project brain tracker issue (#4687).
-CONST_ROADMAP_BRAIN_TRACKER_MARKER: Final[str] = "<!-- devops-roadmap-brain-tracker -->"
 CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS: Final[int] = 30
-CONST_ROADMAP_BRAIN_EVALUATE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
-CONST_ROADMAP_BRAIN_MERGE_DECISION_TIMEOUT_SECONDS: Final[float] = 10.0
 
 
 class BrainStore(StrEnum):

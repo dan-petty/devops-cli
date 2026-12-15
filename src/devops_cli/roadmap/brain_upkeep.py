@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 from valkey.exceptions import ValkeyError
 
@@ -14,18 +14,13 @@ from devops_cli.config.constants import (
     CONST_EXIT_TEMPFAIL,
     CONST_ROADMAP_BRAIN_DECLINED_RETENTION_DAYS,
     CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
-    CONST_ROADMAP_BRAIN_TRACKER_MARKER,
-    CONST_ROADMAP_EPIC_LABEL,
     CONST_VALKEY_ROADMAP_PREFIX,
 )
 from devops_cli.config.defaults import (
     DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES,
-    DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV,
     DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD,
     DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES,
-    DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV,
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE,
-    DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES,
     DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS,
     DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     RowMode,
@@ -56,26 +51,12 @@ from devops_cli.roadmap.brain_entries import (
 )
 from devops_cli.roadmap.brain_index import SCHEMA
 from devops_cli.roadmap.consolidate import Edges
-from devops_cli.roadmap.decision_step import Band
-from devops_cli.roadmap.stores.store import (
-    IssueRecord,
-    Item,
-    RoadmapStore,
-    is_brain_tracker_issue,
-)
-from devops_cli.telemetry.instruments import BRAIN_UNDURABLE_ENTRIES, emit
+from devops_cli.roadmap.stores.store import IssueRecord, Item, RoadmapStore
 from devops_cli.valkey.cache import roadmap_state_tier, shared_cache_tier
 
 logger = logging.getLogger("devops_cli.roadmap.brain")
 
 _STALE_SCORE_THRESHOLD = 2.0
-
-
-class RepairWriterProtocol(Protocol):
-    """Protocol for read-before-write item block correction during brain repair."""
-
-    def read_issue(self, number: int) -> IssueRecord: ...
-    def write_block(self, issue: IssueRecord, body: str) -> None: ...
 
 
 def open_brain_tiers() -> tuple[Any, Any]:
@@ -334,38 +315,6 @@ def _check_reference_links(
     return marked_dead
 
 
-def _correct_stale_blocks(
-    numbers: Sequence[int], writer: RepairWriterProtocol | None, *, limit: int
-) -> int:
-    """Correct up to `limit` item blocks, reading each issue immediately before writing."""
-    if writer is None or not numbers:
-        return 0
-    written = 0
-    for num in numbers[:limit]:
-        issue = writer.read_issue(num)
-        writer.write_block(issue, issue.body)
-        written += 1
-    return written
-
-
-def _ensure_tracker_issue(store: Any) -> bool:
-    """Create one tracker issue with `type/epic` and tracker marker only if missing."""
-    if store is None:
-        return False
-    for item in store.items():
-        if is_brain_tracker_issue(item):
-            return False
-    for issue in store.issues():
-        if is_brain_tracker_issue(issue):
-            return False
-    store.create_issue(
-        title="chore(roadmap): track project brain upkeep",
-        body=f"Tracks automated project brain upkeep.\n\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-        labels=[CONST_ROADMAP_EPIC_LABEL],
-    )
-    return True
-
-
 def run_repair(
     repo: str,
     *,
@@ -374,15 +323,11 @@ def run_repair(
     devops_tier: Any = None,
     off_repos: Sequence[str] = (),
     blocks: Sequence[Item] = (),
-    tracker_comment_insights: Sequence[str] = (),
     link_status_fn: Callable[[str], int] | None = None,
-    stale_block_numbers: Sequence[int] = (),
-    alternatives_writer: RepairWriterProtocol | None = None,
-    tracker_store: Any = None,
     sigterm_after_tx: list[int] | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Run project brain repair with bounded deletions, zero comment rebuilds, and safe stop."""
+    """Run project brain repair with bounded deletions and safe stop."""
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
@@ -403,9 +348,6 @@ def run_repair(
     with StopMonitor(sigterm_after_tx) as monitor:
         deleted_off = _delete_off_repo_keys(tier, off_repos, moment)
         continued = _rebuild_from_blocks(tier, repo_ref, blocks, monitor, moment)
-        existing_insights = len(scan_keys(tier, f"{repo_ref.valkey_key('brain-insight')}:*"))
-        undurable = max(0, len(tracker_comment_insights) - existing_insights)
-        emit(BRAIN_UNDURABLE_ENTRIES, undurable, {"repo": repo_ref.key})
         if not continued or monitor.stopped:
             write_run_record(
                 tier, repo_ref, task="repair", result="stopped", mode=active_mode, now=moment
@@ -417,7 +359,6 @@ def run_repair(
                 result="stopped",
                 exit_code=0,
                 deleted_off_repo=deleted_off,
-                undurable_entries=undurable,
             )
         _check_reference_links(
             tier, repo_ref, link_status_fn, DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_LINKS, moment
@@ -426,12 +367,6 @@ def run_repair(
             tier, repo_ref, max_delete=DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_DELETE, now=moment
         )
         _repair_devops_ttls(devops_tier)
-        _correct_stale_blocks(
-            stale_block_numbers,
-            alternatives_writer,
-            limit=DEFAULT_ROADMAP_BRAIN_REPAIR_MAX_ITEM_WRITES,
-        )
-        tracker_created = _ensure_tracker_issue(tracker_store)
 
     write_run_record(tier, repo_ref, task="repair", result="ok", mode=active_mode, now=moment)
     record_task_metrics("repair", "ok", now=moment)
@@ -441,24 +376,7 @@ def run_repair(
         result="ok",
         deleted_off_repo=deleted_off,
         deleted_orphans=deleted_orphans,
-        undurable_entries=undurable,
-        tracker_created=tracker_created,
     )
-
-
-def _merge_tools_by_canonical_id(tools: Sequence[Mapping[str, Any]]) -> tuple[int, list[str]]:
-    """Merge tool entries sharing one canonical `tool_id` and return count + merged ids."""
-    seen: dict[str, Mapping[str, Any]] = {}
-    merged_ids: list[str] = []
-    for entry in tools:
-        tid = str(entry.get("tool_id", ""))
-        if not tid:
-            continue
-        if tid in seen:
-            merged_ids.append(str(entry.get("key", tid)))
-        else:
-            seen[tid] = entry
-    return len(merged_ids), merged_ids
 
 
 def _merge_refs_by_repo_path(refs: Sequence[Mapping[str, Any]]) -> tuple[int, list[str]]:
@@ -495,26 +413,6 @@ def _merge_insights_by_jaccard(insights: Sequence[Mapping[str, Any]]) -> tuple[i
     return len(merged_ids), merged_ids
 
 
-def _ask_merge_pairs(
-    pairs: Sequence[Mapping[str, Any]],
-    merge_ask_fn: Callable[[Mapping[str, Any]], Band] | None,
-    *,
-    spent_usd: float,
-    call_cost_usd: float,
-    cap: float,
-    changed: int,
-) -> tuple[float, bool]:
-    """Ask shadow Jev `brain.merge_same_need` on up to `DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV` pairs."""
-    if merge_ask_fn is None or changed >= DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_CHANGES:
-        return spent_usd, False
-    for pair in pairs[:DEFAULT_ROADMAP_BRAIN_CONSOLIDATE_MAX_JEV]:
-        if spent_usd + call_cost_usd > cap:
-            return spent_usd, True
-        spent_usd += call_cost_usd
-        merge_ask_fn(pair)
-    return spent_usd, False
-
-
 def run_consolidate(
     repo: str,
     *,
@@ -522,22 +420,17 @@ def run_consolidate(
     edges: Edges | None,
     mode: RowMode | None = None,
     tier: Any = None,
-    tools: Sequence[Mapping[str, Any]] = (),
     refs: Sequence[Mapping[str, Any]] = (),
     insights: Sequence[Mapping[str, Any]] = (),
-    ambiguous_pairs: Sequence[Mapping[str, Any]] = (),
-    merge_ask_fn: Callable[[Mapping[str, Any]], Band] | None = None,
     spent_usd: float = 0.0,
     call_cost_usd: float = DEFAULT_ROADMAP_CONSOLIDATE_CALL_COST_USD,
     daily_cap_usd: float | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Judge the shortlists of the consolidate job, then the rule merges and the shadow questions.
+    """Judge the shortlists of the consolidate job and apply deterministic rule merges.
 
     The step runs the job of `devops roadmap consolidate` (#6596), so one rule holds the shortlist
-    builder, the judge, the call limit and the judgement store of `valkey-roadmap`. The step keeps
-    the rule merges and the shadow `brain.merge_same_need` questions, and both the judge and the
-    questions share the ceiling of `roadmap.brain.daily_cap_usd`.
+    builder, the judge, the call limit and the judgement store of `valkey-roadmap`.
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -562,13 +455,11 @@ def run_consolidate(
     if store is None or edges is None:
         raise ValidationError(MESSAGES.roadmap.brain_consolidate_needs_store, field="store")
 
-    merged_t, t_ids = _merge_tools_by_canonical_id(tools)
     merged_r, r_ids = _merge_refs_by_repo_path(refs)
     merged_i, i_ids = _merge_insights_by_jaccard(insights)
 
     changed = 0
     for kind, eid in [
-        *(("tool", k) for k in t_ids),
         *(("ref", k) for k in r_ids),
         *(("insight", k) for k in i_ids),
     ]:
@@ -587,15 +478,7 @@ def run_consolidate(
         cap_usd=max(0.0, cap - spent_usd),
         call_cost_usd=call_cost_usd,
     )
-    spent_usd, partial_pairs = _ask_merge_pairs(
-        ambiguous_pairs,
-        merge_ask_fn,
-        spent_usd=spent_usd + plan.spent_usd,
-        call_cost_usd=call_cost_usd,
-        cap=cap,
-        changed=changed,
-    )
-    partial = plan.spend_exceeded or plan.budget_exceeded or partial_pairs
+    partial = plan.spend_exceeded or plan.budget_exceeded
     res_status = "partial" if partial else "ok"
     write_run_record(
         tier,
@@ -611,7 +494,6 @@ def run_consolidate(
         task="consolidate",
         mode=active_mode,
         result=res_status,
-        merged_tools=merged_t,
         merged_refs=merged_r,
         merged_insights=merged_i,
         changed_entries=changed,
@@ -635,20 +517,12 @@ def run_evaluate(
     mode: RowMode | None = None,
     tier: Any = None,
     entries: Sequence[dict[str, Any]] = (),
-    quality_ask_fn: Callable[[Mapping[str, Any]], Band] | None = None,
-    spent_usd: float = 0.0,
-    call_cost_usd: float = 0.001,
-    daily_cap_usd: float | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Score up to 300 entries deterministically and ask up to 50 shadow Jev questions (0 gen calls)."""
+    """Score up to 300 entries deterministically (0 generative calls)."""
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
     repo_ref = RepoRef(repo)
-    cap = (
-        daily_cap_usd if daily_cap_usd is not None else load_settings().roadmap.brain.daily_cap_usd
-    )
-    cap = min(cap, DEFAULT_ROADMAP_BRAIN_DAILY_CAP_USD)
     try:
         assert_tier_reachable(tier)
     except ValkeyError:
@@ -664,8 +538,6 @@ def run_evaluate(
 
     scored = 0
     changed = 0
-    jev_count = 0
-    partial = False
     for entry in entries[:DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_ENTRIES]:
         score = _entry_score(entry)
         if score < 1.0:
@@ -675,23 +547,13 @@ def run_evaluate(
             entry["status"] = "weak"
             changed += 1
         scored += 1
-        if quality_ask_fn is not None and jev_count < DEFAULT_ROADMAP_BRAIN_EVALUATE_MAX_JEV:
-            if spent_usd + call_cost_usd > cap:
-                partial = True
-                break
-            spent_usd += call_cost_usd
-            quality_ask_fn(entry)
-            jev_count += 1
 
-    res_status = "partial" if partial else "ok"
-    write_run_record(
-        tier, repo_ref, task="evaluate", result=res_status, mode=active_mode, now=moment
-    )
-    record_task_metrics("evaluate", res_status, now=moment)
+    write_run_record(tier, repo_ref, task="evaluate", result="ok", mode=active_mode, now=moment)
+    record_task_metrics("evaluate", "ok", now=moment)
     return BrainRunResult(
         task="evaluate",
         mode=active_mode,
-        result=res_status,
+        result="ok",
         changed_entries=changed,
         scored_entries=scored,
     )
@@ -703,19 +565,17 @@ def run_daily(
     mode: RowMode | None = None,
     tier: Any = None,
     devops_tier: Any = None,
-    store: Any = None,
     consolidate_store: RoadmapStore | None = None,
     edges: Edges | None = None,
     repair_fn: Callable[..., Any] | None = None,
-    signals_fn: Callable[..., Any] | None = None,
     consolidate_fn: Callable[..., Any] | None = None,
     evaluate_fn: Callable[..., Any] | None = None,
     now: datetime | None = None,
 ) -> BrainRunResult:
-    """Run repair, signals, consolidate, evaluate in order without calling `due_jobs`.
+    """Run repair, consolidate, and evaluate in order without calling `due_jobs`.
 
-    `store` is the tracker store of repair. `consolidate_store` and `edges` are the store and the
-    edges of the consolidate step, which the command builds in mode `on` (#6596).
+    `consolidate_store` and `edges` are the store and the edges of the consolidate step, which the
+    command builds in mode `on` (#6596).
     """
     active_mode = _resolve_mode(mode)
     moment = now or datetime.now(UTC)
@@ -743,7 +603,6 @@ def run_daily(
                     mode=active_mode,
                     tier=tier,
                     devops_tier=devops_tier,
-                    tracker_store=store,
                     now=moment,
                 )
             )
@@ -754,16 +613,9 @@ def run_daily(
                     mode=active_mode,
                     tier=tier,
                     devops_tier=devops_tier,
-                    tracker_store=store,
                     now=moment,
                 )
             ),
-        ),
-        (
-            "signals",
-            (lambda: signals_fn(repo))
-            if signals_fn
-            else (lambda: {"task": "signals", "result": "ok"}),
         ),
         (
             "consolidate",
@@ -827,7 +679,6 @@ def run_daily(
 
 
 __all__ = [
-    "RepairWriterProtocol",
     "open_brain_tiers",
     "run_consolidate",
     "run_daily",

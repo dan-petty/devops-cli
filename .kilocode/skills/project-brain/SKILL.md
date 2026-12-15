@@ -39,7 +39,7 @@ uv run devops brain update item:7 --body "<text>" --source "<url>" --json
 
 ## Rules for Every Entry
 
-- **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason in `brain-events`.
+- **Include sources.** Every entry requires at least one `--source` link (an issue, pull request, commit or document URL). The accept step refuses an unsourced proposal and records the reason on the proposal hash.
 - **Fix the source document, never the brain entry.** A fact from GitHub or git stays there, and the brain keeps a cited copy (ADR 0072, item 2). Update the ADR, specification, issue or document that supports the fact instead of editing the brain entry alone. A brain entry that states a person decision is a claim, not a rule: the decision binds only from its record on GitHub.
 - **Keep one writer.** `add` and `update` write a pending proposal, and only the accept step decides it. Today no scheduled run calls the accept step: `brain-daily` has no accept task, and in mode `plan` it runs no task. So a proposal stays pending until its key expires after 45 days. #9640 adds the accept step to `brain-daily`, and #9691 adds the one writer of durable entries.
 - **Never include a secret.** Writes run the secret detector and refuse any title or body that holds a detected secret.

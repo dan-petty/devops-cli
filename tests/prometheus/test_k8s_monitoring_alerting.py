@@ -61,7 +61,6 @@ from devops_cli.telemetry.instruments import (
     BRAIN_SYNC_LAG,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
-    BRAIN_UNDURABLE_ENTRIES,
     COMMAND_TOTAL,
     DECISION_POINT_TOTAL,
     GITHUB_RATE_LIMIT_LIMIT,
@@ -486,7 +485,6 @@ SERVED_SERIES = frozenset(
         BRAIN_SYNC_LAG.name,
         BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name,
         BRAIN_TASK_RUNS_TOTAL.name,
-        BRAIN_UNDURABLE_ENTRIES.name,
         # Open roadmap issue branch gauge sent through the OpenTelemetry collector (#9612).
         ROADMAP_ISSUE_BRANCHES.name,
         # Useful-share counter for the resolve and split steward rows, sent through OTel (#8886).

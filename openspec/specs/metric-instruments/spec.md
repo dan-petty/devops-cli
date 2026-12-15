@@ -360,13 +360,6 @@ No series of the Service metrics SHALL carry a label named item, branch or workt
 - **WHEN** a test runs a brain task that raises an error after the Valkey tiers open
 - **THEN** the error ends the command and the exporter holds one `devops_cli_brain_task_runs_total` sample with the result `tempfail` and the value 1 for the task
 
-### Requirement: Brain undurable entries starts at zero
-`devops roadmap brain repair` and `devops roadmap brain daily` SHALL set `devops_cli_brain_undurable_entries` to 0 for the repository of the command, before the first task runs.
-
-#### Scenario: No undurable entry
-- **WHEN** a test primes the brain task series for `example/app` and reads the exporter
-- **THEN** the exporter holds a `devops_cli_brain_undurable_entries` sample with the value 0 for `example/app`
-
 ### Requirement: Person cause inflow counter starts at zero
 The premise step in mode `on` and the watch row SHALL create a zero child of `devops_cli_roadmap_person_cause_inflow_total` for the repository and the cause that each can emit, before the first item.
 

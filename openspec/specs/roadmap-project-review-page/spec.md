@@ -161,13 +161,6 @@ A golden test SHALL verify deterministic narrative output against a recorded rep
 - **WHEN** Tests run `publish <dir>` across public, private, versioned, unchanged, changed (with and without `--replace`), `--dry-run`, and missing `store.web_base_url` fixtures against `InMemoryStoreClient`
 - **THEN** Public windows write to `reports`, private windows to `reports-private`, `VERSION` splits pages under `project-review/version/`, unchanged reruns write zero window objects, changed windows without `--replace` abort before writes, and `--dry-run` makes zero requests
 
-### Requirement: Link the published review on the GitHub tracker issue
-The review publisher SHALL create or update one comment marked with `<!-- devops-project-review window=<id> -->` on the repository brain tracker issue within `CONST_GITHUB_COMMENT_MAX_CHARS`, keeping local files and commenting `report not published` on store outages.
-
-#### Scenario: Comment update, truncation, missing tracker, and outage recovery
-- **WHEN** Tests run `publish_review` with normal, oversized, missing-tracker, and unreachable store fixtures against `GitHubApiFake`
-- **THEN** Comments update in place on rerun, stay within 65,536 characters preserving the link, warn and exit 0 when no tracker issue exists, and comment `report not published` before exiting non-zero on outage
-
 ### Requirement: Static page with cluster-hosted Chart.js and no external URL
 The review page and content-store index pages SHALL hold no absolute external URL and SHALL load the shared Vue 3, Hummingbird, OpenUI, and Chart.js assets from relative `assets/` paths stored in the cluster content store (or local `assets/` on offline rebuild), paired with accessible `<details>` data tables and zero `eval` calls or uncaught browser runtime errors.
 

@@ -136,11 +136,11 @@ The brain entry MUST keep the copy with the newer `checked_at`. A block with a `
 - **THEN** the hash keeps the newer `checked_at` and `body_hash`, and the client sends no second transaction
 
 ### Requirement: One transaction for each item
-The step SHALL write the keys of one item and its `brain-events` entry in one MULTI/EXEC transaction that watches the item key.
+The step SHALL write the keys of one item in one MULTI/EXEC transaction that watches the item key, with no `brain-events` stream entry.
 
 #### Scenario: One item, one transaction
 - **WHEN** the sync writes the keys of one changed item with a tool and two references
-- **THEN** the fake Valkey records one MULTI/EXEC that holds the item hash, the tool hash, the two reference hashes and one `XADD` of `roadmap:v1:brain-events:<owner>/<name>` with `MAXLEN ~ 10000`, each with its `EXPIRE`
+- **THEN** the fake Valkey records one MULTI/EXEC that holds the item hash, the tool hash, and the two reference hashes, each with its `EXPIRE`, and zero `XADD` commands
 
 ### Requirement: Instruments
 A sync that completes SHALL observe `devops_cli_brain_entries` and `devops_cli_brain_sync_lag_seconds` with the labels `store="brain_index"` and `repo`, and SHALL add the first reads of the round to `devops_cli_brain_first_reads_total` with the label `row`. The lag SHALL be the time from the end of the last sync that completed to the start of this one. Each of the three SHALL be an entry of `INSTRUMENTS`.

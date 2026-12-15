@@ -9,7 +9,6 @@ upkeep.
 | :--- | :--- | :--- | :--- |
 | `roadmap:v1:brain-proposal:<owner>/<name>:<h16>` | hash | a proposal and its state | TTL 45 days |
 | `roadmap:v1:brain-insight:<owner>/<name>:<h16>` | hash | the durable copy of an accepted proposal | TTL 45 days |
-| `roadmap:v1:brain-events:<owner>/<name>` | stream | one entry for each decision | TTL 45 days |
 
 `<h16>` is 16 hex characters of the hash of the scope, the author, the time and the title of the
 proposal. `RepoRef` builds each key, so a scan of one repository finds no key of another.
@@ -22,8 +21,7 @@ that the store holds stays as it is, so a repeated add of the same text keeps th
 repository and decides each one. A proposal with no source link, or with a secret, is refused; a
 proposal with a source link is accepted and gets its durable insight. The transaction watches the
 `state` of the proposal, so a decision that another writer made first stays. It writes the state
-and the reason on the proposal hash and one `brain-events` entry with the reason, which is the
-audit trail of the brain.
+and the reason on the proposal hash.
 
 **Fail soft.** Each command goes through the breaker of the tier (ADR 0071 item 3). While the
 store does not answer, a read gives None, with no error. A write also gives None, with no error,
@@ -41,10 +39,7 @@ from enum import StrEnum
 from itertools import chain
 from typing import TYPE_CHECKING, Any, Final
 
-from devops_cli.config.constants import (
-    CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES,
-    CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS,
-)
+from devops_cli.config.constants import CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.security.sanitizer import mask_secrets
 from devops_cli.valkey.cache import roadmap_state_tier
@@ -55,7 +50,6 @@ if TYPE_CHECKING:
 SCHEMA: Final[str] = "1"
 _KIND_PROPOSAL: Final[str] = "brain-proposal"
 _KIND_INSIGHT: Final[str] = "brain-insight"
-_KIND_EVENTS: Final[str] = "brain-events"
 # The reason that the accept step writes for each decision.
 _REASON_NO_SOURCE: Final[str] = "the proposal holds no source link"
 _REASON_SECRET: Final[str] = "the proposal holds a secret"
@@ -67,7 +61,7 @@ Command = tuple[Any, ...]
 
 class ProposalState(StrEnum):
     """Where a proposal is: `PENDING` until the accept step decides it, and then `ACCEPTED`, with
-    its durable insight, or `REFUSED`, with the reason in `brain-events`."""
+    its durable insight, or `REFUSED`, with the reason on the proposal hash."""
 
     PENDING = "pending"
     ACCEPTED = "accepted"
@@ -315,9 +309,9 @@ def pending_proposals(repo: str) -> tuple[BrainProposal, ...] | None:
 def _commands(
     repo: RepoRef, proposal: BrainProposal, held: bytes | None, now: datetime
 ) -> list[Command]:
-    """The commands of the decision of `proposal`: the state and the reason on its hash, the
-    durable insight of an accepted proposal, and the entry of the audit stream; none when the
-    store holds a proposal that another writer decided."""
+    """The commands of the decision of `proposal`: the state and the reason on its hash, and the
+    durable insight of an accepted proposal; none when the store holds a proposal that another
+    writer decided."""
     if held is not None and held.decode("utf-8", "replace") != ProposalState.PENDING.value:
         return []
     key = _key(repo, _KIND_PROPOSAL, proposal.id)
@@ -331,19 +325,6 @@ def _commands(
         commands += _hash_write(
             _key(repo, _KIND_INSIGHT, proposal.id), _insight_fields(proposal, now)
         )
-    events = _key(repo, _KIND_EVENTS)
-    entry = {
-        "proposal": proposal.id,
-        "state": proposal.state.value,
-        "reason": proposal.reason,
-        "scope": proposal.scope,
-        "decided_at": now.isoformat(),
-    }
-    bound = ("MAXLEN", "~", CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES, "*")
-    commands += [
-        ("XADD", events, *bound, *chain.from_iterable(entry.items())),
-        ("EXPIRE", events, CONST_ROADMAP_BRAIN_INDEX_TTL_SECONDS),
-    ]
     return commands
 
 

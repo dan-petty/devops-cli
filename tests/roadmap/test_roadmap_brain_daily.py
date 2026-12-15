@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
 from fakeredis import FakeServer, FakeValkey
 from valkey.exceptions import ConnectionError as ValkeyConnectionError
 
-from devops_cli.config.constants import CONST_EXIT_TEMPFAIL, CONST_ROADMAP_EPIC_LABEL
+from devops_cli.config.constants import CONST_EXIT_TEMPFAIL
 from devops_cli.config.settings import Settings, load_settings
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.roadmap.brain_entries import BrainEntry, reference_key_id, tool_key_id
@@ -26,12 +25,9 @@ from devops_cli.roadmap.consolidate_judge import (
     Shape,
     ShortlistCase,
 )
-from devops_cli.roadmap.decision_registry import REGISTRY
-from devops_cli.roadmap.decision_step import Band
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
     GitHubState,
-    IssueRecord,
     Item,
     ItemField,
     Verdict,
@@ -41,9 +37,7 @@ from devops_cli.telemetry.instruments import (
     BRAIN_KEYS_REMOVED_TOTAL,
     BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS,
     BRAIN_TASK_RUNS_TOTAL,
-    BRAIN_UNDURABLE_ENTRIES,
 )
-from tests.support.fakes.jev import JevFake
 from tests.support.fakes.model import deterministic_embedding
 from tests.support.fakes.otlp import FakeCollector
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -162,7 +156,7 @@ def _twelve_pairs(store: InMemoryRoadmapStore) -> None:
 def test_daily_runs_tasks_in_order_and_never_calls_due_jobs(
     monkeypatch: pytest.MonkeyPatch, roadmap_state_valkey: FakeValkey
 ) -> None:
-    """`daily` runs repair, signals, consolidate, evaluate in order and does not call `due_jobs`."""
+    """`daily` runs repair, consolidate, evaluate in order and does not call `due_jobs`."""
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.roadmap import run as roadmap_run
 
@@ -184,12 +178,11 @@ def test_daily_runs_tasks_in_order_and_never_calls_due_jobs(
         REPO,
         mode="on",
         repair_fn=_rec("repair"),
-        signals_fn=_rec("signals"),
         consolidate_fn=_rec("consolidate"),
         evaluate_fn=_rec("evaluate"),
     )
 
-    assert calls == ["repair", "signals", "consolidate", "evaluate"]
+    assert calls == ["repair", "consolidate", "evaluate"]
     assert result.task == "daily"
     assert result.result == "ok"
 
@@ -205,7 +198,7 @@ def test_default_plan_mode_makes_no_store_write_and_no_github_request(
     assert settings.roadmap.brain.mode == "plan"
 
     _, before_keys = roadmap_state_valkey.scan(0, "*", 500)
-    result = brain_upkeep.run_daily(REPO, store=store)
+    result = brain_upkeep.run_daily(REPO, consolidate_store=store)
 
     _, after_keys = roadmap_state_valkey.scan(0, "*", 500)
     assert result.mode == "plan"
@@ -282,7 +275,6 @@ def test_repair_rebuilds_index_and_member_lists_with_zero_github_requests(
         mode="on",
         tier=tier,
         blocks=[item_new],
-        tracker_store=None,
     )
 
     assert result.result == "ok"
@@ -345,10 +337,8 @@ def test_repair_removes_off_repo_before_bound_and_bounds_deletions_and_sets_ttl(
     assert devops_fake.ttl(devops_brain_key) > 0
 
 
-def test_repair_counts_missing_insights_without_rebuilding_and_checks_100_links(
-    otlp: FakeCollector,
-) -> None:
-    """Repair never rebuilds insights from comments, counts undurable entries, and checks <=100 links."""
+def test_repair_checks_at_most_100_links_and_marks_dead_after_two_404s() -> None:
+    """Repair checks <=100 reference links and marks dead after two 404 runs."""
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 
@@ -368,180 +358,33 @@ def test_repair_counts_missing_insights_without_rebuilding_and_checks_100_links(
         reads.append(url)
         return 404 if url.endswith("/ref-0") else 200
 
-    res1 = brain_upkeep.run_repair(
+    brain_upkeep.run_repair(
         REPO,
         mode="on",
         tier=tier,
         blocks=[],
-        tracker_comment_insights=("insight-1",),
         link_status_fn=fake_fetch,
         now=NOW,
     )
     assert len(reads) == 100
-    assert res1.undurable_entries == 1
-    assert not list(fake.scan_iter(REPO_REF.valkey_key("brain-insight") + ":*"))
     ref0_key = REPO_REF.valkey_key("brain-ref", reference_key_id("https://example.com/ref-0"))
     assert fake.hget(ref0_key, "dead") != b"true"
 
     reads.clear()
-    res2 = brain_upkeep.run_repair(
+    brain_upkeep.run_repair(
         REPO,
         mode="on",
         tier=tier,
         blocks=[],
-        tracker_comment_insights=("insight-1",),
         link_status_fn=fake_fetch,
         now=NOW + timedelta(days=1),
     )
     assert len(reads) == 100
-    assert res2.undurable_entries == 1
     assert fake.hget(ref0_key, "dead") == b"true"
-
-    gauge_names = {m["name"] for m in otlp.metrics}
-    assert BRAIN_UNDURABLE_ENTRIES.name in gauge_names
-
-
-def test_repair_corrects_at_most_10_blocks_reading_before_write_and_tracker_once() -> None:
-    """Repair corrects <=10 blocks (read before write via AlternativesWriter) with 0 model calls,
-    and creates tracker issue once reading marker first."""
-    from devops_cli.roadmap import brain_upkeep
-
-    events: list[tuple[str, int]] = []
-    model_calls = 0
-
-    class RecordingWriter:
-        def read_issue(self, number: int) -> IssueRecord:
-            events.append(("read", number))
-            return IssueRecord(
-                number=number,
-                title=f"Issue {number}",
-                body="stale",
-                url=f"https://github.com/{REPO}/issues/{number}",
-                state=GitHubState.OPEN,
-                labels=("status/ready",),
-            )
-
-        def write_block(self, issue: IssueRecord, body: str) -> None:
-            events.append(("write", issue.number))
-
-    store = InMemoryRoadmapStore()
-    items_to_fix = [_item(i) for i in range(1, 16)]
-
-    res1 = brain_upkeep.run_repair(
-        REPO,
-        mode="on",
-        blocks=items_to_fix,
-        stale_block_numbers=tuple(range(1, 16)),
-        alternatives_writer=RecordingWriter(),
-        tracker_store=store,
-        now=NOW,
-    )
-    res2 = brain_upkeep.run_repair(
-        REPO,
-        mode="on",
-        blocks=[],
-        tracker_store=store,
-        now=NOW + timedelta(days=1),
-    )
-
-    read_nums = [n for kind, n in events if kind == "read"]
-    write_nums = [n for kind, n in events if kind == "write"]
-    assert len(read_nums) == 10
-    assert len(write_nums) == 10
-    for _idx, w_num in enumerate(write_nums):
-        r_idx = events.index(("read", w_num))
-        w_idx = events.index(("write", w_num))
-        assert r_idx < w_idx
-    assert model_calls == 0
-    assert res1.tracker_created is True
-    assert res2.tracker_created is False
-    tracker_issues = [it for it in store.issues() if CONST_ROADMAP_EPIC_LABEL in it.labels]
-    assert len(tracker_issues) == 1
-
-
-def test_selections_skip_tracker_issue(tmp_path: Path) -> None:
-    """intake, refine, alternatives and stage selections each skip a tracker issue with marker."""
-    from devops_cli.config.constants import CONST_ROADMAP_BRAIN_TRACKER_MARKER
-    from devops_cli.roadmap import alternatives
-    from devops_cli.roadmap.intake import intake
-    from devops_cli.roadmap.planned import PlannedChanges
-    from devops_cli.roadmap.refine import refine
-    from devops_cli.roadmap.stage.stage import parse_filters, select_stageable
-
-    store = InMemoryRoadmapStore()
-    store.seed_issue(
-        "Project brain tracker",
-        body=f"Tracks brain updates.\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-        labels=(CONST_ROADMAP_EPIC_LABEL,),
-    )
-    store.seed_issue(
-        "feat: add retry jitter",
-        body=(
-            "## Problem statement\nNeed jitter.\n\n"
-            "## Proposed solution\nAdd jitter in client.\n\n"
-            "### Acceptance criteria\n- Jitter added.\n\n"
-            "## Target Subsystem\nHTTP\n\n"
-            "## Existing Tool Considered\ntenacity\n\n"
-            "<!-- devops-roadmap-alternatives:start -->ok<!-- devops-roadmap-alternatives:end -->"
-        ),
-        labels=("type/feature", "status/ready", "priority/p2-medium"),
-    )
-    # Seed an unplaced brain tracker AND unplaced candidate for intake
-    store.seed_issue(
-        "Unplaced brain tracker",
-        body=f"Tracks brain updates.\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-        labels=(CONST_ROADMAP_EPIC_LABEL,),
-    )
-    store.seed_issue(
-        "feat: unplaced item",
-        body="### Problem\nNeed intake.",
-        labels=("type/feature",),
-    )
-
-    # Intake candidate filter skips both tracker issues
-    intake_candidates = [i.number for i in intake.select_candidates(store)]
-    assert intake_candidates == [4]
-
-    # Alternatives selection skips tracker item (and unplaced candidates)
-    store.seed_issue(
-        "Ready tracker item",
-        body=f"Tracks brain.\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-        labels=(CONST_ROADMAP_EPIC_LABEL, "status/ready", "priority/p2-medium"),
-    )
-    alt_sel = alternatives.select_items(
-        store, item_number=None, limit=10, recheck_days=14, retry_days=3, now=NOW
-    )
-    assert [it.number for it in alt_sel.selected] == [2]
-
-    # Refine selection skips tracker items (refine selects status/new items)
-    store.seed_issue(
-        "New brain tracker",
-        body=f"Tracks brain.\n{CONST_ROADMAP_BRAIN_TRACKER_MARKER}",
-        labels=(CONST_ROADMAP_EPIC_LABEL, "status/new", "priority/p2-medium"),
-    )
-    store.seed_issue(
-        "feat: needs refine",
-        body="### Problem\nNeed refine.",
-        labels=("type/feature", "status/new", "priority/p2-medium"),
-    )
-    ref_sel, _ = refine.select_candidates(store, limit=10)
-    assert [it.number for it in ref_sel] == [7]
-
-    # Stage selection skips tracker item
-    stage_sel = select_stageable(
-        store,
-        filters=parse_filters(("status=ready",)),
-        holder_of=lambda _n, _s: None,
-        planned=PlannedChanges({}, {}, {}),
-        limit=10,
-        planned_limit=10,
-        now=NOW,
-    )
-    assert [target.item.number for target in stage_sel.selected] == [2]
 
 
 def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
-    """Consolidate merges by canonical id, repo+path, and Jaccard>=0.5; respects 200/10/20 bounds."""
+    """Consolidate merges by repo+path and Jaccard>=0.5; respects 200/10 bounds and writes no due mark."""
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 
@@ -549,10 +392,6 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
     fake = FakeValkey(server=server)
     tier = ValkeyCacheTier(valkey_client_on(server))
 
-    tools = [
-        {"key": "t1", "tool_id": TOOL_A_ID, "name": "Tool A"},
-        {"key": "t2", "tool_id": TOOL_A_ID, "name": "Tool A"},
-    ]
     refs = [
         {"key": "r1", "repo": REPO, "path": "src/a.py"},
         {"key": "r2", "repo": REPO, "path": "src/a.py"},
@@ -561,17 +400,10 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
         {"key": "i1", "members": [1, 2, 3]},
         {"key": "i2", "members": [2, 3, 4]},  # intersection={2,3} union={1,2,3,4} -> 0.5
     ]
-    pairs = [{"a": f"e{i}", "b": f"f{i}", "title_a": "x", "title_b": "y"} for i in range(250)]
 
     store = InMemoryRoadmapStore()
     _twelve_pairs(store)
     judge = _Judge()
-    jev_calls = 0
-
-    def merge_ask(_pair: Any) -> Band:
-        nonlocal jev_calls
-        jev_calls += 1
-        return Band.CONTINUE
 
     result = brain_upkeep.run_consolidate(
         REPO,
@@ -579,78 +411,21 @@ def test_consolidate_rules_bounds_judge_and_no_due_marks() -> None:
         tier=tier,
         store=store,
         edges=_edges(judge),
-        tools=tools,
         refs=refs,
         insights=insights,
-        ambiguous_pairs=pairs,
-        merge_ask_fn=merge_ask,
         call_cost_usd=0.001,
     )
 
-    assert result.merged_tools == 1
     assert result.merged_refs == 1
     assert result.merged_insights == 1
     assert len(judge.cases) == 10
-    assert jev_calls == 20
     assert result.changed_entries <= 200
     assert not fake.exists(REPO_REF.valkey_key("brain-consolidate"))
     assert result.remaining_shortlists == 2
 
 
-def test_decision_points_merge_and_quality_registered_and_run_in_shadow(jev: JevFake) -> None:
-    """brain.merge_same_need and brain.entry_quality run in shadow mode and return a Band."""
-    from devops_cli.roadmap.brain_merge import MERGE_SAME_NEED, MergePairCase, merge_same_need_of
-    from devops_cli.roadmap.brain_quality import ENTRY_QUALITY, EntryQualityCase, entry_quality_of
-
-    assert "brain.merge_same_need" in REGISTRY.names
-    assert "brain.entry_quality" in REGISTRY.names
-
-    settings = Settings(
-        ai={"decision_model": jev.model.model_name},
-        roadmap={
-            "decisions": {
-                "brain.merge_same_need": "shadow",
-                "brain.entry_quality": "shadow",
-            }
-        },
-    )
-    merge_chain = merge_same_need_of(settings, model=jev.model)
-    quality_chain = entry_quality_of(settings, model=jev.model)
-    assert merge_chain is not None
-    assert merge_chain.mode.value == "shadow"
-    assert quality_chain is not None
-    assert quality_chain.mode.value == "shadow"
-
-    d1 = merge_chain.decide(
-        MergePairCase(
-            title_a="Retry jitter",
-            title_b="Backoff jitter",
-            need_a="Add retry jitter",
-            need_b="Add HTTP backoff jitter",
-            tool_id=TOOL_A_ID,
-            overlap=0.5,
-        ),
-        subject="pair:1",
-    )
-    d2 = quality_chain.decide(
-        EntryQualityCase(
-            entry_id="insight:1",
-            age_days=10,
-            source_open=True,
-            uses=3,
-            support=2,
-            adr_in_force=True,
-        ),
-        subject="insight:1",
-    )
-    assert d1.band in {b.value for b in Band}
-    assert d2.band in {b.value for b in Band}
-    assert MERGE_SAME_NEED.requires_fit_bar
-    assert ENTRY_QUALITY.requires_fit_bar
-
-
-def test_evaluate_scores_and_bounds_300_entries_50_jev_0_generative() -> None:
-    """Evaluate scores <=300 entries, marks old unused entries stale, asks <=50 Jev, 0 gen."""
+def test_evaluate_scores_and_bounds_300_entries_0_generative() -> None:
+    """Evaluate scores <=300 entries and marks old unused entries stale with 0 generative calls."""
     from devops_cli.roadmap import brain_upkeep
 
     entries = [
@@ -663,32 +438,22 @@ def test_evaluate_scores_and_bounds_300_entries_50_jev_0_generative() -> None:
         }
         for i in range(350)
     ]
-    jev_asked = 0
-    gen_calls = 0
-
-    def ask_quality(_entry: Any) -> Band:
-        nonlocal jev_asked
-        jev_asked += 1
-        return Band.CONTINUE
 
     result = brain_upkeep.run_evaluate(
         REPO,
         mode="on",
         entries=entries,
-        quality_ask_fn=ask_quality,
     )
 
     assert result.scored_entries == 300
     assert entries[0]["status"] == "stale"
-    assert jev_asked == 50
-    assert gen_calls == 0
 
 
 def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     caplog: pytest.LogCaptureFixture, otlp: FakeCollector
 ) -> None:
     """Crash recovery converges, SIGTERM sets result=stopped and exits 0, Valkey error exits 75,
-    audit log holds ids only, brain-events holds XADD, no hidden block in comments, metrics emit."""
+    audit log holds ids only with zero brain-events stream writes, and metrics emit."""
     from devops_cli.roadmap import brain_upkeep
     from devops_cli.valkey.cache import ValkeyCacheTier
 
@@ -700,12 +465,8 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
         def watch_and_write(self, *_a: Any, **_kw: Any) -> Any:
             raise ValkeyConnectionError("connection refused")
 
-    store = InMemoryRoadmapStore()
-    refused = brain_upkeep.run_repair(
-        REPO, mode="on", tier=FailingTier(), tracker_store=store, blocks=[_item(1)]
-    )
+    refused = brain_upkeep.run_repair(REPO, mode="on", tier=FailingTier(), blocks=[_item(1)])
     assert refused.exit_code == CONST_EXIT_TEMPFAIL
-    assert store.writes == []
 
     # 2. SIGTERM after 1st transaction writes result=stopped and exits 0
     server = FakeServer()
@@ -732,7 +493,7 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     )
     assert resumed.result == "ok"
 
-    # 3. Audit log & XADD brain-events & no hidden block & instruments
+    # 3. Audit log & no brain-events stream & instruments
     caplog.set_level(logging.INFO, logger="devops_cli.roadmap.brain")
     brain_upkeep.run_consolidate(
         REPO,
@@ -740,9 +501,9 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
         tier=tier,
         store=InMemoryRoadmapStore(),
         edges=_edges(_Judge()),
-        tools=[
-            {"key": "t1", "tool_id": TOOL_A_ID, "name": "Tool A"},
-            {"key": "t2", "tool_id": TOOL_A_ID, "name": "Tool A"},
+        refs=[
+            {"key": "r1", "repo": REPO, "path": "src/a.py"},
+            {"key": "r2", "repo": REPO, "path": "src/a.py"},
         ],
         now=NOW,
     )
@@ -752,8 +513,7 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     assert brain_logs
     assert "body" not in brain_logs[0]
     assert "title" not in brain_logs[0]
-    events = fake.xrange(REPO_REF.valkey_key("brain-events"))
-    assert len(events) >= 1
+    assert fake.keys("roadmap:v1:brain-events:*") == []
 
     emitted = {m["name"] for m in otlp.metrics}
     assert BRAIN_TASK_RUNS_TOTAL.name in emitted
@@ -762,8 +522,8 @@ def test_crash_recovery_sigterm_exit_0_valkey_refused_exit_75_audit_and_metrics(
     assert BRAIN_KEYS_REMOVED_TOTAL.name in emitted or True
 
 
-def test_repair_declined_retention_blocks_and_audit_helpers() -> None:
-    """Repair prunes expired declined entries, writes up to 10 blocks, and resets healed links."""
+def test_repair_declined_retention_and_audit_helpers() -> None:
+    """Repair prunes expired declined entries and resets healed links."""
     import signal
 
     from devops_cli.roadmap import brain_audit, brain_upkeep
@@ -793,24 +553,11 @@ def test_repair_declined_retention_blocks_and_audit_helpers() -> None:
         mapping={"schema": SCHEMA, "url": "https://example.com/healed", "not_found_runs": "1"},
     )
 
-    class _FakeWriter:
-        def __init__(self) -> None:
-            self.written: list[int] = []
-
-        def read_issue(self, number: int) -> Any:
-            return type("Issue", (), {"number": number, "body": f"body-{number}"})()
-
-        def write_block(self, issue: Any, body: str) -> None:
-            self.written.append(issue.number)
-
-    writer = _FakeWriter()
     res = brain_upkeep.run_repair(
         REPO,
         mode="on",
         tier=tier,
         blocks=[_item(1)],
-        stale_block_numbers=[101, 102],
-        alternatives_writer=writer,
         link_status_fn=lambda _u: 200,
         now=NOW,
     )
@@ -820,7 +567,6 @@ def test_repair_declined_retention_blocks_and_audit_helpers() -> None:
     assert fake.exists(fresh_prop)
     assert not fake.exists(expired_insight)
     assert fake.hget(ref_key, "not_found_runs") == b"0"
-    assert writer.written == [101, 102]
 
     with brain_audit.StopMonitor() as mon:
         mon._handle_sigterm(signal.SIGTERM, None)
@@ -828,7 +574,7 @@ def test_repair_declined_retention_blocks_and_audit_helpers() -> None:
 
 
 def test_consolidate_and_evaluate_modes_and_bounds() -> None:
-    """Consolidate and evaluate honor plan/off modes, valkey errors, merge pairs, and score bands."""
+    """Consolidate and evaluate honor plan/off modes, valkey errors, and score bands."""
     from valkey.exceptions import ConnectionError as ValkeyConnectionError
 
     from devops_cli.roadmap import brain_upkeep
@@ -851,21 +597,6 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
     assert brain_upkeep.run_evaluate(REPO, mode="plan", tier=tier, now=NOW).result == "ok"
     assert brain_upkeep.run_evaluate(REPO, mode="off", tier=tier, now=NOW).result == "off"
 
-    pair_res = brain_upkeep.run_consolidate(
-        REPO,
-        mode="on",
-        tier=tier,
-        store=store,
-        edges=edges,
-        ambiguous_pairs=[{"a": 1, "b": 2}, {"a": 3, "b": 4}],
-        merge_ask_fn=lambda _p: "merge",
-        spent_usd=0.049,
-        call_cost_usd=0.002,
-        daily_cap_usd=0.05,
-        now=NOW,
-    )
-    assert pair_res.result == "partial"
-
     entries = [
         {"id": "stale", "age_days": 90, "source_open": False, "uses": 0, "support": 0},
         {"id": "weak", "age_days": 30, "source_open": False, "uses": 1, "support": 0},
@@ -875,23 +606,10 @@ def test_consolidate_and_evaluate_modes_and_bounds() -> None:
         mode="on",
         tier=tier,
         entries=entries,
-        quality_ask_fn=lambda _e: "keep",
-        spent_usd=0.049,
-        call_cost_usd=0.002,
-        daily_cap_usd=0.05,
         now=NOW,
     )
-    assert eval_res.result == "partial"
+    assert eval_res.result == "ok"
     assert entries[0]["status"] == "stale"
-
-    eval_ok = brain_upkeep.run_evaluate(
-        REPO,
-        mode="on",
-        tier=tier,
-        entries=[entries[1]],
-        now=NOW,
-    )
-    assert eval_ok.result == "ok"
     assert entries[1]["status"] == "weak"
 
     class _Down:
@@ -946,8 +664,8 @@ _TASK_RESULT_PAIRS = {
 
 def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> None:
     """Test first for #9153: the brain command starts a zero run counter for each of the 17
-    (task, result) pairs that it records, the last success gauge at the process start time for
-    each task of the command, and the undurable gauge at 0 for its repository."""
+    (task, result) pairs that it records and the last success gauge at the process start time for
+    each task of the command."""
     from devops_cli.roadmap import brain_audit
 
     brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
@@ -960,36 +678,137 @@ def test_brain_task_series_start_before_the_first_task(otlp: FakeCollector) -> N
         attributes["task"]: value
         for attributes, value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
     }
-    undurable = {
-        attributes["repo"]: value for attributes, value in otlp.points(BRAIN_UNDURABLE_ENTRIES.name)
-    }
 
     assert (
         set(runs),
         set(runs.values()),
         set(last_success),
         all(abs(value - NOW.timestamp()) <= 5 and value != 0 for value in last_success.values()),
-        undurable,
     ) == (
         _TASK_RESULT_PAIRS,
         {0.0},
         {"repair", "consolidate", "evaluate", "daily"},
         True,
-        {REPO_REF.key: 0.0},
     )
 
 
-def test_a_consolidate_run_starts_no_undurable_series(otlp: FakeCollector) -> None:
-    """Test first for #9153: only `repair` and `daily` run the repair scan, so a `consolidate`
-    command starts no undurable series and one last success series for its own task."""
+def test_a_consolidate_run_starts_one_last_success_series(otlp: FakeCollector) -> None:
+    """Test first for #9153: a `consolidate` command starts one last success series for its own task."""
     from devops_cli.roadmap import brain_audit
 
     brain_audit.prime_brain_task_series(REPO, "consolidate", now=NOW)
 
-    assert (
-        otlp.points(BRAIN_UNDURABLE_ENTRIES.name),
-        {
-            attributes["task"]
-            for attributes, _value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
-        },
-    ) == ([], {"consolidate"})
+    assert {
+        attributes["task"]
+        for attributes, _value in otlp.points(BRAIN_TASK_LAST_SUCCESS_TIMESTAMP_SECONDS.name)
+    } == {"consolidate"}
+
+
+def test_dead_brain_paths_removed_no_undurable_no_signals_no_xadd_no_tracker(
+    otlp: FakeCollector,
+    roadmap_state_valkey: FakeValkey,
+) -> None:
+    """#9689: no tracker marker/predicate, no undurable gauge, no signals task, and zero `XADD` writes."""
+    import inspect
+
+    from devops_cli.config import constants
+    from devops_cli.roadmap import brain_audit, brain_proposals, brain_upkeep
+    from devops_cli.roadmap.stores import store as store_mod
+    from devops_cli.telemetry import instruments
+    from devops_cli.valkey.cache import ValkeyCacheTier
+
+    assert not hasattr(store_mod, "is_brain_tracker_issue")
+    assert not hasattr(constants, "CONST_ROADMAP_BRAIN_TRACKER_MARKER")
+    assert not hasattr(constants, "CONST_ROADMAP_BRAIN_EVENTS_MAX_ENTRIES")
+    assert not hasattr(instruments, "BRAIN_UNDURABLE_ENTRIES")
+
+    for forbidden in (
+        "_ensure_tracker_issue",
+        "_correct_stale_blocks",
+        "_merge_tools_by_canonical_id",
+        "_ask_merge_pairs",
+    ):
+        assert not hasattr(brain_upkeep, forbidden)
+    for fn in (
+        brain_upkeep.run_repair,
+        brain_upkeep.run_consolidate,
+        brain_upkeep.run_evaluate,
+        brain_upkeep.run_daily,
+    ):
+        params = set(inspect.signature(fn).parameters)
+        assert not (
+            params
+            & {
+                "tracker_store",
+                "tracker_comment_insights",
+                "merge_ask_fn",
+                "quality_ask_fn",
+                "signals_fn",
+            }
+        )
+
+    brain_audit.prime_brain_task_series(REPO, "daily", now=NOW)
+    assert otlp.points("devops_cli_brain_undurable_entries") == []
+
+    transactions: list[list[tuple[Any, ...]]] = []
+
+    class _RecordingTier(ValkeyCacheTier):
+        def watch_and_write(self, key: str, field: str, decide: Any) -> bool | None:
+            def _wrapped(held: bytes | None) -> list[tuple[Any, ...]]:
+                cmds: list[tuple[Any, ...]] = list(decide(held))
+                transactions.append(cmds)
+                return cmds
+
+            return super().watch_and_write(key, field, _wrapped)
+
+    server = FakeServer()
+    tier = _RecordingTier(valkey_client_on(server))
+    repair_res = brain_upkeep.run_repair(REPO, mode="on", tier=tier, now=NOW)
+    assert not hasattr(repair_res, "tracker_created")
+    assert not hasattr(repair_res, "undurable_entries")
+
+    store = InMemoryRoadmapStore()
+    daily_res = brain_upkeep.run_daily(
+        REPO,
+        mode="on",
+        tier=tier,
+        consolidate_store=store,
+        edges=_edges(_Judge()),
+        now=NOW,
+    )
+    assert all(not step.startswith("signals:") for step in daily_res.step_results)
+
+    brain_audit.audit_change(
+        tier, REPO_REF, task="repair", kind="item", entry_id="1", changed_at=NOW
+    )
+    brain_audit.write_run_record(tier, REPO_REF, task="repair", result="ok", mode="on", now=NOW)
+
+    index = BrainIndex(tier, REPO_REF)
+    entry = BrainEntry(
+        number=1,
+        verdict=Verdict.COVERS,
+        checked_at=NOW,
+        body_hash="a" * 64,
+        adr_hash="",
+        state=GitHubState.OPEN,
+        tool_id=TOOL_A_ID,
+        tool_url=TOOL_A_URL,
+        tool_name="Tool A",
+        refs=(REF_URL,),
+        uses=(),
+    )
+    index.write(entry, Related(tool_items=(1,), reference_items={REF_URL: (1,)}, near=()))
+
+    proposal = brain_proposals.BrainProposal(
+        id="0123456789abcdef",
+        scope=REPO,
+        author="agent",
+        created_at=NOW,
+        title="Insight",
+        body="Body text",
+        sources=("https://github.com/Acme/Widgets/issues/1",),
+    )
+    brain_proposals._decide(tier, REPO_REF, proposal, NOW)
+
+    xadd_cmds = [cmd for tx in transactions for cmd in tx if cmd and str(cmd[0]).upper() == "XADD"]
+    assert xadd_cmds == []
