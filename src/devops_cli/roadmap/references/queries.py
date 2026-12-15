@@ -55,6 +55,28 @@ _EXCLUDE = "-"
 # more than five operators gets HTTP 422. The docs of GitHub do not say if the operators are
 # case-sensitive, so a query drops these words in each case.
 _OPERATORS = frozenset({"AND", "OR", "NOT"})
+# Dotted internal config keys such as `service.repos` or `review.discard` (#10025).
+_DOTTED_CONFIG_KEY = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$")
+# Repository-local relative paths such as `src/devops_cli/foo.py` or `.github/workflows/ci.yml`.
+_INTERNAL_PATH = re.compile(
+    r"^(?:\.?/?(?:src|tests|docs|k8s|openspec|scripts|tf|ansible|\.github|\.devcontainer)/|\S+/\S+\.(?:py|md|yaml|yml|toml|json|sh)$)"
+)
+# Action-verb prefixed snake_case internal function names such as `search_brain` or `install_collections`.
+_INTERNAL_FUNC_NAME = re.compile(
+    r"^(?:_+[a-z0-9_]+|(?:search|install|validate|render|parse|format|collect|check|load|save|build|write|read|update|delete|create|fetch|list|get|set|run|handle|ensure|resolve|classify|evaluate|judge|filter|post|record|emit|sync|clean|prune|apply|plan|stage|refine)_[a-z0-9_]+)$"
+)
+
+
+def _is_internal_code_span(span: str) -> bool:
+    """Whether inline code `span` is a repository-internal symbol, config key, or file path (#10025)."""
+    stripped = span.strip()
+    if not stripped or " " in stripped:
+        return False
+    return bool(
+        _DOTTED_CONFIG_KEY.match(stripped)
+        or _INTERNAL_PATH.match(stripped)
+        or _INTERNAL_FUNC_NAME.match(stripped)
+    )
 
 
 def _plain(text: str) -> str:
@@ -121,7 +143,11 @@ def rule_queries(body: str) -> list[str]:
     texts = [" ".join(text.split()) for text in (*lines, *spans)]
     imports = [text for text in texts if len(text) <= cap and _is_import(text)]
     packages = [name for url in sorted(named_urls(body)) for name in tool_names(url)]
-    others = [span for span in spans if " ".join(span.split()) not in imports]
+    others = [
+        span
+        for span in spans
+        if " ".join(span.split()) not in imports and not _is_internal_code_span(span)
+    ]
     return list(_usable(chain(imports, packages, others)))
 
 
