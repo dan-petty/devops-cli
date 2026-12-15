@@ -35,11 +35,13 @@ sortOptions:
 resources:
 - priorityclasses.yaml
 - serviceaccount.yaml
+- infra-apply-rbac.yaml
 - configmap.yaml
 - configmap-sandbox.yaml
 - configmap-overrides.yaml
 - configmap-roadmap-limits.yaml
 - configmap-branch-gate.yaml
+- configmap-infra-kubeconfig.yaml
 - cronjob.yaml
 - cronjob-runner.yaml
 - cronjob-valkey-roadmap-check.yaml
