@@ -70,7 +70,7 @@ from devops_cli.roadmap.inbox_kind import COUNTED_KINDS, InboxKind
 from devops_cli.roadmap.intake.intake_flag import flag_holds, recorded_flag
 from devops_cli.roadmap.planned import active_folders, planned_count, planned_limit_priorities
 from devops_cli.roadmap.pull_labels import declared_specs
-from devops_cli.roadmap.refine.refine import NextStep
+from devops_cli.roadmap.refine.refine import NextStep, agent_commands
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.stop_state import StopState, stop_state_of
 from devops_cli.roadmap.stores.store import (
@@ -640,7 +640,7 @@ def _agent_lines(
     *,
     archive_dir: Path | None = None,
 ) -> list[InboxLine]:
-    """Lines for open one-command items and due post-release bullets in `archive_dir` (#8455)."""
+    """Lines for open agent items that hold a list of commands and due post-release bullets in `archive_dir` (#8455, #8935)."""
     texts = MESSAGES.roadmap
     lines: list[InboxLine] = []
     if archive_dir is not None and archive_dir.is_dir():
@@ -651,7 +651,7 @@ def _agent_lines(
             latest_start = (
                 archived_date + timedelta(days=CONST_ROADMAP_AGENT_RETENTION_DAYS)
             ).isoformat()
-            command = _agent_command_of_bullet(text)
+            command = f"`{_agent_command_of_bullet(text)}`"
             archived_at = datetime.combine(archived_date, datetime.min.time(), tzinfo=UTC)
             subject = texts.inbox_subjects["agent"].format(
                 title=f"#{issue} {text}", command=command, latest_start=latest_start
@@ -679,7 +679,8 @@ def _agent_lines(
             or record.get(RefineRecordKey.NEXT_STEP) != NextStep.AGENT.value
         ):
             continue
-        command = record.get(RefineRecordKey.AGENT_COMMAND) or ""
+        commands = agent_commands(record)
+        command = texts.inbox_agent_command_join.join(f"`{cmd}`" for cmd in commands)
         latest_start = record.get(RefineRecordKey.AGENT_LATEST_START) or (
             (now.date() + timedelta(days=CONST_ROADMAP_AGENT_RETENTION_DAYS)).isoformat()
         )
