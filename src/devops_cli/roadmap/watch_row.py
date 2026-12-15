@@ -112,7 +112,7 @@ from devops_cli.roadmap.phases.publish import plan_workflows
 from devops_cli.roadmap.planned import active_folders, folders_by_issue
 from devops_cli.roadmap.pre_merge import read_pre_merge
 from devops_cli.roadmap.release_feed import closing_numbers
-from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, run_review_round
+from devops_cli.roadmap.review_row import ReviewDue, ReviewRound, review_job_name, run_review_round
 from devops_cli.roadmap.status_sync import (
     StatusFacts,
     facts_of,
@@ -1493,6 +1493,31 @@ def _check_closed_stage_plans(ctx: _WatchContext, pull_numbers: tuple[int, ...] 
             ctx.recorded_pulls.pop(plan_pr, None)
 
 
+def _collect_closed_discard_reviews(ctx: _WatchContext, pull_numbers: tuple[int, ...] = ()) -> None:
+    """Collect closed (unmerged) pull requests whose item holds `review.discard` for their head
+    so the review launcher finishes the discard (#9129)."""
+    client = get_github_session().client
+    for item in ctx.store.items():
+        discard = (item.job_record.get(ReviewRecordKey.DISCARD) or "").strip()
+        if not discard:
+            continue
+        pull_text, sep, head = discard.partition(":")
+        if not sep or not pull_text.isdecimal() or not head:
+            continue
+        pr_number = int(pull_text)
+        if (pull_numbers and pr_number not in pull_numbers) or pr_number in ctx.review_due_details:
+            continue
+        try:
+            status = client.get_pull_status(ctx.repo, pr_number)
+        except (GitHubOperationError, GitHubRateLimitError, GitHubNotFoundError, OSError) as exc:
+            logger.warning("Could not read pull status for discarded PR #%d: %s", pr_number, exc)
+            continue
+        if status.state.lower() != "closed" or status.merged or status.head_sha != head:
+            continue
+        ctx.review_due.append(pr_number)
+        ctx.review_due_details[pr_number] = ReviewDue(pull=pr_number, head=head, item=item.number)
+
+
 def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str) -> None:
     """Process the open pull requests of the repository, the reconciling round of the row: one
     GraphQL read, or the REST fallback while the quota is on hold (ADR 0049; #5024)."""
@@ -1516,6 +1541,7 @@ def _process_poll(ctx: _WatchContext, owner: str, name: str, default_branch: str
     else:
         _process_rest_pulls(ctx, default_branch)
     _check_closed_stage_plans(ctx)
+    _collect_closed_discard_reviews(ctx)
 
 
 def _run_conflict_round(
@@ -1571,6 +1597,20 @@ def _run_review_launcher_round(ctx: _WatchContext, ledger_path: Path) -> ReviewR
         logger.warning("Review launcher round failed for %s: %s", ctx.repo, error)
         return ReviewRound()
     if reviews.started:
+        mode = load_settings().roadmap.review.mode
+        if mode == "plan":
+            started_names = set(reviews.started)
+            for due in due_reviews:
+                if (
+                    review_job_name(due.pull, due.head) in started_names
+                    and due.pull not in ctx.recorded_pulls
+                ):
+                    ctx.recorded_pulls[due.pull] = WatchLedgerEntry(
+                        head=due.head,
+                        verdict=PRVerdict.READY.value,
+                        base="main",
+                        review_head=due.head,
+                    )
         WatchLedger(pulls=ctx.recorded_pulls).write(ledger_path)
     return reviews
 
@@ -1619,6 +1659,7 @@ def watch_round(
         if pull_numbers:
             _process_rest_pulls(ctx, default_branch, pull_numbers)
             _check_closed_stage_plans(ctx, pull_numbers)
+            _collect_closed_discard_reviews(ctx, pull_numbers)
         else:
             _process_poll(ctx, owner, name, default_branch)
     finally:

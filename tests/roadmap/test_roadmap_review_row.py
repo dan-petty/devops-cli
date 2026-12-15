@@ -305,3 +305,72 @@ def test_review_job_name_truncates_names_longer_than_63_chars() -> None:
     long_name = review_job_name(12345678901234567890, HEAD_A)
     assert len(long_name) <= 63
     assert not long_name.endswith("-")
+
+
+def test_review_launcher_starts_one_job_for_closed_discard_pr_and_deduplicates(
+    store: InMemoryRoadmapStore,
+    github_api: GitHubApiFake,
+    runner_cluster: FakeCluster,
+    reset_mode: Any,
+    tmp_path: Path,
+) -> None:
+    """The review launcher creates one runner Job for a closed pull request with a `review.discard`
+    mark and creates no second Job for the same pull number and head on repeated rounds (#9129)."""
+    from devops_cli.roadmap.stores.store import ReviewRecordKey
+
+    reset_mode("plan")
+    issue = store.seed_issue("Discard Issue", fields={ItemField.PRIORITY: "P2-Medium"})
+    closed_pr = 512
+    store.set_marks(
+        store.item(issue),  # type: ignore[arg-type]
+        {ReviewRecordKey.DISCARD: f"{closed_pr}:{HEAD_A}"},
+    )
+    ledger = tmp_path / CONST_ROADMAP_WATCH_LEDGER_FILENAME
+
+    _route_open_pulls(github_api, [])
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/pulls/{closed_pr}",
+        github_json(
+            {
+                "number": closed_pr,
+                "state": "closed",
+                "merged": False,
+                "draft": False,
+                "body": f"Closes #{issue}",
+                "head": {"sha": HEAD_A, "ref": f"feat/{issue}-discarded"},
+                "base": {"ref": "main", "repo": {"default_branch": "main"}},
+            }
+        ),
+    )
+
+    first = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
+    assert closed_pr in first.review_due
+    created_jobs = _created_review_jobs(runner_cluster)
+    assert len(created_jobs) == 1
+    assert created_jobs[0]["metadata"]["name"] == review_job_name(closed_pr, HEAD_A)
+
+    # Even after the first Job leaves the cluster (TTL), a repeated watch round starts no duplicate.
+    runner_cluster.custom_objects.objects[JOBS] = []
+    second = watch_round(store, repo=REPO, ledger_path=ledger, now=NOW)
+    assert second.reviews.created == ()
+    assert closed_pr in second.reviews.skipped
+    assert len(_created_review_jobs(runner_cluster)) == 1
+
+
+def test_review_launcher_direct_deduplicates_closed_discard_pr_in_on_mode(
+    runner_cluster: FakeCluster,
+    reset_mode: Any,
+) -> None:
+    """In mode `on`, calling `run_review_round` twice with the same closed-PR `ReviewDue` creates
+    one Job and treats the second as `existed` via 409 (#9129)."""
+    reset_mode("on")
+    due = (ReviewDue(pull=513, head=HEAD_A, item=99),)
+
+    first = run_review_round(REPO, due, now=NOW, jobs=ClusterJobs())
+    second = run_review_round(REPO, due, now=NOW, jobs=ClusterJobs())
+
+    assert first.created == (review_job_name(513, HEAD_A),)
+    assert second.created == ()
+    assert second.existed == (review_job_name(513, HEAD_A),)
+    assert len(runner_cluster.custom_objects.objects[JOBS]) == 1
