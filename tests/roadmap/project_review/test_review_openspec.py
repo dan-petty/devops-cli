@@ -9,10 +9,16 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.roadmap.project_review.openspec_read import read_openspec, show_args
+from devops_cli.roadmap.project_review.openspec_read import (
+    ArchivedChange,
+    _shown,
+    read_openspec,
+    show_args,
+)
 from devops_cli.roadmap.project_review.readers import Reads
 from tests.support.fakes.git import GitFake
 from tests.support.fakes.openspec import OpenSpecFake
+from tests.support.fakes.process import ProcessAnswer, ProcessFake
 
 CHANGE = "2026-10-03-add-two"
 
@@ -108,3 +114,131 @@ def test_a_change_that_openspec_cannot_show_is_listed_and_the_read_goes_on(
         "unread": [{"id": CHANGE, "reason": "Change must have a Why section"}],
         "requirements": {"base": 1, "head": 2},
     }
+
+
+def _install_converter_module(openspec_fake: OpenSpecFake) -> Path:
+    """Place a fake `@fission-ai/openspec` converter module beside the faked PATH binary."""
+    converter = openspec_fake.bin_dir.parent / "dist" / "core" / "converters" / "json-converter.js"
+    converter.parent.mkdir(parents=True, exist_ok=True)
+    converter.write_text("export class JsonConverter {}\n", encoding="utf-8")
+    return converter
+
+
+def test_batch_node_reader_parses_archived_change_in_one_process(
+    checkout: Path,
+    git_fake: GitFake,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the PATH openspec resolves to a package with `json-converter.js` and `node` is on PATH,
+    all archived changes are parsed in one `node` process without per-change `openspec show` calls
+    (#10006)."""
+    converter = _install_converter_module(openspec_fake)
+    real_which = openspec_fake._real_which
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.openspec_read.shutil.which",
+        lambda name: (
+            "/usr/local/bin/node"
+            if name == "node"
+            else (
+                str(openspec_fake.bin_dir / "openspec") if name == "openspec" else real_which(name)
+            )
+        ),
+    )
+    payload = {
+        "shown": [
+            {
+                "id": CHANGE,
+                "deltas": [
+                    {"spec": "cap", "operation": "ADDED", "requirement": "Two"},
+                    {"spec": "cap", "operation": "MODIFIED", "requirement": "One"},
+                ],
+            }
+        ],
+        "unread": [],
+    }
+    git_fake.answer("node", ProcessAnswer(returncode=0, stdout=json.dumps(payload)))
+
+    answer = read_openspec(checkout, "v1.0.0", "v1.1.0", Reads())
+
+    assert answer == {
+        "changes": payload["shown"],
+        "unread": [],
+        "requirements": {"base": 1, "head": 2},
+    }
+    node_calls = [call for call in git_fake.calls if call.argv[:1] == ("node",)]
+    assert len(node_calls) == 1
+    assert str(converter) in node_calls[0].argv
+    assert node_calls[0].stdin == json.dumps([CHANGE])
+    assert node_calls[0].env is not None
+    assert node_calls[0].env["OPENSPEC_TELEMETRY"] == "0"
+    assert [call for call in openspec_fake.calls if call.argv[:1] == ("show",)] == []
+
+
+def test_batch_node_reader_handles_multiple_changes_and_unread_entries(
+    process_fake: ProcessFake,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Multiple changes pass through one `node` call; valid deltas and unread errors stay split."""
+    _install_converter_module(openspec_fake)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.openspec_read.shutil.which",
+        lambda name: (
+            "/usr/local/bin/node"
+            if name == "node"
+            else (str(openspec_fake.bin_dir / "openspec") if name == "openspec" else None)
+        ),
+    )
+    changes = [
+        ArchivedChange("2026-11-10-good", {"proposal.md": "## Why\nok\n", "specs/a/spec.md": ""}),
+        ArchivedChange("2026-11-10-bad", {"proposal.md": "# No why\n", "specs/b/spec.md": ""}),
+    ]
+    batch_out = {
+        "shown": [
+            {
+                "id": "2026-11-10-good",
+                "deltas": [{"spec": "a", "operation": "ADDED", "requirement": "One"}],
+            }
+        ],
+        "unread": [{"id": "2026-11-10-bad", "reason": "Change must have a Why section"}],
+    }
+    process_fake.answer("node", ProcessAnswer(returncode=0, stdout=json.dumps(batch_out)))
+
+    shown, unread = _shown(changes)
+
+    assert shown == batch_out["shown"]
+    assert unread == batch_out["unread"]
+    node_calls = [call for call in process_fake.calls if call.argv[:1] == ("node",)]
+    assert len(node_calls) == 1
+    assert node_calls[0].stdin == json.dumps(["2026-11-10-good", "2026-11-10-bad"])
+
+
+def test_batch_node_reader_falls_back_to_openspec_show_when_node_fails(
+    checkout: Path,
+    git_fake: GitFake,
+    openspec_fake: OpenSpecFake,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing batch `node` run falls back to per-change `openspec show` calls (#10006)."""
+    _install_converter_module(openspec_fake)
+    monkeypatch.setattr(
+        "devops_cli.roadmap.project_review.openspec_read.shutil.which",
+        lambda name: (
+            "/usr/local/bin/node"
+            if name == "node"
+            else (str(openspec_fake.bin_dir / "openspec") if name == "openspec" else None)
+        ),
+    )
+    git_fake.answer("node", ProcessAnswer(returncode=1, stderr="Cannot find module"))
+    deltas = [{"spec": "cap", "operation": "ADDED", "requirement": {"name": "Two"}}]
+    openspec_fake.script(show_args(CHANGE), 0, json.dumps({"id": CHANGE, "deltas": deltas}))
+
+    answer = read_openspec(checkout, "v1.0.0", "v1.1.0", Reads())
+
+    assert answer["changes"] == [
+        {"id": CHANGE, "deltas": [{"spec": "cap", "operation": "ADDED", "requirement": "Two"}]}
+    ]
+    assert [call.argv for call in openspec_fake.calls if call.argv[:1] == ("show",)] == [
+        show_args(CHANGE)
+    ]
