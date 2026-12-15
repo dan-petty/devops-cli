@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import threading
@@ -61,11 +62,94 @@ mcp = FastMCP(
 )
 
 
+def _dump_compact_json(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def _bound_json_list(items: list[Any], max_chars: int) -> str | None:
+    empty = _dump_compact_json({"records": [], "_meta": {"dropped": len(items)}})
+    if len(empty) > max_chars:
+        return None
+    lo, hi = 0, len(items)
+    best = empty
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate = _dump_compact_json(
+            {"records": items[:mid], "_meta": {"dropped": len(items) - mid}}
+        )
+        if len(candidate) <= max_chars:
+            best = candidate
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
+def _bound_json_object(obj: dict[str, Any], max_chars: int) -> str | None:
+    list_keys = [key for key, value in obj.items() if isinstance(value, list)]
+    if not list_keys:
+        return None
+    target_key = max(list_keys, key=lambda key: len(obj[key]))
+    items: list[Any] = obj[target_key]
+    empty = _dump_compact_json({**obj, target_key: [], "_meta": {"dropped": len(items)}})
+    if len(empty) > max_chars:
+        return None
+    lo, hi = 0, len(items)
+    best = empty
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        candidate = _dump_compact_json(
+            {**obj, target_key: items[:mid], "_meta": {"dropped": len(items) - mid}}
+        )
+        if len(candidate) <= max_chars:
+            best = candidate
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return best
+
+
+def _bound_text_lines(text: str, max_chars: int) -> str:
+    budget = max_chars - len(DEFAULT_TRUNCATION_SUFFIX)
+    if budget <= 0:
+        return DEFAULT_TRUNCATION_SUFFIX
+    kept: list[str] = []
+    used = 0
+    for line in text.splitlines():
+        added = len(line) + (1 if kept else 0)
+        if used + added > budget:
+            break
+        kept.append(line)
+        used += added
+    if not kept:
+        return DEFAULT_TRUNCATION_SUFFIX
+    return "\n".join(kept) + DEFAULT_TRUNCATION_SUFFIX
+
+
 def _bound_output(text: str, max_chars: int = CONST_MCP_MAX_COMMAND_OUTPUT_CHARS) -> str:
-    """Bound tool output length while appending truncation suffix if exceeded."""
+    """Bound tool output length, keeping valid JSON on record boundaries or cutting at whole lines (#9766)."""
     if len(text) <= max_chars:
         return text
-    return text[:max_chars] + DEFAULT_TRUNCATION_SUFFIX
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, list):
+        bounded = _bound_json_list(parsed, max_chars)
+        if bounded is not None:
+            return bounded
+    elif isinstance(parsed, dict):
+        bounded = _bound_json_object(parsed, max_chars)
+        if bounded is not None:
+            return bounded
+    return _bound_text_lines(text, max_chars)
+
+
+def _finalize_tool_output(text: str) -> str:
+    """Mask secrets and bound text before returning it from any MCP text tool (#9766)."""
+    from devops_cli.security.sanitizer import mask_secrets
+
+    return _bound_output(mask_secrets(text.strip()))
 
 
 def _run_mcp_cmd(
@@ -75,10 +159,9 @@ def _run_mcp_cmd(
 ) -> str:
     """Run a `devops` command for an MCP tool through the dispatcher and return masked output."""
     from devops_cli.ai.mcp.dispatcher import get_mcp_dispatcher
-    from devops_cli.security.sanitizer import mask_secrets
 
     exit_code, output = get_mcp_dispatcher().dispatch(cmd, timeout=timeout, env=env)
-    clean = _bound_output(mask_secrets(output.strip()))
+    clean = _finalize_tool_output(output)
     if exit_code != 0:
         raise ToolError(f"Command exited with status {exit_code}:\n{clean}")
     return clean or "Success"
@@ -99,7 +182,7 @@ def _validate_mcp_arg(name: str, value: str) -> None:
 @mcp.tool(annotations={"readOnlyHint": True}, tags={"k8s"})
 def k8s_tempo_info() -> str:
     """Retrieve Tempo distributed tracing HTTP API URL and OTLP trace endpoints."""
-    return (
+    return _finalize_tool_output(
         "Tempo Tracing Endpoints:\n"
         "- HTTP API: http://localhost:3200\n"
         "- OTLP gRPC: localhost:4317\n"
@@ -117,7 +200,9 @@ def security_intel_package(package_name: str, version: str = "", ecosystem: str 
         _validate_mcp_arg("ecosystem", ecosystem)
     from devops_cli.ai.tools.builtin_tools import scan_osv
 
-    return scan_osv(package_name=package_name, version=version, ecosystem=ecosystem)
+    return _finalize_tool_output(
+        scan_osv(package_name=package_name, version=version, ecosystem=ecosystem)
+    )
 
 
 @mcp.tool(annotations={"readOnlyHint": True}, tags={"security"})
@@ -126,7 +211,7 @@ def security_intel_network(target: str) -> str:
     _validate_mcp_arg("target", target)
     from devops_cli.ai.tools.builtin_tools import check_threat_intel
 
-    return check_threat_intel(target=target)
+    return _finalize_tool_output(check_threat_intel(target=target))
 
 
 @mcp.tool(annotations={"readOnlyHint": True}, tags={"scan"})
@@ -137,7 +222,7 @@ def scan_uv_audit(directory: str = ".") -> str:
     from devops_cli.ai.tools.builtin_tools import scan_uv_audit as _native_uv_audit
 
     confine_tool_paths("scan_uv_audit", {"directory": directory})
-    return _native_uv_audit(directory=directory)
+    return _finalize_tool_output(_native_uv_audit(directory=directory))
 
 
 # ── FastMCP Dynamic System State Resources ─────────────────────────────────────

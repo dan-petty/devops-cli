@@ -17,6 +17,8 @@ before it. An empty file gives no line, and its text is empty.
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import tempfile
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -24,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
+from devops_cli.config.commands import BIN_NODE, BIN_OPENSPEC
 from devops_cli.config.defaults import DEFAULT_ROADMAP_REVIEW_OPENSPEC_WORKERS
 from devops_cli.core.process import run_subprocess
 from devops_cli.exceptions.roadmap import RoadmapReviewError
@@ -41,6 +44,41 @@ REQUIREMENT: Final = "^### Requirement:"
 _GIT_TIMEOUT_SECONDS: Final = 300.0
 # The exit code of `git grep` that finds no line.
 _NO_MATCH: Final = 1
+# Relative path of `@fission-ai/openspec`'s JSON converter beside `bin/openspec.js` (#10006).
+_CONVERTER_RELATIVE_PATH: Final = Path("dist") / "core" / "converters" / "json-converter.js"
+_BATCH_READER_SCRIPT: Final = """
+import path from 'path';
+import { existsSync, readFileSync } from 'fs';
+import { pathToFileURL } from 'url';
+const [converterPath, rootDir] = process.argv.slice(1);
+const { JsonConverter } = await import(pathToFileURL(converterPath).href);
+const converter = new JsonConverter();
+const names = JSON.parse(readFileSync(0, 'utf-8'));
+const shown = [];
+const unread = [];
+for (const name of names) {
+  const proposalPath = path.join(rootDir, 'openspec', 'changes', name, 'proposal.md');
+  if (!existsSync(proposalPath)) {
+    unread.push({ id: name, reason: `Change "${name}" has no proposal.md yet.` });
+    continue;
+  }
+  try {
+    const raw = await converter.convertChangeToJson(proposalPath);
+    const parsed = JSON.parse(raw);
+    shown.push({
+      id: name,
+      deltas: (parsed.deltas || []).map((delta) => ({
+        spec: delta.spec ?? null,
+        operation: delta.operation ?? null,
+        requirement: delta.requirement ? (delta.requirement.name ?? null) : null,
+      })),
+    });
+  } catch (error) {
+    unread.push({ id: name, reason: error?.message || String(error) });
+  }
+}
+process.stdout.write(JSON.stringify({ shown, unread }));
+""".strip()
 
 
 def archived_args(base: str, head: str) -> tuple[str, ...]:
@@ -204,11 +242,58 @@ def _show(tool: OpenSpecTool, change: str, root: Path) -> dict[str, Any] | str:
     return answer
 
 
+def _converter_module(tool: OpenSpecTool) -> Path | None:
+    """Return the `@fission-ai/openspec` `JsonConverter` module beside the PATH `openspec` binary,
+    or None when `node` or that module is absent (#10006)."""
+    if tool.program != BIN_OPENSPEC or not shutil.which(BIN_NODE):
+        return None
+    resolved = shutil.which(BIN_OPENSPEC)
+    if not resolved:
+        return None
+    pkg_root = Path(os.path.realpath(resolved)).parent.parent
+    converter = pkg_root / _CONVERTER_RELATIVE_PATH
+    return converter if converter.is_file() else None
+
+
+def _shown_batch(
+    tool: OpenSpecTool,
+    changes: Sequence[ArchivedChange],
+    root: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]] | None:
+    """Read all archived changes in one `node` process via `@fission-ai/openspec`'s `JsonConverter`,
+    or return None to fall back to per-change `openspec show` (#10006)."""
+    converter = _converter_module(tool)
+    if converter is None:
+        return None
+    done = run_subprocess(
+        [BIN_NODE, "--input-type=module", "-e", _BATCH_READER_SCRIPT, str(converter), str(root)],
+        input=json.dumps([change.name for change in changes]),
+        cwd=root,
+        env=tool.environment,
+        quiet=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+    )
+    if done.returncode != 0:
+        return None
+    try:
+        parsed = json.loads(done.stdout or "")
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    shown = parsed.get("shown")
+    unread = parsed.get("unread")
+    if not isinstance(shown, list) or not isinstance(unread, list):
+        return None
+    return shown, unread
+
+
 def _shown(
     changes: Sequence[ArchivedChange],
 ) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """The deltas of each change, read by `openspec show` in a temporary root, and each change
-    that the tool refused with its reason."""
+    """The deltas of each change, read in a temporary root by `@fission-ai/openspec`'s converter in
+    one `node` process (falling back to `openspec show`), and each change refused with its
+    reason."""
     from devops_cli.openspec.tool import isolated_openspec
 
     with tempfile.TemporaryDirectory(prefix="project-review-openspec-") as scratch:
@@ -220,11 +305,12 @@ def _shown(
                 target.write_text(text, encoding="utf-8")
         # The pinned `openspec` on PATH, never one that the reviewed clone commits: a program of
         # the clone could read the credentials of the review from its parent (#9966).
-        with (
-            isolated_openspec() as tool,
-            ThreadPoolExecutor(DEFAULT_ROADMAP_REVIEW_OPENSPEC_WORKERS) as pool,
-        ):
-            answers = list(pool.map(lambda change: _show(tool, change.name, root), changes))
+        with isolated_openspec() as tool:
+            batch = _shown_batch(tool, changes, root)
+            if batch is not None:
+                return batch
+            with ThreadPoolExecutor(DEFAULT_ROADMAP_REVIEW_OPENSPEC_WORKERS) as pool:
+                answers = list(pool.map(lambda change: _show(tool, change.name, root), changes))
     shown = [
         {"id": change.name, "deltas": _deltas(answer)}
         for change, answer in zip(changes, answers, strict=True)

@@ -269,6 +269,25 @@ def _collect_open_issue_decisions(
     return decisions
 
 
+def _collect_open_study_decisions(snapshot: ListingSnapshot) -> list[dict[str, JsonValue]]:
+    open_issues = {
+        issue.number
+        for issue in snapshot.issues
+        if not issue.pull_request and issue.state == "open"
+    }
+    return [
+        {
+            "kind": "devops-study",
+            "ref": f"#{issue_num}",
+            "title": study.topic,
+            "detail": f"{study.date}: {study.decision}",
+        }
+        for issue_num, studies in study_lines(snapshot).items()
+        if issue_num in open_issues
+        for study in studies
+    ]
+
+
 def _collect_owner_decisions(
     snapshot: ListingSnapshot,
     *,
@@ -277,16 +296,7 @@ def _collect_owner_decisions(
     tier_candidates: Sequence[Mapping[str, JsonValue]],
 ) -> list[dict[str, JsonValue]]:
     decisions = _collect_open_issue_decisions(snapshot, {row.item for row in effect_rows})
-    for issue_num, studies in study_lines(snapshot).items():
-        for study in studies:
-            decisions.append(
-                {
-                    "kind": "devops-study",
-                    "ref": f"#{issue_num}",
-                    "title": study.topic,
-                    "detail": f"{study.date}: {study.decision}",
-                }
-            )
+    decisions.extend(_collect_open_study_decisions(snapshot))
     for row in effect_rows:
         if row.verdict in {"worse", "associated worse", "check the measure"}:
             decisions.append(

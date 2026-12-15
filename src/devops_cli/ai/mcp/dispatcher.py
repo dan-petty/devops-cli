@@ -9,7 +9,11 @@ import threading
 import time
 from typing import Protocol
 
-from devops_cli.config.constants import CONST_DEVOPS_CLI_ENTRY_MODULE, CONST_MCP_CALL_ENV
+from devops_cli.config.constants import (
+    CONST_DEVOPS_CLI_ENTRY_MODULE,
+    CONST_MCP_CALL_ENV,
+    CONST_MCP_CHILD_COLUMNS,
+)
 from devops_cli.config.defaults import (
     DEFAULT_MCP_MAX_CONCURRENT_COMMANDS,
     DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
@@ -69,10 +73,10 @@ def devops_sub_args(cmd: list[str]) -> list[str]:
 
 
 def _combine_output_parts(*parts: str) -> str:
-    """Combine distinct non-empty output strings maintaining order."""
+    """Combine distinct non-empty output strings maintaining order, stripping trailing spaces."""
     combined: list[str] = []
     for part in parts:
-        cleaned = part.strip()
+        cleaned = "\n".join(line.rstrip() for line in part.splitlines()).strip()
         if cleaned and cleaned not in combined:
             combined.append(cleaned)
     return "\n".join(combined).strip()
@@ -207,7 +211,11 @@ class SubprocessDispatcher:
         return run_subprocess(
             _child_argv(sub_args),
             input="",
-            env={**(env or {}), CONST_MCP_CALL_ENV: "1"},
+            env={
+                **(env or {}),
+                CONST_MCP_CALL_ENV: "1",
+                "COLUMNS": str(CONST_MCP_CHILD_COLUMNS),
+            },
             timeout=timeout,
             isolate_env=False,
             local_read=True,

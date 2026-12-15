@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.363.2](https://github.com/dan-petty/devops-cli/compare/v0.363.1...v0.363.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **monitoring:** state the empty case of the remaining panels ([#10125](https://github.com/dan-petty/devops-cli/issues/10125)) ([a5afcc1](https://github.com/dan-petty/devops-cli/commit/a5afcc173c5429ea03a585c6fe6b9d2ca39bbb29))
+* **roadmap:** batch OpenSpec delta reads in one Node process ([#10121](https://github.com/dan-petty/devops-cli/issues/10121)) ([8565876](https://github.com/dan-petty/devops-cli/commit/8565876a4ef819497243fab504173433d169956e)), closes [#10006](https://github.com/dan-petty/devops-cli/issues/10006)
+* **roadmap:** exclude closed devops-study items from owner decisions ([#10126](https://github.com/dan-petty/devops-cli/issues/10126)) ([57e9dd6](https://github.com/dan-petty/devops-cli/commit/57e9dd6de828d367d27a6a04a90304d43bd29b17)), closes [#10124](https://github.com/dan-petty/devops-cli/issues/10124)
+
+## [0.363.1](https://github.com/dan-petty/devops-cli/compare/v0.363.0...v0.363.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **config:** refuse a row mode key from the override layer ([#10119](https://github.com/dan-petty/devops-cli/issues/10119)) ([a34f4eb](https://github.com/dan-petty/devops-cli/commit/a34f4eb9d0654e35434797c521e8c437d11c0e15)), closes [#9684](https://github.com/dan-petty/devops-cli/issues/9684)
+* **mcp:** give chat clients whole tables and whole JSON ([#10122](https://github.com/dan-petty/devops-cli/issues/10122)) ([d7da26a](https://github.com/dan-petty/devops-cli/commit/d7da26a72b7ad38bdadca3ca15fd542a2a1a7e5e))
+* **service:** log an error that ends the service poll loop ([#10120](https://github.com/dan-petty/devops-cli/issues/10120)) ([12f40a9](https://github.com/dan-petty/devops-cli/commit/12f40a97ae23a40d9ea2d854cd4dc98bc57e3c75))
+
 ## [0.363.0](https://github.com/dan-petty/devops-cli/compare/v0.362.0...v0.363.0) (2026-12-15)
 
 

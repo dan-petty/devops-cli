@@ -4,9 +4,9 @@
 
 See proposal.md - Why. Three paths of the refine job hold the rules that this change moves.
 
-- **The wait of an item that nothing changed for.** `_still_waiting` first asks `_early_step_wait`, which returns a settled wait from `_settled_step_wait` (`src/devops_cli/roadmap/refine/refine.py:3910-3921`, `refine.py:4264-4265`). A settled wait reads no comment and makes no model call: a body edit alone ends it. Every other wait goes to `_wait_state` (`refine.py:3936-3980`) and `_wait_still_on` (`refine.py:4377-4422`), which read the comments once, end the wait on a reply after `refine.read_at` (`_since_wait_start`, `refine.py:3827-3846`), and end a `person` or `blocked` wait that older rules set (`_set_by_older_rules`, `refine.py:3791`).
-- **The rules restart.** `_failed_wait_restarted` gives the step `failed` one new round when its `refine.rules` is absent or older than `CONST_ROADMAP_REFINE_RULES_SINCE` (`refine.py:3799-3804`). `_resolve_tries` reads it too (`refine.py:5018`). The constant is `2026-12-13T00:00:00Z` (`src/devops_cli/config/constants.py:4055`), and every round records it as `refine.rules` (`refine.py:7220`).
-- **The agent route.** `CannotBuild.agent_command` is a `str` with a placeholder check (`refine.py:498-517`). `_cannot_build_refined` formats one command into the comment (`refine.py:5284-5295`), `_cannot_build_marks` writes `refine.agent_command` and `refine.agent_latest_start` (`refine.py:7180-7200`), `_log_attempt` and `apply_refine` read the field for truth (`refine.py:7303`, `refine.py:7461`), and the review passes it as plan data (`src/devops_cli/roadmap/refine/refine_judge.py:242`). A record value is a JSON string of one flat key map (`encode_job_record`, `src/devops_cli/roadmap/stores/store.py:1307-1321`), so a list needs one text that the readers split.
+- **The wait of an item that nothing changed for.** `_still_waiting` first asks `_early_step_wait`, which returns a settled wait from `_settled_step_wait` (`src/devops_cli/roadmap/refine/refine.py:3910-3921`, `refine.py:4264-4265`). A settled wait reads no comment and makes no model call: a body edit alone ends it. Every other wait goes to `_wait_state` (`refine.py:3937-3981`) and `_wait_still_on` (`refine.py:4377-4422`), which read the comments once, end the wait on a reply after `refine.read_at` (`_since_wait_start`, `refine.py:3827-3846`), and end a `person` or `blocked` wait that older rules set (`_set_by_older_rules`, `refine.py:3791`).
+- **The rules restart.** `_failed_wait_restarted` gives the step `failed` one new round when its `refine.rules` is absent or older than `CONST_ROADMAP_REFINE_RULES_SINCE` (`refine.py:3799-3804`). `_resolve_tries` reads it too (`refine.py:5018`). The constant is `2026-12-13T00:00:00Z` (`src/devops_cli/config/constants.py:4057`), and every round records it as `refine.rules` (`refine.py:7220`).
+- **The agent route.** `CannotBuild.agent_command` is a `str` with a placeholder check (`refine.py:497-514`). `_cannot_build_refined` formats one command into the comment (`refine.py:5284-5295`), `_cannot_build_marks` writes `refine.agent_command` and `refine.agent_latest_start` (`refine.py:7180-7200`), `_log_attempt` and `apply_refine` read the field for truth (`refine.py:7303`, `refine.py:7461`), and the review passes it as plan data (`src/devops_cli/roadmap/refine/refine_judge.py:242`). A record value is a JSON string of one flat key map (`encode_job_record`, `src/devops_cli/roadmap/stores/store.py:1307-1321`), so a list needs one text that the readers split.
 
 Constraints: a settled wait reads no comment, because a round must not spend GitHub calls on each waiting item (`refine.py:4264-4265`); `inbox.py` already imports from `refine.py` (`src/devops_cli/roadmap/inbox.py:73`), so one helper can serve both; the JSON schema of the reply comes from the pydantic model, so a `max_length` on the field reaches the model.
 
@@ -42,11 +42,11 @@ Constraints: a settled wait reads no comment, because a round must not spend Git
 
 ### The wait text names both ends
 
-`refine_cannot_build_wait` (`src/devops_cli/lang/en/messages.py:3190-3192`) becomes "This item cannot be built as written. A body edit, or a reply by the owner, a member or a collaborator, makes refine try again." The round posts no new comment for a reply that ends the wait, because the next round writes its own comment.
+`refine_cannot_build_wait` (`src/devops_cli/lang/en/messages.py:3200-3202`) becomes "This item cannot be built as written. A body edit, or a reply by the owner, a member or a collaborator, makes refine try again." The round posts no new comment for a reply that ends the wait, because the next round writes its own comment.
 
 ### The reply holds an ordered list
 
-`CannotBuild.agent_command: list[str] = Field(default_factory=list, max_length=CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS)`, with a validator that strips each command, refuses an empty text and a placeholder, and keeps an empty list. The constant is 10 and lives in `src/devops_cli/config/constants.py` with its row in `tests/roadmap/test_roadmap_limit_classes.py`, because a limit of a roadmap job is a `CONST_ROADMAP_` name in `config/` (`CONTRIBUTING.md`, section 5, row "Constant").
+`CannotBuild.agent_command: list[str] = Field(default_factory=list, max_length=CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS)`, with a validator that strips each command, refuses an empty text, a placeholder and a command that holds a line break, and keeps an empty list. The line break check is needed because `agent_commands(record)` splits the stored value on the newline, so one command with a line break would read back as two commands. The constant is 10 and lives in `src/devops_cli/config/constants.py` with its row in `tests/roadmap/test_roadmap_limit_classes.py`, because a limit of a roadmap job is a `CONST_ROADMAP_` name in `config/` (`CONTRIBUTING.md`, section 5, row "Constant").
 
 - Rejected: keep `str` and join the commands with `&&`. The inbox and the record then show one opaque line, the steps are hidden from the agent that runs them, and a command that holds a quote breaks the join.
 - Rejected: a new key `refine.agent_commands` that holds a JSON array. It is a second key for one value, and the value is still a string in the record (`store.py:1307-1321`).
@@ -63,7 +63,7 @@ Constraints: a settled wait reads no comment, because a round must not spend Git
 
 ### The inbox line and the comment name each command
 
-The inbox subject and the clear text keep their `{command}` placeholders (`messages.py:4632`, `messages.py:4693-4696`). The item line passes each command in a code span, joined by the new message `inbox_agent_command_join` (`", then "`), so one line names the item and each command in order. The comment of the route becomes `refine_agent_commands_comment` with one numbered line for each command, in order.
+The class label `agent` (`messages.py:4590`) and the docstring of `_agent_lines` (`inbox.py:643`) say "one-command" and change to the wording of a list of commands. The inbox subject and the clear text keep their `{command}` placeholders (`messages.py:4642`, `messages.py:4703-4706`). The item line passes each command in a code span, joined by the new message `inbox_agent_command_join` (`", then "`), so one line names the item and each command in order. The comment of the route becomes `refine_agent_commands_comment` with one numbered line for each command, in order.
 
 - Rejected: one inbox line for each command of one item. The class lists one line for each item, and its count feeds `devops_cli_roadmap_inbox_items`.
 
@@ -75,13 +75,13 @@ The inbox subject and the clear text keep their `{command}` placeholders (`messa
 
 ### The rules version moves
 
-`CONST_ROADMAP_REFINE_RULES_SINCE` becomes `2026-12-15T00:00:00Z`, and `docs/roadmap/refine.md:34` states the same value, which `test_prompts_and_docs_match_agent_live_proof_rules` checks (`tests/roadmap/refine/test_roadmap_refine_person_wait.py:721-739`). Each `cannot_build` wait that an older round wrote gets one new round.
+`CONST_ROADMAP_REFINE_RULES_SINCE` becomes `2026-12-15T00:00:00Z`, and `docs/roadmap/refine.md:37` states the same value, which `test_prompts_and_docs_match_agent_live_proof_rules` checks (`tests/roadmap/refine/test_roadmap_refine_person_wait.py:721-739`). Each `cannot_build` wait that an older round wrote gets one new round.
 
 ## Risks / Trade-offs
 
 - [A `cannot_build` item with a moving comment thread costs one comment read in each round] -> The count check reads no comment while the count is the recorded one, as the date wait does (`refine.py:4226-4252`), and one trusted reply ends the wait for good.
 - [A model replies with one string where the list is asked, or with 11 commands] -> The JSON schema refuses it before the round writes anything, and the round is a job failure with the reply check, so no partial route is recorded.
-- [A record value with a newline breaks a reader that assumed one line] -> One function reads the value, and the inbox and the comment call it; `git grep -n "AGENT_COMMAND" -- src/devops_cli` finds each reader (4 lines: `refine.py:3930`, `refine.py:7185`, `refine.py:7200`, `inbox.py:682`).
+- [A record value with a newline breaks a reader that assumed one line] -> One function reads the value, and the inbox and the comment call it; `git grep -n "AGENT_COMMAND" -- src/devops_cli` finds 5 lines: the definition (`store.py:216`) and the 4 readers (`refine.py:3930`, `refine.py:7185`, `refine.py:7200`, `inbox.py:682`).
 - [The moved constant restarts waits that the new rules set only by their old comment time] -> The helper counts a missing version as older for these two steps only, and each restarted round records the new version, so the item gets one round.
 
 ## Migration Plan

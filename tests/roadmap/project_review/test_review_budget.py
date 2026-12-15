@@ -689,3 +689,90 @@ def test_self_improvement_mixed_links_owner_decisions_and_live_limits(
     )
     assert reviewed.self_improvement is not None
     assert len(reviewed.self_improvement.effects) == 5
+
+
+def test_owner_decisions_exclude_closed_devops_study_items(tmp_path: Path) -> None:
+    """`owner_decisions` includes `devops-study` rows only for open non-PR issues (#10124)."""
+    snapshot = ListingSnapshot(
+        schema_key=LISTING_SCHEMA_KEY,
+        repo="dan-petty/devops-cli",
+        full_at=T0 - timedelta(days=10),
+        watermark=T1,
+        issues=[
+            IssueRecord(
+                number=7101,
+                title="feat(roadmap): active study item",
+                url="https://example.com/issues/7101",
+                body=(
+                    '<!-- devops-study: {"v":1,"date":"2026-11-26",'
+                    '"topic":"open study","decision":"keep open option"} -->'
+                ),
+                state="open",
+                created_at=T0,
+                updated_at=T0,
+            ),
+            IssueRecord(
+                number=7102,
+                title="fix(roadmap): delivered study item",
+                url="https://example.com/issues/7102",
+                body=(
+                    '<!-- devops-study: {"v":1,"date":"2026-11-25",'
+                    '"topic":"closed study","decision":"already merged"} -->'
+                ),
+                state="closed",
+                created_at=T0 - timedelta(days=2),
+                closed_at=T0 + timedelta(days=1),
+                updated_at=T0 + timedelta(days=1),
+            ),
+            IssueRecord(
+                number=7103,
+                title="fix(roadmap): pull request with study marker",
+                url="https://example.com/pull/7103",
+                body=(
+                    '<!-- devops-study: {"v":1,"date":"2026-11-26",'
+                    '"topic":"pr study","decision":"ignore pull request"} -->'
+                ),
+                state="open",
+                pull_request=True,
+                created_at=T0,
+                updated_at=T0,
+            ),
+        ],
+    )
+    window = ReviewWindow(
+        kind=WindowKind.WEEK,
+        id="2026-W48",
+        base_sha="a" * 40,
+        head_sha="b" * 40,
+        start=T0,
+        end=T1,
+        previous_id="2026-W47",
+    )
+    settings = load_settings()
+
+    res = evaluate_self_improvement(
+        tmp_path,
+        "dan-petty/devops-cli",
+        window,
+        settings,
+        snapshot=snapshot,
+        commits=[],
+        tags=[],
+        loki_metrics_fn=lambda qs, _u, _a: [
+            PrometheusQueryResult(status="success", series=[]) for _ in qs
+        ],
+        prometheus_fn=lambda _u, _l, _e, _a: PrometheusQueryResult(status="success", series=[]),
+        result_lines_fn=lambda _u, _s, _e, _r, _j: [],
+        usage_records_fn=lambda _u, _s, _e: [],
+        live_config={},
+        now=T1,
+    )
+
+    assert res.owner_decisions == [
+        {
+            "kind": "devops-study",
+            "ref": "#7101",
+            "title": "open study",
+            "detail": "2026-11-26: keep open option",
+        }
+    ]

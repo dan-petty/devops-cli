@@ -94,7 +94,7 @@ def test_a_command_that_succeeds_returns_exit_code_zero_and_its_output(
             call.isolate_env,
         ) == (
             tuple([*_ENTRY_ARGV, "workspace", "-h"]),
-            {CONST_MCP_CALL_ENV: "1"},
+            {CONST_MCP_CALL_ENV: "1", "COLUMNS": "160"},
             DEFAULT_MCP_TOOL_SHORT_TIMEOUT_SECONDS,
             True,
             True,

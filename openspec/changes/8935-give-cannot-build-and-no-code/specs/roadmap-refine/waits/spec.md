@@ -7,6 +7,10 @@ A wait that holds `refine.next_step=person` and `refine.cannot_build=true` SHALL
 - **WHEN** an item holds `refine.next_step=person` and `refine.cannot_build=true` with the present `refine.rules`, and the owner replies after the comment of the round that recorded the wait
 - **THEN** the next round refines the item again and the round before it made no model call
 
+#### Scenario: The round records the count and then reads no comment
+- **WHEN** a round reads the comments of an item that holds a `cannot_build` wait of the present rules and finds no trusted reply, and the next round runs while the count of comments is the same
+- **THEN** the first round records that count in `refine.comments_seen`, and the next round reads no comment of the item
+
 #### Scenario: A reply by an unknown account or a bot
 - **WHEN** an unknown account and a bot reply to an item that holds a `cannot_build` wait, and no trusted person replies
 - **THEN** the round keeps the item waiting with the line that names the trusted reply and the body edit, and it makes no model call
@@ -38,7 +42,7 @@ A round that writes a proposal SHALL record `CONST_ROADMAP_REFINE_RULES_SINCE` a
 
 #### Scenario: A cannot_build wait with no version and with an older version
 - **WHEN** one item holds `refine.next_step=person`, `refine.cannot_build=true` and no `refine.rules`, a second item holds the same wait with a `refine.rules` older than the constant, a third item holds the same wait with the current version, and the body of each is unchanged
-- **THEN** the round refines the first two items and records the current version, and it leaves the third item waiting
+- **THEN** the round refines the first two items and records the current version in `refine.rules` of each, and it leaves the third item waiting
 
 ### Requirement: An agent route records an ordered command list
 A `cannot_build` reply that gives an ordered list of commands SHALL record the list in `refine.agent_command`, one command on each line in order, and SHALL record `refine.next_step=agent` without setting `refine.cannot_build`. The list SHALL hold at most `CONST_ROADMAP_REFINE_MAX_AGENT_COMMANDS` commands, and each command SHALL be one line of text.

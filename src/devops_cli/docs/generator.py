@@ -1039,7 +1039,9 @@ class DocGenerator:
             "5. **System Defaults**",
             "",
             "`setting_sources` in `src/devops_cli/config/settings.py` declares the order of items "
-            "2 to 5 one time, as pydantic-settings sources. A setting takes the value of the first "
+            "2 to 5 one time, as pydantic-settings sources. `DEVOPS_CLI_CONFIG_OVERRIDE` cannot "
+            "set a row mode, because the merge of a person in the product base sets a row mode "
+            "(ADR 0048). A setting takes the value of the first "
             "source that holds it, and only that value is checked against the type of the setting: "
             "a value that a variable replaces is not checked. A null in the project file is no "
             "value, so the value of the global file stays. A config file whose document is not a "

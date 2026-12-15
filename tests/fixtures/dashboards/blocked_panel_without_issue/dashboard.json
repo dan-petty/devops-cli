@@ -40,6 +40,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "noValue": "0",
           "color": {
             "mode": "fixed",
             "fixedColor": "text"

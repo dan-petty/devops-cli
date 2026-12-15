@@ -313,3 +313,64 @@ async def test_mcp_tool_stops_at_timeout_when_command_never_returns(
         "timed out after" in text,
         "devops config show" in text,
     ) == (True, True, True, True)
+
+
+async def test_generated_tool_child_gets_160_columns_and_strips_trailing_spaces(
+    process_fake: ProcessFake,
+) -> None:
+    """A generated tool passes `COLUMNS=160` so 120-column Rich tables keep whole column heads
+    and strips trailing spaces from every output line (#9766)."""
+    import io
+
+    from rich.console import Console
+    from rich.table import Table
+
+    from devops_cli.ai.mcp.dispatcher import install_mcp_dispatcher
+
+    seen_columns: list[str | None] = []
+
+    def _render_table(call: ProcessCall) -> subprocess.CompletedProcess[str]:
+        cols = (call.env or {}).get("COLUMNS")
+        seen_columns.append(cols)
+        width = int(cols) if cols else 80
+        buf = io.StringIO()
+        console = Console(file=buf, width=width, force_terminal=False, color_system=None)
+        table = Table(title="Cluster Workloads")
+        for heading in (
+            "Namespace",
+            "DeploymentName",
+            "ContainerImageTag",
+            "ReadinessStatus",
+            "MemoryRequestLimit",
+            "RestartCounter",
+        ):
+            table.add_column(heading, no_wrap=True)
+        table.add_row(
+            "devops",
+            "roadmap-service",
+            "v0.363.0-prod",
+            "Ready 1/1",
+            "1536Mi / 6Gi",
+            "0",
+        )
+        console.print(table)
+        return subprocess.CompletedProcess(call.argv, 0, stdout=buf.getvalue(), stderr="")
+
+    process_fake.answer(lambda _call: True, ProcessAnswer(side_effect=_render_table))
+    install_mcp_dispatcher(SubprocessDispatcher())
+
+    async with Client(mcp) as client:
+        res = await client.call_tool("config_show", {})
+
+    text = "\n".join(getattr(b, "text", "") for b in res.content)
+    assert seen_columns == ["160"]
+    for heading in (
+        "Namespace",
+        "DeploymentName",
+        "ContainerImageTag",
+        "ReadinessStatus",
+        "MemoryRequestLimit",
+        "RestartCounter",
+    ):
+        assert heading in text
+    assert all(line == line.rstrip() for line in text.splitlines())

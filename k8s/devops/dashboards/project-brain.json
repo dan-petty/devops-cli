@@ -57,7 +57,8 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -114,7 +115,8 @@
               }
             ]
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -171,7 +173,8 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -284,7 +287,8 @@
             "showPoints": "never",
             "axisLabel": "Runs and lag (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -338,7 +342,8 @@
             "showPoints": "never",
             "axisLabel": "Fallback share (%)"
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -405,7 +410,8 @@
             "showPoints": "never",
             "axisLabel": "Entries (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -527,7 +533,8 @@
             "showPoints": "never",
             "axisLabel": "Reads (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -581,7 +588,8 @@
             "showPoints": "never",
             "axisLabel": "Lookups (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -644,7 +652,8 @@
             "showPoints": "never",
             "axisLabel": "Share (%)"
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -698,7 +707,8 @@
             "showPoints": "never",
             "axisLabel": "First reads (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -765,7 +775,8 @@
             "showPoints": "never",
             "axisLabel": "Memory (bytes)"
           },
-          "unit": "bytes"
+          "unit": "bytes",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -828,7 +839,8 @@
             "showPoints": "never",
             "axisLabel": "Keys (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -882,7 +894,8 @@
             "showPoints": "never",
             "axisLabel": "Errors and evictions (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -958,7 +971,8 @@
             "showPoints": "never",
             "axisLabel": "Runs (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -1076,7 +1090,8 @@
             "showPoints": "never",
             "axisLabel": "Decisions (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -1143,7 +1158,8 @@
             "showPoints": "never",
             "axisLabel": "Checks (count)"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -1226,7 +1242,13 @@
         }
       ],
       "title": "Brain audit logs",
-      "type": "logs"
+      "type": "logs",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
+      }
     }
   ],
   "refresh": "1m",
