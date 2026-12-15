@@ -4,31 +4,47 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from devops_cli.config.settings import RoadmapIncidentTriggersConfig
+from devops_cli.exceptions.base import DevOpsCLIError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.k8s.logql import execute_loki_query, parse_logql_query
 from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.prometheus.client import PrometheusClient
 from devops_cli.prometheus.slo_specs import SloSpec, load_slo_specs
+from devops_cli.roadmap.incident import (
+    _silence_matches_alert,
+    fetch_alertmanager_silences,
+    silence_time_span,
+)
 from devops_cli.roadmap.project_review.catalog import namespaces_value, utc_text
 from devops_cli.roadmap.project_review.data import (
+    AlertSilenceFact,
+    CapacityFact,
+    FactStatus,
+    GoldenSignalFact,
     IncidentActionItem,
     IncidentImpact,
     IncidentSection,
     IncidentTimelineEntry,
     QueriedNumber,
     ReviewWindow,
+    SilenceReadFact,
     SloRow,
     SloStatus,
     SreReview,
 )
 from devops_cli.roadmap.project_review.git_read import Commit
+from devops_cli.roadmap.project_review.sre_signals import (
+    collect_capacity_facts,
+    collect_golden_signals,
+    evaluate_toil,
+)
 from devops_cli.roadmap.project_review.window import Tag, tags_in
 
 DEFAULT_SLOS_SUBPATH: Final = ("k8s", "devops", "monitoring", "slos")
@@ -226,10 +242,26 @@ def _build_slo_row(
     )
 
 
-def _trace_alert_series(
+def _merged_span_seconds(intervals: Sequence[tuple[float, float]]) -> float:
+    """Return total duration in seconds of the union of `[start, end]` intervals."""
+    valid = sorted((a, b) for a, b in intervals if b > a)
+    if not valid:
+        return 0.0
+    total = 0.0
+    cur_start, cur_end = valid[0]
+    for start, end in valid[1:]:
+        if start <= cur_end:
+            cur_end = max(cur_end, end)
+        else:
+            total += cur_end - cur_start
+            cur_start, cur_end = start, end
+    return total + (cur_end - cur_start)
+
+
+def _trace_alert_runs(
     series: PrometheusSeries,
-) -> tuple[float, list[IncidentTimelineEntry]]:
-    """Return `(max_firing_seconds, timeline_entries)` for one alert matrix series."""
+) -> tuple[list[tuple[float, float]], list[IncidentTimelineEntry]]:
+    """Return `(firing_runs, timeline_entries)` for one alert matrix series."""
     alertname = series.labels.get("alertname", "alert")
     severity = series.labels.get("severity", "")
     timestamps = [ts for ts, _ in series.values]
@@ -237,9 +269,9 @@ def _trace_alert_series(
     pad_step = 300.0 if inferred_step <= 300.0 else 0.0
 
     timeline: list[IncidentTimelineEntry] = []
+    runs: list[tuple[float, float]] = []
     firing_start: float | None = None
     last_firing: float | None = None
-    max_run_seconds = 0.0
     was_firing = False
 
     for ts, raw in series.values:
@@ -257,7 +289,7 @@ def _trace_alert_series(
         elif firing and firing_start is not None:
             last_firing = ts
         elif not firing and was_firing and firing_start is not None and last_firing is not None:
-            max_run_seconds = max(max_run_seconds, (last_firing - firing_start) + pad_step)
+            runs.append((firing_start, last_firing + pad_step))
             timeline.append(
                 IncidentTimelineEntry(
                     time_utc=utc_text(datetime.fromtimestamp(ts, UTC)),
@@ -270,18 +302,56 @@ def _trace_alert_series(
         was_firing = firing
 
     if was_firing and firing_start is not None and last_firing is not None:
-        max_run_seconds = max(max_run_seconds, (last_firing - firing_start) + pad_step)
+        runs.append((firing_start, last_firing + pad_step))
 
+    return runs, timeline
+
+
+def _trace_alert_series(
+    series: PrometheusSeries,
+) -> tuple[float, list[IncidentTimelineEntry]]:
+    """Return `(max_firing_seconds, timeline_entries)` for one alert matrix series."""
+    runs, timeline = _trace_alert_runs(series)
+    max_run_seconds = max((end - start for start, end in runs), default=0.0)
     return max_run_seconds, timeline
 
 
-def _evaluate_alert_series(
+def _uncovered_run_seconds(
+    run: tuple[float, float],
+    labels: Mapping[str, str],
+    silences: Sequence[Mapping[str, Any]],
+) -> tuple[float, list[str]]:
+    """Return `(uncovered_seconds, matching_silence_ids)` for one firing run against silences (#7350)."""
+    run_start, run_end = run
+    covered: list[tuple[float, float]] = []
+    matched_ids: list[str] = []
+    for silence in silences:
+        if not _silence_matches_alert(silence, labels, allow_expired=True):
+            continue
+        span = silence_time_span(silence)
+        if span is None:
+            continue
+        s_start, s_end = span[0].timestamp(), span[1].timestamp()
+        ov_start, ov_end = max(run_start, s_start), min(run_end, s_end)
+        if ov_end <= ov_start:
+            continue
+        covered.append((ov_start, ov_end))
+        sid = str(silence.get("id") or "")
+        if sid and sid not in matched_ids:
+            matched_ids.append(sid)
+    uncovered = max(0.0, (run_end - run_start) - _merged_span_seconds(covered))
+    return uncovered, matched_ids
+
+
+def _evaluate_alert_series_with_silences(
     alerts_result: PrometheusQueryResult,
     critical_minutes_threshold: float,
-) -> tuple[list[str], list[IncidentTimelineEntry]]:
-    """Detect critical / NodeNotReady firing durations and emit UTC alert state changes."""
+    silences: Sequence[Mapping[str, Any]] = (),
+) -> tuple[list[str], list[IncidentTimelineEntry], list[AlertSilenceFact]]:
+    """Detect critical / NodeNotReady firing durations subtracting matching silences (#7350)."""
     triggered_alerts: list[str] = []
     timeline: list[IncidentTimelineEntry] = []
+    alert_facts: list[AlertSilenceFact] = []
     required_seconds = critical_minutes_threshold * _SECONDS_PER_MINUTE
 
     for series in alerts_result.series:
@@ -292,15 +362,69 @@ def _evaluate_alert_series(
             continue
         severity = series.labels.get("severity", "")
         is_critical = severity == "critical" or alertname == "NodeNotReady"
-        max_run_seconds, events = _trace_alert_series(series)
-        timeline.extend(events)
-        if is_critical and max_run_seconds >= required_seconds:
-            minutes = round(max_run_seconds / _SECONDS_PER_MINUTE)
+        runs, events = _trace_alert_runs(series)
+        max_run_seconds = 0.0
+        max_uncovered_seconds = 0.0
+        matched_ids: list[str] = []
+        for run in runs:
+            max_run_seconds = max(max_run_seconds, run[1] - run[0])
+            uncovered, run_ids = _uncovered_run_seconds(run, series.labels, silences)
+            max_uncovered_seconds = max(max_uncovered_seconds, uncovered)
+            for sid in run_ids:
+                if sid not in matched_ids:
+                    matched_ids.append(sid)
+        triggered = is_critical and max_uncovered_seconds >= required_seconds
+        if max_uncovered_seconds > 0.0 or not matched_ids:
+            timeline.extend(events)
+        if triggered:
+            minutes = round(max_uncovered_seconds / _SECONDS_PER_MINUTE)
             triggered_alerts.append(
                 f"Alert {alertname} fired for {minutes} min (>= {critical_minutes_threshold:g} min)"
             )
+        if runs:
+            alert_facts.append(
+                AlertSilenceFact(
+                    alertname=alertname,
+                    severity=severity,
+                    firing_minutes=round(max_run_seconds / _SECONDS_PER_MINUTE, 2),
+                    uncovered_minutes=round(max_uncovered_seconds / _SECONDS_PER_MINUTE, 2),
+                    silence_ids=matched_ids,
+                    triggered=triggered,
+                )
+            )
 
+    return triggered_alerts, timeline, alert_facts
+
+
+def _evaluate_alert_series(
+    alerts_result: PrometheusQueryResult,
+    critical_minutes_threshold: float,
+    silences: Sequence[Mapping[str, Any]] = (),
+) -> tuple[list[str], list[IncidentTimelineEntry]]:
+    """Detect critical / NodeNotReady firing durations and emit UTC alert state changes."""
+    triggered_alerts, timeline, _ = _evaluate_alert_series_with_silences(
+        alerts_result, critical_minutes_threshold, silences
+    )
     return triggered_alerts, timeline
+
+
+def _read_alertmanager_silences(
+    alertmanager_url: str | None,
+) -> tuple[list[dict[str, Any]], SilenceReadFact]:
+    """Read Alertmanager silences (`GET /api/v2/silences`) or report why they were skipped (#7350)."""
+    if not alertmanager_url:
+        return [], SilenceReadFact(
+            status=FactStatus.SKIPPED,
+            reason="roadmap.incident.alertmanager_url is not set.",
+        )
+    try:
+        silences = fetch_alertmanager_silences(alertmanager_url)
+    except DevOpsCLIError as exc:
+        return [], SilenceReadFact(
+            status=FactStatus.ERROR,
+            reason=str(exc).splitlines()[0] if str(exc) else type(exc).__name__,
+        )
+    return silences, SilenceReadFact(status=FactStatus.OK, count=len(silences))
 
 
 def _is_revert_commit(commit: Commit) -> bool:
@@ -478,8 +602,17 @@ def _collect_prometheus_sre(
     span: str,
     window: ReviewWindow,
     triggers: RoadmapIncidentTriggersConfig,
-) -> tuple[list[SloRow], QueriedNumber | None, list[str], list[IncidentTimelineEntry]]:
-    """Query Prometheus for Sloth SLOs, 7-day stage SLI, and firing `ALERTS` series."""
+    silences: Sequence[Mapping[str, Any]] = (),
+) -> tuple[
+    list[SloRow],
+    QueriedNumber | None,
+    list[GoldenSignalFact],
+    list[CapacityFact],
+    list[str],
+    list[IncidentTimelineEntry],
+    list[AlertSilenceFact],
+]:
+    """Query Prometheus for Sloth SLOs, 7-day stage SLI, golden signals, capacity, and firing `ALERTS` series."""
     slo_rows: list[SloRow] = []
     fired_reasons: list[str] = []
     start_utc, end_utc = utc_text(window.start), utc_text(window.end)
@@ -512,15 +645,18 @@ def _collect_prometheus_sre(
                     f"{stage_row.slo} used {stage_row.budget_used.value * 100.0:.1f}% of error budget"
                 )
 
+        golden_signals = collect_golden_signals(client, repo=repo, span=span, window=window)
+        capacity = collect_capacity_facts(client, span=span, window=window)
+
         alerts_res = PrometheusQueryResult.from_range_response(
             client.query_range(_ALERTS_QUERY, start=start_utc, end=end_utc, step=_FIVE_MINUTES)
         )
-        alert_triggers, alert_events = _evaluate_alert_series(
-            alerts_res, triggers.critical_alert_minutes
+        alert_triggers, alert_events, alert_facts = _evaluate_alert_series_with_silences(
+            alerts_res, triggers.critical_alert_minutes, silences
         )
         fired_reasons.extend(alert_triggers)
 
-    return slo_rows, stage_sli, fired_reasons, alert_events
+    return slo_rows, stage_sli, golden_signals, capacity, fired_reasons, alert_events, alert_facts
 
 
 def _build_incident_section(
@@ -618,14 +754,22 @@ def evaluate_sre(
     window: ReviewWindow,
     prometheus_url: str | None = None,
     loki_url: str | None = None,
+    alertmanager_url: str | None = None,
     namespaces: Sequence[str] = (),
     slo_dir: Path | None = None,
     triggers: RoadmapIncidentTriggersConfig | None = None,
     commits: Sequence[Commit] = (),
     tags: Sequence[Tag] = (),
+    toil_minutes: float | None = None,
+    inbox_waiting_count: int | None = None,
+    inbox_missing_reason: str = "",
+    listing_items: Sequence[Mapping[str, Any]] | None = None,
+    listing_missing_reason: str = "",
+    retry_comment_times: Sequence[datetime] | None = None,
+    retry_missing_reason: str = "",
     now: datetime | None = None,
 ) -> SreReview:
-    """Compute Sloth SLO rows, stage SLI, incident triggers, and T10 postmortem section."""
+    """Compute Sloth SLO rows, stage SLI, golden signals, capacity, toil, silence-aware alert triggers, and T10 postmortem section."""
     del now
     active_triggers = triggers or RoadmapIncidentTriggersConfig()
     specs_path = slo_dir if slo_dir is not None else checkout.joinpath(*DEFAULT_SLOS_SUBPATH)
@@ -633,18 +777,43 @@ def evaluate_sre(
 
     slo_rows: list[SloRow] = []
     stage_sli: QueriedNumber | None = None
+    golden_signals: list[GoldenSignalFact] = []
+    capacity: list[CapacityFact] = []
     fired_reasons: list[str] = []
     timeline: list[IncidentTimelineEntry] = []
+    alert_facts: list[AlertSilenceFact] = []
+    silences_fact: SilenceReadFact | None = None
 
     if prometheus_url:
-        slo_rows, stage_sli, fired_reasons, timeline = _collect_prometheus_sre(
+        raw_silences, silences_fact = _read_alertmanager_silences(alertmanager_url)
+        (
+            slo_rows,
+            stage_sli,
+            golden_signals,
+            capacity,
+            fired_reasons,
+            timeline,
+            alert_facts,
+        ) = _collect_prometheus_sre(
             prometheus_url=prometheus_url,
             specs=specs,
             repo=repo,
             span=_window_span(window),
             window=window,
             triggers=active_triggers,
+            silences=raw_silences,
         )
+
+    toil = evaluate_toil(
+        window=window,
+        toil_minutes=toil_minutes,
+        inbox_waiting_count=inbox_waiting_count,
+        inbox_missing_reason=inbox_missing_reason,
+        listing_items=listing_items,
+        listing_missing_reason=listing_missing_reason,
+        retry_comment_times=retry_comment_times,
+        retry_missing_reason=retry_missing_reason,
+    )
 
     revert_commits = [commit for commit in commits if _is_revert_commit(commit)]
     if active_triggers.revert_on_main:
@@ -667,4 +836,13 @@ def evaluate_sre(
         if fired_reasons
         else None
     )
-    return SreReview(slos=slo_rows, stage_sli=stage_sli, incident=incident)
+    return SreReview(
+        slos=slo_rows,
+        stage_sli=stage_sli,
+        golden_signals=golden_signals,
+        capacity=capacity,
+        toil=toil,
+        silences=silences_fact,
+        alerts=alert_facts,
+        incident=incident,
+    )

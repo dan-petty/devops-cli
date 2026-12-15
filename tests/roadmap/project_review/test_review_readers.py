@@ -942,3 +942,55 @@ def test_study_lines_reads_listing_snapshot_with_zero_github_requests(
 
     assert study_lines(snapshot) == {10: (first_study,)}
     assert web.sent == []
+
+
+def test_read_listing_computes_pending_person_count_and_excludes_body(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """`read_listing` computes integer `pending_person_count` from `record.body` and leaves
+    `body` out of every serialized listing item (#7350)."""
+    from devops_cli.github.session import get_github_session
+    from devops_cli.roadmap.post_merge_step import POST_MERGE_PERSON_CRITERION
+
+    body_two = (
+        f"## Criteria\n- {POST_MERGE_PERSON_CRITERION}: rotate key.\n"
+        f"- {POST_MERGE_PERSON_CRITERION}: set toil_minutes.\n"
+    )
+    snapshot = ListingSnapshot(
+        repo=REPO,
+        schema_key=LISTING_SCHEMA_KEY,
+        full_at=WATERMARK - timedelta(hours=1),
+        watermark=WATERMARK,
+        issues=(
+            IssueRecord(
+                number=20,
+                title="With hand steps",
+                url=f"https://github.com/{REPO}/issues/20",
+                body=body_two,
+            ),
+            IssueRecord(
+                number=21,
+                title="No hand steps",
+                url=f"https://github.com/{REPO}/issues/21",
+                body="Regular issue body.",
+            ),
+        ),
+    )
+    intake = FileSnapshotStore(tmp_path / "intake")
+    review = FileSnapshotStore(tmp_path / "review")
+    intake.save(snapshot)
+    github_api.route(
+        "GET",
+        f"/repos/{REPO}/issues?state=all&sort=updated&direction=desc&since=2026-11-11T14:28:04Z&per_page=100",
+        github_json([]),
+    )
+
+    records = read_listing(
+        get_github_session(), REPO, intake, Reads(), start=START, review_snapshots=review, now=END
+    )
+
+    by_num = {record["number"]: record for record in records}
+    assert by_num[20]["pending_person_count"] == 2
+    assert by_num[21]["pending_person_count"] == 0
+    assert "body" not in by_num[20]
+    assert "body" not in by_num[21]

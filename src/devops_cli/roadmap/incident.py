@@ -254,15 +254,43 @@ def _matcher_matches(matcher: Mapping[str, Any], labels: Mapping[str, Any]) -> b
     return matched if is_equal else not matched
 
 
-def _silence_matches_alert(silence: Mapping[str, Any], labels: Mapping[str, Any]) -> bool:
-    """Report whether an active Alertmanager silence matches `labels`."""
+def _silence_matches_alert(
+    silence: Mapping[str, Any],
+    labels: Mapping[str, Any],
+    *,
+    at: datetime | None = None,
+    allow_expired: bool = False,
+) -> bool:
+    """Report whether an Alertmanager silence matches `labels` (and covers `at` when given).
+
+    When `allow_expired` is False (live incident checks), only `active` silences match.
+    When `allow_expired` is True (historical project review windows, #7350), `active` and
+    `expired` silences match when their `[startsAt, endsAt]` span covers `at`.
+    """
     status = silence.get("status")
-    if isinstance(status, Mapping) and str(status.get("state", "active")) != "active":
-        return False
+    if isinstance(status, Mapping):
+        state = str(status.get("state", "active"))
+        allowed = ("active", "expired") if allow_expired else ("active",)
+        if state not in allowed:
+            return False
+    if at is not None:
+        starts = _parse_iso_datetime(str(silence.get("startsAt") or ""))
+        ends = _parse_iso_datetime(str(silence.get("endsAt") or ""))
+        if starts is None or ends is None or not (starts <= at <= ends):
+            return False
     matchers = silence.get("matchers")
     if not isinstance(matchers, Sequence) or not matchers:
         return False
     return all(_matcher_matches(m, labels) for m in matchers if isinstance(m, Mapping))
+
+
+def silence_time_span(silence: Mapping[str, Any]) -> tuple[datetime, datetime] | None:
+    """Return `(startsAt, endsAt)` in UTC for an Alertmanager silence, or None if invalid (#7350)."""
+    starts = _parse_iso_datetime(str(silence.get("startsAt") or ""))
+    ends = _parse_iso_datetime(str(silence.get("endsAt") or ""))
+    if starts is None or ends is None or ends <= starts:
+        return None
+    return starts, ends
 
 
 def is_alert_silenced(alert: Mapping[str, Any], silences: Sequence[Mapping[str, Any]]) -> bool:
@@ -277,6 +305,22 @@ def is_alert_silenced(alert: Mapping[str, Any], silences: Sequence[Mapping[str, 
     return any(_silence_matches_alert(s, labels) for s in silences)
 
 
+def fetch_alertmanager_silences(
+    base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
+) -> list[dict[str, Any]]:
+    """Read Alertmanager silences (`GET /api/v2/silences`) in all states (#7350)."""
+    clean_base = base_url.rstrip("/")
+    with http_client(level=EgressLevel.PRIVATE, timeout=timeout) as client:
+        silences_resp = client.get(f"{clean_base}/api/v2/silences")
+        silences_resp.raise_for_status()
+    raw_silences = silences_resp.json()
+    return (
+        [item for item in raw_silences if isinstance(item, dict)]
+        if isinstance(raw_silences, list)
+        else []
+    )
+
+
 def fetch_alertmanager_state(
     base_url: str, *, timeout: float = DEFAULT_HTTP_TIMEOUT_SECONDS
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -288,20 +332,13 @@ def fetch_alertmanager_state(
             params={"active": "true", "silenced": "false", "inhibited": "false"},
         )
         alerts_resp.raise_for_status()
-        silences_resp = client.get(f"{clean_base}/api/v2/silences")
-        silences_resp.raise_for_status()
     raw_alerts = alerts_resp.json()
-    raw_silences = silences_resp.json()
     alerts = (
         [item for item in raw_alerts if isinstance(item, dict)]
         if isinstance(raw_alerts, list)
         else []
     )
-    silences = (
-        [item for item in raw_silences if isinstance(item, dict)]
-        if isinstance(raw_silences, list)
-        else []
-    )
+    silences = fetch_alertmanager_silences(base_url, timeout=timeout)
     return alerts, silences
 
 

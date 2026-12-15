@@ -228,14 +228,180 @@ class IncidentSection(BaseModel):
     )
 
 
+GoldenSignalName = Literal["latency", "traffic", "errors", "saturation"]
+ToilCategoryKey = Literal["waiting_items", "hand_steps", "retry_commands", "other"]
+
+
+class LatencyPercentiles(BaseModel):
+    """Latency percentiles with DESIGN C9 sample-size guards (`n < 100` omits p99, `n < 20` omits p95) (#7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    n: int = Field(description="Number of successful latency samples in the window.")
+    p50: QueriedNumber | None = Field(default=None, description="50th percentile latency (s).")
+    p95: QueriedNumber | None = Field(
+        default=None, description="95th percentile latency (s), omitted when n < 20."
+    )
+    p95_reason: str = Field(default="", description="Reason when p95 is omitted.")
+    p99: QueriedNumber | None = Field(
+        default=None, description="99th percentile latency (s), omitted when n < 100."
+    )
+    p99_reason: str = Field(default="", description="Reason when p99 is omitted.")
+
+
+class GoldenSignalFact(BaseModel):
+    """One golden-signal fact of the Service in DESIGN C12(d) order (#7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    signal: GoldenSignalName = Field(
+        description="Signal name: latency, traffic, errors, or saturation."
+    )
+    unit: str = Field(description="DESIGN C4/C12(d) unit: s, reqps, or percentunit.")
+    source: str = Field(default="prometheus", description="Data source name.")
+    query: str = Field(description="PromQL query naming {repo} and the review window.")
+    value: float | None = Field(default=None, description="Scalar value (p50 for latency).")
+    latency: LatencyPercentiles | None = Field(
+        default=None, description="p50/p95/p99 breakdown when signal is latency."
+    )
+    reason: str = Field(default="", description="Reason when value is unavailable.")
+
+
+class CapacityFact(BaseModel):
+    """One Service capacity fact with use, request, limit lines and text headroom (DESIGN C12 f, #7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    resource: Literal["memory", "cpu"] = Field(description="Resource name: memory or cpu.")
+    unit: str = Field(description="DESIGN C4 unit: bytes or short.")
+    source: str = Field(default="prometheus", description="Data source name.")
+    use: QueriedNumber | None = Field(default=None, description="Resource use over the window.")
+    request: QueriedNumber | None = Field(default=None, description="Sum of container requests.")
+    limit: QueriedNumber | None = Field(default=None, description="Sum of container limits.")
+    headroom: str = Field(description="Human-readable headroom summary text.")
+
+
+class ToilCategoryCount(BaseModel):
+    """One weekly toil category count with explicit source and missing reason (never 0 when missing, #7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    category: ToilCategoryKey = Field(description="Toil category key.")
+    label: str = Field(description="Display label (`Other` for other).")
+    source: str = Field(description="Source that supplies this count.")
+    count: int | None = Field(default=None, description="Observed count, or null when missing.")
+    hours: float | None = Field(
+        default=None, description="Estimated hours (`count * toil_minutes / 60`), or null."
+    )
+    reason: str = Field(default="", description="Reason when count or hours is missing.")
+
+
+class ToilWeek(BaseModel):
+    """One weekly stacked column of toil counts and estimated hours from zero (DESIGN C12 e, #7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    week: str = Field(description="ISO week label (`YYYY-Www`).")
+    start_utc: str = Field(description="Week slice start (UTC).")
+    end_utc: str = Field(description="Week slice end (UTC).")
+    baseline: float = Field(
+        default=0.0, description="Zero baseline for stacked columns (DESIGN C5/C12 e)."
+    )
+    categories: list[ToilCategoryCount] = Field(
+        default_factory=list,
+        description="Three tracked categories plus Other, in fixed order.",
+    )
+    total_hours: float | None = Field(
+        default=None, description="Labeled sum of estimated category hours, or null when unset."
+    )
+    total_label: str = Field(default="", description="Formatted total label for the column.")
+    estimate_label: str = Field(
+        default="Estimate", description="Explicit projection/estimate label (DESIGN C12)."
+    )
+    hours_reason: str = Field(default="", description="Reason when hours cannot be computed.")
+
+
+class ToilReview(BaseModel):
+    """Weekly toil counts and estimated hours over the review window (#7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: str = Field(
+        default="github_and_inbox",
+        description="Combined sources: devops roadmap inbox, listing pending_person_count, and trusted implement: retry comments.",
+    )
+    toil_minutes: float | None = Field(
+        default=None, description="Configured `roadmap.project_review.toil_minutes`, or null."
+    )
+    hours_reason: str = Field(
+        default="", description="Reason when `roadmap.project_review.toil_minutes` is unset."
+    )
+    estimate_label: str = Field(
+        default="Estimate", description="Projection/estimate label for toil hours."
+    )
+    weeks: list[ToilWeek] = Field(default_factory=list, description="Weekly toil columns.")
+
+
+class AlertSilenceFact(BaseModel):
+    """One alert series evaluated against Alertmanager silences (#7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    alertname: str = Field(description="Alert name.")
+    severity: str = Field(default="", description="Alert severity label.")
+    firing_minutes: float = Field(description="Longest contiguous firing run in minutes.")
+    uncovered_minutes: float = Field(
+        description="Minutes of that run not covered by matching silences."
+    )
+    silence_ids: list[str] = Field(
+        default_factory=list, description="IDs of matching Alertmanager silences."
+    )
+    triggered: bool = Field(description="Whether uncovered firing minutes met the trigger.")
+    source: str = Field(
+        default="prometheus_and_alertmanager", description="Source of alert evaluation."
+    )
+
+
+class SilenceReadFact(BaseModel):
+    """Status and source of the Alertmanager silence read (`GET /api/v2/silences`) (#7350)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    status: FactStatus = Field(description="`ok`, `skipped`, or `error`.")
+    source: str = Field(default="alertmanager", description="Data source name.")
+    query: str = Field(
+        default="GET /api/v2/silences", description="Endpoint path with no host name."
+    )
+    count: int | None = Field(default=None, description="Number of silences returned, or null.")
+    reason: str = Field(default="", description="Reason when status is skipped or error.")
+
+
 class SreReview(BaseModel):
-    """Structured SLO table, 7-day stage SLI, and optional incident section (#4714)."""
+    """Structured SLO table, 7-day stage SLI, golden signals, capacity, toil, silences, and optional incident section (#4714, #7350)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     slos: list[SloRow] = Field(default_factory=list, description="Evaluated SLO table rows.")
     stage_sli: QueriedNumber | None = Field(
         default=None, description="Stage SLI over the review window."
+    )
+    golden_signals: list[GoldenSignalFact] = Field(
+        default_factory=list,
+        description="Service golden signals in DESIGN C12(d) order: latency, traffic, errors, saturation.",
+    )
+    capacity: list[CapacityFact] = Field(
+        default_factory=list,
+        description="Service capacity facts (use, request, limit, headroom) for memory and cpu.",
+    )
+    toil: ToilReview | None = Field(
+        default=None, description="Weekly toil counts and estimated hours (DESIGN C12 e)."
+    )
+    silences: SilenceReadFact | None = Field(
+        default=None, description="Alertmanager silence read status and source."
+    )
+    alerts: list[AlertSilenceFact] = Field(
+        default_factory=list,
+        description="Evaluated alert runs with matching silence IDs and uncovered minutes.",
     )
     incident: IncidentSection | None = Field(
         default=None, description="Incident section when at least one trigger fires."

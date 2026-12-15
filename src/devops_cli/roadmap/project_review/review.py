@@ -137,16 +137,26 @@ def run_review(
         window=window,
         prometheus_url=settings.prometheus.url,
         loki_url=settings.loki.url,
+        alertmanager_url=settings.roadmap.incident.alertmanager_url,
         namespaces=settings.roadmap.project_review.namespaces,
         triggers=settings.roadmap.project_review.incident_triggers,
         commits=found_commits,
         tags=tags,
+        toil_minutes=settings.roadmap.project_review.toil_minutes,
         now=moment,
     )
     sre: SreReview | None = (
         sre_eval
         if sre_eval is not None
-        and (sre_eval.slos or sre_eval.stage_sli is not None or sre_eval.incident is not None)
+        and (
+            sre_eval.slos
+            or sre_eval.stage_sli is not None
+            or sre_eval.golden_signals
+            or sre_eval.capacity
+            or sre_eval.toil is not None
+            or sre_eval.silences is not None
+            or sre_eval.incident is not None
+        )
         else None
     )
     has_self_improvement = any(sec.id == "self_improvement" for sec in active_catalog.sections)

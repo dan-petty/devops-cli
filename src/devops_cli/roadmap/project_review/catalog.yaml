@@ -578,6 +578,137 @@ facts:
     base: 'devops_cli_service_implement_jobs_total{repo="{repo}"}'
     unit: jobs
     definition: The failed implement Jobs of the repository, from the Job counter.
+  - id: prometheus.service_golden_latency
+    reader: prometheus
+    section: service
+    query: >-
+      histogram_quantile(0.5, sum by (le) (rate(devops_cli_roadmap_row_seconds_bucket{
+      job="roadmap-service", container="service", repo="{repo}", result="success"}[{range}])))
+    shape: scalar
+    base: 'devops_cli_roadmap_row_seconds_bucket{job="roadmap-service", container="service", repo="{repo}", result="success"}'
+    unit: s
+    definition: >-
+      Golden signal (latency, DESIGN C12 d): p50 duration of successful Service row runs over the
+      review window in seconds.
+  - id: prometheus.service_golden_traffic
+    reader: prometheus
+    section: service
+    query: >-
+      sum(rate(devops_cli_service_jobs_total{job="roadmap-service", container="service",
+      repo="{repo}", result=~"success|error"}[{range}]))
+    shape: scalar
+    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    unit: reqps
+    definition: >-
+      Golden signal (traffic, DESIGN C12 d): valid Service row runs per second over the review
+      window.
+  - id: prometheus.service_golden_errors
+    reader: prometheus
+    section: service
+    query: >-
+      (sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
+      repo="{repo}", result="error"}[{range}])) or sum(increase(devops_cli_service_jobs_total{
+      job="roadmap-service", container="service", repo="{repo}",
+      result=~"success|error"}[{range}])) * 0) / sum(increase(devops_cli_service_jobs_total{
+      job="roadmap-service", container="service", repo="{repo}",
+      result=~"success|error"}[{range}]))
+    shape: scalar
+    base: 'devops_cli_service_jobs_total{job="roadmap-service", container="service", repo="{repo}"}'
+    unit: percentunit
+    definition: >-
+      Golden signal (errors, DESIGN C12 d): share of valid Service row runs that ended with an
+      error over the review window.
+  - id: prometheus.service_golden_saturation
+    reader: prometheus
+    section: service
+    query: >-
+      max(sum by (pod, container) (max_over_time(container_memory_working_set_bytes{
+      namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}])) /
+      sum by (pod, container) (kube_pod_container_resource_limits{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})) and on ()
+      (sum(increase(devops_cli_service_jobs_total{job="roadmap-service", container="service",
+      repo="{repo}"}[{range}])) >= 0)
+    shape: scalar
+    base: 'container_memory_working_set_bytes{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    unit: percentunit
+    definition: >-
+      Golden signal (saturation, DESIGN C12 d): highest ratio of Service container memory working
+      set to memory limit over the review window.
+  - id: prometheus.service_capacity_memory_use
+    reader: prometheus
+    section: service
+    query: >-
+      sum(max_over_time(container_memory_working_set_bytes{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}]))
+    shape: scalar
+    base: 'container_memory_working_set_bytes{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    unit: bytes
+    definition: Peak Service container memory working set over the review window (DESIGN C12 f).
+  - id: prometheus.service_capacity_memory_request
+    reader: prometheus
+    section: service
+    query: >-
+      sum(kube_pod_container_resource_requests{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})
+    shape: scalar
+    base: 'kube_pod_container_resource_requests{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
+    unit: bytes
+    definition: Sum of Service container memory requests at the window end (DESIGN C12 f).
+  - id: prometheus.service_capacity_memory_limit
+    reader: prometheus
+    section: service
+    query: >-
+      sum(kube_pod_container_resource_limits{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"})
+    shape: scalar
+    base: 'kube_pod_container_resource_limits{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="memory"}'
+    unit: bytes
+    definition: Sum of Service container memory limits at the window end (DESIGN C12 f).
+  - id: prometheus.service_capacity_cpu_use
+    reader: prometheus
+    section: service
+    query: >-
+      sum(rate(container_cpu_usage_seconds_total{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", container!=""}[{range}]))
+    shape: scalar
+    base: 'container_cpu_usage_seconds_total{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+"}'
+    unit: short
+    definition: Average Service container CPU usage in cores over the review window (DESIGN C12 f).
+  - id: prometheus.service_capacity_cpu_request
+    reader: prometheus
+    section: service
+    query: >-
+      sum(kube_pod_container_resource_requests{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"})
+    shape: scalar
+    base: 'kube_pod_container_resource_requests{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
+    unit: short
+    definition: Sum of Service container CPU requests in cores at the window end (DESIGN C12 f).
+  - id: prometheus.service_capacity_cpu_limit
+    reader: prometheus
+    section: service
+    query: >-
+      sum(kube_pod_container_resource_limits{namespace="devops",
+      pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"})
+    shape: scalar
+    base: 'kube_pod_container_resource_limits{namespace="devops", pod=~"roadmap-service-[a-z0-9]+-[a-z0-9]+", resource="cpu"}'
+    unit: short
+    definition: Sum of Service container CPU limits in cores at the window end (DESIGN C12 f).
+  - id: listing.toil_pending_person_steps
+    reader: listing
+    section: service
+    query: repos/{repo}/issues?state=all
+    value: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and (.closed_at | inwin)) | (.pending_person_count // 0)]
+      | add // 0
+    n: >-
+      def inwin: . != null and ((fromdateiso8601) as $t | $t > $start and $t <= $end);
+      [.[] | select((.pull_request | not) and (.closed_at | inwin))] | length
+    unit: steps
+    definition: >-
+      Total Pending a person after the merge hand steps (pending_person_count) across issues closed
+      in the review window.
   # ── Alerts and Argo CD ────────────────────────────────────────────────────
   - id: prometheus.alert_rules
     reader: prometheus

@@ -2347,6 +2347,11 @@ class RoadmapProjectReviewConfig(BaseModel):
         ge=60,
         le=int(DEFAULT_PROJECT_REVIEW_JOB_DEADLINE_SECONDS) - 300,
     )
+    toil_minutes: Annotated[float | None, Variable()] = Field(
+        description="Estimated minutes per hand step used to compute weekly toil hours in the project review (#7350). Unset by default so missing hours report a reason instead of guessing",
+        default=None,
+        gt=0,
+    )
 
 
 class RoadmapRefineConfig(RowCadenceConfig, _EvaluateSettingsMixin):
