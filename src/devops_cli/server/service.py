@@ -1046,10 +1046,10 @@ class ServiceManager:
         reason = ""
         while not self._stop_event.is_set():
             if lease.held:
-                break
+                self._open_gate(MESSAGES.serve.start_gate_opened_by_lease.format(lease=lease.name))
+                return
             try:
                 await asyncio.to_thread(state.require_sentinel)
-                break
             except SharedStateUnavailableError as error:
                 if str(error) != reason:
                     reason = str(error)
@@ -1059,11 +1059,15 @@ class ServiceManager:
             except Exception:
                 logger.exception(MESSAGES.serve.start_gate_failed)
                 raise
+            else:
+                self._open_gate(MESSAGES.serve.start_gate_opened_by_sentinel)
+                return
             await self.sleep_func(self._start_gate_seconds)
-        else:
-            return
+
+    def _open_gate(self, message: str) -> None:
+        """Report ready, and log the one condition that opened the start gate."""
         self._ready = True
-        logger.info(MESSAGES.serve.start_gate_opened.format(lease=lease.name))
+        logger.info(message)
 
     def _start_rows(self) -> None:
         """Start the worker threads and the polling loop."""

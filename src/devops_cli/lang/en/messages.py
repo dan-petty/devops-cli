@@ -2734,10 +2734,16 @@ class ServeMessages:
         "The start gate of the Service stopped with an error, so the pod stays unready, and "
         "/healthz reports unhealthy until the container starts again."
     )
-    # Logged at the info level when the start gate of the pod opens (#9468).
-    start_gate_opened: str = (
-        "The start gate of the Service opened, and the pod reports ready: it read "
-        "roadmap:v1:sentinel, or it holds the Lease {lease}."
+    # Logged at the info level when the sentinel opens the start gate of the pod (#9468, #9561).
+    start_gate_opened_by_sentinel: str = (
+        "The start gate of the Service opened, and the pod reports ready: the pod read "
+        "roadmap:v1:sentinel, and EXISTS gave 1 for the key."
+    )
+    # Logged at the info level when the Lease of the rows opens the start gate of the pod (#9468,
+    # #9561).
+    start_gate_opened_by_lease: str = (
+        "The start gate of the Service opened, and the pod reports ready: the pod holds the Lease "
+        "{lease}, and it did not read the sentinel."
     )
     # Logged at the error level when the probe of the Job creates cannot send its requests (#9493).
     job_probe_failed: str = (

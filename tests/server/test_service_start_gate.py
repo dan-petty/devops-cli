@@ -146,6 +146,27 @@ def test_the_standby_pod_reports_ready_once_the_sentinel_is_written(
     )
 
 
+def test_a_sentinel_read_opens_the_gate_and_names_the_key(
+    cluster: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The gate that the sentinel opens logs one line. That line names `roadmap:v1:sentinel` and
+    the result of `EXISTS`, and it names no Lease (#9561)."""
+    _old_pod()
+    server = FakeServer(server_type="valkey")
+    assert SharedState(valkey_client_on(server), "init").write_sentinel()
+    state = _CountedState(valkey_client_on(server))
+    app = _app(_lease("pod-new"), state)
+
+    with caplog.at_level(logging.INFO), TestClient(app) as client:
+        opened = wait_until(lambda: client.get("/readyz").status_code == 200)
+
+    opens = [m for m in caplog.messages if "start gate of the Service opened" in m]
+    line = opens[0] if len(opens) == 1 else ""
+    assert (opened, len(opens), _holder(cluster)) == (True, 1, "pod-old")
+    assert ("roadmap:v1:sentinel" in line, "EXISTS" in line) == (True, True)
+    assert ("roadmap-service-rows" in line, "Lease" in line) == (False, False)
+
+
 def test_a_standby_pod_reports_ready_with_no_sentinel_once_it_takes_the_lease(
     cluster: FakeCluster,
 ) -> None:
@@ -162,6 +183,28 @@ def test_a_standby_pod_reports_ready_with_no_sentinel_once_it_takes_the_lease(
         opened = wait_until(lambda: client.get("/readyz").status_code == 200)
 
     assert (waited, before, opened, _holder(cluster)) == (True, 503, True, None)
+
+
+def test_the_lease_opens_the_gate_and_names_the_lease(
+    cluster: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """When the old pod gives the Lease back and the store holds no sentinel, the new pod takes
+    the Lease and the gate opens through it. The line of the gate names the Lease and says that
+    the pod did not read the sentinel (#9561)."""
+    old = _old_pod()
+    state = _CountedState(valkey_client_on(FakeServer(server_type="valkey")))
+    app = _app(_lease("pod-new"), state)
+
+    with caplog.at_level(logging.INFO), TestClient(app) as client:
+        waited = _waited(state)
+        asyncio.run(old.release())
+        opened = wait_until(lambda: client.get("/readyz").status_code == 200)
+
+    opens = [m for m in caplog.messages if "start gate of the Service opened" in m]
+    line = opens[0] if len(opens) == 1 else ""
+    assert (waited, opened, len(opens), _holder(cluster)) == (True, True, 1, None)
+    assert ("roadmap-service-rows" in line, "did not read the sentinel" in line) == (True, True)
+    assert "roadmap:v1:sentinel" not in line
 
 
 def test_a_standby_pod_stays_unready_while_the_store_does_not_answer(cluster: FakeCluster) -> None:
