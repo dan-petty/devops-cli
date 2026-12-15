@@ -24,8 +24,8 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/lang/en/
   `src/devops_cli/tf/converge.py`. Add `converge_ruleset_changed` to `TfErrorMessages` in
   `src/devops_cli/lang/en/errors.py` and `converge_ruleset_field` to `TfMessages` in
   `src/devops_cli/lang/en/messages.py`. Call the snapshot before `apply_checked_plan` and the
-  check after it in `_apply_reviewed_plan`, and pass the backup folder from `converge` to that
-  function.
+  check after it in `_apply_reviewed_plan`, and pass `session` and the backup folder from `converge`
+  to that function.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot`
 - [ ] 1.3 Regenerate the command reference after the change of `src/devops_cli/lang/en/errors.py`
   and `src/devops_cli/lang/en/messages.py`. The new strings are not part of the help of a command,
@@ -54,9 +54,9 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/dry_run/
 
 - [ ] 3.1 Add the failing test `test_ruleset_snapshot_is_listed_in_the_dry_run` to
   `tests/tf/test_converge.py`. The test calls `plan_converge` with a `ConvergeContext` for the
-  private root and a plan file. It asserts that the list holds a `GET` whose path ends in
-  `/rulesets/<id>` and whose condition names the `github_repository_ruleset` updates, and that the
-  fake session sent no request.
+  private root with a plan file and for the plain root without a plan file. It asserts that each
+  list holds a `GET` whose path ends in `/rulesets/<id>` and whose condition names the
+  `github_repository_ruleset` updates, and that the fake session sent no request.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_is_listed_in_the_dry_run`
 - [ ] 3.2 Add the listing GET, the by-ID GET and the after-apply by-ID GET to `plan_converge` in
   the reviewed branch and in the plain branch, with the conditions of design.md D7. Do not run
@@ -70,15 +70,15 @@ Kind: behavior. Reads: `src/devops_cli/tf/converge.py`, `src/devops_cli/commands
 `src/devops_cli/commands/tf.py`, `docs/commands/tf.md`, `tests/tf/test_converge.py`.
 
 - [ ] 4.1 Add the failing test `test_ruleset_snapshot_names_the_step_in_the_help` to
-  `tests/tf/test_converge.py`. It asserts that the module docstring of
-  `src/devops_cli/tf/converge.py` and `tf_converge.__doc__` name the ruleset snapshot step.
+  `tests/tf/test_converge.py`. It invokes `devops tf converge --help` via `CliRunner` and checks
+  `converge_mod.__doc__` so both name the ruleset snapshot step.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_names_the_step_in_the_help`
 - [ ] 4.2 Add the snapshot step to the module docstring of `src/devops_cli/tf/converge.py` and to
   the docstring of `tf_converge` in `src/devops_cli/commands/tf.py`.
   Verification: `$ uv run pytest -n 4 tests/tf/test_converge.py -k ruleset_snapshot_names_the_step_in_the_help`
 - [ ] 4.3 Run `uv run devops docs generate` and keep the regenerated `docs/commands/tf.md`, which
   holds the new sentence of the help.
-  Verification: `$ uv run devops docs check`
+  Verification: `$ uv run devops docs generate && uv run devops docs check`
 
 ## 5. Repository checks (verification)
 

@@ -10,22 +10,22 @@ See proposal.md for motivation.
   `with` block (`src/devops_cli/tf/converge.py:828-831`).
 - `PlanCounts` holds `details`, a map from a resource address to `PlannedChange(before, after,
   after_unknown, actions)`, and `types`, a map from an address to its resource type
-  (`src/devops_cli/tf/converge.py:104-112` and `:100-101`). `parse_plan_counts` fills both
+  (`src/devops_cli/tf/converge.py:99-112`). `parse_plan_counts` fills both
   (`:203-233`).
 - `move_rules` lists the rulesets of a repository and finds `main` by name and target, then GETs it
   by ID (`src/devops_cli/tf/converge.py:370-375`). It writes the old `main` to
   `backup_folder()` before the first write (`:390-392`).
 - `backup_folder()` is `user_data_root() / CONST_TF_CONVERGE_BACKUP_DIR`
   (`src/devops_cli/tf/converge.py:751-755`), outside every checkout.
-- The API body of a ruleset is in `github/repository.yaml:21-60`: a top-level body with `name`,
+- The API body of a ruleset is in `github/repository.yaml:21-64`: a top-level body with `name`,
   `target`, `enforcement`, `bypass_actors`, `conditions` and `rules`, and each rule with a `type`
-  and `parameters`. The plan block shape is in `tests/tf/test_converge.py:48-70`: `rules` is a
+  and `parameters`. The plan block shape is in `tests/tf/test_converge.py:53-70`: `rules` is a
   list of one object, each rule type is a list of one block, and the `required_status_checks` block
   holds `required_check` and `strict_required_status_checks_policy`.
 - `session.rest("GET", path)` returns the JSON body and `session.paginate(path)` lists the rulesets
-  (`src/devops_cli/github/session.py:97-142`).
+  (`src/devops_cli/github/session.py:97-150`).
 - A dry run makes no external request, reads included (`src/devops_cli/dry_run/requests.py:3`). The
-  private-root dry-run test asserts that no OpenTofu command ran (`tests/tf/test_converge.py:1564-1590`).
+  private-root dry-run test asserts that no OpenTofu command ran (`tests/tf/test_converge.py:1564-1598`).
 
 ## Goals / Non-Goals
 
@@ -60,7 +60,9 @@ Add a frozen dataclass `RulesetUpdate` with `repo`, `name`, `target`, `address` 
   neither holds it, the module key `module.repository["<repo>"]` of the address gives it. When
   neither gives it, the run stops with an error that names the address, because a guessed
   repository would GET the wrong ruleset.
-- The name and target come from `change.after` or `change.before`.
+- The name and target come from `change.before` (falling back to `change.after`), because
+  before the apply GitHub holds the `before` name and target. When neither holds `name` or
+  `target`, the run stops with an error that names the address.
 - Only `update` reaches the check. A `create` has no before state, and a `replace` holds a
   `delete`, which `refused_resources` refuses before the apply (`src/devops_cli/tf/converge.py:245-262`).
 
@@ -70,9 +72,13 @@ This is a pure function, so the tests call it with `parse_plan_counts(...)` and 
 
 Add `snapshot_rulesets(session, owner, updates, folder) -> tuple[RulesetSnapshot, ...]`.
 
-- For each update, list `f"/repos/{owner}/{repo}/rulesets"` with `session.paginate`, find the
-  summary with the same `name` and `target`, and GET `f"/repos/{owner}/{repo}/rulesets/{id}"`.
-- Write the answer to `folder / f"{repo}-ruleset-{name}-{id}-before.json"` with
+- For each update, list `f"/repos/{owner}/{repo}/rulesets"` once per distinct repository with
+  `session.paginate`, find the summary with the same `name` and `target`, and GET
+  `f"/repos/{owner}/{repo}/rulesets/{id}"`. When the listing holds no matching summary (for
+  example, in a test fake that does not seed that repository's rulesets, matching `move_rules` at
+  `src/devops_cli/tf/converge.py:373-374`), skip that entry.
+- Create `folder` with `folder.mkdir(parents=True, exist_ok=True)` and write the answer to
+  `folder / f"{repo}-ruleset-{name}-{id}-before.json"` with
   `json.dumps(body, indent=2, sort_keys=True) + "\n"`, as `move_rules` writes its backup
   (`src/devops_cli/tf/converge.py:390-392`).
 - Return one `RulesetSnapshot(repo, name, id, update, body, path)` for each.
@@ -90,7 +96,7 @@ Add `check_ruleset_snapshots(session, owner, snapshots, folder) -> None`.
   message lists each repository, ruleset, path, both values and the before backup file. One error
   reports every field, so a second run is not needed to see the next one.
 - The message says that the apply is done and the command cannot prevent the change, as
-  `converge_drift_remains` does (`src/devops_cli/lang/en/errors.py:661-663`).
+  `converge_drift_remains` does (`src/devops_cli/lang/en/errors.py:673-675`).
 
 ### D4. Compare one value per top-level field and per rule parameter
 
@@ -119,10 +125,10 @@ Add `_plan_changes_path(change: PlannedChange, path: str) -> bool`.
   where `plan_param = _PLAN_PARAMETER_NAMES.get(param, param)`.
 - A path of another shape returns `False`, so the run reports it. The error names the path, and a
   person adds the mapping when the plan did change it.
-- `_plan_rule(plan, plan_type)` reads `(plan.get("rules") or [{}])[0].get(plan_type)`.
+- `_plan_rule(plan, plan_type)` reads `((plan or {}).get("rules") or [{}])[0].get(plan_type)`.
   `_plan_parameter` reads the first block of that list, or the mapping itself, and its
   `plan_param`. The plan holds one `rules` block and one block for each rule type
-  (`tests/tf/test_converge.py:48-70`).
+  (`tests/tf/test_converge.py:53-70`).
 - The alias tables, in API-name to plan-name form:
 
   ```python
@@ -138,13 +144,13 @@ Add `_plan_changes_path(change: PlannedChange, path: str) -> bool`.
   ```
 
 The API names are in `github/repository.yaml:49-60`; the plan names are in
-`tests/tf/test_converge.py:48-70`. A plain name match would stop the run on an approved
+`tests/tf/test_converge.py:53-77`. A plain name match would stop the run on an approved
 `required_status_checks` or `code_scanning` change.
 
 ### D6. Both apply paths use one backup folder
 
 In `converge`, compute `folder = backup_dir or backup_folder()` before the `verified_plan` branch
-and pass it to `_apply_reviewed_plan(context, verified_plan, actual_sha, folder)`.
+and pass `session` and `folder` to `_apply_reviewed_plan(context, verified_plan, actual_sha, session, folder)`.
 
 - In `_apply_reviewed_plan`, after `_show_and_check_counts` and before `apply_checked_plan`, call
   `snapshot_rulesets(...)`. After `apply_checked_plan`, call `check_ruleset_snapshots(...)`, then
@@ -169,7 +175,7 @@ In `plan_converge`, insert these requests around the apply in both branches:
 The reviewed branch says "in the saved plan" for the first two conditions. The plain branch says
 "in the plan". The dry run does not run `tofu show` and does not read the plan file: the no-read
 rule (`src/devops_cli/dry_run/requests.py:3`) and the private-root dry-run test
-(`tests/tf/test_converge.py:1564-1590`) require it. The condition names the planned ruleset
+(`tests/tf/test_converge.py:1564-1598`) require it. The condition names the planned ruleset
 updates, and the concrete ID comes from the listing at run time.
 
 ### D8. New strings
@@ -202,7 +208,7 @@ Add these tests to `tests/tf/test_converge.py`, all named with `ruleset_snapshot
 - `test_ruleset_snapshot_reports_a_field_that_the_plan_does_not_change`: the plan updates one
   ruleset; the GET after the apply has `require_extra_approval_for_unattributed_changes` true; the
   run raises `TFConvergeError` that names the repository, `rules.pull_request.parameters.require_extra_approval_for_unattributed_changes`,
-  `False`, `True` and the before backup path.
+  `false`, `true` and the before backup path.
 - `test_ruleset_snapshot_accepts_a_field_that_the_plan_changes`: the plan changes
   `required_approving_review_count` from 0 to 1; the after GET has 1; the run completes.
 - `test_ruleset_snapshot_maps_the_required_check_alias`: the plan changes
@@ -235,7 +241,7 @@ from the `ProcessAnswer.side_effect` of the apply call (`tests/support/fakes/pro
 - **Wait for the provider to model the field.** integrations/terraform-provider-github#3768 and
   #3664 are open (#9822). The run must catch the change now.
 - **Compare raw JSON paths.** The plan nests each rule in a block and the API holds a `type` list
-  (`tests/tf/test_converge.py:48-70` against `github/repository.yaml:49-60`), so the paths do not
+  (`tests/tf/test_converge.py:53-70` against `github/repository.yaml:49-60`), so the paths do not
   align.
 - **Match by rule type only.** The extra-approval field is under the `pull_request` rule, and the
   acceptance scenario changes `required_approving_review_count` under that same rule. A rule-type
@@ -245,7 +251,7 @@ from the `ProcessAnswer.side_effect` of the apply call (`tests/support/fakes/pro
   the two GETs, so only `updated_at` needs a skip (#9822, proposed solution step 5).
 - **Run `tofu show` in the dry run to name the rulesets.** The dry run makes no read
   (`src/devops_cli/dry_run/requests.py:3`), and the private-root dry-run test asserts that no
-  OpenTofu command ran (`tests/tf/test_converge.py:1564-1590`). The dry run lists a GET with a
+  OpenTofu command ran (`tests/tf/test_converge.py:1564-1598`). The dry run lists a GET with a
   condition instead.
 
 ## Risks / Trade-offs

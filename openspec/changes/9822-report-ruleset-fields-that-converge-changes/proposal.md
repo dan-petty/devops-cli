@@ -44,12 +44,12 @@ plan did not.
 
 ### New Capabilities
 
-- `tf-converge-ruleset-check`: the ruleset snapshot and field check of `devops tf converge`, its
-  error, its dry-run requests and its help text.
+None.
 
 ### Modified Capabilities
 
-None. No existing capability owns the behavior of `devops tf converge`.
+- `tf-github-agent-guard`: adds the ruleset snapshot before the apply and the field check after
+  it, their error, dry-run requests and help text, and updates the converge step order.
 
 ## Impact
 
@@ -80,8 +80,8 @@ The premise holds in this checkout for the code that the change touches.
   `github/util_rules.go:695-705`, `github/resource_github_repository_ruleset.go:818`) are from the
   evidence of #9822, not re-run here. The reproduction steps of #9822 (the three history calls and
   the schema read) are the probe, and they need the live ruleset and the provider schema.
-- The API body shape is in `github/repository.yaml:21-60`. The plan block shape is in
-  `tests/tf/test_converge.py:48-70`. The test plan at `tests/tf/test_converge.py:1388-1395`
+- The API body shape is in `github/repository.yaml:21-64`. The plan block shape is in
+  `tests/tf/test_converge.py:53-70`. The test plan at `tests/tf/test_converge.py:1389-1397`
   updates one ruleset.
 - The change adds a guard over a set: each field of each ruleset that the saved plan updates. No
   tool counts the set before the apply, because the after answer does not exist yet. The run names
