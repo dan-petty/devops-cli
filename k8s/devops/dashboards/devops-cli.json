@@ -88,7 +88,8 @@
             "lineWidth": 1,
             "showPoints": "auto"
           },
-          "unit": "s"
+          "unit": "s",
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -254,7 +255,8 @@
             "barAlignment": -1
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -314,7 +316,8 @@
             "showPoints": "auto"
           },
           "unit": "percentunit",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -374,7 +377,8 @@
             "showPoints": "auto"
           },
           "unit": "percentunit",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -808,7 +812,13 @@
         }
       ],
       "title": "Errors: error logs of devops-cli",
-      "type": "logs"
+      "type": "logs",
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
+      }
     },
     {
       "collapsed": false,
@@ -1075,7 +1085,8 @@
             "barAlignment": -1
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1285,7 +1296,8 @@
             "barAlignment": -1
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1438,7 +1450,8 @@
             "mode": "fixed",
             "fixedColor": "text"
           },
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       },
@@ -1665,7 +1678,8 @@
             "barAlignment": -1
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1874,7 +1888,8 @@
             "showPoints": "auto"
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -2036,7 +2051,8 @@
             "showPoints": "never"
           },
           "unit": "percentunit",
-          "min": 0
+          "min": 0,
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {

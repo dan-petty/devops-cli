@@ -77,6 +77,7 @@ with warnings.catch_warnings():
 # The file that `make dashboards` writes for each spec next to the spec file.
 DASHBOARD_SUFFIX: Final = ".json"
 RULES_SUFFIX: Final = "-rules.yaml"
+_NO_VALUE: Final = "No data in the selected range."
 
 # The Grafana color names that change with the theme (docs/DESIGN.md, "Grafana"): `text` for a
 # single series, a third entity and the 1x pace; `semi-dark-orange` for warn; `red` for fail.
@@ -479,6 +480,7 @@ def _chart(chart: _Chart, ids: _Ids, size: tuple[int, int] = _CHART) -> Builder[
         .datasource(_PROMETHEUS)
         .grid_pos(_grid(size))
         .unit(chart.unit)
+        .no_value(_NO_VALUE)
         .axis_label(chart.axis)
         .color_scheme(_fixed(GRAFANA_TEXT))
         .draw_style(common.GraphDrawStyle.LINE)
@@ -544,9 +546,8 @@ def _tile(tile: _Tile, ids: _Ids, size: tuple[int, int] = _TILE) -> Builder[Any]
         .text(common_builders.VizTextDisplayOptions().value_size(_TILE_VALUE_SIZE))
         .reduce_options(common_builders.ReduceDataOptions().calcs(["lastNotNull"]))
         .with_target(prometheus.Dataquery().expr(tile.expr).instant().ref_id("A"))
+        .no_value(tile.no_value or _NO_VALUE)
     )
-    if tile.no_value:
-        panel = panel.no_value(tile.no_value)
     return panel
 
 
@@ -900,6 +901,7 @@ def _log_panel(
         .description(description)
         .datasource(_LOKI)
         .grid_pos(_grid(size))
+        .no_value(_NO_VALUE)
         .show_time(True)
         .wrap_log_message(True)
         .enable_log_details(True)
@@ -941,6 +943,7 @@ def _profiles(spec: ServiceSpec, ids: _Ids) -> Iterator[Builder[Any]]:
             )
             .datasource(_PYROSCOPE)
             .grid_pos(_grid(_PROFILE))
+            .no_value(_NO_VALUE)
             .with_target(
                 grafanapyroscope.Dataquery()
                 .label_selector(selector)
@@ -1082,6 +1085,7 @@ def _jobs_table(spec: ServiceSpec, ids: _Ids) -> Builder[Any]:
         )
         .datasource(_PROMETHEUS)
         .grid_pos(_grid(_JOBS_TABLE))
+        .no_value(_NO_VALUE)
         .sort_by([common_builders.TableSortByFieldState().display_name("start time").desc(True)])
         .with_transformation(
             dashboard_models.DataTransformerConfig(

@@ -111,7 +111,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -128,7 +129,7 @@
         }
       ],
       "title": "Rounds SLI: runs that end well",
-      "description": "The share of the row runs of the last 28 days that did not fail. A run with the result success is a good event, and a run with the result success or error is a valid event, for each repository and row. The panel shows the worst row of the repositories that the Repository variable selects. Red: under the SLO. Orange: less than 25\u00a0% of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
+      "description": "The share of the row runs of the last 28 days that did not fail. A run with the result success is a good event, and a run with the result success or error is a valid event, for each repository and row. The panel shows the worst row of the repositories that the Repository variable selects. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -182,7 +183,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -199,7 +201,7 @@
         }
       ],
       "title": "Rounds error budget: left over 28 days",
-      "description": "The share of the error budget of the last 28 days that the failed row runs did not spend. The budget is 1\u00a0% of the row runs. Orange: less than 25\u00a0% is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
+      "description": "The share of the error budget of the last 28 days that the failed row runs did not spend. The budget is 1 % of the row runs. Orange: less than 25 % is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour for the worst row. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -253,7 +255,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -270,7 +273,7 @@
         }
       ],
       "title": "Rounds burn rate: last hour",
-      "description": "How fast the row runs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44\u00d7, which spends 2 % of the budget in one hour. The worst row of the selected repositories sets the value.",
+      "description": "How fast the row runs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44×, which spends 2 % of the budget in one hour. The worst row of the selected repositories sets the value.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -324,7 +327,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -345,17 +349,17 @@
         },
         {
           "expr": "vector(13.44)",
-          "legendFormat": "Page line of the 1 h burn: 13.44\u00d7",
+          "legendFormat": "Page line of the 1 h burn: 13.44×",
           "refId": "C"
         },
         {
           "expr": "vector(5.6)",
-          "legendFormat": "Page line of the 6 h burn: 5.6\u00d7",
+          "legendFormat": "Page line of the 6 h burn: 5.6×",
           "refId": "D"
         },
         {
           "expr": "vector(1)",
-          "legendFormat": "Budget pace: 1\u00d7",
+          "legendFormat": "Budget pace: 1×",
           "refId": "E"
         }
       ],
@@ -398,8 +402,9 @@
             "lineWidth": 1.5,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisLabel": "Burn rate (\u00d7)"
-          }
+            "axisLabel": "Burn rate (×)"
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -459,7 +464,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 1 h burn: 13.44\u00d7"
+              "options": "Page line of the 1 h burn: 13.44×"
             },
             "properties": [
               {
@@ -488,7 +493,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 6 h burn: 5.6\u00d7"
+              "options": "Page line of the 6 h burn: 5.6×"
             },
             "properties": [
               {
@@ -517,7 +522,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Budget pace: 1\u00d7"
+              "options": "Budget pace: 1×"
             },
             "properties": [
               {
@@ -557,7 +562,7 @@
         },
         {
           "expr": "vector(0.25)",
-          "legendFormat": "Warn: 25\u00a0% left",
+          "legendFormat": "Warn: 25 % left",
           "refId": "B"
         },
         {
@@ -608,7 +613,8 @@
             "showPoints": "never",
             "axisLabel": "Budget left (%)",
             "axisSoftMin": 0
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -639,7 +645,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Warn: 25\u00a0% left"
+              "options": "Warn: 25 % left"
             },
             "properties": [
               {
@@ -768,7 +774,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -785,7 +792,7 @@
         }
       ],
       "title": "Runner Jobs SLI: Jobs that end in time",
-      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25\u00a0% of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
+      "description": "The share of the runner Jobs of the last 28 days that did not fail. A runner Job that ends in 3,600 s or more is a failed event. Only a runner Job that ends counts. Red: under the SLO. Orange: less than 25 % of the error budget is left. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -839,7 +846,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -856,7 +864,7 @@
         }
       ],
       "title": "Runner Jobs error budget: left over 28 days",
-      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10\u00a0% of the runner Jobs. Orange: less than 25\u00a0% is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
+      "description": "The share of the error budget of the last 28 days that the failed runner Jobs did not spend. The budget is 10 % of the runner Jobs. Orange: less than 25 % is left. Red: the budget is spent. The query takes the mean of the 1-hour error ratio over the 28 days, one sample each hour. An hour with no run adds no sample.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -910,7 +918,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -927,7 +936,7 @@
         }
       ],
       "title": "Runner Jobs burn rate: last hour",
-      "description": "How fast the runner Jobs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44\u00d7, which spends 2 % of the budget in one hour.",
+      "description": "How fast the runner Jobs of the last hour spend the error budget. At 1x the budget lasts 28 days. Orange: faster than 1x. Red: at the page line 13.44×, which spends 2 % of the budget in one hour.",
       "transparent": false,
       "datasource": {
         "type": "prometheus",
@@ -981,7 +990,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": []
       }
@@ -1002,17 +1012,17 @@
         },
         {
           "expr": "vector(13.44)",
-          "legendFormat": "Page line of the 1 h burn: 13.44\u00d7",
+          "legendFormat": "Page line of the 1 h burn: 13.44×",
           "refId": "C"
         },
         {
           "expr": "vector(5.6)",
-          "legendFormat": "Page line of the 6 h burn: 5.6\u00d7",
+          "legendFormat": "Page line of the 6 h burn: 5.6×",
           "refId": "D"
         },
         {
           "expr": "vector(1)",
-          "legendFormat": "Budget pace: 1\u00d7",
+          "legendFormat": "Budget pace: 1×",
           "refId": "E"
         }
       ],
@@ -1055,8 +1065,9 @@
             "lineWidth": 1.5,
             "fillOpacity": 0,
             "showPoints": "never",
-            "axisLabel": "Burn rate (\u00d7)"
-          }
+            "axisLabel": "Burn rate (×)"
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1116,7 +1127,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 1 h burn: 13.44\u00d7"
+              "options": "Page line of the 1 h burn: 13.44×"
             },
             "properties": [
               {
@@ -1145,7 +1156,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Page line of the 6 h burn: 5.6\u00d7"
+              "options": "Page line of the 6 h burn: 5.6×"
             },
             "properties": [
               {
@@ -1174,7 +1185,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Budget pace: 1\u00d7"
+              "options": "Budget pace: 1×"
             },
             "properties": [
               {
@@ -1214,7 +1225,7 @@
         },
         {
           "expr": "vector(0.25)",
-          "legendFormat": "Warn: 25\u00a0% left",
+          "legendFormat": "Warn: 25 % left",
           "refId": "B"
         },
         {
@@ -1265,7 +1276,8 @@
             "showPoints": "never",
             "axisLabel": "Budget left (%)",
             "axisSoftMin": 0
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1296,7 +1308,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Warn: 25\u00a0% left"
+              "options": "Warn: 25 % left"
             },
             "properties": [
               {
@@ -1382,7 +1394,8 @@
           "unit": "short",
           "custom": {
             "axisLabel": "Plans (plans/d)"
-          }
+          },
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1529,8 +1542,10 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "s"
-        }
+          "unit": "s",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1580,7 +1595,8 @@
           "min": 0,
           "unit": "percentunit",
           "noValue": "No implement rounds in range"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1629,7 +1645,8 @@
           "min": 0,
           "unit": "short",
           "noValue": "0"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1678,7 +1695,8 @@
           "min": 0,
           "unit": "short",
           "noValue": "No delivered items in range"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1727,7 +1745,8 @@
           "min": 0,
           "unit": "currencyUSD",
           "noValue": "0"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1786,8 +1805,10 @@
             "fixedColor": "text"
           },
           "min": 0,
-          "unit": "short"
-        }
+          "unit": "short",
+          "noValue": "No data in the selected range."
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -1838,7 +1859,8 @@
             "axisLabel": "Runs (count)"
           },
           "min": 0,
-          "unit": "short"
+          "unit": "short",
+          "noValue": "No data in the selected range."
         },
         "overrides": [
           {
@@ -1987,7 +2009,8 @@
           "min": 0,
           "unit": "currencyUSD",
           "noValue": "0"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
@@ -2037,7 +2060,8 @@
           "min": 0,
           "unit": "percentunit",
           "noValue": "No measured answers in range"
-        }
+        },
+        "overrides": []
       },
       "gridPos": {
         "h": 8,
