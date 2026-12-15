@@ -1933,8 +1933,8 @@ def _auto_resolve_replied_threads(owner: str, repo_name: str, pr_num: int) -> No
 
 
 def _render_merge_readiness(verdict: MergeReadiness, pr_num: int) -> None:
-    """Print the verdict's advisories, the threads that block it, and then its blockers or the
-    success line, exiting with code 1 if anything blocks."""
+    """Print the verdict's advisories, the threads that block it, the defect state line, and then
+    its blockers or the success line, exiting with code 1 if anything blocks."""
     for advisory in verdict.advisories:
         if advisory.level is AdvisoryLevel.INFO:
             print_info(advisory.text)
@@ -1944,6 +1944,8 @@ def _render_merge_readiness(verdict: MergeReadiness, pr_num: int) -> None:
         _render_threads_table(list(verdict.threads_to_show))
     if any(blocker.kind is BlockerKind.CHECKS_FAILING for blocker in verdict.blocking):
         print_warning(MESSAGES.pr.failed_check_log_hint.format(run_id="<run_id>"))
+    if verdict.defect_state is not None:
+        typer.echo(f"Defect: {verdict.defect_state}")
     _emit_readiness_status(list(verdict.blocking), pr_num)
 
 

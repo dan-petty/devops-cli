@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -218,3 +219,30 @@ def test_read_pr_review_records_separates_current_from_stale_and_deduplicates_cl
     assert summary.stale_records[0].stale is True
     assert summary.clean_lenses == ("devsecops", "qa")
     assert summary.clean_lens_count == 2
+
+
+def test_list_issue_comments_and_read_pr_review_records_carry_updated_at(
+    github_api: GitHubApiFake,
+) -> None:
+    """`list_issue_comments` reads `updated_at` into `IssueComment`, and `read_pr_review_records`
+    carries that `updated_at` into `ReviewRecord` (#9907)."""
+    from devops_cli.github.session import get_github_session
+
+    route_pull_request(
+        github_api, _REPO, 42, pull_request_payload(title="feat: example", head_sha=_SHA2)
+    )
+    edited = _comment_payload(10, head=_SHA2, verdict=ReviewVerdict.DEFECTS, lens=Persona.QA)
+    edited["created_at"] = "2026-12-14T10:00:00Z"
+    edited["updated_at"] = "2026-12-14T12:30:00Z"
+    github_api.route(
+        "GET", f"/repos/{_REPO}/issues/42/comments?per_page=100", github_json([edited])
+    )
+
+    expected_updated = datetime(2026, 12, 14, 12, 30, 0, tzinfo=UTC)
+    comments = get_github_session().client.list_issue_comments(_REPO, 42)
+    assert len(comments) == 1
+    assert comments[0].updated_at == expected_updated
+
+    summary = read_pr_review_records(_REPO, 42)
+    assert len(summary.records) == 1
+    assert summary.records[0].updated_at == expected_updated
