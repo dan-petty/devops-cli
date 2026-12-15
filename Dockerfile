@@ -51,7 +51,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Service and MCP server stages copy only the package, its dist-info and its console script from it.
 FROM deps AS builder
 
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
@@ -127,7 +127,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # again. The runner stage copies only the package, its dist-info and its console script from it.
 FROM runner-deps AS runner-builder
 
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock .gitleaks.toml ./
 COPY src/ ./src/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable --extra review --link-mode copy
