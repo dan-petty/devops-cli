@@ -72,7 +72,7 @@ The server SHALL publish the tool `ai_ask_jev` with `readOnlyHint` true, in the 
 The skill `ask-jev` SHALL name the command and the tool, say when to ask and when not to ask, say that a secret never goes to Jev, and say that a Jev answer is evidence and not a verdict. It SHALL exist with the same text in `.claude/skills`, `.agents/skills` and `.kilocode/skills`.
 
 #### Scenario: The skill roots are compared
-- **WHEN** the invariant test reads the skill in the three roots
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** the texts are equal and name `devops ai ask-jev` and `ai_ask_jev`
 
 ### Requirement: A rate limit and a capacity limit are retried

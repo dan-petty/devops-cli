@@ -13,7 +13,7 @@ The error catalog, `docs/ERRORS.md`, is the generated table of the `DevOpsCLIErr
 - **THEN** the names hold the module of each `.py` file of the package, such as `devops_cli.github.onboard.baseline` and the modules of `devops_cli.docker`
 
 #### Scenario: The catalog after another test
-- **WHEN** the catalog test compares the error classes with the rows of `docs/ERRORS.md` alone, and after the tests of `tests/github/onboard/test_onboard_routes.py` in one process
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs after importing `devops_cli.github.onboard`
 - **THEN** both runs pass
 
 ### Requirement: The catalog rows give the whole description and the area

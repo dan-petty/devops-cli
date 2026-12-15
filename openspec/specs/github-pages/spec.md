@@ -17,7 +17,7 @@ The site SHALL use `README.md` as its home page, as the first nav tab "Home". Wh
 
 #### Scenario: The home page is README.md
 
-- **WHEN** `.nav.yml` of the repository is read
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** its first entry is the tab "Home" with `README.md`
 
 ### Requirement: The built site holds no source Markdown file
@@ -26,7 +26,7 @@ The built site output SHALL contain no raw `.md` files. The `Docs Site Build` ch
 
 #### Scenario: The check verifies the built site
 
-- **WHEN** `.github/workflows/docs-site.yml` is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/docs-site.yml`
 - **THEN** its job builds the site with `uv run devops docs site build --strict`
 - **AND** a later step named "Verify Built Site Pages" checks the built site
 

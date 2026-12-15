@@ -24,7 +24,7 @@ The CLI reference, `docs/CLI_REFERENCE.md`, is a short generated index of the `d
 - **THEN** no command name and no option name holds `readme`
 
 #### Scenario: The README links the CLI reference
-- **WHEN** a test reads `README.md`
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs
 - **THEN** it holds a link to `docs/CLI_REFERENCE.md`, no command matrix marker and no command matrix table
 
 ### Requirement: The CLI reference tab of the docs site opens on the index

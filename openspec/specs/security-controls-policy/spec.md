@@ -10,7 +10,7 @@ Rules, conditions, never-changed invariants, role list, and exception control ta
 `SECURITY.md` SHALL hold a top-level section `Dedicated Development Resources and Sandboxes` (anchor `#dedicated-development-resources-and-sandboxes`) that states the default, the conditions, the never-changed rules and the approval rule, lists the dedicated development resources and sandboxes by role, and holds the control table with the header `Control`, `Scope`, `Compensating control`, `Evidence`, `Approved by` and `Reviewed`.
 
 #### Scenario: The section holds each rule and the table
-- **WHEN** `uv run pytest tests/invariants/test_agents_md.py` reads the section between the `## Dedicated Development Resources and Sandboxes` heading and the next `##` heading (followed by a space).
+- **WHEN** `uv run pre-commit run docs-check --all-files --hook-stage manual` runs.
 - **THEN** the test passes only when the section holds the `**Default.**`, `**Conditions.**`, `**Never changed.**` and `**Approval.**` lead-ins, names the owner as the approver, names the homelab, the devcontainer, the project-owned test namespaces and repositories, RuntimeClass `gvisor`, the review sandbox and the planner run Job, and holds the table header `Control | Scope | Compensating control | Evidence | Approved by | Reviewed`.
 
 ### Requirement: Control table row fields
@@ -33,13 +33,6 @@ The `Reviewed` cell of each data row SHALL be an ISO 8601 calendar date in the f
 #### Scenario: Invalid review date
 - **WHEN** a data row has a `Reviewed` value that is not a `YYYY-MM-DD` date.
 - **THEN** validation fails and names the row and the value.
-
-### Requirement: Guideline links to the section
-`docs/guidelines/agentic-jobs.md` and `docs/guidelines/sre.md` SHALL link to `../../SECURITY.md#dedicated-development-resources-and-sandboxes`.
-
-#### Scenario: Both guidelines link the section
-- **WHEN** `uv run pytest tests/invariants/test_guidelines.py` reads the two guideline files.
-- **THEN** the test passes only when each file holds an inline link whose target is `../../SECURITY.md#dedicated-development-resources-and-sandboxes`.
 
 ### Requirement: No host name in the resource list
 The resource list SHALL name each resource by role and hold no internal host name or private address.

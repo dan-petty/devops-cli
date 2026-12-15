@@ -44,7 +44,7 @@ The Service Image Tests workflow SHALL build the `service-test` stage once per r
 - **THEN** the architectural invariant test fails
 
 #### Scenario: A shard test fails
-- **WHEN** the shard test step is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/ci.yml`
 - **THEN** it gives pytest `-rfEs`, so the summary names each failed and error test and gives the reason of each skip
 
 ### Requirement: The service image suite has a bound inside the job limit

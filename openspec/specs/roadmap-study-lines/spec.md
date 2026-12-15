@@ -33,17 +33,3 @@ The study-line parser and formatter MUST use `src/devops_cli/roadmap/signal_link
 #### Scenario: Formatter and parser round-trip a study line
 - **WHEN** a test formats a `StudyLine` with `format_study_link` in `src/devops_cli/roadmap/signal_link.py` and parses the output with `parse_study_links`
 - **THEN** the four fields match after the round trip
-
-### Requirement: Self-improvement document names the line
-`docs/SELF_IMPROVEMENT.md` MUST name the `devops-study` line, its four fields (`v`, `date`, `topic`, `decision`) and the agent that writes it.
-
-#### Scenario: Self-improvement document states the rule
-- **WHEN** `tests/invariants/test_self_improvement_study_line.py` reads `docs/SELF_IMPROVEMENT.md`
-- **THEN** the test finds `devops-study`, all four field names and the writer rule
-
-### Requirement: Filing skill names the rule
-Each committed copy of `devops-roadmap/SKILL.md` MUST name the `devops-study` line and the rule that the agent writes it.
-
-#### Scenario: Every committed copy of the filing skill states the rule
-- **WHEN** `tests/invariants/test_skills.py` reads `.agents/skills/devops-roadmap/SKILL.md`, `.claude/skills/devops-roadmap/SKILL.md` and `.kilocode/skills/devops-roadmap/SKILL.md`
-- **THEN** each copy holds `devops-study` and the writer rule

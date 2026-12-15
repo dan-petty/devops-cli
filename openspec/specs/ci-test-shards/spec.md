@@ -16,14 +16,14 @@ The command of a shard SHALL hold `--cov-fail-under=0`, an empty `--cov-report=`
 The workflow `ci.yml` SHALL run the job `test-shard` as a matrix over the shards, with names of the form `Tests & Coverage (shard <n> of <total>)`. Each shard SHALL run `make test SHARD=<n> SHARDS=<total>` and SHALL upload `.data/.coverage` as an artifact.
 
 #### Scenario: The shard job is read
-- **WHEN** the job `test-shard` of `ci.yml` is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/ci.yml`
 - **THEN** it has a matrix of shards, a name of the form above and a step that passes its shard and the total to `make test`
 
 ### Requirement: The job Tests & Coverage aggregates the shards
 The job `test`, named `Tests & Coverage`, SHALL wait for the shards, SHALL run when no job was cancelled, and SHALL fail when a shard did not succeed. It SHALL combine the downloaded data with `coverage combine` and run `coverage report`, which applies `fail_under` of `pyproject.toml`. The names `Static Analysis`, `Tests & Coverage` and `Semantic PR title` SHALL stay the names of the required checks.
 
 #### Scenario: The aggregate job is read
-- **WHEN** the job `test` of `ci.yml` is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/ci.yml`
 - **THEN** it has the name `Tests & Coverage`, needs `test-shard`, and no other job needs it
 
 #### Scenario: A shard fails
@@ -71,7 +71,7 @@ The command of a shard SHALL hold `-rfEs` and `--junitxml=.data/junit.xml`, so t
 - **THEN** the report holds the three tests, and the summary gives the reason of the skip and names the failed test
 
 #### Scenario: The upload step is read
-- **WHEN** the upload step of the job `test-shard` of `ci.yml` is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/ci.yml`
 - **THEN** its paths are the `data_file` of `[tool.coverage.run]` in `pyproject.toml` and the report path of the shard command
 
 ### Requirement: The shards balance the recorded seconds

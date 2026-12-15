@@ -33,13 +33,6 @@ The module `devops_cli.ai.review.review_environment` SHALL NOT define `nearest_c
 - **WHEN** a test inspects `devops_cli.ai.review.review_environment`
 - **THEN** `nearest_conventions` and `_TARGET_CONVENTIONS_CANDIDATES` are absent, and `reviewed_tree` and `validate_criteria_command` succeed
 
-### Requirement: Task prompt makes no claim about conventions
-The task file `src/devops_cli/ai/tasks/review.md` SHALL NOT tell the model to judge against target conventions files (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`) that the review does not provide.
-
-#### Scenario: Prompt text
-- **WHEN** a test reads `src/devops_cli/ai/tasks/review.md`
-- **THEN** the text names no `AGENTS.md`, `CLAUDE.md`, or target conventions files
-
 ### Requirement: Documents match the code
 `docs/SELF_IMPROVEMENT.md` SHALL NOT name `conventions_digest` or describe swapping conventions files between benchmark arms.
 

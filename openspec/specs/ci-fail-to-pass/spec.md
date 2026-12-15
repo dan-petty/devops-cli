@@ -195,13 +195,6 @@ The replay SHALL write the base version of each changed file under `tests/` that
 - **WHEN** `uv run devops test fail-to-pass --dry-run` runs
 - **THEN** the plan lists git `ls-tree` and `cat-file` requests for `<changed support file>` and `process_fake` records no call
 
-### Requirement: The contributing guide states the base support file rule
-`CONTRIBUTING.md` SHALL state that the replay writes the base version of each changed support file under `tests/` (such as `tests/conftest.py` or `tests/support/` modules) while keeping the head version of changed test modules, and that a new helper imported on base belongs in a new support file or the changed test file.
-
-#### Scenario: Contributing guide documents base support replay
-- **WHEN** the fail-to-pass section of `CONTRIBUTING.md` is read
-- **THEN** it states that changed `tests/conftest.py` and `tests/support/` modules replay at their base version and new helpers go in a new file or the changed test file
-
 ### Requirement: The check runs only for a fix that changes the code under src
 The workflow `Fail-to-Pass Test Replay` SHALL run for a pull request that changes a `.py` file under `src/` outside the knowledge base, and its job SHALL run only for a fix title. A change of a path under `tests/gate/` starts nothing, because the directory no longer exists.
 

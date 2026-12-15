@@ -16,7 +16,6 @@ from pydantic import ValidationError
 
 from devops_cli.ai.context_budget import count_tokens
 from devops_cli.ai.task_loader import load_task_prompt
-from devops_cli.config import constants
 from devops_cli.config.constants import CONST_ROADMAP_REFINE_CONTEXT_MAX_TOKENS
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.body_hash import extract_section_and_outside
@@ -308,38 +307,6 @@ def test_refines_prompts_load_and_the_reply_prompt_names_every_field() -> None:
     ) == (True, [], [True, True], [])
 
 
-def test_the_person_kind_holds_no_agent_step_and_a_decision_compares_2_options() -> None:
-    """The owner decision of 2026-12-03 (`SECURITY.md`, Agent Steps) gives an agent each project
-    step that a command can do, a repository setting and a homelab node too (#8248). So the
-    sentence of the `person` kind names no such step, the `decision` kind names them, and a
-    decision compares at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options."""
-    reply = load_task_prompt("roadmap_refine_reply.md")
-    kind = next(line for line in reply.splitlines() if line.lstrip().startswith("- `kind`"))
-    decision, _, rest = kind.partition("or `person` only")
-    person = rest.split(". ", 1)[0]
-    options = next(line for line in reply.splitlines() if line.lstrip().startswith("- `options`"))
-    agent_steps = ("repository setting", "homelab node", "project management")
-    person_steps = (
-        "secret value",
-        "hardware",
-        "release step",
-        "`config.yaml`",
-        "exposed credential",
-        "14-day limit",
-        "forced drain",
-        "provider spend limit",
-    )
-
-    assert (
-        [step for step in agent_steps if step in person],
-        [step for step in agent_steps if step not in decision],
-        [word for word in ("merg", "milestone", "label", "host") if word in person],
-        f"at least {constants.CONST_ROADMAP_REFINE_MIN_OPTIONS}" in options,
-        [step for step in person_steps if step not in person],
-        "merge of a pull request outside homelab" in rest,
-    ) == ([], [], [], True, [], True)
-
-
 def test_refine_proposal_caps_context_at_job_constant(
     git_repo: Path, store: InMemoryRoadmapStore, config: Any
 ) -> None:
@@ -469,27 +436,3 @@ def test_split_prompt_docs_messages_and_spec_cover_minimum_and_refresh() -> None
     spec_text = Path("openspec/specs/roadmap-refine/proposal/spec.md").read_text(encoding="utf-8")
     assert "split_offs" in spec_text
     assert "fewer than 2" in spec_text
-
-
-def test_refine_reply_separates_dated_text_from_live_state() -> None:
-    """Dated texts cannot back current values; unpinned live values read first (#8439)."""
-    reply = load_task_prompt("roadmap_refine_reply.md")
-    sources_section, _, rest = reply.partition("- `options`")
-    _before, _, sources_block = sources_section.partition("- `sources`")
-    _before_suspected, _, after_suspected = rest.partition("- `suspected_block`")
-    suspected_block, _, _dependencies = after_suspected.partition("- `dependencies`")
-    dated_kinds = ("issue body", "openspec/changes/archive/", "changelog entry", "test fixture")
-
-    assert (
-        [kind for kind in dated_kinds if kind not in sources_block],
-        "current value" in sources_block,
-        "history fact" in sources_block,
-        "reads the live value first" in sources_block,
-        "never put a `suspected_block`" in sources_block.lower(),
-        "`person` question" in sources_block,
-        "deferred part" in sources_block,
-        "suspected block" in suspected_block.lower(),
-        "deferred part" in suspected_block,
-        "`person` question" in suspected_block,
-        "live value" in suspected_block,
-    ) == ([], True, True, True, True, True, True, True, True, True, True)

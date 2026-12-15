@@ -254,7 +254,7 @@ With `ready_only`, the step `fix-checks` SHALL run only its ready path: a head w
 The panel `Service Fix-Checks Jobs by Result` SHALL draw one series for each of Started (created, resumed), Repaired (repaired, ready) and No result line (none, error, deadline), and one series Other for each other result, each with a fixed legend.
 
 #### Scenario: The panel has 4 fixed series
-- **WHEN** the dashboard `roadmap-service-telemetry` is read
+- **WHEN** `uv run pre-commit run check-jsonschema --all-files --hook-stage manual` runs
 - **THEN** the panel has the targets Started, Repaired, No result line and Other, and no legend that names a label
 
 ### Requirement: The Job makes its process unreadable before the repair

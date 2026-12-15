@@ -9,18 +9,18 @@ Which coverage reports and data files `make test` writes and keeps, and where CI
 The `Changed-Line Coverage` step of the `test` job in `.github/workflows/ci.yml` SHALL run `uv run coverage xml` from the data that the job combined from the shards with `coverage combine`, before diff-cover reads `.data/coverage.xml`.
 
 #### Scenario: The order of the step's commands
-- **WHEN** the `Changed-Line Coverage` step of `ci.yml` is read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` runs on `.github/workflows/ci.yml`
 - **THEN** its script runs `uv run coverage xml` before `diff-cover .data/coverage.xml`
 
 #### Scenario: The combined data comes first
-- **WHEN** the steps of the `test` job are read
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` validates the `test` job of `.github/workflows/ci.yml`
 - **THEN** the step that runs `coverage combine` comes before the step `Changed-Line Coverage`
 
 ### Requirement: The aggregate job keeps the coverage XML as an artifact
 The job `test`, named `Tests & Coverage`, in `.github/workflows/ci.yml` SHALL upload `.data/coverage.xml` with `actions/upload-artifact` in a step after `Changed-Line Coverage`, pinned by a full commit SHA, with `retention-days: 7` and `include-hidden-files: true`.
 
 #### Scenario: The job uploads the report
-- **WHEN** a test reads the steps of the job `test` in `.github/workflows/ci.yml`
+- **WHEN** `uv run pre-commit run actionlint --all-files --hook-stage manual` and `uv run pre-commit run zizmor --all-files --hook-stage manual` run on `.github/workflows/ci.yml`
 - **THEN** one step after `Changed-Line Coverage` uses `actions/upload-artifact` pinned by a 40-character commit SHA with `path: .data/coverage.xml`, `include-hidden-files: true` and `retention-days: 7`
 
 #### Scenario: The report survives a failed changed-line gate

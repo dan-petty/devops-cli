@@ -213,13 +213,6 @@ When an item names a code-scanning alert, refine SHALL read the alert metadata w
 - **WHEN** Refine processes an item that names a code-scanning alert
 - **THEN** The request context contains the alert rule description and the refined section holds the alert rule description under key questions
 
-### Requirement: A criterion of a manifest, a workflow or a config file names a command proof
-The refine reply prompt `src/devops_cli/ai/tasks/roadmap_refine_reply.md` SHALL tell the model that an acceptance criterion of a manifest, a workflow or a config file names a validator command or a live check as its proof, with the phrase of the stage prompt, and never asks for a test that reads the file.
-
-#### Scenario: The refine and stage prompts keep the phrase
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_refine_reply.md` and `src/devops_cli/ai/tasks/roadmap_stage_change.md`
-- **THEN** both hold "names a validator command or a live check as its proof"
-
 ### Requirement: A form check failure names the criterion and the part
 The failure that a form check records SHALL name each failed check and, for each failed acceptance criterion, the index of the criterion and the part that failed, such as `acceptance_criteria[0].then`.
 
@@ -244,13 +237,6 @@ The refine code MUST NOT cut the text of a failure or of the review findings wit
 #### Scenario: No cap constant
 - **WHEN** a test reads the constants of the project
 - **THEN** it finds neither `CONST_ROADMAP_REFINE_FAILURE_MAX_CHARS` nor `CONST_ROADMAP_REFINE_JUDGE_FINDINGS_MAX_CHARS`
-
-### Requirement: Refine limits person questions to owner-only acts
-The refine reply prompt `src/devops_cli/ai/tasks/roadmap_refine_reply.md` SHALL give the `decision` kind to a project management step, a repository setting and a homelab node. Its `person`-kind sentence SHALL name only the steps that `SECURITY.md` (Agent Steps) leaves to a person. The prompt SHALL ask a `decision` for at least `CONST_ROADMAP_REFINE_MIN_OPTIONS` options and SHALL name `Pending a person after the merge`.
-
-#### Scenario: Refine reply prompt restricts person questions to owner-only decisions
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_refine_reply.md`
-- **THEN** the `person` sentence names a secret value, hardware, a release step, `config.yaml`, an exposed credential, the 14-day limit, a forced drain and the provider spend limit, and names no repository setting, homelab node, project management step, merge, milestone, label or host; the sentence about a step after delivery names the merge outside homelab; the `decision` sentence names all three agent steps, and the `options` line asks for at least 2 options
 
 ### Requirement: A post-merge question converts to a pending-person criterion
 `validate_proposal` MUST convert a `person` question asking who or when merges the pull request, record, ADR, change, or draft — or who runs or confirms a live proof after delivery — into an acceptance criterion named `Pending a person after the merge` with no open question.
@@ -328,20 +314,6 @@ Refine SHALL reach Ready from resolve answers alone when each key question has a
 #### Scenario: Reply with an empty or single-part split
 - **WHEN** a refine reply has `fits_one_pr` `false` and fewer than 2 items in `split_offs`
 - **THEN** schema validation refuses it so `chat_structured` retries and no record holds `refine.next_step` `split` with fewer than 2 parts
-
-### Requirement: Dated texts support only history facts in refine proposals
-The shared refine reply prompt `src/devops_cli/ai/tasks/roadmap_refine_reply.md` SHALL state that an issue body, a file under `openspec/changes/archive/`, a changelog entry, and a test fixture record a value on their date and SHALL NOT be cited as sources of a current value.
-
-#### Scenario: Reply prompt restricts dated texts to history facts
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_refine_reply.md`
-- **THEN** the `sources` section names those four dated text kinds, bans citing them for a current value, and keeps them valid for a history fact
-
-### Requirement: Unpinned live values take a first-read criterion without blocks
-When work depends on a live value that no pinned commit file or dated release page gives, `src/devops_cli/ai/tasks/roadmap_refine_reply.md` SHALL instruct refine to write an acceptance criterion that reads the live value first and SHALL forbid setting a `suspected_block`, deferred part, or `person` question on it.
-
-#### Scenario: Reply prompt governs unpinned live values
-- **WHEN** a test reads `src/devops_cli/ai/tasks/roadmap_refine_reply.md`
-- **THEN** both `sources` and `suspected_block` forbid setting a `suspected_block`, deferred part, or `person` question on an unpinned live value and `sources` requires an acceptance criterion that reads it first
 
 ### Requirement: The refine reply holds no cut text
 `ReplyText` SHALL refuse a text that ends in a cut marker, with the error type `placeholder_text`. A cut marker is `(truncated)`, or `[truncated` followed by any text up to `]`, with an optional `...` or `…` before it, in any case. A text that names the marker before its end SHALL stay valid.

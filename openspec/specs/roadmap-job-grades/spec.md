@@ -209,13 +209,6 @@ The report SHALL NOT split a query when Loki returns HTTP 400 without `maximum n
 - **WHEN** Loki answers HTTP 400 with `parse error`
 - **THEN** `grade_report` sends one query and raises `ServiceRequestError` with status 400
 
-### Requirement: Six verdict labels in docs
-ADR 0021 Status History and `github_project_management.md` SHALL list all five verdict labels (`verdict/mergeable`, `verdict/discard-plan`, `verdict/issue-changed`, `verdict/fix-implementation`, and `verdict/discard-implementation`), and ADR 0021 Status History SHALL note that `plan/needs-fix` is out of date while preserving the accepted body hash.
-
-#### Scenario: Documents match VERDICT_LABELS
-- **WHEN** a test compares every label key in `VERDICT_LABELS` against ADR 0021 Status History and `github_project_management.md`
-- **THEN** all five labels appear in both files and ADR 0021 Status History records that `plan/needs-fix` was replaced
-
 ### Requirement: Grades command stops before the request when no Loki URL is set
 `devops roadmap eval grades` MUST stop before a Loki request with an error that names `loki.url` when no `--loki-url` or `loki.url` setting is configured.
 
@@ -277,13 +270,6 @@ The report SHALL count held verdicts over closed verdicts (`held + not_held`), e
 #### Scenario: Counts in the report
 - **WHEN** the window holds three approved and two refused verdicts
 - **THEN** the report shows `approved=3` and `refused=2`
-
-### Requirement: Job success page row
-The `refine_judge` row of `docs/roadmap/job-success.md` SHALL name a verdict that holds as the intended result.
-
-#### Scenario: Docs test reads the row
-- **WHEN** a test reads the `refine_judge` row of `docs/roadmap/job-success.md`
-- **THEN** the intended result column names a held verdict
 
 ### Requirement: Tokens recorded on refine, alternatives, and refine_judge result lines
 The `refine`, `alternatives`, and `refine_judge` jobs SHALL open `attempt_context()` around each attempt so each logged result line carries `tokens=`, with nested `refine_judge` tokens isolated from `refine`, producing non-null efficiency values in `devops roadmap eval grades`.

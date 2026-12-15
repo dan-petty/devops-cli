@@ -696,13 +696,6 @@ The report MUST take the repository names from the live setting `service.repos` 
 - **WHEN** A test sets `service.repos` to a list and runs the report.
 - **THEN** The report reads exactly the repositories of that list, and no committed file of the change holds a repository name of the setting.
 
-### Requirement: The guideline states the record use
-`docs/guidelines/production-readiness.md` MUST say that the readiness report holds the record of a running service and, with `--ref`, of a launch.
-
-#### Scenario: The readiness record section
-- **WHEN** A test reads the readiness record section of `docs/guidelines/production-readiness.md`.
-- **THEN** It holds a sentence that the readiness report is the record of a running service and, with `--ref`, of a launch.
-
 ### Requirement: SLO math for the review window
 The project review SHALL compute the events, the bad events, the budget, the budget used and the burn rate of each SLO for the review window from the SLI query of the Sloth spec, with `{repo}` and the review window in place of `{{.window}}`.
 

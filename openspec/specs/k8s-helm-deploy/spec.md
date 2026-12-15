@@ -322,7 +322,7 @@ The stack `infra` SHALL list `aquasecurity` at `https://aquasecurity.github.io/h
 `SECURITY.md` SHALL hold a TCP 443 egress row from namespace `trivy-system` to `mirror.gcr.io` and the scanned image registries.
 
 #### Scenario: Docs check accepts the egress record
-- **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs and `SECURITY.md` is read
+- **WHEN** `uv run pre-commit run docs-check --hook-stage manual --all-files` runs
 - **THEN** the docs check exits 0 and `SECURITY.md` holds a row naming `trivy-system`, `mirror.gcr.io`, and TCP 443
 
 ### Requirement: Helm operation time limit
