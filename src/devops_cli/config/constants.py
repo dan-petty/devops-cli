@@ -570,6 +570,8 @@ CONST_DOCS_EXTERNAL_DOTTED_KEYS: Final[frozenset[str]] = frozenset(
 CONST_ARGV_EXTENDING_METHODS: Final[frozenset[str]] = frozenset({"append", "extend"})
 # Bound on the length of command output returned to an MCP client.
 CONST_MCP_MAX_COMMAND_OUTPUT_CHARS: Final[int] = 4000
+# Terminal width passed to MCP child commands so Rich tables keep whole column heads (#9766).
+CONST_MCP_CHILD_COLUMNS: Final[int] = 160
 # Marker of an MCP tool call in the environment of the child process that runs one command
 # (#8518). A context variable does not cross a process boundary, so the dispatcher sets this
 # name and `in_mcp_call()` reads it. The `DEVOPS_CLI_` prefix passes the marker through a nested
