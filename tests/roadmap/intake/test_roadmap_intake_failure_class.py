@@ -203,7 +203,9 @@ def test_no_item_mark_is_written_for_an_intake_failure(tmp_path: Path) -> None:
         [
             write
             for write in store.job_writes()
-            if write.number == FAILED and not write.key.startswith("intake.job")
+            if write.number == FAILED
+            and not write.key.startswith("intake.job")
+            and write.key != "intake.attempts"
         ],
         store.item(FAILED),
         list(_record(repo_dir).failed),

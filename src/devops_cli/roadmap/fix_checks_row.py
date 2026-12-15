@@ -545,7 +545,11 @@ def _log_reported_job(
         return
     item = job.labels.get(ITEM_LABEL, "")
     seconds = round((job.ended - job.started).total_seconds()) if job.ended and job.started else 0
-    counts: dict[str, int] = {"attempt": _attempt(job), "seconds": seconds}
+    attempt = _attempt(job)
+    repair_key = (
+        "fix_conflict_attempt" if job_kind is RoadmapJob.FIX_CONFLICT else "fix_checks_attempt"
+    )
+    counts: dict[str, int] = {"attempt": attempt, repair_key: attempt, "seconds": seconds}
     if entry.tokens is not None:
         counts["tokens"] = entry.tokens
     log_job_result(

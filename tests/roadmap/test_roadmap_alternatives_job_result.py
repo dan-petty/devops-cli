@@ -114,6 +114,7 @@ def test_a_written_check_logs_its_verdict_and_its_searches(
             "class": "none",
             "infra": "false",
             "first_pass": "true",
+            "attempt": "1",
             "searches": "1",
             "returns": "0",
             "references": "0",

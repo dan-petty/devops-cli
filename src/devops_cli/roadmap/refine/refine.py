@@ -5918,7 +5918,9 @@ def refine_one_item(
     )
     effective_paths = _effective_paths(tracked_paths, source, sha)
 
-    with ensure_agent_run_context("refine", item.number, 1):
+    from devops_cli.roadmap.checkout import CheckoutJob, run_attempt
+
+    with ensure_agent_run_context("refine", item.number, run_attempt(item, CheckoutJob.REFINE)):
         alert_urls = _alert_urls(alert, repo)
         outcome = _reply_outcome(
             client.chat_structured(
@@ -6779,7 +6781,8 @@ def _refine_candidate_safe(
     except AICredentialsError as refused:
         # A refused key says nothing about the item, so the round writes nothing to it.
         # The error line of the item shows the outage in the result lines (#8184).
-        _log_attempt(repo, RefineFailure.of(cand, refused))
+        held_attempt = writer.current_item_attempt(cand.number) if writer is not None else None
+        _log_attempt(repo, RefineFailure.of(cand, refused), attempt=held_attempt)
         if writer is not None:
             writer.finish_item(cand.number, _ATTEMPT_ERROR)
         raise
@@ -6924,19 +6927,41 @@ def _clear_failed_marks(item: Item) -> JobRecord:
     return {key: None for key in keys if key in item.job_record}
 
 
+def _ensure_refine_unit(
+    store: RoadmapStore,
+    item: Item,
+    *,
+    repo: str,
+    unit: str | None,
+    attempt_out: list[int] | None,
+) -> str | None:
+    """Return `unit` if already checked out, else check out `item` and record its attempt (#7077)."""
+    if unit is not None:
+        return unit
+    from devops_cli.roadmap.checkout import CheckoutJob, check_out_with_attempt
+
+    held_unit, checked_attempt = check_out_with_attempt(
+        store, item.number, CheckoutJob.REFINE, repo=repo, item=item
+    )
+    if checked_attempt is not None and attempt_out is not None:
+        attempt_out.append(checked_attempt)
+    return held_unit
+
+
 def _record_failure(
     store: RoadmapStore,
     failure: RefineFailure,
     *,
     repo: str = "",
     unit: str | None = None,
+    attempt_out: list[int] | None = None,
 ) -> None:
     """Record a failed model call, but not a placeholder reply (#3478). The record holds the time,
     the step and the class, so the next round waits (#4061). When the item's own text caused the
     failure, the first one records the body it was about in the same write, and a second on the
     same body settles the item as unchanged, like the size guard, and clears the wait: only an
     edit of the body ends that wait (#1526)."""
-    from devops_cli.roadmap.checkout import CheckoutJob, check_out, write_check_in_end
+    from devops_cli.roadmap.checkout import CheckoutJob, write_check_in_end
 
     item = failure.item
     marks: JobRecord
@@ -6957,7 +6982,7 @@ def _record_failure(
                 **_clear_failed_marks(item),
                 **_without_verdict(item),
             }
-    held_unit = unit or check_out(store, item.number, CheckoutJob.REFINE, repo=repo, item=item)
+    held_unit = _ensure_refine_unit(store, item, repo=repo, unit=unit, attempt_out=attempt_out)
     write_check_in_end(
         store, item, CheckoutJob.REFINE, unit=held_unit, result=_ATTEMPT_ERROR, marks=marks
     )
@@ -7024,17 +7049,13 @@ def _record_unwritten(
     *,
     repo: str = "",
     unit: str | None = None,
+    attempt_out: list[int] | None = None,
 ) -> None:
     """Record what refine saw of an item it wrote no section to, where the next round would
     only repeat it: an item too big to refine, or an item whose job failed (#3632). A Ready item
     whose job failed before a round decided its new covering tool goes back to New, so that the
     stage job takes no item with an open `covers` question (#8248)."""
-    from devops_cli.roadmap.checkout import (
-        CheckoutJob,
-        check_out,
-        end_write_check_in,
-        write_check_in_end,
-    )
+    from devops_cli.roadmap.checkout import CheckoutJob, end_write_check_in, write_check_in_end
 
     if r.record_only and _body_unchanged_since_read(store, r.item.number, r.body_hash):
         marks: JobRecord = {
@@ -7046,8 +7067,8 @@ def _record_unwritten(
         }
         if RefineRecordKey.CANNOT_BUILD in r.item.job_record:
             marks[RefineRecordKey.CANNOT_BUILD] = None
-        held_unit = unit or check_out(
-            store, r.item.number, CheckoutJob.REFINE, repo=repo, item=r.item
+        held_unit = _ensure_refine_unit(
+            store, r.item, repo=repo, unit=unit, attempt_out=attempt_out
         )
         if (
             r.failure is not None
@@ -7257,6 +7278,7 @@ def _apply_refined(
     *,
     repo: str,
     unit: str | None = None,
+    attempt_out: list[int] | None = None,
 ) -> RefineApplied:
     """Write the result of one item: its body, marks, Status and comment, or only the record of
     an item too big to refine or whose job failed. The counts are zero for an item that refine
@@ -7264,7 +7286,6 @@ def _apply_refined(
     from devops_cli.roadmap.checkout import (
         CheckoutJob,
         check_in,
-        check_out,
         end_write_check_in,
         write_check_in_end,
     )
@@ -7272,7 +7293,7 @@ def _apply_refined(
     if r.skip_reason is not None:
         if unit is not None and not r.record_only:
             check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result=r.next_step.value)
-        _record_unwritten(store, r, repo=repo, unit=unit)
+        _record_unwritten(store, r, repo=repo, unit=unit, attempt_out=attempt_out)
         return RefineApplied()
 
     # Race condition check: ensure body did not change between read and write
@@ -7286,7 +7307,7 @@ def _apply_refined(
             check_in(store, r.item.number, CheckoutJob.REFINE, unit=unit, result="changed")
         return RefineApplied(changed_count=1)
 
-    held_unit = unit or check_out(store, r.item.number, CheckoutJob.REFINE, repo=repo, item=r.item)
+    held_unit = _ensure_refine_unit(store, r.item, repo=repo, unit=unit, attempt_out=attempt_out)
     # The deferred parts are filed first: an item whose parts are not all filed is not set
     # Ready, and the next round files the rest (#2423)
     recorded_deferred = tuple(_recorded_deferral_refs(r.item, repo=repo))
@@ -7379,13 +7400,14 @@ def _apply_result(
     *,
     repo: str,
     unit: str | None = None,
+    attempt_out: list[int] | None = None,
 ) -> RefineApplied:
     """Write the result of one item: a refinement, or the record of a failure that the item's
     own text caused (#3631)."""
     if isinstance(result, RefinedItem):
-        return _apply_refined(store, result, repo=repo, unit=unit)
+        return _apply_refined(store, result, repo=repo, unit=unit, attempt_out=attempt_out)
     if not result.placeholder:
-        _record_failure(store, result, repo=repo, unit=unit)
+        _record_failure(store, result, repo=repo, unit=unit, attempt_out=attempt_out)
     elif unit is not None:
         from devops_cli.roadmap.checkout import CheckoutJob, check_in
 
@@ -7446,12 +7468,18 @@ def _failed_check_line(result: RefinedItem) -> tuple[FailureClass | None, dict[s
 
 
 def _log_attempt(
-    repo: str, result: RefinedItem | RefineFailure, write_failure: FailureClass | None = None
+    repo: str,
+    result: RefinedItem | RefineFailure,
+    write_failure: FailureClass | None = None,
+    *,
+    attempt: int | None = None,
 ) -> None:
     """Log the result line of one item of a round: the next step that the item waits on, or
     `error` with the class of the failed model call or of the failed write (#4845). A round whose
     job failed writes the name of each failed check, and the class `form_check` when one of them
     is a form check (`_failed_check_line`, #6327, #8176)."""
+    from devops_cli.roadmap.checkout import attempt_count
+
     failure: FailureClass | None
     names: dict[str, str] | None
     if isinstance(result, RefineFailure):
@@ -7469,7 +7497,7 @@ def _log_attempt(
         if isinstance(result, RefinedItem) and result.tries > 0
         else ((int(prior) if prior.isdecimal() else 0) + 1)
     )
-    counts: dict[str, int] = {"tries": tries}
+    counts: dict[str, int] = {**attempt_count(attempt), "tries": tries}
     if isinstance(result, RefinedItem):
         counts["context_before"] = result.context_before
         counts["context_after"] = result.context_after
@@ -7507,28 +7535,39 @@ class RefineWriter:
         self._failures: list[RefineFailure] = []
         self._unwritten: list[int] = []
         self._units: dict[int, str] = {}
+        self._attempts: dict[int, int] = {}
         self.readied_count = 0
 
     def begin_item(self, number: int) -> str | None:
         """Check out `number` under refine when a sub-step starts during planning (#5524)."""
-        from devops_cli.roadmap.checkout import CheckoutJob, check_out
+        from devops_cli.roadmap.checkout import CheckoutJob, check_out_with_attempt
 
-        unit = check_out(self._store, number, CheckoutJob.REFINE, repo=self._repo)
+        unit, attempt = check_out_with_attempt(
+            self._store, number, CheckoutJob.REFINE, repo=self._repo
+        )
         if unit is not None:
             self._units[number] = unit
+            if attempt is not None:
+                self._attempts[number] = attempt
         return unit
+
+    def current_item_attempt(self, number: int) -> int | None:
+        """Return the tracked attempt number of `number` if checked out in this round (#7077)."""
+        return self._attempts.get(number)
 
     def finish_item(self, number: int, result: str) -> None:
         """Check in `number` when a sub-step aborts before `settle` (#5524)."""
         from devops_cli.roadmap.checkout import CheckoutJob, check_in
 
         unit = self._units.pop(number, None)
+        self._attempts.pop(number, None)
         if unit is not None:
             check_in(self._store, number, CheckoutJob.REFINE, unit=unit, result=result)
 
     def drop_unit(self, number: int) -> None:
         """Forget a tracked unit when the issue no longer exists."""
         self._units.pop(number, None)
+        self._attempts.pop(number, None)
 
     @property
     def failed_count(self) -> int:
@@ -7546,27 +7585,42 @@ class RefineWriter:
         number = result.item.number
         if isinstance(result, RefineFailure):
             self._failures.append(result)
-        applied = self._apply_or_record(result, number)
+        attempt_out: list[int] = []
+        applied = self._apply_or_record(result, number, attempt_out=attempt_out)
         if isinstance(applied, DevOpsCLIError):
             return type(applied).__name__
         if applied is None:
             return None
+        attempt = attempt_out[-1] if attempt_out else None
         if isinstance(result, RefineFailure):
-            _log_attempt(self._repo, result)
+            _log_attempt(self._repo, result, attempt=attempt)
         elif not applied.changed_count:
             self._written += 1
             self.readied_count += applied.readied_count
-            _log_attempt(self._repo, result)
+            _log_attempt(self._repo, result, attempt=attempt)
         return None
 
     def _apply_or_record(
-        self, result: RefinedItem | RefineFailure, number: int
+        self,
+        result: RefinedItem | RefineFailure,
+        number: int,
+        *,
+        attempt_out: list[int] | None = None,
     ) -> RefineApplied | DevOpsCLIError | None:
         """Apply the result of item `number`. A write that fails is logged and counted, and its
         error is returned. An item that is gone gives None."""
         unit = self._units.pop(number, None)
+        tracked_attempt = self._attempts.pop(number, None)
+        if tracked_attempt is not None and attempt_out is not None:
+            attempt_out.append(tracked_attempt)
         try:
-            return _apply_result(self._store, result, repo=self._repo, unit=unit)
+            return _apply_result(
+                self._store,
+                result,
+                repo=self._repo,
+                unit=unit,
+                attempt_out=attempt_out,
+            )
         except GitHubUnauthenticatedError, ServiceStoppingError:
             raise
         except GitHubNotAnIssueError as gone:
@@ -7589,7 +7643,8 @@ class RefineWriter:
             )
             if isinstance(result, RefinedItem):
                 self._unwritten.append(number)
-            _log_attempt(self._repo, result, failure_class_of(exc))
+            attempt = attempt_out[-1] if attempt_out else tracked_attempt
+            _log_attempt(self._repo, result, failure_class_of(exc), attempt=attempt)
             return exc
 
     def write_waiting(self, plan: RefinePlan) -> None:

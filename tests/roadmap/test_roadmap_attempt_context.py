@@ -59,14 +59,11 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert is_fp(roadmap_job.STAGE, "staged", {"verify_rounds": 1}) is False  # missing plan_calls
     assert is_fp(roadmap_job.STAGE, "needs_split", {"plan_calls": 1}) is False
 
-    # 2. implement: ready, repair_rounds = 0, extensions = 0
-    assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 0}) is True
-    assert (
-        is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0}) is True
-    )  # omitted extensions = 0
-    assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 1, "extensions": 0}) is False
-    assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 1}) is False
-    assert is_fp(roadmap_job.IMPLEMENT, "stopped", {"repair_rounds": 0, "extensions": 0}) is False
+    # 2. implement: drafted with repair_rounds = 0 (dead extensions limit removed, #7077)
+    assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0}) is True
+    assert is_fp(roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 1}) is False
+    assert is_fp(roadmap_job.IMPLEMENT, "stopped", {"repair_rounds": 0}) is False
+    assert all(limit.count != "extensions" for limit in first_pass_table[roadmap_job.IMPLEMENT])
 
     # 4. refine: success with tries = 1
     assert is_fp(roadmap_job.REFINE, "ready", {"tries": 1}) is True
@@ -97,11 +94,21 @@ def test_first_pass_table_and_boundary_values() -> None:
     assert is_fp(roadmap_job.INTAKE, "placed", {"fallbacks": 1}) is False
     assert is_fp(roadmap_job.INTAKE, "skipped", {"fallbacks": 0}) is False
 
-    # 8. fix_checks: a repair or a ready mark on the first attempt (#5027)
-    assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"attempt": 1}) is True
-    assert is_fp(roadmap_job.FIX_CHECKS, "ready", {"attempt": 1}) is True
-    assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"attempt": 2}) is False
-    assert is_fp(roadmap_job.FIX_CHECKS, "planned", {"attempt": 1}) is False
+    # 8. fix_checks and fix_conflict: judged by fix_checks_attempt / fix_conflict_attempt (#7077)
+    assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"fix_checks_attempt": 1}) is True
+    assert is_fp(roadmap_job.FIX_CHECKS, "ready", {"fix_checks_attempt": 1}) is True
+    assert is_fp(roadmap_job.FIX_CHECKS, "repaired", {"fix_checks_attempt": 2}) is False
+    assert (
+        is_fp(roadmap_job.FIX_CHECKS, "repaired", {"attempt": 3, "fix_checks_attempt": 1}) is True
+    )
+    assert is_fp(roadmap_job.FIX_CHECKS, "planned", {"fix_checks_attempt": 1}) is False
+    assert is_fp(roadmap_job.FIX_CONFLICT, "resolved", {"fix_conflict_attempt": 1}) is True
+    assert is_fp(roadmap_job.FIX_CONFLICT, "no_conflict", {"fix_conflict_attempt": 1}) is True
+    assert is_fp(roadmap_job.FIX_CONFLICT, "resolved", {"fix_conflict_attempt": 2}) is False
+    assert (
+        is_fp(roadmap_job.FIX_CONFLICT, "resolved", {"attempt": 3, "fix_conflict_attempt": 1})
+        is True
+    )
 
     # 9. infra_apply: applied with retries = 0 (#8500)
     assert is_fp(roadmap_job.INFRA_APPLY, "applied", {"retries": 0}) is True
@@ -207,7 +214,7 @@ def test_for_each_job_writes_attempt_with_efficiency_counts(
             "staged",
             {"plan_calls": 1, "returns": 0, "verify_rounds": 1},
         ),
-        (roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0, "extensions": 0}),
+        (roadmap_job.IMPLEMENT, "drafted", {"repair_rounds": 0}),
         (roadmap_job.REFINE, "ready", {"tries": 1}),
         (roadmap_job.REFINE_JUDGE, "approved", {"round": 1, "findings": 0}),
         (roadmap_job.ALTERNATIVES, "covers", {"returns": 0}),

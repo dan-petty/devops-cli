@@ -79,6 +79,7 @@ from devops_cli.roadmap.agent_run import RunTrace, ensure_agent_run_context
 from devops_cli.roadmap.attempt_evaluation import PhaseFact, RunFacts, build_run_facts
 from devops_cli.roadmap.attempt_kill import AttemptKill, AttemptKilled, kill_of, sigterm_raises
 from devops_cli.roadmap.body_hash import body_hashes
+from devops_cli.roadmap.checkout import CheckoutJob, current_attempt
 from devops_cli.roadmap.clone_git import git
 from devops_cli.roadmap.failure import FailureClass, StepName
 from devops_cli.roadmap.item_comments import HeldComment, held_comments
@@ -176,6 +177,7 @@ class StageState(_Model):
     item: int
     job: str | None = None
     known: bool = False
+    attempt: int | None = None
     ended: bool = False
     end: StageJobExit | None = None
     result: str = ""
@@ -225,6 +227,7 @@ class StageAgentInput(_Model):
     rejected: str | None = None
     deadline: AwareDatetime
     engine: StageEngine = StageEngine.CODER
+    attempt: int | None = None
 
 
 def _write_state(folders: RunFolders, state: StageState) -> None:
@@ -333,6 +336,7 @@ class _Prepare:
         settings: RoadmapStageConfig,
         windows: RequestWindows | None,
         known: bool,
+        attempt: int | None = None,
         deadline: datetime,
         now: datetime | None,
     ) -> None:
@@ -343,6 +347,7 @@ class _Prepare:
         self.settings = settings
         self.windows = windows
         self.known = known
+        self.attempt = attempt
         self.deadline = deadline
         self.now = now
         self.engine = select_stage_engine(
@@ -449,6 +454,7 @@ class _Prepare:
                 rejected=_rejected_reason(self.store, plan, target),
                 deadline=self.deadline,
                 engine=self.engine,
+                attempt=self.attempt,
             ),
         )
         _write_state(
@@ -458,6 +464,7 @@ class _Prepare:
                 item=self.item,
                 job=self.settings.job,
                 known=self.known,
+                attempt=self.attempt,
                 target=target,
                 change=target.change,
                 base=plan.sha,
@@ -495,6 +502,9 @@ def prepare_stage_job(
         settings = load_settings().roadmap.stage
         windows = install_shared_windows(repo, optional=not acts_as_github_app())
         known = known_job(store, item, settings.job)
+        attempt = (
+            current_attempt(store.item(item, fresh=True), CheckoutJob.STAGE) if known else None
+        )
         at = now or datetime.now(UTC)
         seconds = job_time_budget(settings.time_budget_seconds, settings.job_deadline, at)
 
@@ -506,6 +516,7 @@ def prepare_stage_job(
                     item=item,
                     job=settings.job,
                     known=known,
+                    attempt=attempt,
                     ended=True,
                     end=run.exit_code,
                     result=run.result,
@@ -527,6 +538,7 @@ def prepare_stage_job(
             settings=settings,
             windows=windows,
             known=known,
+            attempt=attempt,
             deadline=at + timedelta(seconds=seconds),
             now=now,
         )
@@ -755,7 +767,7 @@ def run_stage_agent(folders: RunFolders, *, model: Any = None) -> StageOutcome |
             sigterm_raises(),
             capture_run_messages() as messages,
             attempt_context() as spend,
-            ensure_agent_run_context("stage", inputs.item, 1),
+            ensure_agent_run_context("stage", inputs.item, inputs.attempt or 1),
         ):
             try:
                 env, warnings = _ready_workspace(clone, inputs, home)
@@ -939,7 +951,10 @@ class _Publish:
             rejections=(state.rejection,) if state.rejection is not None else (),
         )
         self.attempt = StageAttempt(
-            state.item, effort=item_effort(target.item), engine=state.engine.value
+            state.item,
+            attempt=state.attempt if state.known else None,
+            effort=item_effort(target.item),
+            engine=state.engine.value,
         )
         self.patch = b""
 
@@ -1010,6 +1025,7 @@ class _Publish:
             model_calls=outcome.requests,
             tokens=outcome.input_tokens + outcome.output_tokens,
             seconds=outcome.seconds,
+            attempt=self.state.attempt if self.state.known else None,
             effort=item_effort(self.target.item),
             engine=self.state.engine.value,
             phase_seconds={"agent": float(outcome.seconds)},
@@ -1258,7 +1274,8 @@ def _unread(
     if held is None:
         raise error
     known = known_job(store, item, settings.job)
-    state = StageState(repo=repo, item=item, job=settings.job, known=known)
+    attempt = current_attempt(held, CheckoutJob.STAGE) if known else None
+    state = StageState(repo=repo, item=item, job=settings.job, known=known, attempt=attempt)
     run = _Publish(
         store,
         folders,

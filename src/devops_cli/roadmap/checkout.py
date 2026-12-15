@@ -26,7 +26,7 @@ from devops_cli.k8s.cluster_job import ITEM_LABEL, REPO_LABEL
 from devops_cli.k8s.cluster_job_api import ClusterJob, ClusterJobs, JobPodSnapshot, JobState
 from devops_cli.lang import MESSAGES
 from devops_cli.roadmap.claim import ClaimPlan, apply_claim, claimed_by, service_release
-from devops_cli.roadmap.job_result import RoadmapJob, log_job_result
+from devops_cli.roadmap.job_result import SUCCESS_RESULTS, RoadmapJob, log_job_result
 from devops_cli.roadmap.status_sync import job_holds
 from devops_cli.roadmap.stores.store import (
     AlternativesRecordKey,
@@ -85,12 +85,13 @@ _IN_PROCESS_JOBS: Final[frozenset[CheckoutJob]] = frozenset(
 
 @dataclass(frozen=True)
 class CheckoutKeys:
-    """Record keys holding the check-out and check-in state of one job."""
+    """Record keys holding the check-out, check-in, and attempt counter state of one job."""
 
     job: Any
     at: Any
     deadline: Any
     result: Any
+    attempts: Any
     state: Any = None
 
 
@@ -100,30 +101,35 @@ CHECKOUT_KEYS: Final[Mapping[CheckoutJob, CheckoutKeys]] = {
         RefineRecordKey.JOB_AT,
         RefineRecordKey.JOB_DEADLINE,
         RefineRecordKey.JOB_RESULT,
+        RefineRecordKey.ATTEMPTS,
     ),
     CheckoutJob.INTAKE: CheckoutKeys(
         IntakeRecordKey.JOB,
         IntakeRecordKey.JOB_AT,
         IntakeRecordKey.JOB_DEADLINE,
         IntakeRecordKey.JOB_RESULT,
+        IntakeRecordKey.ATTEMPTS,
     ),
     CheckoutJob.ALTERNATIVES: CheckoutKeys(
         AlternativesRecordKey.JOB,
         AlternativesRecordKey.JOB_AT,
         AlternativesRecordKey.JOB_DEADLINE,
         AlternativesRecordKey.JOB_RESULT,
+        AlternativesRecordKey.ATTEMPTS,
     ),
     CheckoutJob.STAGE: CheckoutKeys(
         StageRecordKey.JOB,
         StageRecordKey.JOB_AT,
         StageRecordKey.JOB_DEADLINE,
         StageRecordKey.JOB_RESULT,
+        StageRecordKey.ATTEMPTS,
     ),
     CheckoutJob.IMPLEMENT: CheckoutKeys(
         ImplementRecordKey.JOB,
         ImplementRecordKey.JOB_AT,
         ImplementRecordKey.JOB_DEADLINE,
         ImplementRecordKey.JOB_RESULT,
+        ImplementRecordKey.ATTEMPTS,
         state=ImplementRecordKey.JOB_STATE,
     ),
 }
@@ -179,6 +185,75 @@ def _read_target(store: RoadmapStore, number: int) -> Item | None:
     return None if issue is None else item_of(issue)
 
 
+def current_attempt(item: Item | None, job: CheckoutJob) -> int | None:
+    """Return the recorded positive attempt count of `job` on `item`, or None (#7077)."""
+    if item is None:
+        return None
+    raw = item.job_record.get(CHECKOUT_KEYS[job].attempts)
+    if not raw or not raw.isdecimal():
+        return None
+    value = int(raw)
+    return value if value > 0 else None
+
+
+def next_attempt(item: Item | None, job: CheckoutJob) -> int:
+    """Return the next attempt number for `job` on `item` (starts at 1 after 0 or unset, #7077)."""
+    return (current_attempt(item, job) or 0) + 1
+
+
+def run_attempt(item: Item | None, job: CheckoutJob) -> int:
+    """Return the attempt number for a run-context call of `job` on `item` (#7077).
+
+    When `item` is already checked out under `<job>.job`, returns the active attempt; otherwise
+    returns the next attempt number that check-out will record.
+    """
+    if item is not None and item.job_record.get(CHECKOUT_KEYS[job].job):
+        return current_attempt(item, job) or 1
+    return next_attempt(item, job)
+
+
+def attempt_count(attempt: int | None) -> dict[str, int]:
+    """Return `{"attempt": attempt}` when `attempt` is a positive int, else `{}` (#7077)."""
+    return {"attempt": attempt} if attempt is not None and attempt > 0 else {}
+
+
+def check_out_with_attempt(
+    store: RoadmapStore,
+    number: int,
+    job: CheckoutJob,
+    *,
+    repo: str = "",
+    unit: str | None = None,
+    deadline: datetime | None = None,
+    now: datetime | None = None,
+    marks: Mapping[Any, str | None] | None = None,
+    item: Item | None = None,
+) -> tuple[str | None, int | None]:
+    """Write `<job>.job`, `<job>.job_at`, `<job>.job_deadline`, and incremented `<job>.attempts`
+    in one write (#5524, #7077).
+
+    Returns `(unit, attempt)`, or `(None, None)` if the item does not exist, is already checked
+    out under `<job>.job`, or is held by `owner/human` or `owner/agent`.
+    """
+    keys = CHECKOUT_KEYS[job]
+    target = item if item is not None else _read_target(store, number)
+    if target is None or claimed_by(target) is not None or target.job_record.get(keys.job):
+        return None, None
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    due = (deadline or (at + _DEFAULT_DEADLINE)).astimezone(UTC)
+    chosen_unit = unit or new_unit_name(job, repo, number)
+    attempt = next_attempt(target, job)
+    write_marks: dict[Any, str | None] = {
+        keys.job: chosen_unit,
+        keys.at: at.isoformat(),
+        keys.deadline: due.isoformat(),
+        keys.attempts: str(attempt),
+        **(marks or {}),
+    }
+    store.set_marks(target, write_marks)
+    return chosen_unit, attempt
+
+
 def check_out(
     store: RoadmapStore,
     number: int,
@@ -191,25 +266,23 @@ def check_out(
     marks: Mapping[Any, str | None] | None = None,
     item: Item | None = None,
 ) -> str | None:
-    """Write `<job>.job`, `<job>.job_at`, and `<job>.job_deadline` before work starts.
+    """Write `<job>.job`, `<job>.job_at`, `<job>.job_deadline`, and incremented `<job>.attempts`
+    before work starts.
 
     Returns the claimed unit identifier, or None if the item does not exist, is already checked
     out under `<job>.job`, or is held by `owner/human` or `owner/agent`.
     """
-    keys = CHECKOUT_KEYS[job]
-    target = item if item is not None else _read_target(store, number)
-    if target is None or claimed_by(target) is not None or target.job_record.get(keys.job):
-        return None
-    at = (now or datetime.now(UTC)).astimezone(UTC)
-    due = (deadline or (at + _DEFAULT_DEADLINE)).astimezone(UTC)
-    chosen_unit = unit or new_unit_name(job, repo, number)
-    write_marks: dict[Any, str | None] = {
-        keys.job: chosen_unit,
-        keys.at: at.isoformat(),
-        keys.deadline: due.isoformat(),
-        **(marks or {}),
-    }
-    store.set_marks(target, write_marks)
+    chosen_unit, _ = check_out_with_attempt(
+        store,
+        number,
+        job,
+        repo=repo,
+        unit=unit,
+        deadline=deadline,
+        now=now,
+        marks=marks,
+        item=item,
+    )
     return chosen_unit
 
 
@@ -225,7 +298,8 @@ def end_write_check_in(
     """Return check-in marks to fold into a job's end write when `<job>.job == unit`.
 
     Returns `{}` when `unit` is empty or `<job>.job` names another unit so the end write
-    writes no `<job>.job_result` and leaves the check-out unchanged.
+    writes no `<job>.job_result` and leaves the check-out unchanged. Resets `<job>.attempts`
+    to `"0"` when `result` is an intended result of `job` (`SUCCESS_RESULTS`, #7077).
     """
     if not unit:
         return {}
@@ -234,12 +308,15 @@ def end_write_check_in(
     if item is None or item.job_record.get(keys.job) != unit:
         return {}
     at = (now or datetime.now(UTC)).astimezone(UTC)
-    return {
+    marks: dict[Any, str | None] = {
         keys.result: CheckoutResult(job=unit, result=result, time=at).record,
         keys.job: None,
         keys.at: None,
         keys.deadline: None,
     }
+    if result in SUCCESS_RESULTS.get(RoadmapJob(job.value), frozenset()):
+        marks[keys.attempts] = "0"
+    return marks
 
 
 def write_check_in_end(
@@ -420,6 +497,7 @@ def _free_stale_unit(
     )
     if cls is None:
         return None
+    attempt = current_attempt(item, ck_job)
     try:
         if should_delete and job_obj is not None and job_obj.state is JobState.RUNNING:
             api.delete_unit(job_obj)
@@ -445,7 +523,13 @@ def _free_stale_unit(
     if written is None:
         return None
     if ck_job is not CheckoutJob.STAGE:
-        log_job_result(RoadmapJob(ck_job.value), repo, item.number, written)
+        log_job_result(
+            RoadmapJob(ck_job.value),
+            repo,
+            item.number,
+            written,
+            counts=attempt_count(attempt) or None,
+        )
     return RecoveredCheckout(item.number, ck_job, unit, written)
 
 
@@ -677,9 +761,14 @@ __all__ = [
     "CheckoutResult",
     "RecoveredCheckout",
     "active_checkouts",
+    "attempt_count",
     "check_in",
     "check_out",
+    "check_out_with_attempt",
+    "current_attempt",
     "new_unit_name",
+    "next_attempt",
     "recover_checkouts",
     "recover_idle_claims",
+    "run_attempt",
 ]

@@ -721,3 +721,175 @@ def test_checkout_edge_cases_and_pod_only_recovery(cluster: FakeCluster) -> None
     still_running = store.item(n_running_pod)
     assert still_running is not None
     assert still_running.job_record.get(RefineRecordKey.JOB) == u_run
+
+
+def test_checkout_attempts_increment_across_failures_and_reset_on_intended_result(
+    cluster: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """First check-out writes `attempt=1`; second check-out after failure writes `attempt=2`;
+    check-out after an intended result (`SUCCESS_RESULTS`) resets and writes `attempt=1` (#7077)."""
+    import logging
+
+    from devops_cli.roadmap.checkout import current_attempt, run_attempt
+    from tests.support.roadmap_job_result import result_fields
+
+    store = InMemoryRoadmapStore(repo=REPO)
+    num = store.seed_issue(
+        "feat(roadmap): retry counter", fields={**PLACED, ItemField.STATUS: "New"}
+    )
+
+    # 1st attempt: check-out sets refine.attempts = "1", recovery after deadline logs attempt=1
+    unit1 = check_out(
+        store,
+        num,
+        CheckoutJob.REFINE,
+        repo=REPO,
+        unit="refine-attempt-1",
+        deadline=NOW + timedelta(minutes=10),
+        now=NOW,
+    )
+    assert unit1 == "refine-attempt-1"
+    item1 = store.item(num)
+    assert item1 is not None
+    assert item1.job_record.get(RefineRecordKey.ATTEMPTS) == "1"
+    assert run_attempt(item1, CheckoutJob.REFINE) == 1
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        recover_checkouts(store, repo=REPO, jobs=ClusterJobs(), now=NOW + timedelta(minutes=20))
+
+    fields_1 = result_fields(caplog)
+    assert len(fields_1) == 1
+    assert fields_1[0]["attempt"] == "1"
+    after_fail = store.item(num)
+    assert after_fail is not None
+    assert current_attempt(after_fail, CheckoutJob.REFINE) == 1
+    assert run_attempt(after_fail, CheckoutJob.REFINE) == 2
+
+    # 2nd attempt after failed attempt: check-out increments to "2", recovery logs attempt=2
+    caplog.clear()
+    unit2 = check_out(
+        store,
+        num,
+        CheckoutJob.REFINE,
+        repo=REPO,
+        unit="refine-attempt-2",
+        deadline=NOW + timedelta(minutes=40),
+        now=NOW + timedelta(minutes=30),
+    )
+    assert unit2 == "refine-attempt-2"
+    item2 = store.item(num)
+    assert item2 is not None
+    assert item2.job_record.get(RefineRecordKey.ATTEMPTS) == "2"
+    assert run_attempt(item2, CheckoutJob.REFINE) == 2
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        recover_checkouts(store, repo=REPO, jobs=ClusterJobs(), now=NOW + timedelta(minutes=50))
+
+    fields_2 = result_fields(caplog)
+    assert len(fields_2) == 1
+    assert fields_2[0]["attempt"] == "2"
+
+    # 3rd attempt ends with intended result ("ready" in SUCCESS_RESULTS): resets refine.attempts to "0"
+    unit3 = check_out(
+        store,
+        num,
+        CheckoutJob.REFINE,
+        repo=REPO,
+        unit="refine-attempt-3",
+        deadline=NOW + timedelta(minutes=70),
+        now=NOW + timedelta(minutes=60),
+    )
+    assert unit3 == "refine-attempt-3"
+    item3 = store.item(num)
+    assert item3 is not None
+    assert item3.job_record.get(RefineRecordKey.ATTEMPTS) == "3"
+    checked = check_in(
+        store,
+        num,
+        CheckoutJob.REFINE,
+        unit="refine-attempt-3",
+        result="ready",
+        now=NOW + timedelta(minutes=65),
+    )
+    assert checked == "ready"
+    after_success = store.item(num)
+    assert after_success is not None
+    assert after_success.job_record.get(RefineRecordKey.ATTEMPTS) == "0"
+    assert run_attempt(after_success, CheckoutJob.REFINE) == 1
+
+    # Next attempt after intended result starts again at attempt=1
+    caplog.clear()
+    unit4 = check_out(
+        store,
+        num,
+        CheckoutJob.REFINE,
+        repo=REPO,
+        unit="refine-attempt-4",
+        deadline=NOW + timedelta(minutes=90),
+        now=NOW + timedelta(minutes=80),
+    )
+    assert unit4 == "refine-attempt-4"
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        recover_checkouts(store, repo=REPO, jobs=ClusterJobs(), now=NOW + timedelta(minutes=100))
+    fields_4 = result_fields(caplog)
+    assert len(fields_4) == 1
+    assert fields_4[0]["attempt"] == "1"
+
+
+def test_run_id_matches_item_attempt_for_refine_and_stage(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`ensure_agent_run_context` receives the item attempt counter so the run id matches the
+    attempt number on the result line (#7077)."""
+    from devops_cli.ai.client.run_context import current_run_id
+    from devops_cli.roadmap.checkout import run_attempt
+    from devops_cli.roadmap.phases.files import RunFolders
+    from devops_cli.roadmap.stage.stage_job_phases import StageAgentInput, run_stage_agent
+    from devops_cli.roadmap.stores.store import Item
+
+    # Verify refine run_attempt reflects attempt 2 after one failed attempt
+    item_after_fail = Item(
+        number=42,
+        title="t",
+        url="https://github.com/example/project/issues/42",
+        job_record={RefineRecordKey.ATTEMPTS: "1"},
+    )
+    assert run_attempt(item_after_fail, CheckoutJob.REFINE) == 2
+
+    # Verify stage agent phase passes inputs.attempt (2) to ensure_agent_run_context
+    folders = RunFolders(tmp_path)
+    folders.work.mkdir(parents=True, exist_ok=True)
+    clone = folders.work / "repo"
+    clone.mkdir(parents=True, exist_ok=True)
+    agent_input = StageAgentInput(
+        repo=REPO,
+        item=42,
+        title="t",
+        url="https://github.com/example/project/issues/42",
+        body="body",
+        base="a" * 40,
+        default="main",
+        branch="feat/42-test",
+        change="42-test",
+        deadline=NOW + timedelta(minutes=30),
+        attempt=2,
+    )
+    (folders.work / "input.json").write_text(agent_input.model_dump_json(), encoding="utf-8")
+    seen_run_ids: list[str | None] = []
+
+    def _fake_ready_workspace(*_args: Any, **_kwargs: Any) -> Any:
+        seen_run_ids.append(current_run_id())
+        raise RuntimeError("stop-after-run-id-capture")
+
+    monkeypatch.setattr(
+        "devops_cli.roadmap.stage.stage_job_phases._refuse_credentials", lambda: None
+    )
+    monkeypatch.setattr(
+        "devops_cli.roadmap.stage.stage_job_phases._ready_workspace", _fake_ready_workspace
+    )
+    with pytest.raises(RuntimeError, match="stop-after-run-id-capture"):
+        run_stage_agent(folders, model=object())
+
+    assert len(seen_run_ids) == 1
+    assert seen_run_ids[0] is not None
+    assert seen_run_ids[0].startswith("stage-42-2-")

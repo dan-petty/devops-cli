@@ -30,6 +30,7 @@ def test_the_writes_follow_the_order_that_leaves_priority_last(roadmap: Roadmap)
         ("set_mark", "intake.job"),
         ("set_mark", "intake.job_at"),
         ("set_mark", "intake.job_deadline"),
+        ("set_mark", "intake.attempts"),
         ("label_issue", None),
         ("set_fields", "Status"),
         ("set_fields", "Value"),
@@ -40,6 +41,7 @@ def test_the_writes_follow_the_order_that_leaves_priority_last(roadmap: Roadmap)
         ("set_mark", "intake.job"),
         ("set_mark", "intake.job_at"),
         ("set_mark", "intake.job_deadline"),
+        ("set_mark", "intake.attempts"),
     ]
     assert {w.number for w in writes} == {number}
 
@@ -93,6 +95,7 @@ def test_a_candidate_with_a_value_a_person_set_gets_only_its_empty_fields(
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
             ("set_fields", "Status"),
             ("set_fields", "Effort"),
             ("set_field", "Priority"),
@@ -100,6 +103,7 @@ def test_a_candidate_with_a_value_a_person_set_gets_only_its_empty_fields(
             ("set_mark", "intake.job"),
             ("set_mark", "intake.job_at"),
             ("set_mark", "intake.job_deadline"),
+            ("set_mark", "intake.attempts"),
         ],
         [],
         False,

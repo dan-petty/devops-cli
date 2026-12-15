@@ -266,6 +266,7 @@ def test_a_round_logs_the_next_step_of_each_item_and_the_class_of_a_failed_model
             "class": failure,
             "infra": infra,
             "first_pass": first_pass,
+            "attempt": "1",
             "tries": "1",
             "pipeline": "1",
             "unit": "-",

@@ -1131,3 +1131,98 @@ def test_stage_jobs_setting_names_shared_github_request_budget() -> None:
     assert "service.github_requests_per_hour" in description
     assert "each Job holds its own GitHub request budget" not in description
     assert "do not share the request windows" not in description
+
+
+def test_stage_submit_counts_attempts_and_resets_after_staged(
+    store: InMemoryRoadmapStore,
+    stage_repo: StageRepo,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Stage check-out writes `stage.attempts=1`, increments to `2` after failure, and resets
+    to `0` on `staged` so the next attempt writes `attempt=1` (#7077)."""
+    import logging
+
+    from devops_cli.roadmap.stage.stage import StageApplied, StageAttempt, StagePlan, StageResult
+    from devops_cli.roadmap.stage.stage_job import finish_stage_job
+    from tests.support.roadmap_job_result import result_fields
+
+    seed_stageable(store)
+    _round(store, stage_repo)
+    assert _record(store)[StageRecordKey.ATTEMPTS] == "1"
+    name1 = _record(store)[StageRecordKey.JOB]
+
+    # Fail attempt 1 via poll recovery -> logs attempt=1, leaves stage.attempts="1"
+    _hold(kube, _listed(name1, 1, "Failed", message=DEADLINE_MESSAGE))
+    _pod_log(kube, name1, "The stage Job planned item #1.")
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _poll(store)
+    fields1 = result_fields(caplog)
+    assert len(fields1) == 1
+    assert fields1[0]["attempt"] == "1"
+    assert _record(store)[StageRecordKey.ATTEMPTS] == "1"
+
+    # Attempt 2: check-out increments stage.attempts to "2"; staged check-in logs attempt=2 and resets to "0"
+    caplog.clear()
+    store.set_marks(
+        _item(store),
+        {
+            StageRecordKey.FAILED_AT: None,
+            StageRecordKey.FAILED_ERROR: None,
+            StageRecordKey.FAILED_CLASS: None,
+            StageRecordKey.FAILED_STEP: None,
+        },
+    )
+    _round(store, stage_repo)
+    assert _record(store)[StageRecordKey.ATTEMPTS] == "2"
+    name2 = _record(store)[StageRecordKey.JOB]
+    plan = StagePlan(STAGE_REPO, "a" * 40, attempts=(StageAttempt(1, plan_calls=1),))
+    applied = StageApplied(staged=(1,), pulls=((1, 99),))
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        finish_stage_job(
+            store,
+            repo=STAGE_REPO,
+            item=1,
+            job=name2,
+            windows=None,
+            plan=plan,
+            applied=applied,
+            now=NOW,
+            known=True,
+        )
+    fields2 = result_fields(caplog)
+    assert len(fields2) == 1
+    assert fields2[0]["attempt"] == "2"
+    assert fields2[0]["result"] == StageResult.STAGED.value
+    assert _record(store)[StageRecordKey.ATTEMPTS] == "0"
+
+
+def test_stage_job_without_checkout_writes_no_attempt_key(
+    store: InMemoryRoadmapStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A stage Job started by a person with no check-out (`known=False`) writes no `attempt` key
+    on its result line (#7077)."""
+    import logging
+
+    from devops_cli.roadmap.stage.stage import StageApplied, StageAttempt, StagePlan
+    from devops_cli.roadmap.stage.stage_job import finish_stage_job
+    from tests.support.roadmap_job_result import result_fields
+
+    seed_stageable(store)
+    plan = StagePlan(STAGE_REPO, "a" * 40, attempts=(StageAttempt(1, plan_calls=1),))
+    applied = StageApplied(staged=(1,), pulls=((1, 101),))
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        finish_stage_job(
+            store,
+            repo=STAGE_REPO,
+            item=1,
+            job=None,
+            windows=None,
+            plan=plan,
+            applied=applied,
+            now=NOW,
+            known=False,
+        )
+    fields = result_fields(caplog)
+    assert len(fields) == 1
+    assert "attempt" not in fields[0]

@@ -2935,3 +2935,74 @@ def test_implement_result_line_carries_effort_after_first_pass(
     ]
     assert len(lines) == 1
     assert f" first_pass=true {expected} " in lines[0]
+
+
+@pytest.mark.usefixtures("no_continuation")
+def test_implement_attempts_count_across_retries_and_reset_on_drafted(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """First implement check-out writes `attempt=1`; second check-out after a stopped attempt
+    writes `attempt=2`; a drafted attempt resets `implement.attempts` to `0` so the next check-out
+    writes `attempt=1` (#7077)."""
+    from tests.support.roadmap_job_result import result_fields
+
+    number = _ready_item(store)
+
+    # Attempt 1: stops -> result line has attempt=1, implement.attempts stays "1"
+    _round(store, staged_repo)
+    assert _record(store, number)[ImplementRecordKey.ATTEMPTS] == "1"
+    _end(kube, "Failed")
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round(store, staged_repo)
+    fields1 = [entry for entry in result_fields(caplog) if entry.get("job") == "implement"]
+    assert len(fields1) == 1
+    assert fields1[0]["attempt"] == "1"
+    assert _record(store, number)[ImplementRecordKey.ATTEMPTS] == "1"
+
+    # Clear stop and run attempt 2: drafts -> result line has attempt=2, resets implement.attempts="0"
+    caplog.clear()
+    kube.custom_objects.objects[WORKFLOWS] = []
+    store.set_field(_held(store, number), ItemField.STATUS, "Planned")
+    store.set_marks(
+        _held(store, number),
+        {
+            ImplementRecordKey.STOPPED: None,
+            ImplementRecordKey.FAILURE: None,
+            ImplementRecordKey.JOB: None,
+            ImplementRecordKey.JOB_STATE: None,
+        },
+    )
+    _round(store, staged_repo)
+    assert _record(store, number)[ImplementRecordKey.ATTEMPTS] == "2"
+    store.set_field(_held(store, number), ItemField.STATUS, "In Review")
+    store.set_marks(_held(store, number), {ImplementRecordKey.RESULT: ImplementResult.DRAFTED})
+    _end(kube, "Complete")
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round(store, staged_repo)
+    fields2 = [entry for entry in result_fields(caplog) if entry.get("job") == "implement"]
+    assert len(fields2) == 1
+    assert fields2[0]["attempt"] == "2"
+
+    # Drafted check-in reset implement.attempts to "0", so the next check-out starts at "1"
+    attempt_writes = [
+        w.value
+        for w in store.job_writes()
+        if w.number == number and w.key == ImplementRecordKey.ATTEMPTS
+    ]
+    assert attempt_writes == ["1", "2", "0", "1"]
+    assert _record(store, number)[ImplementRecordKey.ATTEMPTS] == "1"
+
+    # Reporting the post-reset attempt writes attempt=1 on its result line
+    caplog.clear()
+    store.set_field(_held(store, number), ItemField.STATUS, "In Review")
+    store.set_marks(_held(store, number), {ImplementRecordKey.RESULT: ImplementResult.DRAFTED})
+    _end(kube, "Complete", -1)
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round(store, staged_repo)
+    fields3 = [entry for entry in result_fields(caplog) if entry.get("job") == "implement"]
+    assert len(fields3) == 1
+    assert fields3[0]["attempt"] == "1"

@@ -994,3 +994,54 @@ def test_the_round_reads_the_pull_request_head_and_skips_when_moved(
     assert [(r.method, r.url.path) for r in github_api.sent] == [
         ("GET", f"/repos/{REPO}/pulls/{DUE.pull}")
     ]
+
+
+def test_fix_checks_result_line_holds_one_attempt_and_fix_checks_attempt(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A fix-checks result line holds one `attempt` key and one `fix_checks_attempt` key (#7077)."""
+    _round()
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    repaired_line = json.dumps({"job": "fix_checks", "repo": REPO, "pull": 7, "result": "repaired"})
+    kube.core.answers["read_namespaced_pod_log"] = f"{repaired_line}\n"
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        _round()
+
+    (line,) = [r.getMessage() for r in caplog.records if "job=fix_checks" in r.getMessage()]
+    tokens = line.split()
+    attempt_keys = [tok for tok in tokens if tok.startswith("attempt=")]
+    repair_keys = [tok for tok in tokens if tok.startswith("fix_checks_attempt=")]
+    assert attempt_keys == ["attempt=1"]
+    assert repair_keys == ["fix_checks_attempt=1"]
+    assert result_fields(caplog)[0]["first_pass"] == "true"
+
+
+def test_fix_conflict_result_line_holds_one_attempt_and_fix_conflict_attempt(
+    kube: FakeCluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A fix-conflict result line holds one `attempt` key and one `fix_conflict_attempt` key (#7077)."""
+    from devops_cli.roadmap.fix_checks_row import FixConflictDue, run_fix_conflict_round
+
+    conflict_due = FixConflictDue(pull=7, head=HEAD, base="b" * 40, item=5)
+    run_fix_conflict_round(REPO, (conflict_due,), now=NOW, jobs=ClusterJobs())
+    (job,) = _jobs(kube)
+    _end(job)
+    kube.core.answers["list_namespaced_pod"] = [pod(f"{job['metadata']['name']}-x1", "devops")]
+    resolved_line = json.dumps(
+        {"job": "fix_conflict", "repo": REPO, "pull": 7, "result": "resolved"}
+    )
+    kube.core.answers["read_namespaced_pod_log"] = f"{resolved_line}\n"
+
+    with caplog.at_level(logging.INFO, logger="devops_cli.roadmap.job_result"):
+        run_fix_conflict_round(REPO, (conflict_due,), now=NOW, jobs=ClusterJobs())
+
+    (line,) = [r.getMessage() for r in caplog.records if "job=fix_conflict" in r.getMessage()]
+    tokens = line.split()
+    attempt_keys = [tok for tok in tokens if tok.startswith("attempt=")]
+    repair_keys = [tok for tok in tokens if tok.startswith("fix_conflict_attempt=")]
+    assert attempt_keys == ["attempt=1"]
+    assert repair_keys == ["fix_conflict_attempt=1"]
+    assert result_fields(caplog)[0]["first_pass"] == "true"

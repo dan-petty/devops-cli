@@ -1968,6 +1968,7 @@ def _apply_placement(
     *,
     repo: str = "",
     on_filed: Callable[[int], None] | None = None,
+    on_attempt: Callable[[int], None] | None = None,
 ) -> int:
     """Make one placement's writes in order, Priority last, and return the issue's number. A
     decision that lacks its Priority or its Item is refused before the first write. A new
@@ -1975,7 +1976,7 @@ def _apply_placement(
     one `set_fields` request (#4452)."""
     from devops_cli.roadmap.checkout import (
         CheckoutJob,
-        check_out,
+        check_out_with_attempt,
         end_write_check_in,
     )
 
@@ -1983,11 +1984,14 @@ def _apply_placement(
     if priority is None:
         raise _lacks(decision, "Priority")
     number, item = _placement_target(store, decision, on_filed=on_filed)
-    unit = (
-        check_out(store, number, CheckoutJob.INTAKE, repo=repo, item=item)
-        if decision.subject.number is not None
-        else None
-    )
+    if decision.subject.number is not None:
+        unit, attempt = check_out_with_attempt(
+            store, number, CheckoutJob.INTAKE, repo=repo, item=item
+        )
+        if attempt is not None and on_attempt is not None:
+            on_attempt(attempt)
+    else:
+        unit = None
     try:
         _write_placement_updates(store, decision, number, item)
         marks = _placement_marks(decision)
@@ -2070,11 +2074,12 @@ def _apply_decision(
     *,
     repo: str = "",
     on_filed: Callable[[int], None] | None = None,
+    on_attempt: Callable[[int], None] | None = None,
 ) -> IntakeApplied:
     """One candidate's writes, and what they wrote."""
     if decision.outcome is not Outcome.PLACE:
         return IntakeApplied()
-    number = _apply_placement(store, decision, repo=repo, on_filed=on_filed)
+    number = _apply_placement(store, decision, repo=repo, on_filed=on_filed, on_attempt=on_attempt)
     return IntakeApplied(
         placed=1,
         placed_urgent=int(decision.priority in CONST_ROADMAP_URGENT_PRIORITIES),
@@ -2109,9 +2114,12 @@ def _count_candidate(
     logged: bool = True,
     fallbacks: int = 0,
     tokens: int = 0,
+    attempt: int | None = None,
 ) -> None:
     """Count the result of one candidate, and log its result line (#4845) unless `logged` is
     False."""
+    from devops_cli.roadmap.checkout import attempt_count
+
     emit(ROADMAP_INTAKE_CANDIDATES_TOTAL, 1, {"repo": repo, "result": result.value})
     if logged:
         log_job_result(
@@ -2120,7 +2128,7 @@ def _count_candidate(
             number,
             result.value,
             failure=failure,
-            counts={"fallbacks": fallbacks, "tokens": tokens},
+            counts={**attempt_count(attempt), "fallbacks": fallbacks, "tokens": tokens},
         )
 
 
@@ -2162,6 +2170,7 @@ def _record_failed_candidate(
     filed_here: list[int],
     failed: list[PlacementFailure],
     extra_filed: list[int],
+    attempt: int | None = None,
 ) -> None:
     """Append a failed candidate entry and record any newly filed issue number."""
     filed_num = filed_here[0] if filed_here else None
@@ -2175,6 +2184,7 @@ def _record_failed_candidate(
         filed_num or decision.subject.number,
         failure.failure_class,
         tokens=decision.tokens,
+        attempt=attempt,
     )
 
 
@@ -2261,6 +2271,7 @@ def _record_candidate_success(
     *,
     repo: str,
     written: list[IntakeApplied],
+    attempt: int | None = None,
 ) -> None:
     written.append(applied)
     if decision.retitle_title is not None:
@@ -2276,6 +2287,7 @@ def _record_candidate_success(
         filed,
         fallbacks=decision.fallbacks,
         tokens=decision.tokens,
+        attempt=attempt,
     )
 
 
@@ -2303,6 +2315,7 @@ def apply_intake(
     for decision in plan.decisions:
         number = decision.subject.number
         filed_here: list[int] = []
+        attempt_here: list[int] = []
 
         def _record_filed(created_number: int, *, _holder: list[int] = filed_here) -> None:
             _holder.append(created_number)
@@ -2311,7 +2324,13 @@ def apply_intake(
 
         try:
             with active_timing.phase("write", repo):
-                applied = _apply_decision(store, decision, repo=repo, on_filed=_record_filed)
+                applied = _apply_decision(
+                    store,
+                    decision,
+                    repo=repo,
+                    on_filed=_record_filed,
+                    on_attempt=attempt_here.append,
+                )
         except GitHubRateLimitError, GitHubUnauthenticatedError:
             raise
         except GitHubNotAnIssueError as gone:
@@ -2323,6 +2342,7 @@ def apply_intake(
                     filed_here=filed_here,
                     failed=failed,
                     extra_filed=extra_filed,
+                    attempt=attempt_here[-1] if attempt_here else None,
                 )
         except RoadmapItemChangedError:
             _reconcile_changed_candidate(
@@ -2341,9 +2361,17 @@ def apply_intake(
                 filed_here=filed_here,
                 failed=failed,
                 extra_filed=extra_filed,
+                attempt=attempt_here[-1] if attempt_here else None,
             )
         else:
-            _record_candidate_success(plan, decision, applied, repo=repo, written=written)
+            _record_candidate_success(
+                plan,
+                decision,
+                applied,
+                repo=repo,
+                written=written,
+                attempt=attempt_here[-1] if attempt_here else None,
+            )
     _apply_title_fixes(store, plan, repo=repo, timing=active_timing, failed=failed)
     return IntakeApplied(
         placed=sum(each.placed for each in written),
