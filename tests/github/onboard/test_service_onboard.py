@@ -290,7 +290,8 @@ def test_a_changed_report_keeps_what_other_jobs_wrote_in_the_issue(
     )
 
     assert changed.issue_action == "updated"
-    assert onboard_github.writes() == [f"PATCH /repos/{REPO}/issues/{first.issue_number}"]
+    rest_writes = [w for w in onboard_github.writes() if w != "POST /graphql"]
+    assert rest_writes == [f"PATCH /repos/{REPO}/issues/{first.issue_number}"]
     assert issue["body"] == _as_other_jobs_write(new_report, section)
 
 

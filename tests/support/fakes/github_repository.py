@@ -20,7 +20,7 @@ import json
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote, urlencode, urlsplit
@@ -110,6 +110,7 @@ class GitHubFake:
         self.commit_times: dict[str, datetime] = {}
         self.label_catalog: list[dict[str, Any]] = []
         self.comments: dict[int, list[str]] = {}
+        self.body_edits: dict[int, list[dict[str, Any]]] = {}
         self.blockers: dict[int, list[int]] = {}
         self.releases: list[dict[str, Any]] = []
         self.repositories: dict[str, tuple[dict[str, Any], dict[str, Any] | None]] = {}
@@ -470,6 +471,12 @@ class GitHubFake:
 
     def _graphql(self, args: list[str]) -> Any:
         query = gh_variables(args).get("query", "")
+        if "userContentEdits" in query:
+            variables = gh_variables(args)
+            number = int(variables["number"])
+            first = int(variables.get("first", "3"))
+            nodes = list(self.body_edits.get(number, ()))[:first]
+            return {"data": {"repository": {"issue": {"userContentEdits": {"nodes": nodes}}}}}
         if "timelineItems" in query:
             connection = {"totalCount": 0, "nodes": []}
             return {"data": {"repository": {"issue": {"timelineItems": connection}}}}
@@ -802,8 +809,46 @@ class GitHubFake:
             held = range(len(self.comments.get(number, []))) if page == 1 else range(0)
             return [self._comment_payload(number, index) for index in held]
         if method == "PATCH":
-            self._edit(issue, json.loads(stdin) if stdin else fields)
+            fields_to_apply = json.loads(stdin) if stdin else fields
+            self._edit(issue, fields_to_apply)
+            if "body" in fields_to_apply:
+                self._record_body_edit(number, str(fields_to_apply["body"]))
         return issue
+
+    def _record_body_edit(
+        self,
+        number: int,
+        body: str,
+        *,
+        editor: str | None = None,
+        edited_at: datetime | None = None,
+    ) -> None:
+        """Record one body edit on issue `number` newest-first, advancing `updated_at` (#9783)."""
+        issue = self.issues[number]
+        if edited_at is None:
+            raw_updated = str(issue.get("updated_at") or "2026-10-02T00:00:00Z")
+            current = datetime.fromisoformat(raw_updated.replace("Z", "+00:00"))
+            ts = current + timedelta(seconds=1)
+        else:
+            ts = edited_at
+        wired = _wire(ts)
+        issue["updated_at"] = wired
+        self.body_edits.setdefault(number, []).insert(
+            0,
+            {"editedAt": wired, "diff": body, "editor": {"login": editor or self.login}},
+        )
+
+    def person_edit(
+        self,
+        number: int,
+        body: str,
+        *,
+        editor: str = "dan-petty",
+        edited_at: datetime | None = None,
+    ) -> None:
+        """Apply a body edit by another actor and record it in `userContentEdits` (#9783)."""
+        self.issues[number]["body"] = body
+        self._record_body_edit(number, body, editor=editor, edited_at=edited_at)
 
     @staticmethod
     def _edit(issue: dict[str, Any], fields: Mapping[str, Any]) -> None:

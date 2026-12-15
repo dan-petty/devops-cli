@@ -21,6 +21,7 @@ from devops_cli.exceptions.roadmap import (
 )
 from devops_cli.roadmap.stores.github_store import (
     GitHubRoadmapStore,
+    body_edits_args,
     issue_edit_args,
 )
 from devops_cli.roadmap.stores.store import (
@@ -69,13 +70,14 @@ def test_a_field_write_reads_the_issue_then_patches_its_labels_and_body_in_one_r
     block = f'{RECORD} {{"Status": "Ready"}} -->'
     assert (
         github.calls[sent:],
-        json.loads(github.stdins[-2] or "{}"),
+        json.loads(github.stdins[-3] or "{}"),
         github.labels(7),
         github.body(7),
     ) == (
         [
             ["api", f"repos/{REPO}/issues/7"],
             issue_edit_args(REPO, 7),
+            body_edits_args(REPO, 7),
             ["api", f"repos/{REPO}/issues/7"],
         ],
         {"labels": ["type/bug", "priority/p2-medium", "status/ready"], "body": f"Text\n\n{block}"},
@@ -108,7 +110,7 @@ def test_set_marks_merges_the_marks_into_the_record_the_issue_holds_in_one_write
         read(store, 7), {RefineRecordKey.SECTION_HASH: "s1", RefineRecordKey.BODY_HASH: None}
     )
     assert (
-        json.loads(github.stdins[-2] or "{}"),
+        json.loads(github.stdins[-3] or "{}"),
         [args for args in github.writes()],
     ) == (
         {
@@ -313,11 +315,11 @@ def test_a_body_write_reads_the_issue_and_writes_the_body_with_its_record() -> N
     assert (
         before,
         github.calls[sent:],
-        json.loads(github.stdins[-1] or "{}"),
+        json.loads(github.stdins[-2] or "{}"),
         store.read_issue_body(7),
     ) == (
         "Old",
-        [["api", f"repos/{REPO}/issues/7"], issue_edit_args(REPO, 7)],
+        [["api", f"repos/{REPO}/issues/7"], issue_edit_args(REPO, 7), body_edits_args(REPO, 7)],
         {"body": f"New\n\n{block}"},
         "New",
     )
@@ -534,16 +536,127 @@ def test_a_batched_write_reads_the_issue_once_and_patches_three_fields() -> None
 
     assert (
         github.calls[sent:],
-        json.loads(github.stdins[-2] or "{}"),
+        json.loads(github.stdins[-3] or "{}"),
         github.labels(7),
         github.body(7),
     ) == (
         [
             ["api", f"repos/{REPO}/issues/7"],
             issue_edit_args(REPO, 7),
+            body_edits_args(REPO, 7),
             ["api", f"repos/{REPO}/issues/7"],
         ],
         {"labels": labels, "body": f"Text\n\n{block}"},
         labels,
         f"Text\n\n{block}",
     )
+
+
+def test_person_edit_between_get_and_patch_is_kept_and_counted(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """When a person edits the issue body between the store's `GET` and `PATCH`, the store detects
+    the lost edit via `userContentEdits`, increments `ROADMAP_RECORD_LOST_EDIT_TOTAL`, and writes
+    its record change once more on the person's text (#9783)."""
+    github, store = seeded(i7=("priority/p2-medium",))
+    item = read(store, 7)
+
+    original_run = store._run
+    interleaved = False
+
+    def run_with_person_edit(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal interleaved
+        if not interleaved and "-X" in args and "PATCH" in args:
+            interleaved = True
+            github.person_edit(7, "Struck ~~criterion~~ by person.")
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr(store, "_run", run_with_person_edit)
+
+    store.set_marks(item, {RefineRecordKey.BODY_HASH: "b2"})
+
+    patches = [args for args in github.writes() if "PATCH" in args]
+    assert len(patches) == 2
+    assert github.body(7).startswith("Struck ~~criterion~~ by person.")
+    assert '"refine.body_hash": "b2"' in github.body(7)
+    assert otlp.points(ROADMAP_RECORD_LOST_EDIT_TOTAL.name) == [({}, 1.0)]
+
+
+def test_text_write_loses_person_edit_counts_and_raises(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """A `write_issue_body` (`text=`) write that overwrites a person edit between `GET` and `PATCH`
+    counts `ROADMAP_RECORD_LOST_EDIT_TOTAL` and raises `RoadmapItemChangedError` (#9783)."""
+    github, store = seeded(i7=("priority/p2-medium",))
+
+    original_run = store._run
+    interleaved = False
+
+    def run_with_person_edit(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal interleaved
+        if not interleaved and "-X" in args and "PATCH" in args:
+            interleaved = True
+            github.person_edit(7, "Person edit during text write.")
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr(store, "_run", run_with_person_edit)
+
+    with pytest.raises(RoadmapItemChangedError, match="body changed while writing"):
+        store.write_issue_body(7, "Stale caller text")
+
+    patches = [args for args in github.writes() if "PATCH" in args]
+    assert len(patches) == 1
+    assert otlp.points(ROADMAP_RECORD_LOST_EDIT_TOTAL.name) == [({}, 1.0)]
+
+
+def test_two_consecutive_lost_edits_raise_and_stop_after_two_patches(
+    monkeypatch: pytest.MonkeyPatch, otlp: FakeCollector
+) -> None:
+    """When a second person edit lands between the corrective write and its `PATCH`, the store
+    counts both losses, raises `RoadmapItemChangedError`, and sends no third `PATCH` (#9783)."""
+    github, store = seeded(i7=("priority/p2-medium",))
+    item = read(store, 7)
+
+    original_run = store._run
+    patch_count = 0
+
+    def run_with_two_person_edits(
+        args: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        nonlocal patch_count
+        if "-X" in args and "PATCH" in args:
+            patch_count += 1
+            github.person_edit(7, f"Person edit #{patch_count}")
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr(store, "_run", run_with_two_person_edits)
+
+    with pytest.raises(RoadmapItemChangedError, match="body changed while writing"):
+        store.set_marks(item, {RefineRecordKey.BODY_HASH: "b3"})
+
+    patches = [args for args in github.writes() if "PATCH" in args]
+    assert len(patches) == 2
+    assert otlp.points(ROADMAP_RECORD_LOST_EDIT_TOTAL.name) == [({}, 2.0)]
+
+
+def test_store_ignores_its_own_edit_when_no_person_edit_occurs(otlp: FakeCollector) -> None:
+    """When no person edit occurs, the store excludes its own `PATCH` edit from lost-edit
+    detection, emits no lost-edit metric, and sends 1 `PATCH` (#9783)."""
+    github, store = seeded(i7=("priority/p2-medium",))
+    item = read(store, 7)
+
+    store.set_marks(item, {RefineRecordKey.BODY_HASH: "b4"})
+
+    patches = [args for args in github.writes() if "PATCH" in args]
+    assert len(patches) == 1
+    assert otlp.points(ROADMAP_RECORD_LOST_EDIT_TOTAL.name) == []
+
+
+def test_github_store_docstring_documents_lost_edit_detection() -> None:
+    """The module docstring of `github_store.py` names `userContentEdits` and
+    `ROADMAP_RECORD_LOST_EDIT_TOTAL` (#9783)."""
+    import devops_cli.roadmap.stores.github_store as mod
+
+    doc = mod.__doc__ or ""
+    assert "userContentEdits" in doc
+    assert "ROADMAP_RECORD_LOST_EDIT_TOTAL" in doc
