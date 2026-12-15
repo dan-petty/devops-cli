@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.367.0](https://github.com/dan-petty/devops-cli/compare/v0.366.1...v0.367.0) (2026-12-15)
+
+
+### Features
+
+* **service:** serve a read-only roadmap API with OpenAPI ([#10186](https://github.com/dan-petty/devops-cli/issues/10186)) ([3e5b747](https://github.com/dan-petty/devops-cli/commit/3e5b747610c8a96bf425935c4a45430812e28f5b))
+
+
+### Performance Improvements
+
+* **repos:** bring repos sync under 5 min ([#10187](https://github.com/dan-petty/devops-cli/issues/10187)) ([42b719d](https://github.com/dan-petty/devops-cli/commit/42b719de8f0af8905019cf000c68ce7b7471ecc4))
+
+
+### Code Refactoring
+
+* **roadmap:** remove dead brain paths and unused decision points ([#10184](https://github.com/dan-petty/devops-cli/issues/10184)) ([4ca04f1](https://github.com/dan-petty/devops-cli/commit/4ca04f1914399fea82458deed9f40d4aeacb6018))
+
 ## [0.366.1](https://github.com/dan-petty/devops-cli/compare/v0.366.0...v0.366.1) (2026-12-15)
 
 
