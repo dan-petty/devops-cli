@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.5](https://github.com/dan-petty/devops-cli/compare/v0.370.4...v0.370.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **roadmap:** wrap up judge tool-call overshoot and classify stops ([#10210](https://github.com/dan-petty/devops-cli/issues/10210)) ([c9dc8b5](https://github.com/dan-petty/devops-cli/commit/c9dc8b54032e5ff4a95a71478d70e3d5f3fc6544))
+
 ## [0.370.4](https://github.com/dan-petty/devops-cli/compare/v0.370.3...v0.370.4) (2026-12-15)
 
 
