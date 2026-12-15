@@ -84,6 +84,10 @@ def test_the_facts_of_a_version_window(checkout: Path) -> None:
             {
                 "all": {"files": 4, "added": 12, "deleted": 4},
                 "generated": {"files": 1, "added": 1, "deleted": 1},
+                "by_role": {
+                    "Human": {"commits": 4, "files": 3, "added": 11, "deleted": 3},
+                    "Generated": {"commits": 1, "files": 1, "added": 1, "deleted": 1},
+                },
             },
             "lines",
             4,
@@ -479,3 +483,26 @@ def test_a_shell_only_window_keeps_the_churn_rank_and_skips_the_complexity_rank(
     )
     assert "git.hotspots:" in rendered
     assert f"lizard.complexity: skipped: {skipped.reason}" in rendered
+
+
+def test_commits_and_churn_split_track_github_app_roles() -> None:
+    """Git commit parsing preserves author names and `_split_with_roles` separates GitHub App roles."""
+    from devops_cli.roadmap.project_review.facts import _split_with_roles
+
+    raw = (
+        "\x1eaaa\x1f1790330400\x1frenovate[bot]\x1fchore(deps): bump foo\0"
+        "5\t2\tpyproject.toml\0"
+        "10\t4\tuv.lock\0"
+        "\x1ebbb\x1f1790330500\x1fAda Lovelace\x1ffeat: add feature\0"
+        "20\t3\tsrc/app.py\0"
+        "\x1eccc\x1f1790330600\x1flegacy 3-field subject\0"
+        "1\t0\tREADME.md\0"
+    )
+    parsed = commits(raw)
+    assert [c.author for c in parsed] == ["renovate[bot]", "Ada Lovelace", ""]
+    split = _split_with_roles(parsed, frozenset({"uv.lock"}))
+    assert split["by_role"] == {
+        "Human": {"commits": 2, "files": 2, "added": 21, "deleted": 3},
+        "Generated": {"commits": 1, "files": 1, "added": 10, "deleted": 4},
+        "renovate[bot]": {"commits": 1, "files": 1, "added": 5, "deleted": 2},
+    }

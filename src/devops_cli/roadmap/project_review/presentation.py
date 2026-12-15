@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, Final
 
 from devops_cli.roadmap.project_review.data import (
     CiCdReview,
     Fact,
     FactStatus,
+    IncidentSection,
     MetricHistoryDelta,
     RepoReadiness,
     ReviewData,
@@ -47,6 +50,7 @@ _ACRONYMS: Final[dict[str, str]] = {
     "renovate": "Renovate",
     "valkey": "Valkey",
     "maxmemory": "maxmemory",
+    "oom": "OOM",
 }
 
 _FACT_LABELS: Final[dict[str, str]] = {
@@ -155,6 +159,79 @@ def format_bytes(num_bytes: float) -> str:
         if mag >= step:
             return f"{sign}{mag / step:,.1f}{_NBSP}{unit}"
     return f"{sign}{int(mag):,}{_NBSP}B"
+
+
+_MONTHS: Final[tuple[str, ...]] = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+
+
+def _parse_iso_dt(raw: str | datetime | None) -> datetime | None:
+    if isinstance(raw, datetime):
+        return raw.replace(tzinfo=UTC) if raw.tzinfo is None else raw.astimezone(UTC)
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def format_date_human(raw: str | datetime | None) -> str:
+    """Format a date/timestamp as readable prose (e.g. `Dec 7, 2026`)."""
+    dt = _parse_iso_dt(raw)
+    if dt is None:
+        return str(raw).strip() if isinstance(raw, str) and raw.strip() else "-"
+    return f"{_MONTHS[dt.month - 1]} {dt.day}, {dt.year}"
+
+
+def format_short_day(raw: str | datetime | None) -> str:
+    """Format a date as a compact chart tick label (e.g. `Dec 7`)."""
+    dt = _parse_iso_dt(raw)
+    if dt is None:
+        return str(raw).strip() if isinstance(raw, str) and raw.strip() else "-"
+    return f"{_MONTHS[dt.month - 1]} {dt.day}"
+
+
+def format_datetime_human(raw: str | datetime | None) -> str:
+    """Format an aware UTC timestamp as readable prose (e.g. `Dec 13, 2026, 23:59 UTC`)."""
+    dt = _parse_iso_dt(raw)
+    if dt is None:
+        return str(raw).strip() if isinstance(raw, str) and raw.strip() else "-"
+    return f"{_MONTHS[dt.month - 1]} {dt.day}, {dt.year}, {dt.strftime('%H:%M')} UTC"
+
+
+def format_date_range_human(start: str | datetime | None, end: str | datetime | None) -> str:
+    """Format a UTC start/end pair as a readable range (e.g. `Dec 7 – Dec 14, 2026 (UTC)`)."""
+    s_dt = _parse_iso_dt(start)
+    e_dt = _parse_iso_dt(end)
+    if s_dt is None or e_dt is None:
+        return "-"
+    same_year = s_dt.year == e_dt.year
+    midnight = (s_dt.hour, s_dt.minute, e_dt.hour, e_dt.minute) == (0, 0, 0, 0)
+    if midnight:
+        if s_dt.date() == e_dt.date():
+            return f"{format_date_human(s_dt)} (UTC)"
+        if same_year:
+            return (
+                f"{_MONTHS[s_dt.month - 1]} {s_dt.day} \u2013 "
+                f"{_MONTHS[e_dt.month - 1]} {e_dt.day}, {e_dt.year} (UTC)"
+            )
+        return f"{format_date_human(s_dt)} \u2013 {format_date_human(e_dt)} (UTC)"
+    return f"{format_datetime_human(s_dt)} \u2013 {format_datetime_human(e_dt)}"
 
 
 def format_ratio_pct(ratio: float | None, *, decimals: int = 1) -> str:
@@ -329,6 +406,8 @@ def _fallback_ci_from_fact(facts: Mapping[str, Fact]) -> dict[str, Any]:
         "rate_delta": {"text": "No historical baseline", "tone": "neutral"},
         "duration_delta": {"text": "No historical baseline", "tone": "neutral"},
         "workflows": [],
+        "top_workflows": [],
+        "remaining_workflows": [],
         "daily": [],
         "statuses": statuses,
         "status_mark": "OK"
@@ -353,7 +432,7 @@ def build_ci_cd_context(
                     "id": "chart-ci-status",
                     "kind": "bar",
                     "title": "Main-branch CI runs by status",
-                    "caption": f"Completed GitHub Actions runs on main ({data.window.id}).",
+                    "caption": "Completed GitHub Actions runs on main.",
                     "unit": "runs",
                     "valueTitle": "Runs",
                     "labels": [human_label(k) for k in statuses],
@@ -437,12 +516,12 @@ def build_ci_cd_context(
                 "title": "Daily CI/CD success rate vs. historical average",
                 "caption": (
                     f"Completed workflow run success rate per UTC day compared with the "
-                    f"{ci.hist_days}-day historical average ({data.window.id})."
+                    f"{ci.hist_days}-day average."
                 ),
                 "unit": "%",
                 "valueTitle": "Success rate (%)",
                 "suggestedMax": 100,
-                "labels": [pt.date for pt in ci.daily],
+                "labels": [format_short_day(pt.date) for pt in ci.daily],
                 "datasets": [
                     {
                         "label": "Daily success rate",
@@ -478,11 +557,11 @@ def build_ci_cd_context(
                 "title": "Daily CI/CD mean duration vs. historical average",
                 "caption": (
                     f"Average completed workflow run duration per UTC day against the "
-                    f"{ci.hist_days}-day average ({data.window.id})."
+                    f"{ci.hist_days}-day average."
                 ),
                 "unit": "s",
                 "valueTitle": "Duration",
-                "labels": [pt.date for pt in ci.daily],
+                "labels": [format_short_day(pt.date) for pt in ci.daily],
                 "datasets": [
                     {
                         "label": "Mean duration",
@@ -510,7 +589,7 @@ def build_ci_cd_context(
                 "labels": [wf.name for wf in active_wfs],
                 "datasets": [
                     {
-                        "label": f"Current ({data.window.id})",
+                        "label": "Current",
                         "data": [
                             round(wf.avg_duration_s, 1) if wf.avg_duration_s is not None else 0
                             for wf in active_wfs
@@ -558,12 +637,190 @@ def build_ci_cd_context(
             "rate_delta": rate_delta,
             "duration_delta": dur_delta,
             "workflows": workflow_rows,
+            "top_workflows": workflow_rows[:12],
+            "remaining_workflows": workflow_rows[12:],
             "daily": ci.daily,
             "status_mark": mark,
             "source_note": source_note,
         },
         charts,
     )
+
+
+_SLO_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(.+?)\s+used\s+([\d.]+)%\s+of\s+error\s+budget(?:\s*\(>=\s*([\d.]+)%\))?",
+    re.IGNORECASE,
+)
+_ALERT_TRIGGER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^Alert\s+(.+?)\s+fired\s+for\s+([\d.]+)\s+min(?:\s*\(>=\s*([\d.]+)\s*min\))?",
+    re.IGNORECASE,
+)
+
+
+def _extract_incident_trigger_clauses(incident: IncidentSection, window_id: str) -> list[str]:
+    if incident.triggers:
+        return [t.strip() for t in incident.triggers if t.strip()]
+    raw = incident.summary.strip()
+    for prefix in (
+        f"Incident detected in {window_id}: ",
+        "Reliability incident: ",
+        "Incident triggered: ",
+    ):
+        if raw.startswith(prefix):
+            raw = raw.removeprefix(prefix)
+    return [part.strip() for part in raw.split(";") if part.strip()]
+
+
+def _parse_incident_triggers(
+    incident: IncidentSection, window_id: str
+) -> tuple[list[tuple[str, tuple[float, float]]], list[tuple[str, list[float]]], float, list[str]]:
+    clauses = _extract_incident_trigger_clauses(incident, window_id)
+    slo_burns: dict[str, tuple[float, float]] = {}
+    alert_totals: dict[str, list[float]] = defaultdict(list)
+    alert_thresh_min = 30.0
+    other_clauses: list[str] = []
+    for clause in clauses:
+        if m := _SLO_TRIGGER_RE.match(clause):
+            slo_name = m.group(1).strip()
+            used = float(m.group(2))
+            thresh = float(m.group(3)) if m.group(3) else 50.0
+            prev = slo_burns.get(slo_name)
+            if prev is None or used > prev[0]:
+                slo_burns[slo_name] = (used, thresh)
+        elif m := _ALERT_TRIGGER_RE.match(clause):
+            if m.group(3):
+                alert_thresh_min = float(m.group(3))
+            alert_totals[m.group(1).strip()].append(float(m.group(2)))
+        else:
+            other_clauses.append(clause)
+    ordered_slos = sorted(slo_burns.items(), key=lambda pair: -pair[1][0])
+    ordered_alerts = sorted(alert_totals.items(), key=lambda pair: -sum(pair[1]))
+    return ordered_slos, ordered_alerts, alert_thresh_min, other_clauses
+
+
+def _build_incident_trigger_charts(
+    ordered_slos: Sequence[tuple[str, tuple[float, float]]],
+    ordered_alerts: Sequence[tuple[str, list[float]]],
+    alert_thresh_min: float,
+) -> list[dict[str, Any]]:
+    charts: list[dict[str, Any]] = []
+    if ordered_slos:
+        thresh_pct = ordered_slos[0][1][1]
+        charts.append(
+            {
+                "id": "chart-sre-incident-budgets",
+                "kind": "horizontal-bar",
+                "title": "SLO error budget used vs. incident threshold",
+                "caption": (
+                    f"Error budget consumed (%) compared with the {thresh_pct:.0f}% incident "
+                    "threshold and 100% exhaustion line."
+                ),
+                "unit": "%",
+                "valueTitle": "Error budget used (%)",
+                "labels": [name for name, _ in ordered_slos],
+                "datasets": [
+                    {
+                        "label": "Budget used (%)",
+                        "data": [round(vals[0], 1) for _, vals in ordered_slos],
+                        "colors": [
+                            "fail" if vals[0] >= 100.0 else "warn" for _, vals in ordered_slos
+                        ],
+                    }
+                ],
+                "referenceLines": [
+                    {
+                        "axis": "x",
+                        "value": round(thresh_pct, 1),
+                        "label": f"Incident threshold ({thresh_pct:.0f}%)",
+                        "color": "warn",
+                    },
+                    {
+                        "axis": "x",
+                        "value": 100,
+                        "label": "Budget exhausted (100%)",
+                        "color": "error",
+                    },
+                ],
+            }
+        )
+    if ordered_alerts:
+        thresh_hours = round(alert_thresh_min / 60.0, 2)
+        charts.append(
+            {
+                "id": "chart-sre-incident-alerts",
+                "kind": "horizontal-bar",
+                "title": "Incident-triggering alerts vs. duration threshold",
+                "caption": (
+                    f"Cumulative firing duration (hours) for alerts exceeding the "
+                    f"{alert_thresh_min:.0f}-minute threshold (episode counts in parentheses)."
+                ),
+                "unit": "h",
+                "valueTitle": "Cumulative firing hours",
+                "labels": [
+                    f"{name} ({len(mins)}\u00d7)" if len(mins) > 1 else name
+                    for name, mins in ordered_alerts
+                ],
+                "datasets": [
+                    {
+                        "label": "Firing hours",
+                        "data": [round(sum(mins) / 60.0, 1) for _, mins in ordered_alerts],
+                        "color": "fail",
+                    }
+                ],
+                "referenceLines": [
+                    {
+                        "axis": "x",
+                        "value": thresh_hours,
+                        "label": f"Threshold ({alert_thresh_min:.0f} min)",
+                        "color": "warn",
+                    }
+                ],
+            }
+        )
+    return charts
+
+
+def _summarize_incident_triggers(
+    incident: IncidentSection, window_id: str
+) -> tuple[str, str, list[dict[str, Any]]]:
+    """Turn raw SLO/alert trigger strings into threshold charts and a one-sentence summary."""
+    ordered_slos, ordered_alerts, alert_thresh_min, other_clauses = _parse_incident_triggers(
+        incident, window_id
+    )
+    charts = _build_incident_trigger_charts(ordered_slos, ordered_alerts, alert_thresh_min)
+
+    summary_parts: list[str] = []
+    if ordered_slos:
+        top_slo, (top_pct, thresh_pct) = ordered_slos[0]
+        noun = "SLO" if len(ordered_slos) == 1 else "SLOs"
+        summary_parts.append(
+            f"{len(ordered_slos)} {noun} exceeded the {thresh_pct:.0f}% error-budget threshold "
+            f"(peak: {top_slo} at {top_pct:.1f}%)"
+        )
+    if ordered_alerts:
+        episodes = sum(len(mins) for _, mins in ordered_alerts)
+        alert_noun = "alert" if len(ordered_alerts) == 1 else "distinct alerts"
+        ep_noun = "episode" if episodes == 1 else "episodes"
+        summary_parts.append(
+            f"{len(ordered_alerts)} {alert_noun} crossed the {alert_thresh_min:.0f}-minute "
+            f"threshold across {episodes} {ep_noun}"
+        )
+    concise_summary = (
+        " and ".join(summary_parts) + "."
+        if summary_parts
+        else (other_clauses[0] if other_clauses else incident.summary.strip())
+    )
+
+    if ordered_slos:
+        top_slo, (top_pct, _) = ordered_slos[0]
+        concise_root = f"{top_slo} ({top_pct:.1f}% of error budget used)"
+    elif ordered_alerts:
+        top_alert, mins = ordered_alerts[0]
+        concise_root = f"{top_alert} ({sum(mins) / 60.0:.1f} h across {len(mins)} episodes)"
+    else:
+        concise_root = (incident.root_cause or "").strip()
+
+    return concise_summary, concise_root, charts
 
 
 def _readiness_summary(readiness: Sequence[RepoReadiness]) -> list[dict[str, Any]]:
@@ -698,7 +955,7 @@ def build_sre_context(
                 "kind": "horizontal-bar",
                 "title": "Error budget remaining by SLO",
                 "caption": (
-                    f"Error budget remaining (%) per SLO ({data.window.id})"
+                    "Error budget remaining (%) per SLO"
                     + (" compared with historical average." if delta_map else ".")
                 ),
                 "unit": "%",
@@ -707,7 +964,7 @@ def build_sre_context(
                 "labels": [row.slo for row in sre.slos],
                 "datasets": [
                     {
-                        "label": f"Current ({data.window.id})",
+                        "label": "Current",
                         "data": [round(row.budget_left.value * 100.0, 1) for row in sre.slos],
                         "color": "cat1",
                     },
@@ -732,13 +989,78 @@ def build_sre_context(
 
     readiness_rows = _readiness_summary(data.readiness)
     incident = sre.incident if sre is not None else None
+    incident_timeline_tallies: list[dict[str, Any]] = []
+    incident_highlights: list[dict[str, str]] = []
+    incident_timeline_total = 0
+    if incident is not None and incident.timeline:
+        incident_timeline_total = len(incident.timeline)
+        src_counts: Counter[str] = Counter(entry.source for entry in incident.timeline)
+        source_labels = {
+            "alert": "Firing alerts",
+            "k8s_commit": "Kubernetes commits",
+            "release_tag": "Release tags",
+            "error_log": "Error log entries",
+        }
+        incident_timeline_tallies = [
+            {
+                "source": src,
+                "label": source_labels.get(src, human_label(src)),
+                "count": cnt,
+            }
+            for src, cnt in src_counts.most_common()
+        ]
+        charts.append(
+            {
+                "id": "chart-sre-timeline-sources",
+                "kind": "horizontal-bar",
+                "title": "Incident signals tallied by source",
+                "caption": (
+                    f"Distribution of {incident_timeline_total:,} recorded incident timeline "
+                    "events by signal source."
+                ),
+                "unit": "events",
+                "valueTitle": "Events",
+                "labels": [row["label"] for row in incident_timeline_tallies],
+                "datasets": [
+                    {
+                        "label": "Events",
+                        "data": [row["count"] for row in incident_timeline_tallies],
+                        "color": "warn",
+                    }
+                ],
+            }
+        )
+        priority_entries = [e for e in incident.timeline if e.source != "error_log"]
+        sample_errors = [e for e in incident.timeline if e.source == "error_log"][:5]
+        selected = [*priority_entries[:12], *sample_errors][:15]
+        incident_highlights = [
+            {
+                "time": format_datetime_human(entry.time_utc),
+                "source": source_labels.get(entry.source, human_label(entry.source)),
+                "event": entry.event[:180] + ("…" if len(entry.event) > 180 else ""),
+            }
+            for entry in selected
+        ]
+
     has_any = bool(slo_rows or incident or readiness_rows)
+    incident_summary = ""
+    incident_root_cause = ""
+    if incident is not None:
+        incident_summary, incident_root_cause, trigger_charts = _summarize_incident_triggers(
+            incident, data.window.id
+        )
+        charts = [*trigger_charts, *charts]
     return (
         {
             "has_data": has_any,
             "slo_tiles": slo_tiles,
             "slo_rows": slo_rows,
             "incident": incident,
+            "incident_summary": incident_summary,
+            "incident_root_cause": incident_root_cause,
+            "incident_timeline_tallies": incident_timeline_tallies,
+            "incident_timeline_total": incident_timeline_total,
+            "incident_highlights": incident_highlights,
             "readiness_rows": readiness_rows,
             "prior_count": len(history.prior_windows) if history else 0,
         },
@@ -756,10 +1078,12 @@ def _extract_releases(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
             tag = str(item.get("tag_name") or "")
             if not tag:
                 continue
+            raw_date = str(item.get("published_at") or item.get("created_at") or "")[:10]
             by_tag[tag] = {
                 "tag": tag,
                 "name": str(item.get("name") or tag),
-                "date": str(item.get("published_at") or item.get("created_at") or "")[:10],
+                "date": format_date_human(raw_date) if raw_date else "-",
+                "date_iso": raw_date,
                 "prerelease": bool(item.get("prerelease", False)),
                 "source": "GitHub release",
             }
@@ -775,14 +1099,16 @@ def _extract_releases(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
             tag = str(item.get("tag") or "")
             if not tag or tag in by_tag:
                 continue
+            raw_date = str(item.get("created") or "")[:10]
             by_tag[tag] = {
                 "tag": tag,
                 "name": tag,
-                "date": str(item.get("created") or "")[:10],
+                "date": format_date_human(raw_date) if raw_date else "-",
+                "date_iso": raw_date,
                 "prerelease": False,
                 "source": "Git tag",
             }
-    return sorted(by_tag.values(), key=lambda r: (r["date"], r["tag"]), reverse=True)
+    return sorted(by_tag.values(), key=lambda r: (r["date_iso"], r["tag"]), reverse=True)
 
 
 def _as_int(value: Any) -> int:
@@ -892,16 +1218,145 @@ def _extract_label_breakdown(facts: Mapping[str, Fact]) -> list[dict[str, Any]]:
     return rows
 
 
-def build_work_breakdown_context(
-    data: ReviewData, facts: Mapping[str, Fact]
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Build work breakdown by issue, release, commit type, and label values + Chart.js specs."""
-    charts: list[dict[str, Any]] = []
-    releases = _extract_releases(facts)
-    work_items = _extract_work_items(facts)
-    label_rows = _extract_label_breakdown(facts)
-    all_labels = sorted({lbl for item in work_items for lbl in item["labels"]})
+def _priority_color(label: str) -> str:
+    low = label.lower()
+    if "p0" in low or "critical" in low:
+        return "fail"
+    if "p1" in low or "high" in low:
+        return "warn"
+    if "p2" in low or "medium" in low:
+        return "cat1"
+    return "neutral"
 
+
+def _role_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
+    churn_fact = facts.get("git.churn")
+    if (
+        churn_fact is None
+        or churn_fact.status is not FactStatus.OK
+        or not isinstance(churn_fact.value, Mapping)
+    ):
+        return None
+    by_role = churn_fact.value.get("by_role")
+    if not isinstance(by_role, Mapping):
+        return None
+    role_rows = [
+        (str(role), entry)
+        for role, entry in by_role.items()
+        if isinstance(entry, Mapping)
+        and (_as_int(entry.get("added")) or _as_int(entry.get("deleted")))
+    ]
+    if not role_rows:
+        return None
+    return {
+        "id": "chart-codebase-churn",
+        "kind": "horizontal-bar",
+        "title": "Codebase line changes by contributor role and generated paths",
+        "caption": (
+            "Lines added and deleted broken down by human authors, GitHub App roles, "
+            "and generated paths."
+        ),
+        "unit": "lines",
+        "valueTitle": "Lines",
+        "labels": [
+            f"{role} ({_as_int(entry.get('commits')):,} commits)"
+            if _as_int(entry.get("commits")) > 0
+            else role
+            for role, entry in role_rows
+        ],
+        "datasets": [
+            {
+                "label": "Lines added",
+                "data": [_as_int(entry.get("added")) for _, entry in role_rows],
+                "color": "ok",
+            },
+            {
+                "label": "Lines deleted",
+                "data": [_as_int(entry.get("deleted")) for _, entry in role_rows],
+                "color": "fail",
+            },
+        ],
+    }
+
+
+def _codebase_churn_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
+    if (role_chart := _role_churn_chart(facts)) is not None:
+        return role_chart
+
+    net_fact = facts.get("git.net_change")
+    if (
+        net_fact is None
+        or net_fact.status is not FactStatus.OK
+        or not isinstance(net_fact.value, Mapping)
+    ):
+        return None
+    all_b = net_fact.value.get("all")
+    gen_b = net_fact.value.get("generated")
+    if not isinstance(all_b, Mapping):
+        return None
+    all_add = _as_int(all_b.get("added"))
+    all_del = _as_int(all_b.get("deleted"))
+    if not (all_add or all_del):
+        return None
+    gen_add = _as_int(gen_b.get("added")) if isinstance(gen_b, Mapping) else 0
+    gen_del = _as_int(gen_b.get("deleted")) if isinstance(gen_b, Mapping) else 0
+    return {
+        "id": "chart-codebase-churn",
+        "kind": "bar",
+        "title": "Codebase line changes (hand-written vs. generated)",
+        "caption": "Lines added and deleted across hand-written and generated paths.",
+        "unit": "lines",
+        "valueTitle": "Lines",
+        "labels": ["Hand-written", "Generated"],
+        "datasets": [
+            {"label": "Lines added", "data": [max(0, all_add - gen_add), gen_add], "color": "ok"},
+            {
+                "label": "Lines deleted",
+                "data": [max(0, all_del - gen_del), gen_del],
+                "color": "fail",
+            },
+        ],
+    }
+
+
+def _codebase_hotspots_chart(facts: Mapping[str, Fact]) -> dict[str, Any] | None:
+    hotspots_fact = facts.get("git.hotspots")
+    if (
+        hotspots_fact is None
+        or hotspots_fact.status is not FactStatus.OK
+        or not isinstance(hotspots_fact.value, list)
+    ):
+        return None
+    top_hot = [
+        row
+        for row in hotspots_fact.value
+        if isinstance(row, Mapping) and row.get("path") and _as_int(row.get("commits")) > 0
+    ][:10]
+    if not top_hot:
+        return None
+    return {
+        "id": "chart-codebase-hotspots",
+        "kind": "horizontal-bar",
+        "title": "Most frequently modified files (top 10)",
+        "caption": "Files touched by the most commits.",
+        "unit": "commits",
+        "valueTitle": "Commits",
+        "labels": [str(row["path"]) for row in top_hot],
+        "datasets": [
+            {
+                "label": "Commits",
+                "data": [_as_int(row.get("commits")) for row in top_hot],
+                "color": "cat3",
+            }
+        ],
+    }
+
+
+def _build_codebase_charts(
+    facts: Mapping[str, Fact],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Build Chart.js graphics showing how the codebase is changing."""
+    codebase_charts: list[dict[str, Any]] = []
     commit_types_fact = facts.get("git.commit_types")
     commit_types: dict[str, int] = (
         {
@@ -916,12 +1371,12 @@ def build_work_breakdown_context(
     )
     if commit_types:
         ordered_types = sorted(commit_types.items(), key=lambda pair: (-pair[1], pair[0]))
-        charts.append(
+        codebase_charts.append(
             {
                 "id": "chart-work-commit-types",
                 "kind": "horizontal-bar",
                 "title": "Commits by conventional type",
-                "caption": f"Distribution of commits across change categories ({data.window.id}).",
+                "caption": "Distribution of commits across change categories.",
                 "unit": "commits",
                 "valueTitle": "Commits",
                 "labels": [pair[0] for pair in ordered_types],
@@ -935,19 +1390,177 @@ def build_work_breakdown_context(
             }
         )
 
+    for optional_chart in (_codebase_churn_chart(facts), _codebase_hotspots_chart(facts)):
+        if optional_chart is not None:
+            codebase_charts.append(optional_chart)
+
+    openspec_fact = facts.get("openspec.deltas")
+    if (
+        openspec_fact is not None
+        and openspec_fact.status is FactStatus.OK
+        and isinstance(openspec_fact.value, Mapping)
+    ):
+        delta_pairs = [
+            (str(k).capitalize(), _as_int(v))
+            for k, v in openspec_fact.value.items()
+            if _as_int(v) > 0
+        ]
+        if delta_pairs:
+            codebase_charts.append(
+                {
+                    "id": "chart-codebase-openspec",
+                    "kind": "bar",
+                    "title": "Specification requirement deltas",
+                    "caption": "OpenSpec requirements added, modified, removed, or renamed.",
+                    "unit": "requirements",
+                    "valueTitle": "Requirements",
+                    "labels": [pair[0] for pair in delta_pairs],
+                    "datasets": [
+                        {
+                            "label": "Requirements",
+                            "data": [pair[1] for pair in delta_pairs],
+                            "colors": ["ok", "cat1", "fail", "cat4"][: len(delta_pairs)],
+                        }
+                    ],
+                }
+            )
+
+    rel_bumps_fact = facts.get("git.releases")
+    if (
+        rel_bumps_fact is not None
+        and rel_bumps_fact.status is FactStatus.OK
+        and isinstance(rel_bumps_fact.value, Mapping)
+    ):
+        bump_pairs = [
+            (str(k).capitalize(), _as_int(v))
+            for k, v in rel_bumps_fact.value.items()
+            if _as_int(v) > 0
+        ]
+        if bump_pairs:
+            codebase_charts.append(
+                {
+                    "id": "chart-work-releases",
+                    "kind": "doughnut",
+                    "title": "Releases by semver bump",
+                    "caption": "Release tag distribution by semantic version level.",
+                    "unit": "releases",
+                    "labels": [pair[0] for pair in bump_pairs],
+                    "datasets": [
+                        {
+                            "label": "Releases",
+                            "data": [pair[1] for pair in bump_pairs],
+                            "colors": ["cat1", "cat2", "cat4"][: len(bump_pairs)],
+                        }
+                    ],
+                }
+            )
+
+    return codebase_charts, commit_types
+
+
+def _build_ticket_mix_charts(
+    label_rows: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Build graphics tallying tickets by type, priority, scope, and top label values."""
+    ticket_charts: list[dict[str, Any]] = []
+    by_family_rows: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for row in label_rows:
+        by_family_rows[str(row["family"]).lower()].append(row)
+
+    type_rows = sorted(by_family_rows.get("type", []), key=lambda r: -r["total"])[:10]
+    if type_rows:
+        ticket_charts.append(
+            {
+                "id": "chart-tickets-by-type",
+                "kind": "stacked-horizontal",
+                "title": "Tickets worked by type",
+                "caption": "Closed issues, merged pull requests, and opened issues tallied by type label.",
+                "unit": "items",
+                "valueTitle": "Items",
+                "labels": [str(r["label"]).removeprefix("type/") for r in type_rows],
+                "datasets": [
+                    {
+                        "label": "Issues closed",
+                        "data": [r["issues_closed"] for r in type_rows],
+                        "color": "ok",
+                    },
+                    {
+                        "label": "Pull requests merged",
+                        "data": [r["pulls_merged"] for r in type_rows],
+                        "color": "cat1",
+                    },
+                    {
+                        "label": "Issues opened",
+                        "data": [r["issues_opened"] for r in type_rows],
+                        "color": "cat4",
+                    },
+                ],
+            }
+        )
+
+    prio_rows = sorted(by_family_rows.get("priority", []), key=lambda r: str(r["label"]))
+    if prio_rows:
+        ticket_charts.append(
+            {
+                "id": "chart-tickets-by-priority",
+                "kind": "horizontal-bar",
+                "title": "Tickets worked by priority",
+                "caption": "Active issues and pull requests grouped by priority level.",
+                "unit": "items",
+                "valueTitle": "Items",
+                "labels": [str(r["label"]).removeprefix("priority/") for r in prio_rows],
+                "datasets": [
+                    {
+                        "label": "Items",
+                        "data": [r["total"] for r in prio_rows],
+                        "colors": [_priority_color(str(r["label"])) for r in prio_rows],
+                    }
+                ],
+            }
+        )
+
+    scope_rows = sorted(by_family_rows.get("scope", []), key=lambda r: -r["total"])[:10]
+    if scope_rows:
+        ticket_charts.append(
+            {
+                "id": "chart-tickets-by-scope",
+                "kind": "stacked-horizontal",
+                "title": "Tickets worked by area (top 10 scopes)",
+                "caption": "Work concentration across repository areas and subsystems.",
+                "unit": "items",
+                "valueTitle": "Items",
+                "labels": [str(r["label"]).removeprefix("scope/") for r in scope_rows],
+                "datasets": [
+                    {
+                        "label": "Issues closed",
+                        "data": [r["issues_closed"] for r in scope_rows],
+                        "color": "ok",
+                    },
+                    {
+                        "label": "Pull requests merged",
+                        "data": [r["pulls_merged"] for r in scope_rows],
+                        "color": "cat1",
+                    },
+                    {
+                        "label": "Issues opened",
+                        "data": [r["issues_opened"] for r in scope_rows],
+                        "color": "cat4",
+                    },
+                ],
+            }
+        )
+
     if label_rows:
-        top_labels = label_rows[:12]
-        charts.append(
+        top_labels = list(label_rows[:12])
+        ticket_charts.append(
             {
                 "id": "chart-work-by-label",
                 "kind": "stacked-horizontal",
-                "title": "Work breakdown by label value",
-                "caption": (
-                    f"Issues closed, issues opened, and pull requests merged per label ({data.window.id})."
-                ),
+                "title": "Work breakdown by top label values",
+                "caption": "Issues closed, merged pull requests, and issues opened per label.",
                 "unit": "items",
                 "valueTitle": "Work items",
-                "labels": [row["label"] for row in top_labels],
+                "labels": [str(row["label"]) for row in top_labels],
                 "datasets": [
                     {
                         "label": "Issues closed",
@@ -968,6 +1581,40 @@ def build_work_breakdown_context(
             }
         )
 
+    family_cards: list[dict[str, Any]] = []
+    for fam in ("effort", "value", "source", "status"):
+        rows = sorted(by_family_rows.get(fam, []), key=lambda r: -r["total"])
+        if rows:
+            family_cards.append(
+                {
+                    "family": fam.capitalize(),
+                    "entries": [
+                        {
+                            "name": str(r["label"]).removeprefix(f"{fam}/"),
+                            "total": r["total"],
+                            "closed": r["issues_closed"],
+                            "prs": r["pulls_merged"],
+                        }
+                        for r in rows[:6]
+                    ],
+                }
+            )
+    return ticket_charts, family_cards
+
+
+def build_work_breakdown_context(
+    data: ReviewData, facts: Mapping[str, Fact]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build codebase change graphics, ticket mix tallies, and drill-down payloads."""
+    releases = _extract_releases(facts)
+    work_items = _extract_work_items(facts)
+    label_rows = _extract_label_breakdown(facts)
+    all_labels = sorted({lbl for item in work_items for lbl in item["labels"]})
+
+    codebase_charts, commit_types = _build_codebase_charts(facts)
+    ticket_charts, family_cards = _build_ticket_mix_charts(label_rows)
+    charts = [*codebase_charts, *ticket_charts]
+
     by_family: dict[str, int] = defaultdict(int)
     for row in label_rows:
         by_family[row["family"]] += row["total"]
@@ -976,14 +1623,200 @@ def build_work_breakdown_context(
         for fam, count in sorted(by_family.items(), key=lambda p: (-p[1], p[0]))
     ]
 
+    issues_list = [
+        {
+            "number": int(str(item["number"]).lstrip("#"))
+            if str(item["number"]).lstrip("#").isdigit()
+            else 0,
+            "title": item["title"],
+            "action": item["outcome"],
+            "state": item["outcome"],
+            "labels": item["labels"],
+            "milestone": item["milestone"],
+        }
+        for item in work_items
+        if item["kind"] == "issue"
+    ]
+    pulls_list = [
+        {
+            "number": int(str(item["number"]).lstrip("#"))
+            if str(item["number"]).lstrip("#").isdigit()
+            else 0,
+            "title": item["title"],
+            "labels": item["labels"],
+            "milestone": item["milestone"],
+        }
+        for item in work_items
+        if item["kind"] == "pull"
+    ]
+
+    release_summary: dict[str, Any] | None = None
+    if releases:
+        oldest = releases[-1]
+        newest = releases[0]
+        release_summary = {
+            "count": len(releases),
+            "first_tag": oldest["tag"],
+            "latest_tag": newest["tag"],
+            "date_span": (
+                f"{oldest['date']} \u2013 {newest['date']}"
+                if oldest["date"] != newest["date"]
+                else newest["date"]
+            ),
+        }
+
     return (
         {
             "releases": releases,
+            "release_summary": release_summary,
             "work_items": work_items,
+            "issues": issues_list,
+            "pulls": pulls_list,
             "label_rows": label_rows,
             "family_summary": family_summary,
+            "family_cards": family_cards,
             "all_labels": all_labels,
             "commit_types": commit_types,
+            "codebase_charts": codebase_charts,
+            "ticket_charts": ticket_charts,
+        },
+        charts,
+    )
+
+
+def _extract_firing_alerts(facts: Mapping[str, Fact]) -> tuple[list[dict[str, Any]], float]:
+    firing_rows: list[dict[str, Any]] = []
+    total_hours = 0.0
+    firing_fact = facts.get("prometheus.alerts_firing_hours")
+    if (
+        firing_fact is None
+        or firing_fact.status is not FactStatus.OK
+        or not isinstance(firing_fact.value, list)
+    ):
+        return firing_rows, total_hours
+    for entry in firing_fact.value:
+        if not isinstance(entry, Mapping):
+            continue
+        labels = entry.get("labels")
+        name = (
+            str(labels.get("alertname") or "Alert")
+            if isinstance(labels, Mapping)
+            else str(entry.get("alertname") or "Alert")
+        )
+        val = entry.get("value")
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+            total_hours += float(val)
+            firing_rows.append({"name": name, "hours": float(val)})
+    firing_rows.sort(key=lambda r: -r["hours"])
+    return firing_rows, total_hours
+
+
+def _extract_alert_rule_groups(facts: Mapping[str, Fact]) -> tuple[Counter[str], int]:
+    rule_groups: Counter[str] = Counter()
+    total_rules = 0
+    rules_fact = facts.get("prometheus.alert_rules")
+    if (
+        rules_fact is None
+        or rules_fact.status is not FactStatus.OK
+        or not isinstance(rules_fact.value, list)
+    ):
+        return rule_groups, total_rules
+    for entry in rules_fact.value:
+        if not isinstance(entry, Mapping):
+            continue
+        labels = entry.get("labels")
+        raw_group = (
+            str(labels.get("rule_group") or "other") if isinstance(labels, Mapping) else "other"
+        )
+        group_name = raw_group.rsplit(";", 1)[-1].rsplit("/", 1)[-1]
+        cnt = _as_int(entry.get("value")) or 1
+        rule_groups[group_name] += cnt
+        total_rules += cnt
+    return rule_groups, total_rules
+
+
+def build_alerts_context(
+    facts: Mapping[str, Fact],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Summarize cluster firing alerts and alert rule counts into tallies and charts."""
+    charts: list[dict[str, Any]] = []
+    firing_rows, total_firing_hours = _extract_firing_alerts(facts)
+    if firing_rows:
+        top_firing = firing_rows[:10]
+        charts.append(
+            {
+                "id": "chart-alerts-firing",
+                "kind": "horizontal-bar",
+                "title": "Top firing alerts (series-hours)",
+                "caption": f"Top {len(top_firing)} of {len(firing_rows)} firing alerts by series-hours.",
+                "unit": "h",
+                "valueTitle": "Series-hours",
+                "labels": [r["name"] for r in top_firing],
+                "datasets": [
+                    {
+                        "label": "Series-hours",
+                        "data": [round(r["hours"], 1) for r in top_firing],
+                        "color": "warn",
+                    }
+                ],
+            }
+        )
+
+    rule_groups, total_rules = _extract_alert_rule_groups(facts)
+    top_groups = rule_groups.most_common(10)
+    if top_groups:
+        charts.append(
+            {
+                "id": "chart-alerts-rules-by-group",
+                "kind": "horizontal-bar",
+                "title": "Configured alert rules by group (top 10)",
+                "caption": f"{total_rules:,} total alert rules across {len(rule_groups)} rule groups.",
+                "unit": "rules",
+                "valueTitle": "Rules",
+                "labels": [g[0] for g in top_groups],
+                "datasets": [
+                    {
+                        "label": "Rules",
+                        "data": [g[1] for g in top_groups],
+                        "color": "cat5",
+                    }
+                ],
+            }
+        )
+
+    tiles: list[dict[str, Any]] = []
+    if firing_rows or total_rules:
+        tiles = [
+            {
+                "label": "Distinct alerts fired",
+                "value": format_number(len(firing_rows)),
+                "status": "Fail" if len(firing_rows) >= 20 else ("Warn" if firing_rows else "OK"),
+                "sub": f"Top: {firing_rows[0]['name']}" if firing_rows else "No alerts fired",
+            },
+            {
+                "label": "Total firing duration",
+                "value": f"{format_number(total_firing_hours, decimals=1)}\u00a0h",
+                "status": "Warn" if total_firing_hours > 0 else "OK",
+                "sub": "Cumulative series-hours",
+            },
+            {
+                "label": "Configured alert rules",
+                "value": format_number(total_rules),
+                "status": "Info",
+                "sub": f"Across {len(rule_groups)} rule groups",
+            },
+        ]
+
+    return (
+        {
+            "has_data": bool(firing_rows or total_rules),
+            "tiles": tiles,
+            "firing_rows": [
+                {"name": r["name"], "hours": f"{format_number(r['hours'], decimals=1)}\u00a0h"}
+                for r in firing_rows
+            ],
+            "rule_groups": [{"group": g[0], "rules": g[1]} for g in rule_groups.most_common()],
+            "total_rules": total_rules,
         },
         charts,
     )
@@ -1034,7 +1867,7 @@ def build_metrics_charts(
                 "kind": "horizontal-bar",
                 "title": "Key metrics change vs. historical average (%)",
                 "caption": (
-                    f"Percentage change in {data.window.id} relative to the average of "
+                    f"Percentage change relative to the average of "
                     f"{len(history.prior_windows)} prior window(s)."
                 ),
                 "unit": "%",
@@ -1207,9 +2040,8 @@ def build_executive_summary(
         releases = _int_fact(facts, "git.releases") or 0
 
     parts: list[str] = [
-        f"During {data.window.id}, {data.repo} recorded {commits:,} commits, "
-        f"{prs:,} merged pull requests, {issues_closed:,} closed issues ({issues_opened:,} opened), "
-        f"and {releases:,} releases."
+        f"Recorded {commits:,} commits, {prs:,} merged pull requests, "
+        f"{issues_closed:,} closed issues ({issues_opened:,} opened), and {releases:,} releases."
     ]
     if ci_ctx.get("has_data") and ci_ctx.get("total_runs", 0) > 0:
         ci_line = f"CI/CD completed {ci_ctx['total_runs']:,} runs at {ci_ctx['success_rate_text']} success"

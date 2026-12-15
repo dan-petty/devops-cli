@@ -39,7 +39,7 @@ def test_a_dry_run_starts_no_program_and_lists_the_git_commands(
     assert process_fake.calls == []
     assert "log -1 --format=%H%x09%ct --end-of-options 'v1.0.0^{commit}'" in result.stdout
     assert (
-        "log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%s "
+        "log --first-parent -M --numstat -z --format=%x1e%H%x1f%ct%x1f%an%x1f%s "
         "'<base commit>..<head commit>'"
     ) in result.stdout
 

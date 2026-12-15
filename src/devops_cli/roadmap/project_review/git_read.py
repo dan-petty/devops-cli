@@ -24,7 +24,7 @@ from devops_cli.lang import MESSAGES
 _GIT_TIMEOUT_SECONDS: Final = 300.0
 _TAG_REF_PREFIX: Final = "refs/tags/"
 _COMMIT_FORMAT: Final = "--format=%H%x09%ct"
-_LOG_FORMAT: Final = "--format=%x1e%H%x1f%ct%x1f%s"
+_LOG_FORMAT: Final = "--format=%x1e%H%x1f%ct%x1f%an%x1f%s"
 _GENERATED: Final = "linguist-generated"
 # The values of `git check-attr` that mark a path as generated.
 _GENERATED_VALUES: Final = frozenset({"set", "true"})
@@ -48,6 +48,7 @@ class Commit:
     time: datetime
     subject: str
     changes: tuple[FileChange, ...]
+    author: str = ""
 
 
 def tag_args(pattern: str = CONST_ROADMAP_REVIEW_TAG_PATTERN) -> tuple[str, ...]:
@@ -199,9 +200,14 @@ def commits(text: str) -> list[Commit]:
     found: list[Commit] = []
     for record in text.split("\x1e")[1:]:
         header, _, body = record.partition("\0")
-        sha, seconds, subject = header.split("\x1f", 2)
+        parts = header.split("\x1f", 3)
+        if len(parts) == 4:
+            sha, seconds, author, subject = parts
+        else:
+            sha, seconds, subject = parts[0], parts[1], parts[2] if len(parts) > 2 else ""
+            author = ""
         when = datetime.fromtimestamp(int(seconds), UTC)
-        found.append(Commit(sha, when, subject, numstat(body)))
+        found.append(Commit(sha, when, subject, numstat(body), author=author))
     return found
 
 

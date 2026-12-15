@@ -4,6 +4,7 @@ date: 2026-11-12
 decision-makers: [owner]
 issue: 4738
 tracker: 4735
+amended-by: ["0075"]
 body-hash: f6d09fb03e670f2041b99488ca6e703764f76c38271c0677c62f144a17739922
 ---
 
@@ -54,3 +55,5 @@ The merge of the pull request that adds this record is the approval of this reco
 2026-12-04: Fact out of date: `make design-tokens` runs nine builds, four of them from `design/sd/hosted/`, and `devops_cli.design` holds about 830 lines with the charts (#7608, #7683, #8275).
 
 2026-12-05: Fact out of date: [ADR 0054](0054-zensical-builds-the-docs-site-through-github-pages.md) holds the Zensical docs site builder decision, replacing the Jekyll reason (#5254).
+
+2026-12-14: Amended by ADR 0075, section Decision Outcome.

@@ -1,0 +1,337 @@
+import { resolveChartPalette, type ChartPalette } from "./theme";
+
+export interface ChartDatasetSpec {
+  label: string;
+  data: Array<number | null>;
+  color?: string;
+  colors?: string[];
+  fill?: boolean;
+}
+
+export interface ChartReferenceLineSpec {
+  axis?: "x" | "y";
+  value: number;
+  label?: string;
+  color?: string;
+}
+
+export interface ChartSpec {
+  id: string;
+  kind?: "bar" | "horizontal-bar" | "stacked-horizontal" | "line" | "doughnut" | "dot-interval";
+  title?: string;
+  caption?: string;
+  unit?: string;
+  valueTitle?: string;
+  suggestedMax?: number;
+  beginAtZero?: boolean;
+  labels: string[];
+  datasets: ChartDatasetSpec[];
+  referenceLines?: ChartReferenceLineSpec[];
+  intervals?: Array<{ index: number; low: number; high: number }>;
+}
+
+declare global {
+  interface Window {
+    Chart?: any;
+  }
+}
+
+const DEFAULT_KEYS = ["cat1", "cat2", "cat3", "cat4", "cat5", "cat6"];
+
+function pickColor(palette: ChartPalette, key: string | undefined, idx: number): string {
+  const k = key || DEFAULT_KEYS[idx % DEFAULT_KEYS.length];
+  return palette.colors[k] || palette.colors.accent;
+}
+
+function withAlpha(color: string, alpha: number): string {
+  if (!color) return `rgba(59, 130, 246, ${alpha})`;
+  if (color.startsWith("#") && (color.length === 7 || color.length === 4)) {
+    let hex = color.slice(1);
+    if (hex.length === 3) {
+      hex = hex
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    }
+    const r = Number.parseInt(hex.slice(0, 2), 16);
+    const g = Number.parseInt(hex.slice(2, 4), 16);
+    const b = Number.parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  const match = color.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+  if (match) {
+    return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+  }
+  return color;
+}
+
+export function formatChartValue(value: number | null | undefined, unit?: string): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "-";
+  if (unit === "%") return `${Number(value).toFixed(1)}%`;
+  if (unit === "ratio") return `${(Number(value) * 100).toFixed(1)}%`;
+  if (unit === "USD") return `$${Number(value).toFixed(2)}`;
+  if (unit === "bytes") {
+    const abs = Math.abs(value);
+    if (abs >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(2)} GiB`;
+    if (abs >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
+    if (abs >= 1024) return `${(value / 1024).toFixed(1)} KiB`;
+    return `${Math.round(value)} B`;
+  }
+  if (unit === "s") {
+    if (value < 60) return `${Math.round(value)} s`;
+    if (value < 3600) {
+      const m = Math.floor(value / 60);
+      const s = Math.round(value % 60);
+      return `${m}m ${String(s).padStart(2, "0")}s`;
+    }
+    return `${(value / 3600).toFixed(1)} h`;
+  }
+  if (unit === "pp") return `${value >= 0 ? "+" : ""}${Number(value).toFixed(1)} pp`;
+  return unit ? `${Number(value).toLocaleString()} ${unit}` : Number(value).toLocaleString();
+}
+
+function drawPillLabel(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  stroke: string,
+  surface: string,
+): void {
+  const padX = 5;
+  const height = 16;
+  const textW = ctx.measureText(text).width;
+  const boxW = textW + padX * 2;
+  ctx.save();
+  ctx.fillStyle = surface;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const radius = 4;
+  ctx.roundRect(x, y, boxW, height, radius);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = stroke;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x + padX, y + height / 2 + 0.5);
+  ctx.restore();
+}
+
+function referenceLinesPlugin(palette: ChartPalette) {
+  return {
+    id: "devopsReferenceLines",
+    afterDatasetsDraw(chart: any) {
+      const refs: ChartReferenceLineSpec[] =
+        chart.options?.plugins?.devopsReferenceLines?.lines || [];
+      if (!refs.length) return;
+      const { ctx, chartArea, scales, width } = chart;
+      if (!chartArea) return;
+      ctx.save();
+      ctx.font = `600 11px ${palette.sans}`;
+
+      // Track horizontal pill extents per top-gutter lane so vertical threshold labels never overlap.
+      const laneRightEdges: number[] = [];
+
+      const xRefs = refs
+        .filter((r) => r.axis === "x")
+        .map((r) => ({ ref: r, px: scales.x?.getPixelForValue(r.value) }))
+        .filter((entry) => Number.isFinite(entry.px))
+        .sort((a, b) => a.px - b.px);
+
+      for (const { ref, px } of xRefs) {
+        if (px < chartArea.left - 1 || px > chartArea.right + 1) continue;
+        const stroke = pickColor(palette, ref.color || "muted", 0);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(px, chartArea.top);
+        ctx.lineTo(px, chartArea.bottom);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (ref.label) {
+          const boxW = ctx.measureText(ref.label).width + 10;
+          const desiredX = Math.max(chartArea.left, Math.min(width - boxW - 4, px - boxW / 2));
+          let lane = 0;
+          while (lane < laneRightEdges.length && desiredX < laneRightEdges[lane] + 6) {
+            lane += 1;
+          }
+          const pillY = Math.max(2, chartArea.top - 22 - lane * 20);
+          laneRightEdges[lane] = desiredX + boxW;
+
+          // Draw a short vertical tick connecting the pill to the dashed line.
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, pillY + 16);
+          ctx.lineTo(px, chartArea.top);
+          ctx.stroke();
+
+          drawPillLabel(ctx, ref.label, desiredX, pillY, stroke, palette.surface);
+        }
+      }
+
+      for (const ref of refs) {
+        if (ref.axis === "x") continue;
+        const scale = scales.y;
+        if (!scale) continue;
+        const px = scale.getPixelForValue(ref.value);
+        if (!Number.isFinite(px) || px < chartArea.top || px > chartArea.bottom) continue;
+        const stroke = pickColor(palette, ref.color || "muted", 0);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(chartArea.left, px);
+        ctx.lineTo(chartArea.right, px);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (ref.label) {
+          const boxW = ctx.measureText(ref.label).width + 10;
+          const pillX = Math.max(chartArea.left + 4, chartArea.right - boxW - 4);
+          const pillY = Math.max(chartArea.top + 2, px - 19);
+          drawPillLabel(ctx, ref.label, pillX, pillY, stroke, palette.surface);
+        }
+      }
+      ctx.restore();
+    },
+  };
+}
+
+export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): any | null {
+  const ChartCtor = window.Chart;
+  if (!ChartCtor) return null;
+
+  const palette = resolveChartPalette();
+  const isStacked = spec.kind === "stacked-horizontal";
+  const isDotInterval = spec.kind === "dot-interval";
+  const isHorizontal = spec.kind === "horizontal-bar" || isStacked || isDotInterval;
+  const isDoughnut = spec.kind === "doughnut";
+  const isLine = spec.kind === "line";
+  const chartType = isDotInterval ? "scatter" : isHorizontal ? "bar" : spec.kind || "bar";
+
+  const datasets = (spec.datasets || []).map((ds, idx) => {
+    const baseColor = pickColor(palette, ds.color, idx);
+    if (isDoughnut) {
+      const sliceColors = (ds.data || []).map((_, sIdx) =>
+        pickColor(palette, ds.colors?.[sIdx], sIdx),
+      );
+      return {
+        label: ds.label,
+        data: ds.data,
+        backgroundColor: sliceColors,
+        borderColor: palette.surface,
+        borderWidth: 2,
+      };
+    }
+    if (isLine) {
+      return {
+        label: ds.label,
+        data: ds.data,
+        borderColor: baseColor,
+        backgroundColor: ds.fill ? withAlpha(baseColor, 0.16) : baseColor,
+        fill: Boolean(ds.fill),
+        tension: 0.25,
+        pointRadius: 3.5,
+        pointHoverRadius: 5,
+        borderWidth: 2,
+      };
+    }
+    const barColors = ds.colors
+      ? ds.colors.map((c, cIdx) => pickColor(palette, c, cIdx))
+      : baseColor;
+    return {
+      label: ds.label,
+      data: ds.data,
+      backgroundColor: barColors,
+      borderRadius: 4,
+      maxBarThickness: 36,
+    };
+  });
+
+  const valueAxis = isHorizontal ? "x" : "y";
+  const catAxis = isHorizontal ? "y" : "x";
+  const scales = isDoughnut
+    ? {}
+    : {
+        [catAxis]: {
+          stacked: isStacked,
+          ticks: {
+            color: palette.muted,
+            font: { family: palette.sans, size: 12 },
+            autoSkip: !isHorizontal,
+            maxRotation: isHorizontal ? 0 : 40,
+          },
+          grid: { display: false },
+          border: { color: palette.grid },
+        },
+        [valueAxis]: {
+          stacked: isStacked,
+          beginAtZero: spec.beginAtZero !== false,
+          suggestedMax: spec.suggestedMax,
+          title: spec.valueTitle
+            ? {
+                display: true,
+                text: spec.valueTitle,
+                color: palette.muted,
+                font: { family: palette.sans, size: 12, weight: "600" },
+              }
+            : { display: false },
+          ticks: {
+            color: palette.muted,
+            font: { family: palette.sans, size: 12 },
+            callback: (val: number) => formatChartValue(val, spec.unit),
+          },
+          grid: { color: palette.grid },
+          border: { color: palette.grid },
+        },
+      };
+
+  const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
+  const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 6;
+
+  return new ChartCtor(canvas.getContext("2d"), {
+    type: chartType,
+    data: { labels: spec.labels || [], datasets },
+    plugins: [referenceLinesPlugin(palette)],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      layout: { padding: { top: topPad, right: 8 } },
+      indexAxis: isHorizontal ? "y" : "x",
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: {
+          display: isDoughnut || datasets.length > 1,
+          position: "top",
+          labels: {
+            color: palette.fg,
+            font: { family: palette.sans, size: 12 },
+            boxWidth: 12,
+            padding: 12,
+          },
+        },
+        tooltip: {
+          backgroundColor: palette.surface,
+          titleColor: palette.fg,
+          bodyColor: palette.fg,
+          borderColor: palette.border,
+          borderWidth: 1,
+          padding: 10,
+          callbacks: {
+            label: (ctx: any) => {
+              const raw = isHorizontal ? ctx.parsed?.x : isDoughnut ? ctx.parsed : ctx.parsed?.y;
+              const prefix = ctx.dataset?.label ? `${ctx.dataset.label}: ` : "";
+              return `${prefix}${formatChartValue(raw, spec.unit)}`;
+            },
+          },
+        },
+        devopsReferenceLines: { lines: spec.referenceLines || [] },
+      },
+      scales,
+    },
+  });
+}

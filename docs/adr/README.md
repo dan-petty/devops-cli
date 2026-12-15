@@ -200,7 +200,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0021](0021-the-roadmap-service-is-a-webhook-router-cluster-pods-run-the-roadmap-jobs-and-valkey-holds-their-shared-state.md) | The roadmap Service is a webhook router, cluster pods run the roadmap jobs, and Valkey holds their shared state | superseded | 2026-11-11 | supersedes 0003; superseded by 0047, 0048, 0049; amends 0008, 0009, 0017; amended by 0023 |
 | [0022](0022-one-repository-reference-names-the-objects-labels-and-keys-of-each-repository.md) | One repository reference names the objects, labels and keys of each repository | accepted | 2026-11-11 | amended by 0023 |
 | [0023](0023-the-project-brain-is-a-derived-index-in-two-cache-tiers-and-two-scheduled-runs-keep-it.md) | The project brain is a derived index in two cache tiers, and two scheduled runs keep it | superseded | 2026-11-11 | superseded by 0071, 0072; amends 0020, 0021, 0022; amended by 0025, 0047, 0048 |
-| [0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) | The project owns its design tokens in the DTCG format, and Style Dictionary builds them | accepted | 2026-11-12 |  |
+| [0024](0024-the-project-owns-its-design-tokens-in-the-dtcg-format-and-style-dictionary-builds-them.md) | The project owns its design tokens in the DTCG format, and Style Dictionary builds them | accepted | 2026-11-12 | amended by 0075 |
 | [0025](0025-generated-documents-stay-in-git-and-the-project-brain-cites-them.md) | Generated documents stay in git, and the project brain cites them | accepted | 2026-11-11 | amends 0012, 0023; amended by 0048, 0072 |
 | [0026](0026-github-settings-are-opentofu-code-the-owner-applies.md) | GitHub settings are OpenTofu code the owner applies | accepted | 2026-11-15 | amended by 0032, 0035, 0041 |
 | [0027](0027-dependency-updates-come-from-self-hosted-renovate.md) | Dependency updates come from self-hosted Renovate | superseded | 2026-11-16 | superseded by 0060; amended by 0032 |
@@ -251,5 +251,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0072](0072-agents-keep-a-hosted-shared-project-brain-in-valkey-roadmap.md) | Agents keep a hosted shared project brain in valkey-roadmap | accepted | 2026-12-13 | supersedes 0023; amends 0025 |
 | [0073](0073-retrieval-stack.md) | Retrieval uses Qdrant hybrid search, Qwen3, and TEI reranking | accepted | 2026-12-14 |  |
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
+| [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
 
 <!-- ADR_INDEX_END -->

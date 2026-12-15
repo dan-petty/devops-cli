@@ -95,12 +95,19 @@ def test_no_horizontal_scroll(browser_page: tuple[Page, str], width: int, scheme
 @pytest.mark.parametrize("width", [400, 1280])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_chart_canvas_renders(browser_page: tuple[Page, str], width: int, scheme: str) -> None:
-    """Every Chart.js `<canvas>` renders with non-zero dimensions."""
+    """Every Chart.js `<canvas>` renders with non-zero dimensions and zero JS errors."""
     page, page_url = browser_page
+    errors: list[str] = []
+    page.on("pageerror", lambda err: errors.append(str(err)))
+    page.on(
+        "console",
+        lambda msg: errors.append(msg.text) if msg.type == "error" else None,
+    )
     page.set_viewport_size({"width": width, "height": 900})
     page.emulate_media(color_scheme=scheme)  # type: ignore[arg-type]
     page.goto(page_url)
 
+    assert errors == []
     boxes: list[dict[str, float]] = page.evaluate(
         """() => {
             const out = [];
@@ -113,6 +120,12 @@ def test_chart_canvas_renders(browser_page: tuple[Page, str], width: int, scheme
     )
     assert boxes
     assert all(box["width"] > 0 and box["height"] > 0 for box in boxes)
+    visible_fallbacks: int = page.evaluate(
+        """() => [...document.querySelectorAll('.chart-fallback')].filter(
+            el => !el.hidden && getComputedStyle(el).display !== 'none'
+        ).length"""
+    )
+    assert visible_fallbacks == 0
 
 
 @pytest.mark.parametrize("width", [400, 1280])

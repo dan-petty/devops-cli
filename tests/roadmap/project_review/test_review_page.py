@@ -10,7 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from devops_cli.design.report import report_css
+from devops_cli.roadmap.project_review.assets import (
+    CHART_JS_REL_PATH,
+    UI_CSS_REL_PATH,
+    UI_JS_REL_PATH,
+)
 from devops_cli.roadmap.project_review.data import (
     Collection,
     Disagreement,
@@ -184,8 +188,8 @@ def _review_data(kind: WindowKind = WindowKind.PERIOD) -> ReviewData:
 
 
 @pytest.mark.parametrize("kind", [WindowKind.VERSION, WindowKind.WEEK, WindowKind.PERIOD])
-def test_page_holds_one_viewport_meta_and_the_inline_report_css(kind: WindowKind) -> None:
-    """Every window kind renders one viewport meta, inline report CSS, padding-inline, and escaped title."""
+def test_page_holds_one_viewport_meta_and_hummingbird_vue_assets(kind: WindowKind) -> None:
+    """Every window kind renders one viewport meta, relative Hummingbird/Vue/OpenUI assets, and escaped title."""
     pytest.importorskip("vl_convert")
     data = _review_data(kind)
 
@@ -194,19 +198,19 @@ def test_page_holds_one_viewport_meta_and_the_inline_report_css(kind: WindowKind
 
     assert len(doc.viewport_metas) == 1
     styles_text = "".join(doc.styles)
-    assert report_css() in styles_text
     assert "padding-inline:" in styles_text
+    assert UI_CSS_REL_PATH in html_text
     assert "<title>Review &lt; v2</title>" in html_text
-    assert doc.scripts == 3
-    assert any("chart.umd.min.js" in src for src in doc.script_srcs)
-    assert any("report.js" in src for src in doc.script_srcs)
+    assert doc.scripts == 4
+    assert any(CHART_JS_REL_PATH in src for src in doc.script_srcs)
+    assert any(UI_JS_REL_PATH in src for src in doc.script_srcs)
     assert all(not _ABS_URL_RE.search(url) for url in doc.url_attrs)
     fact_figs = [fig for fig in doc.figures if fig.fact_id is not None]
     assert len(fact_figs) == 2
     for fig in fact_figs:
         assert fig.details == 1
-        assert data.window.id in fig.figcaption
         assert "n=" in fig.figcaption
+        assert data.window.id not in fig.figcaption
 
 
 def test_fact_with_no_sample_size_gets_no_figure() -> None:

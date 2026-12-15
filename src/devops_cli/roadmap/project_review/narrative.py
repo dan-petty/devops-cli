@@ -186,11 +186,11 @@ def _fallback_paragraphs(
         if call_kind == "functional_change":
             fc = next((f for f in ok_facts if f.id == "functional.change"), None)
             count = _numeric_from_fact(fc) if fc else "0"
-            text = f"Window {data.window.id} recorded {count} functional change entries."
+            text = f"Recorded {count} functional change entries."
         elif call_kind == "incident" and data.sre and data.sre.incident:
-            text = f"Incident triggered: {data.sre.incident.summary}"
+            text = data.sre.incident.summary
         else:
-            text = f"Window {data.window.id} facts: {lead_facts or 'none'}."
+            text = f"Measured {len(ok_facts)} catalog metrics ({lead_facts or 'none'})."
         paragraphs.append(
             NarrativeParagraph(kind=call_kind, text=text, statements=[], source="fallback")
         )

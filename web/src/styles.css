@@ -1,0 +1,234 @@
+@import "tailwindcss";
+@import "@hummingbirdui/hummingbird";
+@source "./src";
+@source "../src/devops_cli/roadmap/project_review/templates";
+@source "../src/devops_cli/store";
+
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme="light"]), :not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light dark;
+    overflow-x: clip;
+  }
+
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    overflow-x: clip;
+  }
+
+  p,
+  li,
+  td,
+  dd,
+  figcaption {
+    font-weight: 400;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 700;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.chart-canvas-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 240px;
+}
+
+.chart-canvas-wrap--tall {
+  min-height: 300px;
+}
+
+.chart-canvas-wrap canvas {
+  display: block;
+  width: 100% !important;
+  max-width: 100%;
+}
+
+details.figure-table summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.table-scroll,
+.scroll-box {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.report-byline {
+  @apply text-sm font-normal text-muted mb-4;
+}
+
+.section-nav {
+  @apply mb-6 flex flex-wrap gap-2;
+}
+
+.section-nav a {
+  @apply btn btn-sm btn-outline-secondary no-underline;
+}
+
+.kpi-grid,
+.slo-band {
+  @apply mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4;
+}
+
+.kpi-card,
+.slo-tile {
+  @apply card flex flex-col gap-1.5 p-4;
+}
+
+.kpi-label,
+.slo-label {
+  @apply text-xs font-semibold uppercase tracking-wide text-muted;
+}
+
+.kpi-value,
+.slo-value {
+  @apply text-2xl font-semibold tracking-tight text-emphasis;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.kpi-meta {
+  @apply mt-1 flex flex-wrap items-center gap-2 text-xs;
+}
+
+.metric-sub {
+  @apply block text-xs text-muted;
+}
+
+.chart-grid {
+  @apply mb-6 grid grid-cols-1 gap-4;
+}
+
+.chart-grid--two {
+  @apply lg:grid-cols-2;
+}
+
+.chart-card {
+  @apply card m-0 p-4;
+}
+
+.chart-title {
+  @apply mb-2 text-sm font-bold text-emphasis;
+}
+
+.chart-fallback {
+  @apply mt-2 text-xs font-normal text-muted;
+}
+
+.table-caption {
+  @apply mt-4 mb-2 text-xs font-semibold text-muted;
+}
+
+.empty-state {
+  @apply alert alert-subtle-info text-sm font-normal;
+}
+
+.coverage-details {
+  @apply card mb-3 p-3;
+}
+
+.coverage-details > summary {
+  @apply flex cursor-pointer flex-wrap items-center gap-2 text-sm;
+}
+
+.status-mark {
+  @apply badge inline-flex items-center gap-1 font-semibold;
+}
+
+.status-mark.status-ok,
+.delta-ok {
+  @apply badge badge-subtle-success;
+  color: var(--color-success);
+  background-color: color-mix(in oklab, var(--color-success) 16%, transparent);
+  border-color: color-mix(in oklab, var(--color-success) 45%, transparent);
+}
+
+.status-mark.status-warn,
+.delta-warn {
+  @apply badge badge-subtle-warning;
+  color: var(--color-warning);
+  background-color: color-mix(in oklab, var(--color-warning) 18%, transparent);
+  border-color: color-mix(in oklab, var(--color-warning) 50%, transparent);
+}
+
+.status-mark.status-fail,
+.delta-fail {
+  @apply badge badge-subtle-danger;
+  color: var(--color-danger);
+  background-color: color-mix(in oklab, var(--color-danger) 16%, transparent);
+  border-color: color-mix(in oklab, var(--color-danger) 45%, transparent);
+}
+
+.status-mark.status-info {
+  @apply badge badge-subtle-info;
+  color: var(--color-info);
+  background-color: color-mix(in oklab, var(--color-info) 16%, transparent);
+  border-color: color-mix(in oklab, var(--color-info) 45%, transparent);
+}
+
+.delta-neutral {
+  @apply badge badge-subtle-secondary;
+}
+
+.label-pill {
+  @apply badge badge-subtle-primary border-0;
+}
+
+.report-content h1 {
+  @apply mb-2 text-3xl font-bold tracking-tight text-emphasis;
+}
+
+.report-content h2 {
+  @apply mt-10 mb-4 border-b border-subtle pb-2 text-xl font-bold text-emphasis;
+}
+
+.report-content h3 {
+  @apply mt-6 mb-3 text-base font-bold text-emphasis;
+}
+
+.report-content p {
+  @apply font-normal;
+}
+
+.report-content table {
+  @apply table table-sm mb-4 w-full text-sm;
+}
+
+.report-content td.num,
+.report-content th.num {
+  @apply text-right;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.report-content figcaption {
+  @apply mt-2 text-xs text-muted;
+}
