@@ -24,7 +24,8 @@ in the count.
 
 from __future__ import annotations
 
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -35,7 +36,7 @@ from devops_cli.config.defaults import DEFAULT_GH_REST_PER_PAGE
 from devops_cli.exceptions.roadmap import RoadmapReviewError
 from devops_cli.http.egress import EgressLevel
 from devops_cli.lang import MESSAGES
-from devops_cli.models.prometheus import PrometheusQueryResult
+from devops_cli.models.prometheus import PrometheusQueryResult, PrometheusSeries
 from devops_cli.roadmap.project_review.catalog import ReaderKind, utc_text
 from devops_cli.roadmap.signal_link import StudyLine, parse_study_links
 from devops_cli.roadmap.stores.listing_snapshot import (
@@ -301,8 +302,83 @@ def read_prometheus(
         return PrometheusQueryResult.from_instant_response(client.query(query, at=utc_text(at)))
 
 
+_LOKI_MAX_SLICE_SECONDS: Final[int] = 43200
+_LOKI_ADDITIVE_COUNT_RE: Final = re.compile(
+    r"^\s*(?:topk\(\s*(?P<topk>\d+)\s*,\s*)?"
+    r"(?P<inner>sum(?:\s+by\s*\([^)]*\))?\s*\(\s*count_over_time\(.*\[(?P<range>\d+)s\]\)\s*\))"
+    r"\s*(?P<close>\))?\s*$",
+    re.DOTALL,
+)
+
+
+def _parse_sliceable_loki_query(query: str) -> tuple[str, int, int | None] | None:
+    """Return `(inner_query, range_seconds, topk)` when `query` is a long regex/multi-stream count_over_time."""
+    if "|~" not in query and "=~" not in query:
+        return None
+    match = _LOKI_ADDITIVE_COUNT_RE.match(query)
+    if match is None:
+        return None
+    has_topk = match.group("topk") is not None
+    if has_topk != (match.group("close") is not None):
+        return None
+    range_seconds = int(match.group("range"))
+    if range_seconds <= _LOKI_MAX_SLICE_SECONDS:
+        return None
+    topk = int(match.group("topk")) if has_topk else None
+    return match.group("inner"), range_seconds, topk
+
+
+def _format_loki_sum(value: float) -> str:
+    return str(int(value)) if value.is_integer() else f"{value:g}"
+
+
+def _read_loki_sliced(
+    loki_url: str,
+    inner_query: str,
+    range_seconds: int,
+    topk: int | None,
+    at: datetime,
+    reads: Reads,
+) -> PrometheusQueryResult:
+    from devops_cli.k8s.logql import query_loki_metrics
+
+    totals: dict[tuple[tuple[str, str], ...], float] = defaultdict(float)
+    range_token = f"[{range_seconds}s]"
+    cursor = at - timedelta(seconds=range_seconds)
+    while cursor < at:
+        slice_end = min(cursor + timedelta(seconds=_LOKI_MAX_SLICE_SECONDS), at)
+        slice_seconds = round((slice_end - cursor).total_seconds())
+        slice_query = inner_query.replace(range_token, f"[{slice_seconds}s]")
+        reads.add(ReaderKind.LOKI)
+        [slice_result] = query_loki_metrics([slice_query], loki_url, at=utc_text(slice_end))
+        for item in slice_result.series:
+            key = tuple(sorted(item.labels.items()))
+            totals[key] += float(item.value)
+        cursor = slice_end
+
+    ranked = sorted(totals.items(), key=lambda pair: (-pair[1], pair[0]))
+    if topk is not None:
+        ranked = ranked[:topk]
+    return PrometheusQueryResult(
+        status="success",
+        series=[
+            PrometheusSeries(labels=dict(labels), value=_format_loki_sum(total))
+            for labels, total in ranked
+        ],
+    )
+
+
 def read_loki(loki_url: str, query: str, at: datetime, reads: Reads) -> PrometheusQueryResult:
-    """The vector of the LogQL metric query `query` at the time `at`."""
+    """The vector of the LogQL metric query `query` at the time `at`.
+
+    Long (>12 h) regex or multi-stream `count_over_time` queries are sliced into <=12 h
+    sub-queries and summed in Python so Loki stays well within proxy timeouts (#10095).
+    """
+    parsed = _parse_sliceable_loki_query(query)
+    if parsed is not None:
+        inner_query, range_seconds, topk = parsed
+        return _read_loki_sliced(loki_url, inner_query, range_seconds, topk, at, reads)
+
     from devops_cli.k8s.logql import query_loki_metrics
 
     reads.add(ReaderKind.LOKI)

@@ -820,6 +820,77 @@ def test_prometheus_and_loki_are_read_at_the_end_of_the_window(
     assert (reads.counts["prometheus"], reads.counts["loki"]) == (1, 1)
 
 
+def test_read_loki_slices_long_regex_topk_count_over_time_and_sums_accurately(
+    web: WebFake, clock: ClockFake
+) -> None:
+    """Long multi-namespace regex count_over_time queries slice into <=12h sub-queries (#10095)."""
+    del clock
+    slice_payloads = [
+        [
+            {"metric": {"namespace": "a", "container": "c1"}, "value": [1, "10"]},
+            {"metric": {"namespace": "b", "container": "c2"}, "value": [1, "30"]},
+            {"metric": {"namespace": "b", "container": "c3"}, "value": [1, "5"]},
+        ],
+        [
+            {"metric": {"namespace": "a", "container": "c1"}, "value": [1, "25"]},
+            {"metric": {"namespace": "b", "container": "c2"}, "value": [1, "10"]},
+            {"metric": {"namespace": "b", "container": "c3"}, "value": [1, "5"]},
+        ],
+        [
+            {"metric": {"namespace": "a", "container": "c1"}, "value": [1, "20"]},
+            {"metric": {"namespace": "b", "container": "c3"}, "value": [1, "2"]},
+        ],
+        [
+            {"metric": {"namespace": "b", "container": "c2"}, "value": [1, "5"]},
+            {"metric": {"namespace": "b", "container": "c3"}, "value": [1, "1"]},
+        ],
+    ]
+    calls = 0
+
+    def _respond(request: httpx2.Request) -> httpx2.Response:
+        nonlocal calls
+        rows = slice_payloads[calls]
+        calls += 1
+        return httpx2.Response(
+            200, json={"status": "success", "data": {"resultType": "vector", "result": rows}}
+        )
+
+    web.serve(_respond)
+    reads = Reads()
+    query = (
+        'topk(2, sum by (namespace, container) (count_over_time({namespace=~"a|b"} '
+        '|~ "(?i)error" [172800s])))'
+    )
+
+    result = read_loki("http://loki.example.com:3100", query, END, reads)
+
+    assert len(web.sent) == 4
+    assert reads.counts["loki"] == 4
+    for req in web.sent:
+        assert req.url.path == "/loki/api/v1/query"
+        assert "topk(" not in req.url.params["query"]
+        assert "[43200s]" in req.url.params["query"]
+    # Combined totals: c1 = 55, c2 = 45, c3 = 13 -> top 2 are c1 (55) and c2 (45).
+    assert [(s.labels, s.value) for s in result.series] == [
+        ({"container": "c1", "namespace": "a"}, "55"),
+        ({"container": "c2", "namespace": "b"}, "45"),
+    ]
+
+
+def test_read_loki_keeps_exact_single_stream_query_unsliced(web: WebFake, clock: ClockFake) -> None:
+    """Single-stream literal substring count_over_time stays one request even at 7d (#10095)."""
+    del clock
+    web.serve(_vector)
+    reads = Reads()
+    query = 'sum(count_over_time({namespace="devops"} |= "roadmap job result" [604800s]))'
+
+    read_loki("http://loki.example.com:3100", query, END, reads)
+
+    assert len(web.sent) == 1
+    assert reads.counts["loki"] == 1
+    assert "[604800s]" in web.sent[0].url.params["query"]
+
+
 def test_study_lines_reads_listing_snapshot_with_zero_github_requests(
     web: WebFake,
 ) -> None:
