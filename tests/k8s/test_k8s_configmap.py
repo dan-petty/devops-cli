@@ -687,28 +687,42 @@ def test_render_active_devops_configmap_copies_infra_repos_from_settings(
     tmp_path: Path,
 ) -> None:
     """`render_active_devops_configmap` passes `infra.repos` from active settings into the
-    rendered ConfigMap (#7460)."""
+    rendered ConfigMap with fixed `kube_context: in-cluster` (#7460, #9618)."""
     settings = Settings(
         service=ServiceConfig(repos=["active/repo"], github_app=APP),
         infra=InfraConfig(
-            repos=[InfraRepoConfig(repo="example/infra", agent_access=AgentAccess.FULL)]
+            repos=[
+                InfraRepoConfig(
+                    repo="example/infra",
+                    kube_context="workstation-local",
+                    agent_access=AgentAccess.FULL,
+                )
+            ]
         ),
     )
 
     rendered = render_active_devops_configmap(_template_dir(tmp_path), settings=settings)
     inner = yaml.safe_load(yaml.safe_load(rendered)["data"]["devops-cli.yaml"])
 
-    assert inner["infra"]["repos"] == [{"repo": "example/infra", "agent_access": "full"}]
+    assert inner["infra"]["repos"] == [
+        {"repo": "example/infra", "agent_access": "full", "kube_context": "in-cluster"}
+    ]
+    assert "workstation-local" not in rendered
     assert Settings.model_validate(inner).infra.repos == [
-        InfraRepoConfig(repo="example/infra", agent_access=AgentAccess.FULL)
+        InfraRepoConfig(
+            repo="example/infra",
+            kube_context="in-cluster",
+            agent_access=AgentAccess.FULL,
+        )
     ]
 
 
 def test_render_devops_configmap_content_replaces_template_infra_repos(
     tmp_path: Path,
 ) -> None:
-    """`render_devops_configmap_content` replaces any template `infra.repos` entries and keeps
-    templates without `infra` free of `infra` when no infra repo is passed (#7460)."""
+    """`render_devops_configmap_content` replaces any template `infra.repos` entries, sets
+    `kube_context: in-cluster`, and keeps templates without `infra` free of `infra` when no
+    infra repo is passed (#7460, #9618)."""
     template_with_infra = (
         SAMPLE_TEMPLATE
         + "    infra:\n      repos:\n        - repo: example/one\n          agent_access: none\n"
@@ -728,13 +742,19 @@ def test_render_devops_configmap_content_replaces_template_infra_repos(
     inner_replaced = yaml.safe_load(yaml.safe_load(replaced)["data"]["devops-cli.yaml"])
 
     assert inner_replaced["infra"]["repos"] == [
-        {"repo": "example/two", "path": "/opt/infra/two", "agent_access": "plan"}
+        {
+            "repo": "example/two",
+            "path": "/opt/infra/two",
+            "agent_access": "plan",
+            "kube_context": "in-cluster",
+        }
     ]
     assert "example/one" not in replaced
     assert Settings.model_validate(inner_replaced).infra.repos == [
         InfraRepoConfig(
             repo="example/two",
             path=Path("/opt/infra/two"),
+            kube_context="in-cluster",
             agent_access=AgentAccess.PLAN,
         )
     ]
