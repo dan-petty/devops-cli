@@ -83,7 +83,7 @@ devops branches list [OPTIONS]
 
 ## `devops branches clean`
 
-**Delete local branches merged into main/master.**
+**Delete local branches merged or squash-merged into main/master when upstream is gone.**
 
 ```bash
 devops branches clean [OPTIONS]

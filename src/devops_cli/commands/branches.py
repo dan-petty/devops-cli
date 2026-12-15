@@ -15,17 +15,17 @@ from devops_cli.dry_run import is_dry_run
 from devops_cli.dry_run.decorator import dry_run_class
 from devops_cli.dry_run.requests import PlannedRequest, render_request_plan
 from devops_cli.exceptions import DevOpsCLIError
+from devops_cli.git.branch_clean import clean_branches
 from devops_cli.git.git_plans import plan_repo_sync
 from devops_cli.git.operations import (
     create_branch,
-    delete_merged_branches,
     fetch_all,
     iter_workspace_repos,
     list_branches,
     pull_tracking,
 )
 from devops_cli.lang import HELP, MESSAGES
-from devops_cli.output import print_error, print_info, print_success, print_table
+from devops_cli.output import print_error, print_info, print_success, print_table, print_warning
 
 app = new_typer(help=HELP.branches.app, no_args_is_help=True)
 
@@ -178,23 +178,33 @@ def clean(
     ] = None,
     dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help=HELP.options.dry_run)] = False,
 ) -> None:
-    """Delete local branches merged into main/master."""
+    """Delete local branches merged or squash-merged into main/master when upstream is gone."""
     dry_run = dry_run or is_dry_run()
     settings = load_settings()
     root = base_dir or settings.repos.base_dir
-    any_deleted = False
+    any_reported = False
 
     for repo_dir in iter_workspace_repos(root):
         label = repo_label(repo_dir)
-        deleted = delete_merged_branches(repo_dir, dry_run=dry_run)
-        for branch in deleted:
-            any_deleted = True
-            verb = (
-                "[status.warn]would delete[/status.warn]"
-                if dry_run
-                else "[status.error]deleted[/status.error]"
-            )
-            print_info(f"{verb} {label}: [bold]{branch}[/bold]", prefix=False)
+        report = clean_branches(repo_dir, dry_run=dry_run)
+        for outcome in report.outcomes:
+            any_reported = True
+            if outcome.status == "would delete":
+                print_info(
+                    f"[status.warn]would delete[/status.warn] {label}: [bold]{outcome.branch}[/bold]",
+                    prefix=False,
+                )
+            elif outcome.status == "deleted":
+                print_info(
+                    f"[status.error]deleted[/status.error] {label}: [bold]{outcome.branch}[/bold]",
+                    prefix=False,
+                )
+            elif outcome.status == "kept":
+                print_warning(f"kept {label}: {outcome.branch} ({outcome.reason})", prefix=False)
+            else:
+                print_error(f"failed {label}: {outcome.branch} ({outcome.reason})", prefix=False)
+        for warning in report.config_warnings:
+            print_warning(f"{label}: {warning}", prefix=False)
 
-    if not any_deleted:
+    if not any_reported:
         print_success(MESSAGES.branches.no_merged_branches, prefix=False)

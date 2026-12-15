@@ -248,6 +248,7 @@ class CommitPull(BaseModel):
     number: int
     merged_at: str | None = None
     head_sha: str = Field(validation_alias=AliasPath("head", "sha"))
+    head_ref: str = Field(default="", validation_alias=AliasPath("head", "ref"))
 
 
 class CreatedPull(BaseModel):
