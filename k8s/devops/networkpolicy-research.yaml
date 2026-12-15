@@ -1,11 +1,12 @@
 # The roadmap Service (`searxng-clients`) and the alternatives Workflow pod
 # (`searxng-alternatives-clients`) call SearXNG in namespace research on TCP 8080 (#3924, #5483,
-# #4573). The roadmap Service, the alternatives Workflow pod, the pod of the browser check Job and
-# the `browser-relay` pod call the browser server in namespace research on TCP 3000 (#8050, #8122,
-# #5348, #4573), and each of those two egress policies selects the label `browser-client: "true"`.
-# These policies add to `devops-default-perimeter-egress`, which gives none of those ports (and
-# `browser-relay` leaves `devops-default-perimeter-egress`, getting CoreDNS only from
-# `browser-relay-client`). A stage Job pod and a runner Job pod get neither port.
+# #4573). The roadmap Service, the alternatives Workflow pod, the pod of the browser check Job,
+# the pod of CronJob `browser-release-check` (#9555) and the `browser-relay` pod call the browser
+# server in namespace research on TCP 3000 (#8050, #8122, #5348, #4573), and each of those two
+# egress policies selects the label `browser-client: "true"`. These policies add to
+# `devops-default-perimeter-egress`, which gives none of those ports (and `browser-relay` leaves
+# `devops-default-perimeter-egress`, getting CoreDNS only from `browser-relay-client`). A stage
+# Job pod and a runner Job pod get neither port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -79,10 +80,10 @@ spec:
 ---
 # The browser check runs in a Job of this namespace and calls the browser server in namespace
 # research on TCP 3000 (#8122). This egress selects the pods with the label
-# `browser-client: "true"` only, which are the pod of the browser check Job, the pods of
-# `roadmap-service` and the `browser-relay` pod (#5348). The label probe pod carries no
-# `browser-client` label, so it gets no egress to the port and must get `ECONNREFUSED` on TCP
-# 3000.
+# `browser-client: "true"` only, which are the pod of the browser check Job, the pod of CronJob
+# `browser-release-check` (#9555), the pods of `roadmap-service` and the `browser-relay` pod
+# (#5348). The label probe pod carries no `browser-client` label, so it gets no egress to the port
+# and must get `ECONNREFUSED` on TCP 3000.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
