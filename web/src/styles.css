@@ -232,3 +232,68 @@ details.figure-table summary {
 .report-content figcaption {
   @apply mt-2 text-xs text-muted;
 }
+
+.docs-shell {
+  @apply mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8;
+}
+
+.docs-grid {
+  @apply grid grid-cols-1 gap-8 lg:grid-cols-[260px_minmax(0,1fr)];
+}
+
+.docs-sidebar {
+  @apply text-sm;
+}
+
+.docs-sidebar ul {
+  @apply m-0 list-none space-y-1 p-0;
+}
+
+.docs-sidebar a {
+  @apply block rounded px-2 py-1 text-sm text-default no-underline hover:bg-subtle;
+}
+
+.docs-sidebar a[aria-current="page"] {
+  @apply bg-subtle font-bold text-emphasis;
+}
+
+.docs-prose {
+  @apply min-w-0 text-base leading-relaxed text-default lg:text-lg;
+}
+
+.docs-prose h1 {
+  @apply mt-0 mb-4 text-3xl font-bold tracking-tight text-emphasis;
+}
+
+.docs-prose h2 {
+  @apply mt-8 mb-3 border-b border-subtle pb-2 text-xl font-bold text-emphasis;
+}
+
+.docs-prose h3 {
+  @apply mt-6 mb-2 text-lg font-bold text-emphasis;
+}
+
+.docs-prose h4 {
+  @apply mt-5 mb-2 text-base font-bold text-emphasis;
+}
+
+.docs-prose p,
+.docs-prose li {
+  @apply font-normal;
+}
+
+.docs-prose pre {
+  @apply my-4 overflow-x-auto rounded-lg border border-subtle bg-subtle p-4 text-xs;
+}
+
+.docs-prose code {
+  @apply font-mono text-xs;
+}
+
+.docs-prose table {
+  @apply table table-sm my-4 w-full text-sm;
+}
+
+.docs-prose blockquote {
+  @apply my-4 border-l-4 border-primary bg-subtle px-4 py-2 text-sm;
+}
