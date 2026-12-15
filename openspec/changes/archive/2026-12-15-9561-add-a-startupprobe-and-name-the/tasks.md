@@ -6,25 +6,25 @@ Kind: behavior. Reads: `src/devops_cli/server/service.py`, `src/devops_cli/k8s/l
 Adds: `start_gate_opened_by_sentinel`, `start_gate_opened_by_lease`, `_open_gate`
 Deletes: `start_gate_opened`
 
-- [ ] 1.1 Add one test for each condition to `tests/server/test_service_start_gate.py`. The sentinel test asserts one open line that holds `roadmap:v1:sentinel` and `EXISTS` and neither `roadmap-service-rows` nor `Lease`. The Lease test asserts one open line that holds `roadmap-service-rows` and says that the pod did not read the sentinel, with no `roadmap:v1:sentinel`.
+- [x] 1.1 Add one test for each condition to `tests/server/test_service_start_gate.py`. The sentinel test asserts one open line that holds `roadmap:v1:sentinel` and `EXISTS` and neither `roadmap-service-rows` nor `Lease`. The Lease test asserts one open line that holds `roadmap-service-rows` and says that the pod did not read the sentinel, with no `roadmap:v1:sentinel`.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_start_gate.py` fails on the base, because the one message of the base names the key and the Lease in either case and holds no `EXISTS`
-- [ ] 1.2 Replace `start_gate_opened` with the two messages, and open the gate through `_open_gate(message)` at each condition. Each message starts with `The start gate of the Service opened, and the pod reports ready:`, and `start_gate_waits` and `start_gate_failed` do not change.
+- [x] 1.2 Replace `start_gate_opened` with the two messages, and open the gate through `_open_gate(message)` at each condition. Each message starts with `The start gate of the Service opened, and the pod reports ready:`, and `start_gate_waits` and `start_gate_failed` do not change.
   - Verification: `$ uv run pytest -n 4 tests/server/test_service_start_gate.py tests/server/test_service_rows_lease.py tests/server/test_service_shared_state.py`
-- [ ] 1.3 Run `uv run devops docs generate`, which writes no page for a log message, and confirm that no tracked page changes.
+- [x] 1.3 Run `uv run devops docs generate`, which writes no page for a log message, and confirm that no tracked page changes.
   - Verification: `$ uv run devops docs check`
 
 ## 2. Add the startup probe to the service container
 
 Kind: other. Reads: `k8s/devops/roadmap-service/deployment.yaml`, `docs/guidelines/kubernetes.md`, `docs/SERVICE_PATTERNS.md`. Changes: `k8s/devops/roadmap-service/deployment.yaml`.
 
-- [ ] 2.1 Add the `/healthz` startupProbe of port 8000 with `initialDelaySeconds: 12`, `periodSeconds: 2`, `failureThreshold: 15` and `timeoutSeconds: 1` above the `livenessProbe`, with a comment that names #9561 and the measured start of 10 seconds, and set `livenessProbe.initialDelaySeconds` to 0.
+- [x] 2.1 Add the `/healthz` startupProbe of port 8000 with `initialDelaySeconds: 12`, `periodSeconds: 2`, `failureThreshold: 15` and `timeoutSeconds: 1` above the `livenessProbe`, with a comment that names #9561 and the measured start of 10 seconds, and set `livenessProbe.initialDelaySeconds` to 0.
   - Verification: `$ uv run devops k8s lint k8s/devops && uv run pre-commit run kubeconform --hook-stage manual --all-files`
 
 ## 3. Documents
 
 Kind: other. Changes: `docs/CLUSTER.md`.
 
-- [ ] 3.1 Add the sentence "A missing sentinel right after a rollout means that nobody set up the store: the key never existed." to the `A missing sentinel` bullet of the `valkey-roadmap` section, after its first sentence.
+- [x] 3.1 Add the sentence "A missing sentinel right after a rollout means that nobody set up the store: the key never existed." to the `A missing sentinel` bullet of the `valkey-roadmap` section, after its first sentence.
   - Verification: `$ git grep -n "missing sentinel right after a rollout" -- docs/CLUSTER.md && uv run devops docs check`
 
 ## Workflow follow-up
