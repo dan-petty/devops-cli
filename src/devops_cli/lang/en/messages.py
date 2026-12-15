@@ -2193,6 +2193,8 @@ class PRMessages:
     readiness_unread: str = (
         "PR #{number} is not ready: the roadmap item could not be read ({error})."
     )
+    defect_open: str = "PR #{number} has an open defect verdict on head commit {head}."
+    defect_unread: str = "PR #{number} review records could not be read ({error})."
 
 
 @dataclass(frozen=True)

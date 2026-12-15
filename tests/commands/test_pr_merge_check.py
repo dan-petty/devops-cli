@@ -109,6 +109,7 @@ class _GitHub:
         self.checks(_check("CI"))
         self.rules("CI")
         self.files(_ARCHIVE_704)
+        self.comments()
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page()))
         self.answer("contents/openspec/changes", ProcessAnswer())
         self.closing(_ISSUE_704)
@@ -132,6 +133,11 @@ class _GitHub:
 
     def files(self, *files: dict[str, str]) -> None:
         route_compare_files(self.api, _REPO, "main", _HEAD, *files, merge_base=_MERGE_BASE)
+
+    def comments(self, *items: dict[str, Any]) -> None:
+        self.api.route(
+            "GET", f"/repos/{_REPO}/issues/42/comments?per_page=100", github_json(list(items))
+        )
 
     def threads(self, *threads: dict[str, Any]) -> None:
         self.answer(_THREADS, ProcessAnswer(stdout=_threads_page(*threads)))

@@ -14,11 +14,13 @@ a caller (and a test) gives both, as `GitHubRoadmapStore` takes them.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from urllib.parse import urlencode
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field
@@ -35,6 +37,7 @@ from devops_cli.config.constants import (
     CONST_PR_FILE_REMOVED_STATUS,
 )
 from devops_cli.core.repo import find_repo_root
+from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.git.operations import list_changed_files
 from devops_cli.github.check_verdict import (
@@ -53,6 +56,12 @@ from devops_cli.github.pr_threads import (
     list_pr_review_threads,
 )
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.review_records import (
+    ReviewRecord,
+    ReviewRecordsSummary,
+    ReviewVerdict,
+    read_pr_review_records,
+)
 from devops_cli.github.session import GitHubSession, get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.models.git import ChangedFile
@@ -103,6 +112,8 @@ class BlockerKind(StrEnum):
     READINESS = "readiness"
     READINESS_UNREAD = "readiness_unread"
     PRE_MERGE = "pre_merge"
+    DEFECT = "defect"
+    DEFECT_UNREAD = "defect_unread"
 
 
 CHECK_FAILURE_KINDS = frozenset({BlockerKind.CHECKS_FAILING, BlockerKind.CHECKS_UNREAD})
@@ -111,8 +122,12 @@ READ_FAILURE_KINDS = frozenset(
         BlockerKind.CHECKS_UNREAD,
         BlockerKind.THREADS_UNREAD,
         BlockerKind.READINESS_UNREAD,
+        BlockerKind.DEFECT_UNREAD,
     }
 )
+
+DefectState = Literal["open", "clear"]
+ReviewRecordsReader = Callable[[str, int], ReviewRecordsSummary]
 
 
 class Blocker(NamedTuple):
@@ -149,6 +164,7 @@ class MergeReadiness:
     threads_to_show: tuple[ReviewThread, ...] = ()
     grounding: Grounding | None = None
     no_ci: bool = False
+    defect_state: DefectState | None = None
 
     @property
     def blockers(self) -> tuple[str, ...]:
@@ -177,6 +193,7 @@ class _Verdict:
     threads: list[ReviewThread] = field(default_factory=list)
     grounding: Grounding | None = None
     no_ci: bool = False
+    defect_state: DefectState | None = None
 
     def block(self, kind: BlockerKind, text: str) -> None:
         self.blocking.append(Blocker(kind, text))
@@ -196,6 +213,7 @@ class _Verdict:
             threads_to_show=tuple(self.threads),
             grounding=self.grounding,
             no_ci=self.no_ci,
+            defect_state=self.defect_state,
         )
 
 
@@ -687,6 +705,55 @@ def perimeter_advisory(files: list[PullRequestFile], repo_root: Path) -> Advisor
     return Advisory(AdvisoryLevel.WARNING, format_covering_suppressions(covering))
 
 
+def _record_last_write(record: ReviewRecord) -> datetime:
+    """UTC last-write time of `record`, preferring `updated_at` over `created_at` (#9907)."""
+    ts = record.updated_at or record.created_at
+    if ts is None:
+        return datetime.min.replace(tzinfo=UTC)
+    return ts.astimezone(UTC) if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
+
+
+def _judge_defects(
+    verdict: _Verdict,
+    head_sha: str,
+    pr_num: int,
+    owner: str,
+    repo_name: str,
+    reads: _Reads,
+) -> None:
+    """Derive the defect verdict on `head_sha` from head-bound review records (#9907)."""
+    if not head_sha:
+        return
+    repo = f"{owner}/{repo_name}"
+    try:
+        if reads.review_records_reader is not None:
+            summary = reads.review_records_reader(repo, pr_num)
+        else:
+            client = (reads.session or get_github_session()).client
+            summary = read_pr_review_records(repo, pr_num, client=client, head=head_sha)
+    except (DevOpsCLIError, OSError) as exc:
+        verdict.block(
+            BlockerKind.DEFECT_UNREAD,
+            MESSAGES.pr.defect_unread.format(number=pr_num, error=exc),
+        )
+        return
+
+    current = [rec for rec in summary.records if rec.head == head_sha]
+    if not current:
+        verdict.defect_state = "clear"
+        return
+    latest_time = max(_record_last_write(rec) for rec in current)
+    latest = [rec for rec in current if _record_last_write(rec) == latest_time]
+    if any(rec.verdict is ReviewVerdict.DEFECTS for rec in latest):
+        verdict.defect_state = "open"
+        verdict.block(
+            BlockerKind.DEFECT,
+            MESSAGES.pr.defect_open.format(number=pr_num, head=head_sha),
+        )
+        return
+    verdict.defect_state = "clear"
+
+
 @dataclass(frozen=True)
 class _Reads:
     """How the verdict reads GitHub, and what its caller excuses."""
@@ -694,6 +761,7 @@ class _Reads:
     options: ReadinessOptions
     runner: GhRun
     session: GitHubSession | None
+    review_records_reader: ReviewRecordsReader | None = None
 
 
 def assess_merge_readiness(
@@ -706,19 +774,20 @@ def assess_merge_readiness(
     runner: GhRun = run_gh,
     session: GitHubSession | None = None,
     review_root: Path | None = None,
+    review_records_reader: ReviewRecordsReader | None = None,
 ) -> MergeReadiness:
     """Judge pull request `pr_num`, whose REST payload is `pr_data`, for merge readiness.
 
-    It reads the checks with `gh pr checks`, the unresolved review threads, the changed files and,
-    where the item rules apply, the base's change directory and the issues the PR closes.
-    `review_root` is the checkout whose review.toml suppressions the perimeter advisory reads;
-    without it, the repository of the working directory, found only when the PR changes a file.
-    The advisory does not judge a file list that holds GitHub's limit of files (#2530).
-    A merged PR is ready and nothing is read.
+    It reads the checks with `gh pr checks`, the unresolved review threads, the review records on
+    the head commit, the changed files and, where the item rules apply, the base's change directory
+    and the issues the PR closes. `review_root` is the checkout whose review.toml suppressions the
+    perimeter advisory reads; without it, the repository of the working directory, found only when
+    the PR changes a file. The advisory does not judge a file list that holds GitHub's limit of
+    files (#2530). A merged PR is ready and nothing is read.
     """
     if pr_data.get("merged") is True:
         return MergeReadiness()
-    reads = _Reads(options or ReadinessOptions(), runner, session)
+    reads = _Reads(options or ReadinessOptions(), runner, session, review_records_reader)
     verdict = _Verdict()
     _judge_mergeable(verdict, pr_data, pr_num, reads.options.allow_blocked_state)
     _judge_draft(verdict, pr_data, pr_num, reads.options.allow_draft)
@@ -728,6 +797,7 @@ def assess_merge_readiness(
     changed = read_changed_files(owner, repo_name, base, head_sha, session=session, repo_root=root)
     _judge_checks(verdict, head_sha, pr_num, owner, repo_name, base, reads)
     _judge_threads(verdict, pr_num, owner, repo_name, reads)
+    _judge_defects(verdict, head_sha, pr_num, owner, repo_name, reads)
     applies = _judge_grounding(verdict, pr_data, pr_num, owner, repo_name, changed, runner)
     _judge_pre_merge(verdict, pr_data, owner, repo_name, changed, session, applies)
     if changed.files and not changed.truncated:
