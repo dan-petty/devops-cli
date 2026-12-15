@@ -459,3 +459,11 @@ When a roadmap item holds a `review.discard` mark `<pull>:<head>` and GitHub rep
 #### Scenario: Review launcher creates one Job and skips duplicates across rounds
 - **WHEN** `watch_round` or `run_review_round` runs twice for the same closed pull request `<pull>` and head `<head>`
 - **THEN** exactly one review Job `review-<pull>-<head>` is created
+
+### Requirement: Review row in the jobs table
+
+The jobs table in `docs/roadmap/jobs.md` SHALL include a `review` row naming its Job pattern (`review-<pull>-<head>` from CronJob `devops-cli-runner`), due trigger (`WatchRoundResult.review_due`), mode setting (`roadmap.review.mode`), and detail reference (`src/devops_cli/roadmap/review_row.py`, `docs/ROADMAP_WORKFLOW.md`).
+
+#### Scenario: The review row is present in docs/roadmap/jobs.md
+- **WHEN** `git grep -n '^| review ' -- docs/roadmap/jobs.md` runs
+- **THEN** the matched row names `review-<pull>-<head>`, `devops-cli-runner`, `WatchRoundResult.review_due`, and `roadmap.review.mode`
