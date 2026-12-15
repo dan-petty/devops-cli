@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.4](https://github.com/dan-petty/devops-cli/compare/v0.370.3...v0.370.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **service:** add a startupProbe and name the start gate ([#10209](https://github.com/dan-petty/devops-cli/issues/10209)) ([305b5e0](https://github.com/dan-petty/devops-cli/commit/305b5e07ddc182374dd04286b5ae9c8b7b148d25))
+
 ## [0.370.3](https://github.com/dan-petty/devops-cli/compare/v0.370.2...v0.370.3) (2026-12-15)
 
 
