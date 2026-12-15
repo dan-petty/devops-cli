@@ -162,3 +162,15 @@ def test_a_code_span_with_a_url_is_read_by_the_host_of_the_url(otlp: FakeCollect
         ["pydantic-ai"],
         [({"provider": "step", "result": "refused"}, 2.0)],
     )
+
+
+def test_internal_identifiers_config_keys_and_repo_paths_are_excluded_from_rule_queries() -> None:
+    """Repository-internal dotted config keys, local paths, private symbols, and verb-prefixed
+    internal helper names are dropped from `rule_queries` (#10025)."""
+    body = (
+        "Check `service.repos`, `review.discard`, `search_brain`, `install_collections`, "
+        "`_internal_helper`, and `src/devops_cli/roadmap/references/queries.py`. "
+        "Compare `pydantic-ai` and `from httpx2 import Client`."
+    )
+
+    assert rule_queries(body) == ["from httpx2 import Client", "pydantic-ai"]

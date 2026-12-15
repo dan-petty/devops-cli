@@ -88,12 +88,54 @@ _PLAIN_TEXT_TAG: Final = "plain-text"
 # The segments that a path of a file in a repository does not hold: an empty one, and the two
 # that name a directory and its parent.
 _NO_SEGMENTS: Final[frozenset[str]] = frozenset({"", ".", ".."})
+# Non-implementation boilerplate, test, mock, template, and vendored paths dropped before linking (#10025).
+_BOILERPLATE_DIRS: Final[frozenset[str]] = frozenset(
+    {
+        "test",
+        "tests",
+        "__tests__",
+        "__mocks__",
+        "mock",
+        "mocks",
+        "fixture",
+        "fixtures",
+        "testdata",
+        "spec",
+        "specs",
+        "vendor",
+        "node_modules",
+        "dist",
+        "build",
+    }
+)
+_BOILERPLATE_SUFFIXES: Final[frozenset[str]] = frozenset(
+    {
+        ".j2",
+        ".jinja",
+        ".jinja2",
+        ".tmpl",
+        ".conf",
+        ".lock",
+        ".map",
+        ".svg",
+        ".snap",
+        ".tsx",
+        ".jsx",
+        ".vue",
+        ".svelte",
+        ".css",
+        ".scss",
+        ".less",
+    }
+)
+_BOILERPLATE_FILENAMES: Final[frozenset[str]] = frozenset({"procfile", "vagrantfile"})
 
 
 class Gate(StrEnum):
     """The gate that dropped a hit, which the log names."""
 
     NOT_CODE = "not-code"
+    BOILERPLATE = "boilerplate"
     OWN = "own-repository"
     LINKED = "linked"
     PRIVATE = "private"
@@ -133,12 +175,34 @@ def _is_prose(path: PurePosixPath) -> bool:
     return _PLAIN_TEXT_TAG in identify.tags_from_filename(path.name)
 
 
+def _is_boilerplate(path: PurePosixPath) -> bool:
+    """Whether `path` points to tests, mocks, templates, UI stylesheets, or CI wrappers (#10025)."""
+    parts_lower = [part.casefold() for part in path.parts]
+    if any(part in _BOILERPLATE_DIRS for part in parts_lower[:-1]):
+        return True
+    name = path.name.casefold()
+    if name in _BOILERPLATE_FILENAMES:
+        return True
+    if (
+        name.startswith("test_")
+        or ".test." in name
+        or ".spec." in name
+        or name.endswith(("_test.py", "_test.go", ".min.js", ".min.css"))
+    ):
+        return True
+    if any(marker in name for marker in ("mock", "fixture", "stub")):
+        return True
+    return path.suffix.lower() in _BOILERPLATE_SUFFIXES
+
+
 def hit_gate(hit: Hit, *, own: str, linked: Collection[str]) -> Gate | None:
-    """The gate that drops `hit` with no read, or None: no code hit, a hit of the repository `own`,
-    or a repository that the item links already. `linked` holds the project keys of the
-    repositories that the item names."""
+    """The gate that drops `hit` with no read, or None: no code hit, boilerplate/test file,
+    a hit of the repository `own`, or a repository that the item links already. `linked` holds the
+    project keys of the repositories that the item names."""
     if not _is_code(hit):
         return Gate.NOT_CODE
+    if _is_boilerplate(PurePosixPath(hit.path)):
+        return Gate.BOILERPLATE
     if hit.repository.casefold() == own.casefold():
         return Gate.OWN
     if project_of(f"https://github.com/{hit.repository}") in linked:
