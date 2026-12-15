@@ -360,7 +360,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub requests of the roadmap Service in the last hour, as a share of its hourly budget service.github_requests_per_hour. The dashed line is the limit, 100 %. Only the Service keeps this budget: the cluster Jobs and the workstations do not count in it. Metrics: devops_cli_service_budget_spent_requests and devops_cli_service_budget_limit_requests. The panel shows the Service budget until #4752 records the rate limit of each GitHub answer.",
+      "description": "The GitHub requests of the roadmap Service in the last hour, as a share of its hourly budget service.github_requests_per_hour. The dashed line is the limit, 100 %. The panel shows the shared window of the installation, in which the Service and the cluster Jobs count their requests, and a workstation does not count in it. Metrics: devops_cli_service_budget_spent_requests and devops_cli_service_budget_limit_requests. The panel shows the Service budget until #4752 records the rate limit of each GitHub answer.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1067,7 +1067,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "The GitHub core requests in each hour that cost quota, by job, beside the hourly budget of the Service (Service budget limit, dotted). Only the requests of roadmap-service count in this budget. A stage Job (job roadmap-stage) counts its requests in a budget of its own, roadmap.stage.github_requests_per_hour (#4559). The Service and the cluster Jobs act as one GitHub App and share the rate limit of its installation, and a workstation (job devops-cli) uses the token of its person. Each attempt counts, and each retry counts again. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_requests_total, resource core. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low. The lines show the 2 jobs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
+      "description": "The GitHub core requests in each hour that cost quota, by job, beside the hourly budget of the Service (Service budget limit, dotted). The Service and the stage Jobs count their requests in the one shared budget service.github_requests_per_hour (#4563). The Service and the cluster Jobs act as one GitHub App and share the rate limit of its installation, and a workstation (job devops-cli) uses the token of its person. Each attempt counts, and each retry counts again. Each bar is the hour before its time (Min interval 1h). Metric: devops_cli_github_requests_total, resource core. Approximate: increase() needs two samples of a series inside its window, and delta points from one process can arrive out of order (#792), so a count can come out low. The lines show the 2 jobs with the largest values in the time range, and Other shows the sum of the rest, as on the Service dashboard (#8692).",
       "fieldConfig": {
         "defaults": {
           "color": {

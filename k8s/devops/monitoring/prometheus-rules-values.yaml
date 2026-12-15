@@ -22,6 +22,8 @@ serverFiles:
       # start page read the recorded series, so the move of the row work into roadmap-<row> pods
       # changes one name here and no consumer. Each rule matches job=~"roadmap-service|roadmap-.+":
       # the Service's own job, and the job of a row pod, which k8s-monitoring names after the pod.
+      # The budget used ratio leaves out the readings of the Jobs roadmap-stage, roadmap-implement,
+      # roadmap-fix-checks and roadmap-fix-conflict (#4559), which report the same shared window.
       # The router keeps its own job, so its series, such as
       # devops_cli_service_identity_refused_total, stay on job="roadmap-service" and get no rule
       # here. Each name follows the `level:metric:operations` form of the Prometheus naming
@@ -44,9 +46,9 @@ serverFiles:
           # labels differ: each side is summed to one series, and the ratio needs no join.
           - record: service:devops_cli_service_budget_requests_per_limit:ratio
             expr: >-
-              sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+"})
+              sum(devops_cli_service_budget_spent_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
               /
-              sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+"})
+              sum(devops_cli_service_budget_limit_requests{job=~"roadmap-service|roadmap-.+", job!~"roadmap-stage|roadmap-implement|roadmap-fix-checks|roadmap-fix-conflict"})
           # The Workflows that wait, for each repository and row together (#4606). The row work
           # runs as Argo Workflows, and the controller gauge counts those that wait for a lock or
           # a semaphore slot (ADR 0049). The gauge carries only the label phase, so a bare sum
@@ -252,8 +254,9 @@ serverFiles:
           # series. A Service that is down reports no limit: RoadmapServiceUnavailable covers that
           # case. The budget leaves out the answers with status 304: GitHub does not count such an
           # answer against its rate limit, and the budget does not count it either (#3939). A stage
-          # Job (job roadmap-stage, #4559) keeps a budget of its own, which
-          # RoadmapStageGitHubRequestsHigh watches.
+          # Job (job roadmap-stage, #4559) reports the same shared budget of
+          # service.github_requests_per_hour, and RoadmapStageGitHubRequestsHigh watches its
+          # requests.
           - alert: RoadmapServiceGitHubRequestsHigh
             expr: service:devops_cli_service_budget_requests_per_limit:ratio > 0.9
             for: 0m
@@ -262,9 +265,9 @@ serverFiles:
             annotations:
               summary: 'The roadmap Service used {{ $value | humanizePercentage }} of its hourly GitHub request budget'
               description: "The roadmap Service sent more than 90% of its hourly GitHub request budget in one hour (docs/CLUSTER.md, Roadmap service)."
-          # 90% of the hourly budget of a stage Job (roadmap.stage.github_requests_per_hour), which
-          # the pod reports while it runs. Each stage Job receives its own instance id (#6364), so
-          # summing by instance compares each Job individually against one Job budget.
+          # 90% of the hourly budget that the stage pod reports (service.github_requests_per_hour),
+          # which is the shared budget of the installation. Each stage Job receives its own instance
+          # id (#6364), so summing by instance compares each Job individually against that budget.
           - alert: RoadmapStageGitHubRequestsHigh
             expr: >-
               sum by (instance) (
