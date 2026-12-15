@@ -11,7 +11,11 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from devops_cli.config.constants import CONST_GIT_DIR_NAME, CONST_REVIEW_STAGING_DIRNAME
+from devops_cli.config.constants import (
+    CONST_AGENT_WORKTREES_SUBPATH,
+    CONST_GIT_DIR_NAME,
+    CONST_REVIEW_STAGING_DIRNAME,
+)
 from devops_cli.config.settings import load_settings
 from devops_cli.core.paths import is_forbidden_system_path, validate_no_path_traversal
 from devops_cli.core.process import run_subprocess
@@ -130,19 +134,36 @@ def _holds_a_repository(data_dir: Path) -> bool:
     return False
 
 
+def _is_managed_agent_worktree(worktree: Path, data_dir: Path) -> bool:
+    """Whether `worktree` sits strictly inside `data_dir / CONST_AGENT_WORKTREES_SUBPATH`,
+    which cleanup never prunes (#9948)."""
+    agent_worktrees = data_dir / CONST_AGENT_WORKTREES_SUBPATH
+    if agent_worktrees.is_symlink():
+        return False
+    resolved_agent_dir = agent_worktrees.resolve()
+    if not resolved_agent_dir.is_relative_to(data_dir):
+        return False
+    return worktree != resolved_agent_dir and worktree.is_relative_to(resolved_agent_dir)
+
+
 def _holds_more_than_data(data_dir: Path, main_root: Path, current_root: Path) -> bool:
     """Whether `data_dir` is the filesystem root or a directory directly under it (`/opt`,
     `/tmp`, `/home`), a system directory, the home directory or a parent of it, a git directory
     or inside one, a repository or holds one where cleanup prunes, or a worktree (the main one,
-    the one the command runs in, or any other the repository lists) or a parent of one, whose
-    `logs/`, `cache/` or `benchmarks/` hold more than the tool's data."""
-    worktrees = [main_root, current_root, *listed_worktrees(main_root)]
+    the one the command runs in, or any other the repository lists outside managed agent
+    worktrees) or a parent of one, whose `logs/`, `cache/` or `benchmarks/` hold more than the
+    tool's data."""
+    linked_worktrees = [current_root, *listed_worktrees(main_root)]
+    has_unmanaged_worktree = main_root.is_relative_to(data_dir) or any(
+        worktree.is_relative_to(data_dir) and not _is_managed_agent_worktree(worktree, data_dir)
+        for worktree in linked_worktrees
+    )
     return (
         len(data_dir.parts) <= 2
         or is_forbidden_system_path(data_dir)
         or Path.home().resolve().is_relative_to(data_dir)
         or _holds_a_repository(data_dir)
-        or any(worktree.is_relative_to(data_dir) for worktree in worktrees)
+        or has_unmanaged_worktree
     )
 
 
