@@ -200,6 +200,44 @@ function referenceLinesPlugin(palette: ChartPalette) {
   };
 }
 
+function barValueLabelsPlugin(palette: ChartPalette, unit?: string) {
+  return {
+    id: "devopsBarValueLabels",
+    afterDatasetsDraw(chart: any) {
+      if (chart.config?.type !== "bar") return;
+      const datasets = chart.data?.datasets || [];
+      if (datasets.length !== 1) return;
+      const meta = chart.getDatasetMeta(0);
+      if (!meta?.data?.length) return;
+      const isHorizontal = chart.options?.indexAxis === "y";
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return;
+      ctx.save();
+      ctx.font = `600 11px ${palette.sans}`;
+      ctx.fillStyle = palette.fg;
+      const values = datasets[0].data || [];
+      for (let i = 0; i < meta.data.length; i += 1) {
+        const raw = values[i];
+        if (typeof raw !== "number" || Number.isNaN(raw)) continue;
+        const text = formatChartValue(raw, unit);
+        const bar = meta.data[i];
+        if (isHorizontal) {
+          const textW = ctx.measureText(text).width;
+          const x = Math.min(chartArea.right - textW - 2, bar.x + 6);
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(text, x, bar.y);
+        } else {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(text, bar.x, Math.max(chartArea.top + 12, bar.y - 4));
+        }
+      }
+      ctx.restore();
+    },
+  };
+}
+
 export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): any | null {
   const ChartCtor = window.Chart;
   if (!ChartCtor) return null;
@@ -290,17 +328,18 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
       };
 
   const xRefCount = (spec.referenceLines || []).filter((r) => r.axis === "x" && r.label).length;
-  const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 6;
+  const topPad = xRefCount >= 2 ? 46 : xRefCount === 1 ? 26 : 14;
+  const rightPad = isHorizontal && datasets.length === 1 ? 56 : 8;
 
   return new ChartCtor(canvas.getContext("2d"), {
     type: chartType,
     data: { labels: spec.labels || [], datasets },
-    plugins: [referenceLinesPlugin(palette)],
+    plugins: [referenceLinesPlugin(palette), barValueLabelsPlugin(palette, spec.unit)],
     options: {
       responsive: true,
       maintainAspectRatio: false,
       animation: false,
-      layout: { padding: { top: topPad, right: 8 } },
+      layout: { padding: { top: topPad, right: rightPad } },
       indexAxis: isHorizontal ? "y" : "x",
       interaction: { mode: "index", intersect: false },
       plugins: {

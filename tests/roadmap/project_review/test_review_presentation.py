@@ -1352,6 +1352,10 @@ def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_wi
     assert payload_match is not None
     chart_specs = json.loads(payload_match.group(1))
     chart_ids = {spec["id"] for spec in chart_specs}
+    assert all(spec.get("kind") not in {"doughnut", "pie"} for spec in chart_specs)
+    releases_chart = next(spec for spec in chart_specs if spec["id"] == "chart-work-releases")
+    assert releases_chart["kind"] == "horizontal-bar"
+    assert releases_chart["valueTitle"] == "Releases"
     churn_chart = next(spec for spec in chart_specs if spec["id"] == "chart-codebase-churn")
     assert any("devops-cli-service[bot]" in lbl for lbl in churn_chart["labels"])
     assert any("renovate[bot]" in lbl for lbl in churn_chart["labels"])
