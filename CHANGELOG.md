@@ -2,6 +2,45 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.364.0](https://github.com/dan-petty/devops-cli/compare/v0.363.2...v0.364.0) (2026-12-15)
+
+
+### Features
+
+* **mcp:** expose active firing Prometheus alerts to planning clients ([#10154](https://github.com/dan-petty/devops-cli/issues/10154)) ([debc164](https://github.com/dan-petty/devops-cli/commit/debc164d58d7c98d51ab276b9e01468e9e97b402)), closes [#9957](https://github.com/dan-petty/devops-cli/issues/9957)
+* **pr:** clear a defect verdict with a later record ([#10141](https://github.com/dan-petty/devops-cli/issues/10141)) ([d8dbb05](https://github.com/dan-petty/devops-cli/commit/d8dbb05689c13a4b98ddf7c192275f03c7949d56)), closes [#9907](https://github.com/dan-petty/devops-cli/issues/9907)
+* **roadmap:** pause stage and alternatives Workflow submission ([#10157](https://github.com/dan-petty/devops-cli/issues/10157)) ([56a76bc](https://github.com/dan-petty/devops-cli/commit/56a76bce7d7ebdd7db8e54341c95fc22473782fa)), closes [#7820](https://github.com/dan-petty/devops-cli/issues/7820)
+* **roadmap:** visualize section 12 and readiness tables as charts ([#10136](https://github.com/dan-petty/devops-cli/issues/10136)) ([21518d8](https://github.com/dan-petty/devops-cli/commit/21518d8b71fa963739e5c141c9a86a258770f81e)), closes [#10135](https://github.com/dan-petty/devops-cli/issues/10135)
+* **security:** add one privacy gate for every brain write ([#10163](https://github.com/dan-petty/devops-cli/issues/10163)) ([c658629](https://github.com/dan-petty/devops-cli/commit/c65862910ce5cf1189ab68583baa37ace68caf20))
+
+
+### Bug Fixes
+
+* **cli:** allow managed agent worktrees during workspace clean ([#10152](https://github.com/dan-petty/devops-cli/issues/10152)) ([d9d94b7](https://github.com/dan-petty/devops-cli/commit/d9d94b76b9a6d81eb266246b1c0983cc1c8417b2)), closes [#9948](https://github.com/dan-petty/devops-cli/issues/9948)
+* **cli:** keep SIG_IGN untouched during SigintHold ([#10148](https://github.com/dan-petty/devops-cli/issues/10148)) ([9a9d59c](https://github.com/dan-petty/devops-cli/commit/9a9d59c32738e47a57c180ac2b407a3445f0b3c9))
+* **cli:** remove remaining private tmpdirs when one fails ([#10147](https://github.com/dan-petty/devops-cli/issues/10147)) ([d367b96](https://github.com/dan-petty/devops-cli/commit/d367b961d30c0bedd12dcbf5ea0e3f2c16ae215d))
+* **devcontainer:** write gitleaks-domain config during setup ([#10153](https://github.com/dan-petty/devops-cli/issues/10153)) ([9ce09f2](https://github.com/dan-petty/devops-cli/commit/9ce09f21402b2c836b7b1b2b8da364ddad3ffc1b)), closes [#10002](https://github.com/dan-petty/devops-cli/issues/10002)
+* **infra:** give infra-apply agent cluster access ([#10161](https://github.com/dan-petty/devops-cli/issues/10161)) ([9089852](https://github.com/dan-petty/devops-cli/commit/90898529e55f52648246281800b681ff401164b5))
+* **k8s:** mount devops-cli-config-overrides in implement template ([#10167](https://github.com/dan-petty/devops-cli/issues/10167)) ([c53a37b](https://github.com/dan-petty/devops-cli/commit/c53a37b07f107634285b78b0fbfd684345cefd84))
+* **monitoring:** alert on Playwright client and server mismatch ([#10134](https://github.com/dan-petty/devops-cli/issues/10134)) ([7c21d4e](https://github.com/dan-petty/devops-cli/commit/7c21d4e3678b49dafdcba9ddf5b68058f514bf6a))
+* **repos:** skip pull when checked-out branch remote is gone ([#10150](https://github.com/dan-petty/devops-cli/issues/10150)) ([aaec51f](https://github.com/dan-petty/devops-cli/commit/aaec51f9dfbad6ee6c88b080a22f45f96ff67b9a))
+* **roadmap:** filter docs-audit path claims and rumdl exclusions ([#10143](https://github.com/dan-petty/devops-cli/issues/10143)) ([1aabb16](https://github.com/dan-petty/devops-cli/commit/1aabb16ca03ca2459ccb097672205d3e77f8f515))
+* **roadmap:** filter off-need github-code reference hits ([#10144](https://github.com/dan-petty/devops-cli/issues/10144)) ([f4cb43e](https://github.com/dan-petty/devops-cli/commit/f4cb43e241eb54c919c7ee6d739fe6652c6dd857))
+* **roadmap:** give cannot_build and no-code items an agent route ([#10162](https://github.com/dan-petty/devops-cli/issues/10162)) ([c968a61](https://github.com/dan-petty/devops-cli/commit/c968a615baa83322dd8d5efb8ed493a7403f0c99))
+* **roadmap:** hold SIGINT while attempt kill stops children ([#10149](https://github.com/dan-petty/devops-cli/issues/10149)) ([ae8574c](https://github.com/dan-petty/devops-cli/commit/ae8574c493931e95419d4b4d5ca3168ca6dd937d))
+* **roadmap:** pass parent credentials to OWN-6 readiness command ([#10145](https://github.com/dan-petty/devops-cli/issues/10145)) ([f29abff](https://github.com/dan-petty/devops-cli/commit/f29abff9511ab27bcb7b28288999aef21c33ad31))
+* **roadmap:** recover lost person body edits via userContentEdits ([#10155](https://github.com/dan-petty/devops-cli/issues/10155)) ([f516c99](https://github.com/dan-petty/devops-cli/commit/f516c99463aa51542ae87f195eba987cf4e5124d)), closes [#9783](https://github.com/dan-petty/devops-cli/issues/9783)
+* **roadmap:** serialize extracted inventory slugs in alternatives state ([#10166](https://github.com/dan-petty/devops-cli/issues/10166)) ([703ae36](https://github.com/dan-petty/devops-cli/commit/703ae36a2fbebef2e2ccb4b661ffb5d752b00fc7))
+* **roadmap:** start review Job for closed PR with review.discard mark ([#10158](https://github.com/dan-petty/devops-cli/issues/10158)) ([859aea5](https://github.com/dan-petty/devops-cli/commit/859aea5a20380400050220459717464dab31c2dd)), closes [#9129](https://github.com/dan-petty/devops-cli/issues/9129)
+* **telemetry:** enforce one monotonic deadline in OTel flush ([#10151](https://github.com/dan-petty/devops-cli/issues/10151)) ([54f4603](https://github.com/dan-petty/devops-cli/commit/54f4603e91d2904899933b9c6fb07da734973f55)), closes [#9992](https://github.com/dan-petty/devops-cli/issues/9992)
+* **ui:** replace Hummingbird pink inline code color with neutral tone ([#10133](https://github.com/dan-petty/devops-cli/issues/10133)) ([1a46c1a](https://github.com/dan-petty/devops-cli/commit/1a46c1a1525e4001bc88bb224479180ff142f5e9)), closes [#10132](https://github.com/dan-petty/devops-cli/issues/10132)
+* **valkey:** stop false BrainValkeyFallback in agent and split pods ([#10168](https://github.com/dan-petty/devops-cli/issues/10168)) ([4a9be0a](https://github.com/dan-petty/devops-cli/commit/4a9be0ada3f07842e5f6ba01aceee4b29e0cb96e))
+
+
+### Code Refactoring
+
+* **runs:** remove shared valkey-runs run index ([#10164](https://github.com/dan-petty/devops-cli/issues/10164)) ([a197fd5](https://github.com/dan-petty/devops-cli/commit/a197fd539853cc8d8f53bb81b64d0d66d60899af))
+
 ## [0.363.2](https://github.com/dan-petty/devops-cli/compare/v0.363.1...v0.363.2) (2026-12-15)
 
 
