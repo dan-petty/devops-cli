@@ -85,6 +85,31 @@ devops prometheus analyze [OPTIONS] <expr>
 
 ---
 
+## `devops prometheus alerts`
+
+**Inspect active Prometheus alerts.**
+
+```bash
+devops prometheus alerts COMMAND [ARGS]...
+```
+
+### `devops prometheus alerts list`
+
+**List active Prometheus alerts (firing alerts by default).**
+
+```bash
+devops prometheus alerts list [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--state` | `string` | `firing` | Filter alerts by state (firing, pending, or all). |
+| `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
+
+---
+
 ## `devops prometheus rules`
 
 **Inspect Prometheus recording and alerting rules.**

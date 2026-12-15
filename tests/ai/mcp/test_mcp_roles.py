@@ -96,7 +96,7 @@ def _fake_tool(name: str, *, read_only: bool | None) -> Any:
 
 def test_two_connections_with_different_roles_see_different_tool_lists() -> None:
     planning, implementation, review = (_names(role) for role in JOB_ROLES)
-    assert (len(planning), len(implementation), len(review)) == (27, 16, 17)
+    assert (len(planning), len(implementation), len(review)) == (28, 16, 17)
     assert (review < implementation, review < planning, implementation - planning) == (
         False,
         True,
@@ -207,7 +207,7 @@ def test_each_job_role_table_equals_the_registry_names() -> None:
         len(_JOB_ROLE_TOOLS[ROLE_PLANNING]),
         len(_JOB_ROLE_TOOLS[ROLE_IMPLEMENTATION]),
         len(_JOB_ROLE_TOOLS[ROLE_REVIEW]),
-    ) == (27, 16, 17)
+    ) == (28, 16, 17)
     assert check_tables(_JOB_ROLE_TOOLS) == []
     assert check_tables({"planning": ["unknown_tool"]}) == [
         "The table 'planning' names the tool 'unknown_tool', which the registry does not hold."
@@ -305,7 +305,7 @@ def test_the_planning_tool_list_costs_at_most_two_thirds_of_the_stdio_form_of_it
     before = set(tool_names(ROLE_PLANNING)) | _TOOLS_THE_POD_CANNOT_SERVE
     stdio = [tool.to_mcp_tool() for tool in _catalogue() if tool.name in before]
     assert (len(stdio), _list_cost(_listed(ROLE_PLANNING)) * 3 <= _list_cost(stdio) * 2) == (
-        32,
+        33,
         True,
     )
 
@@ -342,6 +342,13 @@ def test_a_role_call_runs_the_command_of_the_stdio_tool(mcp_dispatcher: Dispatch
             ("grafana", "search", "--query", "api"),
             "API latency (dash-db)",
             id="grafana_search",
+        ),
+        pytest.param(
+            "prometheus_alerts_list",
+            {},
+            ("prometheus", "alerts", "list", "--state", "firing"),
+            "HighMemoryUsage | firing | warning",
+            id="prometheus_alerts_list",
         ),
     ],
 )

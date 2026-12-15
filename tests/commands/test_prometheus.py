@@ -552,3 +552,57 @@ def test_query_and_query_range_help_list_format(cli: Callable[..., Any]) -> None
         res = cli("prometheus", sub, "--help")
         assert res.exit_code == 0
         assert "--format" in res.output
+
+
+def test_alerts_list_defaults_to_firing_alerts_only(cli: Callable[..., Any], web: WebFake) -> None:
+    """`prometheus alerts list` queries `/api/v1/alerts` and returns only firing alerts by default
+    (#9957)."""
+    payload = {
+        "status": "success",
+        "data": {
+            "alerts": [
+                {
+                    "labels": {"alertname": "NodeDiskFull", "severity": "critical"},
+                    "annotations": {"summary": "Disk > 95%"},
+                    "state": "firing",
+                    "activeAt": "2026-12-15T01:00:00Z",
+                },
+                {
+                    "labels": {"alertname": "PodRestarting", "severity": "warning"},
+                    "annotations": {"summary": "Pending restart spike"},
+                    "state": "pending",
+                    "activeAt": "2026-12-15T01:05:00Z",
+                },
+            ]
+        },
+    }
+    _serve(web, "/api/v1/alerts", httpx2.Response(200, json=payload))
+
+    res = cli("prometheus", "alerts", "list", env=PROMETHEUS_ENV)
+
+    assert res.exit_code == 0
+    assert "NodeDiskFull" in res.output
+    assert "PodRestarting" not in res.output
+
+
+def test_alerts_list_supports_state_all_empty_and_dry_run(
+    cli: Callable[..., Any], web: WebFake
+) -> None:
+    """`prometheus alerts list` handles `--state all`, empty alert lists, invalid state, and
+    `--dry-run` (#9957)."""
+    dry = cli("prometheus", "alerts", "list", "--dry-run", env=PROMETHEUS_ENV)
+    assert dry.exit_code == 0
+    assert "/api/v1/alerts" in dry.output
+    assert web.recorded == []
+
+    bad = cli("prometheus", "alerts", "list", "--state", "bogus", env=PROMETHEUS_ENV)
+    assert bad.exit_code == 2
+
+    _serve(
+        web,
+        "/api/v1/alerts",
+        httpx2.Response(200, json={"status": "success", "data": {"alerts": []}}),
+    )
+    empty = cli("prometheus", "alerts", "list", "--state", "all", env=PROMETHEUS_ENV)
+    assert empty.exit_code == 0
+    assert "No matching Prometheus alerts" in empty.output

@@ -2398,6 +2398,7 @@ class PrometheusMessages:
         "Prometheus URL not configured. Run: devops config set prometheus.url <url>"
     )
     no_results: str = "No results."
+    no_alerts: str = "No matching Prometheus alerts."
     expr_header: str = "[bold]{expr}[/bold]"
     series_points_count: str = "{series_count} series, {points_count} total data points"
     series_item: str = "  [accent]{label}[/accent]: {points_count} points"

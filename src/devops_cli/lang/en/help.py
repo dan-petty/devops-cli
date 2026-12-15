@@ -2952,6 +2952,8 @@ class PrometheusCommandHelp:
     )
     step: str = "Query resolution step interval."
     time_at: str = "Evaluation timestamp for instant vector query."
+    alerts: str = "Inspect active Prometheus alerts."
+    alert_state: str = "Filter alerts by state (firing, pending, or all)."
     rules: str = "Inspect Prometheus recording and alerting rules."
     targets: str = "Inspect active Prometheus scrape targets."
 

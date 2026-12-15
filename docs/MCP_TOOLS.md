@@ -107,6 +107,7 @@ The `devops-cli` FastMCP server exposes DevOps automation and AI review capabili
 | [`pr_threads_resolve`](#pr_threads_resolve) | `false` | Programmatically mark one or more PR review discussion threads as resolved. |
 | [`pr_update_branch`](#pr_update_branch) | `false` | Merge the base branch into a pull request only when a required check failed on its head. |
 | [`pr_view`](#pr_view) | `true` | View details of a pull request. |
+| [`prometheus_alerts_list`](#prometheus_alerts_list) | `true` | List active Prometheus alerts (firing alerts by default). |
 | [`prometheus_query`](#prometheus_query) | `true` | Execute an instant PromQL query. |
 | [`repos_list`](#repos_list) | `true` | List all cloned repositories. |
 | [`repos_sync`](#repos_sync) | `false` | Fetch (and optionally pull) all tracking branches across repos, and push default branches to Gitea.  GitHub owns the default branch. devops repos sync carries the default branch from origin to Gitea without force. Pass --no-gitea to skip pushing to Gitea. |
@@ -1817,6 +1818,19 @@ View details of a pull request.
 | `json_fields` | `string` | No | - | Output JSON with the specified fields (comma-separated). |
 | `jq_expr` | `string` | No | - | Filter JSON output using a jq expression. |
 | `repo` | `string` | No | - | Target repository in OWNER/REPO format. |
+| `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
+
+### `prometheus_alerts_list`
+
+List active Prometheus alerts (firing alerts by default).
+
+**Annotations:** `readOnlyHint: true`
+
+**Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `state` | `string` | No | `firing` | Filter alerts by state (firing, pending, or all). |
 | `dry_run` | `boolean` | No | `False` | Preview execution plan without mutating external state. |
 
 ### `prometheus_query`
