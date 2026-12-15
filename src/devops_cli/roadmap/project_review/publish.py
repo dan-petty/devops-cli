@@ -31,6 +31,7 @@ from devops_cli.roadmap.project_review.assets import (
 from devops_cli.roadmap.project_review.catalog import load_catalog
 from devops_cli.roadmap.project_review.data import DATA_FILENAME, ReviewData, WindowKind
 from devops_cli.roadmap.project_review.page import page_figures
+from devops_cli.roadmap.project_review.presentation import format_date_range_human
 from devops_cli.roadmap.project_review.rebuild import rebuild_review
 from devops_cli.roadmap.stores.comment_registry import (
     CommentJob,
@@ -207,9 +208,8 @@ def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
             win_id = html.escape(entry["id"])
             kind = html.escape(entry.get("kind", "week"))
             path = html.escape(entry["path"])
-            start_day = html.escape((entry.get("start") or "")[:10])
-            end_day = html.escape((entry.get("end") or "")[:10])
-            period = f"{start_day} to {end_day}" if start_day and end_day else "-"
+            period_text = format_date_range_human(entry.get("start"), entry.get("end"))
+            period = html.escape(period_text)
             summary_rel = entry["path"].removesuffix("index.html") + "summary.md"
             summary_path = html.escape(summary_rel)
             data_rel = f"{entry['id']}/data.json"
@@ -218,7 +218,7 @@ def _render_window_list_html(repo: str, entries: list[dict[str, str]]) -> str:
                 {
                     "id": entry["id"],
                     "kind": entry.get("kind", "week"),
-                    "period": period,
+                    "period": period_text,
                     "report_href": entry["path"],
                     "summary_href": summary_rel,
                     "data_href": data_rel,

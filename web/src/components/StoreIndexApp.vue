@@ -102,10 +102,10 @@ const filteredObjects = computed(() => {
 
     <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="mb-1 text-3xl font-semibold tracking-tight text-emphasis">
+        <h1 class="mb-1 text-3xl font-bold tracking-tight text-emphasis">
           {{ props.payload.title }}
         </h1>
-        <p class="m-0 text-sm text-muted">{{ props.payload.subtitle }}</p>
+        <p class="m-0 text-sm font-normal text-muted">{{ props.payload.subtitle }}</p>
       </div>
       <div
         v-if="props.payload.view !== 'bucket'"
@@ -133,10 +133,10 @@ const filteredObjects = computed(() => {
       >
         <div class="card-body flex flex-col gap-2 p-5">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="m-0 text-lg font-semibold text-emphasis">{{ item.title }}</h2>
+            <h2 class="m-0 text-lg font-bold text-emphasis">{{ item.title }}</h2>
             <span class="badge badge-subtle-primary tabular-nums">{{ item.object_count }}</span>
           </div>
-          <p class="m-0 text-sm text-muted">{{ item.description }}</p>
+          <p class="m-0 text-sm font-normal text-muted">{{ item.description }}</p>
         </div>
       </a>
       <p
@@ -158,7 +158,7 @@ const filteredObjects = computed(() => {
       >
         <div class="card-body flex flex-col gap-3 p-5">
           <div class="flex items-center justify-between gap-2">
-            <h2 class="m-0 text-lg font-semibold text-emphasis">{{ repo.repo }}</h2>
+            <h2 class="m-0 text-lg font-bold text-emphasis">{{ repo.repo }}</h2>
             <span class="badge badge-subtle-secondary tabular-nums">
               {{ repo.window_count }} {{ repo.window_count === 1 ? "window" : "windows" }}
             </span>

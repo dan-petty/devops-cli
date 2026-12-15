@@ -17,15 +17,17 @@ export interface ChartReferenceLineSpec {
 
 export interface ChartSpec {
   id: string;
-  kind?: "bar" | "horizontal-bar" | "line" | "doughnut";
+  kind?: "bar" | "horizontal-bar" | "stacked-horizontal" | "line" | "doughnut" | "dot-interval";
   title?: string;
   caption?: string;
   unit?: string;
   valueTitle?: string;
   suggestedMax?: number;
+  beginAtZero?: boolean;
   labels: string[];
   datasets: ChartDatasetSpec[];
   referenceLines?: ChartReferenceLineSpec[];
+  intervals?: Array<{ index: number; low: number; high: number }>;
 }
 
 declare global {
@@ -134,10 +136,12 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
   if (!ChartCtor) return null;
 
   const palette = resolveChartPalette();
-  const isHorizontal = spec.kind === "horizontal-bar";
+  const isStacked = spec.kind === "stacked-horizontal";
+  const isDotInterval = spec.kind === "dot-interval";
+  const isHorizontal = spec.kind === "horizontal-bar" || isStacked || isDotInterval;
   const isDoughnut = spec.kind === "doughnut";
   const isLine = spec.kind === "line";
-  const chartType = isHorizontal ? "bar" : spec.kind || "bar";
+  const chartType = isDotInterval ? "scatter" : isHorizontal ? "bar" : spec.kind || "bar";
 
   const datasets = (spec.datasets || []).map((ds, idx) => {
     const baseColor = pickColor(palette, ds.color, idx);
@@ -184,17 +188,19 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
     ? {}
     : {
         [catAxis]: {
+          stacked: isStacked,
           ticks: {
             color: palette.muted,
             font: { family: palette.sans, size: 12 },
-            autoSkip: true,
+            autoSkip: !isHorizontal,
             maxRotation: isHorizontal ? 0 : 40,
           },
           grid: { display: false },
           border: { color: palette.grid },
         },
         [valueAxis]: {
-          beginAtZero: true,
+          stacked: isStacked,
+          beginAtZero: spec.beginAtZero !== false,
           suggestedMax: spec.suggestedMax,
           title: spec.valueTitle
             ? {

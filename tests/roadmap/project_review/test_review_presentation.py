@@ -880,3 +880,335 @@ def test_collect_ci_cd_recovers_when_initial_listing_raises_page_cap_without_tot
     assert res.total_runs == 7
     assert res.hist_total_runs == 7
     assert res.reason == ""
+
+
+def test_human_date_formatters_cover_dates_timestamps_and_ranges() -> None:
+    """Human date formatters handle ISO strings, datetimes, single-day ranges, and invalid inputs."""
+    from devops_cli.roadmap.project_review.presentation import (
+        format_date_human,
+        format_date_range_human,
+        format_datetime_human,
+        format_short_day,
+    )
+
+    d1 = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    d2 = datetime(2026, 12, 14, 0, 0, tzinfo=UTC)
+    assert format_date_human(d1) == "Dec 7, 2026"
+    assert format_date_human("2026-12-07T15:30:00Z") == "Dec 7, 2026"
+    assert format_date_human("") == "-"
+    assert format_date_human("not-a-date") == "not-a-date"
+    assert format_short_day("2026-12-07") == "Dec 7"
+    assert format_short_day(None) == "-"
+    assert format_datetime_human("2026-12-13T23:59:00Z") == "Dec 13, 2026, 23:59 UTC"
+    assert format_datetime_human(None) == "-"
+    assert format_date_range_human(d1, d2) == "Dec 7 – Dec 14, 2026 (UTC)"
+    assert format_date_range_human("2026-12-07", "2026-12-07") == "Dec 7, 2026 (UTC)"
+    assert format_date_range_human("2026-12-28", "2027-01-04") == "Dec 28, 2026 – Jan 4, 2027 (UTC)"
+    assert format_date_range_human(None, None) == "-"
+
+
+def test_codebase_ticket_mix_alerts_and_sre_incident_summaries_render_without_window_repetition() -> (
+    None
+):
+    """Codebase charts, ticket tallies, alert charts, and incident summaries avoid raw lists and ID repetition."""
+    from devops_cli.roadmap.project_review.data import (
+        IncidentImpact,
+        IncidentSection,
+        IncidentTimelineEntry,
+        NarrativeParagraph,
+        ReviewNarrative,
+    )
+    from devops_cli.roadmap.project_review.presentation import build_alerts_context
+
+    start = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
+    window = _make_window("2026-W50", start)
+    end = window.end
+
+    facts = [
+        Fact(
+            id="git.commits",
+            section="changes",
+            value=42,
+            unit="commits",
+            n=42,
+            source="git",
+            query="git log",
+            definition="Commits.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="git.commit_types",
+            section="changes",
+            value={"feat": 18, "fix": 14, "chore": 10},
+            unit="commits",
+            n=42,
+            source="git",
+            query="git log",
+            definition="Commit types.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="git.net_change",
+            section="changes",
+            value={
+                "all": {"files": 20, "added": 500, "deleted": 120},
+                "generated": {"files": 2, "added": 100, "deleted": 20},
+            },
+            unit="lines",
+            n=20,
+            source="git",
+            query="git diff",
+            definition="Net change.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="git.hotspots",
+            section="changes",
+            value=[
+                {"path": "src/app.py", "commits": 9},
+                {"path": "web/src/main.ts", "commits": 6},
+            ],
+            unit="commits",
+            n=15,
+            source="git",
+            query="git log",
+            definition="Hotspots.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="openspec.deltas",
+            section="changes",
+            value={"added": 4, "modified": 2, "removed": 0},
+            unit="requirements",
+            n=6,
+            source="openspec",
+            query="openspec",
+            definition="OpenSpec deltas.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="git.releases",
+            section="changes",
+            value={"minor": 1, "patch": 3},
+            unit="releases",
+            n=4,
+            source="git",
+            query="git tag",
+            definition="Release bumps.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="github.release_list",
+            section="activity",
+            value=[
+                {
+                    "tag_name": "v2.1.0",
+                    "name": "v2.1.0",
+                    "published_at": "2026-12-13T10:00:00Z",
+                    "prerelease": False,
+                },
+                {
+                    "tag_name": "v2.0.1",
+                    "name": "v2.0.1",
+                    "published_at": "2026-12-08T09:00:00Z",
+                    "prerelease": False,
+                },
+            ],
+            unit="releases",
+            n=2,
+            source="github",
+            query="releases",
+            definition="Releases.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="listing.work_by_label",
+            section="activity",
+            value=[
+                {
+                    "label": "type/feat",
+                    "family": "type",
+                    "issues_opened": 3,
+                    "issues_closed": 6,
+                    "pulls_merged": 5,
+                    "total": 14,
+                },
+                {
+                    "label": "priority/p1",
+                    "family": "priority",
+                    "issues_opened": 2,
+                    "issues_closed": 4,
+                    "pulls_merged": 3,
+                    "total": 9,
+                },
+                {
+                    "label": "scope/roadmap",
+                    "family": "scope",
+                    "issues_opened": 1,
+                    "issues_closed": 5,
+                    "pulls_merged": 4,
+                    "total": 10,
+                },
+                {
+                    "label": "effort/small",
+                    "family": "effort",
+                    "issues_opened": 0,
+                    "issues_closed": 3,
+                    "pulls_merged": 2,
+                    "total": 5,
+                },
+            ],
+            unit="items",
+            n=38,
+            source="listing",
+            query="issues",
+            definition="Work by label.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.alerts_firing_hours",
+            section="alerts",
+            value=[
+                {"labels": {"alertname": "KubePodCrashLooping"}, "value": 12.5},
+                {"labels": {"alertname": "HighLatency"}, "value": 3.0},
+            ],
+            unit="hours",
+            n=2,
+            source="prometheus",
+            query="ALERTS",
+            definition="Firing alerts.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+        Fact(
+            id="prometheus.alert_rules",
+            section="alerts",
+            value=[
+                {"labels": {"rule_group": "/etc/rules;kubernetes-apps"}, "value": 18},
+                {"labels": {"rule_group": "/etc/rules;node-exporter"}, "value": 12},
+            ],
+            unit="rules",
+            n=2,
+            source="prometheus",
+            query="prometheus_rule_group_rules",
+            definition="Alert rules.",
+            read_at=end,
+            status=FactStatus.OK,
+        ),
+    ]
+
+    alerts_ctx, alerts_charts = build_alerts_context({f.id: f for f in facts})
+    assert alerts_ctx["has_data"] is True
+    assert alerts_ctx["total_rules"] == 30
+    assert {c["id"] for c in alerts_charts} == {
+        "chart-alerts-firing",
+        "chart-alerts-rules-by-group",
+    }
+
+    incident = IncidentSection(
+        summary=(
+            "Incident detected in 2026-W50: api/latency used 57.9% of error budget (>= 50%); "
+            "roadmap-service/stage used 352.2% of error budget; "
+            "Alert RoadmapServiceGitHubThrottled fired for 600 min (>= 30 min); "
+            "Alert RoadmapServiceGitHubThrottled fired for 300 min (>= 30 min)"
+        ),
+        triggers=[
+            "api/latency used 57.9% of error budget (>= 50%)",
+            "roadmap-service/stage used 352.2% of error budget",
+            "Alert RoadmapServiceGitHubThrottled fired for 600 min (>= 30 min)",
+            "Alert RoadmapServiceGitHubThrottled fired for 300 min (>= 30 min)",
+        ],
+        root_cause="api/latency used 57.9% of error budget (>= 50%)",
+        impact=IncidentImpact(slo="api/latency"),
+        timeline=[
+            IncidentTimelineEntry(
+                time_utc="2026-12-13T18:05:00Z",
+                source="alert",
+                event="HighLatency fired",
+            ),
+            IncidentTimelineEntry(
+                time_utc="2026-12-13T18:06:00Z",
+                source="error_log",
+                event="timeout waiting for upstream",
+            ),
+        ],
+    )
+    review_data = ReviewData(
+        repo="example/project",
+        window=window,
+        facts=facts,
+        sre=SreReview(
+            slos=[_sample_slo("api/latency", 0.99, 0.5, 1.5, "at risk")], incident=incident
+        ),
+        narrative=ReviewNarrative(
+            result="fallback",
+            paragraphs=[
+                NarrativeParagraph(
+                    kind="functional_change",
+                    text="Window 2026-W50 recorded 2 functional change entries.",
+                    source="fallback",
+                ),
+                NarrativeParagraph(
+                    kind="lead",
+                    text="Window 2026-W50 facts: git.commits=42.",
+                    source="fallback",
+                ),
+                NarrativeParagraph(
+                    kind="incident",
+                    text=(
+                        "Incident triggered: Incident detected in 2026-W50: "
+                        "api/latency used 57.9% of error budget (>= 50%)"
+                    ),
+                    source="fallback",
+                ),
+            ],
+        ),
+        collection=Collection(reads={"git": 1}, seconds=0.2),
+    )
+
+    html_text = render_review_page(review_data)
+    no_scripts = re.sub(r"<script\b.*?</script>", "", html_text, flags=re.S)
+    # Window ID appears only in <title>, breadcrumb, and <h1> (never repeated across body text).
+    assert len(re.findall(r"2026-W50", no_scripts)) == 3
+    assert "Dec 7 – Dec 14, 2026 (UTC)" in no_scripts
+    assert "Dec 13, 2026, 18:05 UTC" in no_scripts
+    assert "Dec 8, 2026 – Dec 13, 2026" in no_scripts
+    assert "KubePodCrashLooping" in no_scripts
+    assert "small: 5" in no_scripts
+    # Raw semicolon alert/budget prose wall is replaced by concise summary + threshold charts.
+    assert "fired for 600 min (>= 30 min)" not in no_scripts
+    assert "2 SLOs exceeded the 50% error-budget threshold" in no_scripts
+    assert "1 alert crossed the 30-minute threshold across 2 episodes" in no_scripts
+
+    payload_match = re.search(
+        r'<script id="review-charts-data" type="application/json">(.*?)</script>',
+        html_text,
+        re.S,
+    )
+    assert payload_match is not None
+    chart_ids = {spec["id"] for spec in json.loads(payload_match.group(1))}
+    assert {
+        "chart-sre-incident-budgets",
+        "chart-sre-incident-alerts",
+        "chart-sre-budget",
+        "chart-sre-timeline-sources",
+        "chart-alerts-firing",
+        "chart-alerts-rules-by-group",
+        "chart-work-commit-types",
+        "chart-codebase-churn",
+        "chart-codebase-hotspots",
+        "chart-codebase-openspec",
+        "chart-work-releases",
+        "chart-tickets-by-type",
+        "chart-tickets-by-priority",
+        "chart-tickets-by-scope",
+        "chart-work-by-label",
+    } <= chart_ids

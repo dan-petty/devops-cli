@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { componentRenderProps } from "@openuidev/vue-lang";
 import type { StatusBadgeSchema } from "../schemas";
 
-const p = defineProps(componentRenderProps<typeof StatusBadgeSchema>());
+const p = defineProps(componentRenderProps);
 
 const badgeClass = computed(() => {
   const mark = p.props.mark || "Info";

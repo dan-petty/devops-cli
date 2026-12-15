@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { componentRenderProps } from "@openuidev/vue-lang";
 import type { KpiTileSchema } from "../schemas";
 
-const p = defineProps(componentRenderProps<typeof KpiTileSchema>());
+const p = defineProps(componentRenderProps);
 
 const deltaClass = computed(() => {
   const tone = p.props.deltaTone || "neutral";

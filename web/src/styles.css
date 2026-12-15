@@ -31,7 +31,23 @@
 
   body {
     font-family: var(--font-sans);
+    font-weight: 400;
     overflow-x: clip;
+  }
+
+  p,
+  li,
+  td,
+  dd,
+  figcaption {
+    font-weight: 400;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-weight: 700;
   }
 }
 
@@ -68,7 +84,7 @@ details.figure-table summary {
 }
 
 .report-byline {
-  @apply text-sm text-muted mb-4;
+  @apply text-sm font-normal text-muted mb-4;
 }
 
 .section-nav {
@@ -121,11 +137,11 @@ details.figure-table summary {
 }
 
 .chart-title {
-  @apply mb-2 text-sm font-semibold text-emphasis;
+  @apply mb-2 text-sm font-bold text-emphasis;
 }
 
 .chart-fallback {
-  @apply mt-2 text-xs text-muted;
+  @apply mt-2 text-xs font-normal text-muted;
 }
 
 .table-caption {
@@ -133,7 +149,7 @@ details.figure-table summary {
 }
 
 .empty-state {
-  @apply alert alert-subtle-info text-sm;
+  @apply alert alert-subtle-info text-sm font-normal;
 }
 
 .coverage-details {
@@ -185,15 +201,19 @@ details.figure-table summary {
 }
 
 .report-content h1 {
-  @apply mb-2 text-3xl font-semibold tracking-tight text-emphasis;
+  @apply mb-2 text-3xl font-bold tracking-tight text-emphasis;
 }
 
 .report-content h2 {
-  @apply mt-10 mb-4 border-b border-subtle pb-2 text-xl font-semibold text-emphasis;
+  @apply mt-10 mb-4 border-b border-subtle pb-2 text-xl font-bold text-emphasis;
 }
 
 .report-content h3 {
-  @apply mt-6 mb-3 text-base font-semibold text-emphasis;
+  @apply mt-6 mb-3 text-base font-bold text-emphasis;
+}
+
+.report-content p {
+  @apply font-normal;
 }
 
 .report-content table {

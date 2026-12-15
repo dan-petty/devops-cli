@@ -63,7 +63,7 @@ export function buildOpenUiSystemPrompt(): string {
     preamble:
       "Render engineering review summaries and dashboards using the DevOps CLI Vue + Hummingbird OpenUI component library.",
     examples: [
-      'root = NarrativeCard(title="Executive summary", source="model", text="Reliability remained steady.")',
+      'root = NarrativeCard("Executive summary", "model", null, "Reliability remained steady.")',
     ],
   });
 }

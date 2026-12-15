@@ -5,7 +5,7 @@ import { renderChartCanvas } from "../../chartRenderer";
 import { themeRevision } from "../../theme";
 import type { ChartCardSchema } from "../schemas";
 
-const p = defineProps(componentRenderProps<typeof ChartCardSchema>());
+const p = defineProps(componentRenderProps);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const hasChart = ref(true);
 let instance: any = null;

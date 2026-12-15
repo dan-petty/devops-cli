@@ -32,7 +32,7 @@ export const ChartReferenceLineSchema = z.object({
 
 export const ChartCardSchema = z.object({
   id: z.string(),
-  kind: z.enum(["bar", "horizontal-bar", "line", "doughnut"]).default("bar"),
+  kind: z.enum(["bar", "horizontal-bar", "stacked-horizontal", "line", "doughnut"]).default("bar"),
   title: z.string(),
   caption: z.string().optional(),
   unit: z.string().optional(),

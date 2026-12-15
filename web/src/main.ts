@@ -36,13 +36,28 @@ function hydrateCharts(): void {
         prev.destroy();
         instances.delete(spec.id);
       }
-      const inst = renderChartCanvas(canvas, spec);
-      if (inst) {
-        instances.set(spec.id, inst);
-        const card = canvas.closest("figure, .chart-card, .card");
-        card?.querySelectorAll(".chart-fallback").forEach((n) => {
-          (n as HTMLElement).hidden = true;
-        });
+      const wrap = canvas.closest<HTMLElement>(".chart-canvas-wrap");
+      if (wrap) {
+        if (spec.kind === "horizontal-bar" || spec.kind === "stacked-horizontal") {
+          const rows = Math.max(1, (spec.labels || []).length);
+          wrap.style.height = `${Math.max(220, Math.min(460, rows * 32 + 64))}px`;
+        } else {
+          wrap.style.height = "260px";
+        }
+      }
+      try {
+        const inst = renderChartCanvas(canvas, spec);
+        if (inst) {
+          instances.set(spec.id, inst);
+          const card = canvas.closest("figure, .chart-card, .card");
+          card?.querySelectorAll(".chart-fallback").forEach((n) => {
+            const el = n as HTMLElement;
+            el.hidden = true;
+            el.style.display = "none";
+          });
+        }
+      } catch (err) {
+        console.error(`Failed to render chart ${spec.id}:`, err);
       }
     }
   };
@@ -52,9 +67,15 @@ function hydrateCharts(): void {
 }
 
 function hydrateReviewPage(): void {
+  hydrateCharts();
+
   const themeSlot = document.getElementById("devops-theme-switcher");
   if (themeSlot) {
-    createApp(ThemeSwitcher).mount(themeSlot);
+    try {
+      createApp(ThemeSwitcher).mount(themeSlot);
+    } catch (err) {
+      console.error("Failed to mount theme switcher:", err);
+    }
   }
 
   const pageData = readJsonScript<{
@@ -71,33 +92,39 @@ function hydrateReviewPage(): void {
 
   const openuiSlot = document.getElementById("devops-openui-slot");
   if (openuiSlot && pageData && (pageData.openui_lang || pageData.narratives?.length)) {
-    createApp({
-      render: () =>
-        h(OpenUiExecutiveSlot, {
-          openuiLang: pageData.openui_lang,
-          narratives: pageData.narratives,
-          summaryText: pageData.summary_text,
-        }),
-    }).mount(openuiSlot);
+    try {
+      createApp({
+        render: () =>
+          h(OpenUiExecutiveSlot, {
+            openuiLang: pageData.openui_lang,
+            narratives: pageData.narratives,
+            summaryText: pageData.summary_text,
+          }),
+      }).mount(openuiSlot);
+    } catch (err) {
+      console.error("Failed to mount OpenUI narrative slot:", err);
+    }
   }
 
   const workSlot = document.getElementById("devops-work-breakdown-app");
   if (workSlot && pageData?.work_breakdown) {
     const wb = pageData.work_breakdown;
     if (wb.issues.length || wb.pulls.length || wb.releases.length || wb.labels.length) {
-      createApp({
-        render: () =>
-          h(WorkBreakdownTabs, {
-            issues: wb.issues,
-            pulls: wb.pulls,
-            releases: wb.releases,
-            labels: wb.labels,
-          }),
-      }).mount(workSlot);
+      try {
+        createApp({
+          render: () =>
+            h(WorkBreakdownTabs, {
+              issues: wb.issues,
+              pulls: wb.pulls,
+              releases: wb.releases,
+              labels: wb.labels,
+            }),
+        }).mount(workSlot);
+      } catch (err) {
+        console.error("Failed to mount work breakdown tabs:", err);
+      }
     }
   }
-
-  hydrateCharts();
 }
 
 function hydrateStoreIndexPage(): void {

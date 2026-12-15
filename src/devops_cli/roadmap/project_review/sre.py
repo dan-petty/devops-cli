@@ -587,8 +587,22 @@ def _build_incident_section(
             state="open",
         )
     ]
+    slo_count = sum(1 for r in fired_reasons if "error budget" in r)
+    alert_count = sum(1 for r in fired_reasons if r.startswith("Alert "))
+    summary_bits: list[str] = []
+    if slo_count:
+        summary_bits.append(f"{slo_count} SLO budget threshold{'s' if slo_count != 1 else ''}")
+    if alert_count:
+        summary_bits.append(
+            f"{alert_count} sustained alert episode{'s' if alert_count != 1 else ''}"
+        )
+    summary_text = (
+        f"Reliability thresholds breached: {' and '.join(summary_bits)}."
+        if summary_bits
+        else f"Reliability threshold breached: {fired_reasons[0]}."
+    )
     return IncidentSection(
-        summary=f"Incident detected in {window.id}: {'; '.join(fired_reasons)}",
+        summary=summary_text,
         triggers=fired_reasons,
         impact=impact,
         timeline=timeline,

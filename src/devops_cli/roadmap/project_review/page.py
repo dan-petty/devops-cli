@@ -29,12 +29,14 @@ from devops_cli.roadmap.project_review.figures import (
     figure_kind,
 )
 from devops_cli.roadmap.project_review.presentation import (
+    build_alerts_context,
     build_ci_cd_context,
     build_executive_summary,
     build_kpi_strip,
     build_metrics_charts,
     build_sre_context,
     build_work_breakdown_context,
+    format_date_range_human,
     format_delta_pct,
     format_fact_display,
     format_number,
@@ -80,6 +82,18 @@ _DEDICATED_FIGURE_IDS: Final[frozenset[str]] = frozenset(
         "github.release_list",
     }
 )
+_SUMMARIZED_LIST_FIGURE_IDS: Final[frozenset[str]] = frozenset(
+    {
+        "prometheus.alerts_firing_hours",
+        "prometheus.alert_rules",
+        "git.net_change",
+        "git.churn",
+        "git.releases",
+        "git.hotspots",
+        "openspec.deltas",
+    }
+)
+_MAX_FIGURE_TABLE_ROWS: Final[int] = 25
 
 
 def _fact_entity(fact: Fact, catalog: Catalog) -> str:
@@ -217,7 +231,7 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="grades.workflows",
                 section="self_improvement",
                 title="Workflow grades and previous window",
-                caption=f"Workflow success ratios with 95% intervals ({data.window.id}).",
+                caption="Workflow success ratios with 95% intervals.",
                 n=len(grade_rows),
                 window=data.window,
                 unit="ratio",
@@ -232,7 +246,7 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="loop.effects",
                 section="self_improvement",
                 title="Fix effects with 95% intervals",
-                caption=f"Before/after effects; rows without intervals keep table rows only ({data.window.id}).",
+                caption="Before/after effects; rows without intervals keep table rows only.",
                 n=len(eff_rows),
                 window=data.window,
                 unit="effect",
@@ -246,7 +260,7 @@ def _self_improvement_figures(data: ReviewData) -> list[ReviewFigure]:
                 fact_id="usage_errors.rate",
                 section="self_improvement",
                 title="Daily CLI usage errors and tool error ratio",
-                caption=f"Daily friction series ({data.window.id}).",
+                caption="Daily friction series.",
                 n=len(si.usage_rate_series),
                 window=data.window,
                 unit="rate",
@@ -274,7 +288,7 @@ def page_figures(data: ReviewData, *, catalog: Catalog | None = None) -> list[Re
                 fact_id=fact.id,
                 section=fact.section,
                 title=human_label(fact.id),
-                caption=f"{summary} (n={fact.n}, {data.window.id}).",
+                caption=f"{summary} (n={fact.n}).",
                 n=fact.n,
                 window=data.window,
                 unit=fact.unit,
@@ -409,6 +423,7 @@ def _render_figure_context(
     chart_id = f"chart-fig-{figure.fact_id.replace('.', '-')}-{fig_index}"
     spec = _figure_chart_spec(figure, chart_id)
     columns, table_rows = _clean_table_columns_and_rows(figure.rows)
+    total_rows = len(table_rows)
     ctx = {
         "index": f"{section_number}-{fig_index}",
         "fact_id": figure.fact_id,
@@ -419,7 +434,9 @@ def _render_figure_context(
         "has_wide": spec is not None and figure.chart_type in WIDE_CHART_TYPES,
         "chart_id": chart_id if spec is not None else None,
         "columns": columns,
-        "table_rows": table_rows,
+        "table_rows": table_rows[:_MAX_FIGURE_TABLE_ROWS],
+        "total_rows": total_rows,
+        "rows_truncated": total_rows > _MAX_FIGURE_TABLE_ROWS,
     }
     return ctx, spec
 
@@ -521,6 +538,8 @@ def _build_metric_sections(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     figs_by_section: dict[str, list[ReviewFigure]] = {}
     for fig in figures:
+        if is_detail_only_fact(fig.fact_id) or fig.fact_id in _SUMMARIZED_LIST_FIGURE_IDS:
+            continue
         if fig.fact_id in _DEDICATED_FIGURE_IDS and fig.n < 5:
             continue
         figs_by_section.setdefault(fig.section, []).append(fig)
@@ -611,6 +630,7 @@ def render_review_page(
     figures = page_figures(data, catalog=active_catalog)
 
     sre_ctx, sre_charts = build_sre_context(data, active_history)
+    alerts_ctx, alerts_charts = build_alerts_context(facts_by_id)
     ci_ctx, ci_charts = build_ci_cd_context(data, facts_by_id)
     work_ctx, work_charts = build_work_breakdown_context(data, facts_by_id)
     metric_delta_rows, metric_charts = build_metrics_charts(data, active_history)
@@ -625,7 +645,14 @@ def render_review_page(
         active_history,
         start_number=5,
     )
-    all_charts = [*sre_charts, *ci_charts, *work_charts, *metric_charts, *section_charts]
+    all_charts = [
+        *sre_charts,
+        *alerts_charts,
+        *ci_charts,
+        *work_charts,
+        *metric_charts,
+        *section_charts,
+    ]
 
     page_title = title if title is not None else f"{data.repo} — Project review ({data.window.id})"
     collection_summary = (
@@ -637,26 +664,39 @@ def render_review_page(
         "kind": data.window.kind.value,
         "start_utc": data.window.start.strftime("%Y-%m-%d %H:%M UTC"),
         "end_utc": data.window.end.strftime("%Y-%m-%d %H:%M UTC"),
+        "period_human": format_date_range_human(data.window.start, data.window.end),
         "base_short": data.window.base_sha[:10],
         "head_short": data.window.head_sha[:10],
         "previous_id": data.window.previous_id,
     }
-    narrative_paragraphs = (
-        [para.text for para in data.narrative.paragraphs] if data.narrative is not None else []
-    )
-    narrative_items = (
-        [
-            {
-                "kind": para.kind,
-                "source": para.source,
-                "model_name": para.model_name,
-                "text": para.text,
-            }
-            for para in data.narrative.paragraphs
-        ]
-        if data.narrative is not None
-        else []
-    )
+    narrative_items: list[dict[str, Any]] = []
+    if data.narrative is not None:
+        win_prefix = f"Window {data.window.id} "
+        inc_prefix = f"Incident triggered: Incident detected in {data.window.id}: "
+        inc_prefix_short = f"Incident detected in {data.window.id}: "
+        concise_incident = sre_ctx.get("incident_summary", "")
+        for para in data.narrative.paragraphs:
+            text = para.text.strip()
+            if para.source == "fallback" and text.startswith(f"{win_prefix}facts:"):
+                continue
+            if para.kind == "incident" and para.source == "fallback" and concise_incident:
+                text = concise_incident
+            elif text.startswith(inc_prefix):
+                text = concise_incident or text.removeprefix(inc_prefix)
+            elif text.startswith(inc_prefix_short):
+                text = concise_incident or text.removeprefix(inc_prefix_short)
+            elif text.startswith(win_prefix):
+                remainder = text.removeprefix(win_prefix)
+                text = remainder[0].upper() + remainder[1:] if remainder else text
+            narrative_items.append(
+                {
+                    "kind": para.kind,
+                    "source": para.source,
+                    "model_name": para.model_name,
+                    "text": text,
+                }
+            )
+    narrative_paragraphs = [item["text"] for item in narrative_items]
     page_data_payload = {
         "summary_text": summary,
         "narratives": narrative_items,
@@ -697,10 +737,14 @@ def render_review_page(
             narrative_paragraphs=narrative_paragraphs,
             sre=sre_ctx,
             sre_charts=sre_charts,
+            alerts=alerts_ctx,
+            alerts_charts=alerts_charts,
             ci_cd=ci_ctx,
             ci_charts=ci_charts,
             work=work_ctx,
             work_charts=work_charts,
+            codebase_charts=work_ctx.get("codebase_charts", []),
+            ticket_charts=work_ctx.get("ticket_charts", []),
             metric_delta_rows=metric_delta_rows,
             metric_charts=metric_charts,
             sections=sections,

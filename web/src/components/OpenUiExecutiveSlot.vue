@@ -20,25 +20,35 @@ function quote(value: string): string {
   return JSON.stringify(value);
 }
 
-const effectiveSpec = computed(() => {
+const effectiveSpecs = computed<string[]>(() => {
   if (props.openuiLang && props.openuiLang.trim()) {
-    return props.openuiLang;
+    return [props.openuiLang];
   }
   if (props.narratives && props.narratives.length > 0) {
-    const first = props.narratives[0];
-    const title = first.kind.replace(/_/g, " ");
-    const modelPart = first.model_name ? `, modelName=${quote(first.model_name)}` : "";
-    return `root = NarrativeCard(title=${quote(title)}, source=${quote(first.source)}${modelPart}, text=${quote(first.text)})`;
+    return props.narratives
+      .filter((item) => item && item.text && item.text.trim())
+      .map((item) => {
+        const rawKind = item.kind.replace(/_/g, " ");
+        const title = rawKind.charAt(0).toUpperCase() + rawKind.slice(1);
+        const modelArg = item.model_name ? quote(item.model_name) : "null";
+        return `root = NarrativeCard(${quote(title)}, ${quote(item.source || "summary")}, ${modelArg}, ${quote(item.text)})`;
+      });
   }
   if (props.summaryText) {
-    return `root = NarrativeCard(title="Executive summary", source="summary", text=${quote(props.summaryText)})`;
+    return [`root = NarrativeCard("Executive summary", "summary", null, ${quote(props.summaryText)})`];
   }
-  return "";
+  return [];
 });
 </script>
 
 <template>
-  <div v-if="effectiveSpec" class="openui-rendered-slot">
-    <Renderer :response="effectiveSpec" :library="devopsUiLibrary" :is-streaming="false" />
+  <div v-if="effectiveSpecs.length" class="openui-rendered-slot space-y-3">
+    <Renderer
+      v-for="(spec, idx) in effectiveSpecs"
+      :key="idx"
+      :response="spec"
+      :library="devopsUiLibrary"
+      :is-streaming="false"
+    />
   </div>
 </template>

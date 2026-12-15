@@ -209,8 +209,8 @@ def test_page_holds_one_viewport_meta_and_hummingbird_vue_assets(kind: WindowKin
     assert len(fact_figs) == 2
     for fig in fact_figs:
         assert fig.details == 1
-        assert data.window.id in fig.figcaption
         assert "n=" in fig.figcaption
+        assert data.window.id not in fig.figcaption
 
 
 def test_fact_with_no_sample_size_gets_no_figure() -> None:

@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { componentRenderProps } from "@openuidev/vue-lang";
 import type { AlertBannerSchema } from "../schemas";
 
-const p = defineProps(componentRenderProps<typeof AlertBannerSchema>());
+const p = defineProps(componentRenderProps);
 
 const alertClass = computed(() => {
   const tone = p.props.tone || "info";
