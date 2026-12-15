@@ -15,8 +15,11 @@ and exits 0 with no defect or 1 with defects (#9546).
 
 from __future__ import annotations
 
+import fnmatch
 import json
+import re
 import subprocess
+import tomllib
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import Any, Final
 
+import yaml
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
 from devops_cli.config.commands import BIN_GIT, BIN_UV
@@ -87,6 +91,11 @@ DOCS_AUDIT_GLOBS: list[str] = list(_DEFAULT_DOC_GLOBS)
 # The rules that rumdl checks in a repository with no Markdown config (#4899). The options, and no
 # config file in the parent of the clone, keep each reported path relative to the clone (#9518).
 _DEFAULT_RUMDL_ARGS: Final[tuple[str, ...]] = ("--no-config", "--enable", "MD038,MD051,MD057")
+# Frozen accepted ADRs, OpenSpec plans, archived agent notes, fixtures, and vendored paths are
+# never edited to fix links or Markdown lint rules (#10068).
+_DEFAULT_RUMDL_EXCLUDE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:docs/adr/\d{4}-|openspec/changes/|docs/agent/archive/|tests/fixtures/|node_modules/)"
+)
 # rumdl and Vale exit 1 when they find defects, and 2 or more when they fail.
 _LINT_EXIT_CODES: Final[frozenset[int]] = frozenset({0, 1})
 _REPO_MARKDOWN_CONFIGS: Final[tuple[str, ...]] = (
@@ -282,8 +291,101 @@ def _tool_json[T](
     return parsed
 
 
+def _rumdl_config_exclude_globs(clone_dir: Path) -> tuple[str, ...]:
+    """Read `exclude` globs from `.rumdl.toml`, `rumdl.toml`, or `pyproject.toml` (#10068)."""
+    globs: list[str] = []
+    for name in (".rumdl.toml", "rumdl.toml"):
+        cfg_path = clone_dir / name
+        if not cfg_path.is_file():
+            continue
+        try:
+            data = tomllib.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
+        except tomllib.TOMLDecodeError:
+            continue
+        section = data.get("global") if isinstance(data.get("global"), dict) else data
+        raw = section.get("exclude") if isinstance(section, dict) else None
+        if isinstance(raw, list):
+            globs.extend(str(item) for item in raw if isinstance(item, str) and item.strip())
+    pyproject = clone_dir / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8", errors="replace"))
+        except tomllib.TOMLDecodeError:
+            data = {}
+        tool_rumdl = (data.get("tool") or {}).get("rumdl") if isinstance(data, dict) else None
+        if isinstance(tool_rumdl, dict):
+            section = (
+                tool_rumdl.get("global")
+                if isinstance(tool_rumdl.get("global"), dict)
+                else tool_rumdl
+            )
+            raw = section.get("exclude") if isinstance(section, dict) else None
+            if isinstance(raw, list):
+                globs.extend(str(item) for item in raw if isinstance(item, str) and item.strip())
+    return tuple(dict.fromkeys(globs))
+
+
+def _compile_hook_exclude(hook: object) -> re.Pattern[str] | None:
+    if not isinstance(hook, dict) or hook.get("id") != "rumdl-check" or hook.get("files"):
+        return None
+    raw_exclude = hook.get("exclude")
+    if not isinstance(raw_exclude, str) or not raw_exclude.strip():
+        return None
+    try:
+        return re.compile(raw_exclude)
+    except re.error:
+        return None
+
+
+def _pre_commit_rumdl_exclude_patterns(clone_dir: Path) -> tuple[re.Pattern[str], ...]:
+    """Read `exclude` regexes from general `rumdl-check` hooks in `.pre-commit-config.yaml` (#10068)."""
+    cfg_path = clone_dir / ".pre-commit-config.yaml"
+    if not cfg_path.is_file():
+        return ()
+    try:
+        loaded = yaml.safe_load(cfg_path.read_text(encoding="utf-8", errors="replace"))
+    except yaml.YAMLError:
+        return ()
+    if not isinstance(loaded, dict):
+        return ()
+    hooks = [
+        hook
+        for repo_entry in (loaded.get("repos") or ())
+        if isinstance(repo_entry, dict)
+        for hook in (repo_entry.get("hooks") or ())
+    ]
+    return tuple(pat for hook in hooks if (pat := _compile_hook_exclude(hook)) is not None)
+
+
+def _is_rumdl_excluded(
+    rel_path: str,
+    *,
+    exclude_globs: tuple[str, ...],
+    exclude_regexes: tuple[re.Pattern[str], ...],
+) -> bool:
+    if _DEFAULT_RUMDL_EXCLUDE_RE.search(rel_path):
+        return True
+    if any(pattern.search(rel_path) for pattern in exclude_regexes):
+        return True
+    posix = PurePosixPath(rel_path)
+    return any(
+        posix.full_match(glob) or fnmatch.fnmatchcase(rel_path, glob) for glob in exclude_globs
+    )
+
+
+def _filter_rumdl_files(clone_dir: Path, markdown_files: tuple[str, ...]) -> tuple[str, ...]:
+    exclude_globs = _rumdl_config_exclude_globs(clone_dir)
+    exclude_regexes = _pre_commit_rumdl_exclude_patterns(clone_dir)
+    return tuple(
+        rel
+        for rel in markdown_files
+        if not _is_rumdl_excluded(rel, exclude_globs=exclude_globs, exclude_regexes=exclude_regexes)
+    )
+
+
 def _run_rumdl(clone_dir: Path, markdown_files: tuple[str, ...]) -> list[dict[str, Any]]:
-    if not markdown_files:
+    filtered = _filter_rumdl_files(clone_dir, markdown_files)
+    if not filtered:
         return []
     rumdl_bin = require_binary(
         "rumdl", install_hint="Install rumdl to audit repository Markdown links and lint rules."
@@ -291,7 +393,7 @@ def _run_rumdl(clone_dir: Path, markdown_files: tuple[str, ...]) -> list[dict[st
     args = [str(rumdl_bin), "check", "--output-format", "json"]
     if not _has_repo_markdown_config(clone_dir):
         args.extend(_DEFAULT_RUMDL_ARGS)
-    args.extend(markdown_files)
+    args.extend(filtered)
     proc = run_subprocess(args, cwd=clone_dir, check=False, quiet=True)
     parsed = _tool_json("rumdl", proc, list)
     return [row for row in parsed if isinstance(row, dict)]
@@ -300,11 +402,15 @@ def _run_rumdl(clone_dir: Path, markdown_files: tuple[str, ...]) -> list[dict[st
 def _groups_from_rumdl(
     repo: str, clone_dir: Path, items: list[dict[str, Any]]
 ) -> list[FindingIssueGroup]:
+    exclude_globs = _rumdl_config_exclude_globs(clone_dir)
+    exclude_regexes = _pre_commit_rumdl_exclude_patterns(clone_dir)
     links_by_page: dict[str, list[FindingEntry]] = {}
     lint_by_page: dict[str, list[FindingEntry]] = {}
     for item in items:
         rule = str(item.get("rule") or "rumdl").strip()
         page = _normalize_repo_path(clone_dir, str(item.get("file") or ""))
+        if _is_rumdl_excluded(page, exclude_globs=exclude_globs, exclude_regexes=exclude_regexes):
+            continue
         line = item.get("line")
         location = f"{page}:{line}" if isinstance(line, int) else page
         entry = FindingEntry(

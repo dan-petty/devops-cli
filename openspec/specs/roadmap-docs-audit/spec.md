@@ -137,3 +137,10 @@ The docs-audit step SHALL NOT parse a text line of `devops docs check`. It SHALL
 
 - **WHEN** a test runs `git grep -n -e _STALE_PATTERNS -e _DOCS_CHECK_DEFECT -e _docs_check_defect -e _is_repository_page -e _DOCS_CHECK_RULE` on `src/devops_cli/roadmap/steps/docs_audit.py`
 - **THEN** the search finds no line
+
+### Requirement: Docs-audit honors rumdl exclusions for frozen ADRs and archived docs
+`docs-audit` SHALL exclude frozen numbered ADRs (`docs/adr/NNNN-*.md`), `openspec/changes/`, `docs/agent/archive/`, `tests/fixtures/`, `node_modules/`, and repository `exclude` entries from `.rumdl.toml`, `pyproject.toml`, and general `.pre-commit-config.yaml` `rumdl-check` hooks before invoking `rumdl` and when grouping `rumdl` findings.
+
+#### Scenario: Excluded frozen ADR and archived docs emit zero links or markdown-lint findings
+- **WHEN** `run_docs_audit` audits a repository holding `docs/adr/0010-openspec.md`, `docs/agent/archive/old.md`, a `.rumdl.toml`-excluded file, and `docs/guide.md`
+- **THEN** `rumdl` receives only `docs/guide.md` and only findings for `docs/guide.md` are grouped
