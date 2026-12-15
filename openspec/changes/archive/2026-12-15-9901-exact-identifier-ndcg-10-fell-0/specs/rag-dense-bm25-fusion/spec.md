@@ -40,12 +40,12 @@
 
 ### Requirement: Single fused query with explicit RRF k
 
-`SemanticRetriever.search` SHALL issue one `query_points` request per hybrid search, without importing `devops_cli.ai.lexical`. The request SHALL hold a `dense` prefetch and a text prefetch on the `content` field, both of `limit=100` with an identical filter, and `Rrf(k=61)` with one weight for each prefetch, a `limit` that equals the `k` of the search, a `with_payload` include-list of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and `score_threshold=None`.
+`SemanticRetriever.search` SHALL issue one `query_points` request per hybrid search without importing `devops_cli.ai.lexical`. The request SHALL hold a `dense` prefetch and a `content` text prefetch of `limit=100` with an identical filter, `Rrf(k=61)` with one weight per prefetch, `limit = k + CONST_RAG_RRF_TIE_MARGIN` (clamped `k` up to 100 plus 2), `with_payload` of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and `score_threshold=None`.
 
 #### Scenario: Fused query request body
 
 - **WHEN** `SemanticRetriever.search` with a default `top_k` of 5 queries `QdrantClient` over `serving_qdrant()` for `find the retry helper` with `language` `python` and `category` `code` in the run scope of `org/a`
-- **THEN** the search sends one `POST /collections/devops_rag/points/query` request with two prefetches of limit `100`, identical `filter`, the second prefetch on the `content` field and holding the query text, `query={"rrf": {"k": 61, "weights": [1.0, 1.0]}}`, `limit=5`, and no `score_threshold`
+- **THEN** the search sends one `POST /collections/devops_rag/points/query` request with two prefetches of limit `100`, identical `filter`, the second prefetch on the `content` field and holding the query text, `query={"rrf": {"k": 61, "weights": [1.0, 1.0]}}`, `limit=7`, and no `score_threshold`
 
 #### Scenario: Result fields only
 

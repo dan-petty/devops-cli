@@ -62,3 +62,7 @@ Exit cost: about 0.15 M tokens and 2 hours to swap the cluster manifest (`dan-pe
 - Tracker: #4961 (retrieval stack), #4968 (TEI GPU trial and soak report), #4971 (Qdrant hybrid RRF), #5496 (retrieval eval set), #6287 (live RRF verification), #4972 (CLI rerank caller).
 - Homelab manifests and alerts: `dan-petty/homelab#283` (TEI reranker), `dan-petty/homelab#286` (TEI embeddings).
 - Deferred `MANIFESTS_BY_STACK` path update waits on the merge of `dan-petty/homelab#283`.
+
+## Status History
+
+- 2026-12-15: Fact out of date: item 1 names the sparse qdrant/bm25 vector; the collection holds a dense vector and a content text index (#9901).

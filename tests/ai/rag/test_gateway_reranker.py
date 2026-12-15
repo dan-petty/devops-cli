@@ -48,7 +48,7 @@ class _FakeQdrant:
     def is_alive(self) -> bool:
         return True
 
-    def ensure_collection(self, name: str, vector_size: int) -> None:
+    def ensure_collection(self, name: str, vector_size: int, *, text_index: bool = False) -> None:
         self.upserted.setdefault(name, [])
 
     def upsert_points(self, collection: str, points: list[dict[str, Any]]) -> None:

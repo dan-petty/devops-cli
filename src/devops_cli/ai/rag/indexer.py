@@ -499,14 +499,9 @@ def _build_chunk_point(
         payload["generated_from"] = chunk.generated_from
     if chunk.adr_status:
         payload["adr_status"] = chunk.adr_status
-    from qdrant_client.models import Document
-
     return {
         "id": chunk.id,
-        "vector": {
-            "dense": vector,
-            "bm25": Document(text=chunk.content, model="qdrant/bm25"),
-        },
+        "vector": {"dense": vector},
         "payload": payload,
     }
 
@@ -1136,7 +1131,7 @@ class WorkspaceIndexer:
             _extract_embedder_dimension(self.embedder) or DEFAULT_DRY_RUN_EMBEDDING_DIMENSION
         )
         if hasattr(self.qdrant, "ensure_collection"):
-            self.qdrant.ensure_collection(self.collection, vector_size=model_dim)
+            self.qdrant.ensure_collection(self.collection, vector_size=model_dim, text_index=True)
 
     def _resolve_scanned_projects(
         self,

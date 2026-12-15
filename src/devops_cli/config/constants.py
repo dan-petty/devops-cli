@@ -3333,7 +3333,12 @@ CONST_RAG_DEFAULT_EXCLUDED_PREFIXES: Final[tuple[str, ...]] = (
 # rank-k boundary resolve stably after deterministic client-side tie-breaking (#9662).
 CONST_RAG_RRF_TIE_MARGIN: Final[int] = 2
 
-# Payload fields indexed when ensuring collections in Qdrant (#1388, #1389, #4921). The datetime index of
+# Payload field indexed for full-text BM25 retrieval with the Qdrant `code` tokenizer (#9901).
+CONST_RAG_TEXT_INDEX_FIELD: Final[str] = "content"
+# Minimum Qdrant server version that supports the `code` full-text tokenizer and BM25 scoring (#9901).
+CONST_RAG_MIN_QDRANT_VERSION: Final[str] = "1.20.0"
+
+# Payload fields indexed when ensuring collections in Qdrant (#1388, #1389, #4921, #9901). The datetime index of
 # `indexed_at` is the range index that a scroll ordered by `indexed_at` needs (#6774).
 CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "project_name", "field_schema": "keyword", "is_tenant": True},
@@ -3347,6 +3352,15 @@ CONST_RAG_PAYLOAD_INDEXES: Final[tuple[dict[str, Any], ...]] = (
     {"field_name": "doc_class", "field_schema": "keyword"},
     {"field_name": "adr_status", "field_schema": "keyword"},
     {"field_name": "default_excluded", "field_schema": "bool"},
+    {
+        "field_name": CONST_RAG_TEXT_INDEX_FIELD,
+        "field_schema": {
+            "type": "text",
+            "tokenizer": "code",
+            "scoring": {"type": "bm25"},
+        },
+        "requires_text_index": True,
+    },
 )
 
 # The payload fields that a RAG search asks Qdrant to return: each field that
@@ -3373,10 +3387,12 @@ CONST_RAG_RESULT_PAYLOAD_FIELDS: Final[tuple[str, ...]] = (
 )
 
 # The shape of the hybrid RAG query that `SemanticRetriever.search` sends: how many candidates each
-# of the dense and the BM25 prefetch holds, the `k` of the reciprocal rank fusion, and the most
-# results that a search returns. The request plan of `devops ai rag query` shows the same values.
+# of the dense, the lexical text, and the identifier text prefetch holds, the `k` and identifier
+# weight of the reciprocal rank fusion, and the most results that a search returns. The request
+# plan of `devops ai rag query` shows the same values (#9901).
 CONST_RAG_PREFETCH_LIMIT: Final[int] = 100
 CONST_RAG_RRF_K: Final[int] = 61
+CONST_RAG_IDENTIFIER_RRF_WEIGHT: Final[float] = 2.0
 CONST_RAG_MAX_TOP_K: Final[int] = 100
 # Maximum characters of each fused candidate sent to the gateway cross-encoder reranker (#4972).
 CONST_RAG_RERANK_MAX_DOC_CHARS: Final[int] = 2400

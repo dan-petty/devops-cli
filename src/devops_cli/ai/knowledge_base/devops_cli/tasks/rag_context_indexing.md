@@ -25,15 +25,15 @@ flowchart TD
     A[Markdown Docs & Python Source] --> B[Text Chunking & Token Sizing]
     B --> C[Vector Embedding qwen3-embedding:0.6b / Ollama]
     C --> D[Vector Index (Qdrant)]
-    D --> E[Hybrid Query: dense cosine + BM25, RRF fusion, access filter]
+    D --> E[Hybrid Query: dense + content text + identifier boost, weighted RRF, access filter]
     E --> F[Top-K Context Chunks]
     F --> G[Query & Chat Prompt]
     F --> H[Review Page Prompts: untrusted context]
 ```
 
-- **Vector Storage**: Connects to a Qdrant server by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
+- **Vector Storage**: Connects to a Qdrant server (version `1.20.0` or later for the `content` text index; `devops ai rag status` prints `Qdrant Version`) by URL (`qdrant.url`, or the in-cluster `llm/qdrant` service via the Kubernetes API proxy); no embedded mode is used; `.data/rag/` holds only the local index cache.
 - **Embeddings**: Utilizes local Ollama (`qwen3-embedding:0.6b`; override via the rag embedding task model) or external providers to generate normalized vectors.
-- **Query Ranking**: One hybrid query on Qdrant. A dense prefetch (cosine distance) and a BM25 prefetch each give a ranked list. Reciprocal rank fusion (RRF, `k = 61`) merges them, so an exact symbol or identifier match is not lost to embedding smoothing. A hybrid search asks Qdrant for `top_k + CONST_RAG_RRF_TIE_MARGIN` hits and orders equal-score ties stably by `(file_path, start_line, id)` before cutting to `top_k`. A fused score has no absolute meaning, so there is no score threshold. `--top-k` and the setting `ai.rag.top_k` set the number of results.
+- **Query Ranking**: One hybrid query on Qdrant over the `dense` vector and the `content` full-text index (`code` tokenizer, BM25 scoring). A dense prefetch, a lexical text prefetch on `content`, and — when the query holds a code identifier — an identifier text prefetch on `content` with a higher RRF weight (`CONST_RAG_IDENTIFIER_RRF_WEIGHT`) each give a ranked list. Weighted reciprocal rank fusion (RRF, `k = 61`) merges them, so an exact symbol or identifier match is not lost to embedding smoothing. A hybrid search asks Qdrant for `top_k + CONST_RAG_RRF_TIE_MARGIN` hits and orders equal-score ties stably by `(file_path, start_line, id)` before cutting to `top_k`. A fused score has no absolute meaning, so there is no score threshold. `--top-k` and the setting `ai.rag.top_k` set the number of results.
 - **Access Filter**: The same filter is in each prefetch: a point is read when `visibility = public`, or when its `project_name` is the task repository. A point with no `visibility` stays hidden. The task repository comes from the run (a worker of the Service or a Job sets it) or from the setting `service.github_app.token_repository`. In a cluster Job, the setting comes from the pinned config file and from the environment, and never from the working copy. A local run that pins no config file also reads the project config of its working directory. There the person who runs the command owns the key and the repositories. The task repository never comes from a model or a tool argument. With no task repository, a search reads public points only. `--project` and the other filters narrow the result and never widen it.
 
 ---

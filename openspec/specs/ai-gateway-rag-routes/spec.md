@@ -35,25 +35,35 @@ Each RAG dry-run plan in `src/devops_cli/ai/ai_plans.py` SHALL take its collecti
 - **THEN** Qdrant targets name only `demo_rag` and `plan_ai_rag_query` uses `/collections/demo_rag/points/query`
 
 ### Requirement: The RAG query plan holds the request that a search sends
-`plan_ai_rag_query` SHALL plan a dense prefetch and a BM25 prefetch of limit 100 that hold one filter. It SHALL plan the fusion `rrf` with `k` 61, a `limit` of `top_k` plus the tie margin `CONST_RAG_RRF_TIE_MARGIN` of 2, a `with_payload` include-list of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and no score threshold. It SHALL build the filter with the code that a search runs, and with the task repository of the run or none.
+
+`plan_ai_rag_query` SHALL plan a `dense` prefetch, a `content` text prefetch, and an identifier prefetch when the query holds one, each of limit 100 with one filter built by the search filter code. It SHALL plan `rrf` with `k=61` and one weight per prefetch, `limit = top_k + CONST_RAG_RRF_TIE_MARGIN` (2), `with_payload` of `CONST_RAG_RESULT_PAYLOAD_FIELDS`, and no score threshold.
 
 #### Scenario: The body of the query plan
-- **WHEN** `plan_ai_rag_query` runs with `top_k` 3
-- **THEN** the body holds a `dense` prefetch and a `bm25` prefetch of limit 100 with equal filters, and the BM25 query text with the model `qdrant/bm25`
-- **AND** the body holds `{"rrf": {"k": 61}}`, `limit` 5, the include-list with `content` and without `embedding_model`, and no `score_threshold`
+
+- **WHEN** `plan_ai_rag_query` runs with `top_k` 3 and the query text `find the retry helper`
+- **THEN** the body holds a `dense` prefetch and a text prefetch on `content` of limit 100 with equal filters, and the query text of the second prefetch, and no `qdrant/bm25` model
+- **AND** the body holds `{"rrf": {"k": 61, "weights": [1.0, 1.0]}}`, `limit` 5, the include-list with `content` and without `embedding_model`, and no `score_threshold`
+
+#### Scenario: The body of the query plan for an identifier
+
+- **WHEN** `plan_ai_rag_query` runs with the query text `exact_identifier`
+- **THEN** the body holds three prefetches with equal filters, the third is a text prefetch on `content` that holds the text `exact_identifier`, and the RRF weights hold three values with the third above the second
 
 #### Scenario: The filter with no task repository
+
 - **WHEN** `plan_ai_rag_query` runs outside any run scope
 - **THEN** the filter of each prefetch is `must` of one `should` group with the public condition, and `must_not` of `default_excluded`
 
 #### Scenario: The filter with a task repository
+
 - **WHEN** `plan_ai_rag_query` runs in the run scope of `owner/closed` with `project` `owner/open`, `language` `python` and `category` `docs`
 - **THEN** the access filter holds the public condition and the `project_name` condition of `owner/closed`, and the conditions `project_name = owner/open`, `language = python` and `category = docs` sit beside it in the same `must`
 
 #### Scenario: The plan equals the request
+
 - **WHEN** a search and `plan_ai_rag_query` run with the same options, outside any run scope and in the run scope of `owner/closed`
 - **THEN** the plan body equals the request that the search gave to the client
-- **AND** the filter, the prefetch limit, the fusion `k`, the limit (`top_k` plus the tie margin) and the include-list are equal
+- **AND** the filter, the prefetches, the prefetch limit, the fusion `k` and weights, the limit (`top_k` plus the tie margin) and the include-list are equal
 
 ### Requirement: The RAG commands hold no collection option and no score cutoff
 `devops ai rag index`, `devops ai rag query`, `devops ai rag clear` and `devops ai rag ingest` SHALL hold no `--collection` option, and `devops ai rag query` SHALL hold no `--min-score` option. A run that gives one of them SHALL exit with code 2 and SHALL write no collection. The input schemas of the MCP tools `ai_rag_index` and `ai_rag_query` SHALL hold no `collection` property, and the schema of `ai_rag_query` SHALL hold no `min_score` property.

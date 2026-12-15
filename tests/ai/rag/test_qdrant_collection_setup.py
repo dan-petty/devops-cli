@@ -30,18 +30,18 @@ def _created(served: ServedQdrant) -> dict[str, Any]:
 
 
 def test_new_collections_are_created_with_int8_quantization_held_in_ram() -> None:
-    """Quantization stores vectors as int8, held in RAM for fast scoring."""
+    """Quantization stores vectors as int8, held in RAM for fast scoring, with no sparse vectors."""
     with serving_qdrant() as served:
         QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection("docs", 768)
 
     body = _created(served)
     assert (
         body["vectors"]["dense"]["size"],
-        body["sparse_vectors"],
+        body.get("sparse_vectors"),
         body["quantization_config"],
     ) == (
         768,
-        {"bm25": {"modifier": "idf"}},
+        None,
         {"scalar": {"type": "int8", "quantile": 0.99, "always_ram": True}},
     )
 
@@ -86,6 +86,19 @@ def test_a_new_collection_gets_all_payload_indexes() -> None:
         QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection("docs", 4)
 
     assert _index_fields(served) == _PAYLOAD_INDEXES
+
+
+def test_a_new_collection_with_text_index_adds_the_code_content_index() -> None:
+    """Passing `text_index=True` also creates the `content` full-text index with `code` + BM25 (#9901)."""
+    with serving_qdrant() as served:
+        QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection(
+            "docs", 4, text_index=True
+        )
+
+    assert _index_fields(served) == [
+        *_PAYLOAD_INDEXES,
+        ("content", {"type": "text", "tokenizer": "code", "scoring": {"type": "bm25"}}),
+    ]
 
 
 def test_an_existing_collection_without_payload_indexes_gets_all_on_the_next_run() -> None:

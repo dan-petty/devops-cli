@@ -1,13 +1,13 @@
-"""Server-side Qdrant dense + BM25 RRF fusion and mandatory visibility (#4971)."""
+"""Server-side Qdrant dense + content full-text RRF fusion and mandatory visibility (#4971, #9901)."""
 
 from __future__ import annotations
 
 import ast
+import json
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from qdrant_client import models as qmodels
 
 from devops_cli.ai.rag import indexer as indexer_mod
 from devops_cli.ai.rag import retriever as retriever_mod
@@ -15,7 +15,11 @@ from devops_cli.ai.rag.indexer import _build_chunk_point, _extract_collection_ve
 from devops_cli.ai.rag.models import CodeChunk
 from devops_cli.ai.rag.qdrant import QdrantClient
 from devops_cli.ai.rag.retriever import SemanticRetriever
-from devops_cli.config.constants import CONST_RAG_RESULT_PAYLOAD_FIELDS
+from devops_cli.config.constants import (
+    CONST_RAG_IDENTIFIER_RRF_WEIGHT,
+    CONST_RAG_RESULT_PAYLOAD_FIELDS,
+    CONST_RAG_TEXT_INDEX_FIELD,
+)
 from devops_cli.exceptions import ValidationError
 from devops_cli.telemetry.repo_context import repo_scope
 from tests.support.fakes.qdrant import serving_qdrant
@@ -45,17 +49,17 @@ def test_indexer_and_retriever_do_not_import_client_bm25_or_fastembed() -> None:
     assert all("fastembed" not in name and "lexical" not in name for name in retriever_imports)
 
 
-def test_collection_schema_defines_dense_bm25_hnsw_quantization_and_indexes() -> None:
+def test_collection_schema_defines_dense_content_text_index_hnsw_quantization_and_indexes() -> None:
     with serving_qdrant() as served:
         QdrantClient(served.url, api_key="test-key", timeout=5.0).ensure_collection(
-            "devops_rag_20261204", 1024
+            "devops_rag_20261204", 1024, text_index=True
         )
 
     put_coll = next(
         body for method, path, body in served.bodies if method == "PUT" and "/index" not in path
     )
     assert put_coll["vectors"]["dense"] == {"size": 1024, "distance": "Cosine"}
-    assert put_coll["sparse_vectors"]["bm25"] == {"modifier": "idf"}
+    assert "sparse_vectors" not in put_coll
     assert put_coll["hnsw_config"] == {"m": 16, "ef_construct": 100}
     assert put_coll["quantization_config"] == {
         "scalar": {"type": "int8", "quantile": 0.99, "always_ram": True}
@@ -68,9 +72,14 @@ def test_collection_schema_defines_dense_bm25_hnsw_quantization_and_indexes() ->
     }
     for field_name in ("category", "language", "symbol_names"):
         assert index_schemas[field_name] == "keyword"
+    assert index_schemas[CONST_RAG_TEXT_INDEX_FIELD] == {
+        "type": "text",
+        "tokenizer": "code",
+        "scoring": {"type": "bm25"},
+    }
 
 
-def test_build_chunk_point_requires_visibility_and_attaches_bm25_document() -> None:
+def test_build_chunk_point_requires_visibility_and_attaches_only_dense_vector() -> None:
     missing = CodeChunk(
         id="c1",
         file_path="src/app.py",
@@ -92,10 +101,9 @@ def test_build_chunk_point_requires_visibility_and_attaches_bm25_document() -> N
     )
     point = _build_chunk_point(valid, [0.1, 0.2, 0.3, 0.4])
     assert point["payload"]["visibility"] == "public"
-    assert point["vector"]["dense"] == [0.1, 0.2, 0.3, 0.4]
-    assert isinstance(point["vector"]["bm25"], qmodels.Document)
-    assert point["vector"]["bm25"].model == "qdrant/bm25"
-    assert point["vector"]["bm25"].text == "def handler(): pass"
+    assert point["payload"]["content"] == "def handler(): pass"
+    assert point["vector"] == {"dense": [0.1, 0.2, 0.3, 0.4]}
+    assert "bm25" not in point["vector"]
 
 
 def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any) -> None:
@@ -105,7 +113,7 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
             qdrant=client, embedder=embedder, collection="devops_rag", default_top_k=5
         )
         with repo_scope("org/a"):
-            retriever.search("_set_cached", language="python", category="code")
+            retriever.search("find the retry helper", language="python", category="code")
 
     queries = [
         (path, body)
@@ -117,24 +125,51 @@ def test_retriever_sends_single_fused_query_with_explicit_rrf_k_61(embedder: Any
     assert path == "/collections/devops_rag/points/query"
     assert body["limit"] == 7
     assert body.get("score_threshold") is None
-    assert body["query"] == {"rrf": {"k": 61}}
+    assert body["query"] == {"rrf": {"k": 61, "weights": [1.0, 1.0]}}
+    assert "qdrant/bm25" not in json.dumps(body)
 
     prefetches = body["prefetch"]
     assert len(prefetches) == 2
     assert prefetches[0]["using"] == "dense"
     assert prefetches[0]["limit"] == 100
-    assert prefetches[1]["using"] == "bm25"
+    assert prefetches[1]["using"] == CONST_RAG_TEXT_INDEX_FIELD
     assert prefetches[1]["limit"] == 100
-    assert prefetches[1]["query"]["text"] == "_set_cached"
-    assert prefetches[1]["query"]["model"] == "qdrant/bm25"
+    assert prefetches[1]["query"] == {"text": "find the retry helper"}
     assert prefetches[0]["filter"] == prefetches[1]["filter"]
+
+
+def test_retriever_adds_weighted_identifier_prefetch_for_code_identifiers(embedder: Any) -> None:
+    """A query containing a code identifier sends three prefetches with the third weighted higher (#9901)."""
+    with serving_qdrant(collections=["devops_rag"]) as served:
+        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
+        retriever = SemanticRetriever(
+            qdrant=client, embedder=embedder, collection="devops_rag", default_top_k=5
+        )
+        with repo_scope("org/a"):
+            retriever.search("exact_identifier", language="python", category="code")
+
+    body = _fused_query_body(served)
+    assert "qdrant/bm25" not in json.dumps(body)
+    prefetches = body["prefetch"]
+    assert len(prefetches) == 3
+    assert [p["using"] for p in prefetches] == [
+        "dense",
+        CONST_RAG_TEXT_INDEX_FIELD,
+        CONST_RAG_TEXT_INDEX_FIELD,
+    ]
+    assert prefetches[1]["query"] == {"text": "exact_identifier"}
+    assert prefetches[2]["query"] == {"text": "exact_identifier"}
+    assert prefetches[0]["filter"] == prefetches[1]["filter"] == prefetches[2]["filter"]
+    weights = body["query"]["rrf"]["weights"]
+    assert weights == [1.0, 1.0, CONST_RAG_IDENTIFIER_RRF_WEIGHT]
+    assert weights[2] > weights[1]
 
 
 def test_the_retriever_sends_the_access_rule_nested_in_each_prefetch_and_the_result_fields_only(
     embedder: Any,
 ) -> None:
     """A search for the task repository `org/a` over the real client: the `should` of the access
-    rule sits inside `must` of both prefetches, the narrowing conditions beside it, and the answer
+    rule sits inside `must` of every prefetch, the narrowing conditions beside it, and the answer
     holds the payload keys that the reader uses, not the whole payload."""
     with serving_qdrant(collections=["devops_rag"]) as served:
         client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
@@ -158,7 +193,7 @@ def test_the_retriever_sends_the_access_rule_nested_in_each_prefetch_and_the_res
         ],
         "must_not": [{"key": "default_excluded", "match": {"value": True}}],
     }
-    assert [prefetch["filter"] for prefetch in body["prefetch"]] == [expected_filter] * 2
+    assert [prefetch["filter"] for prefetch in body["prefetch"]] == [expected_filter] * 3
     assert body["with_payload"] == {"include": list(CONST_RAG_RESULT_PAYLOAD_FIELDS)}
 
 
@@ -173,36 +208,6 @@ def test_extract_collection_vector_size_supports_legacy_and_named_dense() -> Non
         == 1024
     )
     assert _extract_collection_vector_size({}) is None
-
-
-def test_upsert_named_dense_and_bm25_points_over_rest() -> None:
-    with serving_qdrant() as served:
-        client = QdrantClient(served.url, api_key="test-key", timeout=5.0)
-        count = client.upsert_points(
-            "devops_rag",
-            [
-                {
-                    "id": "pt-1",
-                    "vector": {
-                        "dense": [0.1, 0.2, 0.3],
-                        "bm25": {"text": "def handle(): pass", "model": "qdrant/bm25"},
-                    },
-                    "payload": {"file_path": "app.py", "visibility": "public"},
-                }
-            ],
-        )
-
-    assert count == 1
-    upserts = [
-        body
-        for method, path, body in served.bodies
-        if method == "PUT" and path.split("?")[0].endswith("/points")
-    ]
-    assert len(upserts) == 1
-    point_vec = upserts[0]["points"][0]["vector"]
-    assert point_vec["dense"] == [0.1, 0.2, 0.3]
-    assert point_vec["bm25"]["text"] == "def handle(): pass"
-    assert point_vec["bm25"]["model"] == "qdrant/bm25"
 
 
 def _fused_query_body(served: Any) -> dict[str, Any]:
@@ -242,8 +247,23 @@ def test_the_access_filter_is_nested_inside_both_prefetches_of_the_fusion_query(
         "must_not": [{"key": "default_excluded", "match": {"value": True}}],
     }
     assert [prefetch["filter"] for prefetch in body["prefetch"]] == [expected, expected]
-    assert [prefetch["using"] for prefetch in body["prefetch"]] == ["dense", "bm25"]
+    assert [prefetch["using"] for prefetch in body["prefetch"]] == [
+        "dense",
+        CONST_RAG_TEXT_INDEX_FIELD,
+    ]
     assert "should" not in body.get("filter", {})
+
+    with serving_qdrant() as served_id:
+        QdrantClient(served_id.url, api_key="test-key", timeout=5.0).search_points(
+            "devops_rag",
+            [0.1, 0.2, 0.3, 0.4],
+            limit=5,
+            filter_payload=access,
+            query_text="exact_identifier",
+        )
+    id_body = _fused_query_body(served_id)
+    assert [prefetch["filter"] for prefetch in id_body["prefetch"]] == [expected] * 3
+    assert "should" not in id_body.get("filter", {})
 
 
 def test_a_dense_only_search_sends_the_access_filter_as_the_query_filter() -> None:

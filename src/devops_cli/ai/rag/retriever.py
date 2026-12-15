@@ -337,7 +337,7 @@ class SemanticRetriever:
         `project` narrows the result to one project and never widens it, and `doc_classes` keeps
         the points of those document classes, both decided by Qdrant.
 
-        `hybrid` asks Qdrant for dense and BM25 rankings fused by RRF, so exact symbol and
+        `hybrid` asks Qdrant for dense, lexical text, and optional identifier rankings fused by weighted RRF, so exact symbol and
         identifier matches are not lost to embedding smoothing. A hybrid search asks Qdrant for
         `top_k + CONST_RAG_RRF_TIE_MARGIN` hits and breaks equal-score ties stably by
         `(file_path, start_line, id)` before cutting to `top_k` (#9662). Set `hybrid=False` for

@@ -27,10 +27,10 @@ DEFAULT_EXCLUDED = {"must_not": [{"key": "default_excluded", "match": {"value": 
 PUBLIC = {"key": "visibility", "match": {"value": "public"}}
 
 
-def _plan_body(**options: Any) -> dict[str, Any]:
+def _plan_body(query: str = QUERY, **options: Any) -> dict[str, Any]:
     """The body of the query request in the plan: the embedding request comes first, the query
     of the collection second."""
-    requests = plan_ai_rag_query(QUERY, **options)
+    requests = plan_ai_rag_query(query, **options)
     assert [request.method for request in requests] == ["POST", "POST"]
     return json.loads(requests[1].stdin or "{}")  # type: ignore[no-any-return]
 
@@ -38,15 +38,16 @@ def _plan_body(**options: Any) -> dict[str, Any]:
 def test_the_plan_holds_the_two_prefetches_the_fusion_and_no_score_threshold(
     config: Callable[..., Path],
 ) -> None:
-    """The body has a dense and a BM25 prefetch with the same filter, the RRF query, the limit of
-    the result and the include-list of the payload. It holds no score threshold, because the fused
-    score of a hybrid search has no absolute meaning."""
+    """The body has a dense and a `content` text prefetch with the same filter, weighted RRF,
+    the limit of the result and the include-list of the payload. It holds no score threshold,
+    because the fused score of a hybrid search has no absolute meaning."""
     config(qdrant={"url": "https://qdrant.example.com", "collection_prefix": "demo"})
 
     body = _plan_body(top_k=3)
     requests = plan_ai_rag_query(QUERY, top_k=3)
 
     assert requests[1].target == "https://qdrant.example.com/collections/demo_rag/points/query"
+    assert "qdrant/bm25" not in json.dumps(body)
     assert (
         [(p["using"], p["limit"]) for p in body["prefetch"]],
         body["prefetch"][1]["query"],
@@ -57,15 +58,41 @@ def test_the_plan_holds_the_two_prefetches_the_fusion_and_no_score_threshold(
         "content" in body["with_payload"]["include"],
         "embedding_model" in body["with_payload"]["include"],
     ) == (
-        [("dense", 100), ("bm25", 100)],
-        {"text": QUERY, "model": "qdrant/bm25"},
-        {"rrf": {"k": 61}},
+        [("dense", 100), ("content", 100)],
+        {"text": QUERY},
+        {"rrf": {"k": 61, "weights": [1.0, 1.0]}},
         5,
         False,
         True,
         True,
         False,
     )
+
+
+def test_the_plan_adds_a_third_identifier_prefetch_with_higher_weight(
+    config: Callable[..., Path],
+) -> None:
+    """A query with a code identifier adds a third text prefetch on `content` weighted above lexical (#9901)."""
+    config(qdrant={"url": "https://qdrant.example.com", "collection_prefix": "demo"})
+
+    body = _plan_body("exact_identifier", top_k=3)
+
+    assert "qdrant/bm25" not in json.dumps(body)
+    assert [(p["using"], p["limit"]) for p in body["prefetch"]] == [
+        ("dense", 100),
+        ("content", 100),
+        ("content", 100),
+    ]
+    assert body["prefetch"][1]["query"] == {"text": "exact_identifier"}
+    assert body["prefetch"][2]["query"] == {"text": "exact_identifier"}
+    assert (
+        body["prefetch"][0]["filter"]
+        == body["prefetch"][1]["filter"]
+        == body["prefetch"][2]["filter"]
+    )
+    weights = body["query"]["rrf"]["weights"]
+    assert len(weights) == 3
+    assert weights[2] > weights[1]
 
 
 def test_the_plan_filter_shows_public_points_only_without_a_task_repository() -> None:
@@ -124,13 +151,13 @@ def test_the_plan_is_the_request_that_a_search_sends(
                 "filter": expected_filter,
             },
             {
-                "query": {"text": sent["query_text"], "model": "qdrant/bm25"},
-                "using": "bm25",
+                "query": {"text": sent["query_text"]},
+                "using": "content",
                 "limit": sent["prefetch_limit"],
                 "filter": expected_filter,
             },
         ],
-        "query": {"rrf": {"k": sent["rrf_k"]}},
+        "query": {"rrf": {"k": sent["rrf_k"], "weights": [1.0, 1.0]}},
         "limit": sent["limit"],
         "with_payload": {"include": list(sent["with_payload"])},
     }

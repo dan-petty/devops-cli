@@ -1357,7 +1357,7 @@ devops ai rag eval [OPTIONS]
 | `--output`, `-o` | `path` | - | Optional path to save the RetrievalRunFile JSON produced by this evaluation |
 | `--repo-root` | `path` | - | Git checkout holding the pinned corpus commit (defaults to the current checkout) |
 | `--top-k`, `-k` | `integer` | `10` | Maximum hits kept per query (at most 10) |
-| `--hybrid` / `--no-hybrid` | `boolean` | `True` | Use Qdrant dense+BM25 hybrid fusion during evaluation |
+| `--hybrid` / `--no-hybrid` | `boolean` | `True` | Use Qdrant dense and content full-text hybrid fusion during evaluation |
 | `--dry-run` | `boolean` | - | Preview execution plan without mutating external state. |
 
 ---

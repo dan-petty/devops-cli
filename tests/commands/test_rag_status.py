@@ -48,6 +48,8 @@ def test_status_displays_points_embedding_model_dimension_and_index_time(
     result = cli(*_RAG_STATUS)
 
     assert result.exit_code == 0
+    assert "Qdrant Version" in result.output
+    assert "1.20.0" in result.output
     assert _collection_row(result.output, "devops_rag") == [
         "devops_rag",
         "100",
@@ -130,3 +132,32 @@ def test_status_lists_the_research_collection_with_its_point_count(
 
     assert result.exit_code == 0
     assert f"{DEFAULT_RAG_RESEARCH_COLLECTION} (1 point)" in result.output
+
+
+def test_status_shows_dash_version_when_qdrant_is_offline(
+    cli: Callable[..., Any], embedder: Any, config: Any
+) -> None:
+    """When Qdrant is offline, `Qdrant Version` displays `—` and the command exits 0 (#9901)."""
+    config(qdrant={"url": "http://example.com:6333"})
+    offline = FakeQdrantClient(refusing=True)
+    install_qdrant_client(offline)
+    try:
+        result = cli(*_RAG_STATUS)
+    finally:
+        reset_qdrant_client()
+
+    assert result.exit_code == 0
+    version_line = next(line for line in result.output.splitlines() if "Qdrant Version" in line)
+    assert "—" in version_line
+
+
+def test_status_plan_includes_root_version_endpoint(config: Any) -> None:
+    """`plan_ai_rag_status` includes both `GET <url>/collections` and `GET <url>/` (#9901)."""
+    from devops_cli.ai.ai_plans import plan_ai_rag_status
+
+    config(qdrant={"url": "https://qdrant.example.com"})
+    targets = [(req.method, req.target) for req in plan_ai_rag_status()]
+    assert targets == [
+        ("GET", "https://qdrant.example.com/collections"),
+        ("GET", "https://qdrant.example.com/"),
+    ]
