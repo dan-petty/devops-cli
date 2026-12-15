@@ -31,15 +31,20 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic_ai import UsageLimits
 from pydantic_ai.models import Model
 
-from devops_cli.ai.client.models import AIClientError
+from devops_cli.ai.client.models import (
+    AgentLimitReachedError,
+    AIClientError,
+    StructuredOutputValidationError,
+)
 from devops_cli.config.constants import (
     CONST_ROADMAP_REFINE_JUDGE_MAX_REQUESTS,
     CONST_ROADMAP_REFINE_JUDGE_MAX_TOOL_CALLS,
 )
 from devops_cli.docs.path_collector import url_scheme
 from devops_cli.lang import MESSAGES
-from devops_cli.roadmap.agent_run import RunTrace
+from devops_cli.roadmap.agent_run import RunTrace, StopReason
 from devops_cli.roadmap.body_hash import extract_section_and_outside, hash_text
+from devops_cli.roadmap.failure import StepName, failure_class_of
 from devops_cli.roadmap.job_result import RoadmapJob, attempt_context, log_job_result
 from devops_cli.roadmap.refine.refine_investigation import (
     InvestigationStopped,
@@ -153,8 +158,29 @@ def _run_review_with_tools(
             number=given.number, repo=repo, reason=reason
         )
         logger.warning(message)
-        raise AIClientError(message)
+        raise _stopped_error(outcome, message)
     return list(outcome.findings), tuple(trace.tool_answers)
+
+
+def _stopped_error(outcome: InvestigationStopped, message: str) -> AIClientError:
+    """Map a stopped review run to a typed `AIClientError` with step `judge`."""
+    cause = outcome.cause.reason
+    if (
+        cause in (StopReason.BUDGET_EXHAUSTED, StopReason.WINDOW_STARVED)
+        or outcome.reason == "UsageLimitExceeded"
+    ):
+        return AgentLimitReachedError(
+            message, limit=outcome.cause.detail, step=StepName.JUDGE.value
+        )
+    if outcome.schema_broken or cause in (
+        StopReason.OUTPUT_RETRIES_EXHAUSTED,
+        StopReason.TEXT_REPLY,
+        StopReason.INVALID_ARGUMENTS,
+    ):
+        return StructuredOutputValidationError(
+            message, stop_reason=cause.value, step=StepName.JUDGE.value
+        )
+    return AIClientError(message, step=StepName.JUDGE.value)
 
 
 def proposal_body_hash(proposal_body: str) -> str:
@@ -185,6 +211,42 @@ def log_judge_result(
         counts={"round": round_num, "findings": findings},
         names=names,
     )
+
+
+def _execute_review(
+    client_of: Callable[[], StageClient | Any],
+    given: VerificationInput,
+    source: Path,
+    *,
+    sha: str,
+    repo: str,
+    item_number: int,
+    round_num: int,
+) -> tuple[list[Finding], VerificationInput]:
+    """Execute one review call, logging a `refine_judge` error line on `AIClientError`."""
+    try:
+        client = client_of()
+        if isinstance(client, Model):
+            raw_findings, reads = _run_review_with_tools(client, given, source, sha=sha, repo=repo)
+            if reads:
+                given = given.with_reads((*given.reads, *reads))
+        else:
+            raw_findings = verify(client, given)
+    except AIClientError as exc:
+        if exc.step is None:
+            exc.step = StepName.JUDGE.value
+        reviewed_body = json.dumps(given.payload(), sort_keys=True)
+        log_job_result(
+            RoadmapJob.REFINE_JUDGE,
+            repo,
+            item_number,
+            "error",
+            failure=failure_class_of(exc),
+            counts={"round": round_num, "findings": 0},
+            names={"body_hash": proposal_body_hash(reviewed_body)},
+        )
+        raise
+    return raw_findings, given
 
 
 def judge(
@@ -264,20 +326,20 @@ def judge(
     files = cited_files(source, {"groups": [{"reads": cited_names}]}) if cited_names else {}
     if files:
         given = replace(given, files=files)
+    prior = item.job_record.get(RefineRecordKey.TRIES) or ""
+    round_num = (int(prior) if prior.isdecimal() else 0) + 1
     with attempt_context():
-        client = client_of()
-        if isinstance(client, Model):
-            raw_findings, reads = _run_review_with_tools(
-                client, given, source, sha=sha or "HEAD", repo=repo
-            )
-            if reads:
-                given = given.with_reads((*given.reads, *reads))
-        else:
-            raw_findings = verify(client, given)
+        raw_findings, given = _execute_review(
+            client_of,
+            given,
+            source,
+            sha=sha or "HEAD",
+            repo=repo,
+            item_number=item.number,
+            round_num=round_num,
+        )
         findings = open_findings(raw_findings, given, types=JUDGE_OPEN_TYPES)
         verdict = JudgeVerdict.REFUSED if findings else JudgeVerdict.APPROVED
-        prior = item.job_record.get(RefineRecordKey.TRIES) or ""
-        round_num = (int(prior) if prior.isdecimal() else 0) + 1
         reviewed_body = json.dumps(given.payload(), sort_keys=True)
         log_judge_result(
             repo,

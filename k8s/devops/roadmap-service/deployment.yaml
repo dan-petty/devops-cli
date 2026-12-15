@@ -211,11 +211,23 @@ spec:
             preStop:
               sleep:
                 seconds: 10
+          # The container takes up to 10 s from its start to serve /healthz (#9561), so the kubelet
+          # holds the liveness probe and the readiness probe until this probe passes. The first
+          # probe comes 12 s after the container start, and a container that serves no /healthz
+          # after 15 probes of 2 s restarts.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 12
+            periodSeconds: 2
+            failureThreshold: 15
+            timeoutSeconds: 1
           livenessProbe:
             httpGet:
               path: /healthz
               port: 8000
-            initialDelaySeconds: 5
+            initialDelaySeconds: 0
             periodSeconds: 10
           readinessProbe:
             httpGet:

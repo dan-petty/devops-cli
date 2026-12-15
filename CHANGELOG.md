@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.370.5](https://github.com/dan-petty/devops-cli/compare/v0.370.4...v0.370.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* **roadmap:** wrap up judge tool-call overshoot and classify stops ([#10210](https://github.com/dan-petty/devops-cli/issues/10210)) ([c9dc8b5](https://github.com/dan-petty/devops-cli/commit/c9dc8b54032e5ff4a95a71478d70e3d5f3fc6544))
+
+## [0.370.4](https://github.com/dan-petty/devops-cli/compare/v0.370.3...v0.370.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* **service:** add a startupProbe and name the start gate ([#10209](https://github.com/dan-petty/devops-cli/issues/10209)) ([305b5e0](https://github.com/dan-petty/devops-cli/commit/305b5e07ddc182374dd04286b5ae9c8b7b148d25))
+
+## [0.370.3](https://github.com/dan-petty/devops-cli/compare/v0.370.2...v0.370.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **research:** use kubernetes.io URL for Kubernetes CVE feed ([#10211](https://github.com/dan-petty/devops-cli/issues/10211)) ([3df5a43](https://github.com/dan-petty/devops-cli/commit/3df5a4337254b7784c50eb920ee11fe7f2a81d6e))
+
 ## [0.370.2](https://github.com/dan-petty/devops-cli/compare/v0.370.1...v0.370.2) (2026-12-15)
 
 

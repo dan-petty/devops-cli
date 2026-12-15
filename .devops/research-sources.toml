@@ -4,7 +4,7 @@
 [[sources]]
 id = "notice:kubernetes-cve-feed"
 kind = "json_feed"
-url = "https://k8s.io/docs/reference/issues-security/official-cve-feed/index.json"
+url = "https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json"
 licence = "CC-BY-4.0"
 
 [[sources]]

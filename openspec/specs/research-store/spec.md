@@ -153,3 +153,10 @@ Upsert SHALL refuse a `PageText` whose `text` is empty or holds only whitespace,
 #### Scenario: A page with empty text or only whitespace
 - **WHEN** `ResearchStore.upsert` receives a `PageText` with empty `text` or whitespace-only `text`
 - **THEN** each call raises `ValidationError` with `field == "text"`, the research collection holds no point, and Qdrant receives no `upsert_points` or `set_payload` call
+
+### Requirement: Kubernetes CVE feed uses canonical kubernetes.io host
+The `notice:kubernetes-cve-feed` entry in `.devops/research-sources.toml` SHALL use the canonical `https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json` endpoint so `devops research ingest` fetches the feed without a redirect.
+
+#### Scenario: Dry-run plans the canonical Kubernetes CVE feed URL
+- **WHEN** `devops research ingest --dry-run` runs on the repository
+- **THEN** the plan lists `GET https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json`

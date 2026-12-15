@@ -56,6 +56,7 @@ from types import MappingProxyType
 from typing import Final, NamedTuple
 
 from devops_cli.ai.client.models import (
+    AgentLimitReachedError,
     AIClientError,
     AIKeySpendLimitError,
     StructuredOutputValidationError,
@@ -189,6 +190,7 @@ CLASS_BY_EXCEPTION: Final[tuple[tuple[type[DevOpsCLIError], FailureClass], ...]]
     (RoadmapItemChangedError, FailureClass.HEAD_MOVED),
     (StructuredOutputValidationError, FailureClass.PARSER),
     (AIKeySpendLimitError, FailureClass.SPEND_LIMIT),
+    (AgentLimitReachedError, FailureClass.LIMIT_REACHED),
     (AIClientError, FailureClass.PROVIDER),
     (RoadmapStageError, FailureClass.PLAN_DEFECT),
     (GitHubOperationError, FailureClass.CI_INFRA),
@@ -213,6 +215,7 @@ RETRY_AFTER: Final[Mapping[FailureClass, timedelta]] = MappingProxyType(
         FailureClass.PLAN_DEFECT: timedelta(hours=1),
         FailureClass.CI_INFRA: timedelta(hours=1),
         FailureClass.HEAD_MOVED: timedelta(0),
+        FailureClass.LIMIT_REACHED: timedelta(hours=1),
         FailureClass.PLAN_UNREADABLE: timedelta(hours=6),
         FailureClass.SPEND_LIMIT: timedelta(hours=1),
     }

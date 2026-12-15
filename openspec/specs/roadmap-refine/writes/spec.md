@@ -248,7 +248,7 @@ Refine SHALL write the new body, the marks of the job record and the Status of o
 - **THEN** each plan lists one read of the issue and one `PATCH` that carries the body and the labels, and neither plan lists a separate write of the body
 
 ### Requirement: A failed model call records its class and waits
-When the model call of an item fails, refine SHALL record `refine.failed_at`, `refine.failed_step` (`investigate`) and `refine.failed_class` (the class of the error) in the job record, in the same marks write as the failed body hash when the item's text caused the failure. A placeholder failure SHALL record nothing. A round without `--item` SHALL leave the item out until `refine.failed_at` plus the wait of its class and its Priority, and SHALL take the other items.
+When the model call of an item fails, refine SHALL record `refine.failed_at`, `refine.failed_step` (`judge` for a review failure, else `investigate`) and `refine.failed_class` in the job record, in the same marks write as the failed body hash when the item's text caused the failure. A review failure SHALL NOT mark the body as at fault, and a placeholder failure SHALL record nothing. A round without `--item` SHALL leave the item out until `refine.failed_at` plus its wait.
 
 #### Scenario: A timeout
 - **WHEN** the gateway answers an item with a timeout

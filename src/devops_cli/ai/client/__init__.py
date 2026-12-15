@@ -11,6 +11,7 @@ from devops_cli.ai.client.factory import (
 )
 from devops_cli.ai.client.models import (
     MAX_STREAM_BYTES,
+    AgentLimitReachedError,
     AIClientError,
     AICredentialsError,
     AIKeySpendLimitError,
@@ -42,6 +43,7 @@ __all__ = [
     "AIClientError",
     "AICredentialsError",
     "AIKeySpendLimitError",
+    "AgentLimitReachedError",
     "LLMClient",
     "LLMResponse",
     "ReplyRejectedError",
