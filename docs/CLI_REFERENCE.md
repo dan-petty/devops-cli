@@ -474,3 +474,4 @@ readiness, active cluster Jobs, and title length; exit 0 only when every criteri
 |  | `devops brain show [OPTIONS] <entry_id>` | Show one brain entry with its sources. |
 |  | `devops brain add [OPTIONS]` | Add a pending proposal to the project brain. |
 |  | `devops brain update [OPTIONS] <entry_id>` | Write a pending proposal that updates a brain entry. |
+|  | `devops brain gate [OPTIONS]` | Check text against the brain privacy gate without making any network request. |
