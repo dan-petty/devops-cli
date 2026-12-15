@@ -104,10 +104,10 @@ function drawPillLabel(
   const boxW = textW + padX * 2;
   ctx.save();
   ctx.fillStyle = surface;
-  ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = withAlpha(stroke, 0.45);
+  ctx.lineWidth = 0.75;
   ctx.beginPath();
-  const radius = 4;
+  const radius = 2;
   ctx.roundRect(x, y, boxW, height, radius);
   ctx.fill();
   ctx.stroke();
@@ -284,8 +284,8 @@ export function renderChartCanvas(canvas: HTMLCanvasElement, spec: ChartSpec): a
       label: ds.label,
       data: ds.data,
       backgroundColor: barColors,
-      borderRadius: 4,
-      maxBarThickness: 36,
+      borderRadius: 2,
+      maxBarThickness: 28,
     };
   });
 
