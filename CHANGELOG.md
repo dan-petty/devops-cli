@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.366.1](https://github.com/dan-petty/devops-cli/compare/v0.366.0...v0.366.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **branches:** clean squash-merged local branches with gone upstream ([#10182](https://github.com/dan-petty/devops-cli/issues/10182)) ([c31bb01](https://github.com/dan-petty/devops-cli/commit/c31bb017782bacec4409c4090340da7e6fa3b56a))
+
 ## [0.366.0](https://github.com/dan-petty/devops-cli/compare/v0.365.0...v0.366.0) (2026-12-15)
 
 
