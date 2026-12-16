@@ -265,7 +265,7 @@ def test_chat_gateway_call_keeps_order_1_deepseek_deployment_price(
         row = conn.execute(
             "SELECT model, served_model, pricing_source, round(cost_usd, 6) FROM ai_spend_records"
         ).fetchone()
-    assert row == ("deepseek-v4.1-flash-1214", order_1, "builtin:hosted_group_prices", 0.0784)
+    assert row == ("deepseek-v4.1-flash-1214", order_1, "builtin:hosted_group_prices", 0.1)
 
 
 def test_cost_command_breaks_spend_down_by_backend(

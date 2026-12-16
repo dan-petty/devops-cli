@@ -559,9 +559,9 @@ def _failed_chat(client: LLMClient) -> None:
 @pytest.mark.parametrize(
     ("statuses", "call", "rows"),
     [
-        ([200], _chat, [("chat_dispatch", "stop", 0.033477)]),
-        ([200], _stream, [("stream", "stop", 0.033477)]),
-        ([500], _failed_chat, [("chat_dispatch", "error", 0.033477)]),
+        ([200], _chat, [("chat_dispatch", "stop", 0.0663)]),
+        ([200], _stream, [("stream", "stop", 0.0663)]),
+        ([500], _failed_chat, [("chat_dispatch", "error", 0.0663)]),
     ],
     ids=["chat", "stream", "failed-attempt"],
 )
@@ -574,8 +574,8 @@ def test_a_chat_call_on_the_deepseek_group_costs_its_cached_and_new_input_and_it
     web: WebFake,
 ) -> None:
     """A chat call gives the ledger the prompt tokens that the reply names as cached, as an agent
-    run does (#4403). Of 1,000,000 prompt tokens, 900,000 come from the cache: 0.1 x 0.0784 +
-    0.9 x 0.002352 + 0.1 x 0.2352 USD for 100,000 completion tokens. A failed attempt whose error
+    run does (#4403). Of 1,000,000 prompt tokens, 900,000 come from the cache: 0.1 x 0.1 +
+    0.9 x 0.007 + 0.1 x 0.5 USD for 100,000 completion tokens (#10043). A failed attempt whose error
     body names its usage costs the same. The gateway retried a call that it answers with 500, so
     the client sends it one time (#5965)."""
     config(ai={"gateway_url": _GATEWAY_URL})

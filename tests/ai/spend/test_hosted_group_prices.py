@@ -174,17 +174,55 @@ def test_auto_code_trial_group_has_no_fixed_price(tmp_path: Path) -> None:
         ("deepseek-v4.1-flash", True),
         ("deepseek/deepseek-v4.1-flash", True),
         ("openrouter/deepseek/deepseek-v4.1-flash", True),
-        ("deepseek-v4.1-flash-1214", False),
+        ("deepseek-v4.1-flash-1214", True),
+        ("openrouter/deepseek/deepseek-v4.1-flash-1214", True),
+        ("openrouter/deepseek/deepseek-v4.1-flash-1214:floor", False),
+        ("qwen3.8-flash", False),
     ],
 )
-def test_the_undated_flash_group_price_records_an_upper_bound(
+def test_the_flash_group_prices_record_an_upper_bound_where_their_rates_are_a_ceiling(
     tmp_path: Path, model: str, upper_bound: bool
 ) -> None:
     """The rates of `deepseek-v4.1-flash` are its list price, above the rates of the endpoints
-    that served the group. The price of the dated group records the rates of one endpoint, so it
-    records an exact rate (#9244)."""
+    that served the group (#9244). The rates of the dated group are the `provider.max_price` of
+    its gateway deployment (#10043). The retired route `:floor` keeps the exact rates of one
+    endpoint, and a Qwen group records list rates that name no ceiling."""
     registry = PricingRegistry(data_dir=tmp_path)
 
     pricing = registry.get_pricing(model)
 
     assert (pricing.upper_bound, pricing.source) == (upper_bound, "builtin:hosted_group_prices")
+
+
+@pytest.mark.parametrize(
+    "model", ["deepseek-v4.1-flash-1214", "openrouter/deepseek/deepseek-v4.1-flash-1214"]
+)
+def test_the_dated_group_price_is_the_bound_that_the_gateway_enforces(
+    tmp_path: Path, model: str
+) -> None:
+    """The order-1 deployment sets `provider.max_price` to 0.1 USD for prompt tokens and 0.5 USD
+    for completion tokens. The cache-read rate is the highest one of the endpoints inside the
+    bound, because `max_price` has no cache-read field (#10043)."""
+    registry = PricingRegistry(data_dir=tmp_path)
+
+    pricing = registry.get_pricing(model)
+
+    assert (
+        pricing.prompt_usd_per_million,
+        pricing.completion_usd_per_million,
+        pricing.cache_read_usd_per_million,
+    ) == (0.1, 0.5, 0.007)
+
+
+def test_the_retired_floor_route_keeps_the_exact_rates_of_its_endpoint(tmp_path: Path) -> None:
+    """The route `:floor` ran on `deepinfra/fp8/flex` until 2026-11-16, so its records keep
+    the rates of that endpoint (#5978)."""
+    registry = PricingRegistry(data_dir=tmp_path)
+
+    pricing = registry.get_pricing("openrouter/deepseek/deepseek-v4.1-flash-1214:floor")
+
+    assert (
+        pricing.prompt_usd_per_million,
+        pricing.completion_usd_per_million,
+        pricing.cache_read_usd_per_million,
+    ) == (0.0784, 0.2352, 0.002352)

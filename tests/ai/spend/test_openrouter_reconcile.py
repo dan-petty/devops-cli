@@ -23,6 +23,8 @@ ENV = {
 
 FLASH = "deepseek/deepseek-v4.1-flash"
 DATED = "deepseek/deepseek-v4.1-flash-1214"
+# A group whose built-in price records an exact rate: 0.15, 0.016 and 0.47 USD per million tokens.
+EXACT = "qwen/qwen3.8-flash"
 
 
 def _prometheus_by_model(spend: dict[str, str]) -> dict[str, Any]:
@@ -407,11 +409,11 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     dns.add("prometheus.example.com", PUBLIC_ADDRESS)
     dns.add("openrouter.ai", PUBLIC_ADDRESS)
 
-    # Configured cost for deepseek/deepseek-v4.1-flash-1214:
-    # non-cached prompt = 1M @ 0.0784 -> 0.0784
-    # cached = 1M @ 0.002352 -> 0.002352
-    # completion = 1M @ 0.2352 -> 0.2352
-    # total configured = 0.315952 USD (split across two endpoints).
+    # Configured cost for deepseek/deepseek-v4.1-flash-1214, the bound of the gateway (#10043):
+    # non-cached prompt = 1M @ 0.1 -> 0.1
+    # cached = 1M @ 0.007 -> 0.007
+    # completion = 1M @ 0.5 -> 0.5
+    # total configured = 0.607 USD (split across two endpoints).
     within_band_rows = {
         "data": [
             {
@@ -470,7 +472,7 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     by_model = {row["model"]: row for row in payload["models"]}
     flash_row = by_model["deepseek/deepseek-v4.1-flash-1214"]
     assert flash_row["unpriced"] is False
-    assert flash_row["configured_usd"] == pytest.approx(0.315952)
+    assert flash_row["configured_usd"] == pytest.approx(0.607)
     assert flash_row["usage_usd"] == pytest.approx(0.32)
     assert flash_row["within_band"] is True
     assert set(flash_row["providers"]) == {"DeepInfra", "Fireworks"}
@@ -488,7 +490,8 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
     assert "deepseek/deepseek-v4.1-flash-1214" in ok_text.output
     assert "unpriced" in ok_text.output
 
-    # Now push usage outside band (> max($0.01, 5% of usage)), keeping gateway total equal so only per-model triggers:
+    # Now bill more than the bound by more than max($0.01, 5% of usage), keeping the gateway total
+    # equal so only the per-model band triggers:
     out_of_band_rows = {
         "data": [
             {
@@ -498,13 +501,13 @@ def test_reconcile_reports_per_model_vendor_prefix_cost_out_of_band_and_unpriced
                 "prompt_tokens": 2_000_000,
                 "cached_tokens": 1_000_000,
                 "completion_tokens": 1_000_000,
-                "usage": 0.40,
+                "usage": 0.70,
             }
         ]
     }
     web.serve(
         lambda request: (
-            httpx2.Response(200, json=_prometheus_by_model({DATED: "0.40"}))
+            httpx2.Response(200, json=_prometheus_by_model({DATED: "0.70"}))
             if request.url.path == "/api/v1/query"
             else None
         )
@@ -634,19 +637,19 @@ def test_an_upper_bound_price_below_the_billed_cost_keeps_the_band(
 def test_an_exact_price_above_the_billed_cost_fails_the_model(
     cli: Callable[..., Any], web: WebFake, dns: DnsFake
 ) -> None:
-    """The dated group records the rates of one endpoint. Its tokens of the 2026-12-08 flash row
-    cost 0.047308 USD against a billed 0.02 USD, so the two-sided band fails it (#9244)."""
-    row = {**_FLASH_ROW_2026_12_08, "model": "deepseek/deepseek-v4.1-flash-1214", "usage": 0.02}
+    """The Qwen group records list rates, which are no ceiling. Its tokens of the 2026-12-08 flash
+    row cost 0.097179 USD against a billed 0.02 USD, so the two-sided band fails it (#9244)."""
+    row = {**_FLASH_ROW_2026_12_08, "model": EXACT, "usage": 0.02}
 
-    exit_code, payload = _reconcile_day(cli, web, dns, gateway={DATED: "0.02"}, rows=[row])
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway={EXACT: "0.02"}, rows=[row])
 
-    [dated] = payload["models"]
+    [exact] = payload["models"]
     assert (
         exit_code,
         payload["within_tolerance"],
         payload["models_within_band"],
-        dated["configured_usd"],
-    ) == (1, True, False, pytest.approx(0.047308))
+        exact["configured_usd"],
+    ) == (1, True, False, pytest.approx(0.097179))
 
 
 # The two Activity rows of 2026-12-10 that the Job `openrouter-reconcile-29949197` read (#9405).
@@ -669,6 +672,18 @@ _DATED_ROW_2026_12_10: dict[str, Any] = {
     "usage": 4.5202,
 }
 _ROWS_2026_12_10 = [_FLASH_ROW_2026_12_10, _DATED_ROW_2026_12_10]
+# The same billed `usage` for a group of an exact price. 9,617,447 completion tokens cost 4.5202 USD
+# at 0.47 USD per million, so the configured cost of the row is its billed cost.
+_EXACT_ROW_2026_12_10: dict[str, Any] = {
+    "date": "2026-12-10",
+    "model": EXACT,
+    "provider_name": "Alibaba",
+    "prompt_tokens": 0,
+    "cached_tokens": 0,
+    "completion_tokens": 9_617_447,
+    "usage": 4.5202,
+}
+_EXACT_ROWS_2026_12_10 = [_FLASH_ROW_2026_12_10, _EXACT_ROW_2026_12_10]
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -701,12 +716,17 @@ def test_the_upper_bound_excess_of_2026_12_10_does_not_fail_the_total_check(
 
 @pytest.mark.usefixtures("keyring_store")
 @pytest.mark.parametrize(
-    ("shortfall_model", "gateway"),
+    ("shortfall_model", "gateway", "rows"),
     [
-        (DATED, {FLASH: "1.9050", DATED: "4.2490"}),
-        (FLASH, {FLASH: "0.7684", DATED: "4.3628"}),
+        (EXACT, {FLASH: "1.9050", EXACT: "4.2490"}, _EXACT_ROWS_2026_12_10),
+        (DATED, {FLASH: "1.9050", DATED: "4.2490"}, _ROWS_2026_12_10),
+        (FLASH, {FLASH: "0.7684", DATED: "4.3628"}, _ROWS_2026_12_10),
     ],
-    ids=["exact-price-6-percent-below", "upper-bound-price-6-percent-below"],
+    ids=[
+        "exact-price-6-percent-below",
+        "dated-upper-bound-price-6-percent-below",
+        "undated-upper-bound-price-6-percent-below",
+    ],
 )
 def test_a_gateway_that_records_less_than_the_billed_cost_fails_the_total_check(
     cli: Callable[..., Any],
@@ -714,12 +734,11 @@ def test_a_gateway_that_records_less_than_the_billed_cost_fails_the_total_check(
     dns: DnsFake,
     shortfall_model: str,
     gateway: dict[str, str],
+    rows: list[dict[str, Any]],
 ) -> None:
     """A model whose gateway spend is 6% below its billed `usage` fails, also when another model
     of the day is far above its billed cost. This is the guard of #6165 (#9405)."""
-    exit_code, payload = _reconcile_day(
-        cli, web, dns, gateway=gateway, rows=_ROWS_2026_12_10, day="2026-12-10"
-    )
+    exit_code, payload = _reconcile_day(cli, web, dns, gateway=gateway, rows=rows, day="2026-12-10")
 
     failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
     assert (exit_code, payload["within_tolerance"], payload["models_within_band"], failed) == (
@@ -740,13 +759,13 @@ def test_an_exact_price_gateway_spend_above_the_billed_cost_fails_the_total_chec
         cli,
         web,
         dns,
-        gateway={FLASH: "1.9050", DATED: "4.7914"},
-        rows=_ROWS_2026_12_10,
+        gateway={FLASH: "1.9050", EXACT: "4.7914"},
+        rows=_EXACT_ROWS_2026_12_10,
         day="2026-12-10",
     )
 
     failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
-    assert (exit_code, payload["within_tolerance"], failed) == (1, False, [DATED])
+    assert (exit_code, payload["within_tolerance"], failed) == (1, False, [EXACT])
 
 
 @pytest.mark.usefixtures("keyring_store")
@@ -888,3 +907,81 @@ def test_an_upper_bound_model_that_only_the_gateway_records_fails(
 
     failed = [row["model"] for row in payload["models"] if not row["gateway_within_band"]]
     assert (exit_code, failed) == (1, [FLASH])
+
+
+# The three Activity rows of 2026-12-15 that the Job `openrouter-reconcile-29956397` read (#10043).
+# The log gives the sum over the nine endpoints that served the dated group, so the test feeds the
+# sum as one row of the group.
+_FLASH_ROW_2026_12_15: dict[str, Any] = {
+    "date": "2026-12-15",
+    "model": FLASH,
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 461_114,
+    "cached_tokens": 213_504,
+    "completion_tokens": 66_805,
+    "usage": 0.0495,
+}
+_RETIRED_ROW_2026_12_15: dict[str, Any] = {
+    "date": "2026-12-15",
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "provider_name": "DeepInfra",
+    "prompt_tokens": 83_369_079,
+    "cached_tokens": 78_365_568,
+    "completion_tokens": 2_552_811,
+    "usage": 1.1755,
+}
+_DATED_ROW_2026_12_15: dict[str, Any] = {
+    "date": "2026-12-15",
+    "model": DATED,
+    "provider_name": "cohere/fp8, deepinfra/fp8, featherless/fp8, inference-net/fp8, makora/fp8",
+    "prompt_tokens": 139_985_055,
+    "cached_tokens": 124_946_399,
+    "completion_tokens": 5_691_777,
+    "usage": 3.5938,
+}
+_ROWS_2026_12_15 = [_FLASH_ROW_2026_12_15, _RETIRED_ROW_2026_12_15, _DATED_ROW_2026_12_15]
+_RETIRED = "deepseek/deepseek-v4.1-flash-1017"
+
+
+@pytest.mark.usefixtures("keyring_store")
+@pytest.mark.parametrize(
+    ("dated_gateway", "expected_exit", "dated_gateway_within_band"),
+    [("5.2244", 0, True), ("2.8145", 1, False)],
+    ids=["gateway-records-the-bound", "gateway-records-the-old-rates"],
+)
+def test_the_day_of_2026_12_15_passes_when_the_gateway_records_the_bound_of_the_dated_group(
+    cli: Callable[..., Any],
+    web: WebFake,
+    dns: DnsFake,
+    dated_gateway: str,
+    expected_exit: int,
+    dated_gateway_within_band: bool,
+) -> None:
+    """Nine endpoints served the dated group and OpenRouter billed 3.5938 USD for tokens that cost
+    2.8116 USD at the old exact rates. The price is the bound of the gateway, so the tokens cost
+    5.2244 USD, the command exits 0 and the gateway that records that cost passes. A gateway that
+    still records the old rates, 2.8145 USD, records 0.7793 USD less than the billed cost, so the
+    command exits 1 (#10043)."""
+    exit_code, payload = _reconcile_day(
+        cli,
+        web,
+        dns,
+        gateway={FLASH: "0.0782", _RETIRED: "1.1210", DATED: dated_gateway},
+        rows=_ROWS_2026_12_15,
+        day="2026-12-15",
+    )
+
+    by_model = {row["model"]: row for row in payload["models"]}
+    assert (
+        exit_code,
+        payload["models_within_band"],
+        by_model[DATED]["within_band"],
+        by_model[DATED]["configured_usd"],
+        by_model[DATED]["gateway_within_band"],
+    ) == (
+        expected_exit,
+        True,
+        True,
+        pytest.approx(5.2244, abs=0.0001),
+        dated_gateway_within_band,
+    )

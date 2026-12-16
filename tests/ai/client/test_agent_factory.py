@@ -120,8 +120,8 @@ def test_a_request_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_
 ) -> None:
     """A request of an agent gives the ledger the prompt tokens that the provider read from its
     cache, as the run of an implement step does (#4403). Of 1,000,000 prompt tokens, 900,000 come
-    from the cache: 0.1 x 0.0784 + 0.9 x 0.002352 + 0.1 x 0.2352 USD for 100,000 completion
-    tokens (#4475)."""
+    from the cache: 0.1 x 0.1 + 0.9 x 0.007 + 0.1 x 0.5 USD for 100,000 completion tokens
+    (#4475, #10043)."""
     deepseek = "deepseek-v4.1-flash-1214"
     config(k8s={"domain": "example.com"}, ai={"gateway_url": _GATEWAY_URL})
 
@@ -140,7 +140,7 @@ def test_a_request_on_the_deepseek_group_costs_its_cached_and_new_input_and_its_
 
     with contextlib.closing(sqlite3.connect(spend_ledger.db_path)) as conn:
         (cost,) = conn.execute("SELECT cost_usd FROM ai_spend_records").fetchone()
-    assert round(cost, 6) == 0.033477
+    assert round(cost, 6) == 0.0663
 
 
 def test_a_request_on_a_claude_group_costs_its_cache_reads_and_writes_at_the_cache_rates(
@@ -357,7 +357,7 @@ def test_build_agent_with_gateway_url_as_served_by_does_not_classify_as_local_sp
             0.3,
             id="order-2-header",
         ),
-        pytest.param(None, "deepseek-v4.1-flash-1214", 0.0784, id="no-header-fallback"),
+        pytest.param(None, "deepseek-v4.1-flash-1214", 0.1, id="no-header-fallback"),
     ],
 )
 def test_build_agent_gateway_deployment_header_prices_and_keeps_answer_group(

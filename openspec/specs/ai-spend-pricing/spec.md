@@ -270,7 +270,7 @@ The pricing registry SHALL price every group of `CONST_AI_GATEWAY_HOSTED_MODELS`
 
 #### Scenario: An agent run on the DeepSeek group
 - **WHEN** an agent run on `deepseek-v4.1-flash-1214` gets a reply that names `deepseek-v4.1-flash-1214` and uses 1,000,000 prompt tokens, 900,000 of them cached, and 100,000 completion tokens
-- **THEN** the record has the pricing source `builtin:hosted_group_prices` and a cost of 0.033477 USD, and `devops_cli_ai_spend_usd_total` adds 0.033477 with the `model` label `deepseek-v4.1-flash-1214`
+- **THEN** the record has the pricing source `builtin:hosted_group_prices` and a cost of 0.0663 USD, and `devops_cli_ai_spend_usd_total` adds 0.0663 with the `model` label `deepseek-v4.1-flash-1214`
 
 ### Requirement: A price override wins over the built-in price of a group
 `pricing_overrides.json` SHALL win over `ai.price_overrides`, and both SHALL win over the built-in price of a hosted group.
@@ -564,14 +564,14 @@ Both `spend_capability` and `record_run_spend` SHALL price a gateway agent call 
 
 #### Scenario: An agent run answered by the order-2 deployment
 - **WHEN** a test runs an agent or `record_run_spend` on a gateway stub answering with `x-litellm-model-name` set to `openrouter/deepseek/deepseek-v4.1-flash` and 1,000,000 input tokens
-- **THEN** the ledger row records `openrouter/deepseek/deepseek-v4.1-flash` and 0.3 USD rather than 0.0784 USD
+- **THEN** the ledger row records `openrouter/deepseek/deepseek-v4.1-flash` and 0.3 USD rather than 0.1 USD
 
 ### Requirement: Chat call keeps the deployment price
 `LLMClient` SHALL keep pricing a chat gateway call at the deployment model named in `x-litellm-model-name`.
 
 #### Scenario: A chat call answered by the order-1 deployment
 - **WHEN** a chat call through a gateway stub receives `x-litellm-model-name` set to `openrouter/deepseek/deepseek-v4.1-flash-1214` and 1,000,000 input tokens
-- **THEN** the ledger row records that deployment model and 0.0784 USD
+- **THEN** the ledger row records that deployment model and 0.1 USD
 
 ### Requirement: Answer counter keeps the group
 
@@ -605,7 +605,7 @@ When a gateway reply omits `x-litellm-model-name`, the client spend ledger MUST 
 
 #### Scenario: An agent reply with no deployment header
 - **WHEN** an agent runs on a gateway stub whose reply omits `x-litellm-model-name` and sets body model `deepseek-v4.1-flash-1214` with 1,000,000 input tokens
-- **THEN** the ledger row records `served_model` as `deepseek-v4.1-flash-1214` and 0.0784 USD
+- **THEN** the ledger row records `served_model` as `deepseek-v4.1-flash-1214` and 0.1 USD
 
 ### Requirement: Local savings by backend show each in-cluster service
 Local savings by backend server: USD per hour SHALL show one series for each Kubernetes service of an in-cluster Ollama or TEI backend, with the legend `{{backend}}`. The query SHALL join the tokens on `model_id` to the service name in the `api_base` of `litellm_deployment_total_requests_total`, and a deployment with no `api_base` SHALL take the name of its `model_id`. No series SHALL name only the gateway.
@@ -696,8 +696,8 @@ The dry-run plan of `devops ai cost update-pricing` with no source SHALL name th
 - **THEN** the three group prices record an upper bound, and the price of `ai.price_overrides` records an exact rate
 
 #### Scenario: A price of a named endpoint keeps an exact rate
-- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `deepseek-v4.1-flash-1214`
-- **THEN** the price records an exact rate, because its comment records the rates of the endpoint that the gateway used
+- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `openrouter/deepseek/deepseek-v4.1-flash-1214:floor`
+- **THEN** the price records an exact rate of 0.0784, 0.2352 and 0.002352 USD per million prompt, completion and cache-read tokens, because its comment records the rates of the endpoint `deepinfra/fp8/flex` that the gateway used until 2026-11-16
 
 ### Requirement: The AI counters name the request type
 
@@ -731,3 +731,14 @@ The spend record of a request SHALL give `record_attempt_ai` the prompt tokens p
 #### Scenario: Telemetry reference names call_path
 - **WHEN** `devops docs generate` builds `docs/TELEMETRY.md` from `INSTRUMENTS`
 - **THEN** the description of `devops_cli_ai_requests_total` names `call_path`
+
+### Requirement: The price of the dated DeepSeek group is the bound of the gateway
+The built-in price of the gateway group `deepseek-v4.1-flash-1214` SHALL record an upper bound under its route name and under its deployment model `openrouter/deepseek/deepseek-v4.1-flash-1214`. Its prompt and completion rates SHALL be the `provider.max_price` that the order-1 deployment of the gateway sets. Its cache-read rate SHALL be the highest cache-read rate of the endpoints inside that bound.
+
+#### Scenario: The dated group price is the bound
+- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `deepseek-v4.1-flash-1214` and for `openrouter/deepseek/deepseek-v4.1-flash-1214`
+- **THEN** each price records an upper bound, with 0.1 USD for prompt tokens, 0.5 USD for completion tokens and 0.007 USD for cache-read tokens, per million tokens
+
+#### Scenario: A list rate keeps an exact rate
+- **WHEN** a test reads the price that `PricingRegistry.get_pricing` returns for `qwen3.8-flash`
+- **THEN** the price records an exact rate, because its rates name no ceiling
