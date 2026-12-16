@@ -4,7 +4,7 @@
 
 See `proposal.md` - Why. CronJob `openrouter-reconcile` runs `devops ai spend reconcile-openrouter` once each day at 01:17 UTC (`k8s/devops/cronjob-openrouter-reconcile.yaml:24`, args at `:59-62`). `backoffLimit: 0` at `:35` makes the Job Failed after one attempt when the command exits 1. `ttlSecondsAfterFinished` is `86400` at `:36`. The CronJob sets no history limit in `:23-38`, so the default `failedJobsHistoryLimit` of 1 applies. The annotation `ignore-check.kube-linter.io/job-ttl-seconds-after-finished` at `:16-19` permits the TTL field, as it does for CronJob `repos-drift` (`k8s/devops/cronjob-repos-drift.yaml:33-35`). `docs/guidelines/kubernetes.md:99` asks each Job to set `activeDeadlineSeconds`, `backoffLimit` and `ttlSecondsAfterFinished`.
 
-The issue reports Job `openrouter-reconcile-29956397` in status Failed, and `KubeCronJobJobFailed` active for 157 minutes. The Job failed in the reconciliation, and #10043 records the cause. The planning environment has no cluster connection, so this plan does not re-read the live Job or the live alert.
+The issue reports Job `openrouter-reconcile-29956397` in status Failed, and `KubeCronJobJobFailed` active for 157 minutes. The Job failed in the reconciliation, and #10273 records the cause. The planning environment has no cluster connection, so this plan does not re-read the live Job or the live alert.
 
 ## Goals / Non-Goals
 
@@ -14,7 +14,7 @@ The issue reports Job `openrouter-reconcile-29956397` in status Failed, and `Kub
 - Delete each failed Job of `openrouter-reconcile` that exists after the release, found at run time by label.
 
 **Non-Goals:**
-- Change the reconciliation, its exit status or the cause of the failed Job. #10043 records the cause.
+- Change the reconciliation, its exit status or the cause of the failed Job. #10273 records the cause.
 - Change the alert rules `KubeCronJobJobFailed` or `OpenRouterReconcileJobFailed`.
 - Change the TTL or the history limit of another CronJob in `k8s/devops/`.
 
@@ -45,7 +45,7 @@ The step then runs `devops prometheus query 'ALERTS{alertname="KubeCronJobJobFai
 
 ## Risks / Trade-offs
 
-- **The warning still fires when a reconciliation Job fails, and it recurs on each failed run until #10043 is fixed.** The change makes the warning end after one hour in place of 24 hours, and it does not fix the cause. → The warning gives one hour to read the logs. #10043 tracks the cause and is not closed by this change.
+- **The warning still fires when a reconciliation Job fails, and it recurs on each failed run until the cause in #10273 is fixed.** The change makes the warning end after one hour in place of 24 hours, and it does not fix the cause. → The warning gives one hour to read the logs. #10273 tracks the cause and is not closed by this change.
 - **The failed Job that exists before the release keeps its TTL of `86400`.** → The Workflow follow-up finds each failed Job by label at run time and deletes it after the release.
 - **The TTL field is an ignore in kube-linter.** The ignore annotation already exists at `k8s/devops/cronjob-openrouter-reconcile.yaml:16-19` and keeps the field. → The two manifest checks still run and pass on every change.
 

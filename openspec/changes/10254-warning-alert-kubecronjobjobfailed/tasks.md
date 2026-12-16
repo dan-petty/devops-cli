@@ -19,4 +19,4 @@ Kind: other. Reads: `k8s/devops/cronjob-openrouter-reconcile.yaml`, `k8s/devops/
   3. If a Job is Failed, run `kubectl -n devops delete job <name>` for it. Do not use `--ignore-not-found`. A failure of the delete fails the step.
   4. After the next evaluation of the alert rule, run `devops prometheus query 'ALERTS{alertname="KubeCronJobJobFailed",owner_name="openrouter-reconcile"}'`. It must return no series.
   5. Post one comment on #10254 that names each deleted Job, or says that no Job had status Failed, and gives the query result.
-- The cause of the failed reconciliation Job is separate. #10043 records it, and this change does not close it.
+- The cause of the failed reconciliation Job is separate. #10273 records it, and this change does not close it.
