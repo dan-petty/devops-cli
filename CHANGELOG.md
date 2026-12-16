@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.373.0](https://github.com/dan-petty/devops-cli/compare/v0.372.6...v0.373.0) (2026-12-16)
+
+
+### Features
+
+* **roadmap:** keep a record of each Service Job run ([#10366](https://github.com/dan-petty/devops-cli/issues/10366)) ([a49c84a](https://github.com/dan-petty/devops-cli/commit/a49c84aecff0e7fd5451d1a701c723a9c7645b2c))
+
 ## [0.372.6](https://github.com/dan-petty/devops-cli/compare/v0.372.5...v0.372.6) (2026-12-16)
 
 
