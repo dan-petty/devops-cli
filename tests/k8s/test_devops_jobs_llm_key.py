@@ -33,7 +33,8 @@ JOB_MANIFESTS_USING_JOBS_LLM_KEY = (
 
 
 def _containers_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
-    """Collect every container and initContainer across Deployment, CronJob, and WorkflowTemplate."""
+    """Collect every container and initContainer across Deployment, CronJob, and WorkflowTemplate,
+    the containers of a `containerSet` template included."""
     kind = doc.get("kind")
     if kind == "CronJob":
         pod_spec = doc["spec"]["jobTemplate"]["spec"]["template"]["spec"]
@@ -48,6 +49,7 @@ def _containers_of(doc: dict[str, Any]) -> list[dict[str, Any]]:
             if isinstance(container, dict):
                 found.append(container)
             found.extend(c for c in template.get("initContainers", []) if isinstance(c, dict))
+            found.extend(template.get("containerSet", {}).get("containers", []))
         return found
     return []
 
@@ -152,3 +154,65 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
     )
     bad_agent["envFrom"] = [{"secretRef": {"name": "devops-cli"}}]
     assert _admits(bad_envfrom) is False
+
+    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
+    for change in (
+        {"env": [_APP_KEY_ENV]},
+        {"envFrom": [{"secretRef": {"name": "devops-cli"}}]},
+    ):
+        refused = copy.deepcopy(stage)
+        _set_agent(refused).update(change)
+        assert _admits(refused) is False, change
+
+
+def _set_agent(template_doc: dict[str, Any]) -> dict[str, Any]:
+    """The `agent` container of the `containerSet` of WorkflowTemplate `roadmap-stage`."""
+    containers = template_doc["spec"]["templates"][0]["containerSet"]["containers"]
+    return next(c for c in containers if c["name"] == "agent")
+
+
+_APP_KEY_ENV = {
+    "name": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+    "valueFrom": {
+        "secretKeyRef": {
+            "name": "devops-cli",
+            "key": "DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY",
+        }
+    },
+}
+
+
+def test_the_scan_variable_is_refused_on_a_container_set_workflowtemplate() -> None:
+    """`roadmap-service-jobs` refuses `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` on each non-scan
+    WorkflowTemplate, a `containerSet` one included (#8730, #10284)."""
+    import copy
+
+    import celpy
+    from celpy.adapter import json_to_cel
+
+    docs = yaml.safe_load_all(
+        (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
+    )
+    policy = next(
+        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
+    )
+    rule = next(
+        v["expression"]
+        for v in policy["spec"]["validations"]
+        if "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB" in v["expression"]
+        and 'object.kind == "WorkflowTemplate"' in v["expression"]
+    )
+    env = celpy.Environment()
+    program = env.program(env.compile(rule))
+    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
+    refused = copy.deepcopy(stage)
+    _set_agent(refused)["env"].append(
+        {"name": "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB", "value": "1"}
+    )
+
+    admitted = [
+        bool(program.evaluate({"object": json_to_cel(doc), "variables": json_to_cel({})}))
+        for doc in (stage, refused)
+    ]
+
+    assert admitted == [True, False]

@@ -75,6 +75,10 @@ _POD_NODE = "Pod"
 # The containers that Argo adds to the pod of a Workflow. The log and the end of a unit are those of
 # the containers of its template.
 _ARGO_CONTAINERS = frozenset({"init", "wait"})
+# The `type` of the node of a container of a `containerSet`, and the container whose exit code
+# Argo records for the pod.
+_CONTAINER_NODE = "Container"
+_MAIN_CONTAINER = "main"
 # The reason of a failed Job whose deadline passed, which a failed Workflow gets from its message.
 _DEADLINE_REASON = "DeadlineExceeded"
 
@@ -115,8 +119,10 @@ class ClusterJob:
     `DeadlineExceeded`, `BackoffLimitExceeded` or `PodFailurePolicy` (empty until it fails,
     #4559). `suspended` is true while `spec.suspend` holds the Job: the controller starts no pod
     (#5027). `workflow` is true for an Argo Workflow (#6594): its state is its phase, and
-    `exit_code` is the exit code of the container `main` of its last pod, None while that
-    container has none: a pod that a disruption or a failed init container ended."""
+    `exit_code` is the exit code of the command of the container `main` of its last pod, None
+    when that command has none: a pod that a disruption, a failed init container or a failed
+    dependency of `main` ended. `has_pod` is true when the Workflow has a Pod node in any phase,
+    and `pod_started` is the start of its newest Pod node (#10051)."""
 
     name: str
     state: JobState
@@ -130,7 +136,8 @@ class ClusterJob:
     suspended: bool = False
     workflow: bool = False
     exit_code: int | None = None
-    has_running_pod: bool = True
+    has_pod: bool = True
+    pod_started: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -186,7 +193,7 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     phase = str(getattr(status, "phase", None) or "")
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
-    ended = _ended_by(status)
+    ended = _ended_by(pod_obj)
     if ended is None:
         return JobPodSnapshot(phase=phase, end=PodEnd(reason=reason, message=message))
     _, code, ended_reason = ended
@@ -227,18 +234,41 @@ def job_state(job: Mapping[str, Any]) -> JobState:
     return JobState.FAILED if "Failed" in true else JobState.RUNNING
 
 
-def _main_exit_code(status: Mapping[str, Any]) -> int | None:
-    """The exit code of the container `main` of the last pod of a Workflow, read from its pod
-    nodes (Argo records it in `outputs.exitCode`), or None when that pod has none. A retried unit
-    has one pod node for each pod, so the last one by its start time is the pod that ended it."""
-    nodes = [
+def _pod_nodes(status: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The Pod nodes of a Workflow, in any phase."""
+    return [
         node
         for node in (status.get("nodes") or {}).values()
         if isinstance(node, Mapping) and node.get("type") == _POD_NODE
     ]
+
+
+def _main_waited_in_vain(status: Mapping[str, Any], pod_node: Mapping[str, Any]) -> bool:
+    """Whether a container of the `containerSet` pod of `pod_node` other than `main` did not
+    succeed. Argo keeps a `Container` node for each one. In the templates of this project `main`
+    waits for each of them, so it did not run its command, and its exit code is that of the Argo
+    executor (#10284)."""
+    return any(
+        isinstance(node, Mapping)
+        and node.get("type") == _CONTAINER_NODE
+        and node.get("boundaryID") == pod_node.get("id")
+        and not str(node.get("name") or "").endswith(f".{_MAIN_CONTAINER}")
+        and node.get("phase") != "Succeeded"
+        for node in (status.get("nodes") or {}).values()
+    )
+
+
+def _main_exit_code(status: Mapping[str, Any]) -> int | None:
+    """The exit code of the command of the container `main` of the last pod of a Workflow, read
+    from its pod nodes (Argo records it in `outputs.exitCode`), or None when that command has
+    none. A retried unit has one pod node for each pod, so the last one by its start time is the
+    pod that ended it."""
+    nodes = _pod_nodes(status)
     if not nodes:
         return None
     last = max(nodes, key=lambda node: str(node.get("startedAt") or ""))
+    if _main_waited_in_vain(status, last):
+        return None
     text = str(((last.get("outputs") or {}).get("exitCode")) or "")
     return int(text) if text.lstrip("-").isdigit() else None
 
@@ -249,13 +279,12 @@ def workflow_state(workflow: Mapping[str, Any]) -> JobState:
     return JobState(_WORKFLOW_ENDED.get(phase, JobState.RUNNING.value))
 
 
-def _workflow_has_running_pod(status: Mapping[str, Any]) -> bool:
-    """Whether a Workflow has at least one Pod node in phase `Running` (#3105)."""
-    return any(
-        isinstance(node, Mapping)
-        and node.get("type") == _POD_NODE
-        and str(node.get("phase") or "") == "Running"
-        for node in (status.get("nodes") or {}).values()
+def _newest_pod_start(nodes: list[Mapping[str, Any]]) -> datetime | None:
+    """The latest `startedAt` of the Pod nodes, or None when none has a start time. A Pod node has
+    one from its creation, also while its pod is `Pending`."""
+    return max(
+        (datetime.fromisoformat(text) for node in nodes if (text := node.get("startedAt"))),
+        default=None,
     )
 
 
@@ -268,6 +297,7 @@ def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
     if failed and code is not None:
         message = f"{message} Container main ended with exit code {code}.".strip()
     started, ended = status.get("startedAt"), status.get("finishedAt")
+    pod_nodes = _pod_nodes(status)
     return ClusterJob(
         workflow["metadata"]["name"],
         state,
@@ -280,7 +310,8 @@ def _listed_workflow(workflow: Mapping[str, Any]) -> ClusterJob:
         message=message,
         workflow=True,
         exit_code=code,
-        has_running_pod=_workflow_has_running_pod(status),
+        has_pod=bool(pod_nodes),
+        pod_started=_newest_pod_start(pod_nodes),
     )
 
 
@@ -309,12 +340,22 @@ def _one_container(job_pod: Any) -> bool:
     return not getattr(spec, "init_containers", None) and len(containers) <= 1
 
 
-def _statuses(status: Any) -> list[Any]:
+def _statuses(pod: Any) -> list[Any]:
     """The container statuses of a pod in the order that its containers run: the init
-    containers, then the app containers."""
+    containers, then the app containers in the order of the spec. The kubelet lists the statuses
+    of the app containers by name, and a `containerSet` runs them in the order of its spec
+    (#10284)."""
+    status = getattr(pod, "status", None)
+    spec = getattr(pod, "spec", None)
+    order = {
+        container.name: at for at, container in enumerate(getattr(spec, "containers", None) or [])
+    }
     return [
         *(getattr(status, "init_container_statuses", None) or []),
-        *(getattr(status, "container_statuses", None) or []),
+        *sorted(
+            getattr(status, "container_statuses", None) or [],
+            key=lambda held: order.get(getattr(held, "name", None), len(order)),
+        ),
     ]
 
 
@@ -329,29 +370,30 @@ def _terminated(container: Any) -> tuple[int, str] | None:
     return None
 
 
-def _ended_by(status: Any) -> tuple[str, int, str] | None:
+def _ended_by(pod: Any) -> tuple[str, int, str] | None:
     """The name, the exit status and the reason of the container that ended the pod: the first
     that failed, in the order that the containers ran, else the last one that ended. None when no
     container ended."""
     ends = [
         (str(getattr(container, "name", "") or ""), *end)
-        for container in _statuses(status)
+        for container in _statuses(pod)
         if getattr(container, "name", None) not in _ARGO_CONTAINERS
         and (end := _terminated(container)) is not None
     ]
     return next((end for end in ends if end[1] != 0), ends[-1] if ends else None)
 
 
-def _running_or_ended(status: Any) -> str | None:
-    """The name of the container that runs, else of the container that ended the pod, else None
-    for a pod that has started no container."""
-    for container in _statuses(status):
+def _running_or_ended(pod: Any) -> str | None:
+    """The name of the first container that runs, else of the container that ended the pod, else
+    None for a pod that has started no container. The containers of a `containerSet` that wait
+    for their turn run too, so the first one is the one that works."""
+    for container in _statuses(pod):
         if getattr(container, "name", None) in _ARGO_CONTAINERS:
             continue
         state = getattr(container, "state", None)
         if getattr(state, "running", None) is not None:
             return str(getattr(container, "name", "") or "")
-    ended = _ended_by(status)
+    ended = _ended_by(pod)
     return ended[0] if ended is not None else None
 
 
@@ -359,11 +401,7 @@ def _status_of(pod: Any, container: str) -> Any | None:
     """The status of `container` in the pod, from the init containers and the app containers, or
     None when the pod reports none for it yet."""
     return next(
-        (
-            status
-            for status in _statuses(getattr(pod, "status", None))
-            if getattr(status, "name", None) == container
-        ),
+        (status for status in _statuses(pod) if getattr(status, "name", None) == container),
         None,
     )
 
@@ -720,7 +758,7 @@ class ClusterJobs:
                     tail_lines=lines,
                     _request_timeout=_REQUEST_TIMEOUT,
                 )
-            read = container or _running_or_ended(getattr(job_pod, "status", None))
+            read = container or _running_or_ended(job_pod)
             if read is None:
                 return ""
             return read_pod_log_text(

@@ -204,7 +204,7 @@ it runs.
   `startedAt` of a new node when it creates it, in `initializeNode`
   (`workflow/controller/operator.go`).
 - The manifest check fails on this head and passes after task 2.1. It reads the rendered
-  template: `uv run devops kustomize build k8s/devops 2>/dev/null | yq -e 'select(.kind ==
+  template: `kubectl kustomize k8s/devops | yq -e 'select(.kind ==
   "WorkflowTemplate" and .metadata.name == "roadmap-implement" and .spec.podGC.strategy ==
   "OnWorkflowCompletion" and .spec.podGC.deleteDelayDuration == "30m") | .metadata.name'`. On
   this head (`OnWorkflowSuccess`, no delay) it prints `Error: no matches found` and `yq` exits 1

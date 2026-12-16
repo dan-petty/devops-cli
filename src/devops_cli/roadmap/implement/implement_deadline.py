@@ -14,7 +14,8 @@ extension step, cut to the ceiling `roadmap.implement.deadline_ceiling_seconds`.
 down on progress. The extension is also the limit of a Service that is down: the Job ends at most
 one extension after the last progress that the Service saw.
 
-**Stall.** A log that stayed the same for `roadmap.implement.deadline_stall_seconds` is a stall.
+**Stall.** A log that stayed the same for `roadmap.implement.deadline_stall_seconds` is a stall,
+counted for a Workflow from no earlier than the start of its newest Pod node.
 The Service sets the deadline to the seconds since the Job started, so the Job controller ends the
 Job by its deadline at once. It marks the Job, and the report of the Job says so.
 
@@ -165,11 +166,15 @@ def _stall(
 def _watch(
     api: ClusterJobs, job: ClusterJob, deadline: int, started: datetime, moment: float
 ) -> DeadlineChange | None:
-    """Read the log of one Job or Workflow and extend its deadline, end it, or leave it."""
+    """Read the log of one Job or Workflow and extend its deadline, end it, or leave it. The
+    silence of a Workflow counts from the later of its last progress and the start of its newest
+    Pod node: a Workflow that waited for its mutex or semaphore wrote no log then (#10051)."""
     limits = load_settings().roadmap.implement
     elapsed = max(1, math.ceil(moment - started.timestamp()))
     seen = job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS, "")
     last = _epoch(job.annotations.get(CONST_ROADMAP_IMPLEMENT_ANNOTATION_PROGRESS_AT), moment)
+    if job.pod_started is not None:
+        last = max(last, job.pod_started.timestamp())
     digest = _digest(api, job)
     silence = int(moment - last)
     if digest and digest != seen:
@@ -189,8 +194,9 @@ def manage_deadlines(
 ) -> tuple[DeadlineChange, ...]:
     """Move the deadline of each Job or Workflow of `jobs` that the Service made and that has not
     ended and has a start time: extend it on progress, or end it when its log stayed the same for
-    the stall time. A Workflow queued on its item mutex with no running step pod is left alone
-    (#3105). Return the changes of the deadline.
+    the stall time. A Workflow with no Pod node, such as one queued on its item mutex, is left
+    alone (#3105). A `Pending` step pod writes no log, so it stalls too (#10051). Return the
+    changes of the deadline.
 
     Raises ClusterJobError when the API refuses a patch.
     """
@@ -198,7 +204,7 @@ def manage_deadlines(
     default_deadline = load_settings().roadmap.implement.deadline_extension_seconds
     changes: list[DeadlineChange] = []
     for job in jobs:
-        if job.workflow and not job.has_running_pod:
+        if job.workflow and not job.has_pod:
             continue
         effective_deadline = (
             job.deadline

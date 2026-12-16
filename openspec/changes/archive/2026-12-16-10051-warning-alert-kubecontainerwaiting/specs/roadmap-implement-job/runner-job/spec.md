@@ -6,7 +6,7 @@
 WorkflowTemplate `roadmap-implement` SHALL set `podGC.strategy` to `OnWorkflowCompletion` and `podGC.deleteDelayDuration` to `30m`, so that the pods of a Workflow in any end phase, a `Failed` Workflow included, are deleted 30 minutes after the end. The delay SHALL stay above the worst reader gap of 902 s: the report of the `implement` row (571 s) plus the read of the `recover` row (331 s).
 
 #### Scenario: Manifest holds the strategy and the delay
-- **WHEN** the command `uv run devops kustomize build k8s/devops 2>/dev/null | yq -e 'select(.kind == "WorkflowTemplate" and .metadata.name == "roadmap-implement" and .spec.podGC.strategy == "OnWorkflowCompletion" and .spec.podGC.deleteDelayDuration == "30m") | .metadata.name'` runs on this checkout
+- **WHEN** the command `kubectl kustomize k8s/devops | yq -e 'select(.kind == "WorkflowTemplate" and .metadata.name == "roadmap-implement" and .spec.podGC.strategy == "OnWorkflowCompletion" and .spec.podGC.deleteDelayDuration == "30m") | .metadata.name'` runs on this checkout
 - **THEN** it prints `roadmap-implement` and exits 0, and on a checkout with `podGC.strategy: OnWorkflowSuccess` it prints `Error: no matches found` and exits 1
 
 #### Scenario: Manifest accepted by the validators

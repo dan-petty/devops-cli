@@ -19,7 +19,7 @@ The admission policy `roadmap-service-jobs` guards the `agent` container of ever
 5. `docs/CLUSTER.md`, `docs/roadmap/stage.md` and `k8s/README.md` name the stage containers `prepare`, `agent` and `main` (`--phase publish`) and the `containerSet` template. The `CLUSTER.md` bullet also corrects the `agent` memory row to 21Gi request and 21Gi limit, which the manifest and the requirement already set.
 6. Specs: `roadmap-stage/job` modifies the stage WorkflowTemplate requirement and adds the post-release agent live proof; `roadmap-alternatives/agent` modifies the admission policy requirement.
 
-The alert rule `KubePodNotReady` does not change. The change builds no code under `src/` and fits one pull request.
+The alert rule `KubePodNotReady` does not change. The build changes `src/devops_cli/k8s/cluster_job_api.py`, because the `containerSet` shape changes what the Service reads from the pod and the Workflow (design D7). The change fits one pull request.
 
 ## Capabilities
 
@@ -54,7 +54,7 @@ Confirmed against the tools and the repository on commit `27d174617`:
 
 ## Existing Tool Considered
 
-Argo Workflows `containerSet` template (Argo Workflows v4.1.7, `k8s/README.md:116`; <https://argo-workflows.readthedocs.io/en/latest/container-set-template/>). It covers the need: one pod runs `prepare`, `agent` and `main` as containers, with `dependencies` gating each process, and the pod phase is `Running` while the work runs. It lacks per-container scheduling (the pod request is the sum of the container requests) and it has no `depends` expression logic; this change needs only linear dependencies. The change builds no code. Internal code deleted: none. The alert rule `KubePodNotReady` comes from kubernetes-mixin (`docs/guidelines/kubernetes.md:165`) and stays unchanged.
+Argo Workflows `containerSet` template (Argo Workflows v4.1.7, `k8s/README.md:116`; <https://argo-workflows.readthedocs.io/en/latest/container-set-template/>). It covers the need: one pod runs `prepare`, `agent` and `main` as containers, with `dependencies` gating each process, and the pod phase is `Running` while the work runs. It lacks per-container scheduling (the pod request is the sum of the container requests) and it has no `depends` expression logic; this change needs only linear dependencies. It does not read the pod for the Service, so two readers in `cluster_job_api.py` change (design D7). Internal code deleted: none. The alert rule `KubePodNotReady` comes from kubernetes-mixin (`docs/guidelines/kubernetes.md:165`) and stays unchanged.
 
 ## Dependencies
 

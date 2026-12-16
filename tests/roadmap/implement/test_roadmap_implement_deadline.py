@@ -584,6 +584,69 @@ def test_the_report_of_a_stalled_workflow_patches_shutdown_and_names_the_silence
     ) == (True, "timeout")
 
 
+def _pending_pod_status(started: datetime) -> dict[str, Any]:
+    """The status of a Workflow whose step pod started at `started` and stays `Pending`."""
+    held = _running_workflow_status(started)
+    held["nodes"]["step-agent"]["phase"] = "Pending"
+    return held
+
+
+def test_the_report_of_a_stalled_workflow_with_a_pending_pod(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    """A `Pending` step pod writes no log, so the stall ends its Workflow (#10051)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _created(kube)["status"] = _pending_pod_status(START)
+    _log(kube, "")
+    now.shift(STALL)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), wf["metadata"]["annotations"].get(STALLED)) == (
+        "Terminate",
+        str(STALL),
+    )
+
+
+def test_a_workflow_queued_past_the_stall_time_is_not_stalled_when_its_pod_starts(
+    store: InMemoryRoadmapStore,
+    staged_repo: StageRepo,
+    api: GitHubApiFake,
+    kube: FakeCluster,
+    now: ClockFake,
+) -> None:
+    """The wait for the item mutex is no silence of a pod: the clock of the stall starts again
+    with the newest pod node (#10051)."""
+    seed_staged(store)
+    _round(store, staged_repo)
+    _created(kube)["status"] = {
+        "phase": "Running",
+        "startedAt": START.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "nodes": {},
+    }
+    now.shift(STALL + 600)
+    _round(store, staged_repo)
+    _created(kube)["status"] = _pending_pod_status(START + timedelta(seconds=STALL + 600))
+    _log(kube, "")
+    _round(store, staged_repo)
+    assert "shutdown" not in _created(kube)["spec"]
+    now.shift(STALL)
+
+    _round(store, staged_repo)
+
+    wf = _created(kube)
+    assert (wf["spec"].get("shutdown"), wf["metadata"]["annotations"].get(STALLED)) == (
+        "Terminate",
+        str(STALL),
+    )
+
+
 def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(
     store: InMemoryRoadmapStore,
     staged_repo: StageRepo,
@@ -591,7 +654,7 @@ def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(
     kube: FakeCluster,
     now: ClockFake,
 ) -> None:
-    """Requirement: Queued Workflow waiting for item mutex with no running step pod is not stalled (#3105)."""
+    """Requirement: Queued Workflow without a pod node stays (#3105, #10051)."""
     seed_staged(store)
     _round(store, staged_repo)
     _created(kube)["status"] = {
@@ -608,6 +671,7 @@ def test_queued_implement_workflow_waiting_for_mutex_is_not_stalled(
     assert STALLED not in wf["metadata"]["annotations"]
     assert "shutdown" not in wf["spec"]
     assert "activeDeadlineSeconds" not in wf["spec"]
+    assert not any(job.has_pod for job in ClusterJobs().list_workflows(LABELS))
 
 
 @pytest.mark.usefixtures("no_continuation")

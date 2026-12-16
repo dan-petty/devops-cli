@@ -56,3 +56,9 @@
 
 - The node allocatable CPU values (16 CPUs per node, 48 on the control plane) are from the issue comment of 2026-12-16 and were not re-measured in this checkout. Confirm them with `kubectl get nodes -o json` before the rollout; the semaphore bound of 2 is verified at `k8s/devops/configmap-roadmap-limits.yaml:11`.
 - The issue comment names a pod test of #9223. No test in this checkout asserts the stage worker count; confirm that no test outside this checkout expects the old values 1 and 2.
+
+## Build check (2026-12-16)
+
+- Prometheus, 3 days, step pods only: the stage `agent` at 1 CPU had a median throttled share of 0.46 and a maximum of 0.68 over 34 pods. The implement agent step pods at 2 CPU had 0.28 and 0.65 over 11 pods. Each `CPUThrottlingHigh` series of the last 14 days was an agent container.
+- `kubectl describe nodes`: node `hog` had more than 30 CPUs and 21 GiB of memory with no request, and `condor` 4 CPUs and 28 GiB, so two agents find room.
+- The post-release query of the implement agent selects the pods `devops-cli-implement-.*-agent-.*`, because the `prepare` and `publish` step pods also have a container `main`.

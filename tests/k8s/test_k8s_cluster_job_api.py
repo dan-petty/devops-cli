@@ -974,35 +974,127 @@ def test_patch_workflow_raises_cluster_job_error_on_api_failure(kube: FakeCluste
         ClusterJobs().patch_workflow("wf-1", deadline=3600)
 
 
-def test_list_workflows_sets_has_running_pod_only_for_running_pod_nodes(
+def _listed_workflows(kube: FakeCluster, **nodes: dict[str, Any]) -> dict[str, Any]:
+    """The Workflows of the API, one for each name with its `status.nodes`, as the listing gives
+    them."""
+    kube.custom_objects.objects[("argoproj.io", "v1alpha1", "workflows")] = [
+        {
+            "metadata": {"name": name, "namespace": "devops", "labels": {"a": "1"}},
+            "status": {"phase": "Running", "startedAt": NOW.isoformat(), "nodes": held},
+        }
+        for name, held in nodes.items()
+    ]
+    return {job.name: job for job in ClusterJobs().list_workflows({"a": "1"})}
+
+
+def test_list_workflows_sets_has_pod_for_any_pod_node(kube: FakeCluster) -> None:
+    """A Pod node in any phase, `Pending` included, marks a Workflow that has started, and
+    `pod_started` is the start of its newest Pod node (#10051)."""
+    later = NOW + timedelta(seconds=90)
+
+    listed = _listed_workflows(
+        kube,
+        pending={"n1": {"type": "Pod", "phase": "Pending", "startedAt": NOW.isoformat()}},
+        active={
+            "n1": {"type": "Pod", "phase": "Succeeded", "startedAt": NOW.isoformat()},
+            "n2": {"type": "Pod", "phase": "Running", "startedAt": later.isoformat()},
+        },
+        queued={},
+    )
+
+    assert {name: (job.has_pod, job.pod_started) for name, job in listed.items()} == {
+        "pending": (True, NOW),
+        "active": (True, later),
+        "queued": (False, None),
+    }
+
+
+def _set_nodes(ends: dict[str, str], exit_code: str) -> dict[str, Any]:
+    """The nodes of a Workflow whose template is a `containerSet` (#10284): one Pod node with the
+    exit code of `main`, and one Container node for each container with its phase."""
+    pod_node = {"type": "Pod", "id": "wf-1", "outputs": {"exitCode": exit_code}}
+    containers = {
+        f"wf-1-{name}": {
+            "type": "Container",
+            "name": f"wf-1.{name}",
+            "boundaryID": "wf-1",
+            "phase": phase,
+        }
+        for name, phase in ends.items()
+    }
+    return {"wf-1": pod_node, **containers}
+
+
+@pytest.mark.parametrize(
+    ("ends", "code", "expected"),
+    [
+        ({"prepare": "Succeeded", "agent": "Succeeded", "main": "Failed"}, "75", 75),
+        ({"prepare": "Succeeded", "agent": "Succeeded", "main": "Succeeded"}, "0", 0),
+        ({"prepare": "Succeeded", "agent": "Failed", "main": "Failed"}, "143", None),
+        ({"prepare": "Error", "agent": "Error", "main": "Error"}, "64", None),
+    ],
+    ids=["main-ran", "succeeded", "disrupted-in-agent", "prepare-killed"],
+)
+def test_a_container_set_main_that_never_ran_its_command_gives_no_exit_code(
+    kube: FakeCluster, ends: dict[str, str], code: str, expected: int | None
+) -> None:
+    """In a `containerSet`, `main` starts with the other containers and waits for them. When one
+    of them does not succeed, the exit code of `main` is that of the Argo executor, not of the
+    command: the Workflow has no exit code, as for a failed init container, so the Service still
+    reads a disruption as an eviction (#10284)."""
+    listed = _listed_workflows(kube, wf=_set_nodes(ends, code))
+
+    assert listed["wf"].exit_code == expected
+
+
+def _set_pod(**states: Any) -> Any:
+    """The pod of a stage `containerSet` (#10284). The kubelet lists the statuses of the
+    containers by name, not in the order of the spec."""
+    return pod(
+        "wf-1-stage",
+        namespace="devops",
+        init_containers=("init",),
+        containers=("wait", "prepare", "agent", "main"),
+        statuses=[status(name, state) for name, state in sorted(states.items())],
+    )
+
+
+@pytest.mark.parametrize(
+    ("states", "read"),
+    [
+        ((running(), running(), running()), "prepare"),
+        ((terminated(0), running(), running()), "agent"),
+        ((terminated(0), terminated(0), running()), "main"),
+        ((terminated(137, "OOMKilled"), terminated(64), terminated(64)), "prepare"),
+    ],
+    ids=["prepare-runs", "agent-runs", "publish-runs", "prepare-oom"],
+)
+def test_the_log_of_a_container_set_pod_follows_the_order_of_the_spec(
+    kube: FakeCluster, states: tuple[Any, Any, Any], read: str
+) -> None:
+    """The containers that wait for their turn run too, so the phase that runs is the first one
+    in the order of the spec that runs (#10284)."""
+    prepare, agent, main = states
+    kube.core.answers["list_namespaced_pod"] = [
+        _set_pod(prepare=prepare, agent=agent, main=main, wait=running())
+    ]
+    kube.core.answers["read_namespaced_pod_log"] = {
+        ("devops", "wf-1-stage", name): f"{name} line\n" for name in ("prepare", "agent", "main")
+    }
+
+    assert ClusterJobs().log_tail("wf-1", 40, workflow=True) == f"{read} line\n"
+
+
+def test_the_end_of_a_container_set_pod_is_the_first_container_that_failed_in_the_spec(
     kube: FakeCluster,
 ) -> None:
-    workflows = ("argoproj.io", "v1alpha1", "workflows")
-    kube.custom_objects.objects[workflows] = [
-        {
-            "metadata": {"name": "wf-queued", "namespace": "devops", "labels": {"a": "1"}},
-            "status": {
-                "phase": "Running",
-                "startedAt": NOW.isoformat(),
-                "nodes": {"n1": {"type": "Pod", "phase": "Pending"}},
-            },
-        },
-        {
-            "metadata": {"name": "wf-active", "namespace": "devops", "labels": {"a": "1"}},
-            "status": {
-                "phase": "Running",
-                "startedAt": NOW.isoformat(),
-                "nodes": {
-                    "n1": {"type": "Pod", "phase": "Succeeded"},
-                    "n2": {"type": "Pod", "phase": "Running"},
-                },
-            },
-        },
+    """An OOM kill of `prepare` keeps its class, though `agent` and `main` then fail on their
+    dependency and sort before it by name (#10284)."""
+    kube.core.answers["list_namespaced_pod"] = [
+        _set_pod(prepare=terminated(137, "OOMKilled"), agent=terminated(64), main=terminated(64))
     ]
 
-    listed = {wf.name: wf for wf in ClusterJobs().list_workflows({"a": "1"})}
-    assert listed["wf-queued"].has_running_pod is False
-    assert listed["wf-active"].has_running_pod is True
+    assert ClusterJobs().pod_end("wf-1", workflow=True) == PodEnd(137, "OOMKilled")
 
 
 def test_workflow_log_tail_and_pod_end_prefer_running_pod_over_finished_pod(

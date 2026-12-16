@@ -17,6 +17,24 @@ The manifests SHALL hold `WorkflowTemplate` `roadmap-stage` in namespace `devops
 
 ## ADDED Requirements
 
+### Requirement: The Service reads a containerSet stage pod in the order that its containers run
+The kubelet lists the statuses of app containers by name. The Service SHALL read the statuses of a pod in the order of its spec, so the log tail is that of the first container that runs, else of the first that failed, and the end of the pod is that of the first container that failed (`src/devops_cli/k8s/cluster_job_api.py`).
+
+#### Scenario: The log tail during prepare
+- **WHEN** `tests/k8s/test_k8s_cluster_job_api.py::test_the_log_of_a_container_set_pod_follows_the_order_of_the_spec` reads a pod whose containers `prepare`, `agent` and `main` all run
+- **THEN** the log tail is that of `prepare`
+
+#### Scenario: An OOM kill of prepare keeps its class
+- **WHEN** `test_the_end_of_a_container_set_pod_is_the_first_container_that_failed_in_the_spec` reads a pod in which `prepare` ended with `OOMKilled` and `agent` and `main` ended on their dependency
+- **THEN** the end of the pod is exit status 137 with reason `OOMKilled`
+
+### Requirement: A main container that never ran its command gives no exit code
+`ClusterJobs.list_workflows` SHALL give a Workflow no exit code when a `Container` node of its last pod, other than `main`, did not succeed. Argo then records an exit code of its executor for `main`, and the Service SHALL read that end as it reads a failed init container, such as `evicted` for a disruption.
+
+#### Scenario: A disruption during agent
+- **WHEN** `test_a_container_set_main_that_never_ran_its_command_gives_no_exit_code` lists a Workflow whose `agent` node failed and whose `main` pod exit code is 143
+- **THEN** the Workflow has no exit code, and the exit code of `main` stays when `prepare` and `agent` succeeded
+
 ### Requirement: Pending an agent after the release
 After the release (earliest start: the merge and the Argo CD sync of Application `devops`; latest start: 30 days after the merge), an agent MUST read Prometheus to verify that `KubePodNotReady` does not fire for a stage pod that runs for more than 15 minutes.
 

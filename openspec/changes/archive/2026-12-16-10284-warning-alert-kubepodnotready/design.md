@@ -94,6 +94,15 @@ No new test reads a manifest value to prove the new template: `argo lint`, `kube
 
 The stage pod is deleted on success by `podGC.strategy: OnWorkflowSuccess` (`k8s/devops/workflowtemplate-stage.yaml:84-85`), so the pod object cannot be read after the run. The Workflow object stays 86400 s after completion, and Prometheus keeps the series for 30d (`src/devops_cli/roadmap/project_review/catalog.yaml:41`). The post-release agent therefore reads the `ALERTS` series of `KubePodNotReady` for namespace `devops` and pods matching `devops-cli-stage-.*` from the time of the Argo CD sync, with `--step 60s`, using `devops prometheus query-range` (`--start` and `--step` confirmed by `--help`). The command prints `0 series, 0 total data points (step=60s)` when no alert series exists; any series is a failure of the proof. The earliest start is the merge and the Argo CD sync of Application `devops`; the latest start is 30 days after the merge, the retention of the series. If no stage pod has run for more than 15 minutes yet, the agent waits and runs the query again within that window.
 
+### D7: Keep the reading of the stage pod by the Service (added at build time)
+
+The first plan stated that the change builds no code under `src/`. A check of the source on 2026-12-16 showed that the `containerSet` shape breaks two reads of the Service, so the build changes `src/devops_cli/k8s/cluster_job_api.py`:
+
+- The kubelet lists `status.containerStatuses` by name (read live: spec `wait, main`, statuses `main, wait`). `log_tail` and `pod_end` read statuses in list order, so they read `agent`, which waits, while `prepare` works, and reported the dependency failure of `agent` (executor exit 64) in place of an OOM kill of `prepare`. The read now follows the order of the spec.
+- A SIGTERM to the pod also reaches the waiting `main`. The Argo v4.1.7 emissary then exits 143 (`cmd/argoexec/commands/emissary.go`, `waitForDependencyExitCode`), and a failed dependency gives 64. Argo records it as `outputs.exitCode`, so the checkout recovery classified a disruption as `failed` in place of the free `evicted`. `_main_exit_code` now gives no exit code when a `Container` node of the last pod other than `main` did not succeed.
+
+Argo starts all containers, and they share the executor volume `/var/run/argo`. A command of `agent` can write the exit file that `main` waits for, so `publish` can start while `agent` runs. `publish` reads each output one time into memory and treats it as data (ADR 0061), so this gives the agent no new input and no credential. The init containers of the old shape also mounted `/var/run/argo`. `docs/CLUSTER.md` records this.
+
 ## Rejected alternatives
 
 - **Exclude Workflow pods from `KubePodNotReady`.** Guideline T5 (`docs/guidelines/kubernetes.md:33`) sets the target that no pod stays `Pending` for more than 15 minutes; the exclusion hides a real `Pending` pod and leaves the target unmet. The alert rule stays unchanged.
