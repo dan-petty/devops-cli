@@ -18,9 +18,9 @@
 
 ## 3. Browser test of the report layout
 
-- [ ] 3.1 Add `tests/design/test_report_layout.py` with the marks `browser` and `live("google-chrome", "node")`. It checks the six rules of the issue in four views, and the body background in two themes. This group has no failing first test: no host here has Chrome, so the job `Browser` of CI is the proof.
+- [x] 3.1 Add `tests/design/test_report_layout.py` with the marks `browser` and `live("google-chrome", "node")`. It checks the six rules of the issue in four views, and the body background in two themes. This group has no failing first test: no host here has Chrome, so the job `Browser` of CI is the proof.
   - Verification: `$ uv run pytest -n 0 -q -m browser -rs tests/design/test_report_layout.py`
-- [ ] 3.2 Add `tests/design/test_report_layout.py` to the target `test-browser` of the `Makefile`.
+- [x] 3.2 Add `tests/design/test_report_layout.py` to the target `test-browser` of the `Makefile`.
   - Verification: `$ make -n test-browser | grep -F tests/design/test_report_layout.py`
 
 ## 4. Behavior: runner tool registry
@@ -32,9 +32,9 @@
 
 ## 5. No browser install, no workflow change
 
-- [ ] 5.1 Check that no workflow step and no make target installs a browser.
+- [x] 5.1 Check that no workflow step and no make target installs a browser.
   - Verification: `$ ! git grep -n -E 'playwright[[:space:]]+install|apt-get[[:space:]]+install' -- .github/workflows Makefile`
-- [ ] 5.2 Check that the pull request changes no workflow file.
+- [x] 5.2 Check that the pull request changes no workflow file.
   - Verification: `$ test -z "$(git diff --name-only origin/main...HEAD -- .github/workflows)"`
 
 ## 6. Documents
