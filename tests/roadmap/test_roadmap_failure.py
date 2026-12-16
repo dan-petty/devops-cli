@@ -387,6 +387,8 @@ TYPED_BY_SITE = {
     FailureClass.REFUSED_REPLY,
     # The refine round passes it for a proposal that fails a form check (#6327).
     FailureClass.FORM_CHECK,
+    # The publish phase of `infra-plan` sets it for an exit with no typed error (#10277).
+    FailureClass.INFRA_PLAN_PUBLISH,
     *(
         (getattr(FailureClass, "PLAN_UNREADABLE"),)
         if hasattr(FailureClass, "PLAN_UNREADABLE")

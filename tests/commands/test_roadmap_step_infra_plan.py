@@ -29,6 +29,7 @@ from tests.support.infra import (
     in_export,
     recorded_read,
 )
+from tests.support.roadmap_job_result import stderr_result_fields
 
 REPO = "example-org/infra"
 PLAYBOOK = "ansible/playbooks/03_k3s.yaml"
@@ -171,7 +172,7 @@ def test_the_three_phases_on_one_run_folder_give_the_comment_of_one_run(
     ], (one_run.output, prepared.output, collected.output, published.output)
     assert (
         [one_run.exit_code, prepared.exit_code, collected.exit_code, published.exit_code],
-        [prepared.output, collected.output, published.output],
+        [prepared.stdout, collected.stdout, published.stdout],
         _programs(prepare_calls),
         [git_words(call)[:1] for call in agent_calls if call.argv[:2] == ("git", "-C")],
         requests_after_agent == requests_before_agent,
@@ -342,3 +343,83 @@ def test_a_phase_below_the_access_level_does_nothing_and_exits_0(
     )
     assert "Agent access" in result.output or "agent access" in result.output
     assert not (tmp_path / "run").exists()
+
+
+def _line(result: str, success: str, failure: str) -> dict[str, str]:
+    """The fields of the result line of a publish of the pull request, by name."""
+    return {
+        "job": "infra_plan",
+        "repo": REPO,
+        "item": f"#{PULL}",
+        "result": result,
+        "success": success,
+        "class": failure,
+        "playbook": "site.yaml",
+    }
+
+
+def test_each_publish_writes_one_result_line_and_no_other_phase_writes_one(
+    lab: Lab, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """The publish phase writes one result line on stderr, and `prepare` and `agent` write none:
+    they post no comment (#10277)."""
+    _comment_routes(github_api)
+    work = str(tmp_path / "run")
+
+    prepared = lab(*_STEP, "--phase", "prepare", "--work", work)
+    collected = lab(*_STEP, "--phase", "agent", "--work", work)
+    published = lab(*_STEP, "--phase", "publish", "--work", work)
+
+    [line] = stderr_result_fields(published.stderr)
+    assert (
+        stderr_result_fields(prepared.stderr),
+        stderr_result_fields(collected.stderr),
+        {name: line[name] for name in _line("planned", "true", "none")},
+    ) == ([], [], _line("planned", "true", "none"))
+
+
+def test_a_publish_of_a_failed_plan_names_its_class(
+    lab: Lab, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A plan with the status `failed` exits 1 after the comment, and the result line names the
+    class, so the log of the publish container is never empty (#10277)."""
+    _comment_routes(github_api)
+    work = str(tmp_path / "run")
+    lab(*_STEP, "--phase", "prepare", "--work", work)
+    lab(*_STEP, "--phase", "agent", "--work", work)
+    output = tmp_path / "run" / "out" / "infra-plan.json"
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    payload["plan"]["status"] = "failed"
+    output.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = lab(*_STEP, "--phase", "publish", "--work", work)
+
+    [line] = stderr_result_fields(result.stderr)
+    assert result.exit_code == 1, result.output
+    assert {name: line[name] for name in _line("failed", "false", "infra_plan_publish")} == _line(
+        "failed", "false", "infra_plan_publish"
+    )
+
+
+def test_a_publish_that_an_error_stops_names_the_class_of_the_error(
+    lab: Lab, github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    """A typed error keeps its own class on the result line (#10277)."""
+    _comment_routes(github_api)
+    work = str(tmp_path / "run")
+    lab(*_STEP, "--phase", "prepare", "--work", work)
+    lab(*_STEP, "--phase", "agent", "--work", work)
+    output = tmp_path / "run" / "out" / "infra-plan.json"
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    payload["repo"] = "example/other"
+    output.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = lab(*_STEP, "--phase", "publish", "--work", work)
+
+    [line] = stderr_result_fields(result.stderr)
+    assert (result.exit_code, line["result"], line["success"], line["class"]) == (
+        1,
+        "failed",
+        "false",
+        "ci_infra",
+    )

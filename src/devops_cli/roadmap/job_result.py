@@ -105,6 +105,7 @@ class RoadmapJob(StrEnum):
     CODE_REVIEW = "code_review"
     GRADE_CHECK = "grade_check"
     INFRA_APPLY = "infra_apply"
+    INFRA_PLAN = "infra_plan"
     DOCS_AUDIT = "docs_audit"
     PAGES_HEALTH = "pages_health"
 
@@ -113,6 +114,13 @@ class InfraApplyResult(StrEnum):
     """Outcomes written on the `infra_apply` result line (#8500)."""
 
     APPLIED = "applied"
+    FAILED = "failed"
+
+
+class InfraPlanResult(StrEnum):
+    """Outcomes written on the `infra_plan` result line of each publish (#10277)."""
+
+    PLANNED = "planned"
     FAILED = "failed"
 
 
@@ -194,6 +202,7 @@ SUCCESS_RESULTS: Final[Mapping[RoadmapJob, frozenset[str]]] = MappingProxyType(
         RoadmapJob.CODE_REVIEW: frozenset({CodeReviewResult.COMPLETED.value}),
         RoadmapJob.GRADE_CHECK: frozenset({GradeCheckResult.CHECKED.value}),
         RoadmapJob.INFRA_APPLY: frozenset({InfraApplyResult.APPLIED.value}),
+        RoadmapJob.INFRA_PLAN: frozenset({InfraPlanResult.PLANNED.value}),
         RoadmapJob.DOCS_AUDIT: frozenset(
             {FindingStepResult.SYNCED.value, FindingStepResult.PLANNED.value}
         ),
@@ -820,6 +829,15 @@ JOB_RESULTS: Final[tuple[JobResultContract, ...]] = (
         counts_and_names="`hosts`, `changed`, `retries`, `seconds`, `playbook`",
     ),
     JobResultContract(
+        job=RoadmapJob.INFRA_PLAN,
+        source=(
+            "Each run of `devops roadmap step infra-plan` that posts the plan comment, or the "
+            "`publish` phase of its runner Job (#9286)."
+        ),
+        results="`planned`, `failed`",
+        counts_and_names="`playbook`",
+    ),
+    JobResultContract(
         job=RoadmapJob.DOCS_AUDIT,
         source=(
             "Each repository run of `devops roadmap step docs-audit`, or the `publish` phase of "
@@ -912,6 +930,7 @@ __all__ = [
     "FindingStepResult",
     "GradeCheckResult",
     "InfraApplyResult",
+    "InfraPlanResult",
     "JevResult",
     "JobResultContract",
     "RoadmapJob",

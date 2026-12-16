@@ -40,6 +40,17 @@ uv --directory /tmp/probe sync --locked --offline
 uv --directory /tmp/probe run --frozen --offline python -c 'import sys; assert sys.version_info[:2] == (3, 15), sys.version'
 SMOKE
 
+# A runner Job runs as UID 10001 (k8s/devops/cronjob-runner.yaml), and OpenSSH refuses a UID with
+# no passwd entry, so no playbook of `infra-plan` or `infra-apply` can reach a host (#10277).
+# The check runs `ssh -G`, which reads its configuration and opens no connection.
+USER 10001:10001
+# hadolint ignore=DL3001
+RUN <<SMOKE
+set -eu
+python -c 'import pwd; assert pwd.getpwuid(10001).pw_dir == "/home/devops"'
+ssh -G localhost > /dev/null
+SMOKE
+
 FROM ${MCP_SERVER_IMAGE} AS mcp-server-smoke
 RUN <<SMOKE
 set -eu

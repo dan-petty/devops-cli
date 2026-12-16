@@ -41,49 +41,96 @@ def infra_plan_cmd(
     ] = False,
 ) -> None:
     """Plan an open infra pull request and post or update its marked comment (#5129)."""
-    from devops_cli.roadmap.steps.infra_plan import run_infra_plan
-
-    if phase is None:
-        code = run_infra_plan(repo, pull, head, playbook=playbook, dry_run=dry_run or is_dry_run())
-        if code != 0:
-            raise typer.Exit(code)
-        return
-
-    if dry_run or is_dry_run():
+    dry = dry_run or is_dry_run()
+    if phase is not None and dry:
         from devops_cli.roadmap.request_plan import render_dry_run
         from devops_cli.roadmap.steps.infra_phase_dry_run import dry_run_phase_requests
 
         render_dry_run("infra-plan", repo, dry_run_phase_requests(repo, pull, phase, work=work))
         return
+    if phase is not None and work is None:
+        print_error(MESSAGES.roadmap.infra_plan_phase_needs_work)
+        raise typer.Exit(1)
+
+    from devops_cli.roadmap.job_result import job_lines_to_stderr
 
     try:
-        code = _run_phase(repo, pull, head, playbook, phase, work)
+        with job_lines_to_stderr():
+            code = _run_with_result_line(repo, pull, head, playbook, phase, work, dry)
     except DevOpsCLIError as exc:
+        if phase is None:
+            raise
         print_error(f"Could not plan the infra repo: {exc}", safe=True)
         raise typer.Exit(1) from exc
-    if code != 0:
+    if code:
         raise typer.Exit(code)
 
 
-def _run_phase(
-    repo: str, pull: int, head: str, playbook: str, phase: StagePhase, work: Path | None
-) -> int:
-    """The phase of the step that `--phase` names, on the run folder `--work`."""
+def _run_with_result_line(
+    repo: str,
+    pull: int,
+    head: str,
+    playbook: str,
+    phase: StagePhase | None,
+    work: Path | None,
+    dry_run: bool,
+) -> int | None:
+    """`_run`, with the one result line of a publish (#10277): `planned` when it exits 0, and
+    `failed` with a class when it exits non-zero or an error stops the run or a phase. A run that
+    posts no comment writes no line when it ends."""
+    from devops_cli.roadmap.failure import FailureClass, failure_class_of
+    from devops_cli.roadmap.job_result import InfraPlanResult, RoadmapJob, log_job_result
+
+    def write(result: InfraPlanResult, failure: FailureClass | None) -> None:
+        log_job_result(
+            RoadmapJob.INFRA_PLAN,
+            repo,
+            pull,
+            result.value,
+            names={"playbook": playbook},
+            failure=failure,
+        )
+
+    try:
+        code = _run(repo, pull, head, playbook, phase, work, dry_run)
+    except Exception as exc:
+        typed = failure_class_of(exc) if isinstance(exc, DevOpsCLIError) else None
+        write(InfraPlanResult.FAILED, typed or FailureClass.INFRA_PLAN_PUBLISH)
+        raise
+    if code == 0:
+        write(InfraPlanResult.PLANNED, None)
+    elif code is not None:
+        write(InfraPlanResult.FAILED, FailureClass.INFRA_PLAN_PUBLISH)
+    return code
+
+
+def _run(
+    repo: str,
+    pull: int,
+    head: str,
+    playbook: str,
+    phase: StagePhase | None,
+    work: Path | None,
+    dry_run: bool,
+) -> int | None:
+    """The run, or the phase of it that `--phase` names on the run folder `work`: the exit code of
+    a run that posts the comment, and None for one that posts none."""
     from devops_cli.roadmap.phases.files import RunFolders
     from devops_cli.roadmap.steps import infra_plan
-
-    if work is None:
-        print_error(MESSAGES.roadmap.infra_plan_phase_needs_work)
-        raise typer.Exit(1)
     from devops_cli.roadmap.steps.infra_phase_dry_run import phase_access_allows
 
-    # Below the access level, no phase does work and the Job exits 0, as the one-run form does.
+    if phase is None and dry_run:
+        infra_plan.run_infra_plan(repo, pull, head, playbook=playbook, dry_run=True)
+        return None
+    # Below the access level, nothing does work and the Job exits 0.
     if not phase_access_allows(repo, "infra-plan"):
-        return 0
+        return None
+    if phase is None or work is None:
+        return infra_plan.run_infra_plan(repo, pull, head, playbook=playbook)
     folders = RunFolders(work)
     if phase is StagePhase.PREPARE:
         infra_plan.prepare_infra_plan(repo, head, folders)
-        return 0
+        return None
     if phase is StagePhase.AGENT:
         from devops_cli.core import process_hardening
         from devops_cli.roadmap.phases.guard import require_agent_runner
@@ -94,7 +141,7 @@ def _run_phase(
         process_hardening.deny_environment_reads()
         require_agent_runner()
         infra_plan.collect_infra_plan(repo, folders, playbook=playbook)
-        return 0
+        return None
     return infra_plan.publish_infra_plan(repo, pull, head, folders)
 
 

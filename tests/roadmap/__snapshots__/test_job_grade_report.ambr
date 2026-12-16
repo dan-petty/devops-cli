@@ -19,6 +19,7 @@
   code_review   -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
   grade_check   -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
   infra_apply   -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
+  infra_plan    -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
   docs_audit    -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
   pages_health  -              0   0   -     -             too few  -      -      -       -           -      0/0       0/0
   
