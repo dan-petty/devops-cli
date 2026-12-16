@@ -3,12 +3,16 @@
 ## ADDED Requirements
 
 ### Requirement: The pods of an ended implement Workflow are deleted after a delay
-WorkflowTemplate `roadmap-implement` SHALL set `podGC.strategy` to `OnWorkflowCompletion` and `podGC.deleteDelayDuration` to `10m`, so that the pods of a Workflow in any end phase, a `Failed` Workflow included, are deleted 10 minutes after the end. A pod of a Failed Workflow that never started a container SHALL NOT keep the alert `KubeContainerWaiting` firing after that delay.
+WorkflowTemplate `roadmap-implement` SHALL set `podGC.strategy` to `OnWorkflowCompletion` and `podGC.deleteDelayDuration` to `30m`, so that the pods of a Workflow in any end phase, a `Failed` Workflow included, are deleted 30 minutes after the end. The delay SHALL stay above the worst reader gap of 902 s: the report of the `implement` row (571 s) plus the read of the `recover` row (331 s).
+
+#### Scenario: Manifest holds the strategy and the delay
+- **WHEN** the command `uv run devops kustomize build k8s/devops 2>/dev/null | yq -e 'select(.kind == "WorkflowTemplate" and .metadata.name == "roadmap-implement" and .spec.podGC.strategy == "OnWorkflowCompletion" and .spec.podGC.deleteDelayDuration == "30m") | .metadata.name'` runs on this checkout
+- **THEN** it prints `roadmap-implement` and exits 0, and on a checkout with `podGC.strategy: OnWorkflowSuccess` it prints `Error: no matches found` and exits 1
 
 #### Scenario: Manifest accepted by the validators
 - **WHEN** `uv run pre-commit run argo-lint --all-files --hook-stage manual` and `uv run pre-commit run kubeconform --all-files --hook-stage manual` run
 - **THEN** both checks pass for `k8s/devops/workflowtemplate-roadmap-implement.yaml` with the `podGC` fields above
 
 #### Scenario: A Failed Workflow leaves no pod
-- **WHEN** the command `kubectl -n devops get pods -l app.kubernetes.io/component=roadmap-implement --field-selector=status.phase=Failed --no-headers` runs on the live cluster 15 minutes or more after a managed implement Workflow ended `Failed`
-- **THEN** it prints no pod of that Workflow, and the query `ALERTS{alertname="KubeContainerWaiting",namespace="devops"}` has no series for it
+- **WHEN** the live check of the Workflow follow-up runs on a managed implement Workflow that was made after the Argo CD sync of the `podGC` change and ended `Failed` 35 minutes or more ago
+- **THEN** the command `kubectl -n devops get pods -l workflows.argoproj.io/workflow=<name> --no-headers` prints no pod, and the query `ALERTS{alertname="KubeContainerWaiting",namespace="devops"}` has no series for it
