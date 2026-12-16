@@ -253,6 +253,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
 | [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |
-| [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | proposed | 2026-12-16 | supersedes 0009, 0017 |
+| [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | accepted | 2026-12-16 | supersedes 0009, 0017 |
 
 <!-- ADR_INDEX_END -->

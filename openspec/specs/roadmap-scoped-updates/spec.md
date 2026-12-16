@@ -5,17 +5,6 @@ The update that a subscribed webhook event of the roadmap runs at once, scoped t
 
 ## Requirements
 
-### Requirement: An issues delivery runs intake of its one issue
-`run_scoped_update` SHALL run intake of the one issue that a delivery of the `issues` event with the action `opened`, `edited` or `reopened` names, on the `intake` lane, with intake's own decision code. It SHALL decide and write nothing for another issue.
-
-#### Scenario: A delivery about one of three candidates
-- **WHEN** a delivery of `issues` with the action `opened`, `edited` or `reopened` names candidate 2 of three candidates
-- **THEN** the model judges candidate 2 alone, and only candidate 2 gets labels
-
-#### Scenario: An edit of an issue that is already an Item
-- **WHEN** a delivery of `issues` `edited` names an issue that holds a `priority/*` label, and no other candidate is open
-- **THEN** the model judges nothing, the store records no write, and no intake record is written
-
 ### Requirement: An event with no scoped update stays a hint
 `run_scoped_update` SHALL return None for an event or an action that has no row in `SCOPED_UPDATES`, and SHALL do nothing.
 
@@ -28,38 +17,38 @@ The update that a subscribed webhook event of the roadmap runs at once, scoped t
 - **THEN** `run_scoped_update` returns None and the store records no write
 
 ### Requirement: A scoped update writes no last success
-A scoped update SHALL write no job's last success to `schedule.json`.
+A scoped update, and a scoped intake pass of a `roadmap-intake` unit, SHALL write no job's last success to `schedule.json`.
 
 #### Scenario: Scoped intake after an earlier intake round
-- **WHEN** intake's last success is half an hour old and a delivery of `issues` `opened` runs its scoped update
+- **WHEN** intake's last success is half an hour old and `run_intake_step` runs with `item_number` for one issue
 - **THEN** `schedule.json` holds the same last success for intake as before
 
 ### Requirement: The reconciling poll decides a lost delivery and not a handled one
-After a scoped intake, the next poll SHALL run intake when another fresh candidate is open, also before intake's hourly interval. That intake SHALL decide the other candidate and SHALL not decide the issue of the scoped update again.
+After a scoped intake pass, the next poll SHALL run intake when another fresh candidate is open, also before intake's hourly interval. That intake SHALL decide the other candidate and SHALL not decide the issue of the scoped pass again.
 
 #### Scenario: One delivered and one lost event
-- **WHEN** the delivery of candidate 2 runs its scoped update, the delivery of candidate 1 (`opened` or `reopened`) is lost, and a poll comes five minutes later, before intake's interval
-- **THEN** the poll runs intake, the model judges candidate 1, and the model judged candidate 2 only once, in the scoped update
+- **WHEN** the scoped intake pass of candidate 2 ran, the delivery of candidate 1 (`opened` or `reopened`) is lost, and a poll comes five minutes later, before intake's interval
+- **THEN** the poll runs intake, the model judges candidate 1, and the model judged candidate 2 only once, in the scoped pass
 
 ### Requirement: A scoped update keeps the record that a capped round left
-Scoped intake SHALL add the issue that it decided to the intake record, SHALL keep every other entry, and SHALL keep intake due when the record was due.
+A scoped intake pass SHALL add the issue that it decided to the intake record, SHALL keep every other entry, and SHALL keep intake due when the record was due.
 
 #### Scenario: A scoped update after a capped round
-- **WHEN** a round decides five of seven candidates and leaves a fresh one, and a delivery of candidate 6 runs its scoped update
+- **WHEN** a round decides five of seven candidates and leaves a fresh one, and a scoped intake pass runs for candidate 6
 - **THEN** the record holds the entries of candidates 1 to 6 and stays due, and the next poll decides candidate 7 alone
 
 ### Requirement: The requests of a scoped update name its job row
-`run_scoped_update` SHALL run the runner of a scoped update in the request scope of the update's job. Each model request and GitHub request of the update SHALL carry that job as its `row` label, the same row as the job counter of the update.
+`run_scoped_update` SHALL run the runner of a scoped update in the request scope of the update's job, and `run_intake_step` SHALL run in the request scope of the row `intake`. Each model request and GitHub request of the update or of the pass SHALL carry that job as its `row` label, the same row as the job counter.
 
 #### Scenario: A scoped intake sends a model request
-- **WHEN** a delivery of `issues` `opened` runs its scoped intake, and the model answers through `LLMClient`
+- **WHEN** `run_intake_step` runs a scoped pass for issue 1, and the model answers through `LLMClient`
 - **THEN** the points of `devops_cli_ai_requests_total`, `devops_cli_ai_tokens_total` and `devops_cli_ai_spend_usd_total` carry `row` `intake`, and none carries `other`
 
 ### Requirement: A new issue makes intake due at the next poll
-The poll SHALL run intake when the repository has an issue newer than the newest issue that the intake record keeps, also before intake's interval. An intake round SHALL keep the newest issue as the round starts. A scoped update SHALL keep it as it was. A newer pull request SHALL not make intake due.
+The poll SHALL run intake when the repository has an issue newer than the newest issue that the intake record keeps, also before intake's interval. An intake round SHALL keep the newest issue as the round starts. A scoped pass SHALL keep it as it was. A record with no newest issue SHALL make intake due only for a row that never succeeded, and only when the repository has an issue. A newer pull request SHALL not make intake due.
 
 #### Scenario: The delivery of a new issue is lost
-- **WHEN** intake decided candidate 1, candidate 2 opens, no scoped update runs for it, and a poll comes five minutes later
+- **WHEN** intake decided candidate 1, candidate 2 opens, no scoped pass runs for it, and a poll comes five minutes later
 - **THEN** the poll runs intake and the model judges candidate 2
 
 #### Scenario: A new pull request
@@ -67,49 +56,12 @@ The poll SHALL run intake when the repository has an issue newer than the newest
 - **THEN** the next poll runs no intake
 
 #### Scenario: The scoped update decided the new issue
-- **WHEN** the scoped update of new candidate 2 decided it, and a poll comes four minutes later
+- **WHEN** the scoped pass of new candidate 2 decided it, and a poll comes four minutes later
 - **THEN** the poll runs intake, the model judges nothing in that round, and the poll after it runs no intake
 
-### Requirement: The Service runs a subscribed event's scoped update on the lane of its table row
-The roadmap consumer SHALL run each subscribed event that `scoped_update_of` matches on the lane of its row (`lane_of_row`), when the delivery names an issue, pull request, or release, without queueing unscoped full rounds (`lane=None`). Other non-scoped events wake only lanes whose `batch_keys` declare them (or all configured lanes individually for removed-issue deliveries).
-
-#### Scenario: A subscribed issues delivery runs on the intake lane
-- **WHEN** a signed delivery of `issues` `opened`, `edited` or `reopened` with an issue number arrives, and the Service runs the default lanes
-- **THEN** the Service runs the scoped update on the worker of the lane `intake`, and queues no full round on another lane
-
-#### Scenario: A subscribed pull request delivery runs on a no-model row lane
-- **WHEN** a signed delivery of `pull_request` `synchronize` names pull request 42, and the Service runs the default lanes
-- **THEN** the Service runs the scoped watch round on the worker of the lane `status`, and queues no full round on another lane
-
-#### Scenario: An unscopeable event keeps a whole-round hint
-- **WHEN** a signed delivery of `issues` with an action that is not in `SCOPED_UPDATES`, or a delivery that names no issue number, no pull request number and carries no release, arrives
-- **THEN** the Service enqueues triggers only on lanes whose `batch_keys` declare that key (or no lane when unrouted) with explicit lane names
-
-### Requirement: An edit of an Item wakes the other lanes
-After the scoped update of an `issues` `edited` delivery, the Service SHALL enqueue `("webhook", "issues", "edited")` with the issue subject on the lanes filtered by `lanes_to_wake` (`retitle`, `refine`, and any lane sharing them when grouped), and no other lane.
-
-#### Scenario: An edit of an issue that holds a priority label
-- **WHEN** a signed `issues` `edited` delivery names an open issue with the label `priority/p2-medium`, and the scoped intake writes nothing
-- **THEN** the lanes of `refine` and `retitle` run a round in which their row is due, and neither `intake` nor `metrics` receives a trigger
-
-#### Scenario: An edit when intake shares its lane
-- **WHEN** `service.lanes` is `{model: [intake, refine]}`, and a signed `issues` `edited` delivery names an open issue
-- **THEN** the scoped update runs on `model`, and then `model` and `retitle` get the trigger with the issue subject while unrelated lanes stay idle
-
-### Requirement: An urgent placement wakes the alternatives lane after the settle time
-After a scoped update that places a P0 or a P1 item, the Service SHALL enqueue the internal key `("internal", "roadmap", "urgent_placed")` with the issue subject, 600 seconds later, on the lanes whose rows declare it (the lane of `alternatives`, and any lane grouped with it), and on no other lane. It SHALL enqueue no key of the delivery for the placement. The Service SHALL cancel a timer that did not end when it stops.
-
-#### Scenario: An opened issue that intake places as a P0 item
-- **WHEN** a signed `issues` `opened` delivery names an issue that the scoped intake places as a P0 or a P1 item
-- **THEN** the Service holds a timer of 600 seconds, and when it ends the lane of `alternatives` gets the key `("internal", "roadmap", "urgent_placed")` with the issue as its subject, and no other lane receives a trigger
-
-#### Scenario: A placement of another priority
-- **WHEN** a signed `issues` `opened` delivery names an issue that the scoped intake places as a P2 item
-- **THEN** the Service starts no timer and no lane receives a trigger
-
-#### Scenario: The stop of the Service
-- **WHEN** the Service stops while a timer of a placement did not end
-- **THEN** the timer is cancelled and no trigger is enqueued
+#### Scenario: A repository that had only scoped passes
+- **WHEN** the intake record has no newest issue, the intake row never succeeded, and the repository has an issue
+- **THEN** the intake row is due, and it is not due when the row succeeded before or when the repository has no issue
 
 ### Requirement: A webhook key makes only the rows that declare it due
 A row SHALL be due by a key only when its `batch_keys` hold that key. `refine` SHALL declare `edited`, `labeled` and `unlabeled`, `retitle` SHALL declare `edited`, and `stage` and `implement` SHALL declare `labeled`, `unlabeled`, `closed` and the `pull_request` key `closed`. `alternatives` SHALL declare no webhook key. `alternatives` SHALL declare the internal key `urgent_placed` and `refine` the internal key `urgent_checked`, which no delivery carries.
@@ -199,3 +151,33 @@ In a round where the rows `intake` and `refine` run together, `refine` SHALL be 
 #### Scenario: A P2 placement in the round
 - **WHEN** intake places a P2 item in a round and every row is fresh by its interval
 - **THEN** `refine` is not due in that round
+
+### Requirement: A subscribed event runs its scoped update on the lane of its row, and an issues delivery creates the intake unit
+The roadmap consumer SHALL create the `roadmap-intake` Workflow of an `issues` `opened`, `edited` or `reopened` delivery that names an issue, queue no round on any lane for it, and keep no lane named `intake`. It SHALL run each other event that `scoped_update_of` matches on `lane_of_row` without queueing unscoped full rounds (`lane=None`). Non-scoped events SHALL wake only lanes whose `batch_keys` declare them. The row `intake` SHALL run in the lane of `retitle`.
+
+#### Scenario: A subscribed issues delivery creates the intake unit
+- **WHEN** a signed delivery of `issues` `opened`, `edited` or `reopened` with an issue number arrives, and no hold is active
+- **THEN** the Service creates one `roadmap-intake` Workflow for that issue, queues no round on any lane, and holds no lane `intake`
+
+#### Scenario: A subscribed pull request delivery runs on a no-model row lane
+- **WHEN** a signed delivery of `pull_request` `synchronize` names pull request 42, and the Service runs the default lanes
+- **THEN** the Service runs the scoped watch round on the worker of the lane `watch`, and queues no full round on another lane
+
+#### Scenario: An unscopeable event keeps a whole-round hint
+- **WHEN** a signed delivery of `issues` with an action that is not `opened`, `edited` or `reopened`, or a delivery that names no issue number, no pull request number and carries no release, arrives
+- **THEN** the Service enqueues triggers only on lanes whose `batch_keys` declare that key (or no lane when unrouted) with explicit lane names
+
+### Requirement: A reported urgent placement wakes the alternatives lane after the settle time
+After a scoped update whose outcome counts a placed P0 or P1 item, the Service SHALL enqueue the internal key `("internal", "roadmap", "urgent_placed")` with the issue subject, 600 seconds later, on the lanes whose rows declare it, and on no other lane. It SHALL enqueue no key of the delivery for the placement, and SHALL cancel a timer that did not end when it stops. A `roadmap-intake` unit reports no placement, so the alternatives row takes a new urgent item at its own interval.
+
+#### Scenario: A scoped update that reports an urgent placement
+- **WHEN** the scoped update of a signed delivery returns an outcome that counts a placed P0 or P1 item
+- **THEN** the Service holds a timer of 600 seconds, and when it ends the lane of `alternatives` gets the key `("internal", "roadmap", "urgent_placed")` with the issue as its subject, and no other lane receives a trigger
+
+#### Scenario: An outcome that reports no urgent placement
+- **WHEN** the scoped update of a signed delivery returns an outcome that counts no urgent placement
+- **THEN** the Service starts no timer and no lane receives a trigger
+
+#### Scenario: The stop of the Service
+- **WHEN** the Service stops while a timer of a placement did not end
+- **THEN** the timer is cancelled and no trigger is enqueued

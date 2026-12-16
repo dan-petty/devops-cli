@@ -91,15 +91,15 @@ The file store SHALL refuse a repository name that holds a `..` segment.
 - **THEN** The store raises `SecurityError`
 
 ### Requirement: The Service reads through the snapshot
-The rounds of the lane that holds `intake` and the scoped intake of each delivery SHALL read every issue through the snapshot file `listing` of the state directory. Each other lane SHALL read through its own file `listing-<lane>`. Each file SHALL sit under the shared tier of `valkey-devops`, and a load SHALL give the fit copy with the newer watermark of the two.
+The rounds of the lane that holds `intake` SHALL read every issue through the snapshot file `listing` of the state directory. Each other lane SHALL read through its own file `listing-<lane>`. Each file SHALL sit under the shared tier of `valkey-devops`, and a load SHALL give the fit copy with the newer watermark of the two. A scoped intake pass reads through the store that it is given, so a store with a snapshot keeps its watermark.
 
 #### Scenario: A scoped intake with a kept snapshot
-- **WHEN** The Service keeps a snapshot of 250 items, and a delivery says that issue 251 opened
-- **THEN** The scoped intake sends one listing request, with `since=<watermark>`, and places issue 251
+- **WHEN** a store keeps a snapshot of 250 items, and `run_intake_step` runs with `item_number` 251
+- **THEN** the pass sends one listing request, with `since=<watermark>`, and places issue 251
 
 #### Scenario: The store of each lane
-- **WHEN** The lanes `metrics`, `intake` and `refine` each open their store for a poll, and the process holds no snapshot of the repository
-- **THEN** The store of `metrics` loads the snapshot in `listing-metrics`, the store of `intake` the snapshot in `listing`, and the store of `refine` the snapshot in `listing-refine`, each under the shared tier
+- **WHEN** The lanes `metrics`, `retitle` and `refine` each open their store for a poll, and the process holds no snapshot of the repository
+- **THEN** The store of `metrics` loads the snapshot in `listing-metrics`, the store of `retitle`, the lane that holds `intake`, the snapshot in `listing`, and the store of `refine` the snapshot in `listing-refine`, each under the shared tier
 
 #### Scenario: A status round with a kept snapshot
 - **WHEN** The lane `status` ran one round, and a second round is due

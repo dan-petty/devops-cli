@@ -1,10 +1,11 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-16
 decision-makers: [owner]
 issue: 4567
 tracker: 5233
 supersedes: ["0009", "0017"]
+body-hash: ec9b4c4cf252aea8ef329e4f99d5561bb72543361dad66acde6859491c12eef6
 ---
 
 # The router creates roadmap units from GitHub deliveries
@@ -63,3 +64,5 @@ Chosen option: "One router with a route for each provider, which creates the uni
 ## Status History
 
 2026-12-16: Supersedes ADR 0009 and ADR 0017 (#4567).
+
+2026-12-16: Living detail moved to openspec/changes/archive/2026-12-16-4567-roadmap-intake-pods/ (#4567).
