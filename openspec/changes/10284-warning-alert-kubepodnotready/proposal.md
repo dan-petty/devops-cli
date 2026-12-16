@@ -34,7 +34,7 @@ None.
 
 ## Impact
 
-- Runtime: a stage pod stays `Running` while `prepare`, `agent` and `main` work. The pod request becomes the sum of the three containers: 750m CPU and 22Gi memory; the pod limit becomes 3 CPU and 25Gi. Before, the scheduler reserved at most 21Gi for the largest init container. The `agent` 21Gi request and limit stay.
+- Runtime: a stage pod stays `Running` while `prepare`, `agent` and `main` work. The pod request becomes the sum of the three container requests, and the pod limit the sum of the three limits (22Gi and 25Gi of memory; recompute the CPU sums from the manifest after plan #10286 merges). Before, the scheduler reserved at most 21Gi for the largest init container. The `agent` 21Gi request and limit stay.
 - Files: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/kustomizeconfig.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job.py`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.md`.
 - Rollback: revert the commit. Application `devops` returns to the init container template and the alert behavior before the change.
 - No new command, flag, config key or data migration. The stage pod is still deleted on success by `podGC.strategy: OnWorkflowSuccess`, and the Workflow object still stays 86400 s.

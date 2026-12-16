@@ -108,7 +108,7 @@ The stage pod is deleted on success by `podGC.strategy: OnWorkflowSuccess` (`k8s
 
 ## Risks and Trade-offs
 
-- The pod request grows from a 21Gi maximum init container request to 22Gi (750m CPU), and the pod limit from 21Gi to 25Gi (3 CPU). Node capacity is not in this checkout. If no node can place 22Gi, the stage pod stays `Pending` and the alert fires again; the post-release live proof catches that, and the `agent` memory row of the stage size table is the knob.
+- The pod request grows from a 21Gi maximum init container request to 22Gi, and the pod limit from 21Gi to 25Gi. The CPU sums follow the manifest. Node capacity is not in this checkout. If no node can place 22Gi, the stage pod stays `Pending` and the alert fires again; the post-release live proof catches that, and the `agent` memory row of the stage size table is the knob.
 - The `containerSet` template keeps the template-level `retryStrategy`. Argo v4.1.7 treats every container as a main container for pod termination (`pkg/apis/workflow/v1alpha1/workflow_types.go:3540-3552`, `workflow/controller/operator.go:1792-1808`): a non-zero exit of `prepare` or `agent` fails the pod. The stage commands record a non-success end in the state file and exit 0, and only `main` exits 75 or 1 (`docs/CLUSTER.md:108`), so the normal path is unchanged. A retry creates a new pod and reruns the phases, as the init container template did.
 - The alert can still fire for a stage pod that stays `Pending` for another reason (unschedulable, image pull, node loss), and for an `Unknown` or `Failed` pod. That is the alert working; the live proof covers the new container shape.
 - The post-release read depends on Prometheus retention (30d) and on a stage unit running for more than 15 minutes inside that window.
