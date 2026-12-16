@@ -7,14 +7,14 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/refine/refine.py`, `src/devops_cl
 `src/devops_cli/roadmap/refine/refine_job.py`, `src/devops_cli/commands/roadmap_jobs.py`,
 `src/devops_cli/lang/en/help.py`, `tests/roadmap/refine/test_roadmap_refine_job_item.py`.
 
-- [ ] 1.1 Add the failing tests to `tests/roadmap/refine/test_roadmap_refine_job_item.py`. They assert that
+- [x] 1.1 Add the failing tests to `tests/roadmap/refine/test_roadmap_refine_job_item.py`. They assert that
   `--job-item 42` takes item 42 and not item 43 when the rules take both, that it makes no model call for an item
   that the rules make wait and exits 0, that it excludes `--item`, that a typed stop exits 1 and a Valkey that does
   not answer exits 75, that the token request holds the permissions of `ServiceRow.REFINE`, that a body that changed
   between the read and the write stops the write, and that one `job=refine` result line holds `tokens` and
   `cost_usd_micros`.
   Verification: `$ uv run pytest -n 2 tests/roadmap/refine/test_roadmap_refine_job_item.py`
-- [ ] 1.2 Move the read of the tree and the selection of `plan_refine` into `select_refine_round`, add the
+- [x] 1.2 Move the read of the tree and the selection of `plan_refine` into `select_refine_round`, add the
   argument `job_item` to `_select_round`, `plan_refine` and `select_refine_round`, and add `run_refine_job`
   (`src/devops_cli/roadmap/refine/refine_job.py`), which holds the body of the old row runner. Add `--job-item` to
   `devops roadmap refine` with its help text, a blobless clone when no `--source` is given, the token scope of
