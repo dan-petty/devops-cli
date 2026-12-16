@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.2](https://github.com/dan-petty/devops-cli/compare/v0.371.1...v0.371.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **roadmap:** log the reference links of each alternatives pod ([#10272](https://github.com/dan-petty/devops-cli/issues/10272)) ([191d488](https://github.com/dan-petty/devops-cli/commit/191d488448d5896b39c3db78b5f90f4ac6f8b43b))
+
 ## [0.371.1](https://github.com/dan-petty/devops-cli/compare/v0.371.0...v0.371.1) (2026-12-16)
 
 
