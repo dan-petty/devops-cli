@@ -24,7 +24,6 @@ from devops_cli.exceptions.roadmap import RoadmapItemChangedError
 from devops_cli.roadmap import failure as failure_module
 from devops_cli.roadmap.intake import intake as intake_module
 from devops_cli.roadmap.intake.intake import IntakeRecord, plan_intake
-from devops_cli.roadmap.run import run_scoped_update
 from devops_cli.roadmap.state_stores import read_intake_record
 from devops_cli.roadmap.stores.store import CloseReason
 from tests.support.fakes.roadmap_store import InMemoryRoadmapStore
@@ -35,7 +34,6 @@ from tests.support.roadmap_run import (
     IntakeModel,
     make_candidates,
     run_intake_adapter,
-    webhook_delivery,
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -156,33 +154,30 @@ def test_a_candidate_that_waits_is_neither_fresh_nor_a_reason_to_poll(tmp_path: 
     assert (record.pending, list(record.failed)) == (False, [FAILED])
 
 
-def test_the_webhook_update_records_a_failure_and_honors_the_wait(tmp_path: Path) -> None:
-    """A scoped update of one issue records a failed placement as the poll does, and a later
-    delivery for the same issue inside the wait decides nothing."""
+def test_the_scoped_pass_records_a_failure_and_honors_the_wait(tmp_path: Path) -> None:
+    """A scoped pass of one issue, as the `roadmap-intake` unit runs it, records a failed
+    placement as the poll does, and a later pass for the same issue inside the wait decides
+    nothing (#4567)."""
     store, _, titles = make_candidates(3)
     model = CountingModel()
     store.fail_write(write="label_issue", item=FAILED, error=_refused())
 
-    with pytest.raises(RoadmapIntakeError, match=f"#{FAILED} \\(GitHubOperationError"):
-        run_scoped_update(
-            webhook_delivery("opened", FAILED), store, data_dir=tmp_path, now=NOW, model=model
+    def scoped_pass(at: datetime) -> None:
+        run_intake_adapter(
+            store,
+            repo=REPO,
+            repo_dir=tmp_path / REPO_DIR,
+            now=at,
+            model=model,
+            item_number=FAILED,
         )
+
+    with pytest.raises(RoadmapIntakeError, match=f"#{FAILED} \\(GitHubOperationError"):
+        scoped_pass(NOW)
     asked = len(model.asked)
     recorded = read_intake_record(tmp_path / REPO_DIR / CONST_ROADMAP_INTAKE_RECORD_FILENAME)
-    run_scoped_update(
-        webhook_delivery("edited", FAILED),
-        store,
-        data_dir=tmp_path,
-        now=NOW + 30 * MINUTE,
-        model=model,
-    )
-    run_scoped_update(
-        webhook_delivery("edited", FAILED),
-        store,
-        data_dir=tmp_path,
-        now=NOW + 2 * HOUR,
-        model=model,
-    )
+    scoped_pass(NOW + 30 * MINUTE)
+    scoped_pass(NOW + 2 * HOUR)
 
     assert (recorded.failed[FAILED].count, model.asked[asked:], store.item(FAILED) is not None) == (
         1,
