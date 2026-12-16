@@ -13,7 +13,7 @@ Kind: behavior. Reads: `src/devops_cli/roadmap/job_result.py`, `src/devops_cli/r
 
 Kind: other. Reads: `docs/roadmap/alternatives.md`, `docs/roadmap/job-success.md`. Changes: `docs/roadmap/alternatives.md`.
 
-- [ ] 2.1 Write in the section of the reference step that a Job pod writes each verified link of mode `plan` to stderr, so Loki holds it.
+- [x] 2.1 Write in the section of the reference step that a Job pod writes each verified link of mode `plan` to stderr, so Loki holds it.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up
