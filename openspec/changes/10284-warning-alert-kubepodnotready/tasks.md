@@ -16,7 +16,7 @@ Kind: manifests. Reads: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/ku
 - [ ] 1.4 Run the three manifest validators on the rendered `k8s/devops`.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files && uv run pre-commit run argo-lint --hook-stage manual --all-files && uv run pre-commit run kube-linter --hook-stage manual --all-files`
 
-## 2. Check the containerSet agent container in the admission policy
+## 2. Check the containerSet containers in the admission policy
 
 Kind: behavior. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`, `k8s/devops/workflowtemplate-stage.yaml`, `tests/k8s/test_devops_jobs_llm_key.py`, `docs/adr/0061-agent-containers-hold-no-github-credential.md`. Changes: `tests/k8s/test_devops_jobs_llm_key.py`, `k8s/devops/roadmap-service/admissionpolicy.yaml`.
 
@@ -26,16 +26,18 @@ Kind: behavior. Reads: `k8s/devops/roadmap-service/admissionpolicy.yaml`, `k8s/d
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_devops_jobs_llm_key.py`
 - [ ] 2.3 Validate the admission policy manifest with the repository hook.
   - Verification: `$ uv run pre-commit run kubeconform --hook-stage manual --all-files`
+- [ ] 2.4 Keep the scan environment guard for the `containerSet` shape (`openspec/specs/k8s-planner-run-job/spec.md:50-57`). Test first, in `tests/k8s/test_devops_jobs_llm_key.py`: find the `roadmap-service-jobs` validation whose expression contains `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB`, deep-copy `workflowtemplate-stage.yaml`, append `{"name": "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB", "value": "1"}` to the env of one `containerSet.containers` entry, and assert that the rule refuses the copy and admits the unchanged template. If `celpy` needs a `variables` value for the `Job` branches of the rule, give it the same shape the other tests give. On the base the copy is admitted, so the test fails before the policy change. Then, in `k8s/devops/roadmap-service/admissionpolicy.yaml` (the validation at lines 241-252), add this clause to the WorkflowTemplate branch inside `object.spec.templates.all(t, ...)`, joined by `&&` with the `initContainers` and `container` clauses: `(!has(t.containerSet) || !has(t.containerSet.containers) || t.containerSet.containers.all(c, !has(c.env) || c.env.all(e, e.name != "DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB")))`. Do not add a `spec.variables` entry. The delta specs stay unchanged: the requirement in `openspec/specs/k8s-planner-run-job/spec.md` already says the policy refuses the variable on every non-scan WorkflowTemplate, and this task makes the policy meet it for the new shape.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_devops_jobs_llm_key.py` (fails before the policy change, passes after)
 
 ## 3. Document the containerSet stage containers
 
 Kind: documents. Reads: `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.md`, `k8s/devops/workflowtemplate-stage.yaml`, `openspec/specs/roadmap-stage/job/spec.md`. Changes: `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.md`.
 
-- [ ] 3.1 In `docs/CLUSTER.md:106`, update the Template bullet: WorkflowTemplate `roadmap-stage` runs `prepare`, `agent` and `main` (`--phase publish`) as the containers of a `containerSet` template, with `agent` dependent on `prepare` and `main` dependent on `agent`; replace the `publish` container name with `main` (`--phase publish`) in the mount and Secret sentences; correct the `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit (#9828); and state the pod request 22Gi memory and 750m CPU and the pod limit 25Gi memory and 3 CPU.
+- [ ] 3.1 In `docs/CLUSTER.md:106`, update the Template bullet: WorkflowTemplate `roadmap-stage` runs `prepare`, `agent` and `main` (`--phase publish`) as the containers of a `containerSet` template, with `agent` dependent on `prepare` and `main` dependent on `agent`; replace the `publish` container name with `main` (`--phase publish`) in the mount and Secret sentences; correct the `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit (#9828); and state the pod request and limit as the sums of the three container requests and limits in the manifest. Recompute the memory and CPU sums from `k8s/devops/workflowtemplate-stage.yaml` after open plan #10286 (issue #10225), which sets the `agent` CPU request and limit, merges; do not copy a fixed CPU sum into the document before then.
   - Verification: `$ uv run devops docs check`
 - [ ] 3.2 In `docs/roadmap/stage.md:100`, replace the sentence that names CronJob `roadmap-stage` with the init containers `prepare` and `agent` and the container `publish` by `WorkflowTemplate` `roadmap-stage` running the three phases as the containers `prepare`, `agent` and `main` of its `containerSet` template (#6814, #10284).
   - Verification: `$ uv run devops docs check`
-- [ ] 3.3 In `k8s/README.md:510`, split the shared phrase so the `prepare` and `main` containers of WorkflowTemplate `roadmap-stage` and the `prepare` and `publish` containers of CronJob `devops-cli-runner` read key `sweep`.
+- [ ] 3.3 In `k8s/README.md:514` (the line number on `origin/main`; find the sentence by its text if the line moved), split the shared phrase so the `prepare` and `main` containers of WorkflowTemplate `roadmap-stage` and the `prepare` and `publish` containers of CronJob `devops-cli-runner` read key `sweep`.
   - Verification: `$ uv run devops docs check`
 
 ## 4. Integration checks
@@ -51,11 +53,10 @@ Kind: other. Reads: `Makefile`, `openspec/changes/10284-warning-alert-kubepodnot
 - [ ] 4.4 Run the test suite with the coverage floor.
   - Verification: `$ make test`
 - [ ] 4.5 Validate the change folder and the repository documents.
-  - Verification: `$ uv run devops docs check && openspec validate 10284-warning-alert-kubepodnotready --strict`
+  - Verification: `$ uv run devops docs check && uv run devops openspec validate 10284-warning-alert-kubepodnotready --strict`
 
 ## Workflow follow-up
 
 - The build pull request names the issue with `Plans #10284`, not `Closes #10284`. #10284 stays open until the agent comment below reports the live proof.
 - Archive the change with `uv run devops openspec archive 10284-warning-alert-kubepodnotready` after every task is ticked and the checks pass.
 - Pending an agent: after Application `devops` syncs the merged change and a stage unit has run for more than 15 minutes (earliest start: the merge and the Argo CD sync; latest start: 30 days after the merge), run `uv run devops prometheus query-range 'ALERTS{alertname="KubePodNotReady",namespace="devops",pod=~"devops-cli-stage-.*"}' --start <time of the Argo CD sync> --step 60s` and post the command, the start time and its output (`0 series, 0 total data points (step=60s)`, or the pod names and times of the series) in one comment on #10284. If no stage unit has run for more than 15 minutes yet, wait and run the query again within the 30-day window; if the output reports a series, the live proof fails and the stage pod name and times are in the comment.
-- Follow-up issue: extend the `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` WorkflowTemplate branch of `roadmap-service-jobs` (`k8s/devops/roadmap-service/admissionpolicy.yaml:242-251`) to check `containerSet.containers`, so the policy refuses the variable on every non-scan WorkflowTemplate (`openspec/specs/k8s-planner-run-job/spec.md:50-57`) after the stage template becomes a `containerSet`. Issue #10284 names only the `agent` GitHub credential validation, so this item leaves that branch unchanged.

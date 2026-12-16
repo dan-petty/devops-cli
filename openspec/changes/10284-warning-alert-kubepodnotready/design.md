@@ -44,7 +44,7 @@ Why `dependencies`: `argo lint --offline` rejects the field name `depends` (`jso
 
 Why the pod phase is `Running`: the three user containers are regular containers of the pod (`workflowpod.go:549` appends them to `pod.Spec.Containers`); only Argo's short setup init container remains an init container. Kubernetes keeps the pod `Pending` while init containers run and moves it to `Running` when the regular containers start; the Argo documentation says the executor starts all containers and gates each process on its dependencies.
 
-Pod resources: the pod request is the sum of the three container requests, 250m + 250m + 250m = 750m CPU and 512Mi + 21Gi + 512Mi = 22Gi memory. The pod limit is the sum of the limits, 3 CPU and 25Gi. The `agent` 21Gi request and limit row does not change.
+Pod resources: the pod request is the sum of the three container requests, 250m + 250m + 250m = 750m CPU and 512Mi + 21Gi + 512Mi = 22Gi memory. The pod limit is the sum of the limits, 3 CPU and 25Gi. The `agent` 21Gi request and limit row does not change. Open plan #10286 (issue #10225) sets the `agent` CPU request and limit of the same manifest to 2, so the CPU sums above change when it lands. The second of the two pull requests to merge rebases and recomputes the sums from the manifest. Open plan #10230 (PR #10288) must wait for this change: an init-container stage pod stays `Pending` while it works, and this change removes that shape.
 
 ### D2: Add the `containerSet.containers` branch to the agent GitHub credential validation
 
@@ -66,6 +66,8 @@ e.valueFrom.secretKeyRef.key == "api-key"))))))
 
 It is the same condition the rule already applies to `t.initContainers` and `t.container`, with `has(t.containerSet.containers)` so an empty `containerSet` does not error under `failurePolicy: Fail`. The rule stays self-contained: no `spec.variables` entry is added, so the `celpy` test continues to evaluate the expression with only `object` in the activation. The comment above the rule names `containerSet.containers` as a checked shape.
 
+The `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` validation of the same policy (`admissionpolicy.yaml:241-252`) reads only `t.initContainers` and `t.container` for a WorkflowTemplate, and the requirement "The admission policy admits the planner shape" (`openspec/specs/k8s-planner-run-job/spec.md:50-57`) says the policy refuses the variable on every non-scan WorkflowTemplate. After D1 a `containerSet` template would escape that rule, so this change adds the same `containerSet.containers` clause to it (task 2.4). The clause needs no `spec.variables` entry, and no delta spec changes because the requirement already covers it.
+
 The 10 `roadmap-*` WorkflowTemplates are each decided as follows: 3 have an `agent` container (`roadmap-alternatives` and `roadmap-resolve` in `initContainers`, `roadmap-stage` in `containerSet.containers` after D1) and are checked by the branch of their shape; 7 have no `agent` container and pass; the `t.container` branch stays for a step template named `agent` (0 today). A `celpy` probe of the proposed expression admits the transformed stage template and `workflowtemplate-roadmap-alternatives.yaml`, and refuses a `containerSet` stage template whose `agent` container reads a GitHub Secret or sets `envFrom`.
 
 ### D3: Name the `containerSet` image field in `k8s/devops/kustomizeconfig.yaml`
@@ -84,9 +86,9 @@ No new test reads a manifest value to prove the new template: `argo lint`, `kube
 
 ### D5: Update the documents that name the stage container shape
 
-- `docs/CLUSTER.md:106`: the Template bullet names the `containerSet` containers `prepare`, `agent` and `main` (`--phase publish`) instead of the init containers `prepare` and `agent` and the main container `publish`; it also corrects the stale `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit the manifest and the requirement set (#9828), and names the 22Gi/750m pod request and 25Gi/3 CPU limit of the `containerSet` pod.
+- `docs/CLUSTER.md:106`: the Template bullet names the `containerSet` containers `prepare`, `agent` and `main` (`--phase publish`) instead of the init containers `prepare` and `agent` and the main container `publish`; it also corrects the stale `agent` memory row from 12Gi/16Gi (#8488) to the 21Gi request and 21Gi limit the manifest and the requirement set (#9828), and names the pod request and limit of the `containerSet` pod as the sums computed from the manifest after #10286 merges.
 - `docs/roadmap/stage.md:100`: the sentence names `WorkflowTemplate` `roadmap-stage` and the containers `prepare`, `agent` and `main` of its `containerSet` template (#6814, #10284).
-- `k8s/README.md:510`: the `prepare` and `main` containers of `WorkflowTemplate` `roadmap-stage` read key `sweep` (the main container runs `--phase publish`).
+- `k8s/README.md:514`: the `prepare` and `main` containers of `WorkflowTemplate` `roadmap-stage` read key `sweep` (the main container runs `--phase publish`).
 
 ### D6: Prove the pod phase after the release with the Prometheus series
 
@@ -103,13 +105,11 @@ The stage pod is deleted on success by `podGC.strategy: OnWorkflowSuccess` (`k8s
 - **Use the `depends` field for the container order.** `argo lint --offline` rejects `depends` as an unknown field; `containerSet` uses `dependencies: []string` (`workflow/controller/container_set_template.go:32-42`).
 - **Leave `roadmap-service-jobs` unchanged.** The existing validation reads only `t.initContainers` and `t.container`; a `containerSet` `agent` container would read any Secret without refusal, against ADR 0061 (`docs/adr/0061-agent-containers-hold-no-github-credential.md:40`).
 - **Rely on Kustomize's generic `containers[]` matching and leave `kustomizeconfig.yaml` unchanged.** Kustomize v5.8.1 replaces `containerSet.containers[].image` without the entry, but the repository's contract names the WorkflowTemplate image field in `kustomizeconfig.yaml` (`k8s/README.md:81`), the existing comment names the removed init containers, and the Argo CD Kustomize version is not in this checkout.
-- **Extend the `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` WorkflowTemplate branch of `roadmap-service-jobs` in this change.** Issue #10284 names only the `agent` GitHub credential validation. The other branch also reads only `initContainers` and `container`, and the `containerSet` shape leaves it uncovered; this item records a follow-up instead of widening its scope.
 
 ## Risks and Trade-offs
 
 - The pod request grows from a 21Gi maximum init container request to 22Gi (750m CPU), and the pod limit from 21Gi to 25Gi (3 CPU). Node capacity is not in this checkout. If no node can place 22Gi, the stage pod stays `Pending` and the alert fires again; the post-release live proof catches that, and the `agent` memory row of the stage size table is the knob.
 - The `containerSet` template keeps the template-level `retryStrategy`. Argo v4.1.7 treats every container as a main container for pod termination (`pkg/apis/workflow/v1alpha1/workflow_types.go:3540-3552`, `workflow/controller/operator.go:1792-1808`): a non-zero exit of `prepare` or `agent` fails the pod. The stage commands record a non-success end in the state file and exit 0, and only `main` exits 75 or 1 (`docs/CLUSTER.md:108`), so the normal path is unchanged. A retry creates a new pod and reruns the phases, as the init container template did.
-- The scan environment guard: the `DEVOPS_CLI_ROADMAP_REVIEW_IN_SCAN_JOB` branch of `roadmap-service-jobs` (`admissionpolicy.yaml:242-251`) checks `t.initContainers` and `t.container` only. After D1, a tampered `containerSet` WorkflowTemplate could set that variable without refusal, while the requirement "The admission policy admits the planner shape" (`openspec/specs/k8s-planner-run-job/spec.md:50-57`) says the policy refuses it on every non-scan WorkflowTemplate. This change does not widen scope to that rule; a follow-up issue is recorded in the tasks.
 - The alert can still fire for a stage pod that stays `Pending` for another reason (unschedulable, image pull, node loss), and for an `Unknown` or `Failed` pod. That is the alert working; the live proof covers the new container shape.
 - The post-release read depends on Prometheus retention (30d) and on a stage unit running for more than 15 minutes inside that window.
 
