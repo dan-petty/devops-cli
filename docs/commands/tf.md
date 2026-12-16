@@ -369,8 +369,10 @@ Runs on configured allowed roots (`tf.converge_roots`, defaulting to tf/github/d
 tf/github/dan-petty-private in dan-petty/homelab) from a clean checkout of main at
 origin/main (ADR 0046, ADR 0063). For roots requiring saved-plan review, a first run writes a
 saved plan outside the checkout and stops, and a second run applies that saved plan only when
---reviewed-sha256 matches the reviewed file. A dry run checks the checkout and prints the
-requests of a run, and makes none of them.
+--reviewed-sha256 matches the reviewed file. Around the apply, a ruleset snapshot saves each
+ruleset that the plan updates and then stops when a field changed that the plan did not
+change. A dry run checks the checkout and prints the requests of a run, and makes none of
+them.
 
 ```bash
 devops tf converge [OPTIONS] <directory>

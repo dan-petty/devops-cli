@@ -1876,6 +1876,9 @@ class TfMessages:
         "repositories.yaml, apply with: devops tf converge {root} --plan-file {plan_file} "
         "--reviewed-sha256 {sha256}"
     )
+    converge_ruleset_field: str = (
+        "{repo} ruleset {name}: {path}: {before} -> {after} (backup: {backup})"
+    )
     converge_done: str = "Converged {root}: applied, and no drift remains."
     converge_dry_run_note: str = (
         "A dry run makes no request and starts no OpenTofu. Run the command with no --dry-run to "

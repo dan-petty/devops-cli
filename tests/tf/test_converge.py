@@ -15,6 +15,7 @@ import httpx2
 import pytest
 from typer.testing import CliRunner
 
+import devops_cli.tf.converge as converge_mod
 from devops_cli.commands.tf import app
 from devops_cli.config import constants
 from devops_cli.config.constants import CONST_TF_CONVERGE_ALLOWED_RESOURCE_TYPES
@@ -26,16 +27,21 @@ from devops_cli.exceptions import (
     TFConvergeError,
 )
 from devops_cli.github.api_guard import require_gh_api_access
+from devops_cli.github.session import get_github_session
 from devops_cli.tf.access import require_agent_access
 from devops_cli.tf.converge import (
+    ConvergeContext,
     PlanCounts,
     backup_folder,
     converge,
     kube_env,
     parse_plan_counts,
+    plan_converge,
     planned_change_labels,
+    planned_ruleset_updates,
     refused_resources,
     require_allowed_counts,
+    snapshot_rulesets,
 )
 from tests.support.fakes.github import GitHubApiFake, github_json
 from tests.support.fakes.process import ProcessAnswer, ProcessCall, ProcessFake
@@ -1761,3 +1767,338 @@ def test_the_plan_list_keeps_the_labels_of_each_action() -> None:
         ("replace", "a.replaced_first"),
         ("forget", "a.forgotten"),
     ]
+
+
+# ── the snapshot of the updated rulesets ──────────────────────────────────────
+
+PRIVATE_RULESET = 'module.repository["homelab"].github_repository_ruleset.main'
+EXTRA_APPROVAL = "require_extra_approval_for_unattributed_changes"
+
+
+def _pull_request_rule(**parameters: Any) -> dict[str, Any]:
+    """The `pull_request` rule of the GitHub API, with the extra-approval field off."""
+    return {
+        "type": "pull_request",
+        "parameters": {
+            "required_approving_review_count": 0,
+            EXTRA_APPROVAL: False,
+            **parameters,
+        },
+    }
+
+
+def _status_checks_rule(checks: list[dict[str, Any]]) -> dict[str, Any]:
+    """The `required_status_checks` rule of the GitHub API, with these checks."""
+    return {
+        "type": "required_status_checks",
+        "parameters": {
+            "strict_required_status_checks_policy": False,
+            "required_status_checks": checks,
+        },
+    }
+
+
+def _code_scanning_rule(tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """The `code_scanning` rule of the GitHub API, with these tools."""
+    return {"type": "code_scanning", "parameters": {"code_scanning_tools": tools}}
+
+
+def _ruleset_update(before: dict[str, Any], after: dict[str, Any]) -> str:
+    """The plan JSON of one update of the ruleset `main` of homelab."""
+    change = {"before": before, "after": after, "after_unknown": {"etag": True}}
+    return _plan_json((PRIVATE_RULESET, ["update"], False, change))
+
+
+def _with_rules(fields: dict[str, Any], **rules: Any) -> dict[str, Any]:
+    """`fields` with `rules` set in its one rules block."""
+    return {**fields, "rules": [{**fields["rules"][0], **rules}]}
+
+
+def _snapshot_file(tmp_path: Path, repo: str, live: dict[str, Any], when: str) -> Path:
+    """The file of the answer of GitHub before or after the apply for the ruleset `live`."""
+    return tmp_path / "backup" / f"{repo}-ruleset-{live['name']}-{live['id']}-{when}.json"
+
+
+def _on_apply(host: Host, change: Callable[[], None]) -> None:
+    """Make `tofu apply` run `change` first, as an apply changes the live ruleset."""
+
+    def answer(_call: ProcessCall) -> ProcessAnswer:
+        change()
+        return ProcessAnswer()
+
+    host.fake.answer(("tofu", "apply"), answer)
+
+
+@pytest.fixture
+def reviewed_run(
+    private_host: tuple[Host, RulesetApi], private_checkout: Path, tmp_path: Path
+) -> Callable[[], Any]:
+    """One run of the second step on `homelab`: it applies the reviewed plan, with the backups
+    under `tmp_path`."""
+    plan_file = tmp_path / "plans" / "dan-petty-private.tfplan"
+    plan_file.parent.mkdir(parents=True)
+    plan_file.write_bytes(PRIVATE_PLAN_BYTES)
+    return lambda: converge(
+        private_checkout / PRIVATE_ROOT,
+        backup_dir=tmp_path / "backup",
+        plan_file=plan_file,
+        reviewed_sha256=PRIVATE_PLAN_SHA256,
+    )
+
+
+def test_ruleset_snapshot_reports_a_field_that_the_plan_does_not_change(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    reviewed_run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    live = api.named("homelab", "main") or {}
+    live["rules"] = [OTHER_RULE, _pull_request_rule(), _status_checks_rule([])]
+
+    def turn_on_the_field() -> None:
+        live["rules"] = [OTHER_RULE, _pull_request_rule(**{EXTRA_APPROVAL: True})]
+
+    host.plan = _ruleset_update(_ruleset_fields([EMPTY_CHECK]), _ruleset_fields([]))
+    _on_apply(host, turn_on_the_field)
+
+    with pytest.raises(TFConvergeError) as caught:
+        reviewed_run()
+
+    backup = _snapshot_file(tmp_path, "homelab", live, "before")
+    message = str(caught.value)
+    assert caught.value.details["step"] == "ruleset"
+    assert (
+        f"homelab ruleset main: rules.pull_request.parameters.{EXTRA_APPROVAL}: false -> true"
+        in message
+    )
+    assert str(backup) in message
+    assert "the plan did not change" in message
+    # The plan removes the empty check, so that change is no problem.
+    assert "required_status_checks" not in message
+    assert host.verbs == ["init", "show", "apply"]
+
+
+def test_ruleset_snapshot_accepts_a_field_that_the_plan_changes(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    reviewed_run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    live = api.named("homelab", "main") or {}
+    live["rules"] = [OTHER_RULE, _pull_request_rule()]
+    before = _ruleset_fields([])
+    after = _with_rules(before, pull_request=[{"required_approving_review_count": 1}])
+    host.plan = _ruleset_update(before, after)
+    _on_apply(
+        host,
+        lambda: live.update(
+            rules=[OTHER_RULE, _pull_request_rule(required_approving_review_count=1)]
+        ),
+    )
+
+    result = reviewed_run()
+
+    assert result.applied
+    assert host.verbs == ["init", "show", "apply", "plan", "show"]
+    assert _snapshot_file(tmp_path, "homelab", live, "after").is_file()
+
+
+SCANNING_TOOL = {"tool": "CodeQL", "alerts_threshold": "errors"}
+
+
+@pytest.mark.parametrize(
+    ("plan_rules_before", "plan_rules_after", "live_before", "live_after"),
+    [
+        pytest.param(
+            {"required_status_checks": [EMPTY_CHECK]},
+            {"required_status_checks": [REAL_CHECK]},
+            [_status_checks_rule([])],
+            [_status_checks_rule([{"context": "ci"}])],
+            id="required_check",
+        ),
+        pytest.param(
+            {},
+            {"required_code_scanning": [{"required_code_scanning_tool": [SCANNING_TOOL]}]},
+            [],
+            [_code_scanning_rule([SCANNING_TOOL])],
+            id="required_code_scanning",
+        ),
+        pytest.param(
+            {"required_code_scanning": [{"required_code_scanning_tool": []}]},
+            {"required_code_scanning": [{"required_code_scanning_tool": [SCANNING_TOOL]}]},
+            [_code_scanning_rule([])],
+            [_code_scanning_rule([SCANNING_TOOL])],
+            id="required_code_scanning_tool",
+        ),
+    ],
+)
+def test_ruleset_snapshot_maps_the_names_that_differ_between_plan_and_api(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    reviewed_run: Callable[[], Any],
+    plan_rules_before: dict[str, Any],
+    plan_rules_after: dict[str, Any],
+    live_before: list[dict[str, Any]],
+    live_after: list[dict[str, Any]],
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    live = api.named("homelab", "main") or {}
+    live["rules"] = [OTHER_RULE, *live_before]
+    before = _with_rules(_ruleset_fields([]), **plan_rules_before)
+    after = _with_rules(_ruleset_fields([]), **plan_rules_after)
+    host.plan = _ruleset_update(before, after)
+    _on_apply(host, lambda: live.update(rules=[OTHER_RULE, *live_after]))
+
+    result = reviewed_run()
+
+    assert result.applied
+    assert _snapshot_file(tmp_path, "homelab", live, "after").is_file()
+
+
+def test_ruleset_snapshot_ignores_updated_at(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    reviewed_run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    live = api.named("homelab", "main") or {}
+    live["updated_at"] = "2026-12-01T00:00:00Z"
+    host.plan = _ruleset_update(_ruleset_fields([EMPTY_CHECK]), _ruleset_fields([]))
+    _on_apply(host, lambda: live.update(updated_at="2026-12-02T00:00:00Z"))
+
+    result = reviewed_run()
+
+    assert result.applied
+    assert _snapshot_file(tmp_path, "homelab", live, "after").is_file()
+
+
+def test_ruleset_snapshot_writes_the_before_answer_to_the_backup_folder(
+    agent_caller: None,
+    private_host: tuple[Host, RulesetApi],
+    reviewed_run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    host, api = private_host
+    live = api.named("homelab", "main") or {}
+    live["rules"] = [OTHER_RULE, _pull_request_rule()]
+    host.plan = _ruleset_update(_ruleset_fields([EMPTY_CHECK]), _ruleset_fields([]))
+    before_file = _snapshot_file(tmp_path, "homelab", live, "before")
+    held_at_apply: list[dict[str, Any]] = []
+    answer_before = copy.deepcopy(live)
+
+    def read_the_backup() -> None:
+        if before_file.is_file():
+            held_at_apply.append(json.loads(before_file.read_text(encoding="utf-8")))
+
+    _on_apply(host, read_the_backup)
+
+    reviewed_run()
+
+    assert held_at_apply == [answer_before]
+    assert _snapshot_file(tmp_path, "homelab", live, "after").is_file()
+
+
+def test_ruleset_snapshot_sends_no_get_without_a_ruleset_update(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    counts = parse_plan_counts(
+        _plan_json(
+            ('module.repository["homelab"].github_repository.this', ["update"], False),
+            (PRIVATE_RULESET, ["no-op"], True),
+            ('module.repository["homelab"].github_repository_ruleset.new', ["create"], False),
+        )
+    )
+
+    updates = planned_ruleset_updates(counts)
+    snapshots = snapshot_rulesets(get_github_session(), "dan-petty", updates, tmp_path / "backup")
+
+    assert updates == ()
+    assert snapshots == ()
+    assert github_api.sent == []
+    assert not (tmp_path / "backup").exists()
+
+
+def test_ruleset_snapshot_runs_in_the_plain_path(
+    agent_caller: None,
+    host: Host,
+    rulesets: RulesetApi,
+    run: Callable[[], Any],
+    tmp_path: Path,
+) -> None:
+    live = rulesets.named("danielpetty.com", "main") or {}
+    live["rules"] = [OTHER_RULE, _pull_request_rule()]
+    host.plan = _plan_json((EMPTY_RULE_ADDRESS, ["update"], False, _removal()))
+    before_file = _snapshot_file(tmp_path, "danielpetty.com", live, "before")
+    seen_at_apply: list[bool] = []
+
+    def turn_on_the_field() -> None:
+        seen_at_apply.append(before_file.is_file())
+        live["rules"] = [OTHER_RULE, _pull_request_rule(**{EXTRA_APPROVAL: True})]
+
+    _on_apply(host, turn_on_the_field)
+
+    with pytest.raises(TFConvergeError) as caught:
+        run()
+
+    assert seen_at_apply == [True]
+    assert caught.value.details["step"] == "ruleset"
+    assert f"danielpetty.com ruleset main: rules.pull_request.parameters.{EXTRA_APPROVAL}" in str(
+        caught.value
+    )
+    assert host.verbs == ["init", "plan", "show", "apply"]
+
+
+def _snapshot_gets(requests: list[Any]) -> list[tuple[int, Any]]:
+    """The position and request of each ruleset GET that has a condition on `github_repository_ruleset`."""
+    return [
+        (position, request)
+        for position, request in enumerate(requests)
+        if request.method == "GET" and "github_repository_ruleset" in request.condition
+    ]
+
+
+def _position(requests: list[Any], target: str) -> int:
+    return next(i for i, request in enumerate(requests) if request.target == target)
+
+
+def test_ruleset_snapshot_is_listed_in_the_dry_run(
+    github_api: GitHubApiFake, tmp_path: Path
+) -> None:
+    def context(relative_root: str, *, review: bool) -> ConvergeContext:
+        return ConvergeContext(
+            root=tmp_path / relative_root,
+            checkout=tmp_path,
+            owner="dan-petty",
+            repositories=("homelab",),
+            relative_root=relative_root,
+            requires_plan_review=review,
+        )
+
+    reviewed = plan_converge(
+        context(PRIVATE_ROOT, review=True), plan_file=tmp_path / "reviewed.tfplan"
+    )
+    plain = plan_converge(context(ROOT, review=False))
+
+    for requests in (reviewed, plain):
+        found = _snapshot_gets(requests)
+        apply_at = _position(requests, "tofu apply")
+        assert [(request.target, position < apply_at) for position, request in found] == [
+            ("/repos/dan-petty/<repo>/rulesets", True),
+            ("/repos/dan-petty/<repo>/rulesets/<ruleset id>", True),
+            ("/repos/dan-petty/<repo>/rulesets/<ruleset id>", False),
+        ]
+        assert all("update" in request.condition for _, request in found)
+    assert github_api.sent == []
+
+
+def test_ruleset_snapshot_names_the_step_in_the_help() -> None:
+    result = runner.invoke(app, ["converge", "--help"])
+
+    help_text = " ".join(result.output.replace("│", " ").split())
+    assert result.exit_code == 0, result.output
+    assert "ruleset snapshot" in help_text
+    assert "ruleset snapshot" in (converge_mod.__doc__ or "")
