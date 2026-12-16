@@ -26,6 +26,7 @@ from devops_cli.config.constants import (
     CONST_SERVICE_METRIC_CLOCK_SKEW_SECONDS,
     CONST_SERVICE_METRIC_HALTED,
     CONST_SERVICE_METRIC_SENTINEL_MISSING,
+    CONST_SERVICE_SOURCE_POLL,
 )
 from devops_cli.config.settings import GitHubAppConfig, ServiceConfig, Settings
 from devops_cli.exceptions import (
@@ -293,8 +294,10 @@ def test_delivery_marks_deduplicate_across_routers_and_skip_failed_consumer(
 
 
 def test_valkey_down_stops_round_with_exit_75_while_router_returns_202_and_deadline_runs(
-    server: FakeServer,
+    server: FakeServer, cluster: Any
 ) -> None:
+    """An `issues` delivery makes the `roadmap-intake` unit through the Kubernetes API, which needs
+    no Valkey, so the router answers 202. A poll trigger starts the rounds of the lanes (#4567)."""
     normal_ran: list[str] = []
     deadline_ran: list[str] = []
     wait_calls: list[float] = []
@@ -328,6 +331,7 @@ def test_valkey_down_stops_round_with_exit_75_while_router_returns_202_and_deadl
             "/webhooks/github", content=payload, headers=_signed_headers(payload, "del-down")
         )
         manager: ServiceManager = app.state.service_manager
+        assert manager.enqueue_trigger(REPO, CONST_SERVICE_SOURCE_POLL, "", "")
         assert wait_until(lambda: len(deadline_ran) == 1, THREAD_HANDOFF_BOUND_SECONDS)
         intake_worker = manager.workers[(REPO, "intake")]
         assert wait_until(

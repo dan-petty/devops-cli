@@ -26,10 +26,7 @@ from tests.support.roadmap_run import (
     POLL_KEY,
     REPO,
     REPO_DIR,
-    IntakeModel,
-    make_candidates,
     recorded,
-    run_intake_adapter,
     stamp_successes,
 )
 
@@ -255,18 +252,6 @@ def test_a_lane_with_no_cadence_row_reads_no_record(
 
 
 # ── The queue of each runner ──────────────────────────────────────────────────
-
-
-def test_the_intake_row_counts_every_candidate_of_its_round(tmp_path: Path) -> None:
-    """Twelve candidates and a limit of five: the round decides five and leaves seven, and its
-    queue is twelve."""
-    store, _, _ = make_candidates(12)
-
-    outcome = run_intake_adapter(
-        store, repo=REPO, repo_dir=tmp_path, now=NOW, model=IntakeModel(), limit=5
-    )
-
-    assert outcome.queue == 12
 
 
 def test_the_alternatives_queue_is_the_count_of_takeable_unchecked_items_or_none() -> None:

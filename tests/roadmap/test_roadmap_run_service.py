@@ -59,10 +59,12 @@ def service_settings(monkeypatch: pytest.MonkeyPatch, github_api: GitHubApiFake)
 
 @pytest.mark.usefixtures("service_settings")
 def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
-    """`devops serve --service` passes one job for each row to create_service_app, with no
+    """`devops serve --service` passes one job for each lane to create_service_app, with no
     reader of a round pause: no roadmap read has a budget refusal that names one (ADR 0042).
     The app holds one `LaneSpec` for each job: the rows of the lane and its own clone
-    `lanes/<lane>` (#1532, #5553, #3885). The start removes the clone of an earlier lane."""
+    `lanes/<lane>` (#1532, #5553, #3885). The row `intake` rides in the lane of `retitle` (#4567).
+    The start removes the clone of an earlier lane."""
+    intake = next(row for row in DEFAULT_DUE_TABLE if row.name == "intake")
     retired = service_state_dir() / REPO / "model-clone"
     retired.mkdir(parents=True)
     res = cli(["serve", "--service"])
@@ -93,13 +95,20 @@ def test_service_wiring(cli: Callable[..., Any], server_starter: Any) -> None:
             "inherit",
             "github_status",
             "cloudflare_status",
-            "intake",
             "refine",
             "alternatives",
         ],
         True,
-        [row.name for row in DEFAULT_DUE_TABLE],
-        [(row.name, (row,), f"lanes/{row.name}") for row in DEFAULT_DUE_TABLE],
+        [row.name for row in DEFAULT_DUE_TABLE if row.name != "intake"],
+        [
+            (
+                row.name,
+                (row, intake) if row.name == "retitle" else (row,),
+                f"lanes/{row.name}",
+            )
+            for row in DEFAULT_DUE_TABLE
+            if row.name != "intake"
+        ],
         False,
     )
 

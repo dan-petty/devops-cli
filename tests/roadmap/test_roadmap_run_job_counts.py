@@ -4,8 +4,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
@@ -15,8 +15,10 @@ from devops_cli.exceptions import (
     ServiceStoppingError,
     ended_by_stop,
 )
+from devops_cli.roadmap import run
 from devops_cli.roadmap.run import (
     JobOutcome,
+    ScopedUpdate,
     build_stub_table,
     run_scoped_update,
     service_jobs,
@@ -27,7 +29,6 @@ from tests.support.roadmap_run import (
     NOW,
     POLL,
     REPO,
-    IntakeModel,
     labeled_changes,
     make_candidates,
     serve_over,
@@ -140,19 +141,28 @@ def test_no_row_starts_once_the_service_stops_and_the_next_round_runs_it(
     ],
 )
 def test_a_scoped_update_that_raises_counts_under_the_result_of_its_error(
-    raised: Exception, result: str, tmp_path: Path
+    raised: Exception, result: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A scoped update counts as a row does: a stop under `stopped`, a failure under `error`."""
     GLOBAL_METRICS.reset()
 
-    class RaisingModel(IntakeModel):
-        def embed(self, texts: Sequence[str]) -> list[list[float]]:
-            raise raised
+    def failing_runner(*_args: object, **_kwargs: object) -> JobOutcome:
+        raise raised
 
+    monkeypatch.setattr(
+        run,
+        "SCOPED_UPDATES",
+        MappingProxyType(
+            {("pull_request", "synchronize"): ScopedUpdate(job="watch", runner=failing_runner)}
+        ),
+    )
     store, _, _ = make_candidates(1)
     with pytest.raises(type(raised)) as ended:
         run_scoped_update(
-            webhook_delivery("opened", 1), store, data_dir=tmp_path, now=NOW, model=RaisingModel()
+            webhook_delivery("synchronize", 1, event="pull_request"),
+            store,
+            data_dir=tmp_path,
+            now=NOW,
         )
 
-    assert (ended.value, _job_count("intake", "intake", result)) == (raised, 1)
+    assert (ended.value, _job_count("watch", "watch", result)) == (raised, 1)
