@@ -39,6 +39,7 @@ from tests.support.fakes.qdrant import seed_chunk
 from tests.support.github_repository import (
     CHECK_NAME,
     CLIENT_ID,
+    OPENTOFU_KEYS,
     RELEASE_KEY,
     REPO,
     REPOSITORY_SETTINGS,
@@ -47,6 +48,7 @@ from tests.support.github_repository import (
     TEMPLATE_BRANCH,
     TEMPLATE_TAG,
     WEBHOOK_URL,
+    Environment,
     OnboardHarness,
     baseline_settings,
     serve_template,
@@ -279,6 +281,140 @@ def test_a_settings_file_that_the_schema_refuses_makes_the_baseline_rows_not_rea
     for number in (2, 3, 5, 6, 9, 10, 11):
         assert _row(report, number).state is RowState.NOT_READABLE
         assert "templates/github-repository.schema.json" in str(_row(report, number).reason)
+
+
+def test_a_template_ref_with_no_schema_keeps_the_baseline_rows_readable(
+    onboard_github: OnboardHarness,
+) -> None:
+    onboard_github.state.schema = None
+
+    report = _run(onboard_github)
+
+    states = _states(report)
+    not_readable = RowState.NOT_READABLE
+    assert [n for n in (2, 3, 5, 6, 9, 10, 11) if states[n] is not_readable] == []
+
+
+def _render_without_opentofu_keys(harness: OnboardHarness) -> None:
+    """A template ref after dan-petty/github-workflows#229: no schema, and no key that the
+    OpenTofu module owns."""
+    harness.state.schema = None
+    serve_template(harness.processes, drop=OPENTOFU_KEYS)
+
+
+# The protection of the environment `release` of the OpenTofu module, and its one policy.
+_CUSTOM_POLICIES = {"protected_branches": False, "custom_branch_policies": True}
+_MAIN_POLICY = {"id": 1, "name": "main", "type": "branch"}
+
+
+def _release_environment(
+    harness: OnboardHarness,
+    *secrets: str,
+    policy: dict[str, bool] | None = _CUSTOM_POLICIES,
+    policies: tuple[dict[str, Any], ...] = (_MAIN_POLICY,),
+) -> None:
+    """The environment `release` with `secrets`, by default as the OpenTofu module creates it."""
+    harness.state.environments["release"] = Environment(
+        deployment_branch_policy=copy.deepcopy(policy),
+        policies=[dict(item) for item in policies],
+        secrets=set(secrets),
+    )
+
+
+@pytest.mark.parametrize(
+    ("held", "rotate"),
+    [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
+    ids=["missing", "rotate"],
+)
+def test_row_6_seals_the_release_key_when_the_baseline_names_no_environment(
+    onboard_github: OnboardHarness, held: tuple[str, ...], rotate: bool
+) -> None:
+    _render_without_opentofu_keys(onboard_github)
+    _release_environment(onboard_github, *held)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({5, 6}), rotate_release_key=rotate)
+
+    assert _states(report) == {5: RowState.SKIPPED, 6: RowState.APPLIED}, render_report(report)
+    assert "OpenTofu" in str(_row(report, 5).reason)
+    assert "RELEASE_APP_PRIVATE_KEY" in onboard_github.state.environments["release"].secrets
+    assert any(
+        call.argv[4].endswith("/environments/release/secrets/RELEASE_APP_PRIVATE_KEY")
+        for call in onboard_github.calls("PUT")
+    )
+    assert onboard_github.writes() == []
+
+
+def test_row_6_is_present_when_the_environment_holds_the_release_key(
+    onboard_github: OnboardHarness,
+) -> None:
+    _render_without_opentofu_keys(onboard_github)
+    _release_environment(onboard_github, "RELEASE_APP_PRIVATE_KEY")
+
+    report = _run(onboard_github, only=frozenset({6}))
+
+    assert _states(report) == {6: P}, render_report(report)
+
+
+def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
+    onboard_github: OnboardHarness,
+) -> None:
+    _render_without_opentofu_keys(onboard_github)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({6}))
+
+    row = _row(report, 6)
+    assert row.state is RowState.PERSON, render_report(report)
+    assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
+    assert REPO in row.agent_steps[0].text
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+@pytest.mark.parametrize(
+    ("policy", "policies"),
+    [
+        (None, ()),
+        ({"protected_branches": True, "custom_branch_policies": False}, ()),
+        (_CUSTOM_POLICIES, ()),
+        (_CUSTOM_POLICIES, (_MAIN_POLICY, {"id": 2, "name": "dev/*", "type": "branch"})),
+        (_CUSTOM_POLICIES, ({"id": 1, "name": "*", "type": "branch"},)),
+        (_CUSTOM_POLICIES, ({"id": 1, "name": "main", "type": "tag"},)),
+    ],
+    ids=["no-policy", "protected-branches", "no-branch", "extra-branch", "other-branch", "tag"],
+)
+@pytest.mark.parametrize(
+    ("held", "rotate"),
+    [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
+    ids=["missing", "rotate"],
+)
+def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
+    onboard_github: OnboardHarness,
+    policy: dict[str, bool] | None,
+    policies: tuple[dict[str, Any], ...],
+    held: tuple[str, ...],
+    rotate: bool,
+) -> None:
+    _render_without_opentofu_keys(onboard_github)
+    _release_environment(onboard_github, *held, policy=policy, policies=policies)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=rotate)
+
+    row = _row(report, 6)
+    assert row.state is RowState.PERSON, render_report(report)
+    assert "does not limit deployment to the branch main" in str(row.reason)
+    assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+def test_rows_5_and_6_skip_a_render_with_no_release_flow(onboard_github: OnboardHarness) -> None:
+    _render_without_opentofu_keys(onboard_github)
+
+    report = _run(onboard_github, only=frozenset({5, 6}), release_flow=False)
+
+    assert [(row.state, row.reason) for row in report.rows] == [
+        (RowState.SKIPPED, "the baseline has no release flow")
+    ] * 2
 
 
 def test_no_copier_program_makes_the_baseline_rows_not_readable(
@@ -1517,6 +1653,34 @@ def test_a_repository_file_that_cannot_be_read_makes_row_10_not_readable(
 
     row = _row(report, 10)
     assert (row.state, row.reason) == (RowState.NOT_READABLE, reason), render_report(report)
+    assert onboard_github.writes() == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "rulesets: 5\n",
+        "rulesets: [main]\n",
+        "rulesets: [{name: main, rules: [required_status_checks]}]\n",
+        "rulesets: [{name: main, rules: [{type: required_status_checks, parameters: }]}]\n",
+        "rulesets: [{name: main, rules: [{type: required_status_checks, "
+        "parameters: {required_status_checks: [Tests]}}]}]\n",
+    ],
+    ids=["rulesets", "ruleset", "rule", "parameters", "check"],
+)
+def test_a_repository_file_of_a_wrong_shape_makes_row_10_not_readable(
+    onboard_github: OnboardHarness, config: Any, text: str
+) -> None:
+    _onboarded(onboard_github, config)
+    onboard_github.state.schema = None
+    onboard_github.state.commits[onboard_github.state.refs["main"]][_SETTINGS_FILE] = text
+
+    report = _run(onboard_github, confirm=True, only=frozenset({10}))
+
+    row = _row(report, 10)
+    assert row.state is RowState.NOT_READABLE, render_report(report)
+    assert f"{_SETTINGS_FILE} of {REPO} on main" in str(row.reason)
+    assert "Tests" not in str(row.reason)
     assert onboard_github.writes() == []
 
 

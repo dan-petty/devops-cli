@@ -117,8 +117,20 @@ RELEASE_ENVIRONMENT: dict[str, Any] = {
 }
 
 
-def baseline_settings(*, release_flow: bool, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The settings of `github/repository.yaml` as the template renders them."""
+# The keys that dan-petty/github-workflows#229 moved to the OpenTofu module of dan-petty/infra.
+OPENTOFU_KEYS = (
+    "repository",
+    "vulnerability_alerts",
+    "actions_workflow_permissions",
+    "environments",
+)
+
+
+def baseline_settings(
+    *, release_flow: bool, extra: dict[str, Any] | None = None, drop: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """The settings of `github/repository.yaml` as the template renders them, without the keys of
+    `drop`."""
     settings: dict[str, Any] = {
         "repository": copy.deepcopy(REPOSITORY_SETTINGS),
         "vulnerability_alerts": True,
@@ -134,7 +146,7 @@ def baseline_settings(*, release_flow: bool, extra: dict[str, Any] | None = None
     if release_flow:
         settings["environments"] = [copy.deepcopy(RELEASE_ENVIRONMENT)]
     settings.update(extra or {})
-    return settings
+    return {key: value for key, value in settings.items() if key not in drop}
 
 
 def labels_text(scopes: str) -> str:
@@ -182,7 +194,9 @@ def _answers(argv: tuple[str, ...]) -> dict[str, Any]:
     return given
 
 
-def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = None) -> None:
+def render_template(
+    argv: tuple[str, ...], *, extra: dict[str, Any] | None = None, drop: tuple[str, ...] = ()
+) -> None:
     """Write what `copier copy` renders into the folder of the last argument of `argv`."""
     dest = Path(argv[-1])
     answers = _answers(argv)
@@ -198,7 +212,7 @@ def render_template(argv: tuple[str, ...], *, extra: dict[str, Any] | None = Non
         ".github/renovate.json": '{"extends": ["github>example-org/templates//renovate/base"]}\n',
         ".pre-commit-config.yaml": "repos: []\n",
         "github/repository.yaml": yaml.safe_dump(
-            baseline_settings(release_flow=release_flow, extra=extra), sort_keys=False
+            baseline_settings(release_flow=release_flow, extra=extra, drop=drop), sort_keys=False
         ),
         "openspec/config.yaml": OPENSPEC_CONFIG,
         "openspec/specs/.gitkeep": "",
@@ -216,14 +230,18 @@ def _is_copier(call: ProcessCall) -> bool:
 
 
 def serve_template(
-    processes: ProcessFake, *, extra: dict[str, Any] | None = None, fails: bool = False
+    processes: ProcessFake,
+    *,
+    extra: dict[str, Any] | None = None,
+    fails: bool = False,
+    drop: tuple[str, ...] = (),
 ) -> None:
     """Answer each `copier copy` child with the render of `render_template`."""
 
     def render(call: ProcessCall) -> subprocess.CompletedProcess[str]:
         if fails:
             return subprocess.CompletedProcess(list(call.argv), 1, "", "template not found")
-        render_template(call.argv, extra=extra)
+        render_template(call.argv, extra=extra, drop=drop)
         return subprocess.CompletedProcess(list(call.argv), 0, "", "")
 
     processes.answer(_is_copier, ProcessAnswer(side_effect=render))
@@ -329,7 +347,8 @@ class RepositoryState:
     actions_secrets: list[str] = field(default_factory=list)
     scopes: str | None = "repo, workflow"
     login: str | None = None
-    schema: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
+    # None is a template ref with no schema file.
+    schema: dict[str, Any] | None = field(default_factory=lambda: copy.deepcopy(SETTINGS_SCHEMA))
     # The name that GitHub gives the template repository now, another one after a rename, or
     # the status of a refused read.
     template_full_name: str | int = TEMPLATE
@@ -652,7 +671,9 @@ class RepositoryState:
     ) -> httpx2.Response:
         if self.repo == TEMPLATE and query.get("ref") != TEMPLATE_TAG:
             return self._file(found, query, body)
-        files = {SCHEMA_PATH: json.dumps(self.schema)} if query.get("ref") == TEMPLATE_TAG else None
+        files = None
+        if query.get("ref") == TEMPLATE_TAG:
+            files = {} if self.schema is None else {SCHEMA_PATH: json.dumps(self.schema)}
         return self._contents(files, found["path"])
 
     def _file(self, found: re.Match[str], query: dict[str, str], _body: Any) -> httpx2.Response:
