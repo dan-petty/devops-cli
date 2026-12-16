@@ -54,9 +54,9 @@ Changes: `.vale/styles/STE/PassiveVoice.test.yml`, `.vale/styles/STE/PassiveVoic
 Kind: config. Reads: `CONTRIBUTING.md`.
 Changes: `CONTRIBUTING.md`.
 
-- [ ] 4.1 Run every fixture, and the census of the style on the hand-written pages.
+- [x] 4.1 Run every fixture, and the census of the style on the hand-written pages.
   - Verification: `$ vale test .vale` exits 0 and prints `0 failed`.
-- [ ] 4.2 Name `vale test .vale` in the Vale paragraph of `CONTRIBUTING.md`, with the files of the
+- [x] 4.2 Name `vale test .vale` in the Vale paragraph of `CONTRIBUTING.md`, with the files of the
   fixtures.
   - Verification: `$ uv run devops docs check`
 
