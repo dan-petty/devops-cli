@@ -146,6 +146,22 @@ spec:
         e.valueFrom.secretKeyRef.key == "api-key")))))))
       message: A roadmap-* WorkflowTemplate agent container must not use envFrom and must not read any Secret key except DEVOPS_CLI_AI_API_KEY from Secret devops-jobs-llm-key (key api-key).
       reason: Forbidden
+    # The containers of a `containerSet` run at the same time. `agent` writes the run folder that
+    # holds /run/roadmap/state, and `publish` mounts the state volume there while `agent` runs. So
+    # `agent` mounts its own volume there, read only: the kernel then refuses the rename of that
+    # folder (#10284, ADR 0061).
+    - expression: >-
+        object.kind != "WorkflowTemplate" ||
+        !has(object.spec.templates) ||
+        object.spec.templates.all(t,
+        !has(t.containerSet) || !has(t.containerSet.containers) ||
+        t.containerSet.containers.all(c,
+        c.name != "agent" || (has(c.volumeMounts) &&
+        c.volumeMounts.all(m, m.name != "state") &&
+        c.volumeMounts.exists(m, m.mountPath == "/run/roadmap/state" &&
+        has(m.readOnly) && m.readOnly))))
+      message: The agent container of a roadmap-* WorkflowTemplate containerSet must not mount the volume state and must mount its own volume read only at /run/roadmap/state.
+      reason: Forbidden
     - expression: >-
         object.kind != "Job" ||
         ((size(object.spec.template.spec.containers) == 1 &&

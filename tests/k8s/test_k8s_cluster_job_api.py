@@ -1028,12 +1028,12 @@ def _set_nodes(ends: dict[str, str], exit_code: str) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("ends", "code", "expected"),
     [
-        ({"prepare": "Succeeded", "agent": "Succeeded", "main": "Failed"}, "75", 75),
-        ({"prepare": "Succeeded", "agent": "Succeeded", "main": "Succeeded"}, "0", 0),
-        ({"prepare": "Succeeded", "agent": "Failed", "main": "Failed"}, "143", None),
-        ({"prepare": "Error", "agent": "Error", "main": "Error"}, "64", None),
+        ({"agent": "Succeeded", "main": "Failed"}, "75", 75),
+        ({"agent": "Succeeded", "main": "Succeeded"}, "0", 0),
+        ({"agent": "Failed", "main": "Failed"}, "143", None),
+        ({"agent": "Error", "main": "Error"}, "64", None),
     ],
-    ids=["main-ran", "succeeded", "disrupted-in-agent", "prepare-killed"],
+    ids=["main-ran", "succeeded", "disrupted-in-agent", "agent-killed"],
 )
 def test_a_container_set_main_that_never_ran_its_command_gives_no_exit_code(
     kube: FakeCluster, ends: dict[str, str], code: str, expected: int | None
@@ -1045,56 +1045,6 @@ def test_a_container_set_main_that_never_ran_its_command_gives_no_exit_code(
     listed = _listed_workflows(kube, wf=_set_nodes(ends, code))
 
     assert listed["wf"].exit_code == expected
-
-
-def _set_pod(**states: Any) -> Any:
-    """The pod of a stage `containerSet` (#10284). The kubelet lists the statuses of the
-    containers by name, not in the order of the spec."""
-    return pod(
-        "wf-1-stage",
-        namespace="devops",
-        init_containers=("init",),
-        containers=("wait", "prepare", "agent", "main"),
-        statuses=[status(name, state) for name, state in sorted(states.items())],
-    )
-
-
-@pytest.mark.parametrize(
-    ("states", "read"),
-    [
-        ((running(), running(), running()), "prepare"),
-        ((terminated(0), running(), running()), "agent"),
-        ((terminated(0), terminated(0), running()), "main"),
-        ((terminated(137, "OOMKilled"), terminated(64), terminated(64)), "prepare"),
-    ],
-    ids=["prepare-runs", "agent-runs", "publish-runs", "prepare-oom"],
-)
-def test_the_log_of_a_container_set_pod_follows_the_order_of_the_spec(
-    kube: FakeCluster, states: tuple[Any, Any, Any], read: str
-) -> None:
-    """The containers that wait for their turn run too, so the phase that runs is the first one
-    in the order of the spec that runs (#10284)."""
-    prepare, agent, main = states
-    kube.core.answers["list_namespaced_pod"] = [
-        _set_pod(prepare=prepare, agent=agent, main=main, wait=running())
-    ]
-    kube.core.answers["read_namespaced_pod_log"] = {
-        ("devops", "wf-1-stage", name): f"{name} line\n" for name in ("prepare", "agent", "main")
-    }
-
-    assert ClusterJobs().log_tail("wf-1", 40, workflow=True) == f"{read} line\n"
-
-
-def test_the_end_of_a_container_set_pod_is_the_first_container_that_failed_in_the_spec(
-    kube: FakeCluster,
-) -> None:
-    """An OOM kill of `prepare` keeps its class, though `agent` and `main` then fail on their
-    dependency and sort before it by name (#10284)."""
-    kube.core.answers["list_namespaced_pod"] = [
-        _set_pod(prepare=terminated(137, "OOMKilled"), agent=terminated(64), main=terminated(64))
-    ]
-
-    assert ClusterJobs().pod_end("wf-1", workflow=True) == PodEnd(137, "OOMKilled")
 
 
 def test_workflow_log_tail_and_pod_end_prefer_running_pod_over_finished_pod(

@@ -3,8 +3,8 @@
 # `spec.source.kustomize.images` entry of Application devops does not set the digest of a
 # template image, and each Workflow runs with the placeholder `set-by-environment` tag (#7893).
 # The init containers of a template and the containers of a `containerSet` get the same entry:
-# the alternatives template runs init containers, and the stage template a `containerSet`
-# (#6594, #10284).
+# the alternatives template runs init containers, and the stage template an init container and a
+# `containerSet` (#6594, #10284).
 images:
   - path: spec/templates[]/container/image
     kind: WorkflowTemplate

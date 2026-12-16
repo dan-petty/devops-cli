@@ -15,6 +15,10 @@ process loaded, the C library too, and starts no program, where `ctypes.util.fin
 The runner Job runs each phase in its own container (#3700, ADR 0061). The agent phase holds the
 model key and no GitHub credential, and mounts no state folder of the other phases. `prepare` and
 `publish` hold the App key and run no code of the pull request.
+
+The call covers this process only. In a `container` or `containerSet` template of Argo, process 1
+of the container is `argoexec emissary`, the parent of this process. It holds the variables of the
+container and stays readable, so a child can read them from `/proc/1/environ` (`SECURITY.md`).
 """
 
 from __future__ import annotations

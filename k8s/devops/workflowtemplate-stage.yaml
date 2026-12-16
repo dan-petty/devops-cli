@@ -4,22 +4,22 @@
 # `roadmap-service-workflows`, #6592). A parameter goes only into args, env values, labels,
 # annotations and the mutex name: the image, the volumes, the security context and the account
 # come from this file. The unit runs `devops roadmap stage --job-item <n> --confirm` in three
-# containers of the runner image, one after the other (#6814, ADR 0061): the containers
-# `prepare`, `agent` and `main` of one `containerSet`, where `main` runs the phase `publish`. Only
-# `prepare` and `main` read the private key of the App and the password of the cache, and only `agent`
-# reads the key of the gateway, so the agent, which has a shell (#6705), holds no GitHub
-# credential. `prepare` and `main` mount the state volume, `main` mounts it read only, and
-# `agent` mounts none. The unit refuses to act as the App unless its token names its one
+# containers of the runner image, one after the other (#6814, ADR 0061): the init container
+# `prepare`, then the containers `agent` and `main` of one `containerSet`, where `main` runs the
+# phase `publish`. Only `prepare` and `main` read the private key of the App and the password of
+# the cache, and only `agent` reads the key of the gateway, so the agent, which has a shell
+# (#6705), holds no GitHub credential. `prepare` and `main` mount the state volume, `main` mounts
+# it read only, and `agent` mounts an empty read-only volume in its place. The unit refuses to act as the App unless its token names its one
 # repository: `--repo` and the repository of the token come from the one parameter `repo`. The
 # pod has no MCP token: the stage job has no MCP client.
 #
 # Argo reads only the exit code of `main`, and it runs the pod again only on 75 (`retryStrategy`).
 # So `prepare` and `agent` record each end that is no success in the state file and in the outcome
 # and exit 0, and `main` does no work and exits with the code of that end, 75 or 1. A SIGTERM in
-# the phase `publish` exits 75. A disruption that ends the pod in `prepare` or `agent` also ends
-# `main`, which still waits for them: its exit code is that of the Argo executor, not 75, so Argo
-# does not run the pod again. The Service reads no exit code of `main` when a container it waits
-# for did not succeed, and the stage row records the end `evicted`.
+# the phase `publish` exits 75. A disruption that ends the pod in `prepare` leaves no exit code of
+# `main`. One that ends the pod in `agent` also ends `main`, which still waits: its exit code is
+# that of the Argo executor, not 75. In both cases Argo does not run the pod again, the Service
+# reads no exit code of `main`, and the stage row records the end `evicted`.
 #
 # The mutex `item-<owner>.<name>-<n>` (ADR 0022 section 4) holds one unit for each item. The
 # semaphore `agent` of ConfigMap `roadmap-limits` keeps the count of the units that run a model
@@ -133,114 +133,116 @@ spec:
           duration: 30s
           factor: "2"
         expression: "asInt(lastRetry.exitCode) == 75"
-      # The containers of a `containerSet` run in one pod, each after the one it depends on. An
-      # init container keeps the pod Pending while it works, which fires `KubePodNotReady` after
-      # 15 minutes (#10284). Argo reads only the exit code of the container named `main`, so
-      # `publish` has that name.
+      # `prepare` is an init container. The containers of the `containerSet` run in the same pod,
+      # `main` after `agent`. An init container keeps the pod Pending while it works, and a
+      # `containerSet` container that ended keeps a Running pod not ready: each fires
+      # `KubePodNotReady` after 15 minutes (#10284). So the short `prepare` is the init container
+      # and the long `agent` is a container. Argo reads only the exit code of the container named
+      # `main`, so `publish` has that name.
+      initContainers:
+        - name: prepare
+          # The runner image, as the implement, fix-checks and planner run Jobs (#6417). The
+          # unit runs no bootstrap of its checkout: it starts git, gh and openspec of the image.
+          image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
+          imagePullPolicy: IfNotPresent
+          command: [devops]
+          args:
+            - roadmap
+            - stage
+            - --repo
+            - "{{workflow.parameters.repo}}"
+            - --job-item
+            - "{{workflow.parameters.item}}"
+            - --confirm
+            - --phase
+            - prepare
+            - --work
+            - /run/roadmap
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: DEVOPS_CLI_CONFIG
+              value: /config/devops-cli.yaml
+            - name: DEVOPS_CLI_CONFIG_OVERRIDE
+              value: /config/overrides.yaml
+            - name: DEVOPS_CLI_DATA_DIR
+              value: /home/devops/.data
+            # `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS`: the App key is in `prepare` and `main`
+            # only, and the gateway key in `agent` only, each in the variable of its name.
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
+            # The password of the cache Valkey (`valkey.password`): without it each read of
+            # the shared tier of the project brain fails and goes to GitHub (#7293, #6600).
+            - name: DEVOPS_CLI_VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: devops-cli
+                  key: VALKEY_SWEEP_PASSWORD
+            # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
+            - name: DEVOPS_CLI_ROADMAP_STATE_USER
+              value: sweep
+            - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey-roadmap-auth
+                  key: sweep
+            # The telemetry of a stage unit has the `job` roadmap-stage in Prometheus (ADR 0022).
+            - name: OTEL_SERVICE_NAME
+              value: roadmap-stage
+            # One service.instance.id for each unit, equal to its Workflow name, so concurrent
+            # pods write separate series (#6364).
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id={{workflow.name}}
+            # The repository of the GitHub token, the unit and the end of its deadline. The
+            # repository is the parameter that `--repo` takes, so the two cannot differ.
+            - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
+              value: "{{workflow.parameters.repo}}"
+            - name: DEVOPS_CLI_ROADMAP_STAGE_JOB
+              value: "{{workflow.name}}"
+            - name: DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE
+              value: "{{workflow.parameters.deadline}}"
+            # The spans and the log records name the cluster and the namespace from these two
+            # values. The namespace is a plain value.
+            - name: K8S_CONTEXT
+              value: homelab-k3s
+            - name: POD_NAMESPACE
+              value: devops
+            - name: DO_NOT_TRACK
+              value: "1"
+            - name: OPENSPEC_TELEMETRY
+              value: "0"
+            - name: OPENSPEC_NO_UPDATE_CHECK
+              value: "1"
+          volumeMounts:
+            - name: run
+              mountPath: /run/roadmap
+            - name: state
+              mountPath: /run/roadmap/state
+            - name: prepare-tmp
+              mountPath: /tmp
+            - name: prepare-home
+              mountPath: /home/devops
+            - name: config
+              mountPath: /config
+              readOnly: true
+          resources:
+            # The four values of `prepare` and `main`.
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
       containerSet:
         containers:
-          - name: prepare
-            # The runner image, as the implement, fix-checks and planner run Jobs (#6417). The
-            # unit runs no bootstrap of its checkout: it starts git, gh and openspec of the image.
-            image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
-            imagePullPolicy: IfNotPresent
-            command: [devops]
-            args:
-              - roadmap
-              - stage
-              - --repo
-              - "{{workflow.parameters.repo}}"
-              - --job-item
-              - "{{workflow.parameters.item}}"
-              - --confirm
-              - --phase
-              - prepare
-              - --work
-              - /run/roadmap
-            securityContext:
-              allowPrivilegeEscalation: false
-              readOnlyRootFilesystem: true
-              capabilities:
-                drop:
-                  - ALL
-            env:
-              - name: DEVOPS_CLI_CONFIG
-                value: /config/devops-cli.yaml
-              - name: DEVOPS_CLI_CONFIG_OVERRIDE
-                value: /config/overrides.yaml
-              - name: DEVOPS_CLI_DATA_DIR
-                value: /home/devops/.data
-              # `CONST_ROADMAP_STAGE_JOB_SECRET_KEYS`: the App key is in `prepare` and `main`
-              # only, and the gateway key in `agent` only, each in the variable of its name.
-              - name: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
-                valueFrom:
-                  secretKeyRef:
-                    name: devops-cli
-                    key: DEVOPS_CLI_SERVICE_GITHUB_APP_PRIVATE_KEY
-              # The password of the cache Valkey (`valkey.password`): without it each read of
-              # the shared tier of the project brain fails and goes to GitHub (#7293, #6600).
-              - name: DEVOPS_CLI_VALKEY_PASSWORD
-                valueFrom:
-                  secretKeyRef:
-                    name: devops-cli
-                    key: VALKEY_SWEEP_PASSWORD
-              # The ACL user sweep of valkey-roadmap for shared GitHub request windows (#4563).
-              - name: DEVOPS_CLI_ROADMAP_STATE_USER
-                value: sweep
-              - name: DEVOPS_CLI_ROADMAP_STATE_PASSWORD
-                valueFrom:
-                  secretKeyRef:
-                    name: valkey-roadmap-auth
-                    key: sweep
-              # The telemetry of a stage unit has the `job` roadmap-stage in Prometheus (ADR 0022).
-              - name: OTEL_SERVICE_NAME
-                value: roadmap-stage
-              # One service.instance.id for each unit, equal to its Workflow name, so concurrent
-              # pods write separate series (#6364).
-              - name: OTEL_RESOURCE_ATTRIBUTES
-                value: service.instance.id={{workflow.name}}
-              # The repository of the GitHub token, the unit and the end of its deadline. The
-              # repository is the parameter that `--repo` takes, so the two cannot differ.
-              - name: DEVOPS_CLI_SERVICE_GITHUB_APP_TOKEN_REPOSITORY
-                value: "{{workflow.parameters.repo}}"
-              - name: DEVOPS_CLI_ROADMAP_STAGE_JOB
-                value: "{{workflow.name}}"
-              - name: DEVOPS_CLI_ROADMAP_STAGE_JOB_DEADLINE
-                value: "{{workflow.parameters.deadline}}"
-              # The spans and the log records name the cluster and the namespace from these two
-              # values. The namespace is a plain value.
-              - name: K8S_CONTEXT
-                value: homelab-k3s
-              - name: POD_NAMESPACE
-                value: devops
-              - name: DO_NOT_TRACK
-                value: "1"
-              - name: OPENSPEC_TELEMETRY
-                value: "0"
-              - name: OPENSPEC_NO_UPDATE_CHECK
-                value: "1"
-            volumeMounts:
-              - name: run
-                mountPath: /run/roadmap
-              - name: state
-                mountPath: /run/roadmap/state
-              - name: prepare-tmp
-                mountPath: /tmp
-              - name: prepare-home
-                mountPath: /home/devops
-              - name: config
-                mountPath: /config
-                readOnly: true
-            resources:
-              # The four values of `prepare` and `main`.
-              requests:
-                cpu: 250m
-                memory: 512Mi
-              limits:
-                cpu: "1"
-                memory: 2Gi
           - name: agent
-            dependencies: [prepare]
             image: ghcr.io/dan-petty/devops-cli/runner:set-by-environment
             imagePullPolicy: IfNotPresent
             command: [devops]
@@ -306,6 +308,12 @@ spec:
             volumeMounts:
               - name: run
                 mountPath: /run/roadmap
+              # An empty read-only mount on the mount point of the state folder. `main` runs
+              # beside `agent` and mounts `state` there, so without this mount `agent` could
+              # rename that folder and write its own state file (ADR 0061, #10284).
+              - name: agent-state
+                mountPath: /run/roadmap/state
+                readOnly: true
               - name: agent-tmp
                 mountPath: /tmp
               - name: agent-home
@@ -426,6 +434,10 @@ spec:
         - name: state
           emptyDir:
             sizeLimit: 64Mi
+        # Empty and read only: see the mounts of `agent`.
+        - name: agent-state
+          emptyDir:
+            sizeLimit: 1Mi
         - name: prepare-tmp
           emptyDir:
             sizeLimit: 1Gi

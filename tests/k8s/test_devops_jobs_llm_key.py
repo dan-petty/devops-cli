@@ -165,6 +165,53 @@ def test_admission_policy_refuses_github_credential_or_envfrom_on_roadmap_workfl
         assert _admits(refused) is False, change
 
 
+def test_admission_policy_refuses_a_container_set_agent_that_can_replace_the_state_folder() -> None:
+    """`agent` writes the run folder that holds the mount point of the state folder. In a
+    `containerSet` the container of `publish` mounts the state volume while `agent` still runs, so
+    `agent` could rename that folder and write its own state file (ADR 0061). Its own read-only
+    mount there makes the rename fail, and `roadmap-service-jobs` refuses a template without it
+    (#10284)."""
+    import copy
+
+    import celpy
+    from celpy.adapter import json_to_cel
+
+    docs = yaml.safe_load_all(
+        (DEVOPS_K8S / "roadmap-service" / "admissionpolicy.yaml").read_text(encoding="utf-8")
+    )
+    policy = next(
+        d for d in docs if d and d.get("metadata", {}).get("name") == "roadmap-service-jobs"
+    )
+    rule = next(
+        v["expression"]
+        for v in policy["spec"]["validations"]
+        if "/run/roadmap/state" in v["expression"]
+        and 'object.kind != "WorkflowTemplate"' in v["expression"]
+    )
+    env = celpy.Environment()
+    program = env.program(env.compile(rule))
+    stage = yaml.safe_load((DEVOPS_K8S / "workflowtemplate-stage.yaml").read_text(encoding="utf-8"))
+
+    def _admits(doc: dict[str, Any]) -> bool:
+        return bool(program.evaluate({"object": json_to_cel(doc)}))
+
+    def _state_mount(doc: dict[str, Any]) -> dict[str, Any]:
+        mounts = _set_agent(doc)["volumeMounts"]
+        return next(m for m in mounts if m["mountPath"] == "/run/roadmap/state")
+
+    missing, writable, shared = (copy.deepcopy(stage) for _ in range(3))
+    _set_agent(missing)["volumeMounts"].remove(_state_mount(missing))
+    _state_mount(writable)["readOnly"] = False
+    _state_mount(shared)["name"] = "state"
+
+    assert [_admits(doc) for doc in (stage, missing, writable, shared)] == [
+        True,
+        False,
+        False,
+        False,
+    ]
+
+
 def _set_agent(template_doc: dict[str, Any]) -> dict[str, Any]:
     """The `agent` container of the `containerSet` of WorkflowTemplate `roadmap-stage`."""
     containers = template_doc["spec"]["templates"][0]["containerSet"]["containers"]

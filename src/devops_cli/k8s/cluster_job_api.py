@@ -193,7 +193,7 @@ def _pod_snapshot(pod_obj: Any) -> JobPodSnapshot:
     phase = str(getattr(status, "phase", None) or "")
     reason = str(getattr(status, "reason", None) or "")
     message = str(getattr(status, "message", None) or "")
-    ended = _ended_by(pod_obj)
+    ended = _ended_by(status)
     if ended is None:
         return JobPodSnapshot(phase=phase, end=PodEnd(reason=reason, message=message))
     _, code, ended_reason = ended
@@ -340,22 +340,12 @@ def _one_container(job_pod: Any) -> bool:
     return not getattr(spec, "init_containers", None) and len(containers) <= 1
 
 
-def _statuses(pod: Any) -> list[Any]:
+def _statuses(status: Any) -> list[Any]:
     """The container statuses of a pod in the order that its containers run: the init
-    containers, then the app containers in the order of the spec. The kubelet lists the statuses
-    of the app containers by name, and a `containerSet` runs them in the order of its spec
-    (#10284)."""
-    status = getattr(pod, "status", None)
-    spec = getattr(pod, "spec", None)
-    order = {
-        container.name: at for at, container in enumerate(getattr(spec, "containers", None) or [])
-    }
+    containers, then the app containers."""
     return [
         *(getattr(status, "init_container_statuses", None) or []),
-        *sorted(
-            getattr(status, "container_statuses", None) or [],
-            key=lambda held: order.get(getattr(held, "name", None), len(order)),
-        ),
+        *(getattr(status, "container_statuses", None) or []),
     ]
 
 
@@ -370,30 +360,29 @@ def _terminated(container: Any) -> tuple[int, str] | None:
     return None
 
 
-def _ended_by(pod: Any) -> tuple[str, int, str] | None:
+def _ended_by(status: Any) -> tuple[str, int, str] | None:
     """The name, the exit status and the reason of the container that ended the pod: the first
     that failed, in the order that the containers ran, else the last one that ended. None when no
     container ended."""
     ends = [
         (str(getattr(container, "name", "") or ""), *end)
-        for container in _statuses(pod)
+        for container in _statuses(status)
         if getattr(container, "name", None) not in _ARGO_CONTAINERS
         and (end := _terminated(container)) is not None
     ]
     return next((end for end in ends if end[1] != 0), ends[-1] if ends else None)
 
 
-def _running_or_ended(pod: Any) -> str | None:
-    """The name of the first container that runs, else of the container that ended the pod, else
-    None for a pod that has started no container. The containers of a `containerSet` that wait
-    for their turn run too, so the first one is the one that works."""
-    for container in _statuses(pod):
+def _running_or_ended(status: Any) -> str | None:
+    """The name of the container that runs, else of the container that ended the pod, else None
+    for a pod that has started no container."""
+    for container in _statuses(status):
         if getattr(container, "name", None) in _ARGO_CONTAINERS:
             continue
         state = getattr(container, "state", None)
         if getattr(state, "running", None) is not None:
             return str(getattr(container, "name", "") or "")
-    ended = _ended_by(pod)
+    ended = _ended_by(status)
     return ended[0] if ended is not None else None
 
 
@@ -401,7 +390,11 @@ def _status_of(pod: Any, container: str) -> Any | None:
     """The status of `container` in the pod, from the init containers and the app containers, or
     None when the pod reports none for it yet."""
     return next(
-        (status for status in _statuses(pod) if getattr(status, "name", None) == container),
+        (
+            status
+            for status in _statuses(getattr(pod, "status", None))
+            if getattr(status, "name", None) == container
+        ),
         None,
     )
 
@@ -758,7 +751,7 @@ class ClusterJobs:
                     tail_lines=lines,
                     _request_timeout=_REQUEST_TIMEOUT,
                 )
-            read = container or _running_or_ended(job_pod)
+            read = container or _running_or_ended(getattr(job_pod, "status", None))
             if read is None:
                 return ""
             return read_pod_log_text(

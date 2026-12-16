@@ -40,6 +40,15 @@ Kind: documents. Reads: `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `k8s/README.
 - [x] 3.3 In `k8s/README.md:514` (the line number on `origin/main`; find the sentence by its text if the line moved), split the shared phrase so the `prepare` and `main` containers of WorkflowTemplate `roadmap-stage` and the `prepare` and `publish` containers of CronJob `devops-cli-runner` read key `sweep`.
   - Verification: `$ uv run devops docs check`
 
+## 6. Close the findings of the review (design D1, D8, D9)
+
+Kind: manifests. Reads: `k8s/devops/workflowtemplate-stage.yaml`, `k8s/devops/roadmap-service/admissionpolicy.yaml`, `SECURITY.md`. Changes: the same files, `tests/k8s/test_devops_jobs_llm_key.py`, `tests/k8s/test_k8s_cluster_job_api.py`, `src/devops_cli/core/process_hardening.py`, `docs/CLUSTER.md`, `docs/roadmap/stage.md`, `docs/adr/0061-agent-containers-hold-no-github-credential.md`.
+
+- [x] 6.1 Write the failing policy test, then add the validation of the state folder and the mount of `agent`. This task replaces the shape of 1.1: `prepare` is an init container. It also replaces the status order of 5.1, which the names `agent` and `main` make unnecessary.
+  - Verification: `$ uv run pytest -n 4 tests/k8s/test_devops_jobs_llm_key.py tests/k8s/test_k8s_cluster_job_api.py`
+- [x] 6.2 Record the exposure of process 1 of `agent` in `SECURITY.md` and file the hardening issue.
+  - Verification: `$ uv run devops docs check`
+
 ## 4. Integration checks
 
 Kind: other. Reads: `Makefile`, `openspec/changes/10284-warning-alert-kubepodnotready/.openspec.yaml`. Changes: none.
@@ -59,7 +68,7 @@ Kind: other. Reads: `Makefile`, `openspec/changes/10284-warning-alert-kubepodnot
 
 Kind: behavior. Reads: `src/devops_cli/k8s/cluster_job_api.py`, `src/devops_cli/roadmap/checkout.py`. Changes: `src/devops_cli/k8s/cluster_job_api.py`, `tests/k8s/test_k8s_cluster_job_api.py`.
 
-- [x] 5.1 Write the failing tests of the two new requirements of `roadmap-stage/job`, then read the container statuses in the order of the spec and give no exit code for a `main` that never ran its command.
+- [x] 5.1 Write the failing tests of the requirement of `roadmap-stage/job` for the exit code, then give no exit code for a `main` that never ran its command.
   - Verification: `$ uv run pytest -n 4 tests/k8s/test_k8s_cluster_job_api.py`
 
 ## Workflow follow-up
