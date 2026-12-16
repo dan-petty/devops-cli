@@ -58,3 +58,4 @@ Chosen option: "GitHub issues, scoped `family/value` labels, planning milestones
 
 2026-12-04: Fact out of date: the Service, not `clear-status.yml`, removes `status/*` and `owner/*` of a closed issue; ADR 0047 holds the cited ADR 0021 rules (#6802, #5245).
 2026-12-05: Priority inheritance (#5510) runs in the Service row `inherit`.
+2026-12-16: Fact out of date: the spike checked issue-field support for personal accounts; `docs/ROADMAP_WORKFLOW.md` records the result (#6160).

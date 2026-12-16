@@ -16,6 +16,27 @@ The [agentic jobs guideline](guidelines/agentic-jobs.md) sets how the project bu
 
 The state of an Item is in labels on its issue ([ADR 0042](adr/0042-issues-labels-and-body-records-hold-roadmap-state.md)). Each actor reads the same labels. Each actor follows the same steps. A person makes the three decisions that no other actor makes: the gates.
 
+### #6160 spike: issue types and issue fields
+
+The spike ran on 2026-12-16 on this repository, which a personal account owns. GitHub made issue types and issue fields generally available on such repositories on 2026-11-11 ([changelog](https://github.blog/changelog/2026-11-11-issue-types-and-fields-are-available-for-personal-accounts/)). The checks agree. The spike made one test field, `spike-6160-test`, on the owner account, and one test issue, #10368. After the checks, it deleted the field and closed the issue.
+
+| Check | Result |
+| :--- | :--- |
+| Owner token scopes | `gist, read:org, repo, user, workflow`: `user` present. Without `user`, GitHub refuses `createIssueField` and a read of the fields of the account. |
+| Owner token write | `createIssueField` with the node ID of the user account made a single-select field, `IFSS_kgDOAxGokw`. Its default visibility is `RESTRICTED`. `setIssueFieldValue` set a value. |
+| Owner token read-back | `spike-a`, the value that it set. GraphQL and `GET /repos/{owner}/{repo}/issues/{number}/issue-field-values` give it. |
+| App token write | The `devops-cli-service` token of `devops gh app-token --app service --row implement --write <path>`. `setIssueFieldValue` set, changed and cleared the value. A `POST` on the REST path also set it. |
+| App token read-back | The value of each write. The App reads the field and its options through the repository. A read of the fields of the user account fails: `Resource not accessible by integration`. |
+| App permission | The REST path gives `X-Accepted-GitHub-Permissions: issues=write; pull_requests=write` for the write and `issues=read` for the read. The token holds the write permissions: yes. |
+| Type write | Each token set the type `Task` with `updateIssueIssueType` and removed it. |
+| Webhook event | `issues`, for each value write and type write. The Service got no delivery for `createIssueField` or for `deleteIssueField`, also when the deleted field held a value. |
+| Webhook action | `field_added` for a new or changed value, `field_removed` for a cleared value, `typed` and `untyped` for a type. The Service drops the writes of its own App as `self`. |
+| Board view | Not read. The owner token does not have `read:project`: `Your token has not been granted the required scopes to execute this query. The 'number' field requires one of the following scopes: ['read:project']`. |
+| Issue types | `add` to the labels. A type is one field, and the labels hold five families. |
+| Issue fields | `add` to the labels. The Service can write and read a value, and each value write sends a webhook. The spike did not check board views or queries by field value. |
+
+The labels hold the state of an Item. A move of that state to issue fields needs a new ADR.
+
 ## The eight steps
 
 | Step | State after it | Service job | Agentic coder | Person | Gate |
