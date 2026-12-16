@@ -658,6 +658,10 @@ LIMITS: Final[dict[str, tuple[str, str]]] = {
         "kept",
         "an Alertmanager read with no answer fails the incident step before its Job deadline (#9469)",
     ),
+    "CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS": (
+        "kept",
+        "a Prometheus read with no answer fails the incident step before its Job deadline (#10320)",
+    ),
     "CONST_ROADMAP_CONSOLIDATE_RUN_BUDGET_SECONDS": (
         "kept",
         "ends a consolidate run before the 900 s MCP tool limit (#4856)",
