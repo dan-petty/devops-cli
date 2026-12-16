@@ -23,7 +23,7 @@
 - **THEN** `research_lookup` returns the framed text of the second page with outcome `ok`
 
 ### Requirement: No page read returns the last attempt outcome
-When no hit gives a page, `research_lookup` SHALL return the outcome of the last page fetch attempt and SHALL store nothing. It SHALL record that outcome as the tool outcome.
+When no hit gives a page, `research_lookup` SHALL return the outcome of the last page fetch attempt and SHALL store nothing. It SHALL record that outcome as the tool outcome. The loop SHALL stop when the per-run page fetch limit is reached, and SHALL return the outcome of the last attempt that made a request.
 
 #### Scenario: Every page fails
 - **WHEN** a fake search returns three hits and every page fetch fails with an error
@@ -32,3 +32,7 @@ When no hit gives a page, `research_lookup` SHALL return the outcome of the last
 #### Scenario: Every page is refused
 - **WHEN** a fake search returns two hits and every page fetch is refused
 - **THEN** `research_lookup` returns the refused answer of the second attempt with outcome `error` and error class `refused`, and it stores no page
+
+#### Scenario: The page fetch limit is reached
+- **WHEN** a fake search returns five hits, the per-run page fetch limit is 3, and every page fetch fails with an error
+- **THEN** `research_lookup` makes no page fetch attempt for the fourth and fifth hits, it returns the error answer of the third attempt with outcome `error`, and it records no `limit` outcome
