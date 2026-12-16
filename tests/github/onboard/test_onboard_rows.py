@@ -302,10 +302,21 @@ def _render_without_opentofu_keys(harness: OnboardHarness) -> None:
     serve_template(harness.processes, drop=OPENTOFU_KEYS)
 
 
-def _release_environment(harness: OnboardHarness, *secrets: str) -> None:
-    """The environment `release`, as the OpenTofu module creates it, with `secrets`."""
+# The protection of the environment `release` of the OpenTofu module, and its one policy.
+_CUSTOM_POLICIES = {"protected_branches": False, "custom_branch_policies": True}
+_MAIN_POLICY = {"id": 1, "name": "main", "type": "branch"}
+
+
+def _release_environment(
+    harness: OnboardHarness,
+    *secrets: str,
+    policy: dict[str, bool] | None = _CUSTOM_POLICIES,
+    policies: tuple[dict[str, Any], ...] = (_MAIN_POLICY,),
+) -> None:
+    """The environment `release` with `secrets`, by default as the OpenTofu module creates it."""
     harness.state.environments["release"] = Environment(
-        deployment_branch_policy={"protected_branches": False, "custom_branch_policies": True},
+        deployment_branch_policy=copy.deepcopy(policy),
+        policies=[dict(item) for item in policies],
         secrets=set(secrets),
     )
 
@@ -355,6 +366,43 @@ def test_row_6_gives_the_opentofu_step_when_the_release_environment_is_missing(
     assert row.state is RowState.PERSON, render_report(report)
     assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
     assert REPO in row.agent_steps[0].text
+    assert onboard_github.calls("PUT") == []
+    assert onboard_github.writes() == []
+
+
+@pytest.mark.parametrize(
+    ("policy", "policies"),
+    [
+        (None, ()),
+        ({"protected_branches": True, "custom_branch_policies": False}, ()),
+        (_CUSTOM_POLICIES, ()),
+        (_CUSTOM_POLICIES, (_MAIN_POLICY, {"id": 2, "name": "dev/*", "type": "branch"})),
+        (_CUSTOM_POLICIES, ({"id": 1, "name": "*", "type": "branch"},)),
+        (_CUSTOM_POLICIES, ({"id": 1, "name": "main", "type": "tag"},)),
+    ],
+    ids=["no-policy", "protected-branches", "no-branch", "extra-branch", "other-branch", "tag"],
+)
+@pytest.mark.parametrize(
+    ("held", "rotate"),
+    [((), False), (("RELEASE_APP_PRIVATE_KEY",), True)],
+    ids=["missing", "rotate"],
+)
+def test_row_6_seals_no_key_into_an_environment_that_other_branches_reach(
+    onboard_github: OnboardHarness,
+    policy: dict[str, bool] | None,
+    policies: tuple[dict[str, Any], ...],
+    held: tuple[str, ...],
+    rotate: bool,
+) -> None:
+    _render_without_opentofu_keys(onboard_github)
+    _release_environment(onboard_github, *held, policy=policy, policies=policies)
+
+    report = _run(onboard_github, confirm=True, only=frozenset({6}), rotate_release_key=rotate)
+
+    row = _row(report, 6)
+    assert row.state is RowState.PERSON, render_report(report)
+    assert "does not limit deployment to the branch main" in str(row.reason)
+    assert [step.command for step in row.agent_steps] == ["devops tf converge <root>"]
     assert onboard_github.calls("PUT") == []
     assert onboard_github.writes() == []
 

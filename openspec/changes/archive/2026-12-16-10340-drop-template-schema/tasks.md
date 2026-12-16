@@ -12,6 +12,8 @@ Kind: behavior. Reads: `src/devops_cli/github/onboard/baseline.py`, `tests/suppo
   - Verification: `$ uv run pytest -n 4 tests/github/onboard/test_onboard_rows.py -k wrong_shape`
 - [x] 1.4 A test fails first: with a rendered file with no `environments`, row 6 seals the release key or gives the OpenTofu step.
   - Verification: `$ uv run pytest -n 4 tests/github/onboard/test_onboard_rows.py -k "row_6 or rows_5_and_6"`
+- [x] 1.5 A test fails first: row 6 seals no key into an environment `release` that another branch can deploy to, and the dry run lists its two reads.
+  - Verification: `$ uv run pytest -n 4 tests/github/onboard -k "other_branches_reach or reads_of_the_environment"`
 
 ## 2. The checks of the repository
 

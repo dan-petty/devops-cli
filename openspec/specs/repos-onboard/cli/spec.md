@@ -168,15 +168,19 @@ Row 6 SHALL check by name each secret of each baseline environment, or, with non
 - **THEN** gh gets the sealed body on stdin, and neither the output nor the log records nor the argv of a program hold the value
 
 #### Scenario: A release flow with no environment in the baseline
-- **WHEN** the rendered file holds no `environments`, `release_flow` is true, the environment `release` holds no secret and `--confirm` runs
+- **WHEN** the rendered file holds no `environments`, `release_flow` is true, only `main` deploys to the environment `release`, which holds no secret, and `--confirm` runs
 - **THEN** row 6 seals `RELEASE_APP_PRIVATE_KEY` into the environment `release`
 
-### Requirement: A missing release environment is an agent step
-With `release_flow` true, no environment in the baseline and no environment `release` on GitHub, row 6 SHALL be `person`, SHALL write nothing and SHALL give the agent step that applies the OpenTofu root of the repository, with its command, limit and review.
+### Requirement: A release environment that is not ready is an agent step
+With `release_flow` true and no environment in the baseline, row 6 SHALL seal only into an environment `release` with custom branch policies that are exactly `main` of type `branch`. Else, and when GitHub has no `release`, row 6 SHALL be `person`, SHALL write nothing, SHALL name the fault and SHALL give the agent step that applies the OpenTofu root, with its command, limit and review.
 
 #### Scenario: A repository with no release environment
 - **WHEN** the rendered file holds no `environments`, `release_flow` is true, GitHub has no environment `release` and `--confirm` runs
 - **THEN** row 6 is `person`, its agent step names `devops tf converge`, and the run seals no secret
+
+#### Scenario: An environment that another branch can deploy to
+- **WHEN** the rendered file holds no `environments`, `release_flow` is true, `release` has no deployment branch policy or one that is not exactly `main`, and `--confirm --rotate-release-key` runs
+- **THEN** row 6 is `person`, its reason says that the environment does not limit deployment to `main`, and the run seals no secret
 
 ### Requirement: The App check reads only
 Row 7 SHALL read `GET /repos/<repo>/installation` with the JWT of each App whose ID and key the configuration holds, and SHALL send no write. A 404 SHALL be a person step that names the App. With no configured App, the row SHALL be `not readable` with the reason.

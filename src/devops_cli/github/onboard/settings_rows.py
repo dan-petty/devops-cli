@@ -72,6 +72,14 @@ _RELEASE_ENVIRONMENT: Final[dict[str, Any]] = {
     "name": "release",
     "secrets": [_RELEASE_KEY_SECRET],
 }
+# The protection that the module gives the environment: custom branch policies, and one policy, the
+# branch main. GitHub creates an environment with no protection when a workflow first names it, and
+# each branch can then deploy to it, so row 6 seals the key only into a protected environment.
+_CUSTOM_BRANCH_POLICIES: Final[dict[str, bool]] = {
+    "protected_branches": False,
+    "custom_branch_policies": True,
+}
+_MAIN_BRANCH_POLICIES: Final[list[tuple[str, str]]] = [("main", "branch")]
 _NO_RELEASE_FLOW_REASON: Final[str] = "the baseline has no release flow"
 _OPENTOFU_REASON: Final[str] = (
     "the baseline holds no environment: the OpenTofu module of dan-petty/infra owns it"
@@ -617,8 +625,25 @@ def _secret_present(session: GitHubSession, path: str) -> bool:
     return _read_or_none(session, path) is not None
 
 
-def _missing_release_environment(repo: str) -> Row:
-    """Row 6 of a release flow with no environment `release`: the OpenTofu root creates it."""
+def _release_environment_fault(session: GitHubSession, repo: str) -> str | None:
+    """Why the environment `release` of `repo` may hold no release key, or None when only the
+    branch main deploys to it."""
+    base = _environment_path(repo, _RELEASE_ENVIRONMENT["name"])
+    live = _read_or_none(session, base)
+    if live is None:
+        return "the environment release does not exist"
+    if live.get("deployment_branch_policy") == _CUSTOM_BRANCH_POLICIES:
+        policies = session.paginate(
+            f"{base}/deployment-branch-policies", iterable_key="branch_policies"
+        )
+        if [(item.get("name"), item.get("type")) for item in policies] == _MAIN_BRANCH_POLICIES:
+            return None
+    return "the environment release does not limit deployment to the branch main"
+
+
+def _unready_release_environment(repo: str, fault: str) -> Row:
+    """Row 6 of a release flow whose environment `release` is absent or open: the OpenTofu root
+    creates and protects it."""
     step = AgentStep(
         text=(
             f"Add `release.client_id` to the entry of {repo} in the OpenTofu root that holds its "
@@ -634,7 +659,7 @@ def _missing_release_environment(repo: str) -> Row:
         6,
         "Release secret",
         RowState.PERSON,
-        reason="the environment release does not exist",
+        reason=fault,
         agent_steps=(step,),
     )
 
@@ -655,9 +680,9 @@ def release_secret_row(
         return skipped
     environments = _environments(baseline)
     if not environments:
-        base = _environment_path(ctx.repo, _RELEASE_ENVIRONMENT["name"])
-        if _read_or_none(session, base) is None:
-            return _missing_release_environment(ctx.repo)
+        fault = _release_environment_fault(session, ctx.repo)
+        if fault is not None:
+            return _unready_release_environment(ctx.repo, fault)
         environments = [_RELEASE_ENVIRONMENT]
     changes: list[str] = []
     steps: list[PersonStep] = []

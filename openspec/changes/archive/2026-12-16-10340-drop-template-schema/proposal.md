@@ -8,7 +8,7 @@ The same change removed the keys `repository`, `vulnerability_alerts`, `actions_
 
 - The baseline validates the settings file only when the template holds the schema at the ref of the baseline.
 - A settings file with no schema must still be a mapping, with the shape that row 10 reads.
-- Row 6 follows the answer `release_flow` when the rendered file holds no `environments`. With no environment `release`, it gives the agent step that applies the OpenTofu root.
+- Row 6 follows the answer `release_flow` when the rendered file holds no `environments`. It seals the key only when only the branch `main` deploys to `release`. Else it gives the agent step that applies the OpenTofu root.
 
 ## Capabilities
 

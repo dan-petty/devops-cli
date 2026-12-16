@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
@@ -13,7 +14,7 @@ from devops_cli.config.settings import load_settings
 from devops_cli.exceptions import DevOpsCLIError
 from devops_cli.github.onboard.model import OnboardOptions
 from devops_cli.github.onboard.routes import ROUTES, RouteOwner, RouteWriter, mutation_fields
-from devops_cli.github.onboard.run import onboard_repository
+from devops_cli.github.onboard.run import onboard_repository, planned_requests
 from devops_cli.github.repo_ref import RepoRef
 from devops_cli.github.session import get_github_session
 from tests.support.github_repository import REPO, OnboardHarness
@@ -112,3 +113,17 @@ def test_the_writer_refuses_a_write_outside_its_route(onboard_github: OnboardHar
         comment.value.error_code,
     } == {"ONBOARD_ROUTE_REFUSED"}
     assert onboard_github.api.sent == []
+
+
+def test_the_dry_run_lists_the_reads_of_the_environment_protection(tmp_path: Path) -> None:
+    """Row 6 reads the environment `release` and its policies before it seals the key (#10340)."""
+    options = OnboardOptions(
+        repo=RepoRef(REPO), confirm=False, workdir=tmp_path, only=frozenset({6})
+    )
+
+    reads, _ = planned_requests(options, "example-org/templates")
+
+    environment = f"GET /repos/{REPO}/environments/{{environment}}"
+    targets = [request.target for request in reads]
+    assert environment in targets
+    assert f"{environment}/deployment-branch-policies" in targets
