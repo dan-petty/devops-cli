@@ -52,7 +52,8 @@ spec:
       # A plan writes nothing, and exit 1 is the result of a drift, so no retry: the next night
       # runs the check again.
       backoffLimit: 0
-      ttlSecondsAfterFinished: 86400
+      # A finished Job stays one hour, so the warning KubeCronJobJobFailed has time to fire (#10045).
+      ttlSecondsAfterFinished: 3600
       activeDeadlineSeconds: 1800
       template:
         metadata:
