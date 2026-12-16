@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.373.1](https://github.com/dan-petty/devops-cli/compare/v0.373.0...v0.373.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **roadmap:** read only explicit statements in the stage plan checks ([#10365](https://github.com/dan-petty/devops-cli/issues/10365)) ([98bb650](https://github.com/dan-petty/devops-cli/commit/98bb650a88750395e2080b21da8dfdc6606b5b5a)), closes [#10358](https://github.com/dan-petty/devops-cli/issues/10358)
+
 ## [0.373.0](https://github.com/dan-petty/devops-cli/compare/v0.372.6...v0.373.0) (2026-12-16)
 
 
