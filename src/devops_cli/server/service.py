@@ -1703,6 +1703,7 @@ def validate_service_mode(
     has_private_key: bool | None = None,
 ) -> str:
     """Validate options, target repositories, GitHub App credentials, and App webhook secret.
+    Preview mode runs no round, so it needs no repository and no credential (#10354).
 
     Returns the configured App webhook secret string.
     Raises ValueError when the configuration or options are invalid.
@@ -1713,12 +1714,12 @@ def validate_service_mode(
         raise ValidationError(
             "Service mode does not support multiple worker processes (--workers > 1)."
         )
+    if settings.service.preview:
+        return ""
     if not settings.service.repos:
         raise ValidationError(
             "Configuration error: service.repos must configure at least one target repository."
         )
-    if settings.service.preview:
-        return ""
 
     app_config = settings.service.github_app
     missing = [
