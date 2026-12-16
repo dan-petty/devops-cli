@@ -4237,6 +4237,12 @@ CONST_ROADMAP_ALTERNATIVES_REFERENCE_SEARCH_RESULTS: Final[int] = 5
 CONST_ROADMAP_ALTERNATIVES_REFERENCE_SPAN_LINES: Final[int] = 20
 CONST_ROADMAP_ALTERNATIVES_REFERENCE_QUERY_CHARS: Final[int] = 120
 CONST_ROADMAP_ALTERNATIVES_REFERENCE_DOC_TIMEOUT_SECONDS: Final[float] = 10.0
+# The logger of the line that the step writes for each verified link in mode `plan` (#10261). A Job
+# pod writes this logger to stderr, so Loki holds the link. The logger is not the logger of the
+# step: the other `INFO` lines of the step hold the path of a file of another repository.
+CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER: Final[str] = (
+    "devops_cli.roadmap.references.links"
+)
 # The one request of the decision point `brain.reference_relevance` for a link has 10 s, so the
 # requests for 3 links end inside the bound of the step.
 CONST_ROADMAP_ALTERNATIVES_REFERENCE_RELEVANCE_SECONDS: Final[float] = 10.0

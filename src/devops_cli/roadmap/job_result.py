@@ -41,7 +41,10 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from devops_cli import __version__
-from devops_cli.config.constants import CONST_ROADMAP_SIZE_OPTIONS
+from devops_cli.config.constants import (
+    CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER,
+    CONST_ROADMAP_SIZE_OPTIONS,
+)
 from devops_cli.roadmap.failure import FailureClass
 
 if TYPE_CHECKING:
@@ -54,11 +57,13 @@ logger.setLevel(logging.INFO)
 LINE_PREFIX: Final = "roadmap job result:"
 PIPELINE_VERSION: Final[int] = 1
 # The loggers of the lines of an attempt: one line for each review round and gate return, the
-# progress line of each review (`round_log`), and the result line (this module).
+# progress line of each review (`round_log`), the result line (this module), and the line of each
+# verified link of the reference step (#10261).
 _LINE_LOGGERS: Final[tuple[str, ...]] = (
     "devops_cli.roadmap.attempt_evaluation",
     "devops_cli.roadmap.round_log",
     __name__,
+    CONST_ROADMAP_ALTERNATIVES_REFERENCE_LINKS_LOGGER,
 )
 _JOB_LINES_ACTIVE: ContextVar[bool] = ContextVar("job_lines_active", default=False)
 

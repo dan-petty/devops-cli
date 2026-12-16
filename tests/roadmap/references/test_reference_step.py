@@ -26,6 +26,7 @@ from devops_cli.exceptions.git import GitHubOperationError, GitHubRateLimitError
 from devops_cli.github.rate_limiter import get_github_rate_limiter
 from devops_cli.github.session import get_github_session
 from devops_cli.roadmap.inventory import Inventory, package_keys
+from devops_cli.roadmap.job_result import job_lines_to_stderr
 from devops_cli.roadmap.references.providers import (
     GitHubCodeSearch,
     GitHubRepositorySearch,
@@ -62,6 +63,7 @@ TEXT = f"The job needs an agent. Use `{QUERY}`."
 # A file of 30 lines whose third line holds the query.
 FILE = "\n".join(["# An agent", "", "import pydantic_ai", *(f"line {n}" for n in range(4, 31))])
 STEP_LOGGER = "devops_cli.roadmap.references.step"
+LINKS_LOGGER = "devops_cli.roadmap.references.links"
 
 
 def _facts(name: str, **changes: Any) -> ReferenceFacts:
@@ -488,7 +490,7 @@ def test_mode_plan_logs_and_counts_the_verified_permalinks_and_writes_nothing(
         QUERY, _candidate(store, "example/agent"), _candidate(store, "example/other")
     )
 
-    with caplog.at_level(logging.INFO, logger=STEP_LOGGER):
+    with caplog.at_level(logging.INFO, logger=LINKS_LOGGER):
         found = _step(store, "plan").run(store, _request())
 
     logged = [record.getMessage() for record in caplog.records if "verified" in record.message]
@@ -502,6 +504,31 @@ def test_mode_plan_logs_and_counts_the_verified_permalinks_and_writes_nothing(
         },
     )
     assert [url in line for url, line in zip(found.urls, logged, strict=True)] == [True, True]
+
+
+def test_a_job_pod_writes_the_verified_link_to_stderr_and_no_other_info_line_of_the_step(
+    store: InMemoryRoadmapStore, web: WebFake, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Loki reads the stderr of an alternatives pod, which `job_lines_to_stderr` fills (#10261).
+    The link line is on it. The line of a dropped path is not, because it holds the path of a file
+    of another repository."""
+    store.seed_reference_facts(_facts("example/moved", stars=900))
+    store.seed_code_search(
+        QUERY,
+        CodeSearchHit(repository="example/moved", path="src/gone.py"),
+        _candidate(store, "example/agent"),
+    )
+
+    with job_lines_to_stderr():
+        found = _step(store, "plan").run(store, _request())
+
+    records = [json.loads(line) for line in capsys.readouterr().err.splitlines()]
+    assert [(record["level"], record["logger"], bool(record["time"])) for record in records] == [
+        ("INFO", LINKS_LOGGER, True)
+    ]
+    assert [record["message"] for record in records] == [
+        f"The reference step of #7 verified {found.urls[0]} (github-code, mode plan: not written)."
+    ]
 
 
 def test_mode_on_counts_no_link_before_the_check_writes_it(
