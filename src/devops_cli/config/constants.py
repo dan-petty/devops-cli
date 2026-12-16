@@ -4216,7 +4216,7 @@ CONST_ROADMAP_ALTERNATIVES_MAINTAINED_DAYS: Final[int] = 365
 CONST_ROADMAP_ALTERNATIVES_MAX_BODY_TOKENS: Final[int] = 16384
 # The ADRs of a repository, as the check reads them (#3505, #5049): the directory that holds them,
 # and the most tokens of their titles and options that reach the model with an item.
-# The 47 ADRs in force keep newest ADR 0076 at 150 tokens of options; the cap keeps at least a 1000-token margin.
+# The 46 ADRs in force keep newest ADR 0077 at 216 tokens of options; the cap keeps at least a 1000-token margin.
 CONST_ROADMAP_ADR_DIRECTORY: Final[str] = "docs/adr"
 CONST_ROADMAP_ALTERNATIVES_MAX_ADR_TOKENS: Final[int] = 12400
 # The class of error that the job records for a reply it refused (#2949): a refusal raises no
@@ -4512,7 +4512,7 @@ CONST_ROADMAP_INTAKE_BATCH_KEYS: Final[tuple[tuple[str, str, str], ...]] = (
 # The source of a trigger that no GitHub delivery makes: a round of the Service or a timer of it
 # wakes a lane of its own accord (#9817).
 CONST_SERVICE_SOURCE_INTERNAL: Final[str] = "internal"
-# The internal key that makes the alternatives row due: a scoped intake placed a P0 or a P1 item.
+# The internal key that makes the alternatives row due: a scoped update placed a P0 or a P1 item.
 # The Service enqueues it after the settle time. It is no GitHub action, so a plain `opened`
 # never makes the row due (#9817).
 CONST_ROADMAP_URGENT_PLACED_KEY: Final[tuple[str, str, str]] = (

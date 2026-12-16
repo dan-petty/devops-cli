@@ -49,6 +49,8 @@ STAGE_WORKFLOW_TEMPLATE = "roadmap-stage"
 IMPLEMENT_WORKFLOW_TEMPLATE = "roadmap-implement"
 # The WorkflowTemplate of the per-item alternatives unit (#4573).
 ALTERNATIVES_WORKFLOW_TEMPLATE = "roadmap-alternatives"
+# The WorkflowTemplate of the intake and scoped intake unit (#4567).
+INTAKE_WORKFLOW_TEMPLATE = "roadmap-intake"
 # The labels of ADR 0022, section 3, on the Job of a row of the Service and on its pod.
 COMPONENT_LABEL = "app.kubernetes.io/component"
 PART_OF_LABEL = "app.kubernetes.io/part-of"
@@ -99,6 +101,7 @@ PLANNER_NAME_LABEL_VALUE = SCAN_NAME_LABEL_VALUE
 RUNNER_COMPONENT = f"roadmap-{ServiceRow.IMPLEMENT}"
 STAGE_COMPONENT = f"roadmap-{ServiceRow.STAGE}"
 ALTERNATIVES_COMPONENT = f"roadmap-{ServiceRow.ALTERNATIVES}"
+INTAKE_COMPONENT = f"roadmap-{ServiceRow.INTAKE}"
 FIX_CHECKS_COMPONENT = f"roadmap-{ServiceRow.FIX_CHECKS}"
 FIX_CONFLICT_COMPONENT = f"roadmap-{ServiceRow.FIX_CONFLICT}"
 REVIEW_COMPONENT = f"roadmap-{ServiceRow.REVIEW}"
@@ -286,6 +289,70 @@ def alternatives_workflow(repo: RepoRef, item: int, name: str) -> dict[str, Any]
         },
         "spec": {
             "workflowTemplateRef": {"name": ALTERNATIVES_WORKFLOW_TEMPLATE},
+            "arguments": {
+                "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
+            },
+        },
+    }
+
+
+def intake_job_name(repo: RepoRef, item: int | None = None) -> str:
+    """Deterministic Workflow name for batch or scoped intake (<= 63 chars, ADR 0022, #4567)."""
+    key = f"item-{item}" if item is not None else "batch"
+    return repo.unit_name(ServiceRow.INTAKE, key, item)
+
+
+def intake_job_labels(repo: RepoRef, item: int | None = None) -> dict[str, str]:
+    """ADR 0022 labels of a `roadmap-intake` Workflow (#4567)."""
+    labels: dict[str, str] = {
+        COMPONENT_LABEL: INTAKE_COMPONENT,
+        PART_OF_LABEL: PART_OF_LABEL_VALUE,
+        MANAGED_BY_LABEL: MANAGED_BY_LABEL_VALUE,
+        OWNER_LABEL: repo.owner_label,
+        REPO_LABEL: repo.repo_label,
+    }
+    if item is not None:
+        labels[ITEM_LABEL] = str(item)
+    return labels
+
+
+def intake_jobs_selector() -> dict[str, str]:
+    """Label selector matching every `roadmap-intake` Workflow across repositories (#4567)."""
+    return {COMPONENT_LABEL: INTAKE_COMPONENT}
+
+
+def intake_workflow_arguments(repo: RepoRef, item: int | None = None) -> dict[str, str]:
+    """Workflow parameters of `roadmap-intake`: `repo` (`<owner>.<name>`, casefolded) for the
+    per-repository mutex, `repo_path` (`<owner>/<name>`, casefolded) for `--repo`, and `item`
+    (#4567, ADR 0022)."""
+    owner, name = repo.path_parts
+    return {
+        "repo": f"{owner}.{name}",
+        "repo_path": repo.key,
+        "owner": repo.owner_label,
+        "name": repo.repo_label,
+        "item": str(item) if item is not None else "",
+    }
+
+
+def intake_workflow(repo: RepoRef, name: str, *, item: int | None = None) -> dict[str, Any]:
+    """Build the `roadmap-intake` Workflow `name` with only `workflowTemplateRef` and `arguments`
+    (admission policy `roadmap-service-workflows`, #4567)."""
+    arguments = intake_workflow_arguments(repo, item)
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Workflow",
+        "metadata": {
+            "name": name,
+            "namespace": JOB_NAMESPACE,
+            "labels": {
+                JOB_NAME_LABEL: JOB_NAME_LABEL_VALUE,
+                **intake_job_labels(repo, item),
+            },
+            "annotations": {REPOSITORY_ANNOTATION: repo.key},
+        },
+        "spec": {
+            "workflowTemplateRef": {"name": INTAKE_WORKFLOW_TEMPLATE},
             "arguments": {
                 "parameters": [{"name": key, "value": value} for key, value in arguments.items()]
             },

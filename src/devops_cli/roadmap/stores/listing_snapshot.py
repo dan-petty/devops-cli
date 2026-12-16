@@ -32,7 +32,7 @@ killed the Service at its limit.
 
 `SnapshotStore` is the seam of the place that keeps the snapshots. `FileSnapshotStore` keeps them
 in the state directory of the roadmap: under the data directory for `devops roadmap intake`, and on
-the Service's volume for the intake of the lane of `intake` and the scoped intake of a delivery.
+the Service's volume for the rounds of the lane that holds `intake`.
 Each other lane of the Service has its own file beside them (`lane_listing`, #4854, #5553), so
 each file has one writer. `intake_listing` and `lane_listing` put the local file under a
 `TieredSnapshotStore` (`listing_shared`, #4668), which shares one copy of each public repository
@@ -398,8 +398,7 @@ def snapshot_of(
 def intake_listing(state_dir: Path | None = None, *, full: bool = False) -> IncrementalListing:
     """How intake reads every issue: the snapshot that `state_dir` keeps, see `snapshot_root`, and
     the issues changed since its watermark, or the whole listing on `full`. `devops roadmap
-    intake`, the lane of `intake` in the Service and the scoped intake of a delivery read through
-    it (#4448, #3670). The local file sits under the shared tier (#4668)."""
+    intake` and the lane that holds `intake` in the Service read through it (#4448, #3670, #4567). The local file sits under the shared tier (#4668)."""
     return IncrementalListing(_tiered(FileSnapshotStore(snapshot_root(state_dir))), full=full)
 
 

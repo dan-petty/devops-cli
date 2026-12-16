@@ -25,7 +25,6 @@ from devops_cli.roadmap.intake.intake_model import (
 from devops_cli.roadmap.run import (
     build_stub_table,
     run_due_jobs,
-    run_scoped_update,
 )
 from devops_cli.roadmap.status_sync import clear_closed_issues
 from devops_cli.roadmap.stores.store import (
@@ -49,7 +48,6 @@ from tests.support.roadmap_run import (
     recorded,
     run_intake_adapter,
     stamp_successes,
-    webhook_delivery,
 )
 
 pytestmark = pytest.mark.usefixtures("keyring_store")
@@ -393,12 +391,8 @@ def test_intake_row_restores_status_new_on_reopened_item_with_no_model_call(
         "fix(cli): scoped reopen without status",
         fields={ItemField.PRIORITY: "P1-High"},
     )
-    run_scoped_update(
-        webhook_delivery("reopened", scoped_num),
-        store,
-        data_dir=tmp_path,
-        now=NOW,
-        model=model,
+    run_intake_adapter(
+        store, repo=REPO, repo_dir=tmp_path / REPO_DIR, now=NOW, model=model, item_number=scoped_num
     )
     scoped_after = store.item(scoped_num)
     assert (

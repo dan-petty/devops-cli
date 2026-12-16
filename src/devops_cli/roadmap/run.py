@@ -23,12 +23,11 @@ Service's ledger of failed rounds is kept beside the repositories' schedules
 Each row is due by its interval, by a hint in the batch (a webhook key, or an internal key), or by
 its due rule, which judges the changes made since the row last succeeded: intake's is an issue
 reopened, or a fresh candidate its last round left (`IntakeRecord`, kept beside `schedule.json`).
-A round's intake decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. Refine is due every 7
-minutes by default, on a first run, in a round where intake placed a P0 or a P1 item (#1515,
-#9817), and by the internal key that the lane of `alternatives` sends after it wrote the check of
-a P0 or a P1 item. The round of the first rule is one round of one lane: the sweep, or a lane that
-holds intake and refine. With the check on, that round waits for the check of the item
-with no model call (#9646). Stage is due every 37 minutes by default
+A batch `roadmap-intake` unit decides at most `DEFAULT_ROADMAP_INTAKE_LIMIT` candidates. The
+intake row of a round only submits that unit, when its due rule says so, and takes no model slot
+(#4567). Refine is due every 7 minutes by default, on a first run (#1515), and by the internal key
+that the lane of `alternatives` sends after it wrote the check of a P0 or a P1 item (#9817). With
+the check on, a refine round waits for the check of the item with no model call (#9646). Stage is due every 37 minutes by default
 and on a first run; no due mark is written between rows (#4565, ADR 0049).
 The rows intake, stage, refine and alternatives read their interval at each round from
 `roadmap.<row>.interval_minutes`, and use `roadmap.<row>.backlog_interval_minutes` while the queue
@@ -41,13 +40,14 @@ The alternatives row is due every 239 minutes by default, or every
 `roadmap.alternatives.backlog_interval_minutes` while an item has no check, and on a first run.
 It checks at most `roadmap.alternatives.first_pass_limit` items while an item has no check, the
 highest priority first and with no recheck, else `roadmap.alternatives.limit` items after (#2652,
-#9817). A scoped intake that places a P0 or a P1 item makes the row due 10 minutes later through
-an internal key: that round is the fast lane, at most 4 unchecked P0 or P1 items whose Priority
-settled. Every clone tracks origin's default branch.
+#9817). A scoped update that reports a placed P0 or P1 item makes the row due 10 minutes later
+through an internal key: that round is the fast lane, at most 4 unchecked P0 or P1 items whose
+Priority settled. Every clone tracks origin's default branch.
 
-A subscribed webhook event runs the update scoped to it at once (`run_scoped_update`, ADR 0017):
-`issues` opened, edited or reopened runs intake of that one issue on the lane of `intake`. A scoped
-update writes no job's last success, so the poll still judges every change since then; it
+A subscribed webhook event runs the update scoped to it at once (`run_scoped_update`, ADR 0077):
+`pull_request`, `check_suite`, `issue_comment` and `release` events run their rows on the lane of
+the row. An `issues` opened, edited or reopened delivery creates the `roadmap-intake` unit of its
+issue instead (#4567). A scoped update writes no job's last success, so the poll still judges every change since then; it
 records the issue it decided in `IntakeRecord`, so the poll does not decide it again. A trusted
 comment of a person runs the row that its text wakes, scoped to its issue: the `implement` row for
 the retry command, whose own rule clears the stop, and the `refine` row for any other reply
@@ -112,7 +112,6 @@ from devops_cli.config.defaults import (
     DEFAULT_GH_REST_PER_PAGE,
     DEFAULT_ROADMAP_CLEANUP_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_INHERIT_INTERVAL_MINUTES,
-    DEFAULT_ROADMAP_INTAKE_LIMIT,
     DEFAULT_ROADMAP_ONBOARD_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_RECOVER_INTERVAL_MINUTES,
     DEFAULT_ROADMAP_REDELIVER_INTERVAL_MINUTES,
@@ -151,16 +150,6 @@ from devops_cli.roadmap.failure import FailureClass, StepName, failure_class_of,
 from devops_cli.roadmap.implement.implement import comment_asks_retry
 from devops_cli.roadmap.implement.implement_submit import run_implement_round
 from devops_cli.roadmap.inbox import emit_inbox_counts, read_inbox
-from devops_cli.roadmap.intake.intake import (
-    IntakeApplied,
-    IntakePlan,
-    IntakeRecord,
-    apply_intake,
-    apply_pending_placements,
-    plan_intake,
-    raise_for_failed_placements,
-    start_candidate_counts,
-)
 from devops_cli.roadmap.open_row import run_open_round
 
 # `refine` imports pydantic_ai. The Python 3.14 import lock deadlocks when two worker threads
@@ -176,7 +165,6 @@ from devops_cli.roadmap.service_stop import service_stopping, stop_before
 # reason (#2659).
 from devops_cli.roadmap.stage.stage import raise_for_failed
 from devops_cli.roadmap.stage.stage_submit import run_stage_round
-from devops_cli.roadmap.status_sync import StatusFacts, write_status
 from devops_cli.roadmap.step_metrics import ROUND_ROW, observe_step, step_scope
 from devops_cli.roadmap.steps.cleanup import run_cleanup
 from devops_cli.roadmap.steps.inherit import run_inherit
@@ -187,7 +175,7 @@ from devops_cli.roadmap.stores.listing_snapshot import (
     lane_listing,
     lane_snapshot_dirs,
 )
-from devops_cli.roadmap.stores.store import Change, ChangeKind, GitHubState, Item, RoadmapStore
+from devops_cli.roadmap.stores.store import Change, ChangeKind, RoadmapStore
 from devops_cli.roadmap.trust import is_person_comment
 from devops_cli.roadmap.watch_row import watch_round
 from devops_cli.roadmap.work_span import failed_result, work_span
@@ -211,6 +199,7 @@ from devops_cli.telemetry.tracer import trace_span
 
 if TYPE_CHECKING:
     from devops_cli.config.settings import RoadmapConfig, RowIntervalConfig
+    from devops_cli.k8s.cluster_job_api import ClusterJobs
     from devops_cli.roadmap.intake.intake_model import IntakeModel
     from devops_cli.valkey.client import ValkeyClient
 
@@ -648,8 +637,10 @@ def _intake_due(check: DueCheck) -> bool:
     """Intake is due when an issue reopens, when its last round left a fresh candidate, or when
     the repository has an issue newer than the newest one that an intake round saw. The issue
     events report no opened issue, so the rule reads the newest issue, and only when nothing
-    else makes intake due (#4540). A record with no newest issue makes no read. A record that
-    can't be read makes intake due, so its run raises, naming the record."""
+    else makes intake due (#4540). A record with no newest issue is due only for a row that never
+    succeeded, and only when the repository has an issue: a scoped intake writes no newest issue,
+    so the first batch pass of a repository would not come otherwise (#4567). A record that can't
+    be read makes intake due, so its run raises, naming the record."""
     from devops_cli.roadmap.state_stores import IntakeRecordStore, _read_local_intake_record
 
     if any(change.kind is ChangeKind.REOPENED for change in check.changes):
@@ -666,7 +657,7 @@ def _intake_due(check: DueCheck) -> bool:
     if record.pending:
         return True
     if record.newest is None:
-        return False
+        return check.last_success is None and check.newest_issue() is not None
     newest = check.newest_issue()
     return newest is not None and newest > record.newest
 
@@ -685,110 +676,43 @@ def _outcome_of_failure(exc: Exception) -> JobOutcome:
     return JobOutcome()
 
 
-def _apply_round(
-    store: RoadmapStore,
-    plan: IntakePlan,
-    *,
-    record: IntakeRecord,
-    record_path: Path,
-    repo: str,
-    repo_dir: Path,
-    now: datetime,
-    valkey_client: ValkeyClient | None = None,
-) -> JobOutcome:
-    """Apply `plan`, keep the failed placements and placed flags in the intake record (#4061,
-    #4565), and then fail the round if a placement failed: the record is written first, so a
-    failure of another candidate does not lose it (#4042)."""
-    from devops_cli.roadmap.state_stores import IntakeRecordStore
-
-    del repo_dir
-    start_candidate_counts(repo)
-    applied = apply_intake(store, plan, repo=repo) if plan.has_writes else IntakeApplied()
-    placed_p0 = applied.placed_urgent > 0
-    settled = record.settled(plan, applied, now)
-    if settled != record:
-        IntakeRecordStore(client=valkey_client).write(repo, settled, record_path)
-    raise_for_failed_placements(applied)
-    return JobOutcome(placed_urgent=placed_p0)
-
-
-def _restore_reopened_statuses(store: RoadmapStore, items: Sequence[Item]) -> None:
-    """Write Status New through `write_status` for each open Item that has a Priority label, no
-    `status/*` label, and no `owner/*` label (#8980)."""
-    for item in items:
-        if item.state is GitHubState.OPEN and item.status is None and item.owner is None:
-            write_status(store, item, StatusFacts(needs_refine=True))
-
-
 def _run_intake_adapter(
     store: RoadmapStore,
     *,
     repo: str,
     repo_dir: Path,
     now: datetime,
-    model: IntakeModel | None = None,
-    limit: int = DEFAULT_ROADMAP_INTAKE_LIMIT,
-    valkey_client: ValkeyClient | None = None,
+    jobs: ClusterJobs | None = None,
+    changes: Sequence[Change] = (),
     **_: Any,
 ) -> JobOutcome:
-    """Decide at most `limit` of `repo`'s candidates, fresh ones first, and place them (#1360).
-    Any decided entry whose `placed` flag is clear is placed from the record before calling the
-    model (#4565). The record keeps the newest issue as the round starts, so an issue that opens
-    later makes intake due at the next poll (#4540)."""
-    from devops_cli.config.constants import CONST_ROADMAP_PREMISE_CAP
-    from devops_cli.config.settings import load_settings
-    from devops_cli.roadmap.intake.intake_model import build_intake_model
-    from devops_cli.roadmap.state_stores import IntakeRecordStore
-    from devops_cli.roadmap.steps.premise import run_premise
+    """Submit a batch `roadmap-intake` Workflow when `_intake_due` is true (#4567).
 
-    intake_store = IntakeRecordStore(client=valkey_client)
-    record_path = repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
-    record = intake_store.read(repo, record_path)
-    replayed_numbers = tuple(
-        number
-        for number, entry in record.waiting.items()
-        if not entry.placed and entry.placement is not None
-    )
-    record, replayed = apply_pending_placements(store, record, repo=repo)
-    if replayed.placed > 0 or replayed.failed:
-        intake_store.write(repo, record, record_path)
-        raise_for_failed_placements(replayed)
-    newest = store.newest_issue_number()
-    plan = plan_intake(
-        store,
-        repo=repo,
-        model=model or build_intake_model(),
-        limit=limit,
-        waiting=record.waiting,
-        failed=record.failed,
+    The Service runs no intake selection and takes no `model_call_slot` for intake. The row runs
+    when its interval, a hint or its due rule says so, so the adapter asks the due rule again: an
+    idle round creates no pod. The round passes no last success, which reads as a row that never
+    succeeded.
+    """
+    from devops_cli.roadmap.intake_submit import submit_batch_intake
+
+    check = DueCheck(
+        changes=tuple(changes),
         now=now,
-    )
-    after = record.after(plan, now, newest=newest, kept_placed=replayed_numbers)
-    intake_store.write(repo, after, record_path)
-    outcome = _apply_round(
-        store,
-        plan,
-        record=after,
-        record_path=record_path,
-        repo=repo,
+        last_success=None,
         repo_dir=repo_dir,
-        now=now,
-        valkey_client=valkey_client,
+        newest_issue=store.newest_issue_number,
+        repo=repo,
     )
-    if replayed.placed_urgent > 0 and not outcome.placed_urgent:
-        outcome = replace(outcome, placed_urgent=True)
-    _restore_reopened_statuses(store, plan.reopened)
-    premise_mode = load_settings().roadmap.premise.mode
-    if premise_mode != "off":
-        run_premise(store, repo=repo, mode=premise_mode, limit=CONST_ROADMAP_PREMISE_CAP, now=now)
-    return replace(outcome, queue=plan.queue)
+    if _intake_due(check):
+        submit_batch_intake(repo, jobs=jobs)
+    return JobOutcome()
 
 
 @dataclass(frozen=True)
 class WebhookDelivery:
     """What a webhook delivery of a subscribed event carries that its scoped update reads: the
     repository, the event, its action, the number of the issue it is about and the numbers of the
-    pull requests it names (ADR 0017). A delivery that names no issue number carries None, and one
+    pull requests it names (ADR 0077). A delivery that names no issue number carries None, and one
     that names no pull request carries no number (#4413). A delivery of a comment carries its text
     and the time it was written, and the row that the text wakes reads them (#4415). A delivery of
     a release carries its release, and a release names no issue number (#4416)."""
@@ -801,60 +725,6 @@ class WebhookDelivery:
     comment: str | None = None
     comment_at: datetime | None = None
     release: WebhookRelease | None = None
-
-
-def _intake_one(
-    store: RoadmapStore,
-    delivery: WebhookDelivery,
-    *,
-    repo_dir: Path,
-    now: datetime,
-    model: IntakeModel | None = None,
-    valkey_client: ValkeyClient | None = None,
-    **_: Any,
-) -> JobOutcome:
-    """Decide and place the one issue `delivery` names, when it is a candidate, with intake's
-    own decision code (ADR 0017). The record of what it decided is merged into the intake record
-    before any placement, as the intake job writes it; an issue that is no candidate, such as
-    an Item a person edited, is decided by no one and writes nothing. A delivery that names no
-    issue number decides nothing."""
-    from devops_cli.roadmap.intake.intake_model import build_intake_model
-    from devops_cli.roadmap.state_stores import IntakeRecordStore
-
-    if delivery.number is None:
-        return JobOutcome()
-    intake_store = IntakeRecordStore(client=valkey_client)
-    record_path = repo_dir / CONST_ROADMAP_INTAKE_RECORD_FILENAME
-    record = intake_store.read(delivery.repo, record_path)
-    record, replayed = apply_pending_placements(store, record, repo=delivery.repo)
-    if replayed.placed > 0 or replayed.failed:
-        intake_store.write(delivery.repo, record, record_path)
-        raise_for_failed_placements(replayed)
-    plan = plan_intake(
-        store,
-        repo=delivery.repo,
-        model=model or build_intake_model(),
-        issues=(delivery.number,),
-        waiting=record.waiting,
-        failed=record.failed,
-        now=now,
-    )
-    merged = record.merged(plan, now)
-    if merged != record:
-        intake_store.write(delivery.repo, merged, record_path)
-    outcome = _apply_round(
-        store,
-        plan,
-        record=merged,
-        record_path=record_path,
-        repo=delivery.repo,
-        repo_dir=repo_dir,
-        now=now,
-        valkey_client=valkey_client,
-    )
-    if delivery.action == "reopened":
-        _restore_reopened_statuses(store, plan.reopened)
-    return outcome
 
 
 def _watch_one(
@@ -957,7 +827,7 @@ def _implement_one(
 
 
 def scoped_update_of(delivery: WebhookDelivery) -> ScopedUpdate | None:
-    """The update that `delivery` runs at once (ADR 0017): the row of its event and action, or, for
+    """The update that `delivery` runs at once (ADR 0077): the row of its event and action, or, for
     a delivery that carries a comment, the `implement` row when the comment asks for a retry and the
     `refine` row for any other comment (#4415). An event and action with no update keeps its
     delivery a hint that makes a whole round due."""
@@ -1578,7 +1448,8 @@ def service_lanes(
 ) -> dict[str, tuple[JobRow, ...]]:
     """The lanes of the Service and the rows of each, in the order of `DEFAULT_DUE_TABLE` (#5553).
     Each row is a lane of its own, named after the row, unless a lane of `groups`, the setting
-    `service.lanes`, names it. A lane of `groups` takes the place of its first row in the table,
+    `service.lanes`, names it. The row `intake` has no lane of its own since #4567: it submits a
+    unit and takes no model slot, so it runs after `retitle` in the lane of `retitle`. A lane of `groups` takes the place of its first row in the table,
     and its rows run in the order of the table. An unknown row, and a lane name that is the name
     of a row that the lane does not hold, raise `ConfigurationError`."""
     groups = groups or {}
@@ -1600,7 +1471,10 @@ def service_lanes(
             )
     lanes: dict[str, tuple[JobRow, ...]] = {}
     for row in DEFAULT_DUE_TABLE:
-        lane = owner.get(row.name, row.name)
+        if row.name == "intake" and row.name not in owner:
+            lane = owner.get("retitle", "retitle")
+        else:
+            lane = owner.get(row.name, row.name)
         lanes[lane] = (*lanes.get(lane, ()), row)
     return lanes
 
@@ -1627,7 +1501,8 @@ def lane_specs(groups: Mapping[str, Sequence[str]] | None = None) -> dict[str, L
 
 def lane_of_row(row: str, groups: Mapping[str, Sequence[str]] | None = None) -> str:
     """The name of the lane that runs `row`: the lane of `groups` that names it, else the row's
-    own lane, which has its name (#5553)."""
+    own lane, which has its name (#5553). The row `intake` is the exception: it has no lane of its
+    own, so `service_lanes` is the source of its lane (#4567)."""
     return next((lane for lane, rows in (groups or {}).items() if row in rows), row)
 
 
@@ -1640,7 +1515,7 @@ def lane_clone_dirname(lane: str) -> str:
 @dataclass(frozen=True)
 class ScopedUpdate:
     """The update that one subscribed event runs at once, scoped to its delivery: the job whose
-    decision code it narrows, and its runner (ADR 0017). It runs on the lane of its job
+    decision code it narrows, and its runner (ADR 0077). It runs on the lane of its job
     (`lane_of_row`), and `needs_clone` says that its runner reads the checkout of that lane, which
     `run_scoped_update` makes (#4415)."""
 
@@ -1648,8 +1523,6 @@ class ScopedUpdate:
     runner: Callable[..., JobOutcome]
     needs_clone: bool = False
 
-
-_SCOPED_INTAKE = ScopedUpdate(job="intake", runner=_intake_one)
 
 # The rows that a trusted comment wakes (#4415): the `implement` row for a retry command, whose own
 # rule clears the stop, and the `refine` row for any other comment, which reads the reply. Both read
@@ -1681,12 +1554,11 @@ _SCOPED_RELEASE = ScopedUpdate(job="release_comments", runner=_release_one)
 
 SCOPED_UPDATES: Mapping[tuple[str, str], ScopedUpdate] = MappingProxyType(
     {
-        **{("issues", action): _SCOPED_INTAKE for action in ("opened", "edited", "reopened")},
         **{key: _SCOPED_WATCH for key in _SCOPED_WATCH_ACTIONS},
         ("release", "published"): _SCOPED_RELEASE,
     }
 )
-"""The scoped update of each event and action that has one (ADR 0017). An event or action that
+"""The scoped update of each event and action that has one (ADR 0077). An event or action that
 is not here keeps its delivery a hint that makes a whole round due."""
 
 
@@ -1698,13 +1570,13 @@ _CLOSED_PLAN: tuple[str, str] = ("pull_request", "closed")
 
 def scoped_update_wakes_lanes(delivery: WebhookDelivery) -> bool:
     """Whether the lanes of `lanes_to_wake` run a round after the scoped update of
-    `delivery` (#4412, #5553): after an edit, which changes the text that refine and retitle
-    read, and after a closed plan pull request, which makes the `stage` and `implement` rows due
-    in their lanes (#4414). A placement of a P0 or a P1 item wakes no lane with the key of its
-    delivery: the Service wakes the alternatives lane with an internal key after the settle time
-    (#9817). A lane whose rows the trigger does not make due runs a round that sends no
-    request."""
-    return (delivery.event, delivery.action) == _CLOSED_PLAN or delivery.action == "edited"
+    `delivery` (#4412, #5553): after a closed plan pull request, which makes the `stage` and
+    `implement` rows due in their lanes (#4414). An edit of an issue wakes no lane: its delivery
+    creates the intake unit, and refine and retitle find the edit at the next poll (#4567). A
+    placement of a P0 or a P1 item wakes no lane with the key of its delivery: the Service wakes
+    the alternatives lane with an internal key after the settle time (#9817). A lane whose rows
+    the trigger does not make due runs a round that sends no request."""
+    return (delivery.event, delivery.action) == _CLOSED_PLAN
 
 
 # Due stamps written by scoped or in-round jobs and consumed by downstream rows (#4412, #5555).
@@ -1765,7 +1637,7 @@ def run_scoped_update(
     lane: str | None = None,
 ) -> JobOutcome | None:
     """Run the update scoped to `delivery` on `store`, the roadmap of its repository, or return
-    None when its event and action have none (ADR 0017).
+    None when its event and action have none (ADR 0077).
 
     The update reads the repository's intake record beside its `schedule.json` in `data_dir`,
     and writes no job's last success: the reconciling poll still judges every change made since
@@ -2819,13 +2691,13 @@ def service_jobs(
     one ledger of failed rounds, kept in `state_dir`, so a restart keeps it (#2474): `failures`,
     else a ledger that reads its record now. A pod that waits for the Lease of the rows gives a
     ledger that reads its record when the pod takes the rows (#6058). The lane
-    that holds `intake` reads every issue through the listing snapshot in `state_dir`, as the
-    scoped intake of a delivery does (#3670); its rounds and the scoped updates run one at a time
-    on its worker, so one writer keeps the snapshot of each repository. Each other lane has its
+    that holds `intake` reads every issue through the listing snapshot in `state_dir` (#3670); its
+    rounds and the scoped updates run one at a time on its worker, so one writer keeps the
+    snapshot of each repository. Each other lane has its
     own snapshot file, which only its worker writes (#4854). The lanes of a repository share one
     parsed snapshot in the process, so a lane parses and writes the listing only when it changed
     (#8211). Only the
-    lane of `intake` reads the open work of the repository for `idle` after its round: each lane
+    lane that holds `intake` reads the open work of the repository for `idle` after its round: each lane
     runs a round for each trigger, so one read gives the state that a read in each lane gave, at
     one request in place of one for each lane (#6012). With a `waker`, a lane wakes the lanes whose
     rows declare an internal key, after the row of the lane checked a P0 or a P1 item (#9817)."""
@@ -2841,7 +2713,7 @@ def service_jobs(
             waker.wake(repo, key, routed_lanes(key, tuple(specs), groups))
 
     for lane, spec in specs.items():
-        triage = any(row.name == _SCOPED_INTAKE.job for row in spec.table)
+        triage = any(row.name == "intake" for row in spec.table)
         jobs[lane] = partial(
             service_job,
             table=spec.table,

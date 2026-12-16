@@ -1928,9 +1928,9 @@ def test_a_pause_reader_that_fails_holds_nothing_and_the_worker_carries_on(
 
 # ── A round of one lane never waits for a round of another lane (#1532, #5553) ──
 
-STATUS_LANE, TRIAGE_LANE, MODEL_LANE = ("metrics", "intake", "refine")
-"""Three default lanes: one of a row that calls no model, the lane of intake, which runs the
-scoped updates, and one of a row that calls the model."""
+STATUS_LANE, TRIAGE_LANE, MODEL_LANE = ("metrics", "retitle", "refine")
+"""Three default lanes: one of a row that calls no model, the `retitle` lane (which runs the
+intake row after #4567 removed the Service intake lane), and one of a row that calls the model."""
 
 
 class _Lanes:
@@ -2292,19 +2292,10 @@ def test_a_webhook_trigger_names_the_issue_of_its_delivery_as_its_subject() -> N
 
 @pytest.mark.parametrize("action", ["opened", "edited", "reopened"])
 def test_a_subscribed_issues_delivery_runs_its_scoped_update_and_queues_no_full_round(
-    action: str, monkeypatch: pytest.MonkeyPatch, roadmap_store: Any
+    action: str, cluster: Any
 ) -> None:
-    """A delivery of `issues` opened, edited or reopened with an issue number runs its scoped update
-    on the worker of the lane of intake, and queues no full round on any lane; an edit wakes each
-    other lane (ADR 0017, #1533, #1534, #4412, #5553)."""
-    ran_updates: list[tuple[Any, str]] = []
-
-    def fake_scoped(delivery: Any, store: Any, **kwargs: Any) -> Any:
-        ran_updates.append((delivery, threading.current_thread().name))
-        return None
-
-    monkeypatch.setattr("devops_cli.roadmap.run.run_scoped_update", fake_scoped)
-
+    """A delivery of `issues` opened, edited or reopened with an issue number submits a
+    `roadmap-intake` Workflow directly and queues no full round on any lane (#4567)."""
     lanes = _unblocked_lanes()
     app = _lanes_app(lanes)
     with TestClient(app) as client:
@@ -2312,12 +2303,17 @@ def test_a_subscribed_issues_delivery_runs_its_scoped_update_and_queues_no_full_
         response = _github_post(client, "issues", payload, f"scoped-{action}")
         settled = _lanes_settled(app)
 
+    created = [
+        call[1]["body"]
+        for call in cluster.custom_objects.calls
+        if call[0] == "create_namespaced_custom_object" and call[1]["plural"] == "workflows"
+    ]
     assert (
         response.status_code,
         response.json(),
         settled,
         _webhook_keys(lanes),
-        len(ran_updates),
+        len(created),
     ) == (
         202,
         {"status": "accepted"},
@@ -2325,27 +2321,21 @@ def test_a_subscribed_issues_delivery_runs_its_scoped_update_and_queues_no_full_
         {
             STATUS_LANE: [],
             TRIAGE_LANE: [],
-            MODEL_LANE: [("webhook", "issues", action)] * (action == "edited"),
+            MODEL_LANE: [],
         },
         1,
     )
-    delivery, thread_name = ran_updates[0]
-    assert (delivery.repo, delivery.event, delivery.action, delivery.number) == (
-        REPO_A,
-        "issues",
-        action,
-        42,
-    )
-    assert f"-{TRIAGE_LANE}" in thread_name
+    assert created[0]["spec"]["workflowTemplateRef"] == {"name": "roadmap-intake"}
+    params = {p["name"]: p["value"] for p in created[0]["spec"]["arguments"]["parameters"]}
+    assert (params["repo_path"], params["item"]) == (REPO_A.casefold(), "42")
 
 
 def test_a_scoped_update_reads_every_issue_through_the_snapshot_in_the_state_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Test first for #3670: the store of a scoped update reads every issue through the listing
-    snapshot that the Service keeps in its state directory, the one the triage lane's intake
-    reads, and the update keeps its records beside it. The local file sits under the shared tier
-    of the process (#4668)."""
+    snapshot that the Service keeps in its state directory, and the update keeps its records
+    beside it. The local file sits under the shared tier of the process (#4668)."""
     snapshots: list[SnapshotStore | None] = []
     data_dirs: list[Any] = []
 
@@ -2361,14 +2351,14 @@ def test_a_scoped_update_reads_every_issue_through_the_snapshot_in_the_state_dir
     monkeypatch.setattr("devops_cli.roadmap.run.run_scoped_update", fake_scoped)
     state_dir = tmp_path / "roadmap"
     app = create_service_app(
-        jobs=_unblocked_lanes().jobs(),
+        jobs=_unblocked_lanes((STATUS_LANE, "watch", MODEL_LANE)).jobs(),
         settings=_make_settings(repos=[REPO_A]),
         webhook_secret="secret-1",
         state_dir=state_dir,
     )
     with TestClient(app) as client:
-        payload = _event_payload("opened", issue={"number": 42})
-        response = _github_post(client, "issues", payload, "scoped-listing")
+        payload = _event_payload("synchronize", pull_request={"number": 42})
+        response = _github_post(client, "pull_request", payload, "scoped-listing")
         settled = _lanes_settled(app)
 
     assert (response.status_code, settled, snapshots, data_dirs) == (
@@ -2394,9 +2384,8 @@ def _internal_keys(lanes: _Lanes) -> dict[str, list[tuple[str, str, str]]]:
 def test_an_urgent_placement_wakes_the_alternatives_lane_with_the_internal_key(
     action: str, monkeypatch: pytest.MonkeyPatch, roadmap_store: Any
 ) -> None:
-    """A scoped update that places a P0 or a P1 item enqueues the internal key of a placement,
-    with the issue as its subject, on the alternatives lane after the settle time, and no
-    webhook key on any other lane (#9817)."""
+    """A scoped update that reports `placed_urgent=True` enqueues the internal key of a placement
+    on the alternatives lane after the settle time (#9817)."""
     monkeypatch.setattr(
         "devops_cli.roadmap.run.run_scoped_update",
         lambda delivery, store, **kwargs: JobOutcome(placed_urgent=True),
@@ -2404,21 +2393,24 @@ def test_an_urgent_placement_wakes_the_alternatives_lane_with_the_internal_key(
     monkeypatch.setattr(
         "devops_cli.server.routes.webhooks.CONST_ROADMAP_ALTERNATIVES_SETTLE_SECONDS", 0
     )
-    lanes = _unblocked_lanes((STATUS_LANE, TRIAGE_LANE, MODEL_LANE, ALTERNATIVES_LANE))
+    lanes = _unblocked_lanes((STATUS_LANE, "watch", MODEL_LANE, ALTERNATIVES_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
         response = _github_post(
-            client, "issues", _event_payload(action, issue={"number": 42}), f"urgent-{action}"
+            client,
+            "pull_request",
+            _event_payload(action, pull_request={"number": 42}),
+            f"urgent-{action}",
         )
         assert wait_until(lambda: bool(_internal_keys(lanes)[ALTERNATIVES_LANE]))
         settled = _lanes_settled(app)
     assert (response.status_code, settled, _webhook_keys(lanes), _internal_keys(lanes)) == (
         202,
         True,
-        {STATUS_LANE: [], TRIAGE_LANE: [], MODEL_LANE: [], ALTERNATIVES_LANE: []},
+        {STATUS_LANE: [], "watch": [], MODEL_LANE: [], ALTERNATIVES_LANE: []},
         {
             STATUS_LANE: [],
-            TRIAGE_LANE: [],
+            "watch": [],
             MODEL_LANE: [],
             ALTERNATIVES_LANE: [CONST_ROADMAP_URGENT_PLACED_KEY],
         },
@@ -2442,11 +2434,14 @@ def test_an_urgent_placement_waits_for_the_settle_time_before_it_wakes_a_lane(
         return True
 
     monkeypatch.setattr(ServiceManager, "enqueue_trigger_after", record_delay)
-    lanes = _unblocked_lanes((STATUS_LANE, TRIAGE_LANE, MODEL_LANE, ALTERNATIVES_LANE))
+    lanes = _unblocked_lanes((STATUS_LANE, "watch", MODEL_LANE, ALTERNATIVES_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
         _github_post(
-            client, "issues", _event_payload("opened", issue={"number": 42}), "urgent-delay"
+            client,
+            "pull_request",
+            _event_payload("opened", pull_request={"number": 42}),
+            "urgent-delay",
         )
         _lanes_settled(app)
     assert (delays, _internal_keys(lanes)[ALTERNATIVES_LANE]) == (
@@ -2469,14 +2464,16 @@ def test_a_placement_of_another_priority_wakes_no_lane(
         return True
 
     monkeypatch.setattr(ServiceManager, "enqueue_trigger_after", record_delay)
-    lanes = _unblocked_lanes((STATUS_LANE, TRIAGE_LANE, MODEL_LANE, ALTERNATIVES_LANE))
+    lanes = _unblocked_lanes((STATUS_LANE, "watch", MODEL_LANE, ALTERNATIVES_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
-        _github_post(client, "issues", _event_payload("opened", issue={"number": 42}), "other")
+        _github_post(
+            client, "pull_request", _event_payload("opened", pull_request={"number": 42}), "other"
+        )
         _lanes_settled(app)
     assert (delays, _webhook_keys(lanes)) == (
         [],
-        {STATUS_LANE: [], TRIAGE_LANE: [], MODEL_LANE: [], ALTERNATIVES_LANE: []},
+        {STATUS_LANE: [], "watch": [], MODEL_LANE: [], ALTERNATIVES_LANE: []},
     )
 
 
@@ -2518,31 +2515,33 @@ def test_a_timer_trigger_reaches_the_lane_after_its_delay_and_a_stop_cancels_it(
 def test_a_wake_reaches_the_rows_that_share_the_lane_of_the_scoped_update(
     monkeypatch: pytest.MonkeyPatch, roadmap_store: Any
 ) -> None:
-    """With `service.lanes` `{model: [intake, refine]}`, the scoped update runs on the lane
-    `model`. An edit then wakes that lane too, because `refine` shares it, and each other lane,
-    as with the default lanes (#4412, #5553)."""
-    action = "edited"
+    """With `service.lanes` `{ops: [watch, stage]}`, a closed pull request runs the scoped `watch`
+    update on `ops` and wakes `ops` because `stage` shares it (#4414, #5553)."""
+    action = "closed"
     monkeypatch.setattr(
         "devops_cli.roadmap.run.run_scoped_update",
         lambda delivery, store, **kwargs: JobOutcome(),
     )
-    lanes = _unblocked_lanes((STATUS_LANE, "model"))
+    lanes = _unblocked_lanes((STATUS_LANE, "ops"))
     app = create_service_app(
         jobs=lanes.jobs(),
-        settings=_make_settings(repos=[REPO_A], lanes={"model": ["intake", "refine"]}),
+        settings=_make_settings(repos=[REPO_A], lanes={"ops": ["watch", "stage"]}),
         webhook_secret="secret-1",
     )
     with TestClient(app) as client:
         response = _github_post(
-            client, "issues", _event_payload(action, issue={"number": 42}), f"shared-{action}"
+            client,
+            "pull_request",
+            _event_payload(action, pull_request={"number": 42}),
+            f"shared-{action}",
         )
         settled = _lanes_settled(app)
-    key = ("webhook", "issues", action)
+    key = ("webhook", "pull_request", action)
     assert (response.status_code, settled, _webhook_keys(lanes), _subjects(lanes)) == (
         202,
         True,
-        {STATUS_LANE: [], "model": [key]},
-        {STATUS_LANE: set(), "model": {42}},
+        {STATUS_LANE: [], "ops": [key]},
+        {STATUS_LANE: set(), "ops": {42}},
     )
 
 
@@ -2595,11 +2594,11 @@ def test_a_scoped_update_failure_records_error_and_pauses(
 
     monkeypatch.setattr("devops_cli.roadmap.run.run_scoped_update", boom_scoped)
 
-    lanes = _unblocked_lanes()
+    lanes = _unblocked_lanes((STATUS_LANE, "watch", MODEL_LANE))
     app = _lanes_app(lanes)
     with TestClient(app) as client:
-        payload = _event_payload("opened", issue={"number": 42})
-        response = _github_post(client, "issues", payload, "scoped-err")
+        payload = _event_payload("synchronize", pull_request={"number": 42})
+        response = _github_post(client, "pull_request", payload, "scoped-err")
         settled = _lanes_settled(app)
 
     assert (response.status_code, response.json(), settled) == (

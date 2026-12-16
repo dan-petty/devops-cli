@@ -185,7 +185,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0006](0006-github-session-requests-go-through-gidgethub.md) | The GitHub session sends its requests through gidgethub | accepted | 2026-10-20 | amended by 0065 |
 | [0007](0007-tests-double-only-process-edges.md) | Tests double only process edges, through seams | superseded | 2026-10-20 | superseded by 0056 |
 | [0008](0008-argo-workflows-run-the-roadmap-jobs-after-a-measured-go.md) | Argo Workflows runs the roadmap Service's queued and scheduled work, after a measured go | superseded | 2026-10-23 | superseded by 0052; amended by 0021 |
-| [0009](0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md) | One webhook router verifies each sender its own way and delivers each event to the consumers subscribed to it | accepted | 2026-10-23 | amended by 0021, 0049 |
+| [0009](0009-one-webhook-router-delivers-each-event-to-the-consumers-subscribed-to-it.md) | One webhook router verifies each sender its own way and delivers each event to the consumers subscribed to it | superseded | 2026-10-23 | superseded by 0077; amended by 0021, 0049 |
 | [0010](0010-openspec-is-the-spec-and-change-proposal-layer.md) | OpenSpec is the spec and change-proposal layer | superseded | 2026-10-23 | superseded by 0062; amended by 0012 |
 | [0011](0011-releases-come-from-trunk-towncrier-uv-and-semver-tags-instead-of-a-bespoke-cut.md) | Releases come from trunk, and towncrier, uv and semver tags replace the bespoke cut | superseded | 2026-10-23 | superseded by 0012 |
 | [0012](0012-releases-are-derived-by-release-please-from-trunk-and-milestones-are-planning-buckets.md) | Releases are derived by release-please from trunk, and milestones are planning buckets | superseded | 2026-10-23 | supersedes 0011; superseded by 0013; amends 0001, 0004, 0010; amended by 0025 |
@@ -193,7 +193,7 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0014](0014-required-checks-gate-the-merge-and-the-pre-push-hook-runs-the-fast-static-checks.md) | The required checks of `main` gate the merge, and the pre-push hook runs only the fast static checks | superseded | 2026-10-24 | superseded by 0043; amends 0004 |
 | [0015](0015-roadmap-jobs-act-as-a-github-app-on-the-personal-account.md) | Roadmap jobs act as a GitHub App on the personal account | superseded | 2026-10-28 | supersedes 0002; superseded by 0059 |
 | [0016](0016-labels-hold-the-roadmap-items-fields.md) | Labels hold the roadmap Item's fields, and no roadmap job reads or writes a project board | superseded | 2026-10-28 | superseded by 0042; amends 0001, 0002, 0003 |
-| [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | accepted | 2026-10-28 | supersedes 0003; amended by 0021 |
+| [0017](0017-each-subscribed-webhook-event-runs-the-update-scoped-to-it.md) | Each subscribed webhook event runs the update scoped to it, and the poll reconciles | superseded | 2026-10-28 | supersedes 0003; superseded by 0077; amended by 0021 |
 | [0018](0018-a-sandboxed-read-only-run-tool-for-the-planner.md) | A sandboxed read-only run tool for the planner | superseded | 2026-11-07 | superseded by 0061 |
 | [0019](0019-a-decision-step-asks-jev-short-closed-questions-about-evidence-that-tools-extract.md) | A decision step asks Jev short closed questions about evidence that tools extract | superseded | 2026-11-09 | superseded by 0044; amended by 0020 |
 | [0020](0020-a-decision-point-is-a-unit-of-a-workflow-with-a-resolver-chain-and-a-rule-goes-before-a-decision-model.md) | A decision point is a unit of a workflow with a resolver chain, and a rule goes before a decision model | superseded | 2026-11-10 | superseded by 0044; amends 0019; amended by 0023 |
@@ -253,5 +253,6 @@ The `rumdl-adr-template` hook of `.pre-commit-config.yaml` checks these headings
 | [0074](0074-tool-commands-mirror-options-with-policy-guarded-pr-merge.md) | Tool commands mirror options with policy-guarded pr merge | accepted | 2026-12-14 | supersedes 0037 |
 | [0075](0075-vue-hummingbird-and-openui-build-web-uis.md) | Vue, Hummingbird, and OpenUI build web UIs | accepted | 2026-12-14 | amends 0024 |
 | [0076](0076-review-scanners-run-in-a-scan-job.md) | Review scanners run in a scan Job | accepted | 2026-12-15 | supersedes 0031 |
+| [0077](0077-the-router-creates-roadmap-units-from-github-deliveries.md) | The router creates roadmap units from GitHub deliveries | accepted | 2026-12-16 | supersedes 0009, 0017 |
 
 <!-- ADR_INDEX_END -->

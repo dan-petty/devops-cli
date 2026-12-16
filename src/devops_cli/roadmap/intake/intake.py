@@ -675,7 +675,7 @@ class IntakeRecord(BaseModel):
         )
 
     def merged(self, plan: IntakePlan, now: datetime) -> IntakeRecord:
-        """The record once a scoped run decided `plan`'s candidates, at `now` (ADR 0017): it adds
+        """The record once a scoped run decided `plan`'s candidates, at `now` (ADR 0077): it adds
         or replaces their entries and keeps every other entry. Intake stays due when it was, or
         when the run saw a fresh candidate it was not asked for, so a scoped run never hides a
         candidate that a lost delivery left for the poll. It keeps the newest issue as it was,

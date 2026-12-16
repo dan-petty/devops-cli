@@ -180,7 +180,9 @@ def test_intake_record_store_writes_one_json_key_and_replays_unplaced_entries(
         def decide(self, *args: Any, **kwargs: Any) -> Any:
             raise AssertionError("model must not be called when replaying unplaced placements")
 
-    outcome = roadmap_run._run_intake_adapter(
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
+    outcome = run_intake_step(
         store,
         repo=REPO,
         repo_dir=tmp_path,

@@ -1,9 +1,10 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-23
 decision-makers: [owner]
 issue: 1386
 amended-by: ["0021", "0049"]
+superseded-by: ["0077"]
 body-hash: b8a57b570ef2222d0f156b1c0bf4a859cf8d9955a5d3a4e691dff82657bad338
 ---
 
@@ -53,3 +54,5 @@ Amended on 2026-11-11 by [ADR 0021](0021-the-roadmap-service-is-a-webhook-router
 2026-12-03: Amended by ADR 0049, section Decision: the roadmap target creates a unit and sets no due mark, and the next sweep finds the work.
 
 2026-12-04: Fact out of date: `tests/test_k8s_roadmap_service.py` is gone: #2830 moved it to `tests/server/routes/`, and #7234 deleted it (#7234).
+
+2026-12-16: Superseded by ADR 0077.

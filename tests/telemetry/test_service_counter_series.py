@@ -220,7 +220,7 @@ def test_jobs_total_exists_at_zero_under_the_lane_that_the_setting_gives_a_row()
         ("refine", "refine") in default,
         ("model", "refine") in grouped,
         ("refine", "refine") in grouped,
-        ("intake", "intake") in grouped,
+        ("retitle", "intake") in grouped,
     ) == (True, True, False, True)
 
 

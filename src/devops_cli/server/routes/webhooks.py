@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -467,12 +468,78 @@ def _wake_for_placement(
         )
 
 
+class _DeliveryHeld(Exception):
+    """Raised internally when a consumer skips unit creation during a hold so the router records
+    no delivery id (#4567)."""
+
+
+_INTAKE_WEBHOOK_ACTIONS: Final[frozenset[str]] = frozenset({"opened", "edited", "reopened"})
+
+
+def _try_submit_scoped_intake(repo: str, event: str, action: str, subject: int | None) -> bool:
+    """Submit a scoped `roadmap-intake` Workflow for `issues` `opened`/`edited`/`reopened`
+    deliveries; raises `_DeliveryHeld` during a hold (#4567)."""
+    if event != "issues" or action not in _INTAKE_WEBHOOK_ACTIONS or subject is None:
+        return False
+    from devops_cli.roadmap.intake_submit import submit_scoped_intake
+
+    if submit_scoped_intake(repo, subject).paused:
+        raise _DeliveryHeld()
+    return True
+
+
+def _enqueue_scoped_delivery(
+    service_manager: ServiceManager,
+    repo: str,
+    event: str,
+    action: str,
+    delivery: Any,
+    scoped: Any,
+    subject: int | None,
+    key: tuple[str, str, str],
+    lanes_pool: tuple[str, ...],
+    groups: Any,
+) -> bool:
+    """Enqueue one ADR 0077 scoped update on its lane worker if applicable."""
+    from devops_cli.roadmap.run import (
+        lane_of_row,
+        lanes_to_wake,
+        run_scoped_update,
+        scoped_update_wakes_lanes,
+    )
+    from devops_cli.roadmap.stores.listing_snapshot import intake_listing
+    from devops_cli.roadmap.stores.store import get_roadmap_store
+
+    if scoped is None or (subject is None and delivery.release is None):
+        return False
+    lane = lane_of_row(scoped.job, groups)
+
+    def run_scoped() -> None:
+        state_dir = service_manager.state_dir
+        store = get_roadmap_store(repo, listing=intake_listing(state_dir))
+        data_dir = state_dir.parent if state_dir else None
+        outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
+        _wake_for_placement(service_manager, repo, outcome, lanes_pool, groups, subject)
+        if scoped_update_wakes_lanes(delivery):
+            for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
+                service_manager.enqueue_trigger(
+                    repo,
+                    CONST_SERVICE_SOURCE_WEBHOOK,
+                    event,
+                    action,
+                    lane=woken,
+                    subject=subject,
+                )
+
+    return service_manager.enqueue_scoped(repo, lane, run_scoped)
+
+
 def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
     """The roadmap jobs' consumer: each event their batch keys name runs a round in every lane of
     its repository, except the writes of the GitHub App's own bot. A subscribed event that can be
     scoped runs its scoped update on the lane of its job (`lane_of_row`), over the issue and the
     pull requests that the delivery names; another event, and a delivery that names no number,
-    stays a hint (ADR 0017). Each trigger names the issue of the delivery, or its first pull
+    stays a hint (ADR 0077). Each trigger names the issue of the delivery, or its first pull
     request, as its subject (#5553, #4413). A comment delivery is taken only when a person with
     write access created it on an issue (#4415), and it runs the row that its text wakes: the
     `implement` row for a retry command and the `refine` row for another comment. A release
@@ -496,51 +563,22 @@ def roadmap_consumer(service_manager: ServiceManager) -> WebhookConsumer:
         )
         if _handle_and_filter_infra(repo, event, action, payload, service_manager):
             return
-        from devops_cli.roadmap.run import (
-            lane_of_row,
-            lanes_to_wake,
-            run_scoped_update,
-            scoped_update_of,
-            scoped_update_wakes_lanes,
-            service_lanes,
-        )
-        from devops_cli.roadmap.stores.listing_snapshot import intake_listing
-        from devops_cli.roadmap.stores.store import get_roadmap_store
+        from devops_cli.roadmap.run import scoped_update_of, service_lanes
 
         _keep_delivery_issue(repo, event, action, payload)
         delivery, subject = _build_delivery_and_subject(repo, event, action, payload)
+        if _try_submit_scoped_intake(repo, event, action, subject):
+            return
         scoped = scoped_update_of(delivery)
         key = (CONST_SERVICE_SOURCE_WEBHOOK, event, action)
         groups = service_manager.config.lanes
         table_of = service_lanes(groups)
         configured = getattr(service_manager, "jobs", None)
         lanes_pool = tuple(configured) if configured is not None else tuple(table_of)
-        # A delivery that names no issue number and no pull request number stays a whole-round
-        # hint, unless it carries a release, which its scoped update reads (#4416).
-        if scoped is not None and (subject is not None or delivery.release is not None):
-            lane = lane_of_row(scoped.job, groups)
-
-            def run_scoped() -> None:
-                # The scoped intake reads every issue through the snapshot that the intake
-                # rounds of the same lane keep in the state directory (#3670).
-                state_dir = service_manager.state_dir
-                store = get_roadmap_store(repo, listing=intake_listing(state_dir))
-                data_dir = state_dir.parent if state_dir else None
-                outcome = run_scoped_update(delivery, store, data_dir=data_dir, lane=lane)
-                _wake_for_placement(service_manager, repo, outcome, lanes_pool, groups, subject)
-                if scoped_update_wakes_lanes(delivery):
-                    for woken in lanes_to_wake(scoped.job, lanes_pool, groups, key=key):
-                        service_manager.enqueue_trigger(
-                            repo,
-                            CONST_SERVICE_SOURCE_WEBHOOK,
-                            event,
-                            action,
-                            lane=woken,
-                            subject=subject,
-                        )
-
-            if service_manager.enqueue_scoped(repo, lane, run_scoped):
-                return
+        if _enqueue_scoped_delivery(
+            service_manager, repo, event, action, delivery, scoped, subject, key, lanes_pool, groups
+        ):
+            return
 
         for woken in _fallback_lanes(key, lanes_pool, groups, table_of, payload, scoped):
             service_manager.enqueue_trigger(
@@ -798,9 +836,12 @@ def _hand_to_consumers(
     takers = [consumer for consumer, refusal in verdicts if refusal is None]
     refusals = [refusal for _consumer, refusal in verdicts if refusal is not None]
     failed = False
+    held = False
     for consumer in takers:
         try:
             _deliver_to_consumer(consumer, repo, delivery.event, payload)
+        except _DeliveryHeld:
+            held = True
         except Exception:
             logger.exception(
                 "Webhook consumer %s failed on delivery %s for %s",
@@ -813,6 +854,8 @@ def _hand_to_consumers(
             delivery_cache.mark_seen(delivery.delivery, consumer.name)
     if failed:
         return _Reply(500, {"error": "consumer failed"}, CONST_SERVICE_OUTCOME_REJECTED)
+    if held and len(takers) == 1:
+        return _acknowledged("paused", CONST_SERVICE_OUTCOME_IGNORED)
     if takers:
         return _Reply(202, {"status": "accepted"}, CONST_SERVICE_OUTCOME_ACCEPTED)
     first = refusals[0]
@@ -891,7 +934,10 @@ async def _read_and_route(
         return payload
     delivery.repo = payload.repository.full_name if payload.repository is not None else None
     delivery.action = payload.action
-    return _route(delivery, provider, payload, service_manager, consumers)
+    # The route holds blocking calls: the Kubernetes create of a roadmap unit (a connect bound of 5 s
+    # and a read bound of 10 s) and the reads of Valkey. A worker thread keeps the event loop free
+    # for the probes and the other deliveries (#4567).
+    return await run_in_threadpool(_route, delivery, provider, payload, service_manager, consumers)
 
 
 def _declared_events(

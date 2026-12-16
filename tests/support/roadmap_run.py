@@ -9,7 +9,6 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -67,7 +66,25 @@ POLL_KEY = ("poll", "", "")
 PLACED = {ItemField.PRIORITY: "P2-Medium"}
 
 
-run_intake_adapter = due_job_runner("intake")
+def run_intake_adapter(
+    store: Any,
+    *,
+    repo: str,
+    repo_dir: Path,
+    now: datetime,
+    model: Any = None,
+    item_number: int | None = None,
+    **_: Any,
+) -> JobOutcome:
+    """The pass of one `roadmap-intake` unit, run in the process of the test: the intake row of
+    the Service only submits that unit (#4567), so a test of what intake decides and places stands
+    this in for the row."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
+    report = run_intake_step(
+        store, repo=repo, repo_dir=repo_dir, now=now, model=model, item_number=item_number
+    )
+    return JobOutcome(placed_urgent=report.placed_urgent)
 
 
 run_metrics_adapter = due_job_runner("metrics")
@@ -496,10 +513,13 @@ def make_candidates(count: int) -> tuple[InMemoryRoadmapStore, Clock, list[str]]
 
 
 def intake_table(model: IntakeModel, ran: list[str]) -> tuple[JobRow, ...]:
-    """The due table with the Service's own intake over `model`, each run's name added to
-    `ran`."""
-    intake = partial(run_intake_adapter, model=model)
-    return build_stub_table({"intake": recorded(ran, "intake", intake)})
+    """The due table with the pass of the intake unit over `model` in place of the intake row, each
+    run's name added to `ran`."""
+    from functools import partial
+
+    return build_stub_table(
+        {"intake": recorded(ran, "intake", partial(run_intake_adapter, model=model))}
+    )
 
 
 # ── On the GitHub store, at the `gh` process edge (#1361) ─────────────────────
@@ -604,7 +624,7 @@ def lane_table(
     )
 
 
-# ── Scoped updates (ADR 0017) ─────────────────────────────────────────────────
+# ── Scoped updates (ADR 0077) ─────────────────────────────────────────────────
 
 
 def webhook_delivery(action: str, number: int, *, event: str = "issues") -> WebhookDelivery:

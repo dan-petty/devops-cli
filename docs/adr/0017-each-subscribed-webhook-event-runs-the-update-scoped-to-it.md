@@ -1,10 +1,11 @@
 ---
-status: accepted
+status: superseded
 date: 2026-10-28
 decision-makers: [owner]
 issue: 1533
 supersedes: ["0003"]
 amended-by: ["0021"]
+superseded-by: ["0077"]
 body-hash: 8c7a24bdfbf2da0dc4ffabe640a5adad08e95b50a4100236a7016ca7daa6cba1
 ---
 
@@ -50,3 +51,5 @@ This ADR supersedes the webhook clause of [ADR 0003](0003-polling-is-how-the-roa
 2026-11-12: Fact out of date: scoped intake runs on the triage lane, and the live poll runs every 300 seconds; `openspec/specs/roadmap-scoped-updates/spec.md` holds the rows (#5225).
 
 2026-11-13: Fact out of date: each row of the due table runs in a lane of its own (#5553), so scoped intake runs on the lane of `intake`, with the intake job, and an update that wakes other rows sends its trigger to each other lane of the repository. The rule of this record stays: the scoped update runs on the lane of its job.
+
+2026-12-16: Superseded by ADR 0077 (#4567).

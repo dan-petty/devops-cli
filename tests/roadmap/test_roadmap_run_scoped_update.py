@@ -247,9 +247,6 @@ def test_the_issues_actions_run_a_scoped_intake_on_the_lane_of_intake() -> None:
     assert {
         key: (update.job, lane_of_row(update.job)) for key, update in SCOPED_UPDATES.items()
     } == {
-        ("issues", "opened"): ("intake", "intake"),
-        ("issues", "edited"): ("intake", "intake"),
-        ("issues", "reopened"): ("intake", "intake"),
         **{("pull_request", action): ("watch", "watch") for action in _PULL_ACTIONS},
         ("pull_request_review", "submitted"): ("watch", "watch"),
         ("check_suite", "completed"): ("watch", "watch"),
@@ -371,25 +368,32 @@ def test_a_pull_request_delivery_runs_the_scoped_watch_round(
 def test_an_issues_delivery_intakes_only_its_issue_and_writes_no_last_success(
     action: str, tmp_path: Path
 ) -> None:
-    """The scoped update of an `issues` delivery decides and places only the issue it names: the
-    model judges it alone, only it gets labels, and `schedule.json` keeps each job's last
-    success as it was."""
+    """Scoped intake (`run_intake_step(..., item_number=2)`) decides and places only the issue it
+    names: the model judges it alone, only it gets labels, and `schedule.json` keeps each job's
+    last success as it was (ADR 0077, #4567)."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
     store, _, _ = make_candidates(3)
     stamp_successes(tmp_path, intake=TWENTY_MINUTES_AGO)
     model = IntakeModel()
 
-    outcome = run_scoped_update(
-        webhook_delivery(action, 2), store, data_dir=tmp_path, now=NOW, model=model
+    report = run_intake_step(
+        store,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=2,
+        now=NOW,
+        model=model,
     )
 
     assert (
-        outcome,
+        report.item,
         model.asked,
         sorted({write.number for write in store.job_writes()}),
         [store.item(number) is not None for number in (1, 2, 3)],
         read_schedule(tmp_path),
     ) == (
-        JobOutcome(),
+        2,
         ["candidate 2"],
         [2],
         [False, True, False],
@@ -398,8 +402,8 @@ def test_an_issues_delivery_intakes_only_its_issue_and_writes_no_last_success(
 
 
 def test_an_issues_delivery_that_names_no_issue_number_decides_nothing(tmp_path: Path) -> None:
-    """A delivery that names no issue number runs the scoped intake of no issue: the model judges
-    nothing and the intake record stays unwritten (#4413)."""
+    """An `issues` delivery is no longer in `SCOPED_UPDATES` (#4567), so `run_scoped_update`
+    returns None and writes nothing."""
     store, _, _ = make_candidates(2)
     model = IntakeModel()
 
@@ -416,43 +420,57 @@ def test_an_issues_delivery_that_names_no_issue_number_decides_nothing(tmp_path:
         model.asked,
         store.job_writes(),
         (tmp_path / REPO_DIR / "intake.json").exists(),
-    ) == (JobOutcome(), [], [], False)
+    ) == (None, [], [], False)
 
 
 def test_an_edit_of_an_item_and_an_event_with_no_scoped_update_change_nothing(
     tmp_path: Path,
 ) -> None:
-    """An edit of an issue that is already an Item decides nothing and writes no record. An
-    `issues` action or an event with no scoped update returns None, so its delivery stays a hint
-    for a whole round."""
+    """Scoped intake on an already-placed Item that holds its Status decides nothing and writes no
+    record. An Item with no Status gets Status New from its label state, as in a batch pass
+    (`test_intake_row_restores_status_new_on_reopened_item_with_no_model_call`). Events not in
+    `SCOPED_UPDATES` return None from `run_scoped_update` (#4567)."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
     store, _, _ = make_candidates(0)
-    placed = store.seed_issue("placed", fields={ItemField.PRIORITY: "P2-Medium"})
+    placed = store.seed_issue(
+        "placed", fields={ItemField.PRIORITY: "P2-Medium", ItemField.STATUS: "New"}
+    )
     model = IntakeModel()
 
     def run(delivery: WebhookDelivery) -> JobOutcome | None:
         return run_scoped_update(delivery, store, data_dir=tmp_path, now=NOW, model=model)
 
-    edited = run(webhook_delivery("edited", placed))
+    scoped_report = run_intake_step(
+        store,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=placed,
+        now=NOW,
+        model=model,
+    )
     closed = run(webhook_delivery("closed", placed))
     requested = run(webhook_delivery("requested", placed, event="check_suite"))
 
     assert (
-        edited,
+        scoped_report.placed,
         closed,
         requested,
         model.asked,
         store.job_writes(),
         (tmp_path / REPO_DIR / "intake.json").exists(),
-    ) == (JobOutcome(), None, None, [], [], False)
+    ) == (0, None, None, [], [], False)
 
 
 @pytest.mark.parametrize("lost", ["opened", "reopened"])
 def test_a_poll_after_a_scoped_update_decides_the_lost_delivery_and_not_the_handled_one(
     lost: str, tmp_path: Path
 ) -> None:
-    """Test first for #2009: the delivery of issue 2 runs its scoped update, and the delivery of
-    issue 1 is lost. The next poll comes before intake's hourly interval. It runs intake, which
-    decides issue 1 and does not decide issue 2 again."""
+    """Test first for #2009: scoped intake of issue 2 runs, and the delivery of issue 1 is lost.
+    The next poll comes before intake's interval and decides issue 1 without deciding issue 2
+    again (#4567)."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
     store, clock, _ = make_candidates(1)
     if lost == "reopened":
         store.close_by_hand(1, CloseReason.NOT_PLANNED)
@@ -463,8 +481,13 @@ def test_a_poll_after_a_scoped_update_decides_the_lost_delivery_and_not_the_hand
     model = IntakeModel()
     ran: list[str] = []
 
-    run_scoped_update(
-        webhook_delivery("opened", delivered), store, data_dir=tmp_path, now=NOW, model=model
+    run_intake_step(
+        store,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=delivered,
+        now=NOW,
+        model=model,
     )
     after_update = read_schedule(tmp_path)
     jobs = poll_round(
@@ -515,15 +538,18 @@ def test_a_new_issue_that_its_scoped_update_decided_costs_the_next_intake_no_mod
     """Test first for #4540: the scoped update of new candidate 2 decides it. The scoped update
     does not mark the issue as seen, so the next poll runs intake. That intake finds nothing to
     decide and sends no model request, and the poll after it runs no intake."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
     store, _, _ = make_candidates(1)
     model = IntakeModel()
     table = intake_table(model, [])
     poll_round(store, tmp_path, table=table)
     opened = store.seed_issue("candidate 2")
-    run_scoped_update(
-        webhook_delivery("opened", opened),
+    run_intake_step(
         store,
-        data_dir=tmp_path,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=opened,
         now=NOW + timedelta(minutes=1),
         model=model,
     )
@@ -547,15 +573,18 @@ def test_a_scoped_update_keeps_the_entries_and_the_pending_flag_a_capped_round_l
     """A capped round decides five of seven candidates and leaves a fresh one. A scoped update of
     candidate 6 adds its entry, keeps the five others and keeps intake due. The next poll decides
     candidate 7 alone."""
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
     store, _, titles = make_candidates(7)
     model = IntakeModel()
     table = intake_table(model, [])
     poll_round(store, tmp_path, table=table)
 
-    run_scoped_update(
-        webhook_delivery("opened", 6),
+    run_intake_step(
         store,
-        data_dir=tmp_path,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=6,
         now=NOW + timedelta(minutes=1),
         model=model,
     )
@@ -615,7 +644,16 @@ def test_the_model_requests_of_a_scoped_intake_carry_the_intake_row(
     )
     model = GatewayIntakeModel(AIConfig(), embedder=embedder, client=client)
 
-    run_scoped_update(webhook_delivery("opened", 1), store, data_dir=tmp_path, now=NOW, model=model)
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
+    run_intake_step(
+        store,
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=1,
+        now=NOW,
+        model=model,
+    )
 
     assert {
         name: sorted({attributes["row"] for attributes, _ in otlp.points(name)})
@@ -645,8 +683,15 @@ def test_a_scoped_intake_with_a_kept_snapshot_reads_only_the_issues_changed_sinc
     github.seed_issue(251, "feat: new idea", updated_at=NOW)
     start = len(github.calls)
 
-    run_scoped_update(
-        webhook_delivery("opened", 251), store(), data_dir=tmp_path, now=NOW, model=IntakeModel()
+    from devops_cli.roadmap.steps.intake import run_intake_step
+
+    run_intake_step(
+        store(),
+        repo=REPO,
+        repo_dir=tmp_path / REPO_DIR,
+        item_number=251,
+        now=NOW,
+        model=IntakeModel(),
     )
 
     listings = [

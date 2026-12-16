@@ -20,15 +20,22 @@ from devops_cli.roadmap.run import (
 )
 
 ROW_NAMES = [row.name for row in DEFAULT_DUE_TABLE]
+INTAKE_LANE = "retitle"
+"""The row `intake` has no lane of its own since #4567: it submits a unit, so it rides in the lane
+of `retitle`."""
+LANE_NAMES = [name for name in ROW_NAMES if name != "intake"]
 
 
 def _names(lanes: Mapping[str, Sequence[JobRow]]) -> dict[str, list[str]]:
     return {lane: [row.name for row in rows] for lane, rows in lanes.items()}
 
 
-def test_the_default_gives_each_row_of_the_due_table_a_lane_of_its_own() -> None:
-    """With no setting, each row is a lane, named after the row, in the order of the table."""
-    assert _names(service_lanes()) == {name: [name] for name in ROW_NAMES}
+def test_the_default_gives_each_row_but_intake_a_lane_of_its_own() -> None:
+    """With no setting, each row is a lane, named after the row, in the order of the table. The
+    row `intake` follows `retitle` in the lane of `retitle` (#4567)."""
+    assert _names(service_lanes()) == {
+        name: ([name, "intake"] if name == INTAKE_LANE else [name]) for name in LANE_NAMES
+    }
 
 
 def test_a_group_puts_its_rows_into_one_lane_in_the_order_of_the_table() -> None:
@@ -37,10 +44,10 @@ def test_a_group_puts_its_rows_into_one_lane_in_the_order_of_the_table() -> None
     lanes = _names(service_lanes({"model": ["refine", "stage"]}))
 
     expected_order = [name for name in ROW_NAMES if name != "refine"]
-    assert (list(lanes), lanes["model"], lanes["intake"]) == (
-        [("model" if name == "stage" else name) for name in expected_order],
+    assert (list(lanes), lanes["model"], lanes[INTAKE_LANE]) == (
+        [("model" if name == "stage" else name) for name in expected_order if name != "intake"],
         ["stage", "refine"],
-        ["intake"],
+        [INTAKE_LANE, "intake"],
     )
 
 
@@ -75,26 +82,27 @@ def test_the_lane_of_a_row_follows_the_groups() -> None:
     groups = {"model": ["stage", "refine"]}
 
     assert (
-        lane_of_row("intake"),
+        lane_of_row("watch"),
         lane_of_row("refine", groups),
-        lane_of_row("intake", groups),
+        lane_of_row("watch", groups),
     ) == (
-        "intake",
+        "watch",
         "model",
-        "intake",
+        "watch",
     )
 
 
-def test_the_wake_after_a_scoped_intake_skips_its_lane_only_when_intake_is_alone_there() -> None:
-    """With the default lanes, the wake reaches each lane but `intake`. When `service.lanes` puts
-    `refine` into the lane of `intake`, the wake reaches that lane too (#4412, #5553)."""
-    groups = {"model": ["intake", "refine"]}
+def test_the_wake_after_a_scoped_update_skips_its_lane_only_when_its_row_is_alone_there() -> None:
+    """With the default lanes, the wake after the scoped update of `watch` reaches each lane but
+    `watch`. When `service.lanes` puts `refine` into the lane of `watch`, the wake reaches that lane
+    too (#4412, #5553)."""
+    groups = {"model": ["watch", "refine"]}
 
     assert (
-        lanes_to_wake("intake", ROW_NAMES),
-        lanes_to_wake("intake", ["metrics", "model"], groups),
+        lanes_to_wake("watch", LANE_NAMES),
+        lanes_to_wake("watch", ["metrics", "model"], groups),
     ) == (
-        tuple(name for name in ROW_NAMES if name != "intake"),
+        tuple(name for name in LANE_NAMES if name != "watch"),
         ("metrics", "model"),
     )
 
@@ -109,10 +117,10 @@ def test_service_jobs_builds_one_job_for_each_lane_of_the_setting(
     grouped = service_jobs(tmp_path)
 
     assert (default, "model" in grouped, "stage" in grouped, len(grouped)) == (
-        ROW_NAMES,
+        LANE_NAMES,
         True,
         False,
-        len(ROW_NAMES) - 1,
+        len(LANE_NAMES) - 1,
     )
 
 
@@ -148,14 +156,14 @@ def test_routed_lanes_selects_only_lanes_whose_batch_keys_declare_the_key() -> N
     grouped = list(service_lanes(groups))
 
     assert (
-        routed_lanes(("webhook", "issues", "opened"), ROW_NAMES),
-        routed_lanes(("webhook", "issues", "labeled"), ROW_NAMES),
-        routed_lanes(("webhook", "issues", "closed"), ROW_NAMES),
-        routed_lanes(("webhook", "pull_request", "closed"), ROW_NAMES),
-        routed_lanes(("webhook", "issues", "assigned"), ROW_NAMES),
+        routed_lanes(("webhook", "issues", "opened"), LANE_NAMES),
+        routed_lanes(("webhook", "issues", "labeled"), LANE_NAMES),
+        routed_lanes(("webhook", "issues", "closed"), LANE_NAMES),
+        routed_lanes(("webhook", "pull_request", "closed"), LANE_NAMES),
+        routed_lanes(("webhook", "issues", "assigned"), LANE_NAMES),
         routed_lanes(("webhook", "issues", "labeled"), grouped, groups),
     ) == (
-        ("intake",),
+        (INTAKE_LANE,),
         ("implement", "stage", "inherit", "refine"),
         ("implement", "stage", "cleanup"),
         ("implement", "stage", "cleanup"),
@@ -168,20 +176,18 @@ def test_lanes_to_wake_filters_by_batch_keys_and_due_stamp() -> None:
     """When `key` is given, `lanes_to_wake` returns only lanes whose rows (other than `job`)
     declare `key` or receive a due stamp from `job` (#5555)."""
     assert (
-        lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "opened")),
-        lanes_to_wake("watch", ROW_NAMES, key=("webhook", "issues", "opened")),
-        lanes_to_wake("intake", ROW_NAMES, key=("webhook", "issues", "edited")),
-        lanes_to_wake("stage", ROW_NAMES, key=("webhook", "issues", "labeled")),
+        lanes_to_wake("watch", LANE_NAMES, key=("webhook", "issues", "opened")),
+        lanes_to_wake("refine", LANE_NAMES, key=("webhook", "issues", "edited")),
+        lanes_to_wake("stage", LANE_NAMES, key=("webhook", "issues", "labeled")),
         lanes_to_wake(
-            "intake",
+            "refine",
             ["metrics", "model"],
             {"model": ["intake", "refine"]},
             key=("webhook", "issues", "opened"),
         ),
     ) == (
-        (),
-        ("stage", "intake"),
-        ("retitle", "refine"),
+        (INTAKE_LANE, "stage"),
+        (INTAKE_LANE, "stage"),
         ("implement", "inherit", "refine"),
-        (),
+        ("model",),
     )

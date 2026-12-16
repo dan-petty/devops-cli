@@ -996,6 +996,23 @@ devops roadmap step inherit [OPTIONS]
 | `--confirm` | `boolean` | - | Apply inherited priority labels and record marks. |
 | `--dry-run` | `boolean` | - | Make no write or network request and print planned raises. |
 
+### `devops roadmap step intake`
+
+**Run batch or scoped roadmap triage intake in one pod (#4567).**
+
+```bash
+devops roadmap step intake [OPTIONS]
+```
+
+**Options:**
+
+| Option / Flag | Type | Default | Description |
+|---|---|---|---|
+| `--repo`, `-R` | `string` | - | Repository as owner/name (default: this checkout's origin). |
+| `--item` | `integer` | - | Issue number to triage as a scoped intake run. |
+| `--limit` | `integer` | `5` | Maximum candidates to decide in a batch intake pass. |
+| `--dry-run` | `boolean` | - | Make no request and print a dry-run intake result line. |
+
 ### `devops roadmap step open`
 
 **Open, update, or recover the draft pull request of an item (#5020).**

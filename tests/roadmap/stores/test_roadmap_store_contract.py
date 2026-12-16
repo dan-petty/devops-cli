@@ -1157,7 +1157,7 @@ def test_every_write_to_an_issue_a_comment_included_moves_its_updated_at(
 def test_a_field_write_is_a_labeled_and_an_unlabeled_change_as_a_poll_reads_them(
     store: InMemoryRoadmapStore, clock: SteppedClock
 ) -> None:
-    """GitHub reports a label set or taken off as an issue event (ADR 0017), so a field write
+    """GitHub reports a label set or taken off as an issue event (ADR 0077), so a field write
     is one change for each label it adds or removes, under the actor who wrote it."""
     number = store.seed_issue("readied", fields={**PLACED, ItemField.STATUS: "New"})
     item = store.item(number)
