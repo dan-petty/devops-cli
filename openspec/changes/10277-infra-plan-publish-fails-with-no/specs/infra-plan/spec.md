@@ -4,7 +4,7 @@
 
 ### Requirement: The infra-plan publish writes one result line
 
-The `publish` phase of `devops roadmap step infra-plan`, and the one-run form that posts the same comment, SHALL write one `roadmap job result: job=infra_plan` line to stderr as one JSON log line inside `job_lines_to_stderr` for each comment that they post, and SHALL name the playbook in `playbook=<name>`. A phase that posts no comment SHALL write no result line.
+The `publish` phase of `devops roadmap step infra-plan`, and the one-run form that posts the same comment, SHALL write one `roadmap job result: job=infra_plan` line to stderr as one JSON log line inside `job_lines_to_stderr` for each comment that they post, and SHALL name the playbook in `playbook=<name>`. A phase that posts no comment and exits 0 SHALL write no result line. An exception that stops any phase SHALL write one result line with `result=failed`.
 
 #### Scenario: The publish phase reads a plan that failed
 
@@ -25,6 +25,11 @@ The `publish` phase of `devops roadmap step infra-plan`, and the one-run form th
 
 - **WHEN** the command runs with `--phase prepare`, with `--phase agent`, or with any phase for a repository whose `agent_access` is `none`, or with `--dry-run`
 - **THEN** the command writes no `roadmap job result` line and exits 0
+
+#### Scenario: An exception in prepare or agent
+
+- **WHEN** the command runs with `--phase prepare` or with `--phase agent` and an exception stops the phase
+- **THEN** stderr holds one line `roadmap job result: job=infra_plan` with `result=failed`, `success=false` and a non-empty `class=`, and the command exits non-zero
 
 #### Scenario: The publish log of the next homelab Job after the release
 
