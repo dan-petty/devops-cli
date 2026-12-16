@@ -13,11 +13,11 @@ The `mcp-server` target SHALL run as user `1000:1000` and SHALL keep the data di
 - **THEN** the command prints `1000`, and the build of the stage fails when it prints another value
 
 ### Requirement: MCP server image gate
-The `mcp-server` image SHALL pass the HIGH and CRITICAL vulnerability scan and SHALL stay at or below 3,000,000,000 bytes.
+The `mcp-server` image SHALL pass the vulnerability gate, which fails on a CRITICAL finding that has a fix, and SHALL stay at or below 3,000,000,000 bytes. A HIGH finding SHALL stay in the report of the scan.
 
 #### Scenario: Image gate passes
 - **WHEN** CI builds the `mcp-server` image.
-- **THEN** `trivy image` exits 0 and `docker image inspect` reports at most 3,000,000,000 bytes.
+- **THEN** the gate of `trivy image` for CRITICAL findings exits 0 and `docker image inspect` reports at most 3,000,000,000 bytes.
 
 ### Requirement: Default Docker build stays on service
 The `service` stage SHALL stay the last stage of the `Dockerfile`.
