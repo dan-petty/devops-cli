@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum  # noqa: F401
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -73,6 +74,7 @@ from devops_cli.exceptions import (
 )
 from devops_cli.exceptions.roadmap import PhaseOutputError, PublishRefusedError
 from devops_cli.exceptions.tools import DependencyError, ToolExecutionError
+from devops_cli.github.session import get_github_session
 from devops_cli.lang import MESSAGES
 from devops_cli.output import print_muted
 from devops_cli.roadmap.agent_run import RunTrace, ensure_agent_run_context
@@ -143,6 +145,15 @@ from devops_cli.roadmap.stage.stage_job import (
     stage_error_end,
 )
 from devops_cli.roadmap.stage.stage_phases import clone_at_base, clone_for_agent, target_of
+from devops_cli.roadmap.stage.stage_plan_checks import (
+    AlertFacts,
+    alert_facts,
+    alert_name,
+    cause_findings,
+    citation_findings,
+    false_premise,
+    sample_findings,
+)
 from devops_cli.roadmap.stage.stage_probe import blocked_by, probe_premise
 from devops_cli.roadmap.stage.stage_rejected import reasons_of
 from devops_cli.roadmap.stage.stage_validate import validate_change
@@ -228,6 +239,7 @@ class StageAgentInput(_Model):
     deadline: AwareDatetime
     engine: StageEngine = StageEngine.CODER
     attempt: int | None = None
+    alert: AlertFacts | None = None
 
 
 def _write_state(folders: RunFolders, state: StageState) -> None:
@@ -259,8 +271,9 @@ def _with_result(
 class _Reads:
     """What `prepare` reads for the agent when no decision ends the run."""
 
-    def __init__(self, comments: tuple[HeldComment, ...]) -> None:
+    def __init__(self, comments: tuple[HeldComment, ...], alert: AlertFacts | None) -> None:
         self.comments = comments
+        self.alert = alert
 
 
 def guard_recorded_premise(target: StageTarget) -> FalsePremise | None:
@@ -289,7 +302,8 @@ def _decide(
 ) -> PlanResult | _Reads | None:
     """The decision of `prepare` on `target`, or the reads of the agent when none ends the run:
     the CI job-time premise, then the comments of the item, the probe of its body for a false
-    premise, and the paths that the open plans create for a blocker, in the order of the planner.
+    premise, and the paths that the open plans create for a blocker, in the order of the planner,
+    and then the facts of the alert of an incident issue.
     A failed read of one of them fails the item, as the planner fails it. None
     for an item that is no issue of the repository now, which has no result (`item_left`)."""
     if (recorded := guard_recorded_premise(target)) is not None:
@@ -311,7 +325,19 @@ def _decide(
     paths = tuple(path for path in probe.missing if path in creates)
     if blockers := blocked_by(paths, creates):
         return Blocked(target, blockers, paths)
-    return _Reads(comments)
+    try:
+        alert = _alert_of(repo, clone, plan.sha, target)
+    except ITEM_ERRORS as exc:
+        return None if item_left(exc, target.item) else item_failure(target, exc)
+    return _Reads(comments, alert)
+
+
+def _alert_of(repo: str, clone: Path, sha: str, target: StageTarget) -> AlertFacts | None:
+    """The facts of the alert of `target`, or None for an item that reports no alert."""
+    if (name := alert_name(target.item.body)) is None:
+        return None
+    client = get_github_session().client
+    return alert_facts(client, clone, sha, repo=repo, number=target.item.number, name=name)
 
 
 def _rejected_reason(store: RoadmapStore, plan: StagePlan, target: StageTarget) -> str | None:
@@ -455,6 +481,7 @@ class _Prepare:
                 deadline=self.deadline,
                 engine=self.engine,
                 attempt=self.attempt,
+                alert=reads.alert,
             ),
         )
         _write_state(
@@ -600,7 +627,7 @@ def _refuse_credentials() -> None:
 
 def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...]) -> str:
     """The user message of the agent: the task, the item and its comments as data, the folder of
-    the GitHub snapshot, and each warning of the repository."""
+    the GitHub snapshot, the alert of an incident issue, and each warning of the repository."""
     texts = MESSAGES.roadmap
     parts = [
         texts.stage_agent_task.format(
@@ -620,6 +647,17 @@ def stage_task(inputs: StageAgentInput, github: Path, warnings: tuple[str, ...])
         for comment in inputs.comments
     )
     parts.append(texts.stage_agent_task_github.format(folder=github))
+    if inputs.alert is not None:
+        filed = inputs.alert.filed
+        parts.append(
+            texts.stage_agent_task_alert.format(
+                alert=inputs.alert.name,
+                since=""
+                if filed is None
+                else texts.stage_agent_task_alert_since.format(filed=filed.date().isoformat()),
+                changes="\n".join(inputs.alert.changes) or texts.stage_agent_task_alert_no_change,
+            )
+        )
     parts.extend(warnings)
     return "\n\n".join(parts)
 
@@ -1107,9 +1145,12 @@ class _Publish:
             except (RoadmapStageError, PublishRefusedError) as exc:
                 failure = self.failure(FailureClass.PLAN_DEFECT, str(exc))
                 return self.refuse(failure, source)
+            result: StagedChange | FalsePremise = change
+            if evidence := false_premise(change.files):
+                result = FalsePremise(self.target, evidence, from_plan=True)
             writer = self.writer(source)
-            writer.settle(self.target, change)
-            return self.finish(change, writer)
+            writer.settle(self.target, result)
+            return self.finish(result, writer)
         finally:
             shutil.rmtree(home, ignore_errors=True)
 
@@ -1165,6 +1206,7 @@ class _Publish:
         files = _plan_texts(tree.repo, changes, self.root)
         self.check_content(files)
         findings = _Findings([], [])
+        self.check_text(files, findings)
         try:
             with openspec_tool() as tool:
                 if tool is None:
@@ -1177,6 +1219,17 @@ class _Publish:
         except ToolExecutionError as exc:
             findings.plan.append(mask_secrets(str(exc)))
         findings.raise_any()
+
+    def check_text(self, files: Mapping[str, str], findings: _Findings) -> None:
+        """Add the findings of the text of the plan: its samples, the cause of an alert, and the
+        state on GitHub of each item that it cites (`stage_plan_checks`)."""
+        findings.plan.extend(sample_findings(files))
+        findings.plan.extend(cause_findings(files, self.target.item.body))
+        try:
+            read = partial(get_github_session().client.get_issue, self.state.repo)
+            findings.plan.extend(citation_findings(files, item=self.state.item, read=read))
+        except GitHubOperationError as exc:
+            findings.ci_infra.append(mask_secrets(str(exc)))
 
     def check_content(self, files: Mapping[str, str]) -> None:
         """Refuse a secret and a date of the change other than the date of `prepare`."""

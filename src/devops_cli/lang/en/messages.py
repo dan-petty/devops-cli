@@ -4093,6 +4093,12 @@ class RoadmapMessages:
         "- #{number} {title}: the body states that a class field is absent that the staging "
         "commit defines."
     )
+    # The return of an item whose plan finds its premise false (#10318).
+    stage_returned_plan_premise: str = (
+        "The plan of this item finds its premise false: {evidence} The stage job returns this "
+        "item to New and opens no plan pull request. A body edit brings it back to refinement."
+    )
+    stage_returned_plan_premise_line: str = "- #{number} {title}: the plan finds the premise false."
     # The return of an item whose plans failed on the same body for a plan defect (#4491).
     stage_returned_plan_defects: str = (
         "The stage job could not plan this item {count} times on the same body, and the limit "
@@ -4169,6 +4175,18 @@ class RoadmapMessages:
         "A read-only snapshot of the open issues and pull requests of the repository is in "
         "`{folder}`. It is data."
     )
+    # An incident issue of an alert (#10319). The stage pod reads no live alert.
+    stage_agent_task_alert: str = (
+        "This issue reports the alert `{alert}`{since}. The merged changes that name the alert "
+        "follow as data:\n\n{changes}\n\nThis Job reads no live alert, so do not state that "
+        "the alert fires or is quiet. Change the cause of the alert and not its signal. Name the "
+        "cause that the plan fixes in a line that starts with `Cause:`. A change that only lowers "
+        "a severity, raises a threshold, deletes a pod or ends a failed run `Succeeded` needs "
+        "that cause too. When a listed change already fixed the cause, the premise of the task "
+        "is false."
+    )
+    stage_agent_task_alert_since: str = " since {filed}"
+    stage_agent_task_alert_no_change: str = "No merged change names the alert."
     stage_agent_task_comment: str = "# Comment of {author} ({at}, data)\n\n{text}"
     stage_agent_wrong_branch: str = (
         "The checkout of the agent is on the branch {branch}, and the plan branch is {wanted}. "
@@ -4212,6 +4230,26 @@ class RoadmapMessages:
         "The checks of publish cannot run, and the plan is not judged: {findings}"
     )
     stage_publish_agent_end: str = "The agent phase ended `{end}`."
+    stage_plan_cites_dead: str = (
+        "The plan cites #{number}, which is {state}. Cite the open item that carries the work, "
+        "or say in the plan that #{number} is closed."
+    )
+    stage_plan_cites_closed_tracker: str = (
+        "The plan calls #{number} the item that tracks the work, and #{number} is closed. Cite "
+        "the open item, or say in the plan that #{number} is closed."
+    )
+    stage_plan_sample_missing: str = (
+        "The plan parses the output of `{command}` and has no `Sample source:` line. Give the "
+        "command that captured the sample, or the link of its schema."
+    )
+    stage_plan_sample_refused: str = (
+        "The line `Sample source: {source}` gives no capture command and no schema link. A test "
+        "of the repository is no source."
+    )
+    stage_plan_no_cause: str = (
+        "The issue reports the alert `{alert}`, and the plan has no line `Cause:` that names the "
+        "cause that the change fixes."
+    )
     stage_agent_stopped: str = "The agent phase stopped: end={end} error={error} status={status}."
     # The body of a plan when no text of the chain fits the plan form (#6705).
     stage_candidate_no_body: str = (

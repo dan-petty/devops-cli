@@ -23,6 +23,9 @@
   
   - Stay inside the task. Plan only what the task asks. Change no file outside the folder of the change, and write no code of the implementation.
   - When the repository shows that the task cannot be done as written, say so in the proposal with the evidence. Plan no work that compensates.
+  - When the premise of the task is false, for example the thing that it names is gone or replaced, or a merged change already fixed it, start a line of the `## Feasibility` section of the proposal with `**Premise false:**` and give the evidence on that line. Plan no other work, and commit. The job then returns the task with that line and opens no pull request.
+  - Cite the open issue or pull request that carries the work. Read the state of each number that you depend on in the read-only snapshot. When you name a closed one, say next to its number that it is closed, such as `#<number> closed as not planned`. The job reads the state of each cited number and refuses a plan that builds on closed or unmerged work.
+  - When the plan parses the output of a tool that the repository does not own, capture a real run or find the documented schema, and write a line that starts with `Sample source:` and holds the capture command in a code span, or the link of the schema. Make the first test use that sample. A test of the repository is no source.
   - No person answers a question during the run. Decide, and write each open question in the change.
   - Do not push. Do not open or change a pull request or an issue. The job does that from your commits. You have no credential for the remote, so do not look for one.
   - A rule of the repository that tells a person to push, or to open a pull request, does not apply to you.

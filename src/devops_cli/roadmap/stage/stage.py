@@ -780,12 +780,14 @@ class Blocked:
 
 @dataclass(frozen=True)
 class FalsePremise:
-    """An item whose body says that a class field is absent while the staging commit defines it
-    (#3406). The job returns it to New with the probe `evidence` as its comment, records the next
-    step, and plans no change for it."""
+    """An item whose premise is false: its body says that a class field is absent while the
+    staging commit defines it (#3406), or with `from_plan` its plan finds the premise false
+    (#10318). The job returns it to New with `evidence` in its comment, records the next step,
+    and writes no plan for it."""
 
     target: StageTarget
     evidence: tuple[str, ...]
+    from_plan: bool = False
 
 
 @dataclass(frozen=True)
@@ -1773,11 +1775,14 @@ def _return_blocked(store: RoadmapStore, blocked: Blocked, *, repo: str = "") ->
 
 
 def _return_premise(store: RoadmapStore, premise: FalsePremise, *, repo: str = "") -> None:
-    """Return the item to New with the probe evidence in a comment, and record the next step (#3406,
-    #3416). The body says that a class field is absent that the staging commit defines."""
+    """Return the item to New with the evidence of its false premise in a comment, and record the
+    next step (#3406, #3416, #10318)."""
     texts = MESSAGES.roadmap
     item = premise.target.item
-    comment_text = texts.stage_returned_premise.format(evidence=" ".join(premise.evidence))
+    template = (
+        texts.stage_returned_plan_premise if premise.from_plan else texts.stage_returned_premise
+    )
+    comment_text = template.format(evidence=" ".join(premise.evidence))
     next_step = NextStep.EDIT.value
     comment = f"{CONST_ROADMAP_STAGE_COMMENT_MARKER}\n\n{comment_text}"
     target_repo = repo or getattr(store, "repo", getattr(store, "_repo", ""))
@@ -2422,9 +2427,11 @@ def render_stage_plan(plan: StagePlan) -> str:
         for b in plan.blocked
     ]
     returned += [
-        texts.stage_returned_premise_line.format(
-            number=p.target.item.number, title=p.target.item.title
-        )
+        (
+            texts.stage_returned_plan_premise_line
+            if p.from_plan
+            else texts.stage_returned_premise_line
+        ).format(number=p.target.item.number, title=p.target.item.title)
         for p in plan.premise
     ]
     lines += _section(texts.stage_heading_returned, returned)
