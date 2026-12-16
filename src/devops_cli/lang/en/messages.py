@@ -4111,6 +4111,20 @@ class RoadmapMessages:
     stage_returned_plan_defects_log: str = (
         "stage item returned after refused plans: item=#%d count=%d limit=%d"
     )
+    # The close of an alert issue whose alert is quiet and whose merged change names it (#10319).
+    stage_closed_quiet_alert: str = (
+        "The alert `{alert}` does not fire in Alertmanager now, and a merged change since this "
+        "issue was filed names it:\n\n{changes}\n\nThe stage job closes this issue and plans no "
+        "change, because a change fixes the cause of an alert, not its signal. File a new issue "
+        "when the alert fires again."
+    )
+    stage_closed_quiet_alert_log: str = (
+        "stage closed a quiet alert issue: item=#%d alert=%s changes=%d"
+    )
+    stage_heading_closed: str = "## Closed: the alert does not fire"
+    stage_closed_line: str = (
+        "- #{number} {title}: the alert `{alert}` does not fire, and a merged change names it."
+    )
     stage_left_title_type: str = (
         "The title has no Conventional Commit type, so the branch has no type."
     )

@@ -110,6 +110,7 @@ from devops_cli.roadmap.stage.stage import (
     ITEM_ERRORS,
     Blocked,
     FalsePremise,
+    QuietAlert,
     Rejection,
     StageApplied,
     StageAttempt,
@@ -150,6 +151,7 @@ from devops_cli.roadmap.stage.stage_phases import clone_at_base, clone_for_agent
 from devops_cli.roadmap.stage.stage_plan_checks import (
     AlertFacts,
     alert_facts,
+    alert_firing,
     alert_name,
     cause_findings,
     citation_findings,
@@ -167,7 +169,7 @@ from devops_cli.security.sanitizer import find_secret, mask_secrets
 _GIT_OPERATION: Final[str] = "roadmap.stage.phases"
 _CODER_PROMPT: Final[str] = "roadmap_stage_coder.md"
 # The result of the plan of one item, as `StageWriter.settle` writes it.
-PlanResult = StagedChange | Blocked | FalsePremise | StageFailure
+PlanResult = StagedChange | Blocked | FalsePremise | QuietAlert | StageFailure
 
 
 class _Model(BaseModel):
@@ -269,6 +271,8 @@ def _with_result(
         return replace(plan, premise=(result,))
     if isinstance(result, Blocked):
         return replace(plan, blocked=(result,))
+    if isinstance(result, QuietAlert):
+        return replace(plan, closed=(result,))
     return replace(plan, ready=(result,))
 
 
@@ -307,7 +311,8 @@ def _decide(
     """The decision of `prepare` on `target`, or the reads of the agent when none ends the run:
     the CI job-time premise, then the comments of the item, the probe of its body for a false
     premise, and the paths that the open plans create for a blocker, in the order of the planner,
-    and then the facts of the alert of an incident issue.
+    and then the facts of the alert of an incident issue, which close the item when the alert is
+    quiet and a merged change names it (#10319).
     A failed read of one of them fails the item, as the planner fails it. None
     for an item that is no issue of the repository now, which has no result (`item_left`)."""
     if (recorded := guard_recorded_premise(target)) is not None:
@@ -333,15 +338,30 @@ def _decide(
         alert = _alert_of(repo, clone, plan.sha, target)
     except ITEM_ERRORS as exc:
         return None if item_left(exc, target.item) else item_failure(target, exc)
+    if isinstance(alert, QuietAlert):
+        return alert
     return _Reads(comments, alert)
 
 
-def _alert_of(repo: str, clone: Path, sha: str, target: StageTarget) -> AlertFacts | None:
-    """The facts of the alert of `target`, or None for an item that reports no alert."""
+def _alert_of(
+    repo: str, clone: Path, sha: str, target: StageTarget
+) -> AlertFacts | QuietAlert | None:
+    """The facts of the alert of `target`, or None for an item that reports no alert. A quiet alert
+    whose merged change names it is a `QuietAlert`, which closes the item.
+
+    The read of Alertmanager raises `ServiceRequestError` when Alertmanager does not answer and
+    `ConfigurationError` when `roadmap.incident.alertmanager_url` is unset, so a run that cannot
+    read the firing state plans no item."""
     if (name := alert_name(target.item.body)) is None:
         return None
+    firing = alert_firing(load_settings().roadmap.incident.alertmanager_url, name)
     client = get_github_session().client
-    return alert_facts(client, clone, sha, repo=repo, number=target.item.number, name=name)
+    facts = alert_facts(
+        client, clone, sha, repo=repo, number=target.item.number, name=name, firing=firing
+    )
+    if not firing and facts.changes:
+        return QuietAlert(target, alert=name, changes=facts.changes)
+    return facts
 
 
 def _refused_plan(item: Item) -> str | None:
