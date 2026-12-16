@@ -8,6 +8,9 @@ Evaluates a pull request against the project's merge criteria without sending an
 5. No readiness, grounding, conflict, or pre-merge blocker (from the shared readiness verdict).
 6. No `RUNNING` cluster Job for any issue the PR closes or plans (fails closed on `ClusterJobError`).
 7. First line of the PR title is at most `CONST_COMMIT_SUBJECT_MAX_CHARS` (72) characters.
+8. The head commit has clean review records from at least two distinct lenses (#9906). The
+   summary comes from the readiness verdict, which reads the review records once. The report also
+   holds the line `lenses:` that lists each clean lens with its number of clean records.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from devops_cli.github.merge_readiness import (
 )
 from devops_cli.github.pr_threads import GhRun
 from devops_cli.github.rate_limiter import run_gh
+from devops_cli.github.review_records import ReviewRecordsSummary, ReviewVerdict
 from devops_cli.roadmap.grounding import plan_issue
 
 if TYPE_CHECKING:
@@ -38,6 +42,8 @@ _CHECK_KINDS = frozenset(
 )
 _THREAD_KINDS = frozenset({BlockerKind.THREADS, BlockerKind.THREADS_UNREAD})
 _ACCOUNTED_KINDS = _OPEN_DRAFT_KINDS | _CHECK_KINDS | _THREAD_KINDS
+
+_MIN_CLEAN_LENSES = 2
 
 JobLister = Callable[[Mapping[str, str]], Sequence["ClusterJob"]]
 
@@ -58,9 +64,10 @@ class MergeCheckCriterion:
 
 @dataclass(frozen=True)
 class MergeCheckReport:
-    """Ordered criteria evaluated for one pull request."""
+    """Ordered criteria evaluated for one pull request, and the line `lenses:` (#9906)."""
 
     criteria: tuple[MergeCheckCriterion, ...]
+    lenses_line: str
 
     @property
     def passed(self) -> bool:
@@ -243,6 +250,43 @@ def _check_title_length(pr_data: Mapping[str, Any]) -> MergeCheckCriterion:
     )
 
 
+def _format_lens_counts(summary: ReviewRecordsSummary) -> str:
+    """Each clean lens of `summary` with its number of clean records, as `lens=count` pairs
+    sorted by lens name and joined by one space."""
+    clean = [rec.lens.value for rec in summary.records if rec.verdict is ReviewVerdict.CLEAN]
+    return " ".join(f"{lens}={clean.count(lens)}" for lens in sorted(summary.clean_lenses))
+
+
+def _lenses_line(verdict: MergeReadiness) -> str:
+    """The line `lenses:` that lists the clean lenses of the head commit (#9906)."""
+    summary = verdict.review_records
+    if summary is None:
+        return "lenses: unknown"
+    return f"lenses: {_format_lens_counts(summary) or 'none'}"
+
+
+def _check_review_lenses(verdict: MergeReadiness) -> MergeCheckCriterion:
+    """Pass only when the head commit has clean review records from two distinct lenses (#9906).
+
+    The summary is the one that the readiness verdict read for the defect verdict, so the check
+    sends no request. Without it, the criterion fails closed.
+    """
+    summary = verdict.review_records
+    if summary is None:
+        unread = [b.text for b in verdict.blocking if b.kind is BlockerKind.DEFECT_UNREAD]
+        detail = "; ".join(unread) if unread else "review records were not read"
+        return MergeCheckCriterion("review_lenses", False, detail, read_error=True)
+
+    total = summary.clean_lens_count
+    noun = "lens" if total == 1 else "lenses"
+    counts = _format_lens_counts(summary)
+    if total >= _MIN_CLEAN_LENSES:
+        return MergeCheckCriterion("review_lenses", True, f"{total} clean {noun} ({counts})")
+    shown = f" ({counts})" if counts else ""
+    detail = f"{total} clean {noun}{shown}; {_MIN_CLEAN_LENSES} distinct lenses required"
+    return MergeCheckCriterion("review_lenses", False, detail)
+
+
 def evaluate_merge_check(
     pr_data: Mapping[str, Any],
     verdict: MergeReadiness,
@@ -253,7 +297,7 @@ def evaluate_merge_check(
     list_jobs: JobLister,
     runner: GhRun = run_gh,
 ) -> MergeCheckReport:
-    """Evaluate all read-only merge-check criteria for pull request `pr_num` (#9737)."""
+    """Evaluate all read-only merge-check criteria for pull request `pr_num` (#9737, #9906)."""
     criteria = (
         _check_open_not_draft(pr_data, verdict.blocking),
         _check_merge_state(pr_data),
@@ -264,5 +308,6 @@ def evaluate_merge_check(
             pr_data, verdict, owner, repo_name, pr_num, runner=runner, list_jobs=list_jobs
         ),
         _check_title_length(pr_data),
+        _check_review_lenses(verdict),
     )
-    return MergeCheckReport(criteria=criteria)
+    return MergeCheckReport(criteria=criteria, lenses_line=_lenses_line(verdict))
