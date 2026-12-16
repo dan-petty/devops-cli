@@ -52,7 +52,7 @@ The owner role of each service is the project owner, who approves its SLO and it
 
 The window is 28 days for each SLO. The window must stay inside the retention of the metrics store, and Sloth has a built-in 28-day window. An agent proposes the objective of each SLO. It compares at least 2 objectives against the SLI of the last 28 days and the SRE workbook ("Implementing SLOs"), and writes the choice and the source in the item. The merge of the Sloth spec approves the objective. The README of the environment tree holds each objective until the Sloth spec holds it.
 
-An SLI is good events divided by valid events. Sloth generates the authoritative recording rules and burn-rate alerts from each spec without a custom 20-event low-sample guard.
+An SLI is good events divided by valid events. Sloth generates the authoritative recording rules and burn-rate alerts from each spec without a custom 20-event low-sample guard. The incident job applies the guard of [Incidents and postmortems](#incidents-and-postmortems) when it reads a page alert.
 
 ### Burn-rate alerts
 
@@ -69,7 +69,7 @@ Sloth generates the recording rules and the alerts of each SLO from one spec. No
 
 The burn rate of a window is the budget spent times 672 hours (28 days), divided by the long window in hours. [The design spec](../DESIGN.md#chart-rules) C12 (c) draws these page lines for a window of 28 or 30 days.
 
-Sloth's native burn-rate alerts are authoritative for each SLO spec: one `page` alert (`sloth_severity="page"`) combining the 1 h / 5 min and 6 h / 30 min burn windows, and one `ticket` alert (`sloth_severity="ticket"`) combining the 1 d / 2 h and 3 d / 6 h burn windows. No custom 20-event low-sample guard is applied to Sloth-generated alerts.
+Sloth's native burn-rate alerts are authoritative for each SLO spec: one `page` alert (`sloth_severity="page"`) combining the 1 h / 5 min and 6 h / 30 min burn windows, and one `ticket` alert (`sloth_severity="ticket"`) combining the 1 d / 2 h and 3 d / 6 h burn windows. No custom 20-event low-sample guard is applied to Sloth-generated alerts, and no Sloth alert has a `severity` label. The guard is in the incident job ([Incidents and postmortems](#incidents-and-postmortems)).
 
 ### Notifications
 
@@ -89,6 +89,7 @@ An incident starts at the first crossing of a trigger of this list. The default 
 
 Keep the triggers as settings of the job that opens the incident, with these values as the defaults. When the owner sets another value, the README of the environment tree records it.
 
+- **Sloth page alerts.** A `page` alert of Sloth is trigger 1 when it fires for 1 hour or more and its series has at least 20 events in the SLO window. The job counts the events with the total query of the spec, over 28 days, for the labels that the query groups by. So 1 failed run of a row with few runs opens no incident. A `ticket` alert of Sloth opens no incident. Do not add `severity: critical` to a Sloth alert: trigger 3 has no event guard. When the job cannot count the events, it files the other signals and then fails.
 - **One record.** Each SLO or alert has at most one open incident issue. A trigger that stays true, such as trigger 2, opens no second incident.
 - **Silences.** An alert that an active silence matches is not a trigger. Read the alert state from the Alertmanager API. The `ALERTS` series of Prometheus does not know the silences.
 - **End.** An incident ends when 2 conditions are true for 1 hour. The 1 h burn rate of its SLO is 1x or less, and no critical alert of the incident fires. An incident with no SLO needs only the second condition.

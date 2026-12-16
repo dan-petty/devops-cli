@@ -7,6 +7,7 @@ CronJob `roadmap-incident` runs it every 10 minutes. A failed read prints one er
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated
 
 import httpx2
@@ -29,6 +30,9 @@ def incident_cmd(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help=HELP.roadmap.step_incident_dry_run)
     ] = False,
+    slo_dir: Annotated[
+        Path | None, typer.Option("--slo-dir", help=HELP.roadmap.step_incident_slo_dir)
+    ] = None,
 ) -> None:
     """Evaluate the Alertmanager triggers of the cluster and open or comment on their incident
     issues (#9469)."""
@@ -55,7 +59,7 @@ def incident_cmd(
 
     try:
         with request_scope(repo=target, row="incident"):
-            result = run_incident_step(target, confirm=confirm)
+            result = run_incident_step(target, confirm=confirm, slo_dir=slo_dir)
     except (DevOpsCLIError, httpx2.HTTPError) as exc:
         print_error(f"Could not evaluate the incident triggers: {exc}", safe=True)
         raise typer.Exit(1) from exc

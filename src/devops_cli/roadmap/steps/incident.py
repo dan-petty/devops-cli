@@ -6,6 +6,10 @@ reads the active alerts and the silences of Alertmanager, and files or comments 
 issue of each signal in the first repository of `service.repos` (`run_incident_job`). It
 evaluates no repository trigger and no SLO-budget trigger: the Service row `incident` keeps them.
 
+A Sloth `page` alert files an incident only when the events of its SLO window reach `min_events`
+(#10320). The step counts them with the total query of the spec in `--slo-dir`, which it sends to
+`prometheus.url`, and it reads Prometheus only while such an alert fires.
+
 The step reads no key of `valkey-roadmap` and installs no shared request window: a missing
 sentinel, a store that is down or a Service that crash-loops cannot stop it. The GitHub session
 of the process paces its requests with its own limiter. Mode `roadmap.incident.mode` decides
@@ -18,6 +22,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from devops_cli.config.constants import (
@@ -75,14 +80,20 @@ def incident_repository(repo: str | None) -> str | None:
 
 
 def run_incident_step(
-    repo: str, *, confirm: bool = False, now: datetime | None = None
+    repo: str,
+    *,
+    confirm: bool = False,
+    now: datetime | None = None,
+    slo_dir: Path | None = None,
 ) -> IncidentStepResult:
     """Evaluate the Alertmanager triggers and file or comment on their incident issues in `repo`.
 
     The step writes only in mode `on` with `confirm`; in mode `on` without it, the triggers run in
-    mode `plan`. A failed Alertmanager read raises, so the Job of the CronJob fails.
+    mode `plan`. A failed Alertmanager read raises, so the Job of the CronJob fails. A failed event
+    count raises after the other signals are filed.
     """
-    config = load_settings().roadmap.incident
+    settings = load_settings()
+    config = settings.roadmap.incident
     if config.mode == "off":
         return IncidentStepResult(repo=repo, mode=config.mode)
     writes = config.mode == "on" and confirm
@@ -94,6 +105,8 @@ def run_incident_step(
             now=now,
             include_repo_triggers=False,
             include_slo_triggers=False,
+            prometheus_url=settings.prometheus.url,
+            slo_dir=slo_dir,
         )
     return IncidentStepResult(
         repo=repo,
@@ -108,19 +121,23 @@ def run_incident_step(
 def dry_run_incident_step(repo: str) -> IncidentStepResult:
     """The requests that a run of the step sends, and the writes that `--confirm` adds in mode
     `on`, with no request sent. In mode `plan`, `--confirm` adds no write."""
-    config = load_settings().roadmap.incident
+    settings = load_settings()
+    config = settings.roadmap.incident
     if config.mode == "off":
         return IncidentStepResult(repo=repo, mode=config.mode)
     return IncidentStepResult(
         repo=repo,
         mode=config.mode,
-        requests=_planned_reads(repo, config),
+        requests=_planned_reads(repo, config, settings.prometheus.url),
         write_requests=_planned_writes(repo, config) if config.mode == "on" else (),
     )
 
 
-def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedRequest, ...]:
-    """The two Alertmanager reads of each run, then the GitHub reads of a run with a signal, and
+def _planned_reads(
+    repo: str, config: RoadmapIncidentConfig, prometheus_url: str | None
+) -> tuple[PlannedRequest, ...]:
+    """The two Alertmanager reads of each run, the event count of a Sloth page alert from
+    Prometheus (#10320), then the GitHub reads of a run with a signal, and
     the assignee check of `roadmap.incident.commander` before each new incident issue and before
     the assignee write on an open incident issue with no assignee (#9613)."""
     texts = MESSAGES.roadmap
@@ -143,6 +160,19 @@ def _planned_reads(repo: str, config: RoadmapIncidentConfig) -> tuple[PlannedReq
                     target="Alertmanager silences",
                     argv=("GET", f"{base}/api/v2/silences"),
                 ),
+            )
+        )
+    if config.alertmanager_url and prometheus_url:
+        reads.append(
+            PlannedRequest(
+                method=read,
+                target="Prometheus event count of a Sloth SLO window",
+                argv=("GET", f"{prometheus_url.rstrip('/')}/api/v1/query"),
+                condition=(
+                    "an unsilenced Sloth `page` alert fires for"
+                    " `roadmap.incident.triggers.burn_rate_hours` or more"
+                ),
+                repeat="for each SLO",
             )
         )
     # A run without `--confirm`, or in mode `plan`, returns before these reads.

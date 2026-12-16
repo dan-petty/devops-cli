@@ -104,3 +104,18 @@ resources:
 - mcp-server
 - valkey-roadmap
 - roadmap-service
+# The Sloth specs, for CronJob roadmap-incident: it counts the events of a page alert with the total
+# query of its spec (#10320). Add each new spec of monitoring/slos here; a page alert of a spec that
+# is not here fails the Job.
+configMapGenerator:
+- name: devops-cli-slo-specs
+  namespace: devops
+  files:
+  - monitoring/slos/llm-gateway-latency.yaml
+  - monitoring/slos/llm-gateway-requests.yaml
+  - monitoring/slos/roadmap-service-rounds.yaml
+  - monitoring/slos/runner-jobs-duration.yaml
+  options:
+    disableNameSuffixHash: true
+    labels:
+      app.kubernetes.io/part-of: devops-cli-stack

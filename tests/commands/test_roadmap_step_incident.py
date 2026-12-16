@@ -8,6 +8,7 @@ import socket
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
@@ -492,3 +493,193 @@ def test_step_files_warning_ticket_with_runbook_labels_no_assignee_and_no_repeat
     assert "p95 latency above 500ms" in body
     assert "Web tier p95 latency exceeded 500ms for 20 minutes." in body
     assert "https://example.com/runbooks/high-latency" in body
+
+
+# The Sloth page alerts (#10320). Their guard reads the events of the SLO window from Prometheus.
+_PROM_URL: Final = "http://prometheus.example.com:9090"
+_SLO_SPEC: Final = """\
+version: "prometheus/v1"
+service: roadmap-service
+slos:
+  - name: rounds
+    objective: 99
+    description: A row run of a repository that ends well.
+    sli:
+      events:
+        error_query: sum by (repo, row) (increase(runs_total{result="error"}[{{.window}}]))
+        total_query: sum by (repo, row) (increase(runs_total[{{.window}}]))
+"""
+_SLOTH_ISSUE_TITLE: Final = "fix(monitoring): incident on SLO roadmap-service/rounds, trigger 1"
+
+
+@pytest.fixture
+def slo_dir(tmp_path: Path) -> str:
+    """A folder with one Sloth spec that groups its events by `repo` and `row`."""
+    (tmp_path / "roadmap-service-rounds.yaml").write_text(_SLO_SPEC, encoding="utf-8")
+    return str(tmp_path)
+
+
+@pytest.fixture
+def sloth_on(config: Callable[..., Any]) -> None:
+    """The incident triggers in mode `on`, with a Prometheus to read."""
+    config(
+        service={"repos": [_REPO]},
+        prometheus={"url": _PROM_URL},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL}},
+    )
+
+
+def _sloth_alert(
+    *, severity: str = "page", minutes: int = 90, slo: str = "rounds"
+) -> dict[str, Any]:
+    """An alert as Sloth renders it: `sloth_*` labels, and no `severity` label."""
+    now = datetime.now(UTC)
+    return {
+        "fingerprint": f"fp-sloth-{severity}-{slo}",
+        "startsAt": (now - timedelta(minutes=minutes)).isoformat(),
+        "endsAt": (now + timedelta(hours=1)).isoformat(),
+        "status": {"state": "active", "silencedBy": [], "inhibitedBy": []},
+        "labels": {
+            "alertname": "RoadmapServiceRounds",
+            "sloth_id": f"roadmap-service-{slo}",
+            "sloth_service": "roadmap-service",
+            "sloth_slo": slo,
+            "sloth_severity": severity,
+            "repo": _REPO,
+            "row": "onboard",
+        },
+        "annotations": {},
+    }
+
+
+def _serve_slo(
+    web: WebFake,
+    alerts: list[dict[str, Any]],
+    *,
+    events: float = 0.0,
+    status: int = 200,
+) -> None:
+    """Alertmanager and GitHub as `_serve` gives them, and a Prometheus where the row of the alert
+    holds `events` events and another row holds 500."""
+    _serve(web, alerts)
+    github_and_alertmanager = web.servers.pop()
+    result = [
+        {"metric": {"repo": _REPO, "row": row}, "value": [time.time(), str(value)]}
+        for row, value in (("onboard", events), ("stage", 500))
+    ]
+    answer = {"status": "success", "data": {"resultType": "vector", "result": result}}
+
+    def _route(req: httpx2.Request) -> httpx2.Response | None:
+        if str(req.url).split("?", 1)[0] == f"{_PROM_URL}/api/v1/query":
+            return github_json(answer, status=status)
+        return github_and_alertmanager(req)
+
+    web.serve(_route)
+
+
+def _prometheus_queries(web: WebFake) -> list[str]:
+    return [req.url.params["query"] for req in web.sent if str(req.url).startswith(_PROM_URL)]
+
+
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_one_incident_for_a_sloth_page_alert_with_enough_events(
+    cli: Cli, web: WebFake, slo_dir: str
+) -> None:
+    """A Sloth page alert whose series holds `min_events` (20) events in the 28-day window files
+    one incident issue of trigger 1 (#10320)."""
+    _serve_slo(web, [_sloth_alert()], events=20)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    assert _prometheus_queries(web) == ["sum by (repo, row) (increase(runs_total[28d]))"]
+    posts = [req.json for req in web.recorded if req.method == "POST"]
+    assert [post["title"] for post in posts] == [_SLOTH_ISSUE_TITLE]
+    assert "20 events" in posts[0]["body"]
+
+
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_nothing_for_a_single_failed_event(cli: Cli, web: WebFake, slo_dir: str) -> None:
+    """A series with one event files no incident, also when another series of the SLO holds many
+    events (#10320)."""
+    _serve_slo(web, [_sloth_alert()], events=1)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    assert len(_prometheus_queries(web)) == 1
+    assert json.loads(result.stdout)["signals"] == []
+    assert _issue_posts(web) == []
+
+
+@pytest.mark.parametrize(
+    "alert",
+    [_sloth_alert(minutes=30), _sloth_alert(severity="ticket")],
+    ids=["page-younger-than-one-hour", "ticket"],
+)
+@pytest.mark.usefixtures("sloth_on")
+def test_step_reads_no_events_for_a_sloth_alert_that_is_no_trigger(
+    cli: Cli, web: WebFake, slo_dir: str, alert: dict[str, Any]
+) -> None:
+    """A page alert that fired for less than `burn_rate_hours`, and a ticket alert, file nothing
+    and read no events (#10320)."""
+    _serve_slo(web, [alert], events=500)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 0, result.output
+    assert _prometheus_queries(web) == []
+    assert _issue_posts(web) == []
+
+
+@pytest.mark.parametrize(
+    ("alert", "status", "error"),
+    [
+        (_sloth_alert(), 400, "Prometheus"),
+        (_sloth_alert(slo="unknown"), 200, "roadmap-service-unknown"),
+    ],
+    ids=["prometheus-refuses", "no-spec"],
+)
+@pytest.mark.usefixtures("sloth_on")
+def test_step_files_the_other_signals_and_fails_when_it_cannot_count_the_events(
+    cli: Cli, web: WebFake, slo_dir: str, alert: dict[str, Any], status: int, error: str
+) -> None:
+    """A page alert whose events the step cannot count files nothing and fails the run, after the
+    step filed the incident of each other signal (#10320)."""
+    _serve_slo(web, [alert, _critical_alert()], events=500, status=status)
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 1
+    assert error in result.output
+    assert "Traceback" not in result.output
+    titles = [req.json["title"] for req in web.recorded if req.method == "POST"]
+    assert titles == ["fix(k8s): incident on alert ValkeyRoadmapSentinelMissing"]
+
+
+def test_step_fails_for_a_sloth_page_alert_without_a_prometheus_url(
+    cli: Cli, web: WebFake, config: Callable[..., Any], slo_dir: str
+) -> None:
+    """With no `prometheus.url`, a page alert cannot pass the guard, and the run fails with the
+    name of the setting (#10320)."""
+    config(
+        service={"repos": [_REPO]},
+        roadmap={"incident": {"mode": "on", "alertmanager_url": _AM_URL}},
+    )
+    _serve(web, [_sloth_alert()])
+
+    result = cli("roadmap", "step", "incident", "--confirm", "--slo-dir", slo_dir)
+
+    assert result.exit_code == 1
+    assert "prometheus.url" in result.output
+    assert _issue_posts(web) == []
+
+
+@pytest.mark.usefixtures("sloth_on")
+def test_step_dry_run_names_the_events_read_of_a_page_alert(cli: Cli, web: WebFake) -> None:
+    """`--dry-run` names the Prometheus read of the events, and sends no request (#10320)."""
+    result = cli("roadmap", "step", "incident", "--dry-run")
+
+    assert result.exit_code == 0, result.output
+    assert web.sent == []
+    assert f"{_PROM_URL}/api/v1/query" in result.output

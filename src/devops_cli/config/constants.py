@@ -4811,6 +4811,9 @@ def __getattr__(name: str) -> Any:
 # with a margin, so a read that gets no answer fails the step with its error line, and the deadline
 # does not kill the pod with no diagnostic.
 CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS: Final[float] = 60.0
+# The bound of each read of the event count of an SLO from Prometheus (#10320): 1 read for each SLO
+# with a page alert, under the same deadline of the CronJob.
+CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS: Final[float] = 30.0
 # `devops roadmap consolidate` (#1127): where its files are, under the data directory.
 CONST_ROADMAP_CONSOLIDATE_DIR: Final[str] = "roadmap/consolidate"
 # The run budget and request timeouts of `devops roadmap consolidate` (#4856). The run budget is

@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from operator import attrgetter
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx2
@@ -15,14 +16,21 @@ import httpx2
 from devops_cli.config.constants import (
     CONST_GIT_MAIN_BRANCH,
     CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS,
+    CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
 )
 from devops_cli.config.defaults import DEFAULT_HTTP_TIMEOUT_SECONDS
+from devops_cli.exceptions.base import DevOpsCLIError
+from devops_cli.exceptions.config import ConfigurationError
 from devops_cli.exceptions.git import GitHubOperationError
 from devops_cli.github.check_verdict import CheckBucket, read_check_runs, read_required_check_names
 from devops_cli.github.session import get_github_session
 from devops_cli.http.egress import EgressLevel
 from devops_cli.http.entry import http_client
 from devops_cli.http.retry import service_error
+from devops_cli.models.prometheus import PrometheusQueryResult
+from devops_cli.prometheus.client import PrometheusClient
+from devops_cli.prometheus.slo_render import DEFAULT_SLO_SPECS_DIR
+from devops_cli.prometheus.slo_specs import SLO_WINDOW_DAYS, SloSpec, load_slo_specs
 from devops_cli.roadmap.stores.comment_registry import CommentJob, CommentKind, JobComment
 from devops_cli.roadmap.stores.job_comments import post_client_job_comment
 from devops_cli.security.sanitizer import mask_private_hosts, mask_secrets
@@ -53,10 +61,15 @@ ALLOWED_ALERT_LABELS: Final[frozenset[str]] = frozenset(
         "ci_workflow",
         "ci_job",
         "ci_branch",
+        "row",
+        "sloth_service",
+        "sloth_slo",
+        "sloth_severity",
     }
 )
 CI_JOB_TIME_ALERT_NAME: Final[str] = "CIJobTimeOverBudget"
 WATCHDOG_ALERT_NAME: Final[str] = "Watchdog"
+_SLOTH_PAGE_SEVERITY: Final[str] = "page"
 _ALERTMANAGER_SERVICE: Final[str] = "Alertmanager"
 _ALERTMANAGER_URL_SETTING: Final[str] = "roadmap.incident.alertmanager_url"
 _INCIDENT_LABELS: Final[tuple[str, ...]] = (
@@ -551,6 +564,121 @@ def evaluate_alertmanager_triggers(
     return signals
 
 
+def _sloth_page_alerts(
+    alerts: Sequence[Mapping[str, Any]],
+    silences: Sequence[Mapping[str, Any]],
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> list[Mapping[str, Any]]:
+    """The unsilenced Sloth `page` alerts that fired for `burn_rate_hours` or more."""
+    return [
+        alert
+        for alert in alerts
+        if isinstance(labels := alert.get("labels"), Mapping)
+        and labels.get("sloth_severity") == _SLOTH_PAGE_SEVERITY
+        and _alert_duration_minutes(alert, now) >= triggers.burn_rate_hours * 60.0
+        and not is_alert_silenced(alert, silences)
+    ]
+
+
+def _read_slo_window_events(spec: SloSpec, prometheus_url: str) -> PrometheusQueryResult:
+    """The valid events of each series of `spec` in its SLO window, from its total query."""
+    query = spec.total_query.replace("{{.window}}", f"{SLO_WINDOW_DAYS}d")
+    with PrometheusClient(
+        prometheus_url,
+        EgressLevel.PRIVATE,
+        timeout=CONST_ROADMAP_INCIDENT_PROMETHEUS_TIMEOUT_SECONDS,
+    ) as client:
+        return PrometheusQueryResult.from_instant_response(client.query(query))
+
+
+def _sloth_page_signal(
+    alert: Mapping[str, Any],
+    spec: SloSpec,
+    counted: PrometheusQueryResult,
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+) -> IncidentSignal | None:
+    """The trigger 1 signal of `alert`, or None when its series of `spec` holds fewer than
+    `min_events` events. The series is the one with the labels that the total query groups by."""
+    labels: Mapping[str, Any] = alert["labels"]
+    events = sum(
+        _parse_float(series.value) or 0.0
+        for series in counted.series
+        if all(series.labels.get(key) == labels.get(key) for key in spec.grouping)
+    )
+    slo = f"{spec.service}/{spec.name}"
+    if events < triggers.min_events:
+        logger.info(
+            "No incident for the page alert of SLO %s: %.0f events in %d days, under %d",
+            slo,
+            events,
+            SLO_WINDOW_DAYS,
+            triggers.min_events,
+        )
+        return None
+    episode, episode_text = _alert_episode(alert)
+    return IncidentSignal(
+        incident_class="slo_burn",
+        class_key=f"slo-burn:{slo}",
+        title=sanitize_public_text(f"fix(monitoring): incident on SLO {slo}, trigger 1"),
+        summary=sanitize_public_text(
+            f"SLO `{slo}` page alert active for {_alert_duration_minutes(alert, now):.0f} min, "
+            f"with {events:.0f} events in its {SLO_WINDOW_DAYS}-day window "
+            f"(>= {triggers.min_events})."
+        ),
+        details=f"Labels: {allowlisted_alert_labels(labels)}",
+        occurred_at=str(alert.get("startsAt") or now.isoformat()),
+        episode=episode,
+        episode_text=episode_text,
+    )
+
+
+def evaluate_sloth_page_triggers(
+    alerts: Sequence[Mapping[str, Any]],
+    silences: Sequence[Mapping[str, Any]],
+    triggers: RoadmapIncidentJobTriggersConfig,
+    *,
+    now: datetime,
+    prometheus_url: str | None,
+    slo_dir: Path,
+) -> tuple[list[IncidentSignal], DevOpsCLIError | None]:
+    """Trigger 1 of the Sloth `page` alerts, with the low-sample guard of the SRE guideline
+    (#10320). A Sloth alert has no guard of its own, so the job counts the events of the SLO window
+    of each alert with the total query of its spec. The second value is the error of a read that
+    left an alert with no count: the caller reports the other signals and then raises it."""
+    pages = _sloth_page_alerts(alerts, silences, triggers, now=now)
+    signals: list[IncidentSignal] = []
+    failure: DevOpsCLIError | None = None
+    if not pages:
+        return signals, failure
+    try:
+        if not prometheus_url:
+            raise ConfigurationError(
+                "Set prometheus.url: a Sloth page alert needs the event count of its SLO."
+            )
+        specs = {spec.sloth_id: spec for spec in load_slo_specs(slo_dir)}
+        counts: dict[str, PrometheusQueryResult] = {}
+        for alert in pages:
+            sloth_id = str(alert["labels"].get("sloth_id") or "")
+            spec = specs.get(sloth_id)
+            if spec is None:
+                failure = ConfigurationError(
+                    f"{slo_dir} holds no Sloth spec of the page alert with sloth_id `{sloth_id}`."
+                )
+                continue
+            if sloth_id not in counts:
+                counts[sloth_id] = _read_slo_window_events(spec, prometheus_url)
+            signal = _sloth_page_signal(alert, spec, counts[sloth_id], triggers, now=now)
+            if signal is not None:
+                signals.append(signal)
+    except DevOpsCLIError as exc:
+        failure = exc
+    return signals, failure
+
+
 def evaluate_slo_budget_triggers(
     budget_states: Sequence[Mapping[str, Any]],
     triggers: RoadmapIncidentJobTriggersConfig,
@@ -837,6 +965,8 @@ def run_incident_job(
     include_global_triggers: bool = True,
     include_repo_triggers: bool = True,
     include_slo_triggers: bool | None = None,
+    prometheus_url: str | None = None,
+    slo_dir: Path | None = None,
 ) -> IncidentRunResult:
     """Evaluate incident triggers for `repo` and file/comment only in mode `on` (#5477, #8897).
     `include_global_triggers` evaluates Alertmanager triggers of the cluster,
@@ -845,7 +975,9 @@ def run_incident_job(
     (#9192, #7805). Each Alertmanager read waits at most
     `CONST_ROADMAP_INCIDENT_ALERTMANAGER_TIMEOUT_SECONDS` for an answer. A new issue, and an open
     issue with no assignee, gets `config.commander` as its assignee (#9469, #9613). Each episode
-    of a class writes one event comment on its open issue (#9613)."""
+    of a class writes one event comment on its open issue (#9613). A Sloth `page` alert passes the
+    low-sample guard of `evaluate_sloth_page_triggers`, which reads `prometheus_url` and the specs
+    of `slo_dir`; a failed count raises after the other signals are reported (#10320)."""
     if config.mode == "off":
         return IncidentRunResult(mode=config.mode)
 
@@ -856,6 +988,7 @@ def run_incident_job(
     alerts: list[dict[str, Any]] = []
     silences: list[dict[str, Any]] = []
     signals: list[IncidentSignal] = []
+    uncounted: DevOpsCLIError | None = None
     if include_global_triggers:
         if config.alertmanager_url:
             alerts, silences = fetch_alertmanager_state(
@@ -864,6 +997,15 @@ def run_incident_job(
         signals.extend(
             evaluate_alertmanager_triggers(alerts, silences, config.triggers, now=current_time)
         )
+        page_signals, uncounted = evaluate_sloth_page_triggers(
+            alerts,
+            silences,
+            config.triggers,
+            now=current_time,
+            prometheus_url=prometheus_url,
+            slo_dir=slo_dir or DEFAULT_SLO_SPECS_DIR,
+        )
+        signals.extend(page_signals)
     run_slo = include_global_triggers if include_slo_triggers is None else include_slo_triggers
     if run_slo:
         signals.extend(
@@ -877,15 +1019,17 @@ def run_incident_job(
         signals.extend(
             evaluate_revert_commit_triggers(session, repo, config.triggers, now=current_time)
         )
-    if config.mode != "on" or not signals:
-        if config.mode == "plan":
-            _log_planned_signals(signals)
-        return IncidentRunResult(mode=config.mode, planned_signals=tuple(signals))
-
-    timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
-    opened, commented = _publish_incident_signals(
-        gh_client, repo, signals, timeline, commander=config.commander
-    )
+    opened: list[int] = []
+    commented: list[int] = []
+    if config.mode == "plan":
+        _log_planned_signals(signals)
+    elif config.mode == "on" and signals:
+        timeline = build_incident_timeline(session, repo, config.env_tree_repo, alerts)
+        opened, commented = _publish_incident_signals(
+            gh_client, repo, signals, timeline, commander=config.commander
+        )
+    if uncounted is not None:
+        raise uncounted
     return IncidentRunResult(
         mode=config.mode,
         planned_signals=tuple(signals),
