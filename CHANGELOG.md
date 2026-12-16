@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.371.7](https://github.com/dan-petty/devops-cli/compare/v0.371.6...v0.371.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* **k8s:** refuse the component outcome-fit on Service Jobs ([#10323](https://github.com/dan-petty/devops-cli/issues/10323)) ([4a04e87](https://github.com/dan-petty/devops-cli/commit/4a04e872fddffaa46edf675b23e582079c1f984a))
+
 ## [0.371.6](https://github.com/dan-petty/devops-cli/compare/v0.371.5...v0.371.6) (2026-12-16)
 
 
