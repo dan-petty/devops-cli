@@ -4,16 +4,16 @@
 
 Kind: behavior. Reads: `src/devops_cli/roadmap/steps/review_judge.py`, `src/devops_cli/roadmap/consolidate_judge.py`, `src/devops_cli/ai/client/factory.py`. Changes: `src/devops_cli/roadmap/steps/review_judge.py`, `tests/roadmap/steps/test_roadmap_step_review_judge.py`.
 
-- [ ] 1.1 Write the failing test: a judge built with no client passes the key of `DEVOPS_CLI_AI_API_KEY` to the client factory.
+- [x] 1.1 Write the failing test: a judge built with no client passes the key of `DEVOPS_CLI_AI_API_KEY` to the client factory.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/steps/test_roadmap_step_review_judge.py`
-- [ ] 1.2 Resolve the key with `get_ai_api_key(settings)` in `GatewayReviewJudge` and pass it as `api_key`.
+- [x] 1.2 Resolve the key with `get_ai_api_key(settings)` in `GatewayReviewJudge` and pass it as `api_key`.
   - Verification: `$ uv run pytest -n 2 tests/roadmap/steps/test_roadmap_step_review_judge.py tests/roadmap/test_roadmap_review_row.py`
 
 ## 2. Documents
 
 Kind: other. Reads: `docs/roadmap/jobs.md`. Changes: none expected.
 
-- [ ] 2.1 Check that no document names the missing key of the review judge, and that the generated pages are current.
+- [x] 2.1 Check that no document names the missing key of the review judge, and that the generated pages are current.
   - Verification: `$ uv run devops docs check`
 
 ## Workflow follow-up

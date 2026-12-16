@@ -14,6 +14,8 @@ from devops_cli.exceptions import RoadmapPullReviewLimitError
 from devops_cli.roadmap.pr_verdict import PullKind
 from devops_cli.roadmap.steps.review_facts import ReplyVerdict, ReviewCase, ReviewReply
 from devops_cli.roadmap.steps.review_judge import GatewayReviewJudge
+from tests.support.fakes.keyring import FakeKeyring
+from tests.support.fakes.model import ModelFake
 
 CASE = ReviewCase(
     kind=PullKind.DELIVERY,
@@ -76,3 +78,18 @@ def test_a_long_diff_is_cut_to_half_of_the_window_of_the_task() -> None:
 
     [(_, prompt, _)] = client.calls
     assert "truncated" in json.loads(prompt)["diff"]
+
+
+def test_a_judge_with_no_client_builds_one_with_the_ai_api_key(
+    model_fake: ModelFake, keyring_store: FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The `agent` phase builds the judge with no client. The client of the gateway gets the key
+    of the configuration, or the gateway refuses the call with HTTP 401 (#10239)."""
+    monkeypatch.setenv("DEVOPS_CLI_AI_API_KEY", "sk-review-judge")
+    model_fake.answer(REPLY.model_dump_json())
+    judge = GatewayReviewJudge(AIConfig(model="base"), budget=16_000_000)
+
+    judge.judge(CASE)
+
+    [call] = model_fake.factory_calls
+    assert (call["task"], call["api_key"]) == ("review", "sk-review-judge")
